@@ -12,6 +12,7 @@ import { AppState, Platform } from "react-native";
 import Constants from "expo-constants";
 import Storage from "expo-sqlite/kv-store";
 import type {
+  ApprovalPrompt,
   Project,
   Mono,
   SessionSummary,
@@ -28,7 +29,11 @@ import {
   type Desktop,
   type Identity,
 } from "./nativeLink";
+import { explainFailure } from "./diagnosis";
 import { proveIdentity, storedIdentity } from "./identity";
+import { abandonReceipts, resumeReceipts } from "./receipts";
+import type { Invitation } from "./invitation";
+import { errorText } from "./linkErrors";
 import { t as tNow } from "@/i18n/i18n";
 import { normalizeSelection, type MobileSelection } from "./selection";
 
@@ -155,6 +160,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           desktops.find((entry) => entry.fingerprint === chosenActive) ?? desktops[0];
         identityRef.current = identity;
         saved.current = desktops;
+        void resumeReceipts(desktops.map((desktop) => ({ desktop, identity })));
         setPairings(desktops);
         if (disposed || !desktop) return;
         await activate(desktop);
@@ -203,7 +209,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     } catch (reason) {
       if (active.current === value) {
         setConnected(false);
-        setError(reason instanceof Error ? reason.message : String(reason));
+        setError(explainFailure(reason, value.desktop));
       }
     } finally {
       refreshing.current = false;
@@ -232,8 +238,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     pairingNow.current = true;
     setWorking(true);
     setError(null);
+    let invited: Invitation | undefined;
     try {
       const invitation = parseInvitation(text);
+      invited = invitation;
       const fingerprint = await nativeCall<string>({
         operation: "fingerprint",
         identity: invitation.identity,
@@ -261,7 +269,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       setAdding(false);
       await refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(invited ? explainFailure(reason, invited, true) : errorText(reason));
     } finally {
       pairingNow.current = false;
       setWorking(false);
@@ -291,6 +299,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       const desktop = saved.current.find((entry) => entry.fingerprint === fingerprint);
       const identity = identityRef.current;
       if (!desktop) return;
+      abandonReceipts(fingerprint);
       const list = saved.current.filter((entry) => entry.fingerprint !== fingerprint);
       saved.current = list;
       setPairings(list);
@@ -399,6 +408,11 @@ export type Conversation = {
   busy: boolean;
   /** What the agent waits on the user to answer; absent from an older desktop. */
   question?: QuestionPrompt | null;
+  /** Every request waiting to be allowed; absent from a computer that can't
+   *  take the decision from the phone. */
+  approvals?: ApprovalPrompt[];
+  /** The turn at work, or null for none; absent from an older computer. */
+  runId?: string | null;
   usageLimit?: UsageLimitState | null;
 };
 

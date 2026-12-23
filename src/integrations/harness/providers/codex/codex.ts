@@ -1,4 +1,5 @@
 import { TurnNotReadyError } from "../../core/types";
+import { approvalRequest } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import { sameProviderAccountId } from "../../../../features/providers/model/providerAccounts";
 import {
@@ -116,6 +117,8 @@ type Live = {
   emittedReasoningByItem: Map<string, string>;
   emittedGeneratedImages: Set<string>;
   emittedAsyncQuestions: Set<string>;
+  /** This turn's file changes by item, as an approval of one only cites it. */
+  fileChanges: Map<string, unknown>;
   turnGeneration: number;
   notificationQueue: Promise<void> | null;
   /** Child thread id -> the agent tool row that spawned it. */
@@ -788,6 +791,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       emittedReasoningByItem: new Map(),
       emittedGeneratedImages: new Set(),
       emittedAsyncQuestions: new Set(),
+      fileChanges: new Map(),
       turnGeneration: 0,
       notificationQueue: null,
       subagentThreads: new Map(),
@@ -904,6 +908,22 @@ async function runCompaction(live: Live): Promise<void> {
   }
 }
 
+function noteFileChanges(
+  live: Live,
+  method: string,
+  rec: Record<string, unknown> | null,
+): void {
+  if (method === "turn/started") live.fileChanges.clear();
+  const item = method === "item/started" ? asRecord(rec?.item) : null;
+  if (item?.type === "fileChange" && typeof item.id === "string")
+    live.fileChanges.set(item.id, item.changes);
+  else if (
+    method === "item/fileChange/patchUpdated" &&
+    typeof rec?.itemId === "string"
+  )
+    live.fileChanges.set(rec.itemId, rec.changes);
+}
+
 function handleNotification(
   live: Live,
   method: string,
@@ -928,6 +948,7 @@ function handleNotification(
     }
     return;
   }
+  noteFileChanges(live, method, rec);
   // Child threads share this connection. Their lifecycle must not touch the
   // parent's turn or clear its approvals, but what they do is the inside of a
   // subagent — mirror it onto the row that spawned them.
@@ -1484,6 +1505,12 @@ async function handleServerRequest(
       requestId: uiId,
       kind: "other",
       title: confirmation.title,
+      request: approvalRequest({
+        // The title already words the one box that allowing ticks.
+        message: confirmation.title,
+        server: asRecord(params)?.serverName,
+        request: asRecord(params)?._meta,
+      }),
     });
     const decision = await pending;
     live.onEvent({ type: "approval.resolved", requestId: uiId, decision });
@@ -1497,7 +1524,12 @@ async function handleServerRequest(
   }
 
   const uiId = live.nextApprovalUiId++;
-  const mapped = mapApprovalRequest(method, params, uiId);
+  const mapped = mapApprovalRequest(
+    method,
+    params,
+    uiId,
+    live.fileChanges.get(stringField(asRecord(params), "itemId") ?? ""),
+  );
   if (!mapped) {
     // An empty success or invented denial hides protocol incompatibility.
     live.onEvent({

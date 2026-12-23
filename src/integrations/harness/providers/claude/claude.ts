@@ -1,4 +1,5 @@
 import { TurnNotReadyError } from "../../core/types";
+import { approvalRequest } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import { CLAUDE_USAGE_WINDOWS_EVENT } from "../../../../features/providers/model/rateLimits";
 import { sameProviderAccountId } from "../../../../features/providers/model/providerAccounts";
@@ -1123,6 +1124,7 @@ async function handleControlRequest(
     kind: toolKindFromName(toolName),
     callId: control.toolUseId,
     preview: previewFromTool(toolName, input),
+    request: approvalRequest(input),
   });
   const decision = await pending;
   live.onEvent({ type: "approval.resolved", requestId: uiId, decision });

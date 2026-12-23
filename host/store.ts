@@ -312,6 +312,20 @@ export class HostStore {
       .get(this.hash(token));
   }
 
+  /** What the device with this token calls itself. */
+  deviceName(token: string): string | undefined {
+    const row = this.db
+      .prepare("SELECT name FROM devices WHERE hash=?")
+      .get(this.hash(token));
+    return row ? String(row.name) : undefined;
+  }
+
+  /** What a command already did, whatever it was; undefined if it never ran here. */
+  accepted(id: string): CommandReceipt | undefined {
+    const row = this.db.prepare("SELECT receipt FROM receipts WHERE id=?").get(id);
+    return row ? (JSON.parse(String(row.receipt)) as CommandReceipt) : undefined;
+  }
+
   private hash(token: string): string {
     return createHash("sha256").update(token).digest("hex");
   }

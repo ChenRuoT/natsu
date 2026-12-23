@@ -1,3 +1,4 @@
+import { acpApprovalRequest, acpToolInput } from "../../core/approvalRequest";
 import {
   nativeModelId,
   setHarnessModels,
@@ -55,6 +56,8 @@ type ToolCallInfo = {
   title?: string;
   kind?: string;
   preview?: Extract<HarnessEvent, { type: "tool.updated" }>["preview"];
+  /** What the call was given, for an approval that only cites it. */
+  input?: Record<string, unknown>;
 };
 
 type Live = {
@@ -644,6 +647,7 @@ function handleNotification(live: Live, method: string, params: unknown) {
       title: event.title || known.title,
       kind: event.kind ?? known.kind,
       preview: event.preview ?? known.preview,
+      input: { ...known.input, ...acpToolInput(update) },
     });
   }
   if (live.muteUpdates) return;
@@ -695,6 +699,7 @@ async function handlePermission(live: Live, id: number, params: unknown) {
       kind,
       callId: request.callId,
       preview,
+      request: acpApprovalRequest(params, call?.input),
     });
     const decision = await pending;
     live.approvals.delete(id);

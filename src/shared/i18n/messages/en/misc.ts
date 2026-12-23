@@ -255,7 +255,7 @@ export const misc = {
   "mobile.transcript.waitingTask": "Waiting for background task…",
   "mobile.transcript.waitingTasks": "Waiting for {count} background tasks…",
   "mobile.transcript.approvalOnDesktop":
-    "Waiting for approval on desktop: {label}",
+    "Waiting for approval: {label}",
   "mobile.transcript.handedOff": "Handed off",
   "mobile.transcript.thinking": "Thinking",
   "mobile.useMobileWorkspace.commandIdReused":

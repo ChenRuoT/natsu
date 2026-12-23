@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPrivateKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HostProvider } from "./providers";
@@ -10,6 +11,10 @@ import { HostStore } from "./store";
 import { HostMobile, fingerprint, verifyProof, type LinkIdentity } from "./mobile";
 import { createHostServer } from "./server";
 import { parseAddress } from "./mobile-link";
+import { HostMobileAdmin } from "./mobile-admin";
+import { lanCandidates, readTailscale } from "./mobile-network";
+import { MobilePush, type PushMessage } from "./mobile-push";
+import { approvalRequest } from "../src/integrations/harness/core/approvalRequest";
 import phone from "./fixtures/mobile-phone-identity.json";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -35,7 +40,7 @@ function proof(invitation: string, key = createPrivateKey({
 }
 
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), "natsu-mobile-test-"));
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "natsu-mobile-test-")));
   const store = new HostStore(join(directory, "host.db"));
   const project = store.addProject(directory, "Repo");
   const turns: Array<{ input: SendTurnInput; finish: () => void }> = [];
@@ -311,12 +316,115 @@ describe("continuing work from a directly paired phone", () => {
     ).rejects.toThrow("already answered");
     await send("session.answerQuestion", { conversationId: session, requestId: 7, reply: { kind: "answered", answers: { q: ["A"] } } }, "a1");
     expect(provider.answer).toHaveBeenCalledWith(session, 7, { kind: "answered", answers: { q: ["A"] } });
+    const shown = (await send("conversation.read", { conversationId: session })) as { runId: string };
+    expect(shown.runId).toBe(store.session(session).runId);
     await expect(
       send("session.cancel", { conversationId: session, runId: "an-earlier-turn" }, "stop1"),
     ).resolves.toBeNull();
     expect(provider.cancel).not.toHaveBeenCalled();
-    await send("session.cancel", { conversationId: session }, "stop2");
+    await send("session.cancel", { conversationId: session, runId: shown.runId }, "stop2");
     await vi.waitFor(() => expect(provider.cancel).toHaveBeenCalled());
+  });
+
+  const ask = async (context: Awaited<ReturnType<typeof bound>>, command = "npm test", requestId = 7) => {
+    const { send, session, turns, store } = context;
+    const count = turns.length;
+    await send("conversation.send", { conversationId: session, text: "Go" }, `turn${count}`);
+    await vi.waitFor(() => expect(turns).toHaveLength(count + 1));
+    turns[count].input.onEvent({
+      type: "approval.requested", requestId, title: "Run tests", kind: "execute", request: approvalRequest({ command }),
+    });
+    await vi.waitFor(() => expect(context.mobile.approvals(store.session(session))).toHaveLength(1));
+    return context.mobile.approvals(store.session(session))[0];
+  };
+
+  it("shows an approval in full and records which phone decided it", async () => {
+    const context = await bound();
+    const { send, session, store, provider } = context;
+    const prompt = await ask(context);
+    expect(prompt).toMatchObject({ detail: "npm test", complete: true, allowOnce: true });
+    const read = (await send("conversation.read", { conversationId: session })) as { approvals: object[] };
+    expect(read.approvals).toEqual([prompt]);
+    const decide = { conversationId: session, instance: prompt.instance, decision: "allow" };
+    await send("session.decideApproval", decide, "d1");
+    // The reply was lost: the same command again is the same decision.
+    await send("session.decideApproval", decide, "d1");
+    expect(provider.approve).toHaveBeenCalledTimes(1);
+    expect(provider.approve).toHaveBeenCalledWith(session, 7, "allow");
+    const block = store.session(session).session.blocks.find((entry) => entry.approval);
+    expect(block?.approval).toMatchObject({ decided: "allow", by: { device: "Pixel" } });
+    await expect(
+      send("session.decideApproval", { ...decide, decision: "deny" }, "d2"),
+    ).rejects.toThrow("already allowed by Pixel");
+  });
+
+  it("keeps the first of two opposite decisions and names the desktop that made it", async () => {
+    const context = await bound();
+    const { send, session, store, engine, provider } = context;
+    const prompt = await ask(context);
+    engine.command(
+      { type: "approve", commandId: "desk", sessionId: session, runId: store.session(session).runId, requestId: 7, decision: "deny" },
+      { device: "Work PC" },
+    );
+    await expect(
+      send("session.decideApproval", { conversationId: session, instance: prompt.instance, decision: "allow" }, "d1"),
+    ).rejects.toThrow("already denied by Work PC");
+    expect(provider.approve).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an old card when the next turn reuses its number, even for the same command", async () => {
+    const context = await bound();
+    const { send, session, store, turns, provider } = context;
+    const old = await ask(context);
+    turns[0].finish();
+    await vi.waitFor(() => expect(store.session(session).status).toBe("idle"));
+    const next = await ask(context);
+    expect(next.instance).not.toBe(old.instance);
+    await expect(
+      send("session.decideApproval", { conversationId: session, instance: old.instance, decision: "allow" }, "d1"),
+    ).rejects.toThrow("no longer waiting");
+    expect(provider.approve).not.toHaveBeenCalled();
+  });
+
+  it("will not allow what it could not show, but still denies it without ending the turn", async () => {
+    const context = await bound();
+    const { send, session, store, provider } = context;
+    const prompt = await ask(context, "x".repeat(20_000));
+    expect(prompt.complete).toBe(false);
+    const decide = { conversationId: session, instance: prompt.instance };
+    await expect(send("session.decideApproval", { ...decide, decision: "allow" }, "d1")).rejects.toThrow("full request");
+    expect(provider.approve).not.toHaveBeenCalled();
+    await send("session.decideApproval", { ...decide, decision: "deny" }, "d2");
+    expect(provider.approve).toHaveBeenCalledWith(session, 7, "deny");
+    expect(store.session(session).status).toBe("running");
+  });
+
+  it("tells a phone that lost the reply what became of its command", async () => {
+    const { send, session, turns, store, project } = await bound();
+    const status = (commandId: string) => send("command.status", { commandId }, "ask");
+    expect(await status("c1")).toEqual({ state: "unknown" });
+    await send("conversation.send", { conversationId: session, text: "Go" }, "c1");
+    expect(await status("c1")).toEqual({ state: "done", result: null });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    const starting = send("session.start", { projectId: project.id, text: "New" }, "s1") as Promise<{ sessionId: string }>;
+    expect(await status("s1")).toEqual({ state: "running" });
+    const { sessionId } = await starting;
+    expect(await status("s1")).toEqual({ state: "done", result: { sessionId } });
+    // Stopped before the outcome was noted, the engine's own receipts still tell.
+    store.db.exec("DELETE FROM mobile_commands");
+    expect(await status("s1")).toEqual({ state: "done", result: { sessionId } });
+    await vi.waitFor(() => expect(turns).toHaveLength(2));
+    for (const turn of turns) turn.finish();
+  });
+
+  it("starts nothing for a phone revoked while the models were read", async () => {
+    const { send, project, turns, mobile, store } = await bound();
+    const before = store.summaries(project.id).length;
+    const starting = send("session.start", { projectId: project.id, text: "New" }, "s1");
+    mobile.revoke(mobile.devices()[0].id);
+    await expect(starting).rejects.toThrow("revoked");
+    expect(turns).toHaveLength(0);
+    expect(store.summaries(project.id)).toHaveLength(before);
   });
 
   it("offers the host's models and keeps a host session's provider", async () => {
@@ -333,6 +441,210 @@ describe("continuing work from a directly paired phone", () => {
       send("session.configure", { conversationId: session, harness: "claude", model: "claude:x" }, "cfg0"),
     ).rejects.toThrow("keeps its provider");
     await send("session.configure", { conversationId: session, model: "codex:gpt-test", runtimeMode: "full-access" }, "cfg1");
+  });
+});
+
+describe("a project's pages from a directly paired phone", () => {
+  const repository = async () => {
+    const context = setup();
+    const { directory, engine } = context;
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: directory, stdio: "pipe", encoding: "utf8" });
+    git("init", "-q", "-b", "main");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "Test");
+    git("config", "core.autocrlf", "false");
+    writeFileSync(join(directory, ".gitignore"), "host.db*\n");
+    mkdirSync(join(directory, "src"));
+    writeFileSync(join(directory, "src", "main.ts"), "one\ntwo\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "first");
+    const mobile = new HostMobile(context.store, async () => fakeIdentity(), () => "box", 50);
+    cleanups.push(() => mobile.close());
+    mobile.bind({ engine, providers: ["codex"], models: async () => ({ models: {}, errors: {} }) });
+    const { peer } = await pair(mobile);
+    const send = (method: string, params: object = {}, id = method) =>
+      mobile.request(peer, { version: 1, id, method, params: { projectId: context.project.id, ...params } }) as Promise<any>;
+    return { ...context, git, send };
+  };
+
+  it("reads files, changes and status, and nothing outside the project", async () => {
+    const { send, directory } = await repository();
+    writeFileSync(join(directory, "src", "main.ts"), "one\nthree\n");
+    expect((await send("project.files", { path: "" })).entries).toContainEqual({ name: "src", isDir: true, ignored: false });
+    expect((await send("project.files")).entries.map((entry: any) => entry.name)).not.toContain(".git");
+    // As a transcript writes it.
+    expect(await send("project.file", { path: "main.ts:2" })).toEqual({ path: "src/main.ts", text: "one\nthree\n", truncated: false });
+    expect((await send("project.search", { query: "main" })).results).toEqual([{ path: "src/main.ts", name: "main.ts" }]);
+    const { files } = await send("project.changes");
+    expect(files).toMatchObject([{ relative: "src/main.ts", status: "modified", staged: false, unstaged: true }]);
+    expect(files[0].lines.filter((line: any) => line.kind !== "context" && line.kind !== "hunk").map((line: any) => [line.kind, line.text]))
+      .toEqual([["del", "two"], ["add", "three"]]);
+    expect(await send("project.git")).toMatchObject({ branch: "main", files: 1, remote: false, canGenerate: false });
+    for (const path of ["../outside.txt", "/etc/passwd", "C:\\Windows\\win.ini"])
+      await expect(send("project.file", { path })).rejects.toThrow();
+    await expect(send("project.changes", { worktreePath: tmpdir() })).rejects.toThrow("worktree");
+  });
+
+  it("commits once however often a slow action is asked for, and waits for running turns", async () => {
+    const { send, directory, git, engine, session, turns } = await repository();
+    writeFileSync(join(directory, "src", "main.ts"), "changed\n");
+    const until = async (params: object, id: string) => {
+      for (;;) {
+        const reply = await send("project.gitAction", params, id);
+        if (!reply.pending) return reply;
+      }
+    };
+    expect(await until({ action: "stage", paths: ["src/main.ts"] }, "g1")).toEqual({});
+    const commit = { action: "commit", message: "second" };
+    await until(commit, "g2");
+    await until(commit, "g2");
+    expect(git("log", "--format=%s").trim().split("\n")).toEqual(["second", "first"]);
+    // Nothing left to commit: the failure comes back, not "pending" for ever.
+    await expect(until(commit, "g3")).rejects.toThrow();
+    engine.command({ type: "send", commandId: "t", sessionId: session, text: "Go" });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    await expect(until({ action: "stageAll" }, "g4")).rejects.toThrow("running host sessions");
+    turns[0].finish();
+  });
+});
+
+describe("notifications", () => {
+  const token = "ExponentPushToken[abc]";
+  const subscribed = async (disabled: string[] = []) => {
+    const context = setup();
+    const { engine, mobile, session, turns } = context;
+    mobile.bind({ engine, providers: ["codex"], models: async () => ({ models: {}, errors: {} }) });
+    const paired = await pair(mobile);
+    const sent: PushMessage[] = [];
+    const push = new MobilePush(mobile, engine, async (messages) => {
+      sent.push(...messages);
+      return [];
+    });
+    cleanups.push(() => push.stop());
+    const send = (method: string, params: object) =>
+      mobile.request(paired.peer, { version: 1, id: method, method, params });
+    await send("device.push", { token, disabled, locale: "en" });
+    // Started by a desktop, in a session the phone never opened.
+    engine.command({ type: "send", commandId: "desk", sessionId: session, text: "Deploy the secret project" });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    const { onEvent } = turns[0].input;
+    return { ...context, ...paired, sent, send, onEvent };
+  };
+  const approval = {
+    type: "approval.requested", requestId: 1, title: "Run deploy", kind: "execute", request: approvalRequest({ command: "deploy --prod" }),
+  } as const;
+  const question = {
+    type: "question.asked", requestId: 2, title: "Which server?",
+    questions: [{ id: "q", prompt: "Which?", multiSelect: false, allowCustom: false, options: [{ id: "a", label: "A" }] }],
+  } as never;
+
+  it("tells of a question, an approval and the end once each, naming nothing", async () => {
+    const { sent, send, onEvent, turns, session, project, mobile } = await subscribed();
+    onEvent(question);
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    onEvent(approval);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    onEvent({ type: "message.delta", text: "still here" } as never);
+    turns[0].finish();
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent.map((message) => message.body)).toEqual([
+      "An agent has a question for you", "An agent needs your approval", "An agent finished",
+    ]);
+    const wire = JSON.stringify(sent);
+    for (const secret of [session, project.id, project.name, project.cwd, "deploy", "secret", "Which"])
+      expect(wire).not.toContain(secret);
+    expect(sent[0].data.node).toBe(mobile.nodeFingerprint());
+    expect(await send("notification.resolve", { ref: sent[0].data.ref })).toEqual({
+      projectId: project.id, sessionId: session,
+    });
+    expect(await send("notification.resolve", { ref: "made-up" })).toBeNull();
+  });
+
+  it("follows each phone's switches, with the old one still covering both", async () => {
+    const quiet = await subscribed(["agentApproval"]);
+    quiet.onEvent(approval);
+    quiet.onEvent(question);
+    await vi.waitFor(() => expect(quiet.sent).toHaveLength(1));
+    expect(quiet.sent[0].body).toContain("question");
+    expect(quiet.mobile.subscriptions("agentApproval")).toEqual([]);
+    await quiet.send("device.push", { token, disabled: ["agentInput"] });
+    expect(quiet.mobile.subscriptions("agentQuestion")).toEqual([]);
+    expect(quiet.mobile.subscriptions("agentFinished")).toHaveLength(1);
+  });
+
+  it("stops with the pairing, and stays silent about a turn the person stopped", async () => {
+    const { sent, mobile, engine, store, session } = await subscribed();
+    engine.command({ type: "cancel", commandId: "stop", sessionId: session, runId: store.session(session).runId });
+    await vi.waitFor(() => expect(store.session(session).status).toBe("idle"));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent).toEqual([]);
+    mobile.revoke(mobile.devices()[0].id);
+    expect(mobile.subscriptions("agentFinished")).toEqual([]);
+    expect(Number(store.db.prepare("SELECT count(*) AS n FROM mobile_push").get()?.n)).toBe(0);
+  });
+});
+
+describe("a desktop managing this host's phones", () => {
+  it("enables, invites, revokes and disables over the host's RPC", async () => {
+    const { mobile, engine, store } = setup();
+    const sync = vi.fn(async () => {});
+    const admin = new HostMobileAdmin(
+      mobile,
+      { sync, missing: () => undefined, status: () => ({ running: !!mobile.config() }) },
+      async () => ({ candidates: [{ host: "100.64.0.1", kind: "tailscale" }], tailscale: { state: "running" } }),
+    );
+    const server = createHostServer(engine, ["codex"], undefined, { host: mobile, secret: "s", admin });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const { token } = store.issueDevice("Work PC");
+    const rpc = async (method: string, params: object = {}, credential = token) => {
+      const response = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/rpc`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${credential}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ version: 1, environmentId: store.environmentId, method, params }),
+      });
+      return { status: response.status, ...((await response.json()) as { result?: any; error?: string }) };
+    };
+    expect((await rpc("mobile.status", {}, "x".repeat(43))).status).toBe(401);
+    const before = (await rpc("environment.describe")).result;
+    expect(before.capabilities).toContain("mobile.access");
+    expect(before.mobileAccess).toEqual({ enabled: false });
+    expect((await rpc("mobile.invite")).error).toContain("Enable mobile access");
+    expect((await rpc("mobile.enable", { listen: "203.0.113.9" })).error).toContain("does not have the address");
+    expect((await rpc("mobile.enable", { listen: "0.0.0.0" })).error).toContain("phones should dial");
+    const enabled = (await rpc("mobile.enable", { listen: "127.0.0.1", advertise: ["box.tail.ts.net"] })).result;
+    expect(enabled).toMatchObject({
+      enabled: true, listen: "127.0.0.1:38416", addresses: [{ host: "box.tail.ts.net", port: 38416 }],
+      relay: { running: true }, devices: [], fingerprint: mobile.nodeFingerprint(),
+    });
+    expect(sync).toHaveBeenCalled();
+    expect((await rpc("environment.describe")).result.mobileAccess).toEqual({ enabled: true });
+    expect((await rpc("mobile.invite")).result.url).toMatch(/^natsu:\/\/pair\?i=/);
+    await pair(mobile);
+    const [device] = (await rpc("mobile.status")).result.devices;
+    expect((await rpc("mobile.revoke", { id: device.id })).result.devices).toEqual([]);
+    expect((await rpc("mobile.revoke", { id: device.id })).error).toBe("Phone not found");
+    expect((await rpc("mobile.disable")).result.enabled).toBe(false);
+  });
+
+  it("reads this machine's own Tailscale state and leaves out virtual adapters", () => {
+    expect(
+      readTailscale({
+        BackendState: "Running",
+        Self: { TailscaleIPs: ["100.64.0.1", "fd7a::1"], DNSName: "box.tail.ts.net." },
+        Peer: { x: { DNSName: "phone.tail.ts.net." } },
+      }),
+    ).toEqual({ status: { state: "running", name: "box.tail.ts.net" }, addresses: ["100.64.0.1", "fd7a::1"] });
+    expect(readTailscale({ BackendState: "NeedsLogin" }).status.state).toBe("signedOut");
+    expect(readTailscale({ BackendState: "Stopped", Self: { TailscaleIPs: ["100.64.0.1"] } }).addresses).toEqual([]);
+    expect(readTailscale(null).status.state).toBe("stopped");
+    const entry = (address: string, internal = false) => ({ address, internal, family: "IPv4" }) as never;
+    expect(
+      lanCandidates({
+        "Wi-Fi": [entry("192.168.1.5"), entry("169.254.1.1")], lo: [entry("127.0.0.1", true)],
+        "vEthernet (WSL)": [entry("172.20.0.1")], docker0: [entry("172.17.0.1")],
+      }),
+    ).toEqual([{ host: "192.168.1.5", kind: "lan", name: "Wi-Fi" }]);
   });
 });
 

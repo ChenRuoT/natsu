@@ -156,6 +156,17 @@ export const sessions = {
   "sessions.finishedSessions.cardLabel": "{title}, finished. Open",
   "sessions.finishedSessions.putAway": "Put away",
 
+  "sessions.approvalCard.heading": "Waiting for your approval",
+  "sessions.approvalCard.progress": "{current} of {total}",
+  "sessions.approvalCard.next": "Next",
+  "sessions.approvalCard.allowOnce": "Allow once",
+  "sessions.approvalCard.deny": "Deny",
+  "sessions.approvalCard.incomplete":
+    "The full request didn't reach the phone, so it can only be denied here. Allow it in Natsu on your computer.",
+  "sessions.approvalCard.noAllowOnce":
+    "This request can't be allowed just once, so it can only be denied here.",
+  "sessions.approvalCard.scrollToEnd": "Scroll to the end of the request to allow it.",
+  "sessions.approvalCard.notApplied": "Decision not applied",
   "sessions.questionCard.answerNotSent": "Answer not sent",
   "sessions.questionCard.defaultTitle": "Question",
   "sessions.questionCard.progress": "{current} of {total}",

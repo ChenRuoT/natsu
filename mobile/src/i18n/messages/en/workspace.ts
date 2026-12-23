@@ -105,6 +105,8 @@ export const workspace = {
   "workspace.monoHome.resetConversation": "Reset Conversation",
   "workspace.monoHome.hide": "Hide",
   "workspace.monoHome.deleteMono": "Delete Mono",
+  "workspace.workspaceProvider.turnChanged":
+    "The turn on screen has ended and another one started. Check what it is doing, then stop it.",
   "workspace.workspaceProvider.thinking": "Thinking…",
   "changes.changesView.stageFailed": "Couldn't stage",
   "changes.changesView.unstageFailed": "Couldn't unstage",
@@ -162,6 +164,30 @@ export const workspace = {
   "workspace.connectScreen.addTitle": "Pair another computer",
   "workspace.connectScreen.addSubtitle": "Scan the code in desktop Settings → Connections, or run natsu-host mobile invite on a host.",
   "workspace.connectScreen.cancel": "Cancel",
+  "workspace.diagnosis.unreachable":
+    "No answer from {name} at {addresses}. Check that it is on, that Natsu is running there with phone access turned on, and that this phone can reach its network.",
+  "workspace.diagnosis.unreachableTailscale":
+    "No answer from {name} at {addresses}. These are Tailscale addresses: check that Tailscale is connected on this phone and on {name}, and that Natsu is running there with phone access turned on.",
+  "workspace.diagnosis.noAddress": "No usable address is saved for {name}. Pair it again.",
+  "workspace.diagnosis.timeout": "Reached {name}, but it didn't answer in time.",
+  "workspace.diagnosis.hostSilent":
+    "Reached {name}, but the Natsu host service there didn't answer.",
+  "workspace.diagnosis.dropped":
+    "Reached {name}, but the connection ended without an answer. If this keeps happening, the phone may have been removed there; pair it again.",
+  "workspace.diagnosis.linkDropped":
+    "Reached {name}, but the connection ended without an answer. The pairing link may have been used, replaced or expired; make a new one.",
+  "workspace.diagnosis.refused": "{name} refused this phone's identity. Pair it again.",
+  "workspace.diagnosis.linkRefused":
+    "{name} refused this pairing link. Make a new one.",
+  "workspace.diagnosis.revoked": "This phone is no longer paired with {name}. Pair it again.",
+  "workspace.diagnosis.disabled": "Reached {name}, but phone access is turned off there.",
+  "workspace.diagnosis.version":
+    "Reached {name}, but it and this app use different versions. Update Natsu on both.",
+  "workspace.receipts.checking": "Result unknown. Checking with {name}…",
+  "workspace.receipts.notReceived": "{name} never received this. You can try again.",
+  "workspace.receipts.unconfirmed":
+    "Result unknown: {name} couldn't say whether this went through. Check the conversation before trying again.",
+  "workspace.receipts.dismissHint": "Dismisses this message",
   "workspace.connectionNotice.reconnectingLabel": "Reconnecting to your desktop. Tap to try again now.",
   "workspace.connectionNotice.reconnecting": "Reconnecting to desktop",
   "workspace.connectionProvider.restoreFailed": "Could not restore the desktop connection. Connect again.",
@@ -198,6 +224,9 @@ export const workspace = {
   "workspace.sessionNotifications.sessionFallback": "Session",
   "workspace.sessionNotifications.finished": "Finished",
   "workspace.sessionNotifications.needsApproval": "Needs your approval",
+  "workspace.sessionNotifications.notOpened": "Couldn't open the notification",
+  "workspace.sessionNotifications.notPaired": "The computer that sent it is no longer paired with this phone.",
+  "workspace.sessionNotifications.gone": "The session it was about is no longer available.",
   "workspace.sessionNotifications.hasQuestion": "Has a question for you",
   "files.documentScreen.documentFallback": "Document",
   "files.documentScreen.visualKind": "Visual",

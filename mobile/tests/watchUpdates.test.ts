@@ -81,3 +81,10 @@ describe("watch frames", () => {
   });
 
 });
+
+it("passes on the latest approvals, and none from a computer that never sends them", () => {
+  const approval = { instance: "a", title: "Run", detail: "ls", complete: true, allowOnce: true };
+  expect(applyFrames([], [{ approvals: [approval] }, { busy: true }])?.approvals).toEqual([approval]);
+  expect(applyFrames([], [{ approvals: [approval] }, { approvals: [] }])?.approvals).toEqual([]);
+  expect(applyFrames([], [{ busy: true }])).not.toHaveProperty("approvals");
+});

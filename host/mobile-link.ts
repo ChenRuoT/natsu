@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import type { HostMobile, LinkAddress, LinkIdentity } from "./mobile";
 import { MOBILE_PORT } from "./mobile";
@@ -17,6 +17,14 @@ export function relayPath(entry: string): string {
   if (configured) return configured;
   const beside = join(dirname(entry), RELAY);
   return existsSync(beside) ? beside : RELAY;
+}
+
+/** Why the relay cannot run here, or undefined when it is there. */
+export function relayMissing(relay: string): string | undefined {
+  const found = isAbsolute(relay) || relay.includes("/") || relay.includes("\\")
+    ? existsSync(relay)
+    : (process.env.PATH ?? "").split(delimiter).some((dir) => dir && existsSync(join(dir, relay)));
+  return found ? undefined : `${RELAY} was not found on this host. Update Natsu Host to a release that includes it.`;
 }
 
 export async function relayIdentity(relay: string): Promise<LinkIdentity> {
@@ -81,6 +89,8 @@ export class MobileRelay {
   private failures = 0;
   private retryAt = 0;
   private stopped = false;
+  /** The relay's last words, which say why it could not listen. */
+  private error?: string;
 
   constructor(
     private mobile: HostMobile,
@@ -94,28 +104,60 @@ export class MobileRelay {
     this.timer = setInterval(() => void this.sync(), 3_000);
   }
 
-  private async sync() {
+  missing() {
+    return relayMissing(this.relay);
+  }
+
+  status(): { running: boolean; error?: string } {
+    return this.child
+      ? { running: true }
+      : { running: false, ...(this.error && this.running ? { error: this.error } : {}) };
+  }
+
+  /** Matches the relay to the saved configuration, now rather than at the next tick. */
+  async sync() {
     if (this.stopped) return;
     const config = this.mobile.config();
     const wanted = config ? JSON.stringify(config) : "";
     if (wanted === this.running && (this.child || !wanted)) return;
     if (this.child && wanted !== this.running) this.kill();
+    if (wanted !== this.running) {
+      // A new address owes nothing to the last one's failures.
+      this.error = undefined;
+      this.failures = 0;
+      this.retryAt = 0;
+    }
     this.running = wanted;
     if (!config || Date.now() < this.retryAt) return;
     let identity: LinkIdentity;
     try {
       identity = await this.mobile.identity();
     } catch (error) {
-      console.error(`Mobile access: ${(error as Error).message}`);
+      this.error = (error as Error).message;
+      console.error(`Mobile access: ${this.error}`);
       return;
     }
     if (this.stopped || this.child) return;
     const child = spawn(this.relay, ["serve"], {
-      stdio: ["pipe", "inherit", "inherit"],
+      stdio: ["pipe", "inherit", "pipe"],
       windowsHide: true,
     });
     this.child = child;
+    child.stderr?.setEncoding("utf8").on("data", (text: string) => {
+      process.stderr.write(text);
+      const line = text.trim().split("\n").at(-1)?.trim();
+      if (line && this.child === child) this.error = line.slice(0, 500);
+    });
     child.on("error", (error) => {
+      if (this.child === child) {
+        this.error = error.message;
+        // A program that never started sends no exit.
+        if (child.pid === undefined) {
+          this.child = undefined;
+          this.failures++;
+          this.retryAt = Date.now() + Math.min(60_000, 1_000 * 2 ** this.failures);
+        }
+      }
       console.error(`Mobile access: could not start ${this.relay}: ${error.message}`);
     });
     child.on("exit", (code) => {

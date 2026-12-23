@@ -8,10 +8,13 @@ import {
   useWorkspace,
   WorkspaceProvider,
 } from "@/features/workspace/WorkspaceProvider";
+import { abandonReceipts, dismissUnsettled, receiptScope, resumeReceipts, useUnsettled } from "@/features/connection/receipts";
 import type { Turn } from "@/features/workspace/types";
 
 const link = vi.hoisted(() => ({
-  pairing: { desktop: { fingerprint: "desktop" } },
+  pairing: { desktop: { fingerprint: "desktop", name: "Tower" } },
+  sessions: [] as object[],
+  request: vi.fn(),
   command: vi.fn(),
   refresh: vi.fn(),
   openWatch: vi.fn(),
@@ -33,7 +36,7 @@ vi.mock("expo-sqlite/kv-store", () => ({
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => ({
     pairing: link.pairing,
-    catalog: { projects: [{ id: "project" }], monos: [], sessions: [] },
+    catalog: { projects: [{ id: "project" }], monos: [], sessions: link.sessions },
     selection: { projectIds: ["project"], monoIds: [] },
     command: link.command,
     refresh: link.refresh,
@@ -42,6 +45,7 @@ vi.mock("@/features/connection/ConnectionProvider", () => ({
 vi.mock("@/features/connection/nativeLink", () => ({
   get hasNativeTranscript() { return link.nativeTranscript; },
   makeCommandId: () => "request-id",
+  request: link.request,
   openWatch: link.openWatch,
   nextUpdates: link.nextUpdates,
   closeWatch: link.closeWatch,
@@ -84,7 +88,10 @@ describe("starting mobile sessions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     link.nativeTranscript = false;
+    link.sessions = [];
     link.storage.clear();
+    // Its own each time: an unpaired one is never asked again.
+    link.pairing = { desktop: { fingerprint: "desktop", name: "Tower" } };
     vi.stubGlobal("__DEV__", false);
     link.openWatch.mockResolvedValue(1);
     link.nextUpdates.mockImplementation(() => {
@@ -359,6 +366,301 @@ describe("starting mobile sessions", () => {
     act(() => workspace.nativeTranscriptStatus("session", { ...status, questionGeneration: 3 }));
     expect(conversation.question).toMatchObject(question(7));
     expect(conversation.question!.displayId).not.toBe(displayId);
+  });
+
+  const approval = (instance: string) => ({
+    instance, title: `Run ${instance}`, detail: "npm test", complete: true, allowOnce: true,
+  });
+
+  it("shows waiting approvals, and never brings a decided one back", async () => {
+    render("session");
+    await act(async () => {});
+    await frame([{ busy: true, order: [], turns: [], approvals: [approval("a"), approval("b")] }]);
+    expect(conversation.approvals.map(({ instance }) => instance)).toEqual(["a", "b"]);
+    link.command.mockResolvedValue(null);
+    await act(async () => { await workspace.decideApproval("session", "a", "deny"); });
+    expect(link.command).toHaveBeenCalledWith(
+      "session.decideApproval", { conversationId: "session", instance: "a", decision: "deny" }, "request-id",
+    );
+    // A frame written before the computer took the decision.
+    await frame([{ approvals: [approval("a"), approval("b")] }]);
+    expect(conversation.approvals.map(({ instance }) => instance)).toEqual(["b"]);
+    await frame([{ approvals: [] }]);
+    expect(conversation.approvals).toEqual([]);
+  });
+
+  it("keeps an approval the computer would not decide", async () => {
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], approvals: [approval("a")] }]);
+    link.command.mockRejectedValue(new Error("Already denied on Tower"));
+    await expect(workspace.decideApproval("session", "a", "allow")).rejects.toThrow("Already denied on Tower");
+    expect(link.request).not.toHaveBeenCalled();
+    expect(conversation.approvals).toHaveLength(1);
+  });
+
+  it("brings approvals beside the native transcript only while one is waiting", async () => {
+    link.nativeTranscript = true;
+    render("session");
+    await act(async () => {});
+    expect(link.openWatch).not.toHaveBeenCalled();
+    link.sessions = [{ id: "session", projectId: "project", title: "Fix", waiting: "approval" }];
+    await act(async () => render("session"));
+    expect(link.openWatch).toHaveBeenCalledWith(expect.anything(), "conversation.watch", {
+      conversationId: "session", tail: 1, incremental: true,
+    });
+    await frame([{ order: [], turns: [], approvals: [approval("a")] }]);
+    expect(conversation.approvals).toHaveLength(1);
+    link.sessions = [{ id: "session", projectId: "project", title: "Fix" }];
+    await act(async () => render("session"));
+    expect(conversation.approvals).toEqual([]);
+    expect(link.closeWatch).toHaveBeenCalledWith(1);
+  });
+
+  it("stops asking a computer that never sends approvals", async () => {
+    link.nativeTranscript = true;
+    link.sessions = [{ id: "session", projectId: "project", title: "Fix", waiting: "approval" }];
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [] }]);
+    expect(conversation.approvals).toEqual([]);
+    expect(link.closeWatch).toHaveBeenCalledOnce();
+    expect(link.openWatch).toHaveBeenCalledOnce();
+  });
+
+  const stopped = () => link.command.mock.calls.filter(([method]) => method === "session.cancel").map(([, params]) => params);
+
+  it("stops the turn on screen, by the name its computer gave it", async () => {
+    link.command.mockResolvedValue({ messages: [], turns: [], busy: false });
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], busy: true, runId: "run-1" }]);
+    await act(async () => { await workspace.stop("session"); });
+    await frame([{ busy: true, runId: "run-2" }]);
+    await act(async () => { await workspace.stop("session"); });
+    // From a list, nothing says which turn the user means.
+    await act(async () => { await workspace.stop("other"); });
+    expect(stopped()).toEqual([
+      { conversationId: "session", runId: "run-1" },
+      { conversationId: "session", runId: "run-2" },
+      { conversationId: "other" },
+    ]);
+  });
+
+  it("stops as before on a computer that doesn't name its turns", async () => {
+    link.command.mockResolvedValue({ messages: [], turns: [], busy: false });
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], busy: true }]);
+    await act(async () => { await workspace.stop("session"); });
+    expect(stopped()).toEqual([{ conversationId: "session" }]);
+  });
+
+  it("forgets the turn once the conversation is closed", async () => {
+    link.command.mockResolvedValue({ messages: [], turns: [], busy: false });
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], busy: true, runId: "run-1" }]);
+    render(null);
+    await act(async () => { await workspace.stop("session"); });
+    expect(stopped()).toEqual([{ conversationId: "session" }]);
+  });
+
+  describe("stopping beside the native transcript", () => {
+    const user = (turn: string) => ({ id: turn, items: [{ type: "user", id: "u", text: "Go" }] });
+    const status = { busy: true, error: null, hasTurns: true, userCount: 1, pendingId: null };
+    const answers = (latest: object) => link.command.mockImplementation(async (method: string) =>
+      method === "conversation.read" ? { messages: [], turns: [user("1"), user("2")], busy: true, ...latest } : null);
+    beforeEach(() => {
+      link.nativeTranscript = true;
+      render("session");
+      act(() => workspace.nativeTranscriptStatus("session", { ...status, lastUserId: "2/u" }));
+    });
+
+    it("names the turn when it is the one on screen", async () => {
+      answers({ runId: "run-2" });
+      await act(async () => { await workspace.stop("session"); });
+      expect(stopped()).toEqual([{ conversationId: "session", runId: "run-2" }]);
+    });
+
+    it("does not stop a turn that isn't on screen yet", async () => {
+      answers({ runId: "run-3", turns: [user("2"), user("3")] });
+      await expect(workspace.stop("session")).rejects.toThrow("another one started");
+      expect(stopped()).toEqual([]);
+    });
+
+    it("has nothing to stop once the turn ended", async () => {
+      answers({ runId: null });
+      await act(async () => { await workspace.stop("session"); });
+      expect(stopped()).toEqual([]);
+    });
+
+    it("stops the turn just sent from here before the transcript shows it", async () => {
+      answers({ runId: "run-3", turns: [user("2"), user("3")] });
+      await act(async () => { await workspace.sendMessage("session", "Go"); });
+      await act(async () => { await workspace.stop("session"); });
+      expect(stopped()).toEqual([{ conversationId: "session", runId: "run-3" }]);
+    });
+
+    it("does not take another device's turn for the one just sent from here", async () => {
+      answers({ runId: "run-3", turns: [user("2"), user("3")] });
+      await act(async () => { await workspace.sendMessage("session", "Something else"); });
+      await expect(workspace.stop("session")).rejects.toThrow("another one started");
+      expect(stopped()).toEqual([]);
+    });
+
+    it("stops as before on a computer that doesn't name its turns", async () => {
+      answers({ turns: [user("2"), user("3")] });
+      await act(async () => { await workspace.stop("session"); });
+      expect(stopped()).toEqual([{ conversationId: "session" }]);
+    });
+  });
+
+  describe("when a reply is lost", () => {
+    const lost = () => link.command.mockRejectedValueOnce(new Error("connection lost"));
+    let unsettled: ReturnType<typeof useUnsettled>;
+    function Notices() {
+      unsettled = useUnsettled(receiptScope("desktop", "session"));
+      return null;
+    }
+    beforeEach(() => {
+      vi.useFakeTimers();
+      act(() => root.render(<WorkspaceProvider><Probe id={null} /><Notices /></WorkspaceProvider>));
+    });
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const track = (promise: Promise<unknown>) => {
+      const outcome = { state: "open", error: "" };
+      promise.then(
+        () => { outcome.state = "done"; },
+        (reason: Error) => { outcome.state = "failed"; outcome.error = reason.message; },
+      );
+      return outcome;
+    };
+
+    it("asks that computer what became of it, and never sends it again", async () => {
+      lost();
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.decideApproval("session", "x", "allow")); });
+      expect(unsettled).toMatchObject([{ computer: "Tower", state: "checking" }]);
+      // Still out of reach, then still working on it, then done.
+      link.request
+        .mockRejectedValueOnce(new Error("Cannot reach your desktop. Check that Natsu is running."))
+        .mockResolvedValueOnce({ state: "running" })
+        .mockResolvedValueOnce({ state: "done", result: null });
+      await wait(1_000);
+      expect(unsettled).toHaveLength(1);
+      expect(outcome.state).toBe("open");
+      await wait(4_000);
+      expect(outcome.state).toBe("done");
+      expect(unsettled).toEqual([]);
+      expect(link.command).toHaveBeenCalledOnce();
+      expect(link.request.mock.calls).toEqual(Array(3).fill(
+        [link.pairing, "command.status", { commandId: "request-id" }],
+      ));
+    });
+
+    it("says when the computer never got it, and leaves trying again to the user", async () => {
+      lost();
+      link.request.mockResolvedValue({ state: "unknown" });
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.answerQuestion("session", 7, reply)); });
+      await wait(1_000);
+      expect(outcome).toEqual({ state: "failed", error: "Tower never received this. You can try again." });
+      expect(link.command).toHaveBeenCalledOnce();
+      expect(unsettled).toEqual([]);
+    });
+
+    it("admits it can't tell with a computer too old to ask", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      lost();
+      link.request.mockRejectedValue(new Error("Unsupported mobile operation"));
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.answerQuestion("session", 7, reply)); });
+      await wait(1_000);
+      expect(outcome.state).toBe("failed");
+      expect(outcome.error).toMatch(/^Result unknown/);
+      expect(link.request).toHaveBeenCalledOnce();
+    });
+
+    it("goes on asking the same computer after the user leaves it, and keeps a bad outcome for them", async () => {
+      lost();
+      link.request.mockResolvedValue({ state: "unknown" });
+      await act(async () => { track(workspace.answerQuestion("session", 7, reply)); });
+      act(() => root.render(<Notices />));
+      await wait(1_000);
+      expect(link.request).toHaveBeenCalledWith(link.pairing, "command.status", { commandId: "request-id" });
+      expect(unsettled).toMatchObject([{ state: "notReceived" }]);
+      act(() => dismissUnsettled(unsettled[0].id));
+      expect(unsettled).toEqual([]);
+    });
+
+    it("keeps what it still has to ask across a restart, without the message", async () => {
+      lost();
+      link.request.mockRejectedValue(new Error("connection lost"));
+      await act(async () => { track(workspace.sendMessage("session", "a secret plan")); });
+      const kept = link.storage.get("natsu.mobile.receipts")!;
+      expect(JSON.parse(kept)).toEqual([
+        { id: "request-id", scope: "desktop\nsession", computer: "Tower", state: "checking" },
+      ]);
+      // The app is gone, and with it everything but the storage.
+      act(() => abandonReceipts("desktop"));
+      await wait(10_000);
+      link.request.mockReset().mockResolvedValue({ state: "unknown" });
+      link.command.mockClear();
+      link.storage.set("natsu.mobile.receipts", kept);
+      const pairing = { ...link.pairing, desktop: { ...link.pairing.desktop } } as never;
+      await act(async () => { await resumeReceipts([pairing]); });
+      expect(unsettled).toMatchObject([{ state: "checking" }]);
+      await wait(1_000);
+      expect(link.request).toHaveBeenCalledExactlyOnceWith(pairing, "command.status", { commandId: "request-id" });
+      expect(link.command).not.toHaveBeenCalled();
+      expect(unsettled).toMatchObject([{ state: "notReceived" }]);
+      act(() => dismissUnsettled("request-id"));
+      expect(link.storage.get("natsu.mobile.receipts")).toBe("[]");
+    });
+
+    it("takes nothing up for a computer that is no longer paired", async () => {
+      link.storage.set("natsu.mobile.receipts", JSON.stringify([
+        { id: "old", scope: "stranger\nsession", computer: "Old", state: "checking" },
+      ]));
+      await act(async () => { await resumeReceipts([link.pairing as never]); });
+      await wait(10_000);
+      expect(unsettled).toEqual([]);
+      expect(link.request).not.toHaveBeenCalled();
+    });
+
+    it("stops asking a computer once it is unpaired", async () => {
+      lost();
+      link.request.mockRejectedValue(new Error("connection lost"));
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.answerQuestion("session", 7, reply)); });
+      await wait(1_000);
+      act(() => abandonReceipts("desktop"));
+      expect(unsettled).toEqual([]);
+      await wait(60_000);
+      expect(link.request).toHaveBeenCalledOnce();
+      expect(outcome.state).toBe("failed");
+    });
+
+    it("does not doubt a refusal", async () => {
+      link.command.mockRejectedValueOnce(new Error("This session is already running"));
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.answerQuestion("session", 7, reply)); });
+      expect(outcome).toEqual({ state: "failed", error: "This session is already running" });
+      expect(unsettled).toEqual([]);
+      expect(link.request).not.toHaveBeenCalled();
+    });
+
+    it("sends one command for the same request made twice at once", async () => {
+      const answer = deferred<null>();
+      link.command.mockReturnValue(answer.promise);
+      const both = Promise.all([
+        workspace.decideApproval("session", "y", "allow"),
+        workspace.decideApproval("session", "y", "allow"),
+      ]);
+      expect(link.command).toHaveBeenCalledOnce();
+      await act(async () => { answer.resolve(null); await both; });
+    });
   });
 
   it("uses native generations for display identity and protects replacements from old answers", async () => {

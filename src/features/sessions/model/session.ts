@@ -318,6 +318,18 @@ export type TurnMetrics = {
   cacheHitPercent?: number;
 };
 
+/**
+ * The whole of what an approval lets the agent do, for clients that decide
+ * away from the transcript. Its previews are shortened, so they cannot serve.
+ */
+export type ApprovalRequest = {
+  detail: string;
+  /** False when `detail` was cut or the provider gave none: nobody should allow it unread. */
+  complete: boolean;
+  /** False when the provider offers no way to allow just this one request. */
+  once?: false;
+};
+
 export type Block = {
   id: string;
   role: BlockRole;
@@ -362,6 +374,10 @@ export type Block = {
   approval?: {
     requestId: number;
     decided?: "allow" | "deny" | "cancelled";
+    /** What is being asked in full, while it waits. Missing in older sessions. */
+    request?: ApprovalRequest;
+    /** Which device decided, and when (epoch ms), where a host records it. */
+    by?: { device: string; at: number };
   };
   /** Inner activity of a delegated run. Present on Agent/Task tool blocks. */
   agentRun?: AgentRunMeta;

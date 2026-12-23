@@ -14,6 +14,7 @@ import {
 } from "../src/features/connections/model/protocol";
 import { HostEngine } from "./engine";
 import type { HostMobile } from "./mobile";
+import type { HostMobileAdmin } from "./mobile-admin";
 import { writeAttachmentChunk, readAttachmentChunk } from "./attachments";
 import type { LinkedWorkItem } from "../src/features/sessions/model/session";
 import { parseGithubWorkItemUrl } from "../src/features/sessions/model/sessionWorkItem";
@@ -141,7 +142,7 @@ export function createHostServer(
   providers: RemoteProvider[],
   lifecycle?: (request: IncomingMessage, response: ServerResponse) => void,
   /** Direct phone access: the relay's loopback route and its per-launch secret. */
-  mobile?: { host: HostMobile; secret: string },
+  mobile?: { host: HostMobile; secret: string; admin?: HostMobileAdmin },
 ) {
   const catalogs = new Map<
     string,
@@ -304,7 +305,9 @@ export function createHostServer(
                 "attachments.read",
                 "sessions.draft",
                 "sessions.plan",
+                ...(mobile?.admin ? ["mobile.access"] : []),
               ],
+              ...(mobile ? { mobileAccess: { enabled: !!mobile.host.config() } } : {}),
             };
             break;
           case "projects.list":
@@ -420,7 +423,9 @@ export function createHostServer(
             break;
           }
           case "commands.dispatch":
-            result = engine.command(params);
+            result = engine.command(params, {
+              device: engine.store.deviceName(token) ?? "Desktop",
+            });
             break;
           case "attachments.upload":
             result = writeAttachmentChunk(engine.store, params);
@@ -624,6 +629,15 @@ export function createHostServer(
               )) ?? null;
             break;
           }
+          case "mobile.status":
+          case "mobile.enable":
+          case "mobile.disable":
+          case "mobile.invite":
+          case "mobile.cancelInvite":
+          case "mobile.revoke":
+            if (!mobile?.admin) throw new Error("Unsupported host method");
+            result = await mobile.admin.request(input.method, params);
+            break;
           default:
             throw new Error("Unsupported host method");
         }
