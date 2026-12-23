@@ -26,6 +26,10 @@ for platform coverage.
 > below (plus Linux packaging checks) before M5 cutover sign-off and ADR-4
 > Tauri code cleanup. Update checkboxes with date, build revision, and notes as
 > each item is verified.
+>
+> **Update, 2026-12-23:** the owner decided to start the ADR-4 removal before
+> this gate is met. That decision does not pass any item below; the checks are
+> still required for M5 sign-off.
 
 ### 0. Automated CI and local pre-flight
 
