@@ -39,7 +39,7 @@ pub(super) enum Report {
     Offline,
     /// The host is from before phones could connect to it.
     Outdated,
-    Access(PhoneAccess),
+    Access(Box<PhoneAccess>),
     Failed(String),
 }
 
@@ -116,7 +116,7 @@ pub(super) fn read_report(
     remote
         .request(machine, "mobile.status", json!({}))
         .and_then(PhoneAccess::parse)
-        .map_or_else(Report::Failed, Report::Access)
+        .map_or_else(Report::Failed, |access| Report::Access(Box::new(access)))
 }
 
 /// An IP address of the host as `mobile.enable` takes it, with its port.
@@ -170,7 +170,7 @@ impl HostState {
             self.close_invite();
             self.notice = tr_fmt("{name} is paired.", &[("name", &name)]);
         }
-        self.report = Some(Report::Access(access));
+        self.report = Some(Report::Access(Box::new(access)));
     }
 
     /// Forgets the code without cancelling it on the host.
@@ -197,7 +197,7 @@ impl HostPhones {
             return;
         }
         match report {
-            Report::Access(access) => host.update(access),
+            Report::Access(access) => host.update(*access),
             report => host.report = Some(report),
         }
     }
@@ -1298,7 +1298,7 @@ mod tests {
     fn a_check_from_before_a_change_is_dropped_and_a_new_phone_uses_up_the_code() {
         let mut phones = HostPhones::default();
         let began = phones.revisions();
-        phones.checked("m".into(), Report::Access(access(&["a"])), &began);
+        phones.checked("m".into(), Report::Access(Box::new(access(&["a"]))), &began);
         phones.machines.get_mut("m").unwrap().revision += 1;
         phones.checked("m".into(), Report::Offline, &began);
         let host = phones.machines.get_mut("m").unwrap();
@@ -1363,7 +1363,7 @@ mod tests {
         });
         let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
         let status = |enabled: bool, paired: &str, tailscale: &str| {
-            Report::Access(
+            Report::Access(Box::new(
                 PhoneAccess::parse(json!({
                     "available": true, "enabled": enabled,
                     "addresses": [{"host": "fd7a::1", "port": 38416}],
@@ -1375,13 +1375,13 @@ mod tests {
                     "tailscale": {"state": tailscale},
                 }))
                 .unwrap(),
-            )
+            ))
         };
         for report in [
             Report::Offline,
             Report::Outdated,
             Report::Failed("refused".into()),
-            Report::Access(PhoneAccess::default()),
+            Report::Access(Box::default()),
             status(true, "pixel", "running"),
             status(false, "other", "missing"),
         ] {
