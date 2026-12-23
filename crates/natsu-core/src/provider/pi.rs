@@ -634,6 +634,9 @@ impl Protocol {
                             .into(),
                         detail: v["message"].as_str().unwrap_or("").into(),
                         can_remember: false,
+                        // An extension's confirmation is only its own words.
+                        request: super::approval_request::describe(&v["message"]),
+                        allow_once: true,
                     }));
                 } else if matches!(method, "select" | "input" | "editor") {
                     self.question(v["id"].clone(), "pi", v.clone(), &mut events, stdin)?;

@@ -11,6 +11,10 @@ pub struct Baseline {
     usage_limit: Value,
     /// The pending question as last sent, as JSON; "null" for none.
     question: String,
+    /// The waiting approvals as last sent, as JSON.
+    approvals: String,
+    /// The running turn as last sent; null for none.
+    run_id: Value,
     order: Vec<String>,
     turns: HashMap<String, String>,
 }
@@ -60,18 +64,22 @@ fn edits_between(before: &Value, after: &Value, path: &mut Vec<Value>, out: &mut
 /// the one live turn, not the whole transcript. Capable phones opt into field
 /// edits and text suffixes instead of a growing turn. The pending question
 /// comes with the first frame and again whenever it changes, null once it is
-/// answered. None when nothing changed.
+/// answered, and so do the waiting approvals and the running turn's ID. None when nothing changed.
 /// Usage state changes must publish even when no transcript row changes.
+#[allow(clippy::too_many_arguments)]
 pub fn update(
     baseline: Option<&Baseline>,
     busy: bool,
     older: bool,
     question: &Value,
+    approvals: &Value,
+    run_id: &Value,
     turns: &[Value],
     incremental: bool,
     usage_limit: &Value,
 ) -> Option<(Value, Baseline)> {
     let asked = question.to_string();
+    let waiting = approvals.to_string();
     let order: Vec<String> = turns
         .iter()
         .map(|turn| turn["id"].as_str().unwrap_or_default().to_string())
@@ -91,6 +99,8 @@ pub fn update(
             && baseline.older == older
             && baseline.usage_limit == *usage_limit
             && baseline.question == asked
+            && baseline.approvals == waiting
+            && baseline.run_id == *run_id
             && changed.is_empty()
             && baseline.order == order
         {
@@ -126,6 +136,12 @@ pub fn update(
     if baseline.is_none_or(|b| b.question != asked) {
         frame.insert("question".into(), question.clone());
     }
+    if baseline.is_none_or(|b| b.approvals != waiting) {
+        frame.insert("approvals".into(), approvals.clone());
+    }
+    if baseline.is_none_or(|b| b.run_id != *run_id) {
+        frame.insert("runId".into(), run_id.clone());
+    }
     frame.insert("turns".into(), Value::Array(replaced));
     if !patches.is_empty() {
         frame.insert("patches".into(), Value::Array(patches));
@@ -137,6 +153,8 @@ pub fn update(
             older,
             usage_limit: usage_limit.clone(),
             question: asked,
+            approvals: waiting,
+            run_id: run_id.clone(),
             order,
             turns: serialized,
         },
@@ -187,6 +205,8 @@ mod tests {
             true,
             false,
             &none,
+            &json!([]),
+            &Value::Null,
             &[turn("1", "hi")],
             false,
             &Value::Null,
@@ -198,6 +218,8 @@ mod tests {
             true,
             false,
             &none,
+            &json!([]),
+            &Value::Null,
             &[turn("1", "hi")],
             false,
             &Value::Null
@@ -208,6 +230,8 @@ mod tests {
             false,
             false,
             &none,
+            &json!([]),
+            &Value::Null,
             &[turn("1", "hi"), turn("2", "yo")],
             false,
             &Value::Null,
@@ -227,6 +251,8 @@ mod tests {
             true,
             false,
             &none,
+            &json!([]),
+            &Value::Null,
             &[turn("1", &long)],
             true,
             &Value::Null,
@@ -238,6 +264,8 @@ mod tests {
             true,
             false,
             &none,
+            &json!([]),
+            &Value::Null,
             &[turn("1", &grown)],
             true,
             &Value::Null,
@@ -254,8 +282,18 @@ mod tests {
     fn the_pending_question_comes_first_and_again_only_when_it_changes() {
         let turns = [turn("1", "hi")];
         let question = json!({"requestId": 7, "questions": []});
-        let (first, asked) =
-            update(None, true, false, &question, &turns, false, &Value::Null).unwrap();
+        let (first, asked) = update(
+            None,
+            true,
+            false,
+            &question,
+            &json!([]),
+            &Value::Null,
+            &turns,
+            false,
+            &Value::Null,
+        )
+        .unwrap();
         assert_eq!(first["question"], question);
         // Unchanged: nothing to send, and a frame for other reasons omits it.
         assert!(update(
@@ -263,6 +301,8 @@ mod tests {
             true,
             false,
             &question,
+            &json!([]),
+            &Value::Null,
             &turns,
             false,
             &Value::Null
@@ -273,6 +313,8 @@ mod tests {
             false,
             false,
             &question,
+            &json!([]),
+            &Value::Null,
             &turns,
             false,
             &Value::Null,
@@ -285,6 +327,8 @@ mod tests {
             true,
             false,
             &Value::Null,
+            &json!([]),
+            &Value::Null,
             &turns,
             false,
             &Value::Null,
@@ -295,6 +339,8 @@ mod tests {
             Some(&cleared),
             true,
             false,
+            &Value::Null,
+            &json!([]),
             &Value::Null,
             &turns,
             false,
@@ -316,13 +362,25 @@ mod tests {
     #[test]
     fn usage_state_changes_publish_without_transcript_changes() {
         let limit = json!({"token":"a", "resetsAt":123456, "resumeAtReset":false});
-        let (first, baseline) =
-            update(None, false, false, &Value::Null, &[], true, &limit).unwrap();
+        let (first, baseline) = update(
+            None,
+            false,
+            false,
+            &Value::Null,
+            &json!([]),
+            &Value::Null,
+            &[],
+            true,
+            &limit,
+        )
+        .unwrap();
         assert_eq!(first["usageLimit"], limit);
         assert!(update(
             Some(&baseline),
             false,
             false,
+            &Value::Null,
+            &json!([]),
             &Value::Null,
             &[],
             true,
@@ -335,6 +393,8 @@ mod tests {
             false,
             false,
             &Value::Null,
+            &json!([]),
+            &Value::Null,
             &[],
             true,
             &armed,
@@ -346,11 +406,40 @@ mod tests {
             false,
             false,
             &Value::Null,
+            &json!([]),
+            &Value::Null,
             &[],
             true,
             &Value::Null,
         )
         .unwrap();
         assert!(cleared["usageLimit"].is_null());
+    }
+
+    #[test]
+    fn waiting_approvals_come_first_and_again_only_when_they_change() {
+        let send = |baseline: Option<&Baseline>, approvals: &Value| {
+            update(
+                baseline,
+                true,
+                false,
+                &Value::Null,
+                approvals,
+                &json!("run"),
+                &[turn("1", "hi")],
+                true,
+                &Value::Null,
+            )
+        };
+        let (first, baseline) = send(None, &json!([])).unwrap();
+        assert_eq!(first["approvals"], json!([]));
+        assert_eq!(first["runId"], "run");
+        let asked = json!([{"instance": "a", "title": "Allow this command?"}]);
+        let (next, baseline) = send(Some(&baseline), &asked).unwrap();
+        assert_eq!(next["approvals"], asked);
+        assert!(next.get("runId").is_none(), "only when it changes");
+        assert!(send(Some(&baseline), &asked).is_none());
+        let (decided, _) = send(Some(&baseline), &json!([])).unwrap();
+        assert_eq!(decided["approvals"], json!([]));
     }
 }

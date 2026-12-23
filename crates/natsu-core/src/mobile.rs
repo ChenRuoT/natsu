@@ -9,5 +9,6 @@ pub mod watch;
 
 pub use host::{
     Device, Event, Invite, MobileHost, Push, PushRegistration, Request, Status, WatchStart,
+    APP_METHODS,
 };
 pub use natsu_mobile_link::Address;

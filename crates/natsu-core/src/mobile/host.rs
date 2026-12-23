@@ -18,7 +18,7 @@ use std::{
 use tokio::sync::oneshot;
 
 /// Methods the app answers. Pairing, leaving and the catalog are the host's.
-const APP_METHODS: &[&str] = &[
+pub const APP_METHODS: &[&str] = &[
     "conversation.read",
     "conversation.visualTab",
     "conversation.older",
@@ -39,6 +39,7 @@ const APP_METHODS: &[&str] = &[
     "session.resumeUsageAtReset",
     "session.answerQuestion",
     "session.keepQuestionOpen",
+    "session.decideApproval",
     "session.cancel",
     "session.rename",
     "session.delete",
@@ -51,6 +52,7 @@ const APP_METHODS: &[&str] = &[
     "mono.create",
     "mono.file",
     "mono.saveFile",
+    "command.status",
 ];
 /// Under the phone's own wait, so it hears why rather than timing out.
 const REPLY_WAIT: Duration = Duration::from_secs(25);
@@ -75,6 +77,17 @@ pub struct PushRegistration {
     pub token: String,
     #[serde(default)]
     pub disabled: Vec<String>,
+}
+impl PushRegistration {
+    /// Phones from before approvals and questions were separate categories
+    /// turn both off as `agentInput`.
+    fn takes(&self, category: &str) -> bool {
+        let input = matches!(category, "agentApproval" | "agentQuestion");
+        !self
+            .disabled
+            .iter()
+            .any(|off| off == category || (input && off == "agentInput"))
+    }
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,6 +136,9 @@ pub struct Invite {
 
 /// A phone request for the app to answer with [`Request::reply`].
 pub struct Request {
+    pub device_id: String,
+    /// The phone's name, to say who did it.
+    pub device: String,
     /// Scoped to the device, stable when the phone retries the same command.
     pub command_id: String,
     pub method: String,
@@ -130,9 +146,33 @@ pub struct Request {
     reply: oneshot::Sender<Result<Value, String>>,
 }
 impl Request {
+    /// The ID commands of this request's phone are kept under.
+    pub fn scoped(&self, command: &str) -> String {
+        scoped(&self.device_id, command)
+    }
+
+    /// A request outside a link, for the app's tests.
+    #[doc(hidden)]
+    pub fn fake(method: &str, params: Value) -> (Self, oneshot::Receiver<Result<Value, String>>) {
+        let (reply, receive) = oneshot::channel();
+        let request = Self {
+            device_id: "phone".into(),
+            device: "Pixel".into(),
+            command_id: scoped("phone", &uuid::Uuid::new_v4().to_string()),
+            method: method.into(),
+            params,
+            reply,
+        };
+        (request, receive)
+    }
+
     pub fn reply(self, result: Result<Value, String>) {
         let _ = self.reply.send(result);
     }
+}
+
+fn scoped(device: &str, command: &str) -> String {
+    format!("{device}:{command}")
 }
 
 /// A phone starts following a conversation. The app accepts or refuses it
@@ -311,6 +351,17 @@ impl MobileHost {
         }
     }
 
+    /// This desktop's own certificate fingerprint, as paired phones pin it.
+    pub fn fingerprint(&self) -> Option<String> {
+        self.inner
+            .lock()
+            .ok()?
+            .identity
+            .as_ref()?
+            .fingerprint()
+            .ok()
+    }
+
     /// Whether the app should keep its catalog published.
     pub fn enabled(&self) -> bool {
         self.inner.lock().is_ok_and(|inner| inner.config.enabled)
@@ -431,7 +482,7 @@ impl MobileHost {
             .devices
             .iter()
             .filter_map(|device| device.push.as_ref())
-            .filter(|push| !push.disabled.iter().any(|off| off == category))
+            .filter(|push| push.takes(category))
             .map(|push| push.token.clone())
             .collect()
     }
@@ -470,6 +521,14 @@ impl MobileHost {
                 inner.watches.remove(id);
                 Err(Push::Gone)
             }
+        }
+    }
+
+    /// Ends a watch the app no longer allows, after saying why.
+    pub fn end_watch(&self, id: &str, reason: &str) {
+        let _ = self.push(id, json!({"error": reason}));
+        if let Ok(mut inner) = self.inner.lock() {
+            inner.watches.remove(id);
         }
     }
 
@@ -704,7 +763,9 @@ impl MobileHost {
         let sent = self
             .events
             .try_send(Event::Request(Request {
-                command_id: format!("{}:{command_id}", device.id),
+                command_id: scoped(&device.id, command_id),
+                device_id: device.id.clone(),
+                device: device.name.clone(),
                 method: method.into(),
                 params,
                 reply,
@@ -1099,13 +1160,34 @@ mod tests {
         register(json!({"token":"ExponentPushToken[abc]","disabled":["agentFinished"]}))
             .await
             .unwrap();
-        assert_eq!(host.push_tokens("agentInput"), ["ExponentPushToken[abc]"]);
+        assert_eq!(
+            host.push_tokens("agentApproval"),
+            ["ExponentPushToken[abc]"]
+        );
         assert!(host.push_tokens("agentFinished").is_empty());
+        register(json!({"token":"ExponentPushToken[abc]","disabled":["agentApproval"]}))
+            .await
+            .unwrap();
+        assert!(host.push_tokens("agentApproval").is_empty());
+        assert_eq!(
+            host.push_tokens("agentQuestion"),
+            ["ExponentPushToken[abc]"]
+        );
+        // An older phone names the two as one.
+        register(json!({"token":"ExponentPushToken[abc]","disabled":["agentInput"]}))
+            .await
+            .unwrap();
+        assert!(host.push_tokens("agentApproval").is_empty());
+        assert!(host.push_tokens("agentQuestion").is_empty());
+        assert_eq!(
+            host.push_tokens("agentFinished"),
+            ["ExponentPushToken[abc]"]
+        );
         let saved = std::fs::read_to_string(&host.path).unwrap();
         assert!(saved.contains("ExponentPushToken[abc]"));
         host.forget_push_tokens(&["ExponentPushToken[abc]".into()])
             .unwrap();
-        assert!(host.push_tokens("agentInput").is_empty());
+        assert!(host.push_tokens("agentFinished").is_empty());
         std::fs::remove_dir_all(host.path.parent().unwrap()).unwrap();
     }
 }

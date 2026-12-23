@@ -1,6 +1,7 @@
 //! Remote host connections. The renderer receives machine metadata, never the
 //! saved bearer credential. Workspace requests never fall back to local calls.
 pub mod attachments;
+pub mod phones;
 pub mod protocol;
 mod ssh;
 pub mod ssh_askpass;
@@ -20,6 +21,7 @@ pub struct Connections {
     store: Mutex<()>,
     tunnels: Tunnels,
     jobs: Mutex<HashMap<String, Arc<Job>>>,
+    direct: phones::DirectHosts,
 }
 
 impl Connections {
@@ -30,7 +32,18 @@ impl Connections {
             store: Mutex::new(()),
             tunnels: Tunnels::default(),
             jobs: Mutex::new(HashMap::new()),
+            direct: phones::DirectHosts::open(data_dir.as_ref().join("remote-direct-access.json")),
         }
+    }
+
+    /// Whether phones reach this host themselves, as it last said. Answers
+    /// from memory, for hosts that are offline too.
+    pub fn direct_phone_access(&self, environment_id: &str) -> bool {
+        self.direct.contains(environment_id)
+    }
+
+    pub fn set_direct_phone_access(&self, environment_id: &str, direct: bool) {
+        self.direct.set(environment_id, direct);
     }
 
     fn store_path(&self) -> PathBuf {
@@ -321,6 +334,7 @@ impl Connections {
         {
             return Err("Enter the device token issued by natsu-host pair".into());
         }
+        let asked = self.direct.now();
         let descriptor = rpc(
             &endpoint,
             &token,
@@ -337,6 +351,8 @@ impl Connections {
             .filter(|s| !s.is_empty())
             .ok_or("Host identity is missing")?
             .to_string();
+        self.direct
+            .observe(&environment_id, "environment.describe", &descriptor, asked);
         let name = if name.trim().is_empty() {
             descriptor
                 .get("name")
@@ -419,6 +435,7 @@ impl Connections {
             .as_ref()
             .map(|lease| lease.endpoint.as_str())
             .unwrap_or(&machine.endpoint);
+        let asked = self.direct.now();
         let response = rpc(
             endpoint,
             &machine.token,
@@ -442,6 +459,8 @@ impl Connections {
         {
             return Err("Host identity changed. Add this machine again before continuing.".into());
         }
+        self.direct
+            .observe(&machine.environment_id, method, &result, asked);
         Ok(result)
     }
 }
@@ -480,6 +499,12 @@ fn supported_remote_method(method: &str) -> bool {
             | "git.index"
             | "git.fileDiff"
             | "git.action"
+            | "mobile.status"
+            | "mobile.enable"
+            | "mobile.disable"
+            | "mobile.invite"
+            | "mobile.cancelInvite"
+            | "mobile.revoke"
     )
 }
 

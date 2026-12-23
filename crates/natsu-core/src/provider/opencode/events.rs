@@ -475,6 +475,8 @@ impl State {
                             title: action.into(),
                             detail: permission.to_string(),
                             can_remember: false,
+                            request: super::super::approval_request::opencode(permission),
+                            allow_once: true,
                         }));
                     }
                 }

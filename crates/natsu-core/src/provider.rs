@@ -16,6 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod acp;
+mod approval_request;
 mod commands;
 pub use commands::{
     compact, discover_commands, native_invocation, native_prompt, prepare_prompt, supports_compact,
@@ -316,6 +317,8 @@ struct Protocol {
     begun: bool,
     done: bool,
     tools: HashMap<String, ToolCall>,
+    /// What each tool was announced to do, as an approval may only cite it.
+    announced: HashMap<String, serde_json::Map<String, Value>>,
     active_compaction: Option<String>,
     activities: tasks::Activities,
     /// Streaming tool id and its partial input JSON, by content block index.
@@ -357,6 +360,7 @@ impl Protocol {
             begun: false,
             done: false,
             tools: HashMap::new(),
+            announced: HashMap::new(),
             active_compaction: None,
             activities: tasks::Activities::default(),
             claude_tools: HashMap::new(),
@@ -735,6 +739,9 @@ impl Protocol {
                     "item/started" | "item/completed" => {
                         self.codex_tool(&p["item"], v["method"] == "item/completed", &mut events)
                     }
+                    "item/fileChange/patchUpdated" => {
+                        self.announce_changes(p["itemId"].as_str(), &p["changes"]);
+                    }
                     "thread/compacted" if self.active_compaction.is_some() => {
                         self.compaction(None, ToolState::Completed, &mut events);
                     }
@@ -1102,6 +1109,17 @@ impl Protocol {
         events: &mut Vec<Event>,
     ) -> Result<(), String> {
         let id = wire.to_string();
+        let full = if kind == "claude" {
+            approval_request::describe(&request["input"])
+        } else {
+            let changes = request["itemId"]
+                .as_str()
+                .and_then(|id| self.announced.get(id)?.get("changes"));
+            approval_request::codex(kind, &request, changes)
+        };
+        let allow_once = request["availableDecisions"]
+            .as_array()
+            .is_none_or(|decisions| decisions.iter().any(|decision| decision == "accept"));
         let title = if kind == "claude" {
             format!("Allow {}?", request["tool_name"].as_str().unwrap_or("tool"))
         } else if kind.contains("fileChange") || kind == "applyPatchApproval" {
@@ -1169,6 +1187,8 @@ impl Protocol {
             title,
             detail,
             can_remember: self.request.kind != Kind::Codex && !file_change,
+            request: full,
+            allow_once,
         }));
         Ok(())
     }
@@ -1255,6 +1275,14 @@ impl Protocol {
             write_json(stdin, json!({"id":wire,"result":result}))
         }
     }
+    fn announce_changes(&mut self, item: Option<&str>, changes: &Value) {
+        if let Some(item) = item.filter(|_| changes.is_array()) {
+            self.announced
+                .entry(item.into())
+                .or_default()
+                .insert("changes".into(), changes.clone());
+        }
+    }
     fn codex_tool(&mut self, item: &Value, completed: bool, events: &mut Vec<Event>) {
         let name = item["type"].as_str().unwrap_or("");
         if name == "contextCompaction" {
@@ -1319,6 +1347,12 @@ impl Protocol {
             }
             tool.input = input.to_string();
         }
+        if name == "fileChange" {
+            self.announce_changes(Some(id), &item["changes"]);
+        }
+        let Some(tool) = self.tools.get_mut(id) else {
+            return;
+        };
         if let Some(changes) = item["changes"].as_array().filter(|_| name == "fileChange") {
             tool.input = json!({
                 "path": changes.first().and_then(|c| c["path"].as_str()).unwrap_or("Files"),
@@ -1781,7 +1815,9 @@ fn run_operation(
             if !interrupted {
                 if let Some(controls) = &controls {
                     while let Ok(control) = controls.try_recv() {
-                        if let Decision::Steer(message) = control.decision {
+                        if let Decision::Note(text) = control.decision {
+                            pending.push(Decision::note(text));
+                        } else if let Decision::Steer(message) = control.decision {
                             let id = message.id.clone();
                             match protocol.steer(message, &mut stdin) {
                                 Ok(events) => pending.extend(events),

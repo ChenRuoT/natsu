@@ -33,6 +33,8 @@ impl Protocol {
             title,
             detail: String::new(),
             can_remember: false,
+            request: None,
+            allow_once: true,
         }));
         Ok(())
     }
