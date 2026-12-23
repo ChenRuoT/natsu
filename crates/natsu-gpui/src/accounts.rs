@@ -1,4 +1,5 @@
 //! Shared provider accounts, identities and per-account subscription snapshots.
+pub(crate) mod claude_quota;
 mod masked;
 pub(crate) mod resets;
 mod signin;
@@ -37,6 +38,7 @@ pub(crate) fn install(store: Database, cx: &mut App) {
     }
     let (root, book) = locked(&store)
         .map(|s| {
+            claude_quota::restore(&s, usage::now_ms());
             (
                 s.data_dir().map(Path::to_path_buf),
                 s.provider_accounts().unwrap_or_default(),
@@ -221,6 +223,7 @@ pub(crate) struct Accounts {
     pub root: PathBuf,
     pub usage: HashMap<Key, Cached>,
     pub reset_actions: HashMap<Key, resets::ResetAction>,
+    claude_query: claude_quota::QuotaQuery,
     pub identities: HashMap<(Kind, String), accounts::Identity>,
     identity_loading: std::collections::HashSet<(Kind, String)>,
     identity_generation: HashMap<(Kind, String), u64>,
@@ -248,7 +251,7 @@ impl Accounts {
                 cx.background_executor().timer(Duration::from_secs(5)).await;
                 if this
                     .update(cx, |this, cx| {
-                        let synced = this.sync_claude_token_windows();
+                        let synced = this.sync_claude_token_windows(cx);
                         if tick % 6 == 0 {
                             let keys: Vec<_> = this.usage.keys().cloned().collect();
                             for key in keys {
@@ -272,6 +275,7 @@ impl Accounts {
             sample_revision: 0,
             usage: HashMap::new(),
             reset_actions: HashMap::new(),
+            claude_query: Default::default(),
             identities: HashMap::new(),
             identity_loading: Default::default(),
             identity_generation: Default::default(),
@@ -292,47 +296,32 @@ impl Accounts {
     }
     /// A default Claude account signed in with a token gets its plan windows
     /// only from the CLI's own stream; copy the latest into its snapshot.
-    fn sync_claude_token_windows(&mut self) -> bool {
+    fn sync_claude_token_windows(&mut self, cx: &mut Context<Self>) -> bool {
         let key = Key::new(Kind::Claude, self.profile(accounts::DEFAULT), None);
-        let (synced, snapshot_to_persist) = {
-            let Some(snapshot) = self
-                .usage
-                .get_mut(&key)
-                .and_then(|state| state.snapshot.as_mut())
-                .filter(|s| s.claude_auth == Some(usage::ClaudeAuth::OauthToken))
-            else {
-                return false;
-            };
-            let (windows, updated_at) = usage::claude_token_windows(usage::now_ms());
-            if windows == snapshot.windows {
-                return false;
-            }
-            snapshot.windows = windows;
-            if updated_at > 0 {
-                snapshot.updated_at = updated_at;
-            }
-            (true, snapshot.clone())
+        let Some(snapshot) = self
+            .usage
+            .get_mut(&key)
+            .and_then(|state| state.snapshot.as_mut())
+            .filter(|s| s.claude_auth == Some(usage::ClaudeAuth::OauthToken))
+        else {
+            return false;
         };
-        if synced {
-            // Note: `sync_claude_token_windows` runs on the timer inside `update`.
-            let records = usage::snapshot_samples(
-                key.kind.id(),
-                &key.profile.id,
-                &key.billing,
-                &snapshot_to_persist,
-            );
-            if !records.is_empty() && !cfg!(test) {
-                let store = self.store.clone();
-                std::thread::spawn(move || {
-                    if let Ok(store) = locked(&store)
-                        && let Err(err) = store.record_quota_samples(&records)
-                    {
-                        eprintln!("Failed to persist Claude token quota samples: {err}");
-                    }
-                });
-            }
+        let (windows, updated_at) = usage::claude_token_windows(usage::now_ms());
+        let newer = updated_at > snapshot.updated_at;
+        if windows == snapshot.windows && !newer {
+            return false;
         }
-        synced
+        snapshot.windows = windows;
+        if updated_at > 0 {
+            snapshot.updated_at = updated_at;
+        }
+        let snapshot = snapshot.clone();
+        if newer {
+            // A session's reading answers what the failed query asked.
+            self.close_quota_notice(cx);
+        }
+        self.persist_samples(&key, &snapshot, cx);
+        true
     }
     /// The identity to show for an account. A default Claude account that
     /// signs in without claude.ai has none: the CLI's saved profile may
@@ -950,6 +939,7 @@ impl Accounts {
     fn invalidate(&mut self, kind: Kind, id: &str, cx: &mut Context<Self>) {
         if kind == Kind::Claude && id == accounts::DEFAULT {
             usage::clear_claude_token_windows();
+            self.claude_query = Default::default();
         }
         self.reset_actions
             .retain(|key, _| key.kind != kind || key.profile.id != id);
@@ -1226,7 +1216,7 @@ mod tests {
         ));
         cx.update(|cx| install(store, cx));
         let center = cx.update(|cx| get(cx).unwrap());
-        center.update(cx, |center, _| {
+        center.update(cx, |center, cx| {
             center.identities.insert(
                 (Kind::Claude, accounts::DEFAULT.into()),
                 accounts::Identity {
@@ -1257,7 +1247,7 @@ mod tests {
                     .is_none()
             );
             // Only a token login takes streamed windows.
-            assert!(!center.sync_claude_token_windows());
+            assert!(!center.sync_claude_token_windows(cx));
             center
                 .usage
                 .get_mut(&key)

@@ -11,7 +11,11 @@ mod trend;
 pub(crate) mod widgets;
 
 use crate::{
-    accounts::{self, Accounts, Cached, Key, resets},
+    accounts::{
+        self, Accounts, Cached, Key,
+        claude_quota::{Answer, notice_view},
+        resets,
+    },
     popover::AnchorSlot,
     settings::charts::{Choice, metric_tile, segmented, toolbar_action},
     swarm::Tip,
@@ -90,6 +94,15 @@ impl AccountEntry {
     }
 }
 
+/// Where the question about reading Claude's quota appears: by the Refresh
+/// that raised it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum QueryPlace {
+    Page,
+    #[default]
+    Provider,
+}
+
 #[derive(Default)]
 struct Overview {
     soonest_eta: Option<(i64, String, Risk)>,
@@ -105,6 +118,8 @@ pub(crate) struct PlanLimits {
     mask_emails: bool,
     project: String,
     confirm_reset: Option<(Key, String)>,
+    confirm_query: bool,
+    query_place: QueryPlace,
     revealed_emails: HashSet<(Kind, String)>,
     expanded_windows: HashSet<QuotaSampleKey>,
     history: HashMap<QuotaSampleKey, Vec<QuotaSample>>,
@@ -161,6 +176,8 @@ impl PlanLimits {
             mask_emails,
             project,
             confirm_reset: None,
+            confirm_query: false,
+            query_place: QueryPlace::default(),
             revealed_emails: Default::default(),
             expanded_windows: Default::default(),
             history: HashMap::new(),
@@ -268,6 +285,7 @@ impl PlanLimits {
                 self.refresh_provider_inner(center, kind, true, cx);
             }
         });
+        self.ask_for_quota(Kind::Claude, QueryPlace::Page, cx);
         cx.notify();
     }
 
@@ -278,7 +296,43 @@ impl PlanLimits {
         center.update(cx, |center, cx| {
             self.refresh_provider_inner(center, kind, true, cx);
         });
+        self.ask_for_quota(kind, QueryPlace::Provider, cx);
         cx.notify();
+    }
+
+    /// A Claude token login reports its quota only in a reply. Refresh has
+    /// checked the login; ask before sending the message that reads the rest.
+    fn ask_for_quota(&mut self, kind: Kind, place: QueryPlace, cx: &gpui::App) {
+        if accounts::get(cx).is_some_and(|center| center.read(cx).may_ask_for_quota(kind)) {
+            self.confirm_query = true;
+            self.query_place = place;
+        }
+    }
+
+    fn query_notice(&self, place: QueryPlace, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.query_place != place {
+            return None;
+        }
+        let notice = accounts::get(cx)?
+            .read(cx)
+            .quota_notice(self.confirm_query)?;
+        let this = cx.weak_entity();
+        Some(
+            notice_view("limits-claude-quota", notice, move |answer, _, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.confirm_query = answer == Answer::Retry;
+                    if let Some(center) = accounts::get(cx) {
+                        center.update(cx, |center, cx| match answer {
+                            Answer::Send => center.query_claude_quota(cx),
+                            Answer::Close => center.close_quota_notice(cx),
+                            Answer::Retry => {}
+                        });
+                    }
+                    cx.notify();
+                });
+            })
+            .into_any_element(),
+        )
     }
 
     fn refresh_provider_inner(
@@ -685,6 +739,10 @@ impl Render for PlanLimits {
             .min_w_0()
             .child(self.frame.layout_probe())
             .child(self.toolbar(any_fetching, cx))
+            .children(
+                self.query_notice(QueryPlace::Page, cx)
+                    .map(|notice| div().mt_3().child(notice)),
+            )
             .child(self.overview_tiles(&overview, now))
             .child(self.updated_line(&overview, any_fetching, now))
             .children(trend)

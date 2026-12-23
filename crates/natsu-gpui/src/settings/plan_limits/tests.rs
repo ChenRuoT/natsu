@@ -413,3 +413,78 @@ fn expanding_window_loads_burndown_curve_and_degrades_gracefully(cx: &mut TestAp
     // Clean up temp test dir.
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[gpui::test]
+fn refreshing_a_claude_token_login_asks_before_sending_a_message(cx: &mut TestAppContext) {
+    let center = install_accounts(cx);
+    let now = usage::now_ms();
+    let reading = Window {
+        used_percent: 41.,
+        minutes: 300,
+        resets_at: Some(now + 2 * 60 * 60_000),
+    };
+    center.update(cx, |center, cx| {
+        let key = Key::new(Kind::Claude, center.profile(core_accounts::DEFAULT), None);
+        center.usage.entry(key).or_default().complete(Ok(Snapshot {
+            windows: vec![reading.clone()],
+            updated_at: now,
+            claude_auth: Some(usage::ClaudeAuth::OauthToken),
+            ..Default::default()
+        }));
+        cx.notify();
+    });
+    let window = open_limits_settings(cx);
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    let click = |visual: &mut VisualTestContext, selector: &'static str| {
+        let bounds = visual.debug_bounds(selector).expect(selector);
+        visual.simulate_click(bounds.center(), Default::default());
+        visual.run_until_parked();
+    };
+    assert!(visual.debug_bounds("limits-claude-quota").is_none());
+
+    // Another provider's Refresh asks nothing; Cancel sends nothing.
+    click(visual, "limits-refresh-codex");
+    assert!(visual.debug_bounds("limits-claude-quota").is_none());
+    click(visual, "limits-refresh-claude");
+    assert!(visual.debug_bounds("limits-claude-quota").is_some());
+    click(visual, "claude-quota-close");
+    assert!(visual.debug_bounds("limits-claude-quota").is_none());
+    assert_eq!(center.read_with(visual, |c, _| c.quota_notice(false)), None);
+
+    // A failed query (tests never send one) keeps the reading and says why.
+    click(visual, "limits-refresh-claude");
+    click(visual, "claude-quota-send");
+    assert!(matches!(
+        center.read_with(visual, |c, _| c.quota_notice(false)),
+        Some(accounts::claude_quota::Notice::Failed {
+            has_reading: true,
+            ..
+        })
+    ));
+    assert!(
+        visual
+            .debug_bounds("limits-window-claude-window:300m")
+            .is_some()
+    );
+    // Trying again asks again.
+    click(visual, "claude-quota-send");
+    let confirming = window
+        .update(visual, |v, _, cx| {
+            v.plan_limits.clone().unwrap().read(cx).confirm_query
+        })
+        .unwrap();
+    assert!(confirming);
+    click(visual, "claude-quota-close");
+    assert!(visual.debug_bounds("limits-claude-quota").is_none());
+
+    // Refresh for every provider asks at the top of the page.
+    let view = window
+        .update(visual, |v, _, _| v.plan_limits.clone().unwrap())
+        .unwrap();
+    view.update(visual, |page, cx| page.refresh_all(cx));
+    visual.run_until_parked();
+    let notice = visual.debug_bounds("limits-claude-quota").unwrap();
+    let row = visual.debug_bounds("limits-provider-claude").unwrap();
+    assert!(notice.bottom() < row.top());
+}

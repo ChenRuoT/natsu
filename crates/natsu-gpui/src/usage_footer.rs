@@ -65,6 +65,7 @@ pub(crate) struct UsageFooter {
     session: Option<i64>,
     show_accounts: bool,
     confirm_reset: Option<String>,
+    confirm_query: bool,
     _accounts_observation: Option<gpui::Subscription>,
     _account_events: Option<gpui::Subscription>,
     cache: [CachedUsage; Kind::ALL.len()],
@@ -98,6 +99,7 @@ impl UsageFooter {
             self.open = false;
             self.show_accounts = false;
             self.confirm_reset = None;
+            self.confirm_query = false;
             self.cache[index(kind)] = Default::default();
             self.refresh(false, cx);
             cx.notify();
@@ -159,6 +161,7 @@ impl UsageFooter {
             session: None,
             show_accounts: false,
             confirm_reset: None,
+            confirm_query: false,
             _accounts_observation: observation,
             cache: Default::default(),
             anchor: AnchorSlot::default(),
@@ -251,6 +254,49 @@ impl UsageFooter {
         .detach();
         cx.notify();
     }
+    /// The Refresh button. A Claude token login reports its quota only in a
+    /// reply, so the details open to ask before sending a message for it.
+    fn refresh_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh(true, cx);
+        let asks = self.key.profile.id == natsu_core::accounts::DEFAULT
+            && crate::accounts::get(cx)
+                .is_some_and(|center| center.read(cx).asks_for_quota(self.kind));
+        if asks {
+            if !self.open {
+                self.toggle(window, cx);
+            }
+            self.show_accounts = false;
+            self.confirm_query = true;
+            cx.notify();
+        }
+    }
+    fn query_notice(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        use crate::accounts::claude_quota::{Answer, notice_view};
+        if self.kind != Kind::Claude || self.key.profile.id != natsu_core::accounts::DEFAULT {
+            return None;
+        }
+        let notice = crate::accounts::get(cx)?
+            .read(cx)
+            .quota_notice(self.confirm_query)?;
+        let this = cx.weak_entity();
+        Some(
+            notice_view("usage-claude-quota", notice, move |answer, _, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    this.confirm_query = answer == Answer::Retry;
+                    if let Some(center) = crate::accounts::get(cx) {
+                        center.update(cx, |center, cx| match answer {
+                            Answer::Send => center.query_claude_quota(cx),
+                            Answer::Close => center.close_quota_notice(cx),
+                            Answer::Retry => {}
+                        });
+                    }
+                    cx.notify();
+                });
+            })
+            .mb_2()
+            .into_any_element(),
+        )
+    }
     #[cfg(test)]
     pub(crate) fn kind(&self) -> Kind {
         self.kind
@@ -287,6 +333,7 @@ impl UsageFooter {
         }
         self.open = false;
         self.confirm_reset = None;
+        self.confirm_query = false;
         window.focus(self.previous_focus.as_ref().unwrap_or(&self.trigger), cx);
         cx.notify();
     }
@@ -519,6 +566,7 @@ impl UsageFooter {
                     )
                 },
             )
+            .children(self.query_notice(cx))
             .when(!has_windows && !self.has_banked_resets(), |d| {
                 let loading = state.fetching || (state.snapshot.is_none() && state.error.is_none());
                 d.child(
@@ -540,7 +588,7 @@ impl UsageFooter {
                                     tr("Loading usage…")
                                 } else if self.claude_auth() == Some(usage::ClaudeAuth::OauthToken)
                                 {
-                                    tr("Waiting for usage from a Claude session")
+                                    tr("Signed in with a Claude token. Refresh to read its quota.")
                                 } else if state.error.as_ref().is_some_and(|e| e.unavailable) {
                                     tr("Not connected")
                                 } else {
@@ -1045,8 +1093,10 @@ impl Render for UsageFooter {
                     .opacity(if fetching { 0.5 } else { 1. })
                     .when(!fetching, |d| d.hover(|s| s.bg(content(0.1))))
                     .child(icon("refresh", 12.))
-                    .on_click(cx.listener(|this, _, _, cx| this.refresh(true, cx)))
-                    .on_action(cx.listener(|this, _: &RefreshUsage, _, cx| this.refresh(true, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.refresh_now(window, cx)))
+                    .on_action(cx.listener(|this, _: &RefreshUsage, window, cx| {
+                        this.refresh_now(window, cx)
+                    })),
             )
             .when(self.open, |d| {
                 d.child(

@@ -3,7 +3,10 @@
 pub mod antigravity;
 pub(crate) mod claude;
 pub use claude::{
-    clear_token_windows as clear_claude_token_windows, token_windows as claude_token_windows,
+    clear_token_windows as clear_claude_token_windows, query as claude_query,
+    query_token_windows as query_claude_token_windows,
+    record_stream_windows as record_claude_token_windows,
+    restore_token_windows as restore_claude_token_windows, token_windows as claude_token_windows,
     ClaudeAuth,
 };
 mod devin;

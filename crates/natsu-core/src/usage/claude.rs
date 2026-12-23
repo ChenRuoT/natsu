@@ -146,6 +146,100 @@ pub(super) fn fetch_for(profile: &crate::accounts::Profile) -> Result<Snapshot, 
     parse_claude(&value)
 }
 
+/// Why a quota query gave no reading. English source text, as `ClaudeAuth`.
+pub mod query {
+    pub const NOT_TOKEN: &str = "Claude is no longer signed in with a token.";
+    pub const LOGIN_UNKNOWN: &str = "Could not check how Claude is signed in.";
+    pub const TIMED_OUT: &str = "Claude did not answer in time.";
+    pub const NO_FIGURES: &str = "Claude answered without quota figures.";
+    pub const ALL: [&str; 4] = [NOT_TOKEN, LOGIN_UNKNOWN, TIMED_OUT, NO_FIGURES];
+}
+
+/// Read a token login's plan windows by sending the shortest message the CLI
+/// can: they come only with a reply. It spends a little of the plan and may
+/// start a 5-hour window, so only call this when the user has agreed to it.
+/// The caller keeps the result with `record_stream_windows`.
+pub fn query_token_windows(profile: &crate::accounts::Profile) -> Result<Vec<Window>, String> {
+    use crate::accounts::login;
+    // The login may have changed since it was shown; another one is not asked.
+    match default_auth_status(profile) {
+        Some(AuthStatus::Other(ClaudeAuth::OauthToken)) => {}
+        Some(_) => return Err(query::NOT_TOKEN.into()),
+        None => return Err(query::LOGIN_UNKNOWN.into()),
+    }
+    // Away from any project, so no CLAUDE.md joins the message.
+    let cwd = crate::provider::harness_scratch_dir()?;
+    let output = login::cli_output_in(
+        crate::provider::Kind::Claude,
+        QUERY_ARGS,
+        profile,
+        Some(&cwd),
+        Duration::from_secs(60),
+    )
+    .map_err(|error| match error.as_str() {
+        login::TIMED_OUT => query::TIMED_OUT.into(),
+        _ => error,
+    })?;
+    parse_query(&output)
+}
+
+/// User settings stay on because they may hold the token or a proxy.
+const QUERY_ARGS: &[&str] = &[
+    "--print",
+    "hi",
+    "--verbose",
+    "--output-format",
+    "stream-json",
+    "--model",
+    "haiku",
+    "--system-prompt",
+    "Reply: ok",
+    "--tools",
+    "",
+    "--max-turns",
+    "1",
+    "--no-session-persistence",
+    "--disable-slash-commands",
+    "--strict-mcp-config",
+    "--mcp-config",
+    "{\"mcpServers\":{}}",
+    "--setting-sources",
+    "user",
+    "--settings",
+    "{\"disableAllHooks\":true}",
+];
+
+/// The windows a query's stream-json output reported. A refused turn (a used
+/// up window, say) still reports them, so its error counts only without any.
+fn parse_query(output: &str) -> Result<Vec<Window>, String> {
+    let mut windows: Vec<Window> = Vec::new();
+    let mut error = None;
+    for frame in output
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+    {
+        match frame["type"].as_str() {
+            Some("rate_limit_event") => {
+                for window in stream_windows(&frame) {
+                    windows.retain(|w| w.minutes != window.minutes);
+                    windows.push(window);
+                }
+            }
+            Some("result") if frame["is_error"] == true => {
+                error = frame["result"]
+                    .as_str()
+                    .map(crate::accounts::login::safe_detail)
+                    .filter(|detail| !detail.is_empty());
+            }
+            _ => {}
+        }
+    }
+    if windows.is_empty() {
+        return Err(error.unwrap_or_else(|| query::NO_FIGURES.into()));
+    }
+    Ok(windows)
+}
+
 /// Follow the default account's probed login. An unknown probe says nothing
 /// about it, so the streamed windows and token-login state stay as they were.
 fn note_probe(default: bool, status: Option<AuthStatus>) {
@@ -238,6 +332,14 @@ pub fn record_stream_windows(windows: Vec<Window>, now: i64) {
         }
     }
     state.updated_at = now;
+}
+
+/// Start from the last saved reading, until the CLI streams a newer one.
+/// A login that is known not to be a token takes none.
+pub fn restore_token_windows(windows: Vec<Window>, recorded_at: i64) {
+    if token_state().updated_at == 0 {
+        record_stream_windows(windows, recorded_at);
+    }
 }
 
 /// The streamed windows still running, and when they arrived (0 if never).
@@ -533,6 +635,56 @@ mod tests {
         token_login(true);
         record_stream_windows(vec![window(300, None)], 800);
         assert_eq!(token_windows(0).1, 800);
+        token_login(false);
+    }
+    #[test]
+    fn a_query_reads_the_windows_or_says_why_not() {
+        let event = r#"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":0.45,"resetsAt":1798014600},"seven_day":{"utilization":0.41,"resetsAt":1798376400}}}}"#;
+        let ok = r#"{"type":"result","is_error":false,"result":"ok"}"#;
+        let refused =
+            r#"{"type":"result","is_error":true,"result":"Not logged in · Please run /login"}"#;
+        let windows = parse_query(&format!("warning: not json\n{event}\r\n{ok}\n")).unwrap();
+        assert_eq!(
+            windows
+                .iter()
+                .map(|w| (w.minutes, w.used_percent.round(), w.resets_at))
+                .collect::<Vec<_>>(),
+            [
+                (300, 45., Some(1_798_014_600_000)),
+                (10_080, 41., Some(1_798_376_400_000))
+            ]
+        );
+        // A repeated event replaces the first; an error does not hide it.
+        let twice = format!("{event}\n{}\n{refused}", event.replace("0.45", "1.0"));
+        let windows = parse_query(&twice).unwrap();
+        assert_eq!(windows.len(), 2);
+        assert!(windows
+            .iter()
+            .any(|w| w.minutes == 300 && w.used_percent == 100.));
+        assert_eq!(
+            parse_query(refused).unwrap_err(),
+            "Not logged in · Please run /login"
+        );
+        assert_eq!(parse_query(ok).unwrap_err(), query::NO_FIGURES);
+        assert_eq!(parse_query("").unwrap_err(), query::NO_FIGURES);
+    }
+    #[test]
+    fn a_saved_reading_is_restored_only_before_a_newer_one() {
+        let _lock = TOKEN_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let window = |used_percent| Window {
+            used_percent,
+            minutes: 300,
+            resets_at: Some(5_000),
+        };
+        token_login(false);
+        restore_token_windows(vec![window(10.)], 400);
+        assert_eq!(token_windows(0), (Vec::new(), 0));
+        token_login(true);
+        restore_token_windows(vec![window(10.)], 400);
+        assert_eq!(token_windows(0), (vec![window(10.)], 400));
+        record_stream_windows(vec![window(20.)], 500);
+        restore_token_windows(vec![window(10.)], 600);
+        assert_eq!(token_windows(0), (vec![window(20.)], 500));
         token_login(false);
     }
     #[test]

@@ -2,7 +2,7 @@
 //! the burndown curve under a selected one. Below it, the providers with
 //! nothing to show.
 use super::{
-    AccountEntry, FilterMode, PlanLimits, PlanLimitsEvent, error_text, mask_email,
+    AccountEntry, FilterMode, PlanLimits, PlanLimitsEvent, QueryPlace, error_text, mask_email,
     widgets::{
         account_label, duration_text, format_clock_time, group_title, pace_bar, rate_text,
         recorded_samples, risk_ink, status_mark, window_title,
@@ -295,6 +295,7 @@ impl PlanLimits {
         let label = tr_fmt("Refresh {provider} limits", &[("provider", &kind.label())]);
         div()
             .id(SharedString::from(format!("limits-refresh-{}", kind.id())))
+            .debug_selector(move || format!("limits-refresh-{}", kind.id()))
             .role(Role::Button)
             .aria_label(label.clone())
             .tip(label)
@@ -396,6 +397,16 @@ impl PlanLimits {
         let snapshot = entry.state.snapshot.as_ref();
         let has_quota = snapshot.is_some_and(|s| !s.windows.is_empty() || !s.groups.is_empty());
 
+        if entry.kind == Kind::Claude && entry.id == core_accounts::DEFAULT {
+            rows.extend(self.query_notice(QueryPlace::Provider, cx).map(|notice| {
+                div()
+                    .pl(px(8. + INSET))
+                    .pr_2()
+                    .pb_2()
+                    .child(notice)
+                    .into_any_element()
+            }));
+        }
         if let Some(error) = &entry.state.error {
             let title = if has_quota {
                 tr("Refresh failed — showing last snapshot:")
@@ -436,6 +447,9 @@ impl PlanLimits {
                 block_row()
                     .text_color(content(0.45))
                     .child(match snapshot.and_then(|s| s.claude_auth) {
+                        Some(usage::ClaudeAuth::OauthToken) => {
+                            tr("Signed in with a Claude token. Refresh to read its quota.")
+                        }
                         Some(auth) => tr(auth.label()),
                         None if entry.state.fetching => tr("Loading usage…"),
                         None => tr("No quota snapshot loaded yet. Click Refresh to check."),
