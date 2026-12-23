@@ -235,7 +235,11 @@ pub(crate) fn block_launches(blocks: &[Value]) -> Vec<Vec<Value>> {
     }
     for (index, id) in sent {
         if let Some(value) = known.get(&id) {
-            result[index].push(value.clone());
+            // A send target is a pre-existing user session, not a launch
+            // this Mono owns; mark it so recovery cannot hide/stop it.
+            let mut value = value.clone();
+            value["owned"] = json!(false);
+            result[index].push(value);
         }
     }
     result
@@ -270,6 +274,7 @@ impl super::Mono {
                 launch.notify_on_complete = previous.notify_on_complete;
                 launch.completed = previous.completed;
                 launch.dismissed = previous.dismissed;
+                launch.owned = previous.owned;
             }
         }
         self.documents.retain(|d| {

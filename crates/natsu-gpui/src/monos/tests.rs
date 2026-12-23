@@ -2628,6 +2628,7 @@ fn completion_report_flags_an_interrupted_child_and_names_its_project(cx: &mut T
             notify_on_complete: true,
             completed: false,
             dismissed: false,
+            owned: true,
         });
         m.check_completions(cx);
     });

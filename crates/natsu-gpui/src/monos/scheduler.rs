@@ -1420,9 +1420,11 @@ impl Monos {
                 .iter_mut()
                 .flat_map(|m| m.launches.iter_mut())
                 .filter(|l| (l.origin_turn >> 32) as i64 == id && !l.completed && !l.dismissed)
-                .map(|l| {
+                .filter_map(|l| {
                     l.dismissed = true;
-                    l.session_id
+                    // Non-owned sessions belong to the user: detach the
+                    // subscription instead of stopping their work.
+                    l.owned.then_some(l.session_id)
                 })
                 .collect::<Vec<_>>();
             if let Some(owner) = self.owner.upgrade() {

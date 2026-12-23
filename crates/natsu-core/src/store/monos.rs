@@ -237,6 +237,7 @@ impl Store {
                     notify_on_complete: false,
                     completed: true,
                     dismissed: false,
+                    owned: value["owned"].as_bool().unwrap_or(true),
                 });
             }
         }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::swarm::Tip;
 use crate::{
     pickers::{ModelList, ModelPicked},
     popover::{MenuAction, MenuItem, MenuStyle, Side},
@@ -1069,13 +1070,24 @@ impl Monos {
             .flex()
             .items_center()
             .gap(px(2.))
-            .child(self.overview_controls(true, window, cx))
+            .child(
+                self.overview_controls(
+                    self.owner
+                        .upgrade()
+                        .map(|o| o.read(cx).workspace.right_panel_width)
+                        .unwrap_or(0.)
+                        >= 340. + crate::shell::corner_controls_width(window),
+                    window,
+                    cx,
+                ),
+            )
             .child(
                 div()
                     .id("original-hide-mono-overview")
                     .debug_selector(|| "original-hide-mono-overview".into())
                     .role(Role::Button)
                     .aria_label(tr("Hide overview"))
+                    .tip(tr("Hide overview"))
                     .aria_toggled(gpui::Toggled::True)
                     .size(px(24.))
                     .flex_shrink_0()
@@ -1147,6 +1159,7 @@ impl Monos {
             .h(px(TITLE_BAR_HEIGHT))
             .flex_1()
             .min_w_0()
+            .overflow_hidden()
             .mr(px(2.))
             .flex()
             .items_center()
@@ -1176,12 +1189,14 @@ impl Monos {
                     if expand_label { unfolded } else { 0. },
                     window,
                 )
+                .tip(label)
                 .on_click(cx.listener(move |this, _, _, cx| this.select_overview(tab, cx)))
             }))
             .child(crate::shell::titlebar_drag_area().flex_1().min_w_0())
             .when(self.overview_tab == OverviewTab::Habits, |d| {
                 d.child(
                     icon_button("mono-new-habit", tr("New habit"), "plus")
+                        .tip(tr("New habit"))
                         .debug_selector(|| "mono-new-habit".into())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.route = Some(Route::NewHabit);
@@ -1192,6 +1207,7 @@ impl Monos {
             })
             .child(
                 icon_button("mono-activity", tr("Show activity"), "list-bullet")
+                    .tip(tr("Show activity"))
                     .debug_selector(|| "mono-activity".into())
                     .when(self.overview_tab == OverviewTab::Activity, |d| {
                         d.bg(content(0.1))
