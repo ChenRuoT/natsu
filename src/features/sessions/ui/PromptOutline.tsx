@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -43,10 +44,16 @@ const SCROLLER = ".agent-transcript";
 const TURN = ".transcript-turn";
 const ANCHOR = "[data-prompt-anchor]";
 
+const EMPTY_BLOCKS: Block[] = [];
+
 type Hover = { id: string; el: HTMLElement };
 
 type Props = {
-  blocks: Block[];
+  blocks?: Block[];
+  /** Pre-filtered user prompt blocks; avoids re-scanning on streaming deltas. */
+  prompts?: Block[];
+  /** Ref to the full block list for hover previews without re-rendering on streaming deltas. */
+  blocksRef?: RefObject<Block[]>;
   scope: RefObject<HTMLElement | null>;
   /** The transcript's scroller once it has mounted, which can trail the pane. */
   scroller?: HTMLElement | null;
@@ -55,15 +62,21 @@ type Props = {
   revealBlock?: (blockId: string) => boolean;
 };
 
-export function PromptOutline({
+export const PromptOutline = memo(function PromptOutline({
   blocks,
+  prompts: providedPrompts,
+  blocksRef,
   scope,
   scroller: mountedScroller,
   visible = true,
   revealBlock,
 }: Props) {
   const t = useT();
-  const prompts = useMemo(() => promptBlocks(blocks), [blocks]);
+  const derivedPrompts = useMemo(
+    () => (providedPrompts ? undefined : promptBlocks(blocks ?? EMPTY_BLOCKS)),
+    [providedPrompts, blocks],
+  );
+  const prompts = providedPrompts ?? derivedPrompts ?? EMPTY_BLOCKS;
   const [activeId, setActiveId] = useState<string | null>(null);
   const [stackBudget, setStackBudget] = useState(BAR_STACK_MAX_PX);
   const [hover, setHover] = useState<Hover | null>(null);
@@ -157,7 +170,7 @@ export function PromptOutline({
 
   useEffect(() => {
     if (visible) schedule();
-  }, [schedule, blocks, visible]);
+  }, [schedule, prompts, visible]);
 
   const cancelOpen = () => {
     if (openTimer.current == null) return;
@@ -200,8 +213,11 @@ export function PromptOutline({
 
   const hoverId = hover?.id ?? null;
   const preview = useMemo(
-    () => (hoverId ? promptPreview(blocks, hoverId, t) : null),
-    [blocks, hoverId, t],
+    () =>
+      hoverId
+        ? promptPreview(blocksRef?.current ?? blocks ?? prompts, hoverId, t)
+        : null,
+    [blocks, blocksRef, hoverId, prompts, t],
   );
 
   const jumpTo = (id: string) => {
@@ -359,7 +375,7 @@ export function PromptOutline({
       </div>
     </div>
   );
-}
+});
 
 /** Clicking a bar focuses it as well. Only a keyboard focus holds the card open. */
 function keyboardFocused(rail: HTMLElement | null): boolean {

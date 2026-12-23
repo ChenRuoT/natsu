@@ -24,6 +24,7 @@ import { LinkedWorkItemUpdateNotice } from "../../inbox/ui/LinkedWorkItemUpdateN
 import { SessionReview } from "./SessionReview";
 import { sessionEditPaths } from "../model/checkpointEdits";
 import { PromptOutline } from "./PromptOutline";
+import { promptBlocks } from "../model/promptOutline";
 import {
   canCompactHarnessContext,
   type ApprovalDecision,
@@ -106,7 +107,11 @@ import { isOpus55Model } from "../model/opusWelcome";
 import { AstraWelcome } from "./AstraWelcome";
 import { OpusWelcome } from "./OpusWelcome";
 import { projectKey } from "../../../shared/lib/paths";
-import { canEditLastTurn, lastTurnRecall } from "../model/editLastTurn";
+import {
+  canEditLastTurn,
+  lastTurnRecall,
+  lastUserTurnBlock,
+} from "../model/editLastTurn";
 import {
   loadProjectChatBackgroundSettings,
   projectChatBackgroundImageRevision,
@@ -127,6 +132,8 @@ import { RemoteSession } from "../../connections/ui/RemoteSession";
 import { isRemoteProjectPath } from "../../projects/model/recents";
 import type { HostSession } from "../../connections/model/protocol";
 import { useT } from "../../../shared/i18n/i18n";
+
+const EMPTY_BLOCKS: Block[] = [];
 
 export type SessionPaneProps = {
   session: Session;
@@ -400,8 +407,34 @@ const LocalSessionPane = memo(function LocalSessionPane({
   // A Mono's chat is a running conversation; what was said stays said.
   const editLastTurnSupported =
     !remote && !monoForSession(session.id) && canEditLastTurn(session);
-  const turnRecall = editLastTurnSupported ? lastTurnRecall(session) : null;
+  const lastEditableUserBlock = editLastTurnSupported
+    ? lastUserTurnBlock(session.blocks)
+    : undefined;
+  const turnRecall = useMemo(
+    () => (editLastTurnSupported ? lastTurnRecall(session) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editLastTurnSupported, lastEditableUserBlock],
+  );
   const draftBlock = sessionDraftBlock(session);
+  const blocksRef = useRef(session.blocks);
+  blocksRef.current = session.blocks;
+  const prevOutlinePromptsRef = useRef<Block[]>(EMPTY_BLOCKS);
+  const outlinePrompts = useMemo(() => {
+    const prev = prevOutlinePromptsRef.current;
+    let count = 0;
+    let same = true;
+    for (let i = 0; i < session.blocks.length; i += 1) {
+      const block = session.blocks[i];
+      if (block.role !== "user" || block.internal) continue;
+      if (same && prev[count] !== block) same = false;
+      count += 1;
+    }
+    if (same && count === prev.length) return prev;
+    const next = promptBlocks(session.blocks);
+    prevOutlinePromptsRef.current = next;
+    return next;
+  }, [session.blocks]);
+  const [findOpen, setFindOpen] = useState(false);
   useSyncExternalStore(
     subscribeProjectChatBackground,
     projectChatBackgroundRevision,
@@ -421,6 +454,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   useSyncExternalStore(subscribeMonos, monosSnapshot);
   const mono = monoForSession(session.id);
   const agent = mono ? monoLook(mono) : undefined;
+  const isMono = !!agent;
   // A Mono shows only its own background, never the project's or the app's.
   const projectBackground = mono
     ? monoChatBackground(mono.id)
@@ -651,6 +685,220 @@ const LocalSessionPane = memo(function LocalSessionPane({
     (!draftBlock && (!isEmpty || inSplit || !!session.inboxAsk || !!agent));
   const composerDockMotion = useComposerDockMotion(dockComposer);
   const draftRef = useRef<string | undefined>(getComposerDraft(session.id));
+  const btwOpenWithRef = useRef(btw.openWith);
+  btwOpenWithRef.current = btw.openWith;
+  const handleBtwCommand = useCallback(
+    (text: string, options?: { draft?: boolean }) =>
+      btwOpenWithRef.current(text, options),
+    [],
+  );
+  const handleDraftChange = useCallback(
+    (text: string) => {
+      draftRef.current = text;
+      setComposerDraft(session.id, text);
+    },
+    [session.id],
+  );
+  const handleInboxCardDismiss = useCallback(
+    () => onInboxCardDismiss?.(session.id),
+    [onInboxCardDismiss, session.id],
+  );
+  const handleNoteCardDismiss = useCallback(
+    () => onNoteCardDismiss?.(session.id),
+    [onNoteCardDismiss, session.id],
+  );
+  const handleHandoffCardDismiss = useCallback(
+    () => onHandoffCardDismiss?.(session.id),
+    [onHandoffCardDismiss, session.id],
+  );
+  const handleQuestionInteraction = useCallback(
+    (id: number) => onQuestionInteraction?.(session.id, id),
+    [onQuestionInteraction, session.id],
+  );
+  const handleCwdChange = useCallback(
+    (cwd: string) => onCwdChange(session.id, cwd),
+    [onCwdChange, session.id],
+  );
+  const handleBranchChange = useCallback(
+    () => onBranchChange(session.id),
+    [onBranchChange, session.id],
+  );
+  const handleWorktreeChange = useMemo(
+    () =>
+      onWorktreeChange
+        ? (tree: Worktree) => onWorktreeChange(session.id, tree)
+        : undefined,
+    [onWorktreeChange, session.id],
+  );
+  const handleWorkspaceModeChange = useCallback(
+    (mode: WorkspaceMode, base?: string) =>
+      onWorkspaceModeChange(session.id, mode, base),
+    [onWorkspaceModeChange, session.id],
+  );
+  const handleWorktreeBaseChange = useCallback(
+    (base: string) => onWorktreeBaseChange(session.id, base),
+    [onWorktreeBaseChange, session.id],
+  );
+  const handleNewTerminal = useCallback(
+    () => onNewTerminal(session.id),
+    [onNewTerminal, session.id],
+  );
+  const handleModelChange = useCallback(
+    (harness: HarnessId, model: string) => {
+      onModelChange(session.id, harness, model);
+      const selected = resolveModel(harness, model);
+      // A new key restarts the animation and its cleanup timer on every pick.
+      const kind = isAstraModel(selected)
+        ? "astra"
+        : isOpus55Model(selected)
+          ? "opus"
+          : null;
+      setModelWelcome(kind && { kind, run: ++modelWelcomeSequence.current });
+    },
+    [onModelChange, session.id],
+  );
+  const handleModelSettingsChange = useCallback(
+    (settings: Record<string, string>) =>
+      onModelSettingsChange(session.id, settings),
+    [onModelSettingsChange, session.id],
+  );
+  const handleRuntimeModeChange = useCallback(
+    (mode: RuntimeMode) => onRuntimeModeChange(session.id, mode),
+    [onRuntimeModeChange, session.id],
+  );
+  const handleSaveDraft = useCallback(
+    (text: string, attachments: Attachment[]) =>
+      onSaveDraft(session.id, text, attachments),
+    [onSaveDraft, session.id],
+  );
+  const handleSubmit = useCallback(
+    (
+      text: string,
+      attachments: Attachment[],
+      options?: ComposerTurnOptions,
+    ) => {
+      if (!dockComposer) composerDockMotion.captureLaunch();
+      return onSubmit(session.id, text, attachments, options);
+    },
+    [composerDockMotion.captureLaunch, dockComposer, onSubmit, session.id],
+  );
+  const handleStop = useCallback(
+    () => onStop(session.id),
+    [onStop, session.id],
+  );
+  const handleCompactContext = useCallback(
+    () => onCompactContext(session.id),
+    [onCompactContext, session.id],
+  );
+  const handlePlaceInFolder = useCallback(
+    (target: SessionFolderTarget) => onPlaceSessionInFolder(session.id, target),
+    [onPlaceSessionInFolder, session.id],
+  );
+  const handleDeleteQueuedMessage = useCallback(
+    (messageId: string) => onDeleteQueuedMessage(session.id, messageId),
+    [onDeleteQueuedMessage, session.id],
+  );
+  const handleEditQueuedMessage = useCallback(
+    (messageId: string, text: string) =>
+      onEditQueuedMessage(session.id, messageId, text),
+    [onEditQueuedMessage, session.id],
+  );
+  const handleQueuedMessageEditingChange = useCallback(
+    (messageId?: string) => onQueuedMessageEditingChange(session.id, messageId),
+    [onQueuedMessageEditingChange, session.id],
+  );
+  const handleSteerQueuedMessage = useCallback(
+    (messageId: string) => onSteerQueuedMessage(session.id, messageId),
+    [onSteerQueuedMessage, session.id],
+  );
+  const handleResumeQueue = useCallback(
+    () => onResumeQueue(session.id),
+    [onResumeQueue, session.id],
+  );
+  const handleUsageLimitResume = useCallback(
+    () => onUsageLimitResume(session.id),
+    [onUsageLimitResume, session.id],
+  );
+  const handleUsageLimitResumeAtReset = useCallback(
+    (enabled: boolean) => onUsageLimitResumeAtReset(session.id, enabled),
+    [onUsageLimitResumeAtReset, session.id],
+  );
+  const handleUsageLimitDismiss = useCallback(
+    () => onUsageLimitDismiss(session.id),
+    [onUsageLimitDismiss, session.id],
+  );
+  const handleUsageLimitAccountChange = useMemo(
+    () =>
+      onUsageLimitAccountChange
+        ? (accountId: string) =>
+            onUsageLimitAccountChange(session.id, accountId)
+        : undefined,
+    [onUsageLimitAccountChange, session.id],
+  );
+  const handleRecallLastTurnReady = useCallback((recall: () => void) => {
+    recallLastTurnRef.current = recall;
+  }, []);
+  const handleOpenArtifact = useMemo(
+    () =>
+      onOpenArtifact
+        ? (id: string) => onOpenArtifact(session.id, id)
+        : undefined,
+    [onOpenArtifact, session.id],
+  );
+  const handleShowWork = useMemo(
+    () =>
+      isMono && onShowMonoActivity
+        ? (turnId: string, blocks: Block[]) =>
+            onShowMonoActivity(session.id, turnId, blocks)
+        : undefined,
+    [isMono, onShowMonoActivity, session.id],
+  );
+  const handleOpenSession = useMemo(
+    () =>
+      isMono && onOpenMonoSession
+        ? (turnId: string, blocks: Block[], launchedId: string) =>
+            onOpenMonoSession(session.id, turnId, blocks, launchedId)
+        : undefined,
+    [isMono, onOpenMonoSession, session.id],
+  );
+  const handleSendDraft = useCallback(
+    (block: Block) =>
+      onSubmit(session.id, block.text, block.attachments ?? [], {
+        draftBlockId: block.id,
+        ...(block.appRequestId ? { appRequestId: block.appRequestId } : {}),
+      }),
+    [onSubmit, session.id],
+  );
+  const handleRemoveDraft = useCallback(
+    (block: Block) => onRemoveDraft(session.id, block.id),
+    [onRemoveDraft, session.id],
+  );
+  const handleSecondOpinion = useMemo(
+    () =>
+      !isMono && !session.inboxAsk && !session.worktreeRemoved && onSecondOpinion
+        ? (target: ModelTarget, turn: Block[]) =>
+            onSecondOpinion(session.id, target, turn)
+        : undefined,
+    [
+      isMono,
+      onSecondOpinion,
+      session.id,
+      session.inboxAsk,
+      session.worktreeRemoved,
+    ],
+  );
+  const handleHandoff = useMemo(
+    () =>
+      !isMono && !session.inboxAsk && !session.worktreeRemoved && onHandoff
+        ? (target: ModelTarget, turn: Block[]) =>
+            onHandoff(session.id, target, turn)
+        : undefined,
+    [isMono, onHandoff, session.id, session.inboxAsk, session.worktreeRemoved],
+  );
+  const handleEditLastTurn = useCallback(() => {
+    onFocus(session.id);
+    recallLastTurnRef.current?.();
+  }, [onFocus, session.id]);
   const submissionBlocked = !remote
     ? (swarm.submissionError?.(session.id, false, false) ??
         orchestrator.submissionError?.(session.id, false, false) ??
@@ -698,28 +946,21 @@ const LocalSessionPane = memo(function LocalSessionPane({
           ? undefined
           : session.composerSeed)
       }
-      onDraftChange={(text) => {
-        draftRef.current = text;
-        setComposerDraft(session.id, text);
-      }}
+      onDraftChange={handleDraftChange}
       inboxCard={session.inboxCard}
       noteCard={session.noteCard}
       handoffCard={session.handoffCard}
       question={session.pendingQuestion}
       onQuoteRequestConsumed={acknowledgeQuote}
-      onInboxCardDismiss={() => onInboxCardDismiss?.(session.id)}
-      onNoteCardDismiss={() => onNoteCardDismiss?.(session.id)}
-      onHandoffCardDismiss={() => onHandoffCardDismiss?.(session.id)}
+      onInboxCardDismiss={handleInboxCardDismiss}
+      onNoteCardDismiss={handleNoteCardDismiss}
+      onHandoffCardDismiss={handleHandoffCardDismiss}
       onQuestionReply={replyQuestion}
-      onQuestionInteraction={(id) => onQuestionInteraction?.(session.id, id)}
-      onFocus={() => onFocus(session.id)}
-      onCwdChange={(cwd) => onCwdChange(session.id, cwd)}
-      onBranchChange={() => onBranchChange(session.id)}
-      onWorktreeChange={
-        onWorktreeChange
-          ? (tree) => onWorktreeChange(session.id, tree)
-          : undefined
-      }
+      onQuestionInteraction={handleQuestionInteraction}
+      onFocus={focusPane}
+      onCwdChange={handleCwdChange}
+      onBranchChange={handleBranchChange}
+      onWorktreeChange={handleWorktreeChange}
       draftWorkspace={
         !session.inboxAsk &&
         !session.worktreeRemoved &&
@@ -730,28 +971,14 @@ const LocalSessionPane = memo(function LocalSessionPane({
       }
       workspaceMode={session.workspaceMode}
       worktreeBase={session.worktreeBase}
-      onWorkspaceModeChange={(mode, base) =>
-        onWorkspaceModeChange(session.id, mode, base)
-      }
-      onWorktreeBaseChange={(base) => onWorktreeBaseChange(session.id, base)}
+      onWorkspaceModeChange={handleWorkspaceModeChange}
+      onWorktreeBaseChange={handleWorktreeBaseChange}
       worktreeRemoved={session.worktreeRemoved}
       onManageWorktrees={onManageWorktrees}
-      onNewTerminal={() => onNewTerminal(session.id)}
-      onModelChange={(harness, model) => {
-        onModelChange(session.id, harness, model);
-        const selected = resolveModel(harness, model);
-        // A new key restarts the animation and its cleanup timer on every pick.
-        const kind = isAstraModel(selected)
-          ? "astra"
-          : isOpus55Model(selected)
-            ? "opus"
-            : null;
-        setModelWelcome(kind && { kind, run: ++modelWelcomeSequence.current });
-      }}
-      onModelSettingsChange={(settings) =>
-        onModelSettingsChange(session.id, settings)
-      }
-      onRuntimeModeChange={(mode) => onRuntimeModeChange(session.id, mode)}
+      onNewTerminal={handleNewTerminal}
+      onModelChange={handleModelChange}
+      onModelSettingsChange={handleModelSettingsChange}
+      onRuntimeModeChange={handleRuntimeModeChange}
       canSaveDraft={
         (!remote || !!remoteFeatures?.draft) &&
         !session.busy &&
@@ -761,51 +988,30 @@ const LocalSessionPane = memo(function LocalSessionPane({
         !session.noteCard &&
         !session.handoffCard
       }
-      onSaveDraft={(text, attachments) =>
-        onSaveDraft(session.id, text, attachments)
-      }
-      onSubmit={(text, attachments, options) => {
-        if (!dockComposer) composerDockMotion.captureLaunch();
-        return onSubmit(session.id, text, attachments, options);
-      }}
-      onBtwCommand={btw.openWith}
-      onStop={() => onStop(session.id)}
-      onCompactContext={() => onCompactContext(session.id)}
-      onPlaceInFolder={(target) => onPlaceSessionInFolder(session.id, target)}
+      onSaveDraft={handleSaveDraft}
+      onSubmit={handleSubmit}
+      onBtwCommand={handleBtwCommand}
+      onStop={handleStop}
+      onCompactContext={handleCompactContext}
+      onPlaceInFolder={handlePlaceInFolder}
       queuedMessages={session.queuedMessages}
       queueStatus={session.queueStatus}
-      onDeleteQueuedMessage={(messageId) =>
-        onDeleteQueuedMessage(session.id, messageId)
-      }
-      onEditQueuedMessage={(messageId, text) =>
-        onEditQueuedMessage(session.id, messageId, text)
-      }
-      onQueuedMessageEditingChange={(messageId) =>
-        onQueuedMessageEditingChange(session.id, messageId)
-      }
-      onSteerQueuedMessage={(messageId) =>
-        onSteerQueuedMessage(session.id, messageId)
-      }
-      onResumeQueue={() => onResumeQueue(session.id)}
+      onDeleteQueuedMessage={handleDeleteQueuedMessage}
+      onEditQueuedMessage={handleEditQueuedMessage}
+      onQueuedMessageEditingChange={handleQueuedMessageEditingChange}
+      onSteerQueuedMessage={handleSteerQueuedMessage}
+      onResumeQueue={handleResumeQueue}
       usageLimit={session.usageLimit}
-      onUsageLimitResume={() => onUsageLimitResume(session.id)}
-      onUsageLimitResumeAtReset={(enabled) =>
-        onUsageLimitResumeAtReset(session.id, enabled)
-      }
-      onUsageLimitDismiss={() => onUsageLimitDismiss(session.id)}
+      onUsageLimitResume={handleUsageLimitResume}
+      onUsageLimitResumeAtReset={handleUsageLimitResumeAtReset}
+      onUsageLimitDismiss={handleUsageLimitDismiss}
       providerAccountId={session.providerAccountId}
-      onUsageLimitAccountChange={
-        onUsageLimitAccountChange
-          ? (accountId) => onUsageLimitAccountChange(session.id, accountId)
-          : undefined
-      }
+      onUsageLimitAccountChange={handleUsageLimitAccountChange}
       onOpenFile={onOpenFile}
       busy={!!session.busy}
       editLastTurnSupported={editLastTurnSupported}
       lastTurnRecall={turnRecall}
-      onRecallLastTurnReady={(recall) => {
-        recallLastTurnRef.current = recall;
-      }}
+      onRecallLastTurnReady={handleRecallLastTurnReady}
       onEditingLastTurnChange={setEditingLastTurn}
     />
   );
@@ -989,36 +1195,15 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     visible={visible}
                     cwd={workCwd}
                     agentName={agent?.name}
-                    onOpenArtifact={
-                      onOpenArtifact
-                        ? (id) => onOpenArtifact(session.id, id)
-                        : undefined
-                    }
+                    onOpenArtifact={handleOpenArtifact}
                     agentMascot={agent}
                     bottomAligned={!!agent}
                     inlineWork={!!agent}
                     messageDeliveries={agent ? messageDeliveries : undefined}
-                    onRetryMessage={
-                      agent ? () => onResumeQueue(session.id) : undefined
-                    }
-                    onShowWork={
-                      agent && onShowMonoActivity
-                        ? (turnId, blocks) =>
-                            onShowMonoActivity(session.id, turnId, blocks)
-                        : undefined
-                    }
+                    onRetryMessage={agent ? handleResumeQueue : undefined}
+                    onShowWork={handleShowWork}
                     activeWorkTurnId={monoActivityTurnId}
-                    onOpenSession={
-                      agent && onOpenMonoSession
-                        ? (turnId, blocks, launchedId) =>
-                            onOpenMonoSession(
-                              session.id,
-                              turnId,
-                              blocks,
-                              launchedId,
-                            )
-                        : undefined
-                    }
+                    onOpenSession={handleOpenSession}
                     launchedSessions={monoLaunchedSessions}
                     openSessionId={openMonoSessionId}
                     // A Mono's turn keeps copy, save as note and the time.
@@ -1032,27 +1217,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     onApproval={session.worktreeRemoved ? undefined : approve}
                     onAddToChat={addSelectionToChat}
                     onSaveNote={notesEnabled ? saveNote : undefined}
-                    onSendDraft={
-                      draftBlock
-                        ? (block) =>
-                            onSubmit(
-                              session.id,
-                              block.text,
-                              block.attachments ?? [],
-                              {
-                                draftBlockId: block.id,
-                                ...(block.appRequestId
-                                  ? { appRequestId: block.appRequestId }
-                                  : {}),
-                              },
-                            )
-                        : undefined
-                    }
-                    onRemoveDraft={
-                      draftBlock
-                        ? (block) => onRemoveDraft(session.id, block.id)
-                        : undefined
-                    }
+                    onSendDraft={draftBlock ? handleSendDraft : undefined}
+                    onRemoveDraft={draftBlock ? handleRemoveDraft : undefined}
                     onSaveSelectionNote={
                       notesEnabled ? saveSelectionNote : undefined
                     }
@@ -1063,23 +1229,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
                       session.worktreeRemoved ? undefined : buildPlan
                     }
                     planBuildTargets={!remote}
-                    onSecondOpinion={
-                      !agent &&
-                      !session.inboxAsk &&
-                      !session.worktreeRemoved &&
-                      onSecondOpinion
-                        ? (target, turn) =>
-                            onSecondOpinion(session.id, target, turn)
-                        : undefined
-                    }
-                    onHandoff={
-                      !agent &&
-                      !session.inboxAsk &&
-                      !session.worktreeRemoved &&
-                      onHandoff
-                        ? (target, turn) => onHandoff(session.id, target, turn)
-                        : undefined
-                    }
+                    onSecondOpinion={handleSecondOpinion}
+                    onHandoff={handleHandoff}
                     onJumpToBottomChange={jumpVisibility.setVisible}
                     onJumpToBottomReady={onJumpToBottomReady}
                     onRevealReady={onRevealReady}
@@ -1088,10 +1239,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     editingLastTurn={editingLastTurn}
                     onEditLastTurn={
                       editLastTurnSupported && !monoTranscript.viewingOlderPage
-                        ? () => {
-                            onFocus(session.id);
-                            recallLastTurnRef.current?.();
-                          }
+                        ? handleEditLastTurn
                         : undefined
                     }
                     latestTurnAccessory={
@@ -1123,11 +1271,12 @@ const LocalSessionPane = memo(function LocalSessionPane({
                 </PooledTranscript>
                 {!session.inboxAsk ? (
                   <TranscriptFind
-                    blocks={session.blocks}
+                    blocks={findOpen ? session.blocks : EMPTY_BLOCKS}
                     visible={visible}
                     focused={focused}
                     onNavigate={navigateBlock}
                     onSearch={monoTranscript.search}
+                    onOpenChange={setFindOpen}
                     side={
                       session.linkedWorkItemUpdateCard &&
                       session.linkedWorkItemUpdateCard.status !== "loading"
@@ -1139,7 +1288,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
                 {/* One mark per message would crowd a Mono's endless chat. */}
                 {agent ? null : (
                   <PromptOutline
-                    blocks={session.blocks}
+                    prompts={outlinePrompts}
+                    blocksRef={blocksRef}
                     scope={transcriptScope}
                     scroller={transcriptScroller}
                     visible={visible}

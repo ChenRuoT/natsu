@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -11,6 +12,8 @@ import { findTranscriptBlocks } from "../model/transcriptFind";
 import { keybindingPressed } from "../../settings/model/settings";
 import { useT } from "../../../shared/i18n/i18n";
 
+const EMPTY_MATCHES: string[] = [];
+
 type Props = {
   blocks: Block[];
   visible: boolean;
@@ -20,15 +23,17 @@ type Props = {
     query?: string,
   ) => boolean | Promise<boolean>;
   onSearch?: (query: string) => Promise<string[]>;
+  onOpenChange?: (open: boolean) => void;
   side?: "left" | "right";
 };
 
-export function TranscriptFind({
+export const TranscriptFind = memo(function TranscriptFind({
   blocks,
   visible,
   focused,
   onNavigate,
   onSearch,
+  onOpenChange,
   side = "right",
 }: Props) {
   const input = useRef<HTMLInputElement>(null);
@@ -38,11 +43,16 @@ export function TranscriptFind({
   const [storedMatches, setStoredMatches] = useState<string[]>([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState(false);
+  const trimmedQuery = query.trim();
   const localMatches = useMemo(
-    () => findTranscriptBlocks(blocks, query),
-    [blocks, query],
+    () =>
+      open && trimmedQuery
+        ? findTranscriptBlocks(blocks, query)
+        : EMPTY_MATCHES,
+    [open, trimmedQuery, blocks, query],
   );
   const matches = useMemo(() => {
+    if (!open || !trimmedQuery) return EMPTY_MATCHES;
     if (!onSearch) return localMatches;
     // Search the archive once per query; streamed blocks keep matching locally.
     const liveIds = new Set(blocks.map((block) => block.id));
@@ -53,7 +63,7 @@ export function TranscriptFind({
         ...localMatches,
       ]),
     ];
-  }, [onSearch, storedMatches, blocks, localMatches]);
+  }, [open, trimmedQuery, onSearch, storedMatches, blocks, localMatches]);
   useEffect(() => {
     if (!onSearch || !open || !query.trim()) {
       setStoredMatches([]);
@@ -89,6 +99,7 @@ export function TranscriptFind({
 
   const openFind = () => {
     setOpen(true);
+    onOpenChange?.(true);
     requestAnimationFrame(() => {
       input.current?.focus();
       input.current?.select();
@@ -96,8 +107,10 @@ export function TranscriptFind({
   };
   const closeFind = () => {
     setOpen(false);
+    onOpenChange?.(false);
     void Promise.resolve(onNavigate(null)).catch(() => undefined);
   };
+  useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
   const step = (direction: number) => {
     if (!matches.length) return;
     setActive((index) => (index + direction + matches.length) % matches.length);
@@ -230,7 +243,7 @@ export function TranscriptFind({
       </div>
     </div>
   );
-}
+});
 
 function FindButton({
   label,
