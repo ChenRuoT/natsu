@@ -1,0 +1,56 @@
+# Models, usage and cost of saved turns
+
+Settings › Statistics counts each prompt's `turnMetrics` under its
+`turnModel`, both saved in the prompt's block in `natsu.db`.
+
+| Field | Meaning |
+| --- | --- |
+| `turnModel.id` | The model picked for the turn. For Claude this can be an alias such as `claude:opus`. |
+| `turnModel.resolvedId` | The concrete model Claude Code reported, such as `claude:claude-opus-5-5`. Statistics group by it when present. |
+| `turnModel.resolvedFrom` | Only on backfilled turns: `log` (read from Claude Code's session log) or `name` (inferred from a saved name with a version, such as `Opus 5.5`). |
+| `turnMetricsFrom` | `log` on turns whose usage the backfill corrected. |
+
+A turn that is steered, or woken by a background task, gets several `result`
+messages from Claude Code. Each one's `usage` covers only the calls since the
+previous result, so Natsu adds them up. `total_cost_usd` and `modelUsage` are
+running totals and must not be added. Subagents are not included.
+
+Antigravity's `gemini-helium` is also an alias, but its protocol never names
+the model behind it. Only agy's unpublished conversation files do, so those
+turns keep the picked id.
+
+## Rates
+
+Rates are typed per model in **Estimate missing costs**. A model without its
+own rate uses the one saved for its alias, so a rate entered for `claude:opus`
+still prices Opus 5.5 and 5.6. Cache reads and writes have their own rates;
+left blank, they follow the input rate at the vendor's usual discount
+(`crates/natsu-core/src/usage/statistics/cache.rs`), which the field shows as
+its placeholder. Saved Claude writes are priced as one-hour writes, the only
+kind its main conversation uses.
+
+## Backfill earlier turns
+
+`scripts/backfill-usage-models.mjs` fills `resolvedId` for turns saved before
+it existed and restores Claude usage that kept only the last result. It needs
+Node.js 24 and Claude Code's logs, which Claude Code deletes over time.
+
+1. See what would change. This only reads:
+
+   ```sh
+   node scripts/backfill-usage-models.mjs --logs PATH_TO_LOGS
+   ```
+
+   `--logs` can be repeated; the default is `~/.claude/projects`. `--db` names
+   another database.
+2. Quit Natsu. An open Natsu keeps conversations in memory and would refuse to
+   save the changed ones, so `--apply` stops while it runs.
+3. Run the same command with `--apply`. It first copies the database to
+   `natsu.db.before-usage-backfill-<time>` beside it, or in `--backup DIR`, and
+   saves everything or nothing. The drive needs free space for the copy and
+   about as much again for the changes.
+
+Running it again changes nothing. A turn whose model is in neither the log nor
+its name, and usage that is not exactly the end of the logged turn, stay as
+they were saved. To undo, quit Natsu and put the copy back as `natsu.db`,
+removing `natsu.db-wal` and `natsu.db-shm`.

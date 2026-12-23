@@ -120,6 +120,9 @@ Support, Linux's XDG data directory, or Windows' `%APPDATA%`. The app shares the
 desktop schema and session IDs. GPUI preferences are saved beside the database
 in `natsu.db.gpui.sqlite3`.
 
+[Models, usage and cost of saved turns](usage-backfill.md) covers what
+Statistics reads from a turn and how to correct turns saved by earlier builds.
+
 Supported desktop preferences and workspace state (theme, language, projects,
 model defaults, terminal shell, and Swarm model preferences) are automatically
 imported from legacy Tauri webview storage on macOS, Linux, and Windows
