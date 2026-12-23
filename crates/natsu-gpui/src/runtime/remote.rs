@@ -34,6 +34,7 @@ fn update(status: impl Into<String>, finished: bool) -> Update {
         background: None,
         approvals: vec![],
         approvals_resolved: vec![],
+        approvals_decided: vec![],
         questions: vec![],
         questions_resolved: vec![],
         handoff: None,
@@ -464,6 +465,25 @@ pub(crate) fn approvals(snapshot: &Value) -> Vec<Approval> {
         })
         .collect()
 }
+/// Which of these requests another device decided, as the host recorded it.
+fn decided_approvals(snapshot: &Value, ids: &[String]) -> Vec<(String, bool, String)> {
+    snapshot["session"]["blocks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|block| {
+            let approval = &block["approval"];
+            let id = approval["requestId"].as_i64()?.to_string();
+            let allowed = match approval["decided"].as_str()? {
+                "allow" => true,
+                "deny" => false,
+                _ => return None,
+            };
+            let device = approval["by"]["device"].as_str()?.to_owned();
+            ids.contains(&id).then_some((id, allowed, device))
+        })
+        .collect()
+}
 fn reply(question: &Question, answers: Vec<Vec<String>>) -> Value {
     let mut selected = serde_json::Map::new();
     let mut custom = serde_json::Map::new();
@@ -707,6 +727,7 @@ pub(crate) fn run_with_client(
             (next.context, next.metrics) = accounting(&snapshot);
             let current_ids: HashSet<_> = current_approvals.iter().map(|a| a.id.clone()).collect();
             next.approvals_resolved = seen_approvals.difference(&current_ids).cloned().collect();
+            next.approvals_decided = decided_approvals(&snapshot, &next.approvals_resolved);
             next.approvals = current_approvals
                 .into_iter()
                 .filter(|a| !seen_approvals.contains(&a.id))

@@ -1490,6 +1490,9 @@ impl Conversation {
                         if !stopping {
                             this.approvals_arrived(update.approvals);
                         }
+                        for (id, allowed, device) in update.approvals_decided {
+                            this.approval_instances.decided(&id, allowed, Some(&device));
+                        }
                         for id in update.approvals_resolved {
                             this.approvals.retain(|approval| approval.id != id);
                         }

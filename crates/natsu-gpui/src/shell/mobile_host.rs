@@ -2819,19 +2819,21 @@ mod tests {
                 if EXEMPT.contains(method) || (!direct && *method != "conversation.read") {
                     continue;
                 }
-                let params = json!({
-                    "conversationId": conversation,
-                    "projectId": project_id(REMOTE),
-                    "addProject": project_id(REMOTE),
-                    "turnId": "t0",
-                    "itemId": "r0",
-                    "text": "hello",
-                    "title": "New title",
-                    "decision": "allow",
-                    "revision": "r",
-                    "documentId": "d",
-                    "tab": 0,
-                });
+                let params = match *method {
+                    // Takes nothing but these.
+                    "conversation.visualTab" => json!({
+                        "conversationId": conversation, "turnId": "t0", "itemId": "r0",
+                        "documentId": "d", "revision": "r", "index": 0,
+                    }),
+                    _ => json!({
+                        "conversationId": conversation,
+                        "projectId": project_id(REMOTE),
+                        "addProject": project_id(REMOTE),
+                        "text": "hello",
+                        "title": "New title",
+                        "decision": "allow",
+                    }),
+                };
                 let (request, mut reply) = Request::fake(method, params);
                 window
                     .update(cx, |shell, window, cx| {
