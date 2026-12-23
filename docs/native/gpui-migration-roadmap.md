@@ -138,7 +138,7 @@ flowchart LR
 
 **验收标准（Exit Criteria）**：
 - [x] `npm run native:check` 在 Windows 11 本机全绿（0 失败测试、0 Clippy 警告）。（2026-12-10，`feat/gpui-m4`）
-- [x] `.github/workflows/native.yml` 在 macOS / Windows / Linux 三端均验证 `natsu-core`，并在 macOS / Windows（必需）与 Linux（`desktop-linux`，当前 `continue-on-error: true`）验证 `natsu-gpui`。
+- [x] `.github/workflows/native.yml` 在 macOS / Windows / Linux 三端均严格验证 `natsu-core` 与 `natsu-gpui`（`desktop-linux` 已升级为必需门禁）。
 - [ ] 在 Windows 上安装新 CLI 或 `setx` 环境变量后，无需重启 GPUI 即可识别。（代码与单元测试已完成，真机手工复测转入 M5 [`verification.md`](verification.md) §2）
 - [ ] 强杀 GPUI 进程后，所有派生 Agent 与终端子进程均无残留；关闭运行中终端弹出确认提示。（代码与单元测试已完成，真机手工复测转入 M5 [`verification.md`](verification.md) §2）
 

@@ -31,7 +31,7 @@ for platform coverage.
 
 - [ ] **Windows 11 local check:** `npm run native:check` passes (script tests, `cargo fmt --check`, strict `clippy -D warnings`, `natsu-core` + `natsu-gpui` tests, `i18n_coverage`).
 - [ ] **macOS local check:** `npm run native:check` passes, plus headless Metal test `overlapping_shell_pane -- --ignored`.
-- [ ] **Cross-platform CI (`.github/workflows/native.yml`):** green for `natsu-core` across `windows-latest`, `macos-latest`, and `ubuntu-latest`, and for `natsu-gpui` on `windows-latest` and `macos-latest` (`desktop-linux` on `ubuntu-latest` is currently advisory with `continue-on-error: true`; confirm green or note any advisory status).
+- [ ] **Cross-platform CI (`.github/workflows/native.yml`):** green for `natsu-core` and `natsu-gpui` across `windows-latest`, `macos-latest`, and `ubuntu-latest` (including strict, required `desktop-linux`).
 - [ ] **Release verifier (`verify_native_update`):** signed manifest and all six updater targets (`darwin-aarch64-app`, `darwin-x86_64-app`, `windows-x86_64-nsis`, `linux-x86_64-appimage`, `linux-x86_64-deb`, `linux-x86_64-rpm`) pass verification in `.github/workflows/native-release.yml`.
 
 ### 1. Primary providers E2E matrix (Windows 11 & macOS)

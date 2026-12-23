@@ -197,21 +197,18 @@ jobs:
       # itself keeps opt-level 1.
       - run: cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --cargo-profile native-dev --config profile.native-dev.package.natsu-gpui.opt-level=0 --config-file .config/nextest.toml --profile ci
 
-  # Linux runs the same checks but does not gate a merge yet: the GUI tests
-  # have never run on a Linux runner, so a failure here is information first.
   desktop-linux:
-    name: Natsu GPUI (Linux, not required)
+    name: Natsu GPUI (Linux)
     needs: changes
     if: needs.changes.outputs.gpui == 'true'
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/natsu-gpui
@@ -225,5 +222,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libdbus-1-dev pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libvulkan-dev libasound2-dev libfontconfig-dev libfreetype-dev libssl-dev xvfb
+      - name: Check formatting
+        run: cargo fmt --manifest-path crates/natsu-gpui/Cargo.toml --all --check
       - run: cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --all-targets --profile native-dev -- -D warnings
       - run: xvfb-run -a cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --cargo-profile native-dev --config profile.native-dev.package.natsu-gpui.opt-level=0 --config-file .config/nextest.toml --profile ci
