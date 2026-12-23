@@ -1320,4 +1320,114 @@ mod tests {
         assert!(host.invite.is_none());
         assert!(host.notice.contains('b'));
     }
+
+    #[gpui::test]
+    fn every_state_draws_and_unpaired_phones_are_named_before_access_turns_on(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::settings::{Preferences, Section, SettingsContext};
+        let phone = natsu_core::mobile::Device {
+            id: "1".into(),
+            name: "Pixel".into(),
+            fingerprint: "pixel".into(),
+            push: None,
+        };
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    let context = SettingsContext {
+                        mobile: Some(natsu_core::mobile::Status {
+                            devices: vec![phone],
+                            ..Default::default()
+                        }),
+                        ..Default::default()
+                    };
+                    let preferences = Preferences {
+                        notifications: false,
+                        ..Default::default()
+                    };
+                    let mut view =
+                        SettingsView::new(Section::Connections, preferences, context, cx);
+                    view.connections.machines = vec![Machine {
+                        id: "m".into(),
+                        name: "Server".into(),
+                        endpoint: "http://127.0.0.1:1".into(),
+                        environment_id: "env".into(),
+                        ssh: None,
+                    }];
+                    view.host_phones("m").open = true;
+                    view
+                })
+            })
+            .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        let status = |enabled: bool, paired: &str, tailscale: &str| {
+            Report::Access(
+                PhoneAccess::parse(json!({
+                    "available": true, "enabled": enabled,
+                    "addresses": [{"host": "fd7a::1", "port": 38416}],
+                    "relay": {"running": enabled, "error": "port in use"},
+                    "fingerprint": "abc",
+                    "devices": [{"id": "1", "name": "Pixel", "fingerprint": paired}],
+                    "candidates": [{"host": "192.168.1.4", "kind": "lan"},
+                        {"host": "100.64.0.2", "kind": "tailscale", "name": "server"}],
+                    "tailscale": {"state": tailscale},
+                }))
+                .unwrap(),
+            )
+        };
+        for report in [
+            Report::Offline,
+            Report::Outdated,
+            Report::Failed("refused".into()),
+            Report::Access(PhoneAccess::default()),
+            status(true, "pixel", "running"),
+            status(false, "other", "missing"),
+        ] {
+            window
+                .update(visual, |view, _, cx| {
+                    view.host_phones("m").report = Some(report);
+                    cx.notify();
+                })
+                .unwrap();
+            visual.refresh().unwrap();
+            assert!(visual.debug_bounds("host-phones").is_some());
+        }
+
+        // Tailscale is the address offered first.
+        window
+            .update(visual, |view, _, cx| {
+                assert_eq!(view.host_listen("m", cx).unwrap(), "100.64.0.2");
+                view.enable_host_phones("m".into(), false, cx);
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+        assert!(visual.debug_bounds("host-phones-confirm").is_some());
+        window
+            .update(visual, |view, _, cx| {
+                assert!(view.dismiss_host_phones(cx));
+                // Paired with the host already, so nothing is lost.
+                view.host_phones("m").report = Some(status(false, "pixel", "running"));
+                view.enable_host_phones("m".into(), false, cx);
+                assert!(view.host_phones("m").confirming.is_none());
+                let host = view.host_phones("m");
+                host.report = Some(status(true, "pixel", "running"));
+                host.invite = Some(HostInvite {
+                    url: "natsu://pair?i=x".into(),
+                    expires: now() + 60,
+                    qr: qr("natsu://pair?i=x").map(Arc::new),
+                    known: HashSet::new(),
+                    copied: false,
+                    lease: InviteLease {
+                        remote: Arc::new(Connections::new(directory())),
+                        machine: None,
+                    },
+                });
+                cx.notify();
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+        assert!(visual.debug_bounds("host-phones-invite").is_some());
+    }
 }

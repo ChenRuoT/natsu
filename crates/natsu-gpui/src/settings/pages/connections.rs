@@ -37,7 +37,7 @@ pub(in crate::settings) struct ConnectionsState {
     advanced: bool,
     initialized: bool,
     loaded: bool,
-    machines: Vec<Machine>,
+    pub(super) machines: Vec<Machine>,
     status: HashMap<String, String>,
     needs_update: HashSet<String>,
     busy: bool,
