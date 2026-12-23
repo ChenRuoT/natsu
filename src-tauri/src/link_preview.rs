@@ -1,5 +1,5 @@
-use std::io::Read;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, ToSocketAddrs};
+use std::io::{self, Read};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 
 use base64::Engine;
@@ -71,14 +71,50 @@ fn fetch_icon_data_url(url: Url) -> Option<String> {
     Some(format!("data:{mime};base64,{encoded}"))
 }
 
-fn fetch_resource(mut url: Url, accept: &str, max_bytes: usize) -> Result<FetchedResource, String> {
-    let agent = ureq::AgentBuilder::new()
+struct PinnedResolver {
+    expected_netloc: String,
+    addresses: Vec<SocketAddr>,
+}
+
+impl ureq::Resolver for PinnedResolver {
+    fn resolve(&self, netloc: &str) -> io::Result<Vec<SocketAddr>> {
+        if netloc.eq_ignore_ascii_case(&self.expected_netloc) {
+            Ok(self.addresses.clone())
+        } else {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("Unexpected link preview target: {netloc}"),
+            ))
+        }
+    }
+}
+
+fn expected_netloc(url: &Url) -> Result<String, String> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| "Link preview target is invalid".to_string())?;
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| "Link preview target has no port".to_string())?;
+    Ok(format!("{host}:{port}"))
+}
+
+fn build_pinned_agent(url: &Url, addresses: Vec<SocketAddr>) -> Result<ureq::Agent, String> {
+    let resolver = PinnedResolver {
+        expected_netloc: expected_netloc(url)?,
+        addresses,
+    };
+    Ok(ureq::AgentBuilder::new()
         .timeout(HTTP_TIMEOUT)
         .redirects(0)
-        .build();
+        .resolver(resolver)
+        .build())
+}
 
+fn fetch_resource(mut url: Url, accept: &str, max_bytes: usize) -> Result<FetchedResource, String> {
     for _ in 0..=MAX_REDIRECTS {
-        validate_public_target(&url)?;
+        let addresses = validate_public_target(&url)?;
+        let agent = build_pinned_agent(&url, addresses)?;
         let response = match agent
             .get(url.as_str())
             .set("Accept", accept)
@@ -145,14 +181,20 @@ fn parse_public_url(raw: &str) -> Result<Url, String> {
         return Err("Link preview URL is invalid".into());
     }
     let url = Url::parse(value).map_err(|_| "Link preview URL is invalid".to_string())?;
-    if !is_http_url(&url)
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.host_str().is_none()
-    {
+    if !is_http_url(&url) || !url.username().is_empty() || url.password().is_some() {
         return Err("Link preview URL is invalid".into());
     }
-    validate_public_target(&url)?;
+    match url
+        .host()
+        .ok_or_else(|| "Link preview URL is invalid".to_string())?
+    {
+        Host::Ipv4(ip) => public_ip_result(IpAddr::V4(ip))?,
+        Host::Ipv6(ip) => public_ip_result(IpAddr::V6(ip))?,
+        Host::Domain(host) if is_local_domain(host) => {
+            return Err("Local addresses cannot be previewed".into());
+        }
+        Host::Domain(_) => {}
+    }
     Ok(url)
 }
 
@@ -160,33 +202,48 @@ fn is_http_url(url: &Url) -> bool {
     url.scheme() == "https" || url.scheme() == "http"
 }
 
-fn validate_public_target(url: &Url) -> Result<(), String> {
+fn is_local_domain(host: &str) -> bool {
+    let normalized = host.trim_end_matches('.').to_ascii_lowercase();
+    normalized == "localhost"
+        || normalized.ends_with(".localhost")
+        || normalized.ends_with(".local")
+}
+
+fn validate_public_target(url: &Url) -> Result<Vec<SocketAddr>, String> {
     if !is_http_url(url) || !url.username().is_empty() || url.password().is_some() {
         return Err("Link preview target is invalid".into());
     }
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| "Link preview target has no port".to_string())?;
     let host = match url
         .host()
         .ok_or_else(|| "Link preview target is invalid".to_string())?
     {
-        Host::Ipv4(ip) => return public_ip_result(IpAddr::V4(ip)),
-        Host::Ipv6(ip) => return public_ip_result(IpAddr::V6(ip)),
+        Host::Ipv4(ip) => {
+            let ip = IpAddr::V4(ip);
+            public_ip_result(ip)?;
+            return Ok(vec![SocketAddr::new(ip, port)]);
+        }
+        Host::Ipv6(ip) => {
+            let ip = IpAddr::V6(ip);
+            public_ip_result(ip)?;
+            return Ok(vec![SocketAddr::new(ip, port)]);
+        }
         Host::Domain(host) => host.trim_end_matches('.').to_ascii_lowercase(),
     };
-    if host == "localhost" || host.ends_with(".localhost") || host.ends_with(".local") {
+    if is_local_domain(&host) {
         return Err("Local addresses cannot be previewed".into());
     }
 
-    let port = url
-        .port_or_known_default()
-        .ok_or_else(|| "Link preview target has no port".to_string())?;
-    let addresses: Vec<_> = (host.as_str(), port)
+    let addresses: Vec<SocketAddr> = (host.as_str(), port)
         .to_socket_addrs()
         .map_err(|_| "Could not resolve link preview host".to_string())?
         .collect();
     if addresses.is_empty() || addresses.iter().any(|address| !is_public_ip(address.ip())) {
         return Err("Private addresses cannot be previewed".into());
     }
-    Ok(())
+    Ok(addresses)
 }
 
 fn public_ip_result(ip: IpAddr) -> Result<(), String> {
@@ -222,17 +279,27 @@ fn is_public_ipv4(ip: Ipv4Addr) -> bool {
 }
 
 fn is_public_ipv6(ip: Ipv6Addr) -> bool {
-    if let Some(ipv4) = ip.to_ipv4() {
+    if let Some(ipv4) = ip.to_ipv4_mapped() {
         return is_public_ipv4(ipv4);
     }
     let segments = ip.segments();
-    !(ip.is_unspecified()
-        || ip.is_loopback()
-        || ip.is_multicast()
-        || segments[0] & 0xfe00 == 0xfc00
-        || segments[0] & 0xffc0 == 0xfe80
-        || segments[0] & 0xffc0 == 0xfec0
-        || (segments[0] == 0x2001 && segments[1] == 0x0db8))
+    // Only IANA Global Unicast (2000::/3) is eligible. This rejects
+    // unspecified (::), loopback (::1), IPv4-compatible (::/96),
+    // IPv4-translated (::ffff:0:0:0/96), NAT64 (64:ff9b::/96, 64:ff9b:1::/48),
+    // discard-only (100::/64), unique local (fc00::/7), link-local (fe80::/10),
+    // site-local (fec0::/10), multicast (ff00::/8), and unassigned ranges.
+    if segments[0] & 0xe000 != 0x2000 {
+        return false;
+    }
+    let is_teredo = segments[0] == 0x2001 && segments[1] == 0x0000;
+    let is_benchmarking = segments[0] == 0x2001 && segments[1] == 0x0002 && segments[2] == 0x0000;
+    let is_orchid = segments[0] == 0x2001
+        && ((segments[1] & 0xfff0) == 0x0010 || (segments[1] & 0xfff0) == 0x0020);
+    let is_documentation = (segments[0] == 0x2001 && segments[1] == 0x0db8)
+        || (segments[0] == 0x3fff && (segments[1] & 0xf000) == 0x0000);
+    let is_6to4 = segments[0] == 0x2002;
+
+    !(is_teredo || is_benchmarking || is_orchid || is_documentation || is_6to4)
 }
 
 fn is_redirect(status: u16) -> bool {
@@ -503,6 +570,17 @@ mod tests {
             "::1",
             "::127.0.0.1",
             "::ffff:127.0.0.1",
+            "::ffff:0:127.0.0.1",
+            "64:ff9b::127.0.0.1",
+            "64:ff9b:1::1",
+            "100::1",
+            "2001::1",
+            "2001:2::1",
+            "2001:10::1",
+            "2001:20::1",
+            "2001:db8::1",
+            "2002:7f00:1::1",
+            "3fff::1",
             "fc00::1",
             "fe80::1",
         ] {
@@ -510,6 +588,7 @@ mod tests {
         }
         assert!(is_public_ip("8.8.8.8".parse().unwrap()));
         assert!(is_public_ip("2606:4700:4700::1111".parse().unwrap()));
+        assert!(is_public_ip("2001:4860:4860::8888".parse().unwrap()));
     }
 
     #[test]
@@ -518,5 +597,96 @@ mod tests {
         assert!(parse_public_url("https://user:secret@example.com").is_err());
         assert!(parse_public_url("http://localhost:3000").is_err());
         assert!(parse_public_url("http://[::1]:3000").is_err());
+    }
+
+    #[test]
+    fn pinned_resolver_rejects_mismatched_netloc_and_preserves_ipv6_brackets() {
+        use ureq::Resolver;
+
+        let domain_url = Url::parse("https://example.invalid/path").unwrap();
+        let pinned_v4: SocketAddr = "93.184.216.34:443".parse().unwrap();
+        let domain_resolver = PinnedResolver {
+            expected_netloc: expected_netloc(&domain_url).unwrap(),
+            addresses: vec![pinned_v4],
+        };
+        assert_eq!(
+            domain_resolver.resolve("example.invalid:443").unwrap(),
+            vec![pinned_v4]
+        );
+        assert_eq!(
+            domain_resolver
+                .resolve("other.invalid:443")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(
+            domain_resolver
+                .resolve("example.invalid:80")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+
+        let ipv6_url = Url::parse("http://[2606:4700:4700::1111]:8080/").unwrap();
+        let pinned_v6: SocketAddr = "[2606:4700:4700::1111]:8080".parse().unwrap();
+        let ipv6_resolver = PinnedResolver {
+            expected_netloc: expected_netloc(&ipv6_url).unwrap(),
+            addresses: vec![pinned_v6],
+        };
+        assert_eq!(
+            ipv6_resolver
+                .resolve("[2606:4700:4700::1111]:8080")
+                .unwrap(),
+            vec![pinned_v6]
+        );
+        assert_eq!(
+            ipv6_resolver
+                .resolve("2606:4700:4700::1111:8080")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+    }
+
+    #[test]
+    fn pinned_agent_uses_pinned_socket_without_system_dns() {
+        use std::io::Write;
+        use std::net::TcpListener;
+        use std::thread;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let expected_host = format!("rebind-test.invalid:{}", addr.port());
+
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0u8; 1024];
+            let read = stream.read(&mut request).unwrap();
+            let request_text = String::from_utf8_lossy(&request[..read]).to_string();
+            let body = "<html><head><title>Pinned OK</title></head></html>";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+            request_text
+        });
+
+        let url = Url::parse(&format!("http://{expected_host}/page")).unwrap();
+        let agent = build_pinned_agent(&url, vec![addr]).unwrap();
+        let response = agent.get(url.as_str()).call().unwrap();
+        assert_eq!(response.status(), 200);
+        let body = response.into_string().unwrap();
+        assert_eq!(document_title(&body).as_deref(), Some("Pinned OK"));
+
+        let request_text = server.join().unwrap();
+        assert!(
+            request_text
+                .lines()
+                .any(|line| line.eq_ignore_ascii_case(&format!("Host: {expected_host}"))),
+            "expected Host header for {expected_host}, got:\n{request_text}"
+        );
     }
 }
