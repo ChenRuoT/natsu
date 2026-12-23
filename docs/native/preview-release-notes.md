@@ -42,6 +42,21 @@
   `natsu.db` before upgrading. The native app uses the same
   `com.chenruot.natsu` data directory.
 
+## Verification
+
+Download `SHA256SUMS` alongside your installer to verify its SHA-256 digest and GitHub SLSA build provenance:
+
+```sh
+# Linux
+sha256sum --ignore-missing --check SHA256SUMS
+
+# macOS
+shasum -a 256 -c SHA256SUMS
+
+# SLSA build provenance (GitHub CLI)
+gh attestation verify <installer> --owner ChenRuoT
+```
+
 [Full changes since beta.4](https://github.com/ChenRuoT/natsu/compare/native-v0.1.0-beta.4...native-v0.1.0-beta.5)
 
 Please report the Natsu version, operating system/architecture, installation
