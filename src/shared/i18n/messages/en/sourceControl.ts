@@ -21,8 +21,6 @@ export const sourceControl = {
   "scm.gitChangesPanel.confirmAmendPushed":
     "Amend a commit that is already pushed? Natsu cannot push the result. You will need a force push from the terminal.",
   "scm.gitChangesPanel.amendButton": "Amend",
-  "scm.gitChangesPanel.prContentUnavailable":
-    "Could not prepare pull request content",
   "scm.gitChangesPanel.amendMessagePlaceholder":
     "Amend message ({mod}↩ to amend)",
   "scm.gitChangesPanel.messagePlaceholder": "Message ({mod}↩ to commit)",
@@ -109,6 +107,24 @@ export const sourceControl = {
   "scm.createBranchDialog.branchName": "Branch name",
   "scm.createBranchDialog.cancel": "Cancel",
   "scm.createBranchDialog.create": "Create branch",
+  "scm.createPrDialog.title": "Create pull request",
+  "scm.createPrDialog.branchesSummary": "{head} → {base}",
+  "scm.createPrDialog.baseBranch": "Base branch",
+  "scm.createPrDialog.chooseBaseBranch": "Choose a base branch…",
+  "scm.createPrDialog.searchBranches": "Search branches…",
+  "scm.createPrDialog.noMatchingBranches": "No matching branches",
+  "scm.createPrDialog.prTitle": "Title",
+  "scm.createPrDialog.prTitlePlaceholder": "Pull request title",
+  "scm.createPrDialog.description": "Description",
+  "scm.createPrDialog.descriptionPlaceholder": "Describe your changes…",
+  "scm.createPrDialog.generateWithAi": "Generate with AI",
+  "scm.createPrDialog.cancelGenerate": "Cancel generation",
+  "scm.createPrDialog.aiGenerateFailed":
+    "Could not generate pull request content. You can edit the fields manually.",
+  "scm.createPrDialog.createAsDraft": "Create as draft",
+  "scm.createPrDialog.cancel": "Cancel",
+  "scm.createPrDialog.submit": "Create Pull Request",
+  "scm.createPrDialog.submitDraft": "Create Draft Pull Request",
   "scm.diffCommentComposer.commentOn": "Comment on {location}",
   "scm.diffCommentComposer.cancelComment": "Cancel comment",
   "scm.diffCommentComposer.placeholder": "Leave a comment…",

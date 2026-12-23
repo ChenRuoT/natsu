@@ -913,9 +913,95 @@ fn split_github_repo_reads_owner_and_name() {
 fn pr_create_rejects_empty_title() {
     let dir = tmp();
     assert_eq!(
-        pr_create(dir.path(), "  ", "", "main", "feature").unwrap_err(),
+        pr_create(dir.path(), "  ", "", "main", "feature", false).unwrap_err(),
         "Pull request title cannot be empty"
     );
+    assert_eq!(
+        pr_create(dir.path(), "", "body", "main", "feature", true).unwrap_err(),
+        "Pull request title cannot be empty"
+    );
+}
+
+#[test]
+fn pr_create_args_includes_draft_only_when_enabled() {
+    let standard = pr_create_args("Add modal", "/tmp/body.md", "develop", "feat/pr", false);
+    assert_eq!(
+        standard,
+        vec![
+            "pr",
+            "create",
+            "--title",
+            "Add modal",
+            "--body-file",
+            "/tmp/body.md",
+            "--base",
+            "develop",
+            "--head",
+            "feat/pr",
+        ]
+    );
+    assert!(!standard.contains(&"--draft"));
+
+    let draft = pr_create_args("Add modal", "/tmp/body.md", "develop", "feat/pr", true);
+    assert_eq!(
+        draft,
+        vec![
+            "pr",
+            "create",
+            "--title",
+            "Add modal",
+            "--body-file",
+            "/tmp/body.md",
+            "--base",
+            "develop",
+            "--head",
+            "feat/pr",
+            "--draft",
+        ]
+    );
+}
+
+#[test]
+fn pr_create_input_defaults_draft_to_false_when_omitted() {
+    let legacy: PrCreateInput = serde_json::from_str(
+        r#"{"title":"Legacy PR","body":"Details","base":"main","head":"feat/legacy"}"#,
+    )
+    .unwrap();
+    assert!(!legacy.draft);
+    assert_eq!(legacy.base, "main");
+    assert_eq!(legacy.head, "feat/legacy");
+
+    let with_draft: PrCreateInput = serde_json::from_str(
+        r#"{"title":"Draft PR","body":"WIP","base":"develop","head":"feat/draft","draft":true}"#,
+    )
+    .unwrap();
+    assert!(with_draft.draft);
+}
+
+#[test]
+fn fallback_pr_content_uses_first_commit_and_diff_summary() {
+    let range = RangeContext {
+        base: "main".into(),
+        head: "feat/modal".into(),
+        commit_summary: "abc123 Add PR modal\ndef456 Add tests".into(),
+        diff_summary: "2 files changed, 10 insertions(+)".into(),
+        diff_patch: String::new(),
+    };
+    let (title, body) = fallback_pr_content(&range);
+    assert_eq!(title, "Add PR modal");
+    assert!(body.contains("## Commits\n\nabc123 Add PR modal"));
+    assert!(body.contains("## Changes\n\n2 files changed, 10 insertions(+)"));
+
+    let empty_range = RangeContext {
+        base: "main".into(),
+        head: "feat/empty".into(),
+        commit_summary: String::new(),
+        diff_summary: String::new(),
+        diff_patch: String::new(),
+    };
+    let (empty_title, empty_body) = fallback_pr_content(&empty_range);
+    assert_eq!(empty_title, "Changes on feat/empty");
+    assert_eq!(empty_body, "Changes on feat/empty");
 }
 
 fn git_cmd_path(cmd: &Command) -> Vec<PathBuf> {

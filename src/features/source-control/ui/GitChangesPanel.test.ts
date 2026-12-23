@@ -27,6 +27,15 @@ vi.mock("../../../platform/tauri/fs", () => ({
   gitUnstageFile: vi.fn(async () => {}),
   gitDiscardFile: vi.fn(async () => {}),
   gitPrCreate: vi.fn(async () => ""),
+  gitBranches: vi.fn(async () => ({
+    current: "feature/pull",
+    detached: false,
+    branches: [
+      { name: "main", current: false, remote: null },
+      { name: "develop", current: false, remote: "origin" },
+      { name: "feature/pull", current: true, remote: null },
+    ],
+  })),
   gitRangeContext: vi.fn(),
   notifyGitChanged: vi.fn(),
   subscribeGitChanged: () => () => {},
@@ -49,6 +58,8 @@ vi.mock("../../inbox/model/inboxSelfActivity", () => ({
 
 import { GitChangesPanel, rememberIndex } from "./GitChangesPanel";
 import {
+  gitBranches,
+  gitCommit,
   gitDiffIndex,
   gitPrCreate,
   gitPull,
@@ -99,6 +110,11 @@ beforeEach(() => {
   );
   vi.mocked(gitDiffIndex).mockReset();
   vi.mocked(gitPull).mockReset();
+  vi.mocked(gitPush).mockReset().mockResolvedValue(undefined);
+  vi.mocked(gitCommit).mockReset().mockResolvedValue(undefined);
+  vi.mocked(gitPrCreate).mockReset().mockResolvedValue("");
+  vi.mocked(generatePrContent).mockReset().mockResolvedValue(null);
+  vi.mocked(openUrl).mockReset().mockResolvedValue(undefined);
   vi.mocked(gitStageFile).mockReset().mockResolvedValue(undefined);
   vi.mocked(gitUnstageFile).mockReset().mockResolvedValue(undefined);
   vi.mocked(notifyGitChanged).mockClear();
@@ -458,7 +474,7 @@ describe("GitChangesPanel pull action", () => {
 });
 
 describe("GitChangesPanel remote pull request", () => {
-  it("creates it from the host Git range without calling a local harness", async () => {
+  it("opens the modal with host Git range fallback without calling a local harness and submits on confirm", async () => {
     const cwd = "remote://machine/home/user/repo";
     vi.mocked(gitDiffIndex).mockResolvedValue(
       index({
@@ -485,19 +501,306 @@ describe("GitChangesPanel remote pull request", () => {
     await act(async () => {
       button!.click();
       await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Clicking Create PR opens the modal without publishing yet.
+    expect(gitPrCreate).not.toHaveBeenCalled();
+    expect(gitPush).not.toHaveBeenCalled();
+    expect(gitRangeContext).toHaveBeenCalledWith(cwd);
+    expect(generatePrContent).not.toHaveBeenCalled();
+
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    const titleInput = dialog!.querySelector<HTMLInputElement>(
+      'input[aria-label="Title"]',
+    );
+    expect(titleInput?.value).toBe("Fix remote flow");
+
+    const submitButton = [
+      ...dialog!.querySelectorAll<HTMLButtonElement>("button"),
+    ].find(
+      (candidate) => candidate.textContent?.trim() === "Create Pull Request",
+    );
+    expect(submitButton?.disabled).toBe(false);
+
+    await act(async () => {
+      submitButton!.click();
+      await Promise.resolve();
+      await Promise.resolve();
     });
 
     expect(gitPush).toHaveBeenCalledWith(cwd);
-    expect(gitRangeContext).toHaveBeenCalledWith(cwd);
-    expect(generatePrContent).not.toHaveBeenCalled();
     expect(gitPrCreate).toHaveBeenCalledWith(
       cwd,
       "Fix remote flow",
       expect.stringContaining("## Changes\n\n2 files changed"),
       "main",
       "feature/pull",
+      false,
     );
     expect(openUrl).toHaveBeenCalledWith("https://example.test/pull/42");
+  });
+});
+
+describe("GitChangesPanel Create PR modal", () => {
+  const setControlValue = (
+    el: HTMLInputElement | HTMLTextAreaElement,
+    value: string,
+  ) => {
+    const proto =
+      el instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, "value")?.set;
+    setter?.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  it("supports draft mode, custom base branch excluding head, and blocks empty title", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({
+        remote: "origin",
+        upstream: "origin/feature/pull",
+        ahead: 0,
+        aheadOfDefault: 2,
+      }),
+    );
+    vi.mocked(gitRangeContext).mockResolvedValue({
+      base: "main",
+      head: "feature/pull",
+      commitSummary: "abc123 Initial commit",
+      diffSummary: "1 file changed",
+      diffPatch: "",
+    });
+    vi.mocked(gitBranches).mockResolvedValue({
+      current: "feature/pull",
+      detached: false,
+      branches: [
+        { name: "main", current: false, remote: null },
+        { name: "release/v2", current: false, remote: "origin" },
+        { name: "feature/pull", current: true, remote: null },
+      ],
+    });
+    vi.mocked(gitPrCreate).mockResolvedValue("https://example.test/pull/99");
+    await renderPanel("/repo");
+
+    const openBtn = [
+      ...container.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((candidate) => candidate.textContent?.trim() === "Create PR");
+    await act(async () => {
+      openBtn!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    const titleInput = dialog.querySelector<HTMLInputElement>(
+      'input[aria-label="Title"]',
+    )!;
+    const submitBtn = () =>
+      [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
+        btn.textContent?.includes("Pull Request"),
+      )!;
+
+    // Clearing the title disables submission.
+    await act(async () => {
+      setControlValue(titleInput, "   ");
+    });
+    expect(submitBtn().disabled).toBe(true);
+
+    // Edit title, toggle draft, and pick release/v2 base branch.
+    await act(async () => {
+      setControlValue(titleInput, "Reviewed PR title");
+    });
+    expect(submitBtn().disabled).toBe(false);
+
+    const draftCheckbox = dialog.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]',
+    )!;
+    expect(draftCheckbox.checked).toBe(false);
+    await act(async () => {
+      draftCheckbox.click();
+    });
+    expect(draftCheckbox.checked).toBe(true);
+    expect(submitBtn().textContent?.trim()).toBe("Create Draft Pull Request");
+
+    const baseTrigger = dialog.querySelector<HTMLButtonElement>(
+      'button[aria-label^="Base branch"]',
+    )!;
+    await act(async () => {
+      baseTrigger.click();
+      await Promise.resolve();
+    });
+    const options = [
+      ...document.body.querySelectorAll<HTMLElement>('[role="option"]'),
+    ];
+    expect(options.map((opt) => opt.textContent?.trim())).toEqual([
+      "main",
+      "release/v2",
+    ]);
+    await act(async () => {
+      options[1].click();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      submitBtn().click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(gitPrCreate).toHaveBeenCalledWith(
+      "/repo",
+      "Reviewed PR title",
+      expect.stringContaining("## Commits"),
+      "release/v2",
+      "feature/pull",
+      true,
+    );
+    expect(openUrl).toHaveBeenCalledWith("https://example.test/pull/99");
+  });
+
+  it("shows non-blocking inline error when AI generation returns null and preserves manual edits", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({
+        remote: "origin",
+        upstream: "origin/feature/pull",
+        ahead: 0,
+        aheadOfDefault: 1,
+      }),
+    );
+    vi.mocked(gitRangeContext).mockResolvedValue({
+      base: "main",
+      head: "feature/pull",
+      commitSummary: "abc123 Fallback commit",
+      diffSummary: "",
+      diffPatch: "",
+    });
+    vi.mocked(generatePrContent).mockResolvedValueOnce(null);
+    vi.mocked(gitPrCreate).mockResolvedValue("https://example.test/pull/55");
+    await renderPanel("/repo");
+
+    const openBtn = [
+      ...container.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((candidate) => candidate.textContent?.trim() === "Create PR")!;
+    await act(async () => {
+      openBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const dialog = document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+    const aiBtn = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
+      (btn) => btn.textContent?.includes("Generate with AI"),
+    )!;
+
+    await act(async () => {
+      aiBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(dialog.querySelector('[role="status"]')?.textContent).toContain(
+      "Could not generate pull request content",
+    );
+    const titleInput = dialog.querySelector<HTMLInputElement>(
+      'input[aria-label="Title"]',
+    )!;
+    expect(titleInput.value).toBe("Fallback commit");
+
+    // Manual edit while a second AI generation is in flight is not overwritten.
+    let resolveAi!: (value: {
+      title: string;
+      body: string;
+      base: string;
+      head: string;
+    }) => void;
+    vi.mocked(generatePrContent).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAi = resolve;
+        }),
+    );
+    await act(async () => {
+      aiBtn.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      setControlValue(titleInput, "My manual title");
+    });
+    await act(async () => {
+      resolveAi({
+        title: "Stale AI title",
+        body: "AI generated body",
+        base: "main",
+        head: "feature/pull",
+      });
+      await Promise.resolve();
+    });
+    expect(titleInput.value).toBe("My manual title");
+    const descInput = dialog.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Description"]',
+    )!;
+    expect(descInput.value).toBe("AI generated body");
+  });
+
+  it("opens Create PR modal after Commit, Push & Create PR succeeds", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({
+        remote: "origin",
+        upstream: "origin/feature/pull",
+        ahead: 0,
+        aheadOfDefault: 1,
+        files: [
+          {
+            path: "/repo/a.ts",
+            relative: "a.ts",
+            status: "modified",
+            additions: 1,
+            deletions: 0,
+            staged: true,
+            unstaged: false,
+          },
+        ],
+      }),
+    );
+    vi.mocked(gitRangeContext).mockResolvedValue({
+      base: "main",
+      head: "feature/pull",
+      commitSummary: "abc123 Ship feature",
+      diffSummary: "1 file changed",
+      diffPatch: "",
+    });
+    await renderPanel("/repo");
+
+    const messageBox = container.querySelector<HTMLTextAreaElement>("textarea")!;
+    await act(async () => {
+      setControlValue(messageBox, "Ship feature");
+    });
+    const optionsBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Commit options"]',
+    )!;
+    await act(async () => {
+      optionsBtn.click();
+      await Promise.resolve();
+    });
+    const commitPushPr = [
+      ...document.body.querySelectorAll<HTMLButtonElement>("button"),
+    ].find(
+      (btn) => btn.textContent?.trim() === "Commit, Push & Create PR",
+    )!;
+    await act(async () => {
+      commitPushPr.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(gitCommit).toHaveBeenCalledWith("/repo", "Ship feature", false);
+    expect(gitPush).toHaveBeenCalledWith("/repo");
+    expect(gitPrCreate).not.toHaveBeenCalled();
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
   });
 });
 

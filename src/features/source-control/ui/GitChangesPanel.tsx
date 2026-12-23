@@ -48,7 +48,6 @@ import {
   gitDiscardAll,
   gitDiscardFile,
   gitHeadMessage,
-  gitPrCreate,
   gitPrStatus,
   gitPull,
   gitPush,
@@ -73,10 +72,11 @@ import {
   saveChangesView,
   type ChangesView,
 } from "../../settings/model/appearance";
+import { generateCommitMessage } from "../../../integrations/harness";
 import {
-  generateCommitMessage,
-  generatePrContent,
-} from "../../../integrations/harness";
+  CreatePrDialog,
+  fallbackPrContentFromRange,
+} from "./CreatePrDialog";
 import { invalidateWatchedFiles } from "../../files/model/fileWatch";
 import { MOD } from "../../../platform/tauri/platform";
 import { applyProjectDiffStats } from "../hooks/useProjectDiffStats";
@@ -393,6 +393,11 @@ function ChangedFiles({
   const [stagedExpanded, setStagedExpanded] = useState(stagedOpen);
   const [changesExpanded, setChangesExpanded] = useState(changesOpen);
   const [view, setView] = useState<ChangesView>(changesView);
+  const [prDialog, setPrDialog] = useState<{
+    head: string;
+    defaultBase: string;
+    needsPush: boolean;
+  } | null>(null);
   const { pr, reload: reloadPr } = usePrStatus(cwd, index?.branch);
   const staged = useMemo(() => files.filter((file) => file.staged), [files]);
   const unstaged = useMemo(
@@ -451,16 +456,16 @@ function ChangedFiles({
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [message, enabled]);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    setPrDialog(null);
+    return () => {
       if (generateAbortRef.current) {
         generateAbortRef.current.abort();
         generateAbortRef.current = null;
         setBusy(null);
       }
-    },
-    [cwd, setBusy],
-  );
+    };
+  }, [cwd, setBusy]);
 
   const toggleView = () => {
     changesView = view === "tree" ? "list" : "tree";
@@ -655,9 +660,12 @@ function ChangedFiles({
       setMessage("");
       setAmendTarget(null);
       onMutated();
-      if (createPr) {
-        await openCreatedPr();
-        reloadPr();
+      if (createPr && index?.branch && index.defaultBranch) {
+        setPrDialog({
+          head: index.branch,
+          defaultBase: index.defaultBranch,
+          needsPush: false,
+        });
       }
     } catch (error) {
       fail(error);
@@ -684,39 +692,23 @@ function ChangedFiles({
     }
   };
 
-  const openCreatedPr = async () => {
-    const content = isRemoteProjectPath(cwd)
-      ? await remotePrContent(cwd)
-      : await generatePrContent(cwd, textHarness);
-    if (!content)
-      throw new Error(tNow("scm.gitChangesPanel.prContentUnavailable"));
-    const url = await gitPrCreate(
-      cwd,
-      content.title,
-      content.body,
-      content.base,
-      content.head,
-    );
+  const handlePrCreated = async (url: string) => {
     const number = Number(/\/pull\/(\d+)(?:[/?#]|$)/.exec(url)?.[1]);
     if (Number.isInteger(number) && number > 0) recordPrActivity(number);
+    setPrDialog(null);
+    onMutated();
+    reloadPr();
     await openUrl(url.trim());
   };
 
   const createPr = async () => {
-    if (!canCreatePr) return;
+    if (!canCreatePr || !index?.branch || !index.defaultBranch) return;
     if (!(await confirmDefault("pr"))) return;
-    setBusy("pr");
-    try {
-      if ((index?.ahead ?? 0) > 0) await gitPush(cwd);
-      await openCreatedPr();
-      onMutated();
-      reloadPr();
-    } catch (error) {
-      fail(error);
-      onMutated();
-    } finally {
-      setBusy(null);
-    }
+    setPrDialog({
+      head: index.branch,
+      defaultBase: index.defaultBranch,
+      needsPush: (index.ahead ?? 0) > 0 || !index.upstream,
+    });
   };
 
   return (
@@ -975,6 +967,17 @@ function ChangedFiles({
           </>
         )}
       </div>
+      {prDialog ? (
+        <CreatePrDialog
+          cwd={cwd}
+          head={prDialog.head}
+          defaultBase={prDialog.defaultBase}
+          needsPush={prDialog.needsPush}
+          textHarness={textHarness}
+          onCreated={handlePrCreated}
+          onCancel={() => setPrDialog(null)}
+        />
+      ) : null}
     </aside>
   );
 }
@@ -1302,20 +1305,7 @@ type ChangeDir = {
 };
 
 export async function remotePrContent(cwd: string) {
-  const range = await gitRangeContext(cwd);
-  const commits = range.commitSummary.trim();
-  const firstCommit = commits
-    .split(/\r?\n/, 1)[0]
-    ?.replace(/^[0-9a-f]+\s+/i, "")
-    .trim();
-  const title = firstCommit || `Changes on ${range.head}`;
-  const body = [
-    commits && `## Commits\n\n${commits}`,
-    range.diffSummary.trim() && `## Changes\n\n${range.diffSummary.trim()}`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  return { title, body: body || title, base: range.base, head: range.head };
+  return fallbackPrContentFromRange(await gitRangeContext(cwd));
 }
 
 type ChangeRowProps = {
