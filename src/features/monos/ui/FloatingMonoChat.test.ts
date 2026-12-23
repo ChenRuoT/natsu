@@ -310,14 +310,31 @@ it("reads a Mono's document in a sheet over the chat and slides it away", async 
       };
   });
   await render();
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>("[data-open-doc]")!.click(),
-  );
+  const openDoc = container.querySelector<HTMLButtonElement>("[data-open-doc]")!;
+  openDoc.focus();
+  await act(async () => openDoc.click());
   const sheet = container.querySelector('[data-artifact-sheet="doc-1"]');
-  expect(
-    sheet?.querySelector('[role="dialog"]')?.getAttribute("aria-label"),
-  ).toBe("Menu plan");
+  const dialog = sheet?.querySelector<HTMLElement>('[role="dialog"]');
+  expect(dialog?.getAttribute("aria-label")).toBe("Menu plan");
+  expect(dialog?.getAttribute("aria-modal")).toBe("true");
+  expect(dialog?.contains(document.activeElement)).toBe(true);
   expect(sheet?.textContent).toContain("Soup first.");
+
+  // Tab wraps inside the artifact sheet instead of escaping to background controls.
+  const sheetButtons = dialog!.querySelectorAll<HTMLButtonElement>("button");
+  const lastButton = sheetButtons[sheetButtons.length - 1];
+  lastButton.focus();
+  act(() => {
+    lastButton.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Tab",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(document.activeElement).toBe(sheetButtons[0]);
+
   // Reading in place never asks the main window to take over.
   expect(native.invoke).not.toHaveBeenCalledWith(
     "mono_chat_action",

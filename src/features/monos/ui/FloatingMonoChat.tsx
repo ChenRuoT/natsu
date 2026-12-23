@@ -30,6 +30,7 @@ import {
 import { MonoComposer } from "./MonoComposer";
 import { MonoStatusDot } from "./MonoRailMascot";
 import { MonoStatus } from "./MonoStatus";
+import { useModalFocus } from "../../../shared/hooks/useModalFocus";
 import { t as tNow, useT } from "../../../shared/i18n/i18n";
 import { MONO_PAGE_TURNS } from "../../sessions/data/sessionStore";
 
@@ -529,7 +530,9 @@ function ArtifactSheet({
   const { artifact, loaded, error, setError } = useArtifact(id);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const sheetRef = useRef<HTMLElement>(null);
   const closing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useModalFocus(sheetRef);
   const close = useCallback(() => {
     if (closing.current) return;
     setOpen(false);
@@ -572,10 +575,12 @@ function ArtifactSheet({
         }`}
       />
       <section
+        ref={sheetRef}
         role="dialog"
         aria-modal="true"
+        tabIndex={-1}
         aria-label={artifact?.title ?? label}
-        className={`absolute inset-x-0 top-10 bottom-0 flex flex-col rounded-t-[10px] border-t border-content/10 bg-content/5 shadow-[0_-12px_32px_rgb(0_0_0/0.18)] backdrop-blur-3xl transition-transform duration-300 ease-out motion-reduce:transition-none ${
+        className={`absolute inset-x-0 top-10 bottom-0 flex flex-col rounded-t-[10px] border-t border-content/10 bg-content/5 shadow-[0_-12px_32px_rgb(0_0_0/0.18)] outline-none backdrop-blur-3xl transition-transform duration-300 ease-out motion-reduce:transition-none ${
           open ? "translate-y-0" : "translate-y-full"
         }`}
       >

@@ -229,3 +229,78 @@ describe("file picker on a remote project", () => {
     expect(document.body.textContent).toContain("Machine is not connected");
   });
 });
+
+describe("file picker modal accessibility and focus trapping", () => {
+  it("sets aria-modal, traps Tab/Shift+Tab, inerts background, and restores focus on close", () => {
+    const onClose = vi.fn();
+    function Harness({ open }: { open: boolean }) {
+      return createElement(
+        "div",
+        null,
+        createElement(
+          "button",
+          { type: "button", id: "trigger" },
+          "Open file picker",
+        ),
+        createElement(FilePicker, {
+          open,
+          cwd: "/repo",
+          onOpenFile: vi.fn(),
+          onRunAction: vi.fn(),
+          onClose,
+        }),
+      );
+    }
+
+    act(() => root.render(createElement(Harness, { open: false })));
+    const trigger = container.querySelector<HTMLButtonElement>("#trigger")!;
+    trigger.focus();
+
+    act(() => root.render(createElement(Harness, { open: true })));
+    const dialog = document.querySelector<HTMLElement>("[data-file-picker]")!;
+    const input = dialog.querySelector<HTMLInputElement>("input")!;
+    const option = dialog.querySelector<HTMLButtonElement>('[role="option"]')!;
+
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(document.activeElement).toBe(input);
+    expect(container.inert).toBe(true);
+
+    // Shift+Tab from input wraps to last focusable option.
+    act(() => {
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Tab",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(document.activeElement).toBe(option);
+
+    // Tab from last option wraps back to search input.
+    act(() => {
+      option.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Tab",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(document.activeElement).toBe(input);
+
+    // Escape closes and closing restores focus and clears inert.
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", cancelable: true }),
+      );
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+
+    act(() => root.render(createElement(Harness, { open: false })));
+    expect(container.inert).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
+});

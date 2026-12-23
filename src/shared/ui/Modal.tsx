@@ -1,8 +1,16 @@
 import { NativePopupHost } from "./NativePopupHost";
 import { X } from "./icons";
-import { useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import {
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { useLockOverscroll } from "../hooks/useLockOverscroll";
+import { isTopModal, useModalFocus } from "../hooks/useModalFocus";
 import { LAYER } from "../lib/layers";
 import { GlassBackdrop } from "../../app/shell/GlassBackdrop";
 import { InDialog } from "./Popover";
@@ -31,6 +39,14 @@ type Props = {
   minimalHeader?: boolean;
   /** Drops the close button; Escape and clicking outside still close. */
   hideClose?: boolean;
+  /** Blocks Escape, close-button, and backdrop dismissal while an operation is in progress. */
+  preventClose?: boolean;
+  /** Marks the dialog as busy for assistive technologies. */
+  busy?: boolean;
+  /** Optional explicit aria-label for the dialog (replaces aria-labelledby when set). */
+  ariaLabel?: string;
+  /** Optional element to receive initial focus when the dialog opens. */
+  initialFocusRef?: RefObject<HTMLElement | null>;
   /** Extra classes on the panel (fixed height, etc). */
   className?: string;
   /** Keep taller dialogs inside the viewport, scrolling their content. */
@@ -45,27 +61,35 @@ export function ModalPanel({
   size = "md",
   minimalHeader = false,
   hideClose = false,
+  preventClose = false,
+  busy = false,
+  ariaLabel,
+  initialFocusRef,
   className,
   fitViewport = false,
   children,
 }: Props) {
   const t = useT();
   const popupHost = useContext(NativePopupHost);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const uid = useId();
   const titleId = `${uid}-title`;
   const descriptionId = description ? `${uid}-desc` : undefined;
 
-  useEffect(() => {
-    if (!minimalHeader) closeRef.current?.focus();
-  }, [minimalHeader]);
+  useModalFocus(dialogRef, {
+    initialFocusRef:
+      initialFocusRef ?? (!minimalHeader && !hideClose ? closeRef : undefined),
+    isolateBackground: !popupHost,
+  });
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (
         event.key !== "Escape" ||
         event.defaultPrevented ||
+        !isTopModal(dialogRef.current) ||
         (event.target instanceof Element &&
           event.target.closest("[data-dialog-popover]")) ||
         // A popover open from its controls takes Escape first.
@@ -74,11 +98,11 @@ export function ModalPanel({
         return;
       event.preventDefault();
       event.stopPropagation();
-      onClose();
+      if (!preventClose) onClose();
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  }, [onClose, preventClose]);
 
   return (
     <div
@@ -89,12 +113,16 @@ export function ModalPanel({
       }
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-labelledby={titleId}
+        aria-busy={busy || undefined}
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabel ? undefined : titleId}
         aria-describedby={descriptionId}
+        tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
-        className={`relative isolate flex flex-col overflow-hidden rounded-2xl border border-content/7 shadow-2xl ${fitViewport ? "max-h-[calc(100dvh-32px)]" : ""} ${className ?? ""}`}
+        className={`relative isolate flex flex-col overflow-hidden rounded-2xl border border-content/7 shadow-2xl outline-none ${fitViewport ? "max-h-[calc(100dvh-32px)]" : ""} ${className ?? ""}`}
       >
         <GlassBackdrop className="modal-surface bg-background-base dark:bg-background-base/55" />
         <div className="modal-panel relative z-[1] flex min-h-0 flex-1 flex-col">
@@ -127,9 +155,10 @@ export function ModalPanel({
               <button
                 ref={closeRef}
                 type="button"
+                disabled={preventClose}
                 aria-label={t("ui.modal.close")}
                 onClick={onClose}
-                className="grid size-7 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/8 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="grid size-7 shrink-0 place-items-center rounded-md text-content/45 hover:bg-content/8 hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-40"
               >
                 <X className="size-3.5" strokeWidth={1.75} />
               </button>
@@ -154,7 +183,9 @@ export function Modal(props: Props) {
     <div className="fixed inset-0" style={{ zIndex: LAYER.dialog }}>
       <div
         className="modal-backdrop dialog-scrim absolute inset-0 z-0 bg-black/40"
-        onMouseDown={props.onClose}
+        onMouseDown={() => {
+          if (!props.preventClose) props.onClose();
+        }}
       />
       <ModalPanel {...props} />
     </div>,

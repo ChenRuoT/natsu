@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { resolveZoomKeybinding } from "../../features/settings/model/zoomKeybinding";
 import { claimTrackpadMagnify } from "../../platform/tauri/trackpadZoom";
 import { LAYER } from "../lib/layers";
+import { useModalFocus } from "../hooks/useModalFocus";
 import { useT } from "../i18n/i18n";
 import { X } from "./icons";
 
@@ -31,10 +32,9 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
   const viewRef = useRef(view);
   const [dragging, setDragging] = useState(false);
 
-  useEffect(() => {
-    const previouslyFocused = document.activeElement;
-    closeRef.current?.focus();
+  useModalFocus(containerRef, { initialFocusRef: closeRef });
 
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -45,7 +45,6 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
-      if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
     };
   }, []);
 
@@ -192,9 +191,10 @@ export function ImageLightbox({ src, alt, onClose }: Props) {
       ref={containerRef}
       role="dialog"
       aria-modal="true"
+      tabIndex={-1}
       data-image-zoom
       aria-label={t("ui.imageLightbox.label", { alt })}
-      className="fixed inset-0 flex items-center justify-center overflow-hidden bg-black/85 p-6 backdrop-blur-sm"
+      className="fixed inset-0 flex items-center justify-center overflow-hidden bg-black/85 p-6 outline-none backdrop-blur-sm"
       style={{ zIndex: LAYER.dialog }}
       onMouseDown={(event) => {
         event.stopPropagation();

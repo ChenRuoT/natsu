@@ -73,3 +73,102 @@ it("lets the switch dialog cancel generation and ignores its late result", async
     mount.remove();
   }
 });
+
+it("focuses commit message, traps Tab, blocks Escape while busy, and restores focus on close", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const mount = document.createElement("div");
+  document.body.append(mount);
+  const root = createRoot(mount);
+  const onCancel = vi.fn();
+
+  function Harness({
+    open,
+    busy,
+  }: {
+    open: boolean;
+    busy: "stash" | "commit" | null;
+  }) {
+    return createElement(
+      "div",
+      null,
+      createElement(
+        "button",
+        { type: "button", id: "trigger" },
+        "Switch branch",
+      ),
+      open
+        ? createElement(SwitchBranchDialog, {
+            cwd: "/repo",
+            branch: "feature",
+            busy,
+            onStash: vi.fn(),
+            onCommit: vi.fn(),
+            onCancel,
+          })
+        : null,
+    );
+  }
+
+  try {
+    act(() =>
+      root.render(createElement(Harness, { open: false, busy: null })),
+    );
+    const trigger = mount.querySelector<HTMLButtonElement>("#trigger")!;
+    trigger.focus();
+
+    await act(async () =>
+      root.render(createElement(Harness, { open: true, busy: "stash" })),
+    );
+
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(dialog.getAttribute("aria-busy")).toBe("true");
+    expect(mount.inert).toBe(true);
+
+    // Escape is blocked while busy.
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", cancelable: true }),
+      );
+    });
+    expect(onCancel).not.toHaveBeenCalled();
+
+    // Unblock busy state and verify Tab wrapping + Escape + focus restoration.
+    await act(async () =>
+      root.render(createElement(Harness, { open: true, busy: null })),
+    );
+    const textarea = dialog.querySelector<HTMLTextAreaElement>("textarea")!;
+    textarea.focus();
+    const stashBtn = [
+      ...dialog.querySelectorAll<HTMLButtonElement>("button"),
+    ].find((btn) => !btn.disabled && btn.textContent?.includes("Stash"))!;
+
+    act(() => {
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Tab",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(document.activeElement).toBe(stashBtn);
+
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", cancelable: true }),
+      );
+    });
+    expect(onCancel).toHaveBeenCalledOnce();
+
+    act(() =>
+      root.render(createElement(Harness, { open: false, busy: null })),
+    );
+    expect(mount.inert).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  } finally {
+    act(() => root.unmount());
+    mount.remove();
+  }
+});

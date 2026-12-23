@@ -134,3 +134,52 @@ it("ignores a project that finishes opening after cancellation", async () => {
   await act(async () => finish({ id: "late", cwd: "/home/me", name: "me" }));
   expect(opened).toEqual([]);
 });
+
+it("traps Tab focus, inerts background, and restores focus on close", async () => {
+  function Harness({ open }: { open: boolean }) {
+    return createElement(
+      "div",
+      null,
+      createElement("button", { type: "button", id: "trigger" }, "Add remote"),
+      open
+        ? createElement(AddRemoteProjectDialog, {
+            onCancel: vi.fn(),
+            onOpen: (key: string) => opened.push(key),
+          })
+        : null,
+    );
+  }
+
+  act(() => root.render(createElement(Harness, { open: false })));
+  const trigger = container.querySelector<HTMLButtonElement>("#trigger")!;
+  trigger.focus();
+
+  await act(async () => root.render(createElement(Harness, { open: true })));
+  for (let i = 0; i < 4; i++)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.getAttribute("aria-modal")).toBe("true");
+  expect(container.inert).toBe(true);
+  expect(dialog.contains(document.activeElement)).toBe(true);
+
+  const openBtn = button("Open");
+  openBtn.focus();
+  act(() => {
+    openBtn.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Tab",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(dialog.contains(document.activeElement)).toBe(true);
+  expect(document.activeElement).not.toBe(openBtn);
+
+  act(() => root.render(createElement(Harness, { open: false })));
+  expect(container.inert).toBe(false);
+  expect(document.activeElement).toBe(trigger);
+});

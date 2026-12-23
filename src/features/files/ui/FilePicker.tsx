@@ -28,6 +28,7 @@ import {
 } from "../../projects/model/recents";
 import type { OpenFileFn } from "../../search/model/search";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
+import { useModalFocus } from "../../../shared/hooks/useModalFocus";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { MatchText } from "../../../shared/ui/MatchText";
 import { MOD, SHIFT } from "../../../platform/tauri/platform";
@@ -71,6 +72,7 @@ export function FilePicker({
 }: Props) {
   const t = useT();
   const peekFiles = () => peekProjectFiles(cwd);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -158,10 +160,7 @@ export function FilePicker({
     );
   }, [optionCount]);
 
-  useEffect(() => {
-    if (!open) return;
-    search.current?.focus();
-  }, [open]);
+  useModalFocus(dialogRef, { active: open, initialFocusRef: search });
 
   useEffect(() => {
     if (!open) return;
@@ -211,7 +210,6 @@ export function FilePicker({
       }
       return;
     }
-    if (e.key === "Tab") e.preventDefault();
   };
 
   const empty = emptyLabel({
@@ -230,7 +228,10 @@ export function FilePicker({
     <div className="fixed inset-0" style={{ zIndex: LAYER.dialog }}>
       <div className="absolute inset-0" onMouseDown={onClose} />
       <div
+        ref={dialogRef}
         role="dialog"
+        aria-modal="true"
+        tabIndex={-1}
         aria-label={
           paletteMode
             ? t("files.filePicker.commandPalette")
@@ -238,7 +239,7 @@ export function FilePicker({
         }
         data-file-picker
         onMouseDown={(e) => e.stopPropagation()}
-        className="absolute left-1/2 top-[12%] flex w-[min(560px,calc(100vw-24px))] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-content/10 bg-content/5 backdrop-blur-xl"
+        className="absolute left-1/2 top-[12%] flex w-[min(560px,calc(100vw-24px))] -translate-x-1/2 flex-col overflow-hidden rounded-lg border border-content/10 bg-content/5 outline-none backdrop-blur-xl"
       >
         <div className="pb-1.5">
           <label className="flex items-center gap-2 border-b border-stroke px-2 py-2.5 text-content/50">

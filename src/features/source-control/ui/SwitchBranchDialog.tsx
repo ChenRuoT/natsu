@@ -1,9 +1,7 @@
-import { NativePopupHost } from "../../../shared/ui/NativePopupHost";
 import { Loader, WandSparkles, X } from "../../../shared/ui/icons";
-import { useContext, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import { generateCommitMessage } from "../../../integrations/harness";
-import { LAYER } from "../../../shared/lib/layers";
+import { Modal } from "../../../shared/ui/Modal";
 import { MOD } from "../../../platform/tauri/platform";
 import { useT } from "../../../shared/i18n/i18n";
 
@@ -30,18 +28,14 @@ export function SwitchBranchDialog({
   onCommit,
   onCancel,
 }: Props) {
-  const host = useContext(NativePopupHost);
   const t = useT();
   const [message, setMessage] = useState("");
   const [generating, setGenerating] = useState(false);
   const generateAbortRef = useRef<AbortController | null>(null);
   const messageRef = useRef<HTMLTextAreaElement>(null);
   const trimmed = message.trim();
-  const canCommit = trimmed.length > 0 && !busy && !generating;
-
-  useEffect(() => {
-    messageRef.current?.focus();
-  }, []);
+  const locked = Boolean(busy) || generating;
+  const canCommit = trimmed.length > 0 && !locked;
 
   useEffect(
     () => () => {
@@ -60,17 +54,6 @@ export function SwitchBranchDialog({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [message]);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!busy && !generating) onCancel();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [busy, generating, onCancel]);
 
   const generate = async () => {
     if (busy || generating || generateAbortRef.current) return;
@@ -104,40 +87,27 @@ export function SwitchBranchDialog({
     messageRef.current?.focus();
   };
 
-  return createPortal(
-    <div
-      className={host ? "relative" : "fixed inset-0"}
-      style={{ zIndex: LAYER.dialog }}
+  return (
+    <Modal
+      title={t("scm.switchBranchDialog.heading")}
+      description={
+        creating
+          ? t("scm.switchBranchDialog.creatingWarning", { branch })
+          : t("scm.switchBranchDialog.switchingWarning", { branch })
+      }
+      ariaLabel={
+        creating
+          ? t("scm.switchBranchDialog.createLabel", { branch })
+          : t("scm.switchBranchDialog.switchLabel", { branch })
+      }
+      size="sm"
+      hideClose
+      busy={locked}
+      preventClose={locked}
+      initialFocusRef={messageRef}
+      onClose={onCancel}
     >
-      <div
-        className="dialog-scrim absolute inset-0 z-0 bg-black/30"
-        onMouseDown={() => {
-          if (!busy && !generating) onCancel();
-        }}
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-busy={Boolean(busy) || generating}
-        aria-label={
-          creating
-            ? t("scm.switchBranchDialog.createLabel", { branch })
-            : t("scm.switchBranchDialog.switchLabel", { branch })
-        }
-        onMouseDown={(event) => event.stopPropagation()}
-        className={`modal-surface ${host ? "relative w-full" : "absolute left-1/2 top-[22%] w-[min(420px,calc(100vw-24px))] -translate-x-1/2"} z-[1] flex flex-col gap-3 rounded-lg border border-content/10 bg-background-base dark:bg-content/5 p-4 shadow-xl backdrop-blur-xl`}
-      >
-        <div className="flex flex-col gap-1">
-          <h2 className="text-[13px] font-medium leading-tight text-content">
-            {t("scm.switchBranchDialog.heading")}
-          </h2>
-          <p className="text-[12px] leading-snug text-content/55">
-            {creating
-              ? t("scm.switchBranchDialog.creatingWarning", { branch })
-              : t("scm.switchBranchDialog.switchingWarning", { branch })}
-          </p>
-        </div>
-
+      <div className="flex flex-col gap-3 px-4 pb-4 pt-3">
         <div className="relative">
           <textarea
             ref={messageRef}
@@ -146,7 +116,7 @@ export function SwitchBranchDialog({
             placeholder={t("scm.switchBranchDialog.messagePlaceholder", {
               mod: MOD,
             })}
-            disabled={Boolean(busy) || generating}
+            disabled={locked}
             aria-label={t("scm.switchBranchDialog.commitMessage")}
             className="max-h-40 w-full resize-none overflow-y-auto rounded-md bg-content/10 py-1 pr-8 pl-2 text-[13px] leading-5 text-content outline-none placeholder:text-content/35 disabled:opacity-40"
             onChange={(event) => setMessage(event.target.value)}
@@ -203,7 +173,7 @@ export function SwitchBranchDialog({
         <div className="flex flex-wrap justify-end gap-2">
           <button
             type="button"
-            disabled={Boolean(busy) || generating}
+            disabled={locked}
             onClick={onCancel}
             className="rounded-md px-3 py-1.5 text-[12px] text-content/70 hover:bg-content/8 hover:text-content disabled:opacity-40"
           >
@@ -222,7 +192,7 @@ export function SwitchBranchDialog({
           </button>
           <button
             type="button"
-            disabled={Boolean(busy) || generating}
+            disabled={locked}
             onClick={onStash}
             className="inline-flex items-center gap-1.5 rounded-md bg-content px-3 py-1.5 text-[12px] font-medium text-background-base hover:bg-content/80 disabled:opacity-40"
           >
@@ -233,7 +203,6 @@ export function SwitchBranchDialog({
           </button>
         </div>
       </div>
-    </div>,
-    host ?? document.body,
+    </Modal>
   );
 }

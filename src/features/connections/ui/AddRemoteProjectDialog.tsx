@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { LAYER } from "../../../shared/lib/layers";
+import { Modal } from "../../../shared/ui/Modal";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { ChevronRight, Folder } from "../../../shared/ui/icons";
 import {
@@ -48,17 +47,6 @@ export function AddRemoteProjectDialog({
       alive.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      cancel();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onCancel]);
 
   const browse = async (next?: string) => {
     if (!machine) return;
@@ -109,31 +97,24 @@ export function AddRemoteProjectDialog({
     }
   };
 
-  return createPortal(
-    <div className="fixed inset-0" style={{ zIndex: LAYER.dialog }}>
-      <div
-        className="dialog-scrim absolute inset-0 z-0 bg-black/30"
-        onMouseDown={cancel}
-      />
+  return (
+    <Modal
+      title={t("connections.addRemote.heading")}
+      description={t("connections.addRemote.intro")}
+      ariaLabel={t("connections.addRemote.dialogLabel")}
+      size="md"
+      hideClose
+      fitViewport
+      onClose={cancel}
+      className="max-h-[70vh]"
+    >
       <form
-        role="dialog"
-        aria-modal="true"
-        aria-label={t("connections.addRemote.dialogLabel")}
-        onMouseDown={(event) => event.stopPropagation()}
         onSubmit={(event) => {
           event.preventDefault();
           void open();
         }}
-        className="modal-surface absolute z-[1] left-1/2 top-[16%] flex max-h-[70vh] w-[min(480px,calc(100vw-24px))] -translate-x-1/2 flex-col gap-3 rounded-lg border border-content/10 bg-background-base dark:bg-content/5 p-4 shadow-xl backdrop-blur-xl"
+        className="flex flex-col gap-3 px-4 pb-4 pt-3"
       >
-        <div className="flex flex-col gap-1">
-          <h2 className="text-[13px] font-medium leading-tight text-content">
-            {t("connections.addRemote.heading")}
-          </h2>
-          <p className="text-[12px] leading-snug text-content/55">
-            {t("connections.addRemote.intro")}
-          </p>
-        </div>
         {!loaded ? null : !machine ? (
           <>
             <p className="text-[12px] leading-snug text-content/55">
@@ -255,8 +236,7 @@ export function AddRemoteProjectDialog({
           </>
         )}
       </form>
-    </div>,
-    document.body,
+    </Modal>
   );
 }
 
