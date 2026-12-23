@@ -51,8 +51,10 @@ const render = async (pending = false, switchError?: string) => {
   );
 };
 const trigger = () =>
-  container.querySelector<HTMLButtonElement>(
-    '[aria-label="Switch working copy"]',
+  [...container.querySelectorAll<HTMLButtonElement>("button[aria-describedby]")].find(
+    (button) =>
+      document.getElementById(button.getAttribute("aria-describedby") ?? "")
+        ?.textContent === "Switch working copy",
   )!;
 const option = (name: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(

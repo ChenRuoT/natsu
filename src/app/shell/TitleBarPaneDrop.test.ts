@@ -130,7 +130,7 @@ describe("title tab pane drops", () => {
 
     const titleButtons = ["first", "second"].map((id) =>
       container.querySelector<HTMLButtonElement>(
-        `button[aria-label="project · ${id}"]`,
+        `button[data-title-tab][title="project · ${id}"]`,
       )!,
     );
     const titleItems = titleButtons.map((button) => button.parentElement!);

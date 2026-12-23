@@ -281,8 +281,12 @@ it("keeps the selected worktree base visible beside the workspace mode", async (
     ),
   );
 
-  const base = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Create worktree from main"]',
+  const base = [
+    ...container.querySelectorAll<HTMLButtonElement>("button[aria-describedby]"),
+  ].find(
+    (el) =>
+      document.getElementById(el.getAttribute("aria-describedby") ?? "")
+        ?.textContent === "Create worktree from main",
   )!;
   expect(base.textContent).toContain("From main");
   await act(async () => base.click());
@@ -558,7 +562,11 @@ it.each([
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })),
     );
     const restored = container.querySelector<HTMLButtonElement>("button")!;
-    expect(restored.getAttribute("aria-label")).toBe("Choose working copy");
+    expect(restored.getAttribute("aria-label")).toBeNull();
+    expect(
+      document.getElementById(restored.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("Choose working copy");
     expect(restored.innerHTML).toBe(trigger.innerHTML);
     expect(restored.className).toBe(trigger.className);
   },

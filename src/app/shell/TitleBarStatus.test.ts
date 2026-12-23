@@ -66,9 +66,14 @@ describe("title tab response status", () => {
     expect(
       doneTab.querySelector("svg")?.classList.contains("text-teal-400"),
     ).toBe(true);
-    expect(
-      doneTab.querySelector("button")?.getAttribute("aria-label"),
-    ).toContain("Response complete");
+    const doneButton = doneTab.querySelector("button[data-title-tab]")!;
+    expect(doneButton.getAttribute("aria-label")).toBeNull();
+    expect(doneButton.getAttribute("title")).toContain("Response complete");
+    const descId = doneButton.getAttribute("aria-describedby");
+    expect(descId).toBeTruthy();
+    expect(document.getElementById(descId!)?.textContent).toContain(
+      "Response complete",
+    );
 
     render([tab("done"), tab("active")]);
     expect(

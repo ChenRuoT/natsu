@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type ReactNode,
@@ -93,6 +94,7 @@ export function SidebarWorktreeSwitcher({
   const projectSettingsRow = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const activeOption = useRef<HTMLButtonElement>(null);
+  const switcherHintId = useId();
   const t = useT();
   const focus = useWorktreeFocus(cwd);
   const { data, error, refresh } = useProjectWorktrees(cwd, worktreesEnabled);
@@ -507,32 +509,37 @@ export function SidebarWorktreeSwitcher({
           })
         : null}
       {project ? null : (
-        <button
-          ref={anchor}
-          type="button"
-          data-tauri-drag-region="false"
-          aria-label={t("scm.sidebarWorktreeSwitcher.switchWorkingCopy")}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-busy={pending || creating}
-          disabled={creating}
-          title={worktreeTitle}
-          onClick={() => {
-            if (open) closePicker();
-            else openPicker();
-          }}
-          onKeyDown={(event) => {
-            if (open || event.key !== "ArrowDown") return;
-            event.preventDefault();
-            openPicker();
-          }}
-          className="-ml-1.5 flex h-6.5 min-w-0 max-w-full items-center gap-2 rounded-md px-1.5 text-sm font-medium leading-tight hover:bg-content/8 aria-expanded:bg-content/8"
-        >
-          <span className="min-w-0 truncate">{title}</span>
-          {busyIcon ?? (
-            <ChevronsUpDown className="size-3.5 shrink-0 text-content/45" />
-          )}
-        </button>
+        <>
+          <button
+            ref={anchor}
+            type="button"
+            data-tauri-drag-region="false"
+            aria-describedby={switcherHintId}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-busy={pending || creating}
+            disabled={creating}
+            title={worktreeTitle}
+            onClick={() => {
+              if (open) closePicker();
+              else openPicker();
+            }}
+            onKeyDown={(event) => {
+              if (open || event.key !== "ArrowDown") return;
+              event.preventDefault();
+              openPicker();
+            }}
+            className="-ml-1.5 flex h-6.5 min-w-0 max-w-full items-center gap-2 rounded-md px-1.5 text-sm font-medium leading-tight hover:bg-content/8 aria-expanded:bg-content/8"
+          >
+            <span className="min-w-0 truncate">{title}</span>
+            {busyIcon ?? (
+              <ChevronsUpDown className="size-3.5 shrink-0 text-content/45" />
+            )}
+          </button>
+          <span id={switcherHintId} className="sr-only">
+            {t("scm.sidebarWorktreeSwitcher.switchWorkingCopy")}
+          </span>
+        </>
       )}
       {open && (!project || menuOpen) ? (
         <Popover

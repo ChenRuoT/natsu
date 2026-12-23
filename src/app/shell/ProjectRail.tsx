@@ -423,9 +423,6 @@ export function ProjectRail({
               onClick={onSearch}
               active={searchActive}
               shortcut={`${MOD}K`}
-              ariaLabel={t("shell.projectRail.searchAria", {
-                shortcut: `${MOD}K`,
-              })}
             />
             <div className="mt-0.5" />
             <RailAction
@@ -442,10 +439,10 @@ export function ProjectRail({
               }}
               active={inboxActive}
               dot={inboxUnseen}
-              ariaLabel={
+              description={
                 inboxUnseen
                   ? t("shell.projectRail.inboxNewItems")
-                  : t("shell.projectRail.inbox")
+                  : undefined
               }
             />
             {notesEnabled ? (
@@ -454,7 +451,6 @@ export function ProjectRail({
                 icon={File}
                 onClick={onOpenNotes}
                 active={notesActive}
-                ariaLabel={t("shell.projectRail.notes")}
               />
             ) : null}
             <RailAction
@@ -462,7 +458,6 @@ export function ProjectRail({
               icon={Zap}
               onClick={onOpenAutomations}
               active={automationsActive}
-              ariaLabel={t("shell.projectRail.automations")}
             />
           </div>
 
@@ -589,9 +584,6 @@ export function ProjectRail({
               icon={Settings}
               onClick={onOpenSettings}
               shortcut={`${MOD},`}
-              ariaLabel={t("shell.projectRail.settingsAria", {
-                shortcut: `${MOD},`,
-              })}
             />
             <RailAction label={settingsSectionLabel("statistics")} icon={ChartBreakoutSquare} onClick={onOpenStatistics} />
           </div>

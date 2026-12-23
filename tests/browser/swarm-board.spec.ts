@@ -89,7 +89,7 @@ test("the plan card edits limits and briefs before a swarm starts", async ({ pag
   await expect(card).toContainText("2 members");
   await card.getByRole("radiogroup", { name: "Running at once" }).getByRole("radio", { name: "2" }).click();
   await card.getByRole("radiogroup", { name: "Turn budget" }).getByRole("radio", { name: "80" }).click();
-  await card.getByRole("button", { name: "Details for tests" }).click();
+  await card.getByRole("button", { name: /^tests\b/ }).click();
   await expect(card).toContainText("Read-only");
   await expect(card).toContainText("Watches · api");
   await card.getByLabel("Brief for tests").fill("Review api and run the tests.");

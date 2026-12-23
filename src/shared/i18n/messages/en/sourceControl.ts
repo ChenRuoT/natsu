@@ -257,8 +257,6 @@ export const sourceControl = {
   "scm.unifiedDiffView.scrollHorizontally": "Scroll diff horizontally",
   "scm.unifiedDiffView.oldColumn": "Old",
   "scm.unifiedDiffView.newColumn": "New",
-  "scm.unifiedDiffView.collapseFile": "Collapse {label}",
-  "scm.unifiedDiffView.expandFile": "Expand {label}",
   "scm.unifiedDiffView.discardFile": "Discard file",
   "scm.unifiedDiffView.stageFile": "Stage file",
   "scm.unifiedDiffView.commentOnLine": "Comment on line {line}",

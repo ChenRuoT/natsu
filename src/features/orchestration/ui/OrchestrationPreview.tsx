@@ -1,6 +1,7 @@
 import {
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -98,6 +99,11 @@ export function AssignmentModel({
   const selectedEffortLabel = selectedModel
     ? modelEffortLabel(selectedModel, task.modelSettings)
     : undefined;
+  const modelContextId = useId();
+  const modelContextLabel = t("orchestration.preview.modelLabel", {
+    title: task.title,
+  });
+  const hasVisibleLabel = Boolean((task.harness && task.model) || placeholder);
   // Two things fought this field for focus. The composer takes focus back
   // unless a picker surface is in the DOM, which `data-model-picker` below
   // now declares; and the popover measures itself with `visibility: hidden`
@@ -204,9 +210,8 @@ export function AssignmentModel({
         type="button"
         ref={anchor}
         disabled={disabled}
-        aria-label={t("orchestration.preview.modelLabel", {
-          title: task.title,
-        })}
+        aria-label={hasVisibleLabel ? undefined : modelContextLabel}
+        aria-describedby={hasVisibleLabel ? modelContextId : undefined}
         aria-expanded={open}
         onClick={() => {
           if (disabled) return;
@@ -231,6 +236,11 @@ export function AssignmentModel({
         )}
         <ChevronDown className="size-3 shrink-0" />
       </button>
+      {hasVisibleLabel ? (
+        <span id={modelContextId} className="sr-only">
+          {modelContextLabel}
+        </span>
+      ) : null}
       {open && (
         <Popover
           anchor={anchor}

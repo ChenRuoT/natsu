@@ -390,7 +390,19 @@ async function settle() {
     });
 }
 const byLabel = (prefix: string) =>
-  container.querySelector<HTMLButtonElement>(`button[aria-label^="${prefix}"]`);
+  container.querySelector<HTMLButtonElement>(
+    `button[aria-label^="${prefix}"]`,
+  ) ??
+  [...container.querySelectorAll<HTMLButtonElement>("button[aria-describedby]")].find(
+    (button) => {
+      const desc = (button.getAttribute("aria-describedby") ?? "")
+        .split(/\s+/)
+        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .join(" ");
+      return desc.startsWith(prefix);
+    },
+  ) ??
+  null;
 async function type(text: string) {
   const textarea = container.querySelector("textarea")!;
   await act(async () => {

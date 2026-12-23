@@ -1468,12 +1468,14 @@ describe("Composer question focus", () => {
       '[aria-label="Workspace Worktree"]',
     );
     expect(workspace?.tagName).toBe("DIV");
-    expect(
-      container.querySelector('[aria-label="Choose working copy"]'),
-    ).toBeNull();
-    expect(
-      container.querySelector('[aria-label="Branch mc/greeting"]'),
-    ).not.toBeNull();
+    const describedButton = (text: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>("button[aria-describedby]")].find(
+        (button) =>
+          document.getElementById(button.getAttribute("aria-describedby") ?? "")
+            ?.textContent === text,
+      ) ?? null;
+    expect(describedButton("Choose working copy")).toBeNull();
+    expect(describedButton("Branch mc/greeting")).not.toBeNull();
   });
 
   it("toggles a draft between the current checkout and a new worktree", async () => {
@@ -1508,14 +1510,16 @@ describe("Composer question focus", () => {
     const workspace = container.querySelector<HTMLButtonElement>(
       '[aria-label="Workspace Current checkout"]',
     )!;
-    expect(
-      container.querySelector('[aria-label="Branch main"]'),
-    ).not.toBeNull();
+    const describedButton = (text: string) =>
+      [...container.querySelectorAll<HTMLButtonElement>("button[aria-describedby]")].find(
+        (button) =>
+          document.getElementById(button.getAttribute("aria-describedby") ?? "")
+            ?.textContent === text,
+      ) ?? null;
+    expect(describedButton("Branch main")).not.toBeNull();
     await act(async () => workspace.click());
     expect(document.body.textContent).toContain("Existing worktree…");
-    expect(
-      container.querySelector('[aria-label="Branch main"]'),
-    ).not.toBeNull();
+    expect(describedButton("Branch main")).not.toBeNull();
     await act(async () => workspace.click());
 
     await act(async () =>

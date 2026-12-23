@@ -262,7 +262,9 @@ it("opens notification settings for all projects from the Inbox context menu", a
       }),
     ),
   );
-  const inbox = container.querySelector('button[aria-label="Inbox"]')!;
+  const inbox = [...container.querySelectorAll<HTMLElement>("button")].find(
+    (el) => el.textContent?.trim() === "Inbox",
+  )!;
   act(() =>
     inbox.dispatchEvent(
       new KeyboardEvent("keydown", {

@@ -745,12 +745,6 @@ const FileHeader = memo(function FileHeader({
     >
       <button
         type="button"
-        aria-label={t(
-          expanded
-            ? "scm.unifiedDiffView.collapseFile"
-            : "scm.unifiedDiffView.expandFile",
-          { label: file.label },
-        )}
         aria-expanded={expanded}
         onClick={() => actions.toggle(file.id)}
         className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"

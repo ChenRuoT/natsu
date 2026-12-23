@@ -178,7 +178,7 @@ export function QuickWorkspaceControls({
                 ? t("quickComposer.workspaceControls.noRepo")
                 : t("quickComposer.workspaceControls.loading"))
         }
-        aria-label={
+        contextDescription={
           value.mode === "worktree"
             ? t("quickComposer.workspaceControls.createWorktreeFrom", { base })
             : t("quickComposer.workspaceControls.chooseBranch")

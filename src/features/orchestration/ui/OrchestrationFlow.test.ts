@@ -350,9 +350,13 @@ describe("orchestration composer and card", () => {
     // The lead's summary stays out of the card; the task rows carry the plan.
     expect(container.textContent).not.toContain("Split UI and persistence");
     expect(confirm).not.toHaveBeenCalled();
-    await click(
-      document.querySelector('[aria-label="Model for Settings UI"]')!,
-    );
+    const modelButton = () =>
+      [...document.querySelectorAll<HTMLButtonElement>("button[aria-describedby]")].find(
+        (button) =>
+          document.getElementById(button.getAttribute("aria-describedby") ?? "")
+            ?.textContent === "Model for Settings UI",
+      )!;
+    await click(modelButton());
     expect(document.activeElement).toBe(
       document.querySelector('[aria-label="Search assignment models"]'),
     );
@@ -396,9 +400,7 @@ describe("orchestration composer and card", () => {
     );
     expect(container.textContent).toContain("Worker Two · Extra High");
     // The pointer reaches the same rows.
-    await click(
-      document.querySelector('[aria-label="Model for Settings UI"]')!,
-    );
+    await click(modelButton());
     const workerTwo = [...document.querySelectorAll('[role="option"]')].find(
       (row) => row.textContent?.includes("Worker Two"),
     )!;

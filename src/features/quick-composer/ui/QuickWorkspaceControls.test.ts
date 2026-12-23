@@ -47,7 +47,16 @@ async function render() {
   );
 }
 function button(label: string) {
-  return container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
+  return (
+    container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`) ??
+    [...container.querySelectorAll<HTMLButtonElement>("button[aria-describedby]")].find(
+      (el) =>
+        (el.getAttribute("aria-describedby") ?? "")
+          .split(/\s+/)
+          .map((id) => document.getElementById(id)?.textContent ?? "")
+          .join(" ") === label,
+    )!
+  );
 }
 function request() {
   return vi

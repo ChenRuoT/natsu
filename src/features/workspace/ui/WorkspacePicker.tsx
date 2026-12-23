@@ -557,7 +557,7 @@ export function WorktreeBasePicker({
       <GitPickerTrigger
         disabled={!enabled}
         title={t("workspace.workspacePicker.createFrom", { base: selected })}
-        aria-label={t("workspace.workspacePicker.createWorktreeFrom", {
+        contextDescription={t("workspace.workspacePicker.createWorktreeFrom", {
           base: selected,
         })}
         aria-haspopup="dialog"

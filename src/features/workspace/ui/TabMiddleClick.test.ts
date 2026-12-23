@@ -355,7 +355,9 @@ it("keeps the sole blank workspace tab open", () => {
     onReorder: vi.fn(),
   };
   act(() => root.render(createElement(TitleBar, props)));
-  const tab = container.querySelector('[aria-label="project · blank"]')!;
+  const tab = container.querySelector(
+    'button[data-title-tab][title="project · blank"]',
+  )!;
   expect(tab).not.toBeNull();
   click(tab, 1);
   expect(onClose).not.toHaveBeenCalled();

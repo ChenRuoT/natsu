@@ -246,8 +246,6 @@ export const sourceControlZh: Record<keyof typeof sourceControl, string> = {
   "scm.unifiedDiffView.scrollHorizontally": "水平滚动差异",
   "scm.unifiedDiffView.oldColumn": "旧",
   "scm.unifiedDiffView.newColumn": "新",
-  "scm.unifiedDiffView.collapseFile": "折叠 {label}",
-  "scm.unifiedDiffView.expandFile": "展开 {label}",
   "scm.unifiedDiffView.discardFile": "放弃此文件",
   "scm.unifiedDiffView.stageFile": "暂存此文件",
   "scm.unifiedDiffView.commentOnLine": "评论第 {line} 行",

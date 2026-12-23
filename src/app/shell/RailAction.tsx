@@ -1,4 +1,44 @@
+import { useId } from "react";
 import type { IconComponent } from "../../shared/ui/icons";
+
+function toAriaKeyShortcuts(shortcut?: string): string | undefined {
+  if (!shortcut) return undefined;
+  const trimmed = shortcut.trim();
+  if (!trimmed) return undefined;
+  const parts: string[] = [];
+  let rest = trimmed;
+  while (rest.length > 0) {
+    if (rest.startsWith("⌘")) {
+      parts.push("Meta");
+      rest = rest.slice(1).replace(/^\+/, "");
+    } else if (rest.startsWith("⌃")) {
+      parts.push("Control");
+      rest = rest.slice(1).replace(/^\+/, "");
+    } else if (rest.startsWith("⌥")) {
+      parts.push("Alt");
+      rest = rest.slice(1).replace(/^\+/, "");
+    } else if (rest.startsWith("⇧")) {
+      parts.push("Shift");
+      rest = rest.slice(1).replace(/^\+/, "");
+    } else if (/^Ctrl\+/i.test(rest)) {
+      parts.push("Control");
+      rest = rest.slice(5);
+    } else if (/^Cmd\+/i.test(rest)) {
+      parts.push("Meta");
+      rest = rest.slice(4);
+    } else if (/^Alt\+/i.test(rest)) {
+      parts.push("Alt");
+      rest = rest.slice(4);
+    } else if (/^Shift\+/i.test(rest)) {
+      parts.push("Shift");
+      rest = rest.slice(6);
+    } else {
+      parts.push(rest);
+      break;
+    }
+  }
+  return parts.join("+");
+}
 
 type Props = {
   label: string;
@@ -9,7 +49,7 @@ type Props = {
   badge?: number;
   dot?: boolean;
   shortcut?: string;
-  ariaLabel?: string;
+  description?: string;
 };
 
 export function RailAction({
@@ -21,69 +61,79 @@ export function RailAction({
   badge,
   dot = false,
   shortcut,
-  ariaLabel,
+  description,
 }: Props) {
+  const descriptionId = useId();
+  const ariaKeyShortcuts = toAriaKeyShortcuts(shortcut);
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      onContextMenu={
-        onOpenContextMenu
-          ? (event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              event.currentTarget.focus();
-              onOpenContextMenu(event.clientX, event.clientY);
-            }
-          : undefined
-      }
-      onKeyDown={
-        onOpenContextMenu
-          ? (event) => {
-              if (
-                event.key !== "ContextMenu" &&
-                !(event.shiftKey && event.key === "F10")
-              )
-                return;
-              event.preventDefault();
-              event.stopPropagation();
-              event.currentTarget.focus();
-              const rect = event.currentTarget.getBoundingClientRect();
-              onOpenContextMenu(rect.left, rect.bottom);
-            }
-          : undefined
-      }
-      disabled={!onClick}
-      aria-label={ariaLabel ?? label}
-      className={`relative flex w-full items-center gap-2 rounded-md px-2 h-8  text-left ${
-        active
-          ? "bg-selection text-content"
-          : "text-content/50 hover:bg-content/10 hover:text-content"
-      } disabled:cursor-default disabled:opacity-40`}
-    >
-      {badge != null ? (
-        <span
-          aria-hidden
-          className="absolute left-1 top-1/2 grid min-w-4 -translate-y-1/2 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold leading-none text-white tabular-nums"
-        >
-          {badge > 99 ? "99+" : badge}
+    <>
+      <button
+        type="button"
+        onClick={onClick}
+        onContextMenu={
+          onOpenContextMenu
+            ? (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                event.currentTarget.focus();
+                onOpenContextMenu(event.clientX, event.clientY);
+              }
+            : undefined
+        }
+        onKeyDown={
+          onOpenContextMenu
+            ? (event) => {
+                if (
+                  event.key !== "ContextMenu" &&
+                  !(event.shiftKey && event.key === "F10")
+                )
+                  return;
+                event.preventDefault();
+                event.stopPropagation();
+                event.currentTarget.focus();
+                const rect = event.currentTarget.getBoundingClientRect();
+                onOpenContextMenu(rect.left, rect.bottom);
+              }
+            : undefined
+        }
+        disabled={!onClick}
+        aria-keyshortcuts={ariaKeyShortcuts}
+        aria-describedby={description ? descriptionId : undefined}
+        className={`relative flex w-full items-center gap-2 rounded-md px-2 h-8  text-left ${
+          active
+            ? "bg-selection text-content"
+            : "text-content/50 hover:bg-content/10 hover:text-content"
+        } disabled:cursor-default disabled:opacity-40`}
+      >
+        {badge != null ? (
+          <span
+            aria-hidden
+            className="absolute left-1 top-1/2 grid min-w-4 -translate-y-1/2 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold leading-none text-white tabular-nums"
+          >
+            {badge > 99 ? "99+" : badge}
+          </span>
+        ) : null}
+        <Icon
+          className={`size-4 shrink-0 opacity-70 ${badge != null ? "ml-4" : ""}`}
+          strokeWidth={1.75}
+        />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">
+          {label}
+        </span>
+        {dot ? (
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-accent" />
+        ) : shortcut ? (
+          <span aria-hidden className="shrink-0 text-[11px] text-content/40">
+            {shortcut}
+          </span>
+        ) : null}
+      </button>
+      {description ? (
+        <span id={descriptionId} className="sr-only">
+          {description}
         </span>
       ) : null}
-      <Icon
-        className={`size-4 shrink-0 opacity-70 ${badge != null ? "ml-4" : ""}`}
-        strokeWidth={1.75}
-      />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">
-        {label}
-      </span>
-      {dot ? (
-        <span aria-hidden className="size-2 shrink-0 rounded-full bg-accent" />
-      ) : shortcut ? (
-        <span aria-hidden className="shrink-0 text-[11px] text-content/40">
-          {shortcut}
-        </span>
-      ) : null}
-    </button>
+    </>
   );
 }
 
@@ -93,36 +143,46 @@ export function RailSearch({
   onClick,
   active = false,
   shortcut,
-  ariaLabel,
+  description,
 }: {
   label: string;
   icon: IconComponent;
   onClick?: () => void;
   active?: boolean;
   shortcut?: string;
-  ariaLabel?: string;
+  description?: string;
 }) {
+  const descriptionId = useId();
+  const ariaKeyShortcuts = toAriaKeyShortcuts(shortcut);
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={!onClick}
-      aria-label={ariaLabel ?? label}
-      className={`relative flex w-full items-center gap-2 rounded-md border border-content/8 px-1.5 shadow-sm h-8 text-left ${
-        active
-          ? "bg-selection text-content"
-          : "text-content/50 hover:bg-content/10 hover:text-content"
-      } disabled:cursor-default disabled:opacity-40`}
-    >
-      <Icon className="size-4 shrink-0 opacity-70" strokeWidth={1.75} />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">
-        {label}
-      </span>
-      {shortcut ? (
-        <span aria-hidden className="shrink-0 text-[11px] text-content/40">
-          {shortcut}
+    <>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={!onClick}
+        aria-keyshortcuts={ariaKeyShortcuts}
+        aria-describedby={description ? descriptionId : undefined}
+        className={`relative flex w-full items-center gap-2 rounded-md border border-content/8 px-1.5 shadow-sm h-8 text-left ${
+          active
+            ? "bg-selection text-content"
+            : "text-content/50 hover:bg-content/10 hover:text-content"
+        } disabled:cursor-default disabled:opacity-40`}
+      >
+        <Icon className="size-4 shrink-0 opacity-70" strokeWidth={1.75} />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium leading-tight">
+          {label}
+        </span>
+        {shortcut ? (
+          <span aria-hidden className="shrink-0 text-[11px] text-content/40">
+            {shortcut}
+          </span>
+        ) : null}
+      </button>
+      {description ? (
+        <span id={descriptionId} className="sr-only">
+          {description}
         </span>
       ) : null}
-    </button>
+    </>
   );
 }

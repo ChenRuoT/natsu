@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useId, useState, useSyncExternalStore } from "react";
 import { useT } from "../../../shared/i18n/i18n";
 import { HARNESS_TITLE, RUNTIME_MODE_LABEL, type Block } from "../../sessions/model/session";
 import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
@@ -89,6 +89,7 @@ function PlanMember({
   onChange(patch: Partial<SwarmPlanMember>): void;
 }) {
   const [open, setOpen] = useState(false);
+  const detailsId = useId();
   const choice = proposal.choices.find(
     (entry) => entry.harness === member.harness && entry.model === member.model,
   );
@@ -100,7 +101,7 @@ function PlanMember({
       <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1 hover:bg-content/5">
         <button
           type="button"
-          aria-label={`Details for ${member.name}`}
+          aria-describedby={detailsId}
           aria-expanded={open}
           onClick={() => setOpen(!open)}
           className="flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-content/65 hover:text-content"
@@ -116,6 +117,9 @@ function PlanMember({
             </span>
           )}
         </button>
+        <span id={detailsId} className="sr-only">
+          {`Details for ${member.name}`}
+        </span>
         <div className="max-w-[55%] min-w-0">
           {editable ? (
             <AssignmentModel

@@ -297,9 +297,10 @@ export function BranchPicker({
     <div ref={root} className="relative flex min-w-0 shrink">
       <GitPickerTrigger
         title={title}
-        aria-label={
+        loadingLabel={t("scm.branchPicker.loadingBranchLabel")}
+        contextDescription={
           awaitingBranch
-            ? t("scm.branchPicker.loadingBranchLabel")
+            ? undefined
             : missingGit
               ? t("scm.branchPicker.noGitRepository")
               : t("scm.branchPicker.branchLabel", { label })

@@ -520,11 +520,15 @@ describe.each([false, true])("Mono rail selection (compact: %s)", (compact) => {
       : !!container.querySelector('[data-mono-rail] [aria-current="true"]');
     expect(monoSelected()).toBe(true);
 
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!.click(),
-    );
-    expect(container.querySelector(`button[aria-label^="${label}"]`)!.classList)
-      .toContain("bg-selection");
+    const navButton = () =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) =>
+          (button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "").startsWith(
+            label,
+          ),
+      )!;
+    await act(async () => navButton().click());
+    expect(navButton().classList).toContain("bg-selection");
     expect(monoSelected()).toBe(false);
     expect(container.querySelector('[data-mono-rail] [data-selected="true"]')).toBeNull();
     expect(props.monos?.activeId).toBe(mono.id);
@@ -1795,11 +1799,19 @@ describe("collapsed rail Inbox actions", () => {
       sidebar.querySelector('button[aria-label^="Toggle Projects"]'),
     ).not.toBeNull();
     expect(
-      sidebar.querySelector('button[aria-label^="Search"]'),
-    ).not.toBeNull();
+      [...sidebar.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+        (button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "").startsWith(
+          "Search",
+        ),
+      ),
+    ).not.toBeUndefined();
     expect(
-      sidebar.querySelector('button[aria-label^="Settings"]'),
-    ).not.toBeNull();
+      [...sidebar.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+        (button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "").startsWith(
+          "Settings",
+        ),
+      ),
+    ).not.toBeUndefined();
   });
 
   it("yields its local header to the full-width title bar", async () => {

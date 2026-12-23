@@ -19,6 +19,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -364,6 +365,7 @@ function TitleTabItem({
   itemRef?: (el: HTMLDivElement | null) => void;
 }) {
   const t = useT();
+  const descriptionId = useId();
   const { headline, meta, tooltip } = tabCopy(tab, t);
   const fileIcon = tab.files[0];
   const AppViewIcon = tab.appView ? APP_VIEW_ICONS[tab.appView] : null;
@@ -371,6 +373,8 @@ function TitleTabItem({
     (tab.doneHarnesses?.length ?? 0) > 0
       ? t("shell.titleBar.responseComplete", { tooltip })
       : tooltip;
+  const hasSupplementalDescription =
+    Boolean(accessibleTooltip) && accessibleTooltip !== headline;
 
   return (
     <div
@@ -405,7 +409,7 @@ function TitleTabItem({
       <button
         type="button"
         title={accessibleTooltip}
-        aria-label={accessibleTooltip}
+        aria-describedby={hasSupplementalDescription ? descriptionId : undefined}
         data-tauri-drag-region="false"
         data-title-tab
         data-title-tab-active={active || undefined}
@@ -479,6 +483,11 @@ function TitleTabItem({
           ) : null}
         </span>
       </button>
+      {hasSupplementalDescription ? (
+        <span id={descriptionId} className="sr-only">
+          {accessibleTooltip}
+        </span>
+      ) : null}
       {closable ? (
         <button
           type="button"

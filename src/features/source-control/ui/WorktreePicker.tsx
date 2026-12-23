@@ -140,7 +140,7 @@ export function WorktreePicker({
                 path: prettyCwd(executionCwd),
               })
         }
-        aria-label={t("scm.worktreePicker.chooseWorkingCopy")}
+        contextDescription={t("scm.worktreePicker.chooseWorkingCopy")}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {

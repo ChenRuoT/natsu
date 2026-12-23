@@ -3139,9 +3139,6 @@ function SidebarComponent({
                   icon={Settings}
                   onClick={onOpenSettings}
                   shortcut={`${MOD},`}
-                  ariaLabel={t("shell.sidebar.settingsAria", {
-                    shortcut: `${MOD},`,
-                  })}
                 />
               ) : null}
               {inset || !compactProjectRail ? (
@@ -4411,9 +4408,6 @@ function SidebarNavList({
             onClick={search.onClick}
             active={search.active}
             shortcut={`${MOD}K`}
-            ariaLabel={t("shell.sidebar.searchShortcut", {
-              shortcut: `${MOD}K`,
-            })}
           />
           <div className="mt-0.5" />
         </>
@@ -4427,7 +4421,7 @@ function SidebarNavList({
             shortcut={shortcut}
             active={active}
             dot={dot}
-            ariaLabel={
+            description={
               dot ? t("shell.sidebar.newItemsAria", { label }) : undefined
             }
             onClick={onClick}
