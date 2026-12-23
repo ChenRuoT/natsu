@@ -2,16 +2,21 @@ import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Platform } from "react-native";
+import { Alert, AppState, Platform } from "react-native";
 
 import { useConnection } from "@/features/connection/ConnectionProvider";
+import { errorText } from "@/features/connection/linkErrors";
+import { isViewing } from "@/features/sessions/activityStore";
 import {
+  disabledForPush,
   NOTIFICATION_CATEGORIES,
   useNotificationPreferences,
   type NotificationCategory,
 } from "@/features/settings/notifications";
 import type { SessionSummary } from "@/features/workspace/types";
-import { t as tNow } from "@/i18n/i18n";
+import { t as tNow, useLocale } from "@/i18n/i18n";
+
+import { isSettled, type NoticeData } from "./presented";
 
 // Only for when the app is out of view; one landing as it comes back stays
 // in the list.
@@ -28,11 +33,10 @@ Notifications.setNotificationHandler({
 });
 
 type Seen = Pick<SessionSummary, "busy" | "waiting">;
-type Data = { projectId: string; sessionId: string };
 /** Further and further apart, for a push token that didn't come. */
 const RETRY_MS = [5_000, 15_000, 45_000];
-/** Where a pushed notification opens: a session, or a Mono's chat. */
-type Target = Partial<Data> & { monoId?: string };
+/** Where a host's notification leads, once asked; null when nowhere any more. */
+type Target = { projectId: string; sessionId: string } | null;
 const SESSION_CHANNEL = "sessions";
 
 /**
@@ -62,11 +66,9 @@ export function SessionNotifications() {
   );
   // Android has no push credentials yet (FCM), so it keeps local alerts.
   const push = connection.catalog.push === true && Platform.OS === "ios";
-  const disabled = NOTIFICATION_CATEGORIES.filter(
-    ({ id }) => !preferences.enabled(id),
-  )
-    .map(({ id }) => id)
-    .join(",");
+  const disabled = disabledForPush(preferences.enabled).join(",");
+  // A host words its own notifications, in the language the app is in.
+  const locale = useLocale();
   // Bumped once the permission prompt is answered, and on coming back from
   // system settings, where notifications may have been turned on or off.
   const [permissionCheck, setPermissionCheck] = useState(0);
@@ -74,6 +76,7 @@ export function SessionNotifications() {
   useEffect(() => {
     command.current = connection.command;
   });
+  const computer = connection.pairing?.desktop?.fingerprint;
   // Whether the desktop holds this phone's token; until it does, the phone
   // goes on posting its own alerts.
   const registered = useRef(false);
@@ -106,12 +109,11 @@ export function SessionNotifications() {
   }, [anyOn, connection.pairing]);
 
   useEffect(() => {
-    if (!push) return;
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") setPermissionCheck((count) => count + 1);
     });
     return () => subscription.remove();
-  }, [push]);
+  }, []);
 
   // Tell the desktop where to push, or that it no longer can.
   useEffect(() => {
@@ -130,6 +132,7 @@ export function SessionNotifications() {
       await command.current("device.push", {
         token,
         disabled: disabled ? disabled.split(",") : [],
+        locale,
       });
       registered.current = token !== null;
     };
@@ -149,7 +152,7 @@ export function SessionNotifications() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [push, connection.connected, disabled, permissionCheck]);
+  }, [push, connection.connected, disabled, locale, permissionCheck]);
 
   useEffect(() => {
     if (!connection.connected) {
@@ -176,7 +179,9 @@ export function SessionNotifications() {
       if (!last) continue;
       const category: NotificationCategory | null =
         session.waiting && session.waiting !== last.waiting
-          ? "agentInput"
+          ? session.waiting === "approval"
+            ? "agentApproval"
+            : "agentQuestion"
           : last.busy && !session.busy && !session.waiting
             ? "agentFinished"
             : null;
@@ -195,42 +200,105 @@ export function SessionNotifications() {
           data: {
             projectId: session.projectId,
             sessionId: session.id,
-          } satisfies Data,
+            category,
+            computer,
+          } satisfies NoticeData,
         },
         trigger: Platform.OS === "android" ? { channelId: SESSION_CHANNEL } : null,
       });
     }
-  }, [connection.connected, connection.catalog, push]);
+  }, [connection.connected, connection.catalog, push, computer]);
+
+  // What the tray holds of this computer's sessions goes once it is settled,
+  // checked on opening the app and as the list of sessions changes.
+  const resolved = useRef(new Map<string, NonNullable<Target>>());
+  useEffect(() => {
+    if (!connection.connected || AppState.currentState !== "active") return;
+    const sessions = connection.catalog.sessions;
+    const clear = async () => {
+      for (const { request } of await Notifications.getPresentedNotificationsAsync()) {
+        const data = request.content.data as NoticeData | undefined;
+        if (!data || data.monoId) continue;
+        const from = data.node ?? data.computer;
+        if (from && from !== computer) continue;
+        let sessionId = data.sessionId;
+        if (data.ref) {
+          let target: Target | undefined = resolved.current.get(data.ref);
+          if (!target) {
+            try {
+              target = await command.current<Target>("notification.resolve", { ref: data.ref });
+            } catch {
+              continue;
+            }
+            if (target) resolved.current.set(data.ref, target);
+            else await Notifications.dismissNotificationAsync(request.identifier);
+          }
+          sessionId = target?.sessionId;
+        }
+        const session = sessions.find(({ id }) => id === sessionId);
+        if (session && isSettled(data.category, session, isViewing(session.id)))
+          await Notifications.dismissNotificationAsync(request.identifier);
+      }
+    };
+    void clear().catch((reason) =>
+      console.warn("Could not clear old notifications", reason),
+    );
+  }, [connection.connected, connection.catalog, computer, permissionCheck]);
 
   // A tap opens the session or Mono, the app's last one too if it launched it.
   const response = Notifications.useLastNotificationResponse();
+  const { pairings, switchTo } = connection;
+  // Clearing it takes a moment, in which the pairings may change.
+  const handled = useRef<Notifications.NotificationResponse | null>(null);
   useEffect(() => {
-    if (response?.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER)
+    if (
+      response?.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER ||
+      handled.current === response
+    )
       return;
+    handled.current = response;
     const data = response.notification.request.content.data as
-      Target | undefined;
+      NoticeData | undefined;
     void Notifications.clearLastNotificationResponseAsync();
-    // A Mono's habit run names its session too: that opens as the sheet a
-    // Mono's sessions do, in whichever project, picked for the phone or not.
-    if (data?.monoId && data.projectId && data.sessionId) {
-      router.push({
-        pathname: "/session",
-        params: { projectId: data.projectId, sessionId: data.sessionId },
-      });
+    const from = data?.node ?? data?.computer;
+    if (data && (data.ref || (from && from !== computer))) {
+      // Switching starts this component over, so the rest runs on its own.
+      const open = async () => {
+        if (from && from !== computer) {
+          if (!pairings.some(({ fingerprint }) => fingerprint === from))
+            throw new Error(tNow("workspace.sessionNotifications.notPaired"));
+          await switchTo(from);
+          router.replace("/");
+        }
+        const target = data.ref
+          ? await command.current<Target>("notification.resolve", { ref: data.ref })
+          : data;
+        if (!target || !openTarget(target))
+          throw new Error(tNow("workspace.sessionNotifications.gone"));
+      };
+      void open().catch((reason) =>
+        Alert.alert(tNow("workspace.sessionNotifications.notOpened"), errorText(reason)),
+      );
       return;
     }
-    if (data?.monoId) {
-      router.push({ pathname: "/mono/[monoId]", params: { monoId: data.monoId } });
-      return;
-    }
-    if (!data?.projectId || !data.sessionId) return;
-    router.push({
-      pathname: "/project/[projectId]/session/[sessionId]",
-      params: { projectId: data.projectId, sessionId: data.sessionId },
-    });
-  }, [response]);
+    if (data) openTarget(data);
+  }, [response, computer, pairings, switchTo]);
 
   return null;
+}
+
+/** Opens a session or a Mono's chat; false when it names neither. */
+function openTarget({ monoId, projectId, sessionId }: NoticeData): boolean {
+  // A Mono's habit run names its session too: that opens as the sheet a
+  // Mono's sessions do, in whichever project, picked for the phone or not.
+  if (projectId && sessionId)
+    router.push({
+      pathname: monoId ? "/session" : "/project/[projectId]/session/[sessionId]",
+      params: { projectId, sessionId },
+    });
+  else if (monoId) router.push({ pathname: "/mono/[monoId]", params: { monoId } });
+  else return false;
+  return true;
 }
 
 /** Whether notifications are turned off for the app; checked again each

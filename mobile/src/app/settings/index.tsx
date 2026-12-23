@@ -27,7 +27,8 @@ import { Icon, type IconName } from "@/ui/Icon";
 import { radii, themedStyles, THEMES, useColors, useTheme } from "@/ui/theme";
 
 const CATEGORY_ICONS: Record<NotificationCategory, IconName> = {
-  agentInput: "lock",
+  agentApproval: "lock",
+  agentQuestion: "info",
   agentFinished: "check",
   monoMessages: "chat",
 };

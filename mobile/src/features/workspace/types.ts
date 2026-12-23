@@ -160,6 +160,20 @@ export type QuestionReply =
   | { kind: "answered"; answers: Record<string, string[]>; custom?: Record<string, string> }
   | { kind: "skipped" };
 
+/** One request an agent waits to be allowed, as its computer describes it. */
+export type ApprovalPrompt = {
+  /** Names this request of this turn; a later turn never reuses it. */
+  instance: string;
+  title: string;
+  /** The full command, or the file and its change. */
+  detail: string;
+  /** False when the detail was cut, or the provider gave none. */
+  complete: boolean;
+  /** False when this request can't be allowed just once. */
+  allowOnce: boolean;
+};
+export type ApprovalDecision = "allow" | "deny";
+
 /** Phone-local identity for one showing, even when the desktop reuses an ID. */
 export type DisplayedQuestionPrompt = QuestionPrompt & { displayId: number };
 

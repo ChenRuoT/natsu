@@ -28,7 +28,9 @@ import { AccentOverride, ACCENTS, mix, themedStyles, useAccent, useScheme } from
 import { LiquidView } from "@/ui/LiquidView";
 import { useNativeHeaderHeight } from "@/ui/useNativeHeaderHeight";
 import type { Mono } from "@/features/workspace/types";
+import { ApprovalCard } from "@/features/sessions/ApprovalCard";
 import { QuestionCard } from "@/features/sessions/QuestionCard";
+import { UnsettledNotice } from "@/features/connection/UnsettledNotice";
 import { EmptySession } from "@/features/sessions/EmptySession";
 import {
   HEADER_HEIGHT,
@@ -208,6 +210,10 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
       }
       composer={
         <AccentOverride value={chatAccent}>
+          <UnsettledNotice item={conversationId} />
+          {conversation.approvals.length ? (
+            <ApprovalCard conversationId={conversationId} approvals={conversation.approvals} />
+          ) : null}
           {conversation.question ? (
             <QuestionCard conversationId={conversationId} prompt={conversation.question} />
           ) : null}

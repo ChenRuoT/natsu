@@ -1,0 +1,50 @@
+import { Pressable, Text } from "react-native";
+
+import { useT, type MessageKey } from "@/i18n/i18n";
+import { themedStyles } from "@/ui/theme";
+
+import { useConnection } from "./ConnectionProvider";
+import { dismissUnsettled, receiptScope, useUnsettled, type Unsettled } from "./receipts";
+
+const TEXT: Record<Unsettled["state"], MessageKey> = {
+  checking: "workspace.receipts.checking",
+  notReceived: "workspace.receipts.notReceived",
+  unconfirmed: "workspace.receipts.unconfirmed",
+};
+
+/**
+ * Over the composer, commands of a conversation (or, for a new session, a
+ * project) whose reply was lost, until the computer says what became of them.
+ * One that ended badly after its screen was left stays until tapped.
+ */
+export function UnsettledNotice({ item }: { item: string }) {
+  const styles = useStyles();
+  const t = useT();
+  const fingerprint = useConnection().pairing?.desktop.fingerprint ?? "";
+  const entries = useUnsettled(receiptScope(fingerprint, item));
+  return entries.map((entry) => (
+    <Pressable
+      key={entry.id}
+      accessibilityLiveRegion="polite"
+      accessibilityHint={entry.state === "checking" ? undefined : t("workspace.receipts.dismissHint")}
+      disabled={entry.state === "checking"}
+      onPress={() => dismissUnsettled(entry.id)}
+      style={styles.row}
+    >
+      <Text style={styles.text}>{t(TEXT[entry.state], { name: entry.computer })}</Text>
+    </Pressable>
+  ));
+}
+
+const useStyles = themedStyles((colors) => ({
+  row: {
+    marginHorizontal: 28,
+    marginBottom: 8,
+  },
+  text: {
+    color: colors.muted,
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: "center",
+  },
+}));

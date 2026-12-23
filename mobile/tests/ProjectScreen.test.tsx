@@ -38,6 +38,9 @@ vi.mock("@/features/sessions/UsageLimitCard", () => ({
 }));
 vi.mock("@/features/mascots/PixelMascot", () => ({ PixelMascot: () => null }));
 vi.mock("expo-haptics", () => ({}));
+vi.mock("expo-sqlite/kv-store", () => ({
+  default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
+}));
 vi.mock("@/ui/useNativeHeaderHeight", () => ({ useNativeHeaderHeight: () => 0 }));
 vi.mock("@/features/settings/monoOnly", () => ({ useMonoOnlyLayout: () => [false] }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
@@ -251,7 +254,7 @@ vi.mock("@/features/workspace/WorkspaceProvider", () => ({
     monos: ["first", "second"].map(id => ({ id, name: id, mascot: "cat", color: "blue", status: "idle" })),
   }),
   monoConversationId: (id: string) => `mono:${id}`,
-  useConversation: (id: string | null) => { desktop.watched = id; return { usageLimit: desktop.usageLimit }; },
+  useConversation: (id: string | null) => { desktop.watched = id; return { usageLimit: desktop.usageLimit, approvals: [] }; },
   useConversationTurns: () => ({ turns: [], hasOlder: false }),
 }));
 vi.mock("@/features/workspace/WorkspaceMenu", () => ({

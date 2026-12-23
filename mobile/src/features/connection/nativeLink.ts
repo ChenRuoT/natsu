@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
 
 import { t as tNow } from "@/i18n/i18n";
+import { errorText, LinkError } from "./linkErrors";
 
 type NativeLink = {
   execute(input: string): Promise<string>;
@@ -30,9 +31,14 @@ export type Pairing = { desktop: Desktop; identity: Identity };
 export async function nativeCall<T>(input: object): Promise<T> {
   if (!module)
     throw new Error(tNow("workspace.nativeLink.rebuild"));
-  const response = JSON.parse(await module.execute(JSON.stringify(input)));
+  let response: { ok?: boolean; result?: unknown; error?: string };
+  try {
+    response = JSON.parse(await module.execute(JSON.stringify(input)));
+  } catch (reason) {
+    throw new LinkError(errorText(reason), true);
+  }
   if (!response.ok)
-    throw new Error(response.error ?? tNow("workspace.nativeLink.failed"));
+    throw new LinkError(response.error ?? tNow("workspace.nativeLink.failed"));
   return response.result as T;
 }
 export function request<T>(
