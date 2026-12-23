@@ -17,6 +17,41 @@ const CI_BASE_LIMIT = 900;
 
 export const SECOND_OPINION_TITLE = "Second opinion";
 
+/**
+ * Precompute block-ID overrides for turns whose handoff-attributed provider
+ * differs from `sessionHarness` in a single linear pass. Returns an empty map
+ * when `blocks` contains no handoff dividers so callers can resolve any turn
+ * in O(1) via `map.get(turn[0].id) ?? sessionHarness`.
+ */
+export function buildTurnHarnessMap(
+  blocks: readonly Block[],
+  sessionHarness: HarnessId,
+): Map<string, HarnessId> {
+  let firstHandoff: Block["handoff"];
+  for (let i = 0; i < blocks.length; i++) {
+    const handoff = blocks[i]?.handoff;
+    if (handoff) {
+      firstHandoff = handoff;
+      break;
+    }
+  }
+  const map = new Map<string, HarnessId>();
+  if (!firstHandoff) return map;
+
+  let current: HarnessId = firstHandoff.from;
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    if (!block) continue;
+    if (current !== sessionHarness) {
+      map.set(block.id, current);
+    }
+    if (block.handoff) {
+      current = block.handoff.to;
+    }
+  }
+  return map;
+}
+
 /** Which provider produced this turn, walking back through handoff dividers. */
 export function harnessForTurn(
   blocks: Block[],

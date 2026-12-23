@@ -101,7 +101,7 @@ import { visibleUserPrompt } from "../../orchestration/model/orchestration";
 import { playCue } from "../../settings/model/sounds";
 import { legacyTaskListFromText } from "../model/taskList";
 import { resolveModel } from "../model/models";
-import { harnessForTurn } from "../model/secondOpinion";
+import { buildTurnHarnessMap } from "../model/secondOpinion";
 import { TranscriptTurnCache } from "../model/transcriptTurnCache";
 import { Shimmer } from "../../../shared/ui/Shimmer";
 import {
@@ -807,6 +807,10 @@ function AgentTranscriptComponent({
     [messageDeliveries],
   );
   const turns = turnCache.group(blocks, managed, inlineWork);
+  const turnHarnessMap = useMemo(
+    () => (harness ? buildTurnHarnessMap(blocks, harness) : undefined),
+    [blocks, harness],
+  );
   // A scheduled update can land while the chat's own turn is still running.
   const activeTurnIndex = turns.reduce(
     (latest, turn, index) =>
@@ -1267,7 +1271,7 @@ function AgentTranscriptComponent({
           // so omit their model instead of rewriting history from the picker.
           const turnModel = userBlock?.turnModel;
           const turnHarness = harness
-            ? (turnModel?.harness ?? harnessForTurn(blocks, turn, harness))
+            ? (turnModel?.harness ?? turnHarnessMap?.get(turn[0].id) ?? harness)
             : undefined;
           // Work the turn has already answered for folds away behind one line,
           // leaving the prompt and the answer to it.
