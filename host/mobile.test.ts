@@ -213,6 +213,116 @@ describe("what a directly paired phone reads", () => {
     turns[0].finish();
   });
 
+  it("answers workspace.list and sessions.list from cached summaries without loading full transcripts", async () => {
+    const { mobile, engine, store, project, session, turns, directory } = setup();
+    const { peer } = await pair(mobile);
+    const otherProject = store.addProject(join(directory, "other-project"), "Other");
+    const questionSession = engine.command({
+      type: "create",
+      commandId: "create-question",
+      projectId: project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    }).sessionId;
+    const otherSession = engine.command({
+      type: "create",
+      commandId: "create-other",
+      projectId: otherProject.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    }).sessionId;
+
+    // Make `session` wait for an approval (taking precedence over any question)
+    engine.command({ type: "send", commandId: "send-approval", sessionId: session, text: "Approve me" });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    turns[0].input.onEvent({ type: "approval.requested", requestId: 1, title: "Run npm test?" });
+    await vi.waitFor(() => expect(store.summaries(project.id).find((s) => s.id === session)?.waiting).toBe("approval"));
+
+    // Make `questionSession` wait for a question
+    const currentQuestion = store.session(questionSession);
+    store.save(
+      {
+        ...currentQuestion,
+        revision: currentQuestion.revision + 1,
+        updatedAt: currentQuestion.updatedAt + 5_000,
+        status: "running",
+        session: {
+          ...currentQuestion.session,
+          title: "Question Alpha",
+          pendingQuestion: { requestId: 7, title: "Which option?", questions: [] },
+        },
+      },
+      { type: "session.test" },
+    );
+
+    const sessionSpy = vi.spyOn(store, "session");
+    const allSummariesSpy = vi.spyOn(store, "allSummaries");
+    const summariesSpy = vi.spyOn(store, "summaries");
+    const projectsSpy = vi.spyOn(store, "projects");
+
+    const workspace = (await mobile.request(peer, call("workspace.list"))) as {
+      sessions: Array<{ id: string; projectId: string; waiting?: string }>;
+    };
+    expect(sessionSpy).not.toHaveBeenCalled();
+    expect(allSummariesSpy).toHaveBeenCalledTimes(1);
+    expect(summariesSpy).not.toHaveBeenCalled();
+    expect(workspace.sessions.find((s) => s.id === session)?.waiting).toBe("approval");
+    expect(workspace.sessions.find((s) => s.id === questionSession)?.waiting).toBe("question");
+    expect("waiting" in workspace.sessions.find((s) => s.id === otherSession)!).toBe(false);
+
+    sessionSpy.mockClear();
+    allSummariesSpy.mockClear();
+    summariesSpy.mockClear();
+    projectsSpy.mockClear();
+
+    const firstPage = (await mobile.request(
+      peer,
+      call("sessions.list", { projectId: project.id, limit: 1, offset: 0 }),
+    )) as { sessions: Array<{ id: string; waiting?: string }>; hasMore: boolean };
+    expect(sessionSpy).not.toHaveBeenCalled();
+    expect(allSummariesSpy).not.toHaveBeenCalled();
+    expect(projectsSpy).not.toHaveBeenCalled();
+    expect(summariesSpy).toHaveBeenCalledTimes(1);
+    expect(summariesSpy).toHaveBeenCalledWith(project.id);
+    expect(firstPage.sessions).toHaveLength(1);
+    expect(firstPage.sessions[0]).toMatchObject({ id: questionSession, waiting: "question" });
+    expect(firstPage.hasMore).toBe(true);
+
+    const secondPage = (await mobile.request(
+      peer,
+      call("sessions.list", { projectId: project.id, limit: 1, offset: 1 }),
+    )) as { sessions: Array<{ id: string; waiting?: string }>; hasMore: boolean };
+    expect(secondPage.sessions).toHaveLength(1);
+    expect(secondPage.sessions[0]).toMatchObject({ id: session, waiting: "approval" });
+    expect(secondPage.hasMore).toBe(false);
+
+    const searched = (await mobile.request(
+      peer,
+      call("sessions.list", { projectId: project.id, query: "alpha" }),
+    )) as { sessions: Array<{ id: string }>; hasMore: boolean };
+    expect(searched).toEqual({
+      sessions: [expect.objectContaining({ id: questionSession })],
+      hasMore: false,
+    });
+
+    const hidden = (await mobile.request(
+      peer,
+      call("sessions.list", { projectId: project.id, hiddenHarnesses: ["codex"] }),
+    )) as { sessions: Array<{ id: string }>; hasMore: boolean };
+    expect(hidden).toEqual({ sessions: [], hasMore: false });
+
+    const sinceFuture = (await mobile.request(
+      peer,
+      call("sessions.list", { projectId: project.id, since: Date.now() + 60_000 }),
+    )) as { sessions: Array<{ id: string }>; hasMore: boolean };
+    expect(sinceFuture).toEqual({ sessions: [], hasMore: false });
+
+    expect(sessionSpy).not.toHaveBeenCalled();
+    turns[0].finish();
+  });
+
   it("streams a running turn to a watch and ends it when the phone is revoked", async () => {
     const { mobile, engine, session, turns } = setup();
     const { peer, enrolled } = await pair(mobile);

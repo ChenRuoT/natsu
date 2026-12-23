@@ -76,6 +76,7 @@ export type HostSessionSummary = Omit<
   createdAt?: number;
   linkedWorkItem?: LinkedWorkItem;
   needsInput?: boolean;
+  waiting?: "approval" | "question" | null;
   branch?: string;
   worktreeCwd?: string;
   repo?: string;
