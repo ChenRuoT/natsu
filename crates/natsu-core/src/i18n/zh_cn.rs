@@ -5,6 +5,7 @@
 mod changes;
 mod contextual;
 mod conversation;
+mod limits;
 mod monos;
 mod settings;
 mod shell;
@@ -24,4 +25,5 @@ pub(super) const TABLES: &[&[(&str, &str)]] = &[
     changes::ENTRIES,
     swarm::ENTRIES,
     statistics::ENTRIES,
+    limits::ENTRIES,
 ];

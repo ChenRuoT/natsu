@@ -1,9 +1,9 @@
-//! usageChartParts.tsx: the card, segmented control, tooltip and the text a
-//! chart canvas paints.
+//! The parts Statistics and Plan limits share: section, segmented control,
+//! metric tile, table heading, tooltip and what a chart canvas paints.
 use crate::theme::*;
 use gpui::{
-    AnyElement, App, FontWeight, Hsla, Pixels, Point, Role, SharedString, TextRun, Window, div,
-    point, prelude::*, px,
+    AnyElement, App, Bounds, Div, FontWeight, Hsla, Pixels, Point, Role, SharedString, Stateful,
+    TextRun, Window, div, fill, point, prelude::*, px, size,
 };
 use natsu_core::provider::Kind;
 
@@ -26,8 +26,8 @@ pub(super) fn section(
     children: Vec<AnyElement>,
 ) -> AnyElement {
     div()
-        .id(SharedString::from(format!("usage-section-{id}")))
-        .debug_selector(move || format!("usage-{id}"))
+        .id(id)
+        .debug_selector(move || id.into())
         .role(Role::Region)
         .aria_label(title)
         .min_w_0()
@@ -98,7 +98,7 @@ pub(super) fn segmented<T: PartialEq + Clone + 'static>(
     change: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
 ) -> AnyElement {
     div()
-        .id(SharedString::from(format!("usage-{id}")))
+        .id(id)
         .role(Role::RadioGroup)
         .aria_label(label)
         .flex()
@@ -115,8 +115,8 @@ pub(super) fn segmented<T: PartialEq + Clone + 'static>(
             let change = change.clone();
             let picked = option.value.clone();
             div()
-                .id(SharedString::from(format!("usage-{id}-{index}")))
-                .debug_selector(move || format!("usage-{id}-{index}"))
+                .id(SharedString::from(format!("{id}-{index}")))
+                .debug_selector(move || format!("{id}-{index}"))
                 .role(Role::RadioButton)
                 .aria_label(option.label.clone())
                 .aria_selected(selected)
@@ -144,6 +144,99 @@ pub(super) fn segmented<T: PartialEq + Clone + 'static>(
                 .on_click(move |_, window, cx| change(picked.clone(), window, cx))
         }))
         .into_any_element()
+}
+
+/// A toolbar's square icon action, such as Refresh.
+pub(super) fn toolbar_action(
+    id: &'static str,
+    label: &'static str,
+    path: &'static str,
+    active: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_shrink_0()
+        .debug_selector(move || id.into())
+        .role(Role::Button)
+        .aria_label(label)
+        .size(px(28.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .cursor_pointer()
+        .text_color(content(0.45))
+        .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
+        .child(icon(path, 14.).text_color(content(if active { 0.9 } else { 0.45 })))
+}
+
+/// The label, figure and note of a metric tile. `mark` is the dot before the
+/// label; a `strong` tile is the selected or urgent one.
+pub(super) fn metric_tile(
+    tile: Stateful<Div>,
+    label: &'static str,
+    value: String,
+    note: String,
+    mark: Option<Hsla>,
+    strong: bool,
+) -> Stateful<Div> {
+    tile.min_w_0()
+        .rounded_lg()
+        .px_3()
+        .py_2()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .text_size(px(11.))
+                .line_height(px(16.))
+                .text_color(content(if strong { 0.9 } else { 0.6 }))
+                .children(mark.map(|color| div().size(px(6.)).rounded_full().bg(color)))
+                .child(label),
+        )
+        .child(
+            div()
+                .truncate()
+                .font_features(crate::right_panel::tabular())
+                .text_size(px(20.))
+                .line_height(px(26.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(content(0.95))
+                .child(value),
+        )
+        .child(
+            div()
+                .text_size(px(11.))
+                .line_height(px(16.))
+                .text_color(content(0.55))
+                .child(note),
+        )
+}
+
+/// A table's column title; without a width the column takes the rest.
+pub(super) fn heading(text: &'static str, width: Option<f32>, left: bool) -> Div {
+    div()
+        .px_2()
+        .whitespace_nowrap()
+        .map(|d| match width {
+            Some(width) => d.w(px(width)).flex_shrink_0(),
+            None => d.flex_1().min_w_0(),
+        })
+        .when(!left, |d| d.flex().justify_end())
+        .child(text)
+}
+
+/// The centred line a section shows when it has nothing to list.
+pub(super) fn empty(text: &'static str) -> Div {
+    div()
+        .px_4()
+        .py_8()
+        .flex()
+        .justify_center()
+        .text_size(px(12.))
+        .text_color(content(0.45))
+        .child(text)
 }
 
 /// ChartTooltip: a readout beside `x`, opening toward the roomier side.
@@ -203,6 +296,64 @@ pub(super) fn tooltip_row(
                 .child(value.into()),
         )
         .into_any_element()
+}
+
+/// The colour of the `index`-th line of a chart that compares things. The
+/// brand's two, then three that stay apart from them and from each other with
+/// any colour vision, on both themes, and are not a status colour. More lines
+/// than that are grey and rest on their marks.
+pub(super) fn series_color(index: usize) -> Hsla {
+    let (light, dark) = match index {
+        0 => return crate::swarm::glacier(1.),
+        1 => return crate::swarm::mist(1.),
+        2 => (0xa454d7, 0xa377d3),
+        3 => (0x628202, 0x8dab54),
+        4 => (0x2c518e, 0x2564e0),
+        _ => return content(0.5),
+    };
+    gpui::rgb(if is_light() { light } else { dark }).into()
+}
+
+/// A horizontal gridline with its value on the left; the baseline is stronger.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_tick(
+    origin: Point<Pixels>,
+    left: f32,
+    right: f32,
+    y: f32,
+    baseline: bool,
+    text: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window.paint_quad(fill(
+        Bounds::new(
+            origin + point(px(left), px(y - 0.5)),
+            size(px(right - left), px(1.)),
+        ),
+        content(if baseline { 0.15 } else { 0.08 }),
+    ));
+    paint_text(
+        text,
+        origin + point(px(left - 8.), px(y)),
+        Align::End,
+        10.,
+        content(0.45),
+        window,
+        cx,
+    );
+}
+
+/// The tangent between two neighbouring slopes. The smaller one bounds both
+/// control points to their interval; a peak or valley is horizontal.
+pub(super) fn limited_slope(left: Option<f64>, right: Option<f64>) -> f64 {
+    match (left, right) {
+        (Some(left), Some(right)) if left.signum() == right.signum() => {
+            left.signum() * left.abs().min(right.abs())
+        }
+        (Some(_), Some(_)) | (None, None) => 0.,
+        (Some(slope), None) | (None, Some(slope)) => slope,
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

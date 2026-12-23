@@ -9,6 +9,7 @@ pub(crate) enum Section {
     #[default]
     General,
     Statistics,
+    Limits,
     Connections,
     Appearance,
     Keybindings,
@@ -28,6 +29,7 @@ pub(crate) const GROUPS: [(&str, &[Section]); 3] = [
         &[
             Section::General,
             Section::Statistics,
+            Section::Limits,
             Section::Connections,
             Section::Appearance,
             Section::Keybindings,
@@ -50,9 +52,10 @@ pub(crate) const GROUPS: [(&str, &[Section]); 3] = [
 ];
 
 impl Section {
-    pub(crate) const ALL: [Section; 13] = [
+    pub(crate) const ALL: [Section; 14] = [
         Section::General,
         Section::Statistics,
+        Section::Limits,
         Section::Connections,
         Section::Appearance,
         Section::Keybindings,
@@ -69,6 +72,7 @@ impl Section {
         match self {
             Section::General => "general",
             Section::Statistics => "statistics",
+            Section::Limits => "limits",
             Section::Connections => "connections",
             Section::Appearance => "appearance",
             Section::Keybindings => "keybindings",
@@ -90,6 +94,7 @@ impl Section {
         match self {
             Section::General => "General",
             Section::Statistics => "Statistics (WIP)",
+            Section::Limits => "Plan limits",
             Section::Connections => "Connections",
             Section::Appearance => "Appearance",
             Section::Keybindings => "Keybindings",
@@ -111,6 +116,9 @@ impl Section {
             Section::Statistics => {
                 tr("Token usage and costs across saved conversations on this device.")
             }
+            Section::Limits => tr(
+                "Subscription quotas, pacing, reset countdowns, and consumption forecasts across providers.",
+            ),
             Section::Connections => {
                 tr("Connect your machines and run agents remotely through SSH.")
             }
@@ -144,6 +152,9 @@ impl Section {
         match self {
             Section::General => "version update sounds notifications notes rail",
             Section::Statistics => "analytics tokens billing cost cache activity",
+            Section::Limits => {
+                "quota rate limit allowance plan window reset forecast pace eta burn 限额 额度 套餐 预测"
+            }
             Section::Connections => "ssh remote host machine server environment always on",
             Section::Appearance => {
                 "theme dark light color accent glass blur zoom scale wallpaper rail sidebar"
@@ -172,6 +183,7 @@ impl Section {
         match self {
             Section::General => "sliders",
             Section::Statistics => "chart-square",
+            Section::Limits => "gauge",
             Section::Connections => "internet",
             Section::Appearance => "palette",
             Section::Keybindings => "keyboard",
@@ -189,6 +201,12 @@ impl Section {
 
 /// SETTINGS_INDEX: (id, section, label, keywords).
 pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
+    (
+        "plan-limits-view",
+        Section::Limits,
+        "Plan limits",
+        "quota rate limit allowance plan window reset forecast pace eta burn",
+    ),
     (
         "remote-machines",
         Section::Connections,

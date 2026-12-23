@@ -726,6 +726,7 @@ mod tests {
         for (section, selector) in Section::ALL.into_iter().zip([
             "settings-nav-general",
             "settings-nav-statistics",
+            "settings-nav-limits",
             "settings-nav-connections",
             "settings-nav-appearance",
             "settings-nav-keybindings",

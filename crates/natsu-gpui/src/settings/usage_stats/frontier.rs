@@ -1,12 +1,12 @@
 //! UsageFrontier.tsx: output speed against the expense of each unit of output.
-use super::{
-    UsageStats,
-    widgets::{
-        Align, Choice, measure, paint_text, provider_title, section, segmented, tooltip,
-        tooltip_row,
+use super::UsageStats;
+use crate::{
+    settings::charts::{
+        Align, Choice, empty, measure, paint_text, paint_tick, provider_title, section, segmented,
+        tooltip, tooltip_row,
     },
+    theme::*,
 };
-use crate::theme::*;
 use gpui::{
     AnyElement, App, Bounds, Context, FontWeight, MouseMoveEvent, PathBuilder, Pixels, Role,
     SharedString, Window, canvas, div, fill, point, prelude::*, px, size,
@@ -165,21 +165,13 @@ impl Plot {
             cx,
         );
         for &value in &ys.ticks {
-            let line_y = y(value);
-            window.paint_quad(fill(
-                Bounds::new(at(LEFT, line_y - 0.5), size(px(right - LEFT), px(1.))),
-                if value == ys.min {
-                    content(0.15)
-                } else {
-                    content(0.08)
-                },
-            ));
-            paint_text(
+            paint_tick(
+                origin,
+                LEFT,
+                right,
+                y(value),
+                value == ys.min,
                 &self.format.number(value),
-                at(LEFT - 8., line_y),
-                Align::End,
-                10.,
-                muted,
                 window,
                 cx,
             );
@@ -398,7 +390,7 @@ impl UsageStats {
         let this = cx.weak_entity();
         let action = priced.then(|| {
             segmented(
-                "expense",
+                "usage-expense",
                 tr("Expense"),
                 &expense,
                 vec![
@@ -416,17 +408,9 @@ impl UsageStats {
         });
         let mut body = div().pb_2().pt_2();
         if points.is_empty() {
-            body = body.child(
-                div()
-                    .py_8()
-                    .flex()
-                    .justify_center()
-                    .text_size(px(12.))
-                    .text_color(content(0.45))
-                    .child(tr(
-                        "A model appears here once a turn records both its output and its duration.",
-                    )),
-            );
+            body = body.child(empty(tr(
+                "A model appears here once a turn records both its output and its duration.",
+            )));
         } else {
             let dot = |color: gpui::Hsla, ring: bool| {
                 div().size(px(8.)).rounded_full().map(|d| {
@@ -649,7 +633,7 @@ impl UsageStats {
             );
         }
         section(
-            "frontier",
+            "usage-frontier",
             tr("Efficiency frontier"),
             Some(tr("Output speed against what each unit of output takes, so the size of the task cancels out. No other model is both faster and leaner than one on the frontier. The rest have to earn their place on quality, which usage data cannot measure.").into()),
             action,

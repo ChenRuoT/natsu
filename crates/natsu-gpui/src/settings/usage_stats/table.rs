@@ -1,9 +1,10 @@
 //! Model usage and rate editor.
-use super::{
-    ChartMode, UsageStats,
-    widgets::{provider_title, section},
+use super::{ChartMode, UsageStats};
+use crate::{
+    settings::charts::{RELAXED_12, empty, heading, provider_title, section},
+    swarm::Tip,
+    theme::*,
 };
-use crate::{swarm::Tip, theme::*};
 use gpui::{AnyElement, Context, FontWeight, Role, SharedString, div, prelude::*, px, relative};
 use natsu_core::i18n::{tr, tr_fmt};
 
@@ -37,36 +38,17 @@ impl UsageStats {
         });
         if ranked.is_empty() {
             return section(
-                "model-usage",
+                "usage-model-usage",
                 tr("Model usage"),
                 description,
                 None,
                 vec![
-                    div()
-                        .px_4()
-                        .py_8()
-                        .flex()
-                        .justify_center()
-                        .text_size(px(12.))
-                        .text_color(content(0.45))
-                        .child(tr("No saved turns with token usage in this period."))
-                        .into_any_element(),
+                    empty(tr("No saved turns with token usage in this period.")).into_any_element(),
                 ],
             );
         }
         let emphasis = self.emphasis().map(str::to_owned);
         let tokens = total.tokens();
-        let heading = |text: &'static str, width: Option<f32>, left: bool| {
-            div()
-                .px_2()
-                .whitespace_nowrap()
-                .map(|d| match width {
-                    Some(width) => d.w(px(width)).flex_shrink_0(),
-                    None => d.flex_1().min_w_0(),
-                })
-                .when(!left, |d| d.flex().justify_end())
-                .child(text)
-        };
         let header = div()
             .flex()
             .items_center()
@@ -278,7 +260,7 @@ impl UsageStats {
             .child(div().min_w(px(540.)).child(header).children(rows));
         let rates = self.rate_editor(cx);
         section(
-            "model-usage",
+            "usage-model-usage",
             tr("Model usage"),
             description,
             None,
@@ -359,7 +341,7 @@ impl UsageStats {
                         .max_w(px(672.))
                         .pb_3()
                         .text_size(px(12.))
-                        .line_height(px(super::widgets::RELAXED_12))
+                        .line_height(px(RELAXED_12))
                         .text_color(content(0.45))
                         .child(tr(
                             "Enter blended USD rates per million tokens. The input rate includes cached tokens. Estimates apply to turns without a reported cost.",

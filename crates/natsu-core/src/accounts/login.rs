@@ -5,6 +5,7 @@ use crate::{
 };
 use std::{
     io::Read,
+    path::Path,
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -113,7 +114,7 @@ pub fn authenticate(
     let _ = reader.join();
     result
 }
-fn safe_detail(value: &str) -> String {
+pub(crate) fn safe_detail(value: &str) -> String {
     let last = value
         .lines()
         .rfind(|line| !line.trim().is_empty())
@@ -127,7 +128,18 @@ fn safe_detail(value: &str) -> String {
         .take(240)
         .collect()
 }
+pub(crate) const TIMED_OUT: &str = "Provider request timed out";
 pub(crate) fn cli_output(kind: Kind, args: &[&str], profile: &Profile) -> Result<String, String> {
+    cli_output_in(kind, args, profile, None, Duration::from_secs(15))
+}
+/// `cli_output` from a given directory, for commands that take longer.
+pub(crate) fn cli_output_in(
+    kind: Kind,
+    args: &[&str],
+    profile: &Profile,
+    cwd: Option<&Path>,
+    timeout: Duration,
+) -> Result<String, String> {
     let binary =
         provider::resolve(kind).ok_or_else(|| format!("{} CLI not found", kind.label()))?;
     let mut command = Command::new(binary);
@@ -138,6 +150,9 @@ pub(crate) fn cli_output(kind: Kind, args: &[&str], profile: &Profile) -> Result
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
     process::isolate(&mut command);
     let mut child = process::spawn(&mut command).map_err(|e| e.to_string())?;
     let _registration = process::register(child.id());
@@ -153,8 +168,8 @@ pub(crate) fn cli_output(kind: Kind, args: &[&str], profile: &Profile) -> Result
         let _ = tx.send(result);
     });
     let result = rx
-        .recv_timeout(Duration::from_secs(15))
-        .map_err(|_| "Provider request timed out".to_string())
+        .recv_timeout(timeout)
+        .map_err(|_| TIMED_OUT.to_string())
         .and_then(|r| r.map_err(|e| e.to_string()))
         .and_then(|bytes| {
             if bytes.len() > 1_048_576 {

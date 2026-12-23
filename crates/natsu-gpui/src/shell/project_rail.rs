@@ -312,7 +312,8 @@ impl Shell {
                             .on_click(cx.listener(|this, _, w, cx| {
                                 this.open_settings(crate::settings::Section::Statistics, w, cx)
                             })),
-                        ),
+                        )
+                        .child(self.rail_limits_compact(cx)),
                 )
                 .into_any();
         }
@@ -582,6 +583,7 @@ impl Shell {
                     })),
             )
             .child(self.rail_statistics(compact, cx))
+            .child(self.rail_limits(compact, cx))
             .into_any()
     }
     /// The Statistics entry under Settings, as ProjectRail.tsx's RailAction.
@@ -612,6 +614,108 @@ impl Shell {
                 this.open_settings(crate::settings::Section::Statistics, window, cx)
             }))
             .into_any_element()
+    }
+    /// Compact icon button for Plan limits in the collapsed project rail.
+    fn rail_limits_compact(&self, cx: &mut Context<Self>) -> AnyElement {
+        let (worst, has_error) = self.limits_rail_badge(cx);
+        let label = crate::settings::Section::Limits.label();
+        let dot = Self::limits_badge_color(worst, has_error);
+        let tip = Self::limits_badge_tip(worst, has_error, label);
+        div()
+            .relative()
+            .child(
+                icon_button("rail-limits", tip, "gauge")
+                    .size(px(32.))
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        this.open_settings(crate::settings::Section::Limits, w, cx)
+                    })),
+            )
+            .when_some(dot, |d, color| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(6.))
+                        .right(px(6.))
+                        .size(px(6.))
+                        .rounded_full()
+                        .bg(color),
+                )
+            })
+            .into_any_element()
+    }
+    /// Plan limits entry beside Statistics, mirroring `rail_statistics`.
+    fn rail_limits(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
+        let (worst, has_error) = self.limits_rail_badge(cx);
+        let label = crate::settings::Section::Limits.label();
+        let dot = Self::limits_badge_color(worst, has_error);
+        let tip = Self::limits_badge_tip(worst, has_error, label);
+        div()
+            .id("rail-limits")
+            .debug_selector(|| "rail-limits".into())
+            .role(Role::Button)
+            .aria_label(tip)
+            .mt_px()
+            .cursor_pointer()
+            .h(px(32.))
+            .px_2()
+            .rounded_md()
+            .flex()
+            .items_center()
+            .gap_2()
+            .text_size(px(14.))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(content(0.5))
+            .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
+            .child(icon("gauge", 16.).text_color(content(0.35)))
+            .when(!compact, |d| {
+                d.child(div().flex_1().truncate().child(label))
+                    .when_some(dot, |d, color| {
+                        d.child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(color))
+                    })
+            })
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.open_settings(crate::settings::Section::Limits, window, cx)
+            }))
+            .into_any_element()
+    }
+    fn limits_rail_badge(
+        &self,
+        cx: &gpui::App,
+    ) -> (Option<natsu_core::usage::forecast::Risk>, bool) {
+        crate::accounts::get(cx)
+            .map(|center| {
+                center
+                    .read(cx)
+                    .limits_rail_summary(natsu_core::usage::now_ms())
+            })
+            .unwrap_or((None, false))
+    }
+    fn limits_badge_color(
+        worst: Option<natsu_core::usage::forecast::Risk>,
+        has_error: bool,
+    ) -> Option<gpui::Hsla> {
+        use crate::settings::plan_limits::widgets::{critical_color, warning_color};
+        use natsu_core::usage::forecast::Risk;
+        match worst {
+            Some(Risk::Exhausted | Risk::Critical) => Some(critical_color(1.)),
+            Some(Risk::Watch) => Some(warning_color(1.)),
+            _ if has_error => Some(warning_color(1.)),
+            _ => None,
+        }
+    }
+    fn limits_badge_tip(
+        worst: Option<natsu_core::usage::forecast::Risk>,
+        has_error: bool,
+        default_label: &'static str,
+    ) -> &'static str {
+        use natsu_core::usage::forecast::Risk;
+        match worst {
+            Some(Risk::Exhausted) => tr("Plan limits · exhausted"),
+            Some(Risk::Critical) => tr("Plan limits · critical"),
+            Some(Risk::Watch) => tr("Plan limits · attention needed"),
+            _ if has_error => tr("Plan limits · attention needed"),
+            _ => default_label,
+        }
     }
     fn original_rail_navigation(&self, cx: &mut Context<Self>) -> AnyElement {
         div()

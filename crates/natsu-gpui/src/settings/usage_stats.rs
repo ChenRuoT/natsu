@@ -6,18 +6,18 @@ mod frontier;
 mod table;
 #[cfg(test)]
 mod tests;
-mod widgets;
 
 use crate::swarm::Tip;
 use crate::{
     input::{self, Input},
     popover::AnchorSlot,
     runtime::{Database, locked},
+    settings::charts::{Choice, metric_tile, provider_title, segmented, toolbar_action},
     theme::*,
 };
 use gpui::{
-    AnyElement, App, Context, Entity, FontWeight, Global, Render, Role, SharedString, Subscription,
-    Task, Window, div, prelude::*, px,
+    AnyElement, App, Context, Entity, Global, Render, Role, SharedString, Subscription, Task,
+    Window, div, prelude::*, px,
 };
 use natsu_core::{
     i18n::{locale, tr, tr_fmt},
@@ -34,7 +34,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use widgets::{Choice, segmented};
 
 /// Where the page reads turns and keeps its rates. The shell installs it.
 #[derive(Clone)]
@@ -509,7 +508,7 @@ impl UsageStats {
     fn toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let this = cx.weak_entity();
         let range = segmented(
-            "range",
+            "usage-range",
             tr("Time range"),
             &self.range,
             Range::ALL
@@ -525,11 +524,11 @@ impl UsageStats {
             let mut options = vec![Choice::text(None, tr("All providers"))];
             options.extend(self.providers.iter().map(|provider| Choice {
                 value: Some(provider.clone()),
-                label: widgets::provider_title(provider),
+                label: provider_title(provider),
                 provider: Some(provider.clone()),
             }));
             segmented(
-                "provider",
+                "usage-provider",
                 tr("Provider"),
                 &self.provider_filter().map(str::to_owned),
                 options,
@@ -555,25 +554,7 @@ impl UsageStats {
                     .children(providers),
             )
             .child(
-                div()
-                    .id("usage-refresh")
-                    .flex_shrink_0()
-                    .debug_selector(|| "usage-refresh".into())
-                    .role(Role::Button)
-                    .aria_label(tr("Refresh"))
-                    .size(px(28.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .text_color(content(0.45))
-                    .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
-                    .child(icon("refresh-cw", 14.).text_color(if spinning {
-                        content(0.9)
-                    } else {
-                        content(0.45)
-                    }))
+                toolbar_action("usage-refresh", tr("Refresh"), "refresh-cw", spinning)
                     .on_click(cx.listener(|this, _, _, cx| this.load(false, cx))),
             )
             .into_any_element()
@@ -699,17 +680,13 @@ impl UsageStats {
             .children(Metric::ALL.into_iter().enumerate().map(|(index, metric)| {
                 let selected = self.metric == metric;
                 let (value, note) = tile(metric, &self.figures.summary, format);
-                div()
+                let tile = div()
                     .id(SharedString::from(format!("usage-metric-{index}")))
                     .debug_selector(move || format!("usage-metric-{index}"))
                     .role(Role::Tab)
                     .aria_label(metric_label(metric))
                     .aria_selected(selected)
                     .tip(note.clone())
-                    .min_w_0()
-                    .rounded_lg()
-                    .px_3()
-                    .py_2()
                     .cursor_pointer()
                     .map(|d| {
                         if selected {
@@ -717,47 +694,15 @@ impl UsageStats {
                         } else {
                             d.hover(|s| s.bg(content(0.05)))
                         }
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1p5()
-                            .text_size(px(11.))
-                            .line_height(px(16.))
-                            .text_color(content(if selected { 0.9 } else { 0.6 }))
-                            .when(selected, |d| {
-                                d.child(
-                                    div()
-                                        .size(px(6.))
-                                        .rounded_full()
-                                        .bg(metric_accent(metric, 1.)),
-                                )
-                            })
-                            .child(metric_label(metric)),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .font_features(crate::right_panel::tabular())
-                            .text_size(px(20.))
-                            .line_height(px(26.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(content(0.95))
-                            .child(value),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .line_height(px(16.))
-                            .text_color(content(0.55))
-                            .child(note),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    });
+                let mark = selected.then(|| metric_accent(metric, 1.));
+                metric_tile(tile, metric_label(metric), value, note, mark, selected).on_click(
+                    cx.listener(move |this, _, _, cx| {
                         this.metric = metric;
                         this.hover.trend = None;
                         cx.notify();
-                    }))
+                    }),
+                )
             }))
             .into_any_element()
     }

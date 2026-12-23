@@ -548,5 +548,4 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Using API key helper", "正在使用 API 密钥助手"),
     ("Using third-party provider", "正在使用第三方服务"),
     ("Signed in through Claude CLI", "已通过 Claude CLI 登录"),
-    ("Waiting for usage from a Claude session", "正在等待 Claude 会话报告用量"),
 ];

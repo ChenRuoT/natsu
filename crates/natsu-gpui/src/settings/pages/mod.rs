@@ -7,6 +7,7 @@ mod general;
 mod host_phones;
 mod inbox;
 mod keybindings;
+mod limits;
 mod mcp;
 mod mobile;
 mod monos;
@@ -29,6 +30,7 @@ impl SettingsView {
         match self.section {
             Section::General => self.general_page(cx),
             Section::Statistics => self.statistics_page(cx),
+            Section::Limits => self.limits_page(cx),
             Section::Connections => {
                 // As on the earlier desktop and in the phone app's copy:
                 // Settings → Connections holds both machines and phones.

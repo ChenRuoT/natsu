@@ -3,10 +3,14 @@
 pub mod antigravity;
 pub(crate) mod claude;
 pub use claude::{
-    clear_token_windows as clear_claude_token_windows, token_windows as claude_token_windows,
+    clear_token_windows as clear_claude_token_windows, query as claude_query,
+    query_token_windows as query_claude_token_windows,
+    record_stream_windows as record_claude_token_windows,
+    restore_token_windows as restore_claude_token_windows, token_windows as claude_token_windows,
     ClaudeAuth,
 };
 mod devin;
+pub mod forecast;
 mod opencode;
 mod pi;
 pub mod statistics;
@@ -46,9 +50,163 @@ impl Window {
     }
 }
 
+/// One quota bucket inside a named model family or scoped window group.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WindowGroupItem {
+    pub id: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    pub window: Window,
+}
+
+/// Optional per-model-family or scoped quota groups behind the summary windows.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WindowGroup {
+    pub name: String,
+    pub windows: Vec<WindowGroupItem>,
+}
+
+/// Stable logical identity for a persisted quota window sample series.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct QuotaSampleKey {
+    pub provider: String,
+    pub account_id: String,
+    pub billing: String,
+    pub window_id: String,
+}
+
+impl QuotaSampleKey {
+    pub fn summary(provider: &str, account_id: &str, billing: &str, minutes: u64) -> Self {
+        Self {
+            provider: provider.to_owned(),
+            account_id: account_id.to_owned(),
+            billing: billing.to_owned(),
+            window_id: summary_window_id(minutes),
+        }
+    }
+
+    pub fn grouped(
+        provider: &str,
+        account_id: &str,
+        billing: &str,
+        scope: &str,
+        item_id: &str,
+        minutes: u64,
+    ) -> Self {
+        Self {
+            provider: provider.to_owned(),
+            account_id: account_id.to_owned(),
+            billing: billing.to_owned(),
+            window_id: group_window_id(scope, item_id, minutes),
+        }
+    }
+}
+
+/// One persisted observation for a quota window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuotaSample {
+    pub recorded_at: i64,
+    pub used_percent: f64,
+    pub resets_at: Option<i64>,
+}
+
+/// Full record written to the `quota_samples` SQLite table.
+#[derive(Clone, Debug, PartialEq)]
+pub struct QuotaSampleRecord {
+    pub key: QuotaSampleKey,
+    pub scope: String,
+    pub label: String,
+    pub minutes: u64,
+    pub resets_at: Option<i64>,
+    pub used_percent: f64,
+    pub recorded_at: i64,
+}
+
+/// Canonical `window_id` for a top-level summary window.
+pub fn summary_window_id(minutes: u64) -> String {
+    format!("window:{minutes}m")
+}
+
+/// Canonical `window_id` for a grouped model-family or scoped quota window.
+pub fn group_window_id(scope: &str, item_id: &str, minutes: u64) -> String {
+    let trimmed_scope = scope.trim();
+    let trimmed_id = item_id.trim();
+    let id = if trimmed_id.is_empty() {
+        format!("{minutes}m")
+    } else {
+        trimmed_id.to_owned()
+    };
+    format!("group:{trimmed_scope}:{id}")
+}
+
+/// Expand a quota snapshot into persistable sample records for both summary
+/// windows and preserved model/scoped groups.
+pub fn snapshot_samples(
+    provider: &str,
+    account_id: &str,
+    billing: &str,
+    snapshot: &Snapshot,
+) -> Vec<QuotaSampleRecord> {
+    let recorded_at = if snapshot.updated_at > 0 {
+        snapshot.updated_at
+    } else {
+        now_ms()
+    };
+    let mut records = Vec::with_capacity(
+        snapshot.windows.len()
+            + snapshot
+                .groups
+                .iter()
+                .map(|g| g.windows.len())
+                .sum::<usize>(),
+    );
+    for w in &snapshot.windows {
+        if w.minutes == 0 || !w.used_percent.is_finite() {
+            continue;
+        }
+        records.push(QuotaSampleRecord {
+            key: QuotaSampleKey::summary(provider, account_id, billing, w.minutes),
+            scope: String::new(),
+            label: String::new(),
+            minutes: w.minutes,
+            resets_at: w.resets_at,
+            used_percent: w.used_percent.clamp(0.0, 100.0),
+            recorded_at,
+        });
+    }
+    for group in &snapshot.groups {
+        let scope = group.name.trim();
+        for item in &group.windows {
+            if item.window.minutes == 0 || !item.window.used_percent.is_finite() {
+                continue;
+            }
+            records.push(QuotaSampleRecord {
+                key: QuotaSampleKey::grouped(
+                    provider,
+                    account_id,
+                    billing,
+                    scope,
+                    &item.id,
+                    item.window.minutes,
+                ),
+                scope: scope.to_owned(),
+                label: item.label.clone().unwrap_or_default(),
+                minutes: item.window.minutes,
+                resets_at: item.window.resets_at,
+                used_percent: item.window.used_percent.clamp(0.0, 100.0),
+                recorded_at,
+            });
+        }
+    }
+    records
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub windows: Vec<Window>,
+    /// Per-model-family or scoped windows (e.g. Antigravity families, Claude scoped weekly caps).
+    #[serde(default)]
+    pub groups: Vec<WindowGroup>,
     pub updated_at: i64,
     #[serde(default)]
     pub reset_credits: Option<ResetCredits>,
@@ -457,13 +615,55 @@ fn parse_claude(value: &Value) -> Result<Snapshot, FetchError> {
             )
         })
         .collect::<Vec<_>>();
-    if windows.is_empty() {
+    let scoped = value
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(key, raw)| {
+            let suffix = key.strip_prefix("seven_day_")?;
+            if suffix.is_empty() || !raw.is_object() {
+                return None;
+            }
+            let w = window(
+                raw,
+                10_080,
+                &["utilization", "used_percentage", "usedPercent"],
+            )?;
+            let pretty = suffix
+                .split('_')
+                .filter(|part| !part.is_empty())
+                .map(|part| {
+                    let mut chars = part.chars();
+                    match chars.next() {
+                        Some(first) => first.to_uppercase().to_string() + chars.as_str(),
+                        None => String::new(),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            Some(WindowGroupItem {
+                id: key.clone(),
+                label: Some(pretty),
+                window: w,
+            })
+        })
+        .collect::<Vec<_>>();
+    let groups = if scoped.is_empty() {
+        Vec::new()
+    } else {
+        vec![WindowGroup {
+            name: "Model weekly limits".into(),
+            windows: scoped,
+        }]
+    };
+    if windows.is_empty() && groups.is_empty() {
         return Err(FetchError::unavailable(
             "No Claude subscription usage available for this account.",
         ));
     }
     Ok(Snapshot {
         windows,
+        groups,
         updated_at: now_ms(),
         ..Default::default()
     })
@@ -625,6 +825,18 @@ mod tests {
         assert_eq!(snapshot.windows[1].used_percent, 0.);
         assert!(parse_claude(&json!({})).unwrap_err().unavailable);
         assert!(!parse_claude(&json!(null)).unwrap_err().unavailable);
+
+        let scoped = parse_claude(&json!({
+            "five_hour": {"utilization": 12.0, "resets_at": "2026-10-18T12:30:00Z"},
+            "seven_day": {"utilization": 40.0, "resets_at": "2026-10-25T12:30:00Z"},
+            "seven_day_sonnet": {"utilization": 65.0, "resets_at": "2026-10-25T12:30:00Z"}
+        }))
+        .unwrap();
+        assert_eq!(scoped.groups.len(), 1);
+        assert_eq!(scoped.groups[0].windows.len(), 1);
+        assert_eq!(scoped.groups[0].windows[0].id, "seven_day_sonnet");
+        assert_eq!(scoped.groups[0].windows[0].label.as_deref(), Some("Sonnet"));
+        assert_eq!(scoped.groups[0].windows[0].window.used_percent, 65.0);
     }
     #[test]
     fn reset_countdowns_match_the_footer() {
