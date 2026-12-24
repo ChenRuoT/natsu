@@ -3,7 +3,7 @@
 //! into quota, and use outside Natsu is not here, so this never states a share
 //! of the quota itself.
 use super::{
-    statistics::{count, unique_turns, Totals, UsageTurn},
+    statistics::{count, unique_turns, Counted, Totals, UsageTurn},
     QuotaSampleKey,
 };
 use std::collections::HashMap;
@@ -11,6 +11,11 @@ use std::collections::HashMap;
 /// One model or project and its turns in the window.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Share {
+    /// Tells rows apart and finds the same model or project in another
+    /// window: a name can be spelled differently or belong to two providers.
+    pub key: String,
+    /// The providers its turns ran on, in the order they appear.
+    pub providers: Vec<String>,
     /// The model without its provider prefix, or the project's folder. `None`
     /// for turns saved without one.
     pub name: Option<String>,
@@ -96,15 +101,20 @@ struct Ranking {
     shares: Vec<Share>,
 }
 impl Ranking {
-    fn entry(&mut self, key: String, name: Option<&str>) -> &mut Totals {
-        let at = *self.index.entry(key).or_insert_with(|| {
+    fn add(&mut self, key: String, name: Option<&str>, turn: &UsageTurn, counted: &Counted) {
+        let at = *self.index.entry(key).or_insert_with_key(|key| {
             self.shares.push(Share {
+                key: key.clone(),
                 name: name.map(str::to_owned),
                 ..Default::default()
             });
             self.shares.len() - 1
         });
-        &mut self.shares[at].totals
+        let share = &mut self.shares[at];
+        if !share.providers.contains(&turn.provider) {
+            share.providers.push(turn.provider.clone());
+        }
+        share.totals.add(counted);
     }
     fn ranked(mut self) -> Vec<Share> {
         self.shares
@@ -123,25 +133,44 @@ pub fn attribute(
     end: i64,
 ) -> Attribution {
     let families = families(&key.window_id);
+    collect(turns, start, end, |turn| {
+        counts_toward(turn, key, families.as_deref(), sole_account)
+    })
+}
+
+/// The turns of `providers` that started in `[start, end)`, whichever quota
+/// they count toward. Those on another machine use the login of that machine.
+pub fn recorded(
+    turns: &[UsageTurn],
+    providers: impl Fn(&str) -> bool,
+    start: i64,
+    end: i64,
+) -> Attribution {
+    collect(turns, start, end, |turn| {
+        providers(&turn.provider) && crate::remote::parse_remote_path(&turn.project).is_none()
+    })
+}
+
+fn collect(
+    turns: &[UsageTurn],
+    start: i64,
+    end: i64,
+    counts: impl Fn(&UsageTurn) -> bool,
+) -> Attribution {
     let mut total = Totals::default();
     let (mut models, mut projects) = (Ranking::default(), Ranking::default());
     for turn in unique_turns(turns) {
-        if turn.at < start
-            || turn.at >= end
-            || !counts_toward(turn, key, families.as_deref(), sole_account)
-        {
+        if turn.at < start || turn.at >= end || !counts(turn) {
             continue;
         }
         let counted = count(turn, None);
         total.add(&counted);
         let model = model_name(turn);
-        models
-            .entry(model.unwrap_or_default().to_owned(), model)
-            .add(&counted);
+        let key = format!("{}:{}", turn.provider, model.unwrap_or_default());
+        models.add(key, model, turn, &counted);
         let project = (!turn.project.is_empty()).then_some(turn.project.as_str());
-        projects
-            .entry(crate::files::path_key(&turn.project), project)
-            .add(&counted);
+        let key = crate::files::path_key(&turn.project);
+        projects.add(key, project, turn, &counted);
     }
     Attribution {
         total,
@@ -225,6 +254,23 @@ mod tests {
         assert_eq!(tokens("work", false), 10.);
         assert_eq!(tokens("default", false), 1.);
         assert_eq!(tokens("default", true), 6.);
+    }
+
+    #[test]
+    fn a_period_lists_every_asked_provider_and_keeps_their_models_apart() {
+        let turns = [
+            turn(1, "codex", "auto", "C:/Work", 10.),
+            turn(2, "claude", "auto", "c:\\work\\", 5.),
+            turn(3, "cursor", "auto", "C:/Work", 100.),
+            turn(4, "claude", "auto", "remote://box/a", 100.),
+            turn(9, "claude", "auto", "C:/Work", 100.),
+        ];
+        let result = recorded(&turns, |provider| provider != "cursor", 0, 9);
+        assert_eq!(result.total.tokens(), 15.);
+        let keys: Vec<_> = result.models.iter().map(|m| m.key.as_str()).collect();
+        assert_eq!(keys, ["codex:auto", "claude:auto"]);
+        assert_eq!(names(&result.projects), [(Some("C:/Work"), 15.)]);
+        assert_eq!(result.projects[0].providers, ["codex", "claude"]);
     }
 
     #[test]

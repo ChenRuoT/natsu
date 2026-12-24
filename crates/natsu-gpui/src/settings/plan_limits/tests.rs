@@ -28,13 +28,23 @@ fn install_accounts(cx: &mut TestAppContext) -> gpui::Entity<Accounts> {
 }
 
 fn open_limits_settings(cx: &mut TestAppContext) -> WindowHandle<SettingsView> {
+    // Tall enough to click every row without scrolling.
+    open_limits_settings_at(1800., cx)
+}
+
+fn click(visual: &mut VisualTestContext, selector: &'static str) {
+    let bounds = visual.debug_bounds(selector).expect(selector);
+    visual.simulate_click(bounds.center(), Default::default());
+    visual.run_until_parked();
+}
+
+fn open_limits_settings_at(height: f32, cx: &mut TestAppContext) -> WindowHandle<SettingsView> {
     let window = cx.update(|cx| {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                     point(px(0.), px(0.)),
-                    // Tall enough to click every row without scrolling.
-                    size(px(1200.), px(1800.)),
+                    size(px(1200.), px(height)),
                 ))),
                 ..Default::default()
             },
@@ -57,7 +67,7 @@ fn open_limits_settings(cx: &mut TestAppContext) -> WindowHandle<SettingsView> {
 }
 
 #[gpui::test]
-fn plan_limits_renders_groups_errors_and_filters_at_risk(cx: &mut TestAppContext) {
+fn the_table_shows_groups_and_errors_and_filters_by_risk(cx: &mut TestAppContext) {
     let center = install_accounts(cx);
     let now = usage::now_ms();
     center.update(cx, |center, cx| {
@@ -153,43 +163,46 @@ fn plan_limits_renders_groups_errors_and_filters_at_risk(cx: &mut TestAppContext
         "limits-provider-claude",
         "limits-provider-antigravity",
         "limits-window-antigravity-group:Gemini:gemini-5h",
-        "limits-idle-pi",
-        "limits-unmetered",
+        "limits-error-claude-default",
     ] {
         assert!(visual.debug_bounds(selector).is_some(), "{selector}");
     }
-    // The summary window only repeats the group's, and Pi has no block.
+    // The summary window only repeats the group's, Pi has no block, and the
+    // quiet providers wait behind their buttons.
     for selector in [
         "limits-window-antigravity-window:300m",
         "limits-provider-pi",
+        "limits-idle-pi",
+        "limits-unmetered-cursor",
     ] {
         assert!(visual.debug_bounds(selector).is_none(), "{selector}");
     }
+    click(visual, "limits-toggle-idle");
+    click(visual, "limits-toggle-unmetered");
+    assert!(visual.debug_bounds("limits-idle-pi").is_some());
+    assert!(visual.debug_bounds("limits-unmetered-cursor").is_some());
 
     // Verify rail summary spots Critical/Watch + error
     let (worst, has_error) = center.read_with(visual, |c, _| c.limits_rail_summary(now));
     assert!(worst.is_some_and(|r| r >= Risk::Watch));
     assert!(has_error);
 
-    // Filter to At risk hides healthy Codex card
-    let view = window
-        .update(visual, |v, _, _| v.plan_limits.clone().unwrap())
-        .unwrap();
-    view.update(visual, |page, cx| {
-        page.filter = FilterMode::AtRisk;
-        cx.notify();
-    });
-    visual.run_until_parked();
+    // The attention tile leaves only the accounts at risk in the table.
+    click(visual, "limits-kpi-2");
     assert!(visual.debug_bounds("limits-provider-codex").is_none());
     assert!(visual.debug_bounds("limits-idle-pi").is_none());
     assert!(visual.debug_bounds("limits-provider-claude").is_some());
     assert!(visual.debug_bounds("limits-provider-antigravity").is_some());
-    // Toggle back to All accounts and verify mode toggle + Open Statistics emit events
-    let show_all = visual.debug_bounds("limits-show-all");
-    assert!(
-        show_all.is_none(),
-        "At risk is non-empty so empty card is hidden"
-    );
+    click(visual, "limits-show-all");
+    assert!(visual.debug_bounds("limits-provider-codex").is_some());
+    assert!(visual.debug_bounds("limits-show-all").is_none());
+
+    // The first tile leads to the window that runs out soonest.
+    assert!(visual.debug_bounds("limits-burndown").is_none());
+    click(visual, "limits-kpi-0");
+    assert!(visual.debug_bounds("limits-burndown").is_some());
+    click(visual, "limits-chart-back");
+    assert!(visual.debug_bounds("limits-burndown").is_none());
 
     let remaining = visual.debug_bounds("limits-display-mode-1").unwrap();
     visual.simulate_click(remaining.center(), Default::default());
@@ -275,7 +288,7 @@ fn durations_match_the_core_text_in_english() {
 }
 
 #[gpui::test]
-fn expanding_window_loads_burndown_curve_and_degrades_gracefully(cx: &mut TestAppContext) {
+fn a_picked_window_leads_the_chart_and_the_lists(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir().join(format!(
         "natsu-plan-limits-burndown-test-{}",
         std::process::id()
@@ -384,62 +397,62 @@ fn expanding_window_loads_burndown_curve_and_degrades_gracefully(cx: &mut TestAp
     assert!(visual.debug_bounds("limits-trend-chart").is_some());
     assert!(visual.debug_bounds("limits-trend-series-0").is_some());
     assert!(visual.debug_bounds("limits-trend-series-1").is_none());
-    let short = visual.debug_bounds("limits-trend-span-1").unwrap();
-    visual.simulate_click(short.center(), Default::default());
-    visual.run_until_parked();
-    let line = visual.debug_bounds("limits-trend-series-0").unwrap();
-    visual.simulate_click(line.center(), Default::default());
-    visual.run_until_parked();
+    click(visual, "limits-trend-span-1");
+    let trend = visual.debug_bounds("limits-trend").unwrap();
+    let table = visual.debug_bounds("limits-table").unwrap();
+
+    // A line in the legend opens its window's curve; the table stays put.
+    click(visual, "limits-trend-series-0");
+    assert!(visual.debug_bounds("limits-trend-chart").is_none());
+    assert!(visual.debug_bounds("limits-burndown-chart").is_some());
+    let curve = visual.debug_bounds("limits-burndown").unwrap();
+    assert_eq!(curve.size.height, trend.size.height);
+    assert_eq!(visual.debug_bounds("limits-table"), Some(table));
+
+    // Its row is the picked one, and picking it again goes back.
+    click(visual, "limits-window-claude-window:300m");
     assert!(visual.debug_bounds("limits-trend-chart").is_some());
+    click(visual, "limits-window-claude-window:300m");
+    assert!(visual.debug_bounds("limits-burndown-chart").is_some());
 
-    // Expand Claude 5h row -> renders burndown panel + chart canvas.
-    let claude_row = visual
-        .debug_bounds("limits-window-claude-window:300m")
+    // The lists count only the picked window's turns, with an estimate.
+    click(visual, "limits-view-1");
+    let page = window
+        .update(visual, |v, _, _| v.plan_limits.clone().unwrap())
         .unwrap();
-    visual.simulate_click(claude_row.center(), Default::default());
+    for selector in ["limits-scope", "limits-use-0", "limits-use-quota-0"] {
+        assert!(visual.debug_bounds(selector).is_some(), "{selector}");
+    }
+    // A small page still leaves room to tell the models apart.
+    visual.simulate_resize(size(px(720.), px(1800.)));
     visual.run_until_parked();
-
-    assert!(
-        visual
-            .debug_bounds("limits-burndown-panel-window:300m")
-            .is_some()
-    );
-    assert!(
-        visual
-            .debug_bounds("limits-burndown-chart-window:300m")
-            .is_some()
-    );
-    // Below it, what the window's saved turns used.
-    assert!(
-        visual
-            .debug_bounds("limits-use-models-window:300m")
-            .is_some()
-    );
-    assert!(
-        visual
-            .debug_bounds("limits-use-projects-window:300m")
-            .is_some()
-    );
-
-    // Expand Codex weekly row (missing resets_at) -> shows degraded panel, NO chart canvas.
-    let codex_row = visual
-        .debug_bounds("limits-window-codex-window:10080m")
-        .unwrap();
-    visual.simulate_click(codex_row.center(), Default::default());
+    let width = page.read_with(visual, |page, _| page.frame.get().unwrap().size.width);
+    assert!(width > px(600.) && width < px(860.), "{width:?}");
+    let name = visual.debug_bounds("limits-use-name-0").unwrap();
+    assert!(name.size.width > px(220.), "{name:?}");
+    visual.simulate_resize(size(px(1200.), px(1800.)));
     visual.run_until_parked();
+    let tokens = |visual: &mut VisualTestContext| {
+        page.read_with(visual, |page, _| {
+            let week = page.recorded(Range::Week).unwrap().unwrap();
+            let turns: Vec<u64> = page.window_use.turns_by_window();
+            (week.total.turns, turns)
+        })
+    };
+    assert_eq!(tokens(visual), (2, vec![1]));
+    click(visual, "limits-view-2");
+    assert!(visual.debug_bounds("limits-use-0").is_some());
+    click(visual, "limits-scope");
+    assert!(visual.debug_bounds("limits-range-0").is_some());
+    assert!(visual.debug_bounds("limits-use-0").is_some());
 
-    assert!(
-        visual
-            .debug_bounds("limits-burndown-panel-window:10080m")
-            .is_some()
-    );
-    assert!(
-        visual
-            .debug_bounds("limits-burndown-chart-window:10080m")
-            .is_none()
-    );
-    // No reset, so no window to count turns in.
-    assert!(visual.debug_bounds("limits-use-window:10080m").is_none());
+    // Without a reset there is neither a curve nor a cycle to count in.
+    click(visual, "limits-view-0");
+    click(visual, "limits-window-codex-window:10080m");
+    assert!(visual.debug_bounds("limits-burndown").is_some());
+    assert!(visual.debug_bounds("limits-burndown-chart").is_none());
+    click(visual, "limits-view-1");
+    assert!(visual.debug_bounds("limits-use-0").is_none());
 
     // Clean up temp test dir.
     let _ = std::fs::remove_dir_all(&dir);
@@ -467,14 +480,10 @@ fn refreshing_a_claude_token_login_asks_before_sending_a_message(cx: &mut TestAp
     let window = open_limits_settings(cx);
     let visual = &mut VisualTestContext::from_window(window.into(), cx);
     visual.run_until_parked();
-    let click = |visual: &mut VisualTestContext, selector: &'static str| {
-        let bounds = visual.debug_bounds(selector).expect(selector);
-        visual.simulate_click(bounds.center(), Default::default());
-        visual.run_until_parked();
-    };
     assert!(visual.debug_bounds("limits-claude-quota").is_none());
 
     // Another provider's Refresh asks nothing; Cancel sends nothing.
+    click(visual, "limits-toggle-idle");
     click(visual, "limits-refresh-codex");
     assert!(visual.debug_bounds("limits-claude-quota").is_none());
     click(visual, "limits-refresh-claude");
@@ -518,4 +527,39 @@ fn refreshing_a_claude_token_login_asks_before_sending_a_message(cx: &mut TestAp
     let notice = visual.debug_bounds("limits-claude-quota").unwrap();
     let row = visual.debug_bounds("limits-provider-claude").unwrap();
     assert!(notice.bottom() < row.top());
+}
+
+#[gpui::test]
+fn a_short_window_keeps_the_table_and_opens_the_chart_on_demand(cx: &mut TestAppContext) {
+    let center = install_accounts(cx);
+    let now = usage::now_ms();
+    center.update(cx, |center, cx| {
+        let key = Key::new(Kind::Codex, center.profile(core_accounts::DEFAULT), None);
+        center.usage.entry(key).or_default().complete(Ok(Snapshot {
+            windows: vec![Window {
+                used_percent: 20.,
+                minutes: 10_080,
+                resets_at: Some(now + 5 * 24 * 60 * 60_000),
+            }],
+            updated_at: now,
+            ..Default::default()
+        }));
+        cx.notify();
+    });
+    let window = open_limits_settings_at(760., cx);
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    let row = "limits-window-codex-window:10080m";
+    assert!(visual.debug_bounds("limits-trend").is_none());
+    assert!(visual.debug_bounds(row).unwrap().bottom() < px(760.));
+
+    click(visual, "limits-toggle-chart");
+    assert!(visual.debug_bounds("limits-trend").is_some());
+    click(visual, "limits-toggle-chart");
+    assert!(visual.debug_bounds("limits-trend").is_none());
+    // Picking a window asks for its curve, even after the chart was closed.
+    click(visual, row);
+    assert!(visual.debug_bounds("limits-burndown").is_some());
+    click(visual, "limits-chart-back");
+    assert!(visual.debug_bounds("limits-burndown").is_none());
 }

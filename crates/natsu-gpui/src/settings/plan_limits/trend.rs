@@ -1,9 +1,9 @@
-//! Every provider's usage in one chart, under the overview tiles: a line per
+//! Every provider's usage in one chart, while no window is picked: a line per
 //! quota on one time axis, solid up to now and dashed on to its reset.
 use super::{
-    AccountEntry, PlanLimits,
+    Meter, PlanLimits,
     plot::{LEFT, RIGHT, dash, display_value, dot, line, stroke_mark, time_axis},
-    widgets::{critical_color, format_clock_time, group_title, window_title},
+    widgets::{critical_color, format_clock_time, window_title},
 };
 use crate::{
     settings::charts::{
@@ -27,8 +27,8 @@ use natsu_core::{
 use std::collections::HashSet;
 
 const TOP: f32 = 24.;
-const BOTTOM: f32 = 204.;
-const HEIGHT: f32 = 226.;
+const BOTTOM: f32 = 168.;
+const HEIGHT: f32 = 190.;
 /// The provider mark at the end of a measured line.
 const BADGE: f32 = 18.;
 const MINUTE_MS: i64 = 60_000;
@@ -53,10 +53,8 @@ impl Span {
 
 /// One quota's line.
 pub(super) struct Series {
-    /// The quota this belongs to, which keeps its colour on both axes.
-    slot: String,
+    key: QuotaSampleKey,
     kind: Kind,
-    account: String,
     name: SharedString,
     minutes: u64,
     window: SharedString,
@@ -67,12 +65,6 @@ pub(super) struct Series {
     /// Now, then the limit if it is reached, then the reset.
     future: Vec<BurndownPoint>,
     resets_at: Option<i64>,
-}
-
-impl Series {
-    pub(super) fn account(&self) -> (Kind, String) {
-        (self.kind, self.account.clone())
-    }
 }
 
 /// Splits readings, oldest first, where the quota was reset between two.
@@ -162,8 +154,7 @@ struct Plot {
     now: i64,
     show_remaining: bool,
     hover: Option<f32>,
-    /// The muted lines first, so one in focus stays on top.
-    lines: Vec<(PlotLine, bool)>,
+    lines: Vec<PlotLine>,
 }
 
 #[derive(Clone)]
@@ -240,9 +231,8 @@ impl Plot {
             ));
         }
 
-        for (series, muted) in &self.lines {
-            let color = series.color.opacity(if *muted { 0.24 } else { 1. });
-            let width = if *muted { 1.5 } else { 2. };
+        for series in &self.lines {
+            let color = series.color;
             for cycle in &series.cycles {
                 let points: Vec<_> = cycle
                     .iter()
@@ -251,18 +241,11 @@ impl Plot {
                 if let [only] = points.as_slice() {
                     dot(at(only.0, only.1), 3.5, color, window);
                 }
-                line(origin, &points, width, color, window);
+                line(origin, &points, 2., color, window);
             }
             for pair in series.future.windows(2) {
                 let spot = |p: &BurndownPoint| at(self.x(p.at_ms, right), self.y(p.used_percent));
-                dash(
-                    spot(&pair[0]),
-                    spot(&pair[1]),
-                    (5., 4.),
-                    width,
-                    color,
-                    window,
-                );
+                dash(spot(&pair[0]), spot(&pair[1]), (5., 4.), 2., color, window);
             }
             let count = series.future.len();
             for (i, p) in series.future.iter().enumerate().skip(1) {
@@ -277,10 +260,9 @@ impl Plot {
                 }
             }
         }
-        // When each quota resets, over its ring where there is room. The lines
-        // in focus come last, so they are asked first.
+        // When each quota resets, over its ring where there is room.
         let mut taken = vec![(now_label - half, now_label + half, 9.)];
-        for (series, muted) in self.lines.iter().rev() {
+        for series in &self.lines {
             let Some(last) = series.future.last().filter(|p| p.at_ms <= self.end) else {
                 continue;
             };
@@ -300,7 +282,7 @@ impl Plot {
             let clear = |(from, to, line): &(f32, f32, f32)| {
                 x + half + 6. < *from || x - half - 6. > *to || (y - line).abs() > 12.
             };
-            if *muted || !taken.iter().all(clear) {
+            if !taken.iter().all(clear) {
                 continue;
             }
             taken.push((x - half, x + half, y));
@@ -316,8 +298,8 @@ impl Plot {
         }
         if let Some(frac) = self.hover {
             let time = self.time(frac);
-            for (series, muted) in &self.lines {
-                if !muted && let Some(used) = series.value(time, self.now) {
+            for series in &self.lines {
+                if let Some(used) = series.value(time, self.now) {
                     let spot = at(LEFT + frac * (right - LEFT), self.y(used));
                     dot(spot, 4.5, series.color, window);
                 }
@@ -382,71 +364,46 @@ impl PlanLimits {
     }
 
     /// A line for every quota the table lists, in its order.
-    pub(super) fn trend_series(&mut self, entries: &[AccountEntry], now: i64) -> Vec<Series> {
+    pub(super) fn trend_series(&mut self, meters: &[&Meter], now: i64) -> Vec<Series> {
+        let mut taken = HashSet::new();
         let mut out = Vec::new();
-        for entry in entries {
-            let Some(snapshot) = &entry.state.snapshot else {
-                continue;
+        for meter in meters {
+            let (key, w) = (&meter.key, &meter.window);
+            // The quota keeps its colour on both axes; a second window on the
+            // same axis needs its own.
+            let mut slot = format!(
+                "{}/{}/{}/{}",
+                key.provider,
+                key.account_id,
+                key.billing,
+                meter.scope.as_deref().unwrap_or_default()
+            );
+            if !taken.insert((slot.clone(), Span::of(w.minutes) == Span::Long)) {
+                slot = format!("{slot}/{}", key.window_id);
+            }
+            let samples = self.sample_slice(key);
+            let live = QuotaSample {
+                recorded_at: meter.updated_at,
+                used_percent: w.used_percent,
+                resets_at: w.resets_at,
             };
-            let (provider, billing) = (entry.kind.id(), entry.key.billing.as_str());
-            let several = entries.iter().filter(|e| e.kind == entry.kind).count() > 1;
-            let mut base = entry.kind.label().to_owned();
-            if several {
-                base = format!("{base} · {}", entry.label);
-            }
-            let mut quotas = Vec::new();
-            for w in super::summary_windows(snapshot) {
-                let key = QuotaSampleKey::summary(provider, &entry.id, billing, w.minutes);
-                quotas.push((key, base.clone(), String::new(), None, w));
-            }
-            for group in &snapshot.groups {
-                for item in &group.windows {
-                    let key = QuotaSampleKey::grouped(
-                        provider,
-                        &entry.id,
-                        billing,
-                        &group.name,
-                        &item.id,
-                        item.window.minutes,
-                    );
-                    let name = format!("{base} · {}", group_title(&group.name));
-                    let label = item.label.as_deref();
-                    quotas.push((key, name, group.name.clone(), label, &item.window));
-                }
-            }
-            let mut taken = HashSet::new();
-            for (key, name, scope, label, w) in quotas {
-                let window = window_title(w.minutes, label);
-                let mut slot = format!("{provider}/{}/{billing}/{scope}", entry.id);
-                // A second window on the same axis needs its own colour.
-                if !taken.insert((slot.clone(), Span::of(w.minutes) == Span::Long)) {
-                    slot = format!("{slot}/{}", key.window_id);
-                }
-                let samples = self.sample_slice(&key);
-                let live = QuotaSample {
-                    recorded_at: snapshot.updated_at,
-                    used_percent: w.used_percent,
-                    resets_at: w.resets_at,
-                };
-                let newer = samples
-                    .last()
-                    .is_none_or(|last| last.recorded_at < live.recorded_at);
-                let cycles = cycles(samples.iter().copied().chain(newer.then_some(live)));
-                let future = future(w, snapshot.updated_at, now, samples);
-                out.push(Series {
-                    color: self.trend_color(&slot),
-                    slot,
-                    kind: entry.kind,
-                    account: entry.id.clone(),
-                    name: name.into(),
-                    minutes: w.minutes,
-                    window,
-                    used: w.used_percent,
-                    cycles,
-                    future,
-                    resets_at: w.resets_at.filter(|at| *at > now),
-                });
-            }
+            let newer = samples
+                .last()
+                .is_none_or(|last| last.recorded_at < live.recorded_at);
+            let cycles = cycles(samples.iter().copied().chain(newer.then_some(live)));
+            let future = future(w, meter.updated_at, now, samples);
+            out.push(Series {
+                color: self.trend_color(&slot),
+                key: key.clone(),
+                kind: meter.kind,
+                name: meter.name.clone(),
+                minutes: w.minutes,
+                window: meter.title.clone(),
+                used: w.used_percent,
+                cycles,
+                future,
+                resets_at: w.resets_at.filter(|at| *at > now),
+            });
         }
         out
     }
@@ -491,7 +448,7 @@ impl PlanLimits {
                 move |span, _, cx| {
                     let _ = this.update(cx, |this, cx| {
                         this.trend_span = Some(span);
-                        this.trend_hover = None;
+                        this.hover = None;
                         cx.notify();
                     });
                 },
@@ -505,12 +462,8 @@ impl PlanLimits {
         for s in &mut series {
             s.cycles = clip(std::mem::take(&mut s.cycles), start);
         }
-        let focus = self
-            .trend_focus
-            .clone()
-            .filter(|slot| series.iter().any(|s| s.slot == *slot));
-        let legend = self.trend_legend(&series, switch.is_some(), focus.as_deref(), cx);
-        let chart = self.trend_plot(&series, (start, end), focus.as_deref(), now, cx);
+        let legend = self.trend_legend(&series, switch.is_some(), cx);
+        let chart = self.trend_plot(&series, (start, end), now, cx);
         Some(
             div()
                 .id("limits-trend")
@@ -521,9 +474,9 @@ impl PlanLimits {
                 .child(
                     div()
                         .flex()
-                        .items_start()
+                        .items_center()
                         .gap_3()
-                        .pb_2()
+                        .min_h(px(super::burndown::HEADER))
                         .child(legend)
                         .children(switch.map(|d| div().flex_shrink_0().child(d))),
                 )
@@ -532,19 +485,12 @@ impl PlanLimits {
         )
     }
 
-    /// Each line's mark, name and figure; one can be singled out.
-    fn trend_legend(
-        &self,
-        series: &[Series],
-        switch: bool,
-        focus: Option<&str>,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// Each line's mark, name and figure; a click opens that window's curve.
+    fn trend_legend(&self, series: &[Series], switch: bool, cx: &mut Context<Self>) -> AnyElement {
         // The switch beside it already names a length every line shares.
         let unnamed = !switch || series.iter().any(|s| s.window != series[0].window);
         let entries = series.iter().enumerate().map(|(i, s)| {
-            let selected = focus == Some(s.slot.as_str());
-            let slot = s.slot.clone();
+            let key = s.key.clone();
             let shown = display_value(s.used, self.show_remaining);
             div()
                 .id(("limits-trend-series", i))
@@ -554,11 +500,6 @@ impl PlanLimits {
                     "{} · {} · {shown:.0}%",
                     s.name, s.window
                 )))
-                .aria_toggled(if selected {
-                    gpui::Toggled::True
-                } else {
-                    gpui::Toggled::False
-                })
                 .flex()
                 .items_center()
                 .gap(px(6.))
@@ -567,8 +508,6 @@ impl PlanLimits {
                 .py(px(2.))
                 .cursor_pointer()
                 .hover(|d| d.bg(content(0.05)))
-                .when(selected, |d| d.bg(content(0.08)))
-                .when(focus.is_some() && !selected, |d| d.opacity(0.5))
                 .child(stroke_mark(s.color, false))
                 .child(provider_icon(s.kind.id(), 13.))
                 .child(div().text_color(content(0.85)).child(s.name.clone()))
@@ -583,9 +522,7 @@ impl PlanLimits {
                         .child(format!("{shown:.0}%")),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    let same = this.trend_focus.as_ref() == Some(&slot);
-                    this.trend_focus = (!same).then(|| slot.clone());
-                    cx.notify();
+                    this.select(Some(key.clone()), cx);
                 }))
         });
         div()
@@ -607,31 +544,25 @@ impl PlanLimits {
         &mut self,
         series: &[Series],
         (start, end): (i64, i64),
-        focus: Option<&str>,
         now: i64,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let slot = self.trend_slot.clone();
+        let slot = self.chart_slot.clone();
         let show_remaining = self.show_remaining;
-        let muted = |s: &Series| focus.is_some_and(|slot| slot != s.slot);
-        let mut lines: Vec<_> = series
+        let lines = series
             .iter()
-            .map(|s| {
-                let line = PlotLine {
-                    color: s.color,
-                    cycles: s.cycles.clone(),
-                    future: s.future.clone(),
-                };
-                (line, muted(s))
+            .map(|s| PlotLine {
+                color: s.color,
+                cycles: s.cycles.clone(),
+                future: s.future.clone(),
             })
             .collect();
-        lines.sort_by_key(|(_, muted)| !muted);
         let plot = Plot {
             start,
             end,
             now,
             show_remaining,
-            hover: self.trend_hover,
+            hover: self.hover,
             lines,
         };
         let width = slot.get().map(|b| b.size.width.as_f32().max(160.));
@@ -656,12 +587,11 @@ impl PlanLimits {
                         .bg(background_base())
                         .border_1()
                         .border_color(s.color)
-                        .when(muted(s), |d| d.opacity(0.3))
                         .child(provider_icon(s.kind.id(), 10.))
                 })
                 .collect::<Vec<_>>()
         });
-        let card = self.trend_hover.zip(width).map(|(frac, width)| {
+        let card = self.hover.zip(width).map(|(frac, width)| {
             let at = plot.time(frac);
             let mut rows = vec![
                 div()
@@ -675,14 +605,8 @@ impl PlanLimits {
             ];
             let mut values: Vec<_> = series
                 .iter()
-                .filter_map(|s| {
-                    let line = PlotLine {
-                        color: s.color,
-                        cycles: s.cycles.clone(),
-                        future: s.future.clone(),
-                    };
-                    Some((s, line.value(at, now)?))
-                })
+                .zip(&plot.lines)
+                .filter_map(|(s, line)| Some((s, line.value(at, now)?)))
                 .collect();
             values.sort_by(|a, b| b.1.total_cmp(&a.1));
             if values.is_empty() {
@@ -713,7 +637,7 @@ impl PlanLimits {
             .relative()
             .w_full()
             .h(px(HEIGHT))
-            .child(slot.layout_probe())
+            .child(slot.width_probe(cx.entity_id()))
             .child(
                 canvas(
                     |_, _, _| {},
@@ -730,13 +654,13 @@ impl PlanLimits {
                 let next = (LEFT..=right)
                     .contains(&x)
                     .then(|| (x - LEFT) / (right - LEFT));
-                if next != this.trend_hover {
-                    this.trend_hover = next;
+                if next != this.hover {
+                    this.hover = next;
                     cx.notify();
                 }
             }))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !hovered && this.trend_hover.take().is_some() {
+                if !hovered && this.hover.take().is_some() {
                     cx.notify();
                 }
             }))

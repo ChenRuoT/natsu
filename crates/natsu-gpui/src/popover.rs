@@ -4,7 +4,7 @@
 use crate::theme::*;
 use gpui::{
     AnyElement, AnyView, App, Bounds, BoxShadow, Context, Corners, DispatchPhase, Display, Element,
-    ElementId, Entity, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
+    ElementId, Entity, EntityId, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
     InspectorElementId, KeyBinding, LayoutId, MouseDownEvent, Pixels, Point,
     Position as CssPosition, Role, SharedString, Style, Toggled, Window, actions, canvas, deferred,
     div, point, prelude::*, px, rgb, rgba, size,
@@ -230,6 +230,28 @@ impl AnchorSlot {
                 slot.set(Some(bounds));
                 if changed {
                     window.refresh();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+    /// A probe for a view that lays out from its width: a new width draws that
+    /// view again. It waits for the frame to end, as a refresh asked for while
+    /// drawing is ignored, and leaves the rest of the window alone.
+    pub(crate) fn width_probe(&self, view: EntityId) -> impl IntoElement {
+        let slot = self.clone();
+        canvas(
+            move |bounds, window, cx| {
+                let changed = slot
+                    .get()
+                    .is_none_or(|old| old.size.width != bounds.size.width);
+                slot.set(Some(bounds));
+                if changed {
+                    window.defer(cx, move |_, cx| cx.notify(view));
                 }
             },
             |_, _, _, _| {},

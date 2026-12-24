@@ -1,31 +1,34 @@
-//! The burndown curve under a selected window, drawn as Statistics' trend.
+//! The picked window's burndown curve, in the place of the trend and as tall.
 //! What was measured is a solid Glacier line; what is projected is a dashed
 //! line in the risk's colour over a shaded stretch from now to the reset.
 use super::{
-    PlanLimits,
+    Meter, PlanLimits,
     plot::{LEFT, RIGHT, dash, display_value, dot, line, stroke_mark, time_axis, trace},
-    widgets::{critical_color, format_clock_time, rate_text, risk_bar_color},
+    widgets::{critical_color, format_clock_time, rate_text, recorded_samples, risk_bar_color},
 };
 use crate::{
     settings::charts::{Align, measure, paint_text, paint_tick, tooltip, tooltip_row},
+    swarm::Tip,
     theme::*,
 };
 use gpui::{
     AnyElement, App, Bounds, Context, Div, FontWeight, Hsla, MouseMoveEvent, PathBuilder, Pixels,
-    Point, Role, SharedString, Stateful, Window, canvas, div, fill, point, prelude::*, px, size,
+    Point, Role, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use natsu_core::{
     i18n::{tr, tr_fmt},
-    usage::{
-        QuotaSampleKey,
-        forecast::{BurndownCurve, BurndownPoint, ForecastSource, WindowForecast},
-    },
+    usage::forecast::{self, BurndownCurve, BurndownPoint, ForecastSource, WindowForecast},
 };
 
 /// Plot geometry below the shared left and right edges.
 const TOP: f32 = 24.;
-const BOTTOM: f32 = 168.;
-const HEIGHT: f32 = 190.;
+const BOTTOM: f32 = 126.;
+const HEIGHT: f32 = 148.;
+/// The figures under the curve. With them it is as tall as the trend, so the
+/// table stays where it is when a window is picked.
+const DETAILS: f32 = 42.;
+/// The line over either chart.
+pub(super) const HEADER: f32 = 34.;
 
 fn measured() -> Hsla {
     crate::swarm::glacier(1.)
@@ -273,8 +276,8 @@ fn legend(projected: Option<Hsla>) -> Div {
         .items_center()
         .gap_x_4()
         .gap_y_1()
-        .pb_1()
         .text_size(px(11.))
+        .line_height(px(16.))
         .text_color(content(0.55))
         .child(entry(stroke_mark(measured(), false), tr("Measured")))
         .children(projected.map(|color| entry(stroke_mark(color, true), tr("Projected"))))
@@ -282,7 +285,7 @@ fn legend(projected: Option<Hsla>) -> Div {
         .child(entry(stroke_mark(critical_color(0.6), false), tr("Limit")))
 }
 
-/// The forecast behind the row's figures, which no longer crowd it.
+/// The forecast behind the row's figures, which would crowd it.
 fn details(
     f: &WindowForecast,
     minutes: u64,
@@ -334,18 +337,23 @@ fn details(
 }
 
 impl PlanLimits {
-    pub(super) fn burndown_panel(
+    pub(super) fn burndown(
         &mut self,
-        key: QuotaSampleKey,
-        f: &WindowForecast,
-        minutes: u64,
-        curve: Option<BurndownCurve>,
-        recorded: Option<usize>,
+        meter: &Meter,
+        now: i64,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let id = format!("{}-{}-{}", key.provider, key.account_id, key.window_id);
-        let selector = format!("limits-burndown-panel-{}", key.window_id);
+    ) -> AnyElement {
+        let (w, f) = (&meter.window, &meter.forecast);
+        let samples = self.sample_slice(&meter.key);
+        let curve = forecast::build_burndown(w, meter.updated_at, now, samples);
+        // Without a reset there is no cycle to count samples in.
+        let recorded = w
+            .resets_at
+            .map(|_| recorded_samples(w, meter.updated_at, now, samples));
         let details = div()
+            .min_h(px(DETAILS))
+            .pt_1()
+            .pl(px(LEFT))
             .flex()
             .flex_wrap()
             .gap_x_6()
@@ -353,7 +361,7 @@ impl PlanLimits {
             .font_features(crate::right_panel::tabular())
             .line_height(px(16.))
             .children(
-                details(f, minutes, recorded)
+                details(f, w.minutes, recorded)
                     .into_iter()
                     .map(|(label, value)| {
                         div()
@@ -372,61 +380,99 @@ impl PlanLimits {
                             )
                     }),
             );
-        let body = match curve {
+        let (legend, body) = match curve {
             Some(curve) if curve.has_history => {
                 let projected = risk_bar_color(f.risk).opacity(1.);
                 let shown = (curve.projection.len() == 2).then_some(projected);
-                div()
-                    .child(legend(shown))
-                    .child(self.plot(key, &id, curve, projected, cx))
+                (Some(legend(shown)), self.plot(curve, projected, cx))
             }
-            other => div()
-                .pb_1()
-                .max_w(px(672.))
-                .text_size(px(12.))
-                .line_height(px(19.5))
-                .text_color(content(0.45))
-                .child(if other.is_some() {
-                    tr("The curve appears after two samples in this window. Each refresh adds one when usage has changed.")
+            other => {
+                let reason = if other.is_some() {
+                    tr(
+                        "The curve appears after two samples in this window. Each refresh adds one when usage has changed.",
+                    )
                 } else if f.reset_due {
                     tr("Window reset passed — refresh for new quota.")
                 } else {
                     tr("Reset time unavailable; burndown chart and forecast are disabled.")
-                }),
+                };
+                let note = div()
+                    .h(px(HEIGHT))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .px_4()
+                    .text_size(px(12.))
+                    .line_height(px(19.5))
+                    .text_color(content(0.45))
+                    .child(reason);
+                (None, note.into_any_element())
+            }
         };
+        let back = div()
+            .id("limits-chart-back")
+            .debug_selector(|| "limits-chart-back".into())
+            .role(Role::Button)
+            .aria_label(tr("Show every window"))
+            .tip(tr("Show every window"))
+            .size(px(20.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|s| s.bg(content(0.1)))
+            .child(icon("x", 12.).text_color(content(0.5)))
+            .on_click(cx.listener(|this, _, _, cx| this.select(None, cx)));
         div()
-            .id(SharedString::from(format!("limits-burndown-panel-{id}")))
-            .debug_selector(move || selector.clone())
+            .id("limits-burndown")
+            .debug_selector(|| "limits-burndown".into())
             .role(Role::Region)
             .aria_label(tr("Burndown curve"))
             .min_w_0()
-            .pt_3()
-            .pb_4()
-            .map(|d| {
-                if self.stacked() {
-                    d.px_2()
-                } else {
-                    d.pl(px(32.)).pr_2()
-                }
-            })
+            .child(
+                div()
+                    .min_h(px(HEADER))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_4()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(12.))
+                            .line_height(px(18.))
+                            .child(provider_icon(meter.kind.id(), 14.))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(content(0.95))
+                                    .child(format!("{} · {}", meter.name, meter.title)),
+                            )
+                            .child(back),
+                    )
+                    .children(legend),
+            )
             .child(body)
-            .child(details.pt_2())
+            .child(details)
+            .into_any_element()
     }
 
     fn plot(
         &mut self,
-        key: QuotaSampleKey,
-        id: &str,
         curve: BurndownCurve,
         projected: Hsla,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let slot = self.chart_slots.entry(key.clone()).or_default().clone();
-        let hover = self
-            .hover
-            .as_ref()
-            .filter(|(k, _)| *k == key)
-            .map(|(_, frac)| *frac);
+        let slot = self.chart_slot.clone();
+        let hover = self.hover;
         let show_remaining = self.show_remaining;
         let card = hover.map(|frac| {
             let width = slot.get().map_or(640., |b| b.size.width.as_f32()).max(160.);
@@ -480,17 +526,15 @@ impl PlanLimits {
             hover,
             projected,
         };
-        let selector = format!("limits-burndown-chart-{}", key.window_id);
-        let left_key = key.clone();
         div()
-            .id(SharedString::from(format!("limits-burndown-chart-{id}")))
-            .debug_selector(move || selector.clone())
+            .id("limits-burndown-chart")
+            .debug_selector(|| "limits-burndown-chart".into())
             .role(Role::Image)
             .aria_label(tr("Burndown curve"))
             .relative()
             .w_full()
             .h(px(HEIGHT))
-            .child(slot.layout_probe())
+            .child(slot.width_probe(cx.entity_id()))
             .child(
                 canvas(
                     |_, _, _| {},
@@ -505,15 +549,14 @@ impl PlanLimits {
                 let right = bounds.size.width.as_f32().max(160.) - RIGHT;
                 let next = (LEFT..=right)
                     .contains(&x)
-                    .then(|| (key.clone(), (x - LEFT) / (right - LEFT)));
+                    .then(|| (x - LEFT) / (right - LEFT));
                 if next != this.hover {
                     this.hover = next;
                     cx.notify();
                 }
             }))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if !hovered && this.hover.as_ref().is_some_and(|(k, _)| *k == left_key) {
-                    this.hover = None;
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if !hovered && this.hover.take().is_some() {
                     cx.notify();
                 }
             }))

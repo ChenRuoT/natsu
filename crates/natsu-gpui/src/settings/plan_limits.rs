@@ -1,8 +1,9 @@
-//! Settings › Plan limits.
-//! Subscription quotas, pacing and forecasts for every provider and account,
-//! drawn with the parts Statistics uses. Reads only the shared `Accounts`
-//! cache unless the user explicitly clicks Refresh.
-mod attribution;
+//! Settings › Plan limits: a dashboard that fits one screen. Four tiles, one
+//! chart and one table, which lists the quota windows or, for the same place
+//! on the page, what the turns saved by Natsu used by model or by project.
+//! Picking a window points the chart and those lists at it. Reads only the
+//! shared `Accounts` cache unless the user explicitly clicks Refresh.
+mod breakdown;
 mod burndown;
 mod plot;
 mod table;
@@ -28,18 +29,23 @@ use gpui::{
 };
 use natsu_core::{
     accounts as core_accounts,
-    i18n::{tr, tr_fmt},
+    i18n::{locale, tr, tr_fmt},
     provider::Kind,
     usage::{
         self, QuotaSample, QuotaSampleKey,
-        forecast::{self, Risk},
+        forecast::{self, Risk, WindowForecast},
+        statistics::{Format, Range},
     },
 };
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use widgets::{
-    duration_text, format_clock_time, ok_color, risk_bar_color, warning_color, window_title,
+    duration_text, format_clock_time, group_title, ok_color, risk_bar_color, warning_color,
+    window_title,
 };
+
+/// A window at least this tall has room for the chart over a full table.
+const ROOM_FOR_CHART: f32 = 900.;
 
 pub(crate) enum PlanLimitsEvent {
     OpenStatistics,
@@ -52,6 +58,15 @@ enum FilterMode {
     #[default]
     All,
     AtRisk,
+}
+
+/// What the table lists.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum View {
+    #[default]
+    Providers,
+    Models,
+    Projects,
 }
 
 /// Display-only error translation for Antigravity quota failures (mirrors `usage_footer`).
@@ -81,6 +96,23 @@ struct AccountEntry {
     suggestion: Option<(core_accounts::Account, accounts::Status)>,
     needs_attention: bool,
     reset_action: Option<resets::ResetAction>,
+    meters: Vec<Meter>,
+}
+
+/// One quota window of an account, as the tiles, the chart and the table show
+/// it.
+#[derive(Clone)]
+struct Meter {
+    key: QuotaSampleKey,
+    kind: Kind,
+    /// The provider, its account when there are several, and the model group.
+    name: SharedString,
+    /// The CLI's name of the model group.
+    scope: Option<String>,
+    title: SharedString,
+    window: usage::Window,
+    updated_at: i64,
+    forecast: WindowForecast,
 }
 
 impl AccountEntry {
@@ -106,15 +138,26 @@ enum QueryPlace {
 
 #[derive(Default)]
 struct Overview {
-    soonest_eta: Option<(i64, String, Risk)>,
-    earliest_reset: Option<(i64, String)>,
+    soonest_eta: Option<(i64, Meter)>,
+    earliest_reset: Option<(i64, Meter)>,
     attention_count: usize,
-    banked_resets: u64,
     latest_updated_at: i64,
 }
 
 pub(crate) struct PlanLimits {
     filter: FilterMode,
+    view: View,
+    /// The period of the model and project lists while no window is picked.
+    range: Range,
+    /// The window the chart and those lists are about; every one for `None`.
+    selected: Option<QuotaSampleKey>,
+    /// The user's choice; by default the chart shows where it has room.
+    chart_open: Option<bool>,
+    /// Lists every model or project instead of the largest.
+    all_rows: bool,
+    /// By default the quiet providers show only when there is nothing else.
+    idle_open: Option<bool>,
+    unmetered_open: bool,
     show_remaining: bool,
     mask_emails: bool,
     project: String,
@@ -122,20 +165,17 @@ pub(crate) struct PlanLimits {
     confirm_query: bool,
     query_place: QueryPlace,
     revealed_emails: HashSet<(Kind, String)>,
-    expanded_windows: HashSet<QuotaSampleKey>,
     history: HashMap<QuotaSampleKey, Vec<QuotaSample>>,
-    chart_slots: HashMap<QuotaSampleKey, AnchorSlot>,
-    window_use: attribution::WindowUse,
-    hover: Option<(QuotaSampleKey, f32)>,
+    window_use: breakdown::WindowUse,
+    /// The pointer over the chart, as a part of its width.
+    hover: Option<f32>,
     last_sample_revision: u64,
     history_loading: bool,
     history_reload_queued: bool,
     /// Which windows the trend shows; the long ones until one is picked.
     trend_span: Option<trend::Span>,
-    trend_focus: Option<String>,
-    trend_hover: Option<f32>,
     trend_colors: HashMap<String, usize>,
-    trend_slot: AnchorSlot,
+    chart_slot: AnchorSlot,
     frame: AnchorSlot,
     _clock: Task<()>,
     _accounts_obs: Option<Subscription>,
@@ -175,6 +215,13 @@ impl PlanLimits {
             .unwrap_or(0);
         let mut view = Self {
             filter: FilterMode::All,
+            view: View::Providers,
+            range: Range::Week,
+            selected: None,
+            chart_open: None,
+            all_rows: false,
+            idle_open: None,
+            unmetered_open: false,
             show_remaining,
             mask_emails,
             project,
@@ -182,19 +229,15 @@ impl PlanLimits {
             confirm_query: false,
             query_place: QueryPlace::default(),
             revealed_emails: Default::default(),
-            expanded_windows: Default::default(),
             history: HashMap::new(),
-            chart_slots: HashMap::new(),
             window_use: Default::default(),
             hover: None,
             last_sample_revision: initial_rev,
             history_loading: false,
             history_reload_queued: false,
             trend_span: None,
-            trend_focus: None,
-            trend_hover: None,
             trend_colors: HashMap::new(),
-            trend_slot: AnchorSlot::default(),
+            chart_slot: AnchorSlot::default(),
             frame: AnchorSlot::default(),
             _clock: clock,
             _accounts_obs: accounts_obs,
@@ -267,17 +310,22 @@ impl PlanLimits {
         }
     }
 
-    fn narrow(&self) -> bool {
-        self.frame
-            .get()
-            .is_some_and(|bounds| bounds.size.width < px(640.))
-    }
-
-    /// Too narrow for the table's columns: each window stacks its figures.
+    /// Too narrow for every column of the table: each window stacks its figures.
     fn stacked(&self) -> bool {
         self.frame
             .get()
-            .is_some_and(|bounds| bounds.size.width < px(700.))
+            .is_some_and(|bounds| bounds.size.width < px(860.))
+    }
+
+    /// Points the chart and the lists at a window, or back at all of them.
+    fn select(&mut self, key: Option<QuotaSampleKey>, cx: &mut Context<Self>) {
+        if key.is_some() && self.chart_open == Some(false) {
+            self.chart_open = None;
+        }
+        self.selected = key;
+        self.hover = None;
+        self.all_rows = false;
+        cx.notify();
     }
 
     fn refresh_all(&mut self, cx: &mut Context<Self>) {
@@ -362,11 +410,7 @@ impl PlanLimits {
         };
         let center = center_entity.read(cx);
         let mut entries = Vec::new();
-        let mut soonest_eta: Option<(i64, String, Risk)> = None;
-        let mut earliest_reset: Option<(i64, String)> = None;
-        let mut attention_count = 0usize;
-        let mut banked_resets = 0u64;
-        let mut latest_updated_at = 0i64;
+        let mut overview = Overview::default();
 
         for kind in Kind::ALL.into_iter().filter(|k| k.quota_probe()) {
             let account_list = if core_accounts::PROVIDERS.contains(&kind) {
@@ -378,7 +422,9 @@ impl PlanLimits {
                     label: "Default account".into(),
                 }]
             };
+            let several = account_list.len() > 1;
             for account in account_list {
+                let label = widgets::account_label(&account);
                 let key = Key::new(kind, center.profile(&account.id), None);
                 let state = center.usage.get(&key).cloned().unwrap_or_default();
                 let identity = center.shown_identity(kind, &account.id);
@@ -392,76 +438,47 @@ impl PlanLimits {
                         let s = center.status(kind, &suggested.id);
                         (suggested, s)
                     });
-                let worst_risk = state.snapshot.as_ref().and_then(|snap| {
-                    snap.windows
-                        .iter()
-                        .map(|w| {
-                            let sk = QuotaSampleKey::summary(
-                                kind.id(),
-                                &account.id,
-                                &key.billing,
-                                w.minutes,
-                            );
-                            self.window_forecast(&sk, w, snap.updated_at, now).risk
-                        })
-                        .chain(snap.groups.iter().flat_map(|g| {
-                            g.windows.iter().map(|item| {
-                                let sk = QuotaSampleKey::grouped(
-                                    kind.id(),
-                                    &account.id,
-                                    &key.billing,
-                                    &g.name,
-                                    &item.id,
-                                    item.window.minutes,
-                                );
-                                self.window_forecast(&sk, &item.window, snap.updated_at, now)
-                                    .risk
-                            })
-                        }))
-                        .max()
-                });
+                let base = if several {
+                    format!("{} · {label}", kind.label())
+                } else {
+                    kind.label().to_owned()
+                };
+                let meters = self.meters(kind, &account.id, &key.billing, &base, &state, now);
+                let worst_risk = meters.iter().map(|meter| meter.forecast.risk).max();
                 // A provider that was never connected needs no attention.
                 let has_error = state.error.as_ref().is_some_and(|e| !e.unavailable);
                 let needs_attention = has_error || worst_risk.is_some_and(|r| r >= Risk::Watch);
                 if needs_attention {
-                    attention_count += 1;
+                    overview.attention_count += 1;
                 }
-                if let Some(snap) = &state.snapshot {
-                    if snap.updated_at > latest_updated_at {
-                        latest_updated_at = snap.updated_at;
-                    }
-                    if kind == Kind::Codex
-                        && let Some(credits) = &snap.reset_credits
+                if let Some(snapshot) = &state.snapshot {
+                    overview.latest_updated_at =
+                        overview.latest_updated_at.max(snapshot.updated_at);
+                }
+                for meter in &meters {
+                    let f = &meter.forecast;
+                    if f.hits_limit_before_reset
+                        && let Some(eta) = f.eta_ms
+                        && overview
+                            .soonest_eta
+                            .as_ref()
+                            .is_none_or(|(at, _)| eta < *at)
                     {
-                        banked_resets = banked_resets.saturating_add(credits.available_count);
+                        overview.soonest_eta = Some((eta, meter.clone()));
                     }
-                    for w in &snap.windows {
-                        let sk = QuotaSampleKey::summary(
-                            kind.id(),
-                            &account.id,
-                            &key.billing,
-                            w.minutes,
-                        );
-                        let f = self.window_forecast(&sk, w, snap.updated_at, now);
-                        let name = format!("{} · {}", kind.label(), window_title(w.minutes, None));
-                        if f.hits_limit_before_reset
-                            && let Some(eta) = f.eta_ms
-                            && soonest_eta.as_ref().is_none_or(|(cur, ..)| eta < *cur)
-                        {
-                            soonest_eta = Some((eta, name.clone(), f.risk));
-                        }
-                        if let Some(at) = w.resets_at
-                            && at > now
-                            && earliest_reset.as_ref().is_none_or(|(cur, _)| at < *cur)
-                        {
-                            earliest_reset = Some((at, name));
-                        }
+                    if let Some(reset) = meter.window.resets_at.filter(|at| *at > now)
+                        && overview
+                            .earliest_reset
+                            .as_ref()
+                            .is_none_or(|(at, _)| reset < *at)
+                    {
+                        overview.earliest_reset = Some((reset, meter.clone()));
                     }
                 }
                 let reset_action = center.reset_actions.get(&key).cloned();
                 entries.push(AccountEntry {
                     kind,
-                    label: widgets::account_label(&account),
+                    label,
                     id: account.id,
                     key,
                     state,
@@ -470,23 +487,69 @@ impl PlanLimits {
                     suggestion,
                     needs_attention,
                     reset_action,
+                    meters,
                 });
             }
         }
-
-        (
-            entries,
-            Overview {
-                soonest_eta,
-                earliest_reset,
-                attention_count,
-                banked_resets,
-                latest_updated_at,
-            },
-        )
+        (entries, overview)
     }
 
-    fn toolbar(&self, any_fetching: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// An account's windows in the order its snapshot has them.
+    fn meters(
+        &self,
+        kind: Kind,
+        account: &str,
+        billing: &str,
+        base: &str,
+        state: &Cached,
+        now: i64,
+    ) -> Vec<Meter> {
+        let Some(snapshot) = &state.snapshot else {
+            return Vec::new();
+        };
+        let updated_at = snapshot.updated_at;
+        let meter = |key: QuotaSampleKey, scope: Option<&str>, label, w: &usage::Window| Meter {
+            kind,
+            name: match scope {
+                Some(scope) => format!("{base} · {}", group_title(scope)).into(),
+                None => base.to_owned().into(),
+            },
+            scope: scope.map(str::to_owned),
+            title: window_title(w.minutes, label),
+            window: w.clone(),
+            updated_at,
+            forecast: self.window_forecast(&key, w, updated_at, now),
+            key,
+        };
+        let shared = summary_windows(snapshot).map(|w| {
+            let key = QuotaSampleKey::summary(kind.id(), account, billing, w.minutes);
+            meter(key, None, None, w)
+        });
+        let grouped = snapshot.groups.iter().flat_map(|group| {
+            group.windows.iter().map(|item| {
+                let w = &item.window;
+                let key = QuotaSampleKey::grouped(
+                    kind.id(),
+                    account,
+                    billing,
+                    &group.name,
+                    &item.id,
+                    w.minutes,
+                );
+                meter(key, Some(&group.name), item.label.as_deref(), w)
+            })
+        });
+        shared.chain(grouped).collect()
+    }
+
+    fn toolbar(
+        &self,
+        overview: &Overview,
+        fetching: bool,
+        chart: bool,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let this = cx.weak_entity();
         let mode = segmented(
             "limits-display-mode",
@@ -504,36 +567,34 @@ impl PlanLimits {
                 });
             },
         );
-        let this = cx.weak_entity();
-        let filter = segmented(
-            "limits-filter",
-            tr("Filter accounts"),
-            &self.filter,
-            vec![
-                Choice::text(FilterMode::All, tr("All")),
-                Choice::text(FilterMode::AtRisk, tr("At risk")),
-            ],
-            move |filter, _, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    this.filter = filter;
-                    cx.notify();
-                });
-            },
-        );
+        let pressed = |on: bool| {
+            if on {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            }
+        };
+        let chart_label = if chart {
+            tr("Hide chart")
+        } else {
+            tr("Show chart")
+        };
         div()
             .flex()
-            .items_start()
-            .gap_2()
+            .items_center()
+            .gap_1()
+            .child(div().flex_1().min_w_0().flex().child(mode))
+            .child(self.updated_line(overview, fetching, now))
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_wrap()
-                    .gap_x_3()
-                    .gap_y_2()
-                    .child(mode)
-                    .child(filter),
+                toolbar_action("limits-toggle-chart", chart_label, "chart-square", chart)
+                    .aria_toggled(pressed(chart))
+                    .tip(chart_label)
+                    .when(chart, |d| d.bg(content(0.06)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.chart_open = Some(!chart);
+                        this.hover = None;
+                        cx.notify();
+                    })),
             )
             .child(
                 toolbar_action(
@@ -542,11 +603,7 @@ impl PlanLimits {
                     "eye",
                     self.mask_emails,
                 )
-                .aria_toggled(if self.mask_emails {
-                    gpui::Toggled::True
-                } else {
-                    gpui::Toggled::False
-                })
+                .aria_toggled(pressed(self.mask_emails))
                 .tip(tr("Mask account emails"))
                 .when(self.mask_emails, |d| d.bg(content(0.06)))
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -560,203 +617,232 @@ impl PlanLimits {
                 })),
             )
             .child(
-                toolbar_action(
-                    "limits-refresh-all",
-                    tr("Refresh"),
-                    "refresh-cw",
-                    any_fetching,
-                )
-                .tip(tr("Refresh"))
-                .on_click(cx.listener(|this, _, _, cx| this.refresh_all(cx))),
+                toolbar_action("limits-refresh-all", tr("Refresh"), "refresh-cw", fetching)
+                    .tip(tr("Refresh"))
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh_all(cx))),
             )
             .into_any_element()
     }
 
-    fn overview_tiles(&self, overview: &Overview, now: i64) -> AnyElement {
+    /// The figures to act on first. Each tile leads to what it is about.
+    fn overview_tiles(&self, overview: &Overview, now: i64, cx: &mut Context<Self>) -> AnyElement {
+        #[derive(Clone)]
+        enum Lead {
+            Window(QuotaSampleKey),
+            AtRisk,
+            Models,
+        }
         struct Tile {
             label: &'static str,
             value: String,
             note: String,
             mark: Option<gpui::Hsla>,
-            urgent: bool,
+            strong: bool,
+            lead: Option<Lead>,
         }
+        let at = |at: i64, meter: &Meter| {
+            let target = format!("{} · {}", meter.kind.label(), meter.title);
+            let time = format_clock_time(at, now);
+            tr_fmt("{target} · {time}", &[("target", &target), ("time", &time)])
+        };
         let soonest = match &overview.soonest_eta {
-            Some((at, label, risk)) => {
-                let clock = format_clock_time(*at, now);
-                Tile {
-                    label: tr("Soonest limit"),
-                    value: duration_text(at.saturating_sub(now)),
-                    note: tr_fmt("{target} · {time}", &[("target", label), ("time", &clock)]),
-                    mark: Some(risk_bar_color(*risk).opacity(1.)),
-                    urgent: true,
-                }
-            }
+            Some((eta, meter)) => Tile {
+                label: tr("Soonest limit"),
+                value: duration_text(eta.saturating_sub(now)),
+                note: at(*eta, meter),
+                mark: Some(risk_bar_color(meter.forecast.risk).opacity(1.)),
+                strong: true,
+                lead: Some(Lead::Window(meter.key.clone())),
+            },
             None => Tile {
                 label: tr("Soonest limit"),
                 value: "—".into(),
                 note: tr("No window projected to hit 100%").into(),
                 mark: None,
-                urgent: false,
+                strong: false,
+                lead: None,
             },
         };
         let reset = match &overview.earliest_reset {
-            Some((at, label)) => (
-                duration_text(at.saturating_sub(now)),
-                tr_fmt(
-                    "{target} · {time}",
-                    &[("target", label), ("time", &format_clock_time(*at, now))],
-                ),
-            ),
-            None => ("—".into(), tr("No active reset timers").into()),
-        };
-        let healthy = overview.attention_count == 0;
-        let tiles = [
-            soonest,
-            Tile {
+            Some((reset, meter)) => Tile {
                 label: tr("Earliest reset"),
-                value: reset.0,
-                note: reset.1,
+                value: duration_text(reset.saturating_sub(now)),
+                note: at(*reset, meter),
                 mark: None,
-                urgent: false,
+                strong: false,
+                lead: Some(Lead::Window(meter.key.clone())),
             },
-            Tile {
-                label: tr("Needs attention"),
-                value: overview.attention_count.to_string(),
-                note: if overview.latest_updated_at == 0 {
-                    tr("No quota data yet").into()
-                } else if healthy {
-                    tr("All tracked accounts look healthy").into()
-                } else {
-                    tr("Ahead of pace, low, or error").into()
-                },
-                mark: match (overview.latest_updated_at, healthy) {
-                    (_, false) => Some(warning_color(1.)),
-                    (0, true) => None,
-                    (_, true) => Some(ok_color(1.)),
-                },
-                urgent: false,
-            },
-            Tile {
-                label: tr("Banked resets"),
-                value: overview.banked_resets.to_string(),
-                note: if overview.banked_resets > 0 {
-                    tr("Codex resets ready to use").into()
-                } else {
-                    tr("No banked resets available").into()
-                },
+            None => Tile {
+                label: tr("Earliest reset"),
+                value: "—".into(),
+                note: tr("No active reset timers").into(),
                 mark: None,
-                urgent: false,
+                strong: false,
+                lead: None,
             },
-        ];
+        };
+        let filtered = self.filter == FilterMode::AtRisk;
+        let healthy = overview.attention_count == 0;
+        let attention = Tile {
+            label: tr("Needs attention"),
+            value: overview.attention_count.to_string(),
+            note: if filtered {
+                tr("Showing only these accounts").into()
+            } else if overview.latest_updated_at == 0 {
+                tr("No quota data yet").into()
+            } else if healthy {
+                tr("All tracked accounts look healthy").into()
+            } else {
+                tr("Ahead of pace, low, or error").into()
+            },
+            mark: match (overview.latest_updated_at, healthy) {
+                (_, false) => Some(warning_color(1.)),
+                (0, true) => None,
+                (_, true) => Some(ok_color(1.)),
+            },
+            strong: filtered,
+            lead: (filtered || !healthy).then_some(Lead::AtRisk),
+        };
+        let (value, note) = match self.recorded(Range::Week) {
+            None => ("—".into(), tr("Loading…").into()),
+            Some(Err(_)) => ("—".into(), tr("Could not read the saved turns.").into()),
+            Some(Ok(week)) => (
+                Format::new(locale()).compact(week.total.tokens()),
+                breakdown::turns_note(&week.total),
+            ),
+        };
+        let week = Tile {
+            label: tr("Tokens, last 7 days"),
+            value,
+            note,
+            mark: None,
+            strong: false,
+            lead: Some(Lead::Models),
+        };
         div()
             .id("limits-overview")
             .role(Role::Region)
             .aria_label(tr("Plan limits overview"))
-            .mt_4()
+            .mt_3()
             .min_w_0()
             .grid()
-            .grid_cols(if self.narrow() { 2 } else { 4 })
+            .grid_cols(if self.stacked() { 2 } else { 4 })
             .gap_1p5()
-            .children(tiles.into_iter().enumerate().map(|(index, tile)| {
-                let frame = div()
-                    .id(SharedString::from(format!("limits-kpi-{index}")))
-                    .when_some(tile.mark.filter(|_| tile.urgent), |d, color| {
-                        d.bg(color.opacity(0.1))
-                    });
-                metric_tile(
-                    frame,
-                    tile.label,
-                    tile.value,
-                    tile.note,
-                    tile.mark,
-                    tile.urgent,
-                )
-            }))
+            .children(
+                [soonest, reset, attention, week]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, tile)| {
+                        let wash = tile
+                            .strong
+                            .then(|| tile.mark.unwrap_or(content(1.)).opacity(0.1));
+                        let frame = div()
+                            .id(SharedString::from(format!("limits-kpi-{index}")))
+                            .debug_selector(move || format!("limits-kpi-{index}"))
+                            .when_some(wash, |d, color| d.bg(color))
+                            .when_some(tile.lead, |d, lead| {
+                                d.role(Role::Button)
+                                    .aria_label(format!("{} {}", tile.label, tile.value))
+                                    .cursor_pointer()
+                                    .when(!tile.strong, |d| d.hover(|s| s.bg(content(0.05))))
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| match lead.clone() {
+                                            Lead::Window(key) => this.select(Some(key), cx),
+                                            Lead::AtRisk => {
+                                                this.filter = match this.filter {
+                                                    FilterMode::All => FilterMode::AtRisk,
+                                                    FilterMode::AtRisk => FilterMode::All,
+                                                };
+                                                this.view = View::Providers;
+                                                cx.notify();
+                                            }
+                                            Lead::Models => {
+                                                if this.view == View::Providers {
+                                                    this.view = View::Models;
+                                                }
+                                                this.range = Range::Week;
+                                                this.select(None, cx);
+                                            }
+                                        },
+                                    ))
+                            });
+                        metric_tile(
+                            frame,
+                            tile.label,
+                            tile.value,
+                            tile.note,
+                            tile.mark,
+                            tile.strong,
+                        )
+                    }),
+            )
             .into_any_element()
     }
 
-    /// When the figures were read, where Statistics puts its period.
-    fn updated_line(&self, overview: &Overview, any_fetching: bool, now: i64) -> AnyElement {
-        let updated = (overview.latest_updated_at > 0).then(|| {
+    /// When the figures were read.
+    fn updated_line(&self, overview: &Overview, fetching: bool, now: i64) -> AnyElement {
+        let text = if fetching {
+            tr("Refreshing…").to_owned()
+        } else if overview.latest_updated_at == 0 {
+            String::new()
+        } else {
             match (now - overview.latest_updated_at).max(0) / 60_000 {
                 0 => tr("Updated just now").to_owned(),
                 minutes @ 1..60 => tr_fmt("Updated {minutes}m ago", &[("minutes", &minutes)]),
                 minutes => tr_fmt("Updated {hours}h ago", &[("hours", &(minutes / 60))]),
             }
-        });
-        let parts: Vec<String> = updated
-            .into_iter()
-            .chain(any_fetching.then(|| tr("Refreshing…").to_owned()))
-            .collect();
+        };
         div()
             .id("limits-updated")
             .role(Role::Status)
-            .py_2()
-            .min_h(px(32.))
+            .pr_2()
+            .whitespace_nowrap()
             .text_size(px(12.))
             .line_height(px(16.))
             .text_color(content(0.45))
-            .child(parts.join(" · "))
+            .child(text)
             .into_any_element()
     }
 }
 
 impl Render for PlanLimits {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = usage::now_ms();
         let (entries, overview) = self.collect_entries(now, cx);
-        let any_fetching = entries.iter().any(|e| e.state.fetching);
-        let at_risk = self.filter == FilterMode::AtRisk;
-        let mut series = self.trend_series(&entries, now);
-        if at_risk {
-            let calm: HashSet<_> = entries
-                .iter()
-                .filter(|entry| !entry.needs_attention)
-                .map(|entry| (entry.kind, entry.id.clone()))
-                .collect();
-            series.retain(|s| !calm.contains(&s.account()));
-        }
-        let trend = self.trend(series, now, cx);
+        self.load_window_use(&entries, now, cx);
+        let fetching = entries.iter().any(|e| e.state.fetching);
+        let selected = self.selected.as_ref().and_then(|key| {
+            let mut meters = entries.iter().flat_map(|entry| &entry.meters);
+            meters.find(|meter| meter.key == *key).cloned()
+        });
 
-        // Providers in `Kind::ALL` order; one with nothing to show on any of
-        // its accounts goes to the quiet list below the table.
-        let mut providers: Vec<(Kind, Vec<AccountEntry>)> = Vec::new();
-        for entry in entries {
-            match providers.last_mut() {
-                Some((kind, accounts)) if *kind == entry.kind => accounts.push(entry),
-                _ => providers.push((entry.kind, vec![entry])),
+        let room = window.viewport_size().height >= px(ROOM_FOR_CHART);
+        let open = self.chart_open.unwrap_or(room || selected.is_some());
+        let chart = open.then(|| match &selected {
+            Some(meter) => Some(self.burndown(meter, now, cx)),
+            None => {
+                let at_risk = self.filter == FilterMode::AtRisk;
+                let shown = entries.iter().filter(|e| !at_risk || e.needs_attention);
+                let meters: Vec<&Meter> = shown.flat_map(|entry| &entry.meters).collect();
+                let series = self.trend_series(&meters, now);
+                self.trend(series, now, cx)
             }
-        }
-        let (idle, mut metered): (Vec<_>, Vec<_>) = providers
-            .into_iter()
-            .partition(|(_, accounts)| accounts.iter().all(AccountEntry::idle));
-        if at_risk {
-            for (_, accounts) in &mut metered {
-                accounts.retain(|entry| entry.needs_attention);
-            }
-            metered.retain(|(_, accounts)| !accounts.is_empty());
-        }
-
-        let windows = self.windows_section(metered, now, cx);
+        });
+        let table = self.table(entries, selected, now, cx);
         div()
             .id("plan-limits-page")
             .debug_selector(|| "plan-limits-page".into())
             .relative()
             .min_w_0()
-            .child(self.frame.layout_probe())
-            .child(self.toolbar(any_fetching, cx))
+            .child(self.frame.width_probe(cx.entity_id()))
+            .child(self.toolbar(&overview, fetching, open, now, cx))
             .children(
                 self.query_notice(QueryPlace::Page, cx)
                     .map(|notice| div().mt_3().child(notice)),
             )
-            .child(self.overview_tiles(&overview, now))
-            .child(self.updated_line(&overview, any_fetching, now))
-            .children(trend)
-            .child(windows)
-            .when(!at_risk && !idle.is_empty(), |d| {
-                d.child(self.idle_section(idle, cx))
-            })
-            .child(self.unmetered_section(cx))
+            .child(self.overview_tiles(&overview, now, cx))
+            .children(chart.flatten().map(|chart| div().mt_3().child(chart)))
+            .child(table)
     }
 }
 

@@ -128,7 +128,7 @@ pub(crate) fn metric_accent(metric: Metric, alpha: f32) -> gpui::Hsla {
     }
 }
 
-fn range_label(range: Range) -> &'static str {
+pub(super) fn range_label(range: Range) -> &'static str {
     match range {
         Range::Day => tr("24 hours"),
         Range::Week => tr("7 days"),
