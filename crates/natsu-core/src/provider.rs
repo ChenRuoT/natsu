@@ -705,8 +705,14 @@ impl Protocol {
                             window: usage["modelContextWindow"].as_u64().filter(|w| *w > 0),
                         });
                         let total = usage["total"]["totalTokens"].as_u64().unwrap_or(0);
-                        if usage["last"].is_object() && (total == 0 || total != self.usage_total) {
-                            self.usage_total = total;
+                        let repeated = total > 0 && total == self.usage_total;
+                        self.usage_total = total;
+                        // Resuming a thread repeats the usage of its last call,
+                        // under the turn that made it.
+                        let current = self.active_turn.as_deref().is_some_and(|active| {
+                            p["turnId"].as_str().is_none_or(|turn| turn == active)
+                        });
+                        if usage["last"].is_object() && current && !repeated {
                             add_codex_call(&mut self.metrics, &usage["last"]);
                             if self.metrics.reported() {
                                 events.push(Event::Metrics(self.metrics));
@@ -2138,6 +2144,34 @@ mod tests {
             used: Some(2050),
             window: Some(200000)
         }));
+    }
+    #[test]
+    fn a_resumed_codex_thread_does_not_count_its_last_call_again() {
+        let mut p = protocol(Kind::Codex);
+        let usage = |p: &mut Protocol, turn: &str, total: u64, input: u64| {
+            let frame = json!({"method":"thread/tokenUsage/updated","params":{"threadId":"main","turnId":turn,
+                "tokenUsage":{"last":{"totalTokens":input + 1,"inputTokens":input,"outputTokens":1},
+                    "total":{"totalTokens":total}}}});
+            let events = p.frame(frame, &mut Vec::new()).unwrap();
+            // The context meter follows every report.
+            assert!(
+                matches!(events[0], Event::Context { used: Some(used), .. } if used == input + 1)
+            );
+            events.iter().find_map(|event| match event {
+                Event::Metrics(metrics) => Some((metrics.input_tokens, metrics.output_tokens)),
+                _ => None,
+            })
+        };
+        assert_eq!(usage(&mut p, "old", 101, 100), None);
+        p.frame(
+            json!({"method":"turn/started","params":{"threadId":"main","turn":{"id":"new"}}}),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(usage(&mut p, "old", 101, 100), None);
+        assert_eq!(usage(&mut p, "new", 122, 20), Some((20, 1)));
+        assert_eq!(usage(&mut p, "new", 122, 20), None);
+        assert_eq!(usage(&mut p, "new", 153, 30), Some((50, 2)));
     }
     #[test]
     fn claude_compaction_keeps_post_tokens_through_summary() {

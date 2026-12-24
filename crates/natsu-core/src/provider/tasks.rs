@@ -912,6 +912,7 @@ mod tests {
     fn codex_child_usage_is_kept_apart_by_model() {
         let mut p = protocol(Kind::Codex);
         p.activities.main_thread = Some("main".into());
+        p.active_turn = Some("parent-turn".into());
         spawn(&mut p);
         let mut usage = |thread: &str, total: u64, input: u64| {
             p.frame(json!({"method":"thread/tokenUsage/updated","params":{"threadId":thread,"tokenUsage":{
