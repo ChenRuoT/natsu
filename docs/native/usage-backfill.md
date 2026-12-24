@@ -29,6 +29,10 @@ left blank, they follow the input rate at the vendor's usual discount
 its placeholder. Saved Claude writes are priced as one-hour writes, the only
 kind its main conversation uses.
 
+**Turn cost** prices every input token at the input rate. Right-click its tile
+for **Actual cost**, which uses the cache rates; right-click **Cache hit rate**
+for the difference between the two, **Cache savings**.
+
 ## Backfill earlier turns
 
 `scripts/backfill-usage-models.mjs` fills `resolvedId` for turns saved before
