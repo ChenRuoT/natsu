@@ -75,7 +75,7 @@ fn apply(blocks: &mut [Value], turns: &[TurnUsage]) -> bool {
             "outputTokens": usage.output_tokens,
             "cacheReadTokens": usage.cache_read_tokens,
             "cacheHitPercent": (cacheable > 0)
-                .then(|| usage.cache_read_tokens as f64 / cacheable as f64 * 100.),
+                .then_some(usage.cache_read_tokens as f64 / cacheable as f64 * 100.),
         });
         changed = true;
     }
