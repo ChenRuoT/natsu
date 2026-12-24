@@ -1,5 +1,5 @@
-// Backfill the concrete model of saved Claude turns, and the usage that
-// earlier builds undercounted. See docs/native/usage-backfill.md.
+// Backfill the concrete model of saved Claude turns, the usage that earlier
+// builds undercounted and the usage of subagents, which they did not save. See docs/native/usage-backfill.md.
 //
 //   node scripts/backfill-usage-models.mjs [--db PATH] [--logs DIR]...
 //     [--backup DIR] [--apply]
@@ -14,7 +14,7 @@ import {
   statSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
@@ -39,8 +39,9 @@ export function modelFromName(name) {
 
 /// The main conversation in Claude Code's session logs: one entry per API
 /// request (its last row holds the final usage) and each message that is not
-/// a tool result. Subagents are left out, as in the turns Natsu records.
-export function parseLog(texts) {
+/// a tool result. Subagents are left out, as in `turnMetrics`. With `agents`
+/// the texts are the logs of subagents instead.
+export function parseLog(texts, agents = false) {
   const requests = new Map();
   const messages = new Map();
   for (const text of texts) {
@@ -54,12 +55,14 @@ export function parseLog(texts) {
         continue;
       }
       const at = Date.parse(row.timestamp);
-      if (row.isSidechain || row.agentId || !Number.isFinite(at)) continue;
+      const sidechain = Boolean(row.isSidechain || row.agentId);
+      if ((sidechain && !agents) || !Number.isFinite(at)) continue;
       const message = row.message;
       if (row.type === "assistant" && message?.usage) {
         // `<synthetic>` rows are the CLI's own notices, not requests.
         if (!message.model?.startsWith("claude-")) continue;
         requests.set(message.id, {
+          id: message.id,
           at: Math.min(at, requests.get(message.id)?.at ?? at),
           model: message.model,
           usage: KINDS.map(([, key]) => message.usage[key] ?? 0),
@@ -103,6 +106,18 @@ function usageRepair(saved, requests, messages) {
   return { state: "unexplained" };
 }
 
+/// `subagentMetrics` as the app saves it: one entry per model.
+function subagentUsage(requests) {
+  const models = Map.groupBy(requests, (request) => request.model);
+  return [...models.keys()].sort().map((model) => {
+    const used = sum(models.get(model));
+    return {
+      model: `claude:${model}`,
+      ...Object.fromEntries(KINDS.map(([key], kind) => [key, used[kind]])),
+    };
+  });
+}
+
 /// The changes to one session's blocks: `{index, set: [[path, value]]}`.
 /// `turns` lists what each Claude turn was found to be, for the report.
 export function planBlocks(blocks, sessionHarness, log) {
@@ -124,12 +139,15 @@ export function planBlocks(blocks, sessionHarness, log) {
       block.turnMetrics !== null && typeof block.turnMetrics === "object";
     const set = [];
     let requests = [];
+    let subagents = [];
     if (log && block.startedAt) {
       const next = starts.find((at) => at > block.startedAt) ?? Infinity;
       const end = block.startedAt + (block.durationMs ?? 0) + END_SLACK_MS;
-      requests = log.requests.filter(
-        ({ at }) => at >= block.startedAt && at <= end && at < next,
-      );
+      const during = ({ at }) =>
+        at >= block.startedAt && at <= end && at < next;
+      requests = log.requests.filter(during);
+      if (!block.subagentMetrics)
+        subagents = subagentUsage((log.subagents ?? []).filter(during));
     }
     const logged = [...new Set(requests.map((request) => request.model))];
     let source;
@@ -176,6 +194,7 @@ export function planBlocks(blocks, sessionHarness, log) {
         set.push([".turnMetricsFrom", "log"]);
       }
     }
+    if (subagents.length) set.push([".subagentMetrics", subagents]);
     turns.push({ metered, source, usage });
     if (set.length) edits.push({ index, set });
   });
@@ -196,27 +215,55 @@ export function applied(blocks, edits) {
   return result;
 }
 
+/// The logs of each session: `<session>.jsonl`, and of its subagents
+/// `<session>/subagents/**/agent-*.jsonl`.
 function logFiles(directories) {
   const files = new Map();
+  const add = (id, kind, path) => {
+    if (!files.has(id)) files.set(id, { main: [], agents: [] });
+    files.get(id)[kind].push(path);
+  };
   for (const directory of directories) {
     for (const entry of readdirSync(directory, {
       recursive: true,
       withFileTypes: true,
     })) {
       if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
-      const id = basename(entry.name, ".jsonl");
       const path = join(entry.parentPath, entry.name);
-      files.set(id, [...(files.get(id) ?? []), path]);
+      const folders = entry.parentPath.split(sep);
+      const subagents = folders.lastIndexOf("subagents");
+      if (subagents < 1) add(basename(entry.name, ".jsonl"), "main", path);
+      else if (entry.name.startsWith("agent-"))
+        add(folders[subagents - 1], "agents", path);
     }
   }
   return files;
 }
 
+function readLogs({ main, agents }) {
+  const read = (paths) => paths.map((path) => readFileSync(path, "utf8"));
+  const log = parseLog(read(main));
+  // An agent forked from the conversation repeats it in its own log.
+  const own = new Set(log.requests.map((request) => request.id));
+  log.subagents = parseLog(read(agents), true).requests.filter(
+    (request) => !own.has(request.id),
+  );
+  return log;
+}
+
 /// Turns and tokens per model of every metered turn, by the statistics' key.
+/// Subagents add tokens to their own model, but no turn.
 export function totals(db) {
   const models = {};
+  const add = (key, turns, metrics) => {
+    const row = (models[key] ??= { turns: 0 });
+    row.turns += turns;
+    for (const [name] of KINDS) row[name] = (row[name] ?? 0) + (metrics[name] ?? 0);
+  };
   const each = (harness, blocks) => {
     for (const block of blocks) {
+      if (block?.role === "user")
+        for (const used of block.subagentMetrics ?? []) add(used.model, 0, used);
       const metrics = block?.turnMetrics;
       if (block?.role !== "user" || !metrics || typeof metrics !== "object")
         continue;
@@ -225,9 +272,7 @@ export function totals(db) {
         model.resolvedId ??
         model.id ??
         `${model.harness ?? harness}: unrecorded`;
-      const row = (models[key] ??= { turns: 0 });
-      row.turns += 1;
-      for (const [name] of KINDS) row[name] = (row[name] ?? 0) + (metrics[name] ?? 0);
+      add(key, 1, metrics);
     }
   };
   for (const row of sessionRows(db)) each(row.harness, row.blocks);
@@ -267,7 +312,7 @@ function* sessionRows(db) {
 /// transaction. Returns the counts for the report.
 export function backfill(db, logs, write) {
   const files = logFiles(logs);
-  const report = { sessions: 0, changed: 0, source: {}, usage: {} };
+  const report = { sessions: 0, changed: 0, source: {}, usage: {}, subagents: 0 };
   const count = (group, key) => (group[key] = (group[key] ?? 0) + 1);
   for (const session of sessionRows(db)) {
     const { id, blocks, seqs } = session;
@@ -275,7 +320,7 @@ export function backfill(db, logs, write) {
       continue;
     report.sessions += 1;
     const paths = session.harness === "claude" && files.get(session.provider);
-    const log = paths && parseLog(paths.map((path) => readFileSync(path, "utf8")));
+    const log = paths && readLogs(paths);
     const { edits, turns } = planBlocks(blocks, session.harness, log);
     for (const turn of turns) {
       if (!turn.metered) continue;
@@ -283,15 +328,24 @@ export function backfill(db, logs, write) {
       count(report.usage, turn.usage);
     }
     report.changed += edits.length;
+    report.subagents += edits.filter(({ set }) =>
+      set.some(([path]) => path === ".subagentMetrics"),
+    ).length;
     if (!write || !edits.length) continue;
     // SQLite sets only the planned fields and keeps the rest of the text.
-    const slots = (pairs) => ", ?, ?".repeat(pairs);
+    const slots = (pairs) =>
+      pairs.map(([, value]) => (Array.isArray(value) ? ", ?, json(?)" : ", ?, ?")).join("");
+    const values = (pairs) =>
+      pairs.flatMap(([path, value]) => [
+        path,
+        Array.isArray(value) ? JSON.stringify(value) : value,
+      ]);
     if (seqs) {
       for (const { index, set } of edits) {
         const pairs = set.map(([path, value]) => [`$${path}`, value]);
         db.prepare(
-          `UPDATE mono_blocks SET block_json=json_set(block_json${slots(pairs.length)}) WHERE session_id=? AND seq=?`,
-        ).run(...pairs.flat(), id, seqs[index]);
+          `UPDATE mono_blocks SET block_json=json_set(block_json${slots(pairs)}) WHERE session_id=? AND seq=?`,
+        ).run(...values(pairs), id, seqs[index]);
       }
     } else {
       // One statement per batch: each rewrites the whole conversation.
@@ -301,8 +355,8 @@ export function backfill(db, logs, write) {
       for (let at = 0; at < pairs.length; at += 40) {
         const batch = pairs.slice(at, at + 40);
         db.prepare(
-          `UPDATE sessions SET blocks_json=json_set(blocks_json${slots(batch.length)}) WHERE id=?`,
-        ).run(...batch.flat(), id);
+          `UPDATE sessions SET blocks_json=json_set(blocks_json${slots(batch)}) WHERE id=?`,
+        ).run(...values(batch), id);
       }
     }
     const saved = seqs
@@ -427,6 +481,7 @@ function main() {
     console.table(report.source);
     console.log(`Metered Claude turns by how their usage compares with the log:`);
     console.table(report.usage);
+    console.log(`Claude turns whose subagents' usage is added: ${report.subagents}`);
     console.log("Before");
     console.table(before);
     if (apply) {
