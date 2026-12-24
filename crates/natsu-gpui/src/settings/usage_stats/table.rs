@@ -384,10 +384,7 @@ impl UsageStats {
                                     .child(provider_icon(provider, 14.))
                                     .child(model.clone()),
                             )
-                            .child(field(self, key, RateField::Input))
-                            .child(field(self, key, RateField::Output))
-                            .child(field(self, key, RateField::CacheRead))
-                            .child(field(self, key, RateField::CacheWrite))
+                            .children(RateField::ALL.map(|rate| field(self, key, rate)))
                     },
                 )))
                 .when(self.storage_error, |d| {

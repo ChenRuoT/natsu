@@ -4,6 +4,7 @@
 //!
 //! Model keys are `JSON.stringify([provider, model])`, the exact keys the
 //! desktop wrote into `natsu.statistics.modelRates`, so custom rates carry over.
+mod cache;
 mod format;
 mod scale;
 #[cfg(test)]
@@ -54,7 +55,11 @@ pub struct UsageTurn {
     /// Unix milliseconds the turn started.
     pub at: i64,
     pub provider: String,
+    /// The concrete model that answered, or the picked one when unknown.
     pub model: Option<String>,
+    /// The model id picked for the turn. It can be an alias such as
+    /// `claude:opus`, whose rates still price the model behind it.
+    pub alias: Option<String>,
     /// Milliseconds, tool time included.
     pub duration: Option<f64>,
     pub metrics: Metrics,
@@ -88,6 +93,7 @@ impl UsageTurn {
                 .get("model")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            alias: text("alias").map(str::to_owned),
             duration: value.get("duration").and_then(Value::as_f64),
             metrics: value
                 .get("metrics")
@@ -110,9 +116,17 @@ pub enum RateField {
     CacheRead,
     CacheWrite,
 }
+impl RateField {
+    pub const ALL: [RateField; 4] = [
+        RateField::Input,
+        RateField::Output,
+        RateField::CacheRead,
+        RateField::CacheWrite,
+    ];
+}
 
-/// A model's USD rates per million tokens, as typed. `cache_read` and
-/// `cache_write` are optional overrides; when blank, provider defaults apply.
+/// A model's USD rates per million tokens, as typed. A blank cache rate
+/// follows the input rate at the vendor's cache discount.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rate {
     pub input: String,
@@ -129,7 +143,7 @@ impl Rate {
             RateField::CacheWrite => &self.cache_write,
         }
     }
-    pub fn field_mut(&mut self, field: RateField) -> &mut String {
+    fn field_mut(&mut self, field: RateField) -> &mut String {
         match field {
             RateField::Input => &mut self.input,
             RateField::Output => &mut self.output,
@@ -139,21 +153,20 @@ impl Rate {
     }
 }
 
-/// Default `(cache_read, cache_write)` multipliers relative to the model's
-/// uncached input rate.
-pub fn default_cache_multipliers(provider: &str, model: Option<&str>) -> (f64, f64) {
-    let is_claude =
-        provider == "claude" || model.is_some_and(|m| m.to_ascii_lowercase().contains("claude"));
-    let write = if is_claude { 1.25 } else { 1.0 };
-    (0.1, write)
-}
-
 fn parse_rate_number(text: &str) -> Option<f64> {
     let text = text.trim();
     (!text.is_empty())
         .then(|| text.parse::<f64>().ok())
         .flatten()
         .filter(|v| v.is_finite() && *v >= 0.)
+}
+
+/// A turn's tokens by how they are billed.
+struct Billed {
+    input: f64,
+    output: f64,
+    cache_read: f64,
+    cache_write: f64,
 }
 
 /// Custom rates by model key, in the desktop's saved shape:
@@ -214,61 +227,80 @@ impl Rates {
     pub fn get(&self, key: &str) -> Option<&Rate> {
         self.0.get(key)
     }
-    /// `updateRate`: set input or output, keeping the other fields.
-    pub fn set(&mut self, key: &str, input: bool, value: String) {
-        self.set_field(
-            key,
-            if input {
-                RateField::Input
-            } else {
-                RateField::Output
-            },
-            value,
-        );
-    }
-    /// Set any single rate field, keeping the other fields.
-    pub fn set_field(&mut self, key: &str, field: RateField, value: String) {
+    /// `updateRate`: set one field, keeping the others.
+    pub fn set(&mut self, key: &str, field: RateField, value: String) {
         *self.0.entry(key.to_owned()).or_default().field_mut(field) = value;
     }
-    /// Default `(cache_read, cache_write)` USD per million tokens derived from
-    /// the model's typed input rate and provider defaults.
-    pub fn default_cache_rates(
+    /// The USD rate that prices `field`: the one typed for the model, or else
+    /// what a blank one stands for.
+    pub fn effective(
         &self,
-        key: &str,
         provider: &str,
-        model: Option<&str>,
-    ) -> Option<(f64, f64)> {
-        let input_rate = parse_rate_number(&self.0.get(key)?.input)?;
-        let (read_mult, write_mult) = default_cache_multipliers(provider, model);
-        Some((input_rate * read_mult, input_rate * write_mult))
+        model: &str,
+        alias: Option<&str>,
+        field: RateField,
+    ) -> Option<f64> {
+        match self.typed(provider, model, field) {
+            Some(text) => {
+                parse_rate_number(text).or_else(|| self.discounted(provider, model, alias, field))
+            }
+            None => self.inherited(provider, model, alias, field),
+        }
     }
-    /// Undiscounted list-price cost and cache-adjusted actual cost in USD,
-    /// when both input and output rates are non-negative numbers.
-    #[allow(clippy::too_many_arguments)]
-    fn estimate_breakdown(
+    /// What prices `field` while the model has no rate of its own: the one
+    /// typed for the alias it was picked by, or for cached tokens the input
+    /// rate at the vendor's discount.
+    pub fn inherited(
         &self,
-        key: &str,
         provider: &str,
-        model: Option<&str>,
-        fresh_input: f64,
-        reads: f64,
-        writes: f64,
-        output: f64,
+        model: &str,
+        alias: Option<&str>,
+        field: RateField,
+    ) -> Option<f64> {
+        alias
+            .filter(|alias| *alias != model)
+            .and_then(|alias| self.typed(provider, alias, field))
+            .and_then(parse_rate_number)
+            .or_else(|| self.discounted(provider, model, alias, field))
+    }
+    fn typed(&self, provider: &str, model: &str, field: RateField) -> Option<&str> {
+        self.get(&model_key(provider, Some(model)))
+            .map(|rate| rate.field(field))
+            .filter(|text| !text.trim().is_empty())
+    }
+    fn discounted(
+        &self,
+        provider: &str,
+        model: &str,
+        alias: Option<&str>,
+        field: RateField,
+    ) -> Option<f64> {
+        let cache = cache::multipliers(provider, model);
+        let multiplier = match field {
+            RateField::Input | RateField::Output => return None,
+            RateField::CacheRead => cache.read,
+            RateField::CacheWrite => cache.write,
+        };
+        Some(self.effective(provider, model, alias, RateField::Input)? * multiplier)
+    }
+    /// A turn's cost in USD at the list price, with cached tokens priced as
+    /// input, and at the actual one. `None` without an input and output rate.
+    fn estimate(
+        &self,
+        provider: &str,
+        model: &str,
+        alias: Option<&str>,
+        tokens: &Billed,
     ) -> Option<(f64, f64)> {
-        let rate = self.0.get(key)?;
-        let input_rate = parse_rate_number(&rate.input)?;
-        let output_rate = parse_rate_number(&rate.output)?;
-        let (read_mult, write_mult) = default_cache_multipliers(provider, model);
-        let read_rate = parse_rate_number(&rate.cache_read).unwrap_or(input_rate * read_mult);
-        let write_rate = parse_rate_number(&rate.cache_write).unwrap_or(input_rate * write_mult);
-        let total_input = fresh_input + reads + writes;
-        let list = (total_input * input_rate + output * output_rate) / 1e6;
-        let actual = (fresh_input * input_rate
-            + reads * read_rate
-            + writes * write_rate
-            + output * output_rate)
-            / 1e6;
-        Some((list, actual))
+        let rate = |field| self.effective(provider, model, alias, field);
+        let input = rate(RateField::Input)?;
+        let output = tokens.output * rate(RateField::Output)?;
+        let list = (tokens.input + tokens.cache_read + tokens.cache_write) * input + output;
+        let actual = tokens.input * input
+            + tokens.cache_read * rate(RateField::CacheRead)?
+            + tokens.cache_write * rate(RateField::CacheWrite)?
+            + output;
+        Some((list / 1e6, actual / 1e6))
     }
 }
 
@@ -396,7 +428,7 @@ impl Totals {
     }
     /// Cache hit rate in percent.
     pub fn cache_rate(&self) -> Option<f64> {
-        (self.eligible > 0.).then(|| 100. * self.reads / self.eligible)
+        (self.eligible > 0.).then_some(100. * self.reads / self.eligible)
     }
     /// Net USD saved by prompt caching across cache-reporting estimated turns.
     pub fn cache_savings(&self) -> Option<f64> {
@@ -441,7 +473,7 @@ pub(super) struct Counted {
 
 /// A turn's tokens with cached input counted alike for every provider: only
 /// Codex already includes it. `rates` price a turn that reports no cost.
-pub(super) fn count(row: &UsageTurn, rates: Option<(&Rates, &str)>) -> Counted {
+pub(super) fn count(row: &UsageTurn, rates: Option<&Rates>) -> Counted {
     let m = &row.metrics;
     let raw_input = m.input_tokens.unwrap_or(0.);
     let reads = m.cache_read_tokens.unwrap_or(0.);
@@ -455,19 +487,15 @@ pub(super) fn count(row: &UsageTurn, rates: Option<(&Rates, &str)>) -> Counted {
         (raw_input, reads, raw_input + writes + reads)
     };
     let output = m.output_tokens.unwrap_or(0.);
-    let estimated = rates
-        .zip(row.model.as_deref())
-        .and_then(|((rates, key), model)| {
-            rates.estimate_breakdown(
-                key,
-                &row.provider,
-                Some(model),
-                fresh_input,
-                effective_reads,
-                writes,
-                output,
-            )
-        });
+    let estimated = rates.zip(row.model.as_deref()).and_then(|(rates, model)| {
+        let tokens = Billed {
+            input: fresh_input,
+            output,
+            cache_read: effective_reads,
+            cache_write: writes,
+        };
+        rates.estimate(&row.provider, model, row.alias.as_deref(), &tokens)
+    });
     Counted {
         input,
         output,
@@ -503,6 +531,9 @@ pub struct ModelUsage {
     pub key: String,
     pub provider: String,
     pub model: Option<String>,
+    /// The picked id of the model's first turn; its rates apply where the
+    /// model has none of its own.
+    pub alias: Option<String>,
     pub totals: Totals,
     /// By bucket start.
     pub activity: BTreeMap<i64, Totals>,
@@ -548,7 +579,7 @@ pub fn summarize<Tz: TimeZone>(
             continue;
         }
         let key = model_key(&row.provider, row.model.as_deref());
-        let counted = count(row, Some((rates, &key)));
+        let counted = count(row, Some(rates));
         let output = counted.output;
         let bucket = if range.hourly() {
             since + ((row.at - since) / HOUR).min(23) * HOUR
@@ -560,6 +591,7 @@ pub fn summarize<Tz: TimeZone>(
                 key,
                 provider: row.provider.clone(),
                 model: row.model.clone(),
+                alias: row.alias.clone(),
                 ..Default::default()
             });
             summary.models.len() - 1
@@ -672,11 +704,11 @@ pub fn model_efficiency(summary: &Summary) -> Vec<ModelEfficiency> {
                 speed_low: quantile(&sorted, 0.25),
                 speed_high: quantile(&sorted, 0.75),
                 cost: (totals.priced_output > 0.)
-                    .then(|| (totals.reported + totals.estimated) / totals.priced_output * 1000.),
-                actual_cost: (totals.priced_output > 0.).then(|| {
-                    (totals.reported + totals.actual_estimated) / totals.priced_output * 1000.
-                }),
-                load: (totals.output > 0.).then(|| totals.input / totals.output),
+                    .then_some((totals.reported + totals.estimated) / totals.priced_output * 1000.),
+                actual_cost: (totals.priced_output > 0.).then_some(
+                    (totals.reported + totals.actual_estimated) / totals.priced_output * 1000.,
+                ),
+                load: (totals.output > 0.).then_some(totals.input / totals.output),
             })
         })
         .collect()

@@ -1297,6 +1297,8 @@ impl Conversation {
             .as_ref()
             .and_then(|turn| turn.model_id.clone())
             .or_else(|| settings.model.clone());
+        // Only what the CLI reported, never the picked model.
+        let mut reported_model: Option<String> = None;
         let remote_client = self
             .is_remote()
             .then(|| self.remote_state.client.clone())
@@ -1427,6 +1429,7 @@ impl Conversation {
                         }
                         if let Some(model) = update.model {
                             turn_model_id = Some(model.clone());
+                            reported_model = Some(model.clone());
                             let name: SharedString = this
                                 .catalog
                                 .iter()
@@ -1639,7 +1642,10 @@ impl Conversation {
                                 if let Some(turn) = view.active_turn()
                                     && let Some(info) = view.turns.get_mut(&turn)
                                 {
-                                    info.model_id = model_id;
+                                    match &reported_model {
+                                        Some(id) => info.report_model(id),
+                                        None => info.model_id = model_id,
+                                    }
                                     info.stopped = stopped;
                                 }
                             });

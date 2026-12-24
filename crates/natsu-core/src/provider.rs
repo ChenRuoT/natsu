@@ -989,20 +989,25 @@ impl Protocol {
                             return Err("Claude Code did not confirm context compaction".into());
                         }
                         let usage = &v["usage"];
-                        let input = usage["input_tokens"].as_u64().unwrap_or(0);
-                        let output = usage["output_tokens"].as_u64().unwrap_or(0);
-                        let read = usage["cache_read_input_tokens"].as_u64().unwrap_or(0);
-                        let write = usage["cache_creation_input_tokens"].as_u64().unwrap_or(0);
-                        let metrics = TurnMetrics {
-                            input_tokens: input,
-                            output_tokens: output,
-                            cache_read_tokens: read,
-                            cache_write_tokens: write,
-                            cache_hit_percent: ((usage.get("cache_read_input_tokens").is_some()
-                                || usage.get("cache_creation_input_tokens").is_some())
-                                && input + read + write > 0)
-                                .then(|| read as f64 / (input + read + write) as f64 * 100.),
-                        };
+                        // A turn has one result per steered message and per
+                        // finished background task. Each `usage` covers only
+                        // the calls since the last one, so they add up;
+                        // `modelUsage` and `total_cost_usd` are running totals.
+                        let count = |key: &str| usage[key].as_u64().unwrap_or(0);
+                        let mut metrics = self.metrics;
+                        metrics.input_tokens += count("input_tokens");
+                        metrics.output_tokens += count("output_tokens");
+                        metrics.cache_read_tokens += count("cache_read_input_tokens");
+                        metrics.cache_write_tokens += count("cache_creation_input_tokens");
+                        let input = metrics.input_tokens
+                            + metrics.cache_read_tokens
+                            + metrics.cache_write_tokens;
+                        let cached = metrics.cache_hit_percent.is_some()
+                            || usage.get("cache_read_input_tokens").is_some()
+                            || usage.get("cache_creation_input_tokens").is_some();
+                        metrics.cache_hit_percent = (cached && input > 0)
+                            .then_some(metrics.cache_read_tokens as f64 / input as f64 * 100.);
+                        self.metrics = metrics;
                         if metrics.reported() {
                             events.push(Event::Metrics(metrics));
                         }
@@ -2233,6 +2238,47 @@ mod tests {
             .frame(woken, &mut Vec::new())
             .unwrap()
             .contains(&Event::Done));
+    }
+    #[test]
+    fn claude_adds_up_the_usage_of_every_result_in_a_turn() {
+        let mut claude = protocol(Kind::Claude);
+        let mut last = |frame: Value| {
+            claude
+                .frame(frame, &mut Vec::new())
+                .unwrap()
+                .into_iter()
+                .find_map(|event| match event {
+                    Event::Metrics(metrics) => Some(metrics),
+                    _ => None,
+                })
+        };
+        // `total_cost_usd` and `modelUsage` are running totals; `usage` is not.
+        let result = |input: u64, output: u64, read: u64, write: u64, total: u64| {
+            json!({"type":"result","num_turns":1,"result":"ok","total_cost_usd":total as f64,
+                "modelUsage":{"claude-opus-5-5":{"outputTokens":total}},
+                "usage":{"input_tokens":input,"output_tokens":output,
+                    "cache_read_input_tokens":read,"cache_creation_input_tokens":write}})
+        };
+        let first = last(result(10, 100, 600, 390, 100)).unwrap();
+        assert_eq!((first.input_tokens, first.output_tokens), (10, 100));
+        assert_eq!(first.cache_hit_percent, Some(60.));
+        let second = last(result(5, 20, 995, 0, 120)).unwrap();
+        assert_eq!(
+            second,
+            TurnMetrics {
+                input_tokens: 15,
+                output_tokens: 120,
+                cache_read_tokens: 1595,
+                cache_write_tokens: 390,
+                cache_hit_percent: Some(79.75),
+            }
+        );
+        // The replay of an old notification bills nothing.
+        assert_eq!(
+            last(json!({"type":"result","num_turns":0,"result":"",
+                "origin":{"kind":"task-notification"},"usage":{"input_tokens":7}})),
+            None
+        );
     }
     #[test]
     fn claude_replayed_task_notification_result_drops_its_usage_limit() {

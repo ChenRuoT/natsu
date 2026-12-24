@@ -805,7 +805,12 @@ fn run_turn_using(
                                 changed_id = Some(id);
                             }
                         }
-                        Event::Model(id) => model = Some(id),
+                        Event::Model(id) => {
+                            if let Some((_, info)) = &mut turn_receipt {
+                                info.report_model(&id);
+                            }
+                            model = Some(id);
+                        }
                         Event::ConfigChanged {
                             model: changed_model,
                             model_settings,

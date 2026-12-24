@@ -420,13 +420,7 @@ impl UsageStats {
     }
 
     /// `updateRate`: apply at once, then keep it in the sidecar.
-    fn update_rate_field(
-        &mut self,
-        key: &str,
-        field: RateField,
-        value: String,
-        cx: &mut Context<Self>,
-    ) {
+    fn update_rate(&mut self, key: &str, field: RateField, value: String, cx: &mut Context<Self>) {
         let unchanged = self
             .rates
             .get(key)
@@ -434,11 +428,9 @@ impl UsageStats {
         if unchanged {
             return;
         }
-        self.rates.set_field(key, field, value);
+        self.rates.set(key, field, value);
         self.rates_version = self.rates_version.wrapping_add(1);
-        if field == RateField::Input {
-            self.sync_cache_placeholders(key, cx);
-        }
+        self.sync_placeholders(cx);
         self.recompute();
         let json = self.rates.to_json();
         let Some(source) = cx.try_global::<Source>().cloned() else {
@@ -467,66 +459,56 @@ impl UsageStats {
         cx.notify();
     }
 
-    fn cache_placeholder(
-        &self,
-        key: &str,
-        provider: &str,
-        model: &str,
-        field: RateField,
-    ) -> SharedString {
-        if let Some((read, write)) = self.rates.default_cache_rates(key, provider, Some(model)) {
-            let value = match field {
-                RateField::CacheRead => read,
-                RateField::CacheWrite => write,
-                _ => return "—".into(),
-            };
-            return self.format().rate(value).into();
-        }
-        "—".into()
+    /// What a blank field stands for.
+    fn rate_placeholder(&self, model: &stats::ModelUsage, field: RateField) -> SharedString {
+        model
+            .model
+            .as_deref()
+            .and_then(|id| {
+                let alias = model.alias.as_deref();
+                self.rates.inherited(&model.provider, id, alias, field)
+            })
+            .map_or_else(|| "—".into(), |rate| self.format().rate(rate).into())
     }
 
-    fn sync_cache_placeholders(&self, key: &str, cx: &mut Context<Self>) {
-        let Some((provider, model)) = self
-            .figures
-            .summary
-            .model(key)
-            .and_then(|u| u.model.as_deref().map(|m| (u.provider.as_str(), m)))
-        else {
-            return;
-        };
-        for field in [RateField::CacheRead, RateField::CacheWrite] {
-            if let Some(input) = self.fields.get(&(key.to_owned(), field)) {
-                let placeholder = self.cache_placeholder(key, provider, model, field);
-                input.update(cx, |input, cx| input.set_placeholder(placeholder, cx));
+    /// A typed rate can stand in for blank ones of its own and other rows.
+    fn sync_placeholders(&self, cx: &mut Context<Self>) {
+        for model in &self.figures.summary.models {
+            for field in RateField::ALL {
+                let Some(input) = self.fields.get(&(model.key.clone(), field)) else {
+                    continue;
+                };
+                let placeholder = self.rate_placeholder(model, field);
+                if *input.read(cx).placeholder() != placeholder {
+                    input.update(cx, |input, cx| input.set_placeholder(placeholder, cx));
+                }
             }
         }
     }
 
     /// The rate fields for each named model, made when the editor opens.
     fn ensure_fields(&mut self, cx: &mut Context<Self>) {
-        let keys: Vec<(String, String, String)> = self
+        self.sync_placeholders(cx);
+        let models: Vec<_> = self
             .figures
             .summary
             .models
             .iter()
-            .filter_map(|m| {
-                m.model
-                    .clone()
-                    .map(|model| (m.key.clone(), m.provider.clone(), model))
+            .filter_map(|usage| {
+                let placeholders = RateField::ALL.map(|field| self.rate_placeholder(usage, field));
+                usage.model.clone().map(|model| {
+                    (
+                        usage.key.clone(),
+                        usage.provider.clone(),
+                        model,
+                        placeholders,
+                    )
+                })
             })
             .collect();
-        for (key, provider, model) in keys {
-            for field_kind in [
-                RateField::Input,
-                RateField::Output,
-                RateField::CacheRead,
-                RateField::CacheWrite,
-            ] {
-                let placeholder = self.cache_placeholder(&key, &provider, &model, field_kind);
-                if let Some(existing) = self.fields.get(&(key.clone(), field_kind)) {
-                    if matches!(field_kind, RateField::CacheRead | RateField::CacheWrite) {
-                        existing.update(cx, |input, cx| input.set_placeholder(placeholder, cx));
-                    }
+        for (key, provider, model, placeholders) in models {
+            for (field_kind, placeholder) in RateField::ALL.into_iter().zip(placeholders) {
+                if self.fields.contains_key(&(key.clone(), field_kind)) {
                     continue;
                 }
                 let template = match field_kind {
@@ -552,7 +534,7 @@ impl UsageStats {
                     &field,
                     move |this, field, _: &input::Changed, cx| {
                         let value = field.read(cx).content.to_string();
-                        this.update_rate_field(&rate_key, field_kind, value, cx);
+                        this.update_rate(&rate_key, field_kind, value, cx);
                     },
                 ));
                 self.fields.insert((key.clone(), field_kind), field);

@@ -181,8 +181,8 @@ fn the_page_reads_desktop_turns_and_keeps_custom_rates_in_the_sidecar(cx: &mut T
     // A changed rate is applied at once and saved under the shared key.
     // Typing "1" then "4" saves "4", whichever save reaches the store first.
     page.update(visual, |page, cx| {
-        page.update_rate_field(CODEX, RateField::Input, "1".into(), cx);
-        page.update_rate_field(CODEX, RateField::Input, "4".into(), cx);
+        page.update_rate(CODEX, RateField::Input, "1".into(), cx);
+        page.update_rate(CODEX, RateField::Input, "4".into(), cx);
     });
     visual.run_until_parked();
     page.read_with(visual, |page, _| {
@@ -197,6 +197,25 @@ fn the_page_reads_desktop_turns_and_keeps_custom_rates_in_the_sidecar(cx: &mut T
         .unwrap()
         .unwrap();
     assert_eq!(Rates::parse(&saved).get(CODEX).unwrap().input, "4");
+
+    // A blank cache rate shows what it stands for; a typed one is saved.
+    page.update(visual, |page, cx| {
+        page.rates_open = true;
+        page.ensure_fields(cx);
+        let field = page.fields[&(CODEX.to_owned(), RateField::CacheRead)].clone();
+        assert_eq!(field.read(cx).placeholder().as_ref(), "0.2");
+        page.update_rate(CODEX, RateField::Input, "8".into(), cx);
+        assert_eq!(field.read(cx).placeholder().as_ref(), "0.4");
+        page.update_rate(CODEX, RateField::CacheRead, "0.5".into(), cx);
+    });
+    visual.run_until_parked();
+    let saved = store
+        .lock()
+        .unwrap()
+        .setting(MODEL_RATES_KEY)
+        .unwrap()
+        .unwrap();
+    assert_eq!(Rates::parse(&saved).get(CODEX).unwrap().cache_read, "0.5");
 
     // The 365-day range opens on the heatmap.
     let year = visual.debug_bounds("usage-range-3").unwrap();
@@ -483,8 +502,8 @@ fn right_click_independently_toggles_cache_savings_and_actual_cost_tiles_and_cha
         );
     });
     page.update(visual, |page, cx| {
-        page.update_rate_field(claude_key, RateField::CacheRead, "0.5".into(), cx);
-        page.update_rate_field(claude_key, RateField::CacheWrite, "20".into(), cx);
+        page.update_rate(claude_key, RateField::CacheRead, "0.5".into(), cx);
+        page.update_rate(claude_key, RateField::CacheWrite, "20".into(), cx);
     });
     visual.run_until_parked();
     let saved = store
