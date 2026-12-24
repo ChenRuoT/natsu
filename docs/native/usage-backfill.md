@@ -18,6 +18,14 @@ messages from Claude Code. Each one's `usage` covers only the calls since the
 previous result, so Natsu adds them up. `total_cost_usd` and `modelUsage` are
 running totals and must not be added.
 
+Codex repeats the usage of a thread's last call when the thread is resumed, so
+only reports of the turn that is running count. Codex turns saved by earlier
+builds can include that one extra call.
+
+Antigravity's `gemini-helium` is also an alias, but its protocol never names
+the model behind it. Only agy's unpublished conversation files do, so those
+turns keep the picked id.
+
 ## Subagents
 
 Tokens and cost of `subagentMetrics` count under the model the subagent ran,
@@ -33,10 +41,6 @@ model that only subagents used shows no turns.
 Other providers report no usage of their subagents. A subagent that still runs
 after its turn was stopped is counted only up to the stop. Helper calls such as
 titles, commit messages and `/btw` are not saved with any turn.
-
-Antigravity's `gemini-helium` is also an alias, but its protocol never names
-the model behind it. Only agy's unpublished conversation files do, so those
-turns keep the picked id.
 
 ## Rates
 
@@ -56,7 +60,8 @@ for the difference between the two, **Cache savings**.
 
 `scripts/backfill-usage-models.mjs` fills `resolvedId` for turns saved before
 it existed, restores Claude usage that kept only the last result and adds what
-Claude's subagents used. It needs Node.js 24 and Claude Code's logs, which Claude Code deletes over time.
+Claude's subagents used. It needs Node.js 24 and Claude Code's logs, which
+Claude Code deletes over time.
 
 1. See what would change. This only reads:
 

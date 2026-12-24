@@ -1,5 +1,6 @@
 // Backfill the concrete model of saved Claude turns, the usage that earlier
-// builds undercounted and the usage of subagents, which they did not save. See docs/native/usage-backfill.md.
+// builds undercounted and the usage of subagents, which they did not save.
+// See docs/native/usage-backfill.md.
 //
 //   node scripts/backfill-usage-models.mjs [--db PATH] [--logs DIR]...
 //     [--backup DIR] [--apply]
