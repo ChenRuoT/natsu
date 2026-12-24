@@ -113,9 +113,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/natsu-gpui
-          key: native-core
+          key: native-core-v2
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
@@ -164,9 +163,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/natsu-gpui
-          key: native-desktop-${{ matrix.name }}
+          key: native-desktop-${{ matrix.name }}-v2
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
@@ -214,7 +212,6 @@ jobs:
           workspaces: crates/natsu-gpui
           key: native-desktop-linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest

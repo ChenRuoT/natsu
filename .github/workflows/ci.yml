@@ -300,7 +300,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
 
       - uses: taiki-e/install-action@v2
         with:
@@ -395,7 +394,6 @@ jobs:
         with:
           shared-key: tauri-release-ubuntu-22.04
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
 
       - name: Install Linux system dependencies
         run: bash scripts/install-linux-deps-debian.sh
@@ -462,7 +460,6 @@ jobs:
         with:
           shared-key: tauri-release-rpm-${{ matrix.image }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
 
       - run: npm ci
       - run: npm run build:fedora
