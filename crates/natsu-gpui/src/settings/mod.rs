@@ -138,6 +138,8 @@ pub(crate) enum SettingsEvent {
     MobilePair,
     MobileCancelInvite,
     MobileRevoke(String),
+    /// Let phone notifications say what they are about.
+    MobilePushDetails(bool),
     /// Phones began or stopped reaching a host directly.
     DirectAccessChanged,
 }

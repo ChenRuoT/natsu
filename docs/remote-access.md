@@ -98,6 +98,8 @@ A phone can pair with a host directly and follow its sessions while no desktop i
 
 **Notifications** ([#193](https://github.com/ChenRuoT/natsu/issues/193)). The host sends pushes itself, for every turn it runs, to phones that registered a token with it: a question, an approval, a finished turn or an error, but not a turn someone stopped. They go through Expo's push service and say only that much, with the host's fingerprint and a random reference the phone resolves over its own connection. No project, session, path or command is sent. Revoking a phone or disabling access stops them.
 
+The native desktop words its own pushes the same way, and the phone asks it what they are about. **Show details in notifications** (Settings → Connections → Your phones, off by default) adds the session title, project name and a reply excerpt, or a Mono's name and message. The project's path is never sent. Phones need an app that can ask (#207); an older one shows the notification, but tapping it opens nothing.
+
 ```sh
 natsu-host mobile enable --listen 100.101.102.103      # e.g. the host's Tailscale IP; UDP 38416 by default
 natsu-host mobile invite                               # one-time natsu://pair link, valid 15 minutes

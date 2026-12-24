@@ -378,6 +378,15 @@ impl Shell {
         self.sync_settings(cx);
     }
 
+    pub(super) fn mobile_push_details(&mut self, on: bool, cx: &mut Context<Self>) {
+        if let Some(host) = &self.mobile.host
+            && let Err(error) = host.set_push_details(on)
+        {
+            self.error = Some(tr_fmt("Mobile access: {error}", &[("error", &error)]));
+        }
+        self.sync_settings(cx);
+    }
+
     pub(super) fn mobile_revoke(&mut self, device_id: &str, cx: &mut Context<Self>) {
         if let Some(host) = &self.mobile.host
             && let Err(error) = host.revoke(device_id)
@@ -857,6 +866,10 @@ impl Shell {
             "command.status" => {
                 let status = self.mobile_command_status(&request);
                 request.reply(status);
+            }
+            "notification.resolve" => {
+                let target = self.mobile_resolve_notice(&request.params, cx);
+                request.reply(target);
             }
             method if method.starts_with("project.") => self.mobile_project(request, cx),
             _ => self.mobile_command(request, window, cx),
@@ -1871,58 +1884,103 @@ impl Shell {
         {
             return;
         }
-        let body = delivery::clip_body(body);
-        let notice = match mono {
-            Some((mono, name, habit)) => notify::Notice {
-                title: name,
-                subtitle: None,
-                body: if body.is_empty() {
-                    "Sent you a message".into()
-                } else {
-                    body
+        // A Mono's own messages are their own category; its questions and
+        // approvals are like any agent's.
+        let category = match category {
+            "agentApproval" | "agentQuestion" => category,
+            _ if mono.is_some() => "monoMessages",
+            _ => category,
+        };
+        let details = self
+            .mobile
+            .host
+            .as_ref()
+            .is_some_and(MobileHost::push_details);
+        let notice = self.mobile_notice(summary, category, mono, body, details, cx);
+        self.send_mobile_notice(category, notice, cx);
+    }
+
+    /// What a notice tells phones. Without `details` it only says to look:
+    /// what it is about stays between this desktop and the phone.
+    fn mobile_notice(
+        &mut self,
+        summary: &Session,
+        category: &str,
+        mono: Option<(String, String, bool)>,
+        body: &str,
+        details: bool,
+        cx: &mut Context<Self>,
+    ) -> notify::Notice {
+        let id = summary.id;
+        let kind = match category {
+            "agentApproval" => notify::Kind::Approval,
+            "agentQuestion" => notify::Kind::Question,
+            "monoMessages" => notify::Kind::Mono,
+            _ if self
+                .notification_chat(id, cx)
+                .is_some_and(|chat| chat.read(cx).notification_turn_failed(cx)) =>
+            {
+                notify::Kind::Failed
+            }
+            _ => notify::Kind::Finished,
+        };
+        let details = details.then(|| {
+            let body = delivery::clip_body(body);
+            match &mono {
+                Some((_, name, _)) => notify::Details {
+                    title: name.clone(),
+                    subtitle: None,
+                    body,
                 },
-                // A habit run's question is in its own session, not the
-                // Mono's chat: the phone opens it as it does a Mono's
-                // sessions, in any project.
-                data: if habit && self.session_summaries.contains_key(&id) {
-                    let mut data = self.mobile_notice_session(summary, cx);
-                    data["monoId"] = json!(mono);
-                    data
-                } else {
-                    json!({"monoId": mono})
-                },
-            },
-            None => {
-                let (project, _) = self.mobile_notice_project(summary, cx);
-                notify::Notice {
+                None => notify::Details {
                     title: natsu_core::session_title::display_title(
                         &summary.title,
                         &summary.provider,
                     )
                     .to_owned(),
-                    subtitle: Some(project),
-                    body: if body.is_empty() {
-                        "Finished".into()
-                    } else {
-                        body
-                    },
-                    data: self.mobile_notice_session(summary, cx),
-                }
+                    subtitle: Some(self.mobile_notice_project(summary, cx).0),
+                    body,
+                },
             }
+        });
+        // A habit run's question is in its own session, not the Mono's chat.
+        let reference = match mono {
+            Some((mono, _, habit)) if !habit || !self.session_summaries.contains_key(&id) => {
+                format!("mono:{mono}")
+            }
+            _ => self.mobile_session_id(id),
         };
-        // A Mono's own messages are their own category; its questions and
-        // approvals are like any agent's.
-        let category = if self
-            .monos
-            .as_ref()
-            .is_some_and(|monos| monos.read(cx).notification_mono(id).is_some())
-            && !matches!(category, "agentApproval" | "agentQuestion")
+        notify::Notice {
+            kind,
+            details,
+            reference,
+            // A phone paired with several computers opens it on this one.
+            node: self.mobile.host.as_ref().and_then(MobileHost::fingerprint),
+        }
+    }
+
+    /// Where a notice's reference leads on the phone; null once it is gone.
+    /// A reference is a conversation's own ID, so it outlives a restart.
+    fn mobile_resolve_notice(&mut self, params: &Value, cx: &App) -> Result<Value, String> {
+        let reference = string(params, "ref").unwrap_or_default();
+        let id = match self.mobile_target(&reference, cx) {
+            Ok(Target::Mono(mono)) => return Ok(json!({"monoId": mono})),
+            Ok(Target::Session(id)) => id,
+            Err(error) if error == DIRECT_HOST => return Err(error),
+            Err(_) => return Ok(Value::Null),
+        };
+        let Some(summary) = self.session_summaries.get(&id).cloned() else {
+            return Ok(Value::Null);
+        };
+        let mut data = self.mobile_notice_session(&summary, cx);
+        // The phone opens a habit run as it does a Mono's sessions, in any
+        // project.
+        if let Some(monos) = &self.monos
+            && let Some(mono) = monos.read(cx).notification_mono(id)
         {
-            "monoMessages"
-        } else {
-            category
-        };
-        self.send_mobile_notice(category, notice, cx);
+            data["monoId"] = json!(mono.id);
+        }
+        Ok(data)
     }
 
     /// The project a session's notice is filed under, by name and path.
@@ -1959,21 +2017,17 @@ impl Shell {
         }
     }
 
-    fn send_mobile_notice(&self, category: &str, mut notice: notify::Notice, cx: &App) {
+    fn send_mobile_notice(&self, category: &str, notice: notify::Notice, cx: &App) {
         let Some(host) = self.mobile.host.clone() else {
             return;
         };
-        let tokens = host.push_tokens(category);
-        if tokens.is_empty() {
+        let recipients = host.push_recipients(category);
+        if recipients.is_empty() {
             return;
-        }
-        // A phone paired with several computers opens the notice on this one.
-        if let Some(fingerprint) = host.fingerprint() {
-            notice.data["node"] = json!(fingerprint);
         }
         cx.background_executor()
             .spawn(async move {
-                match notify::send(&tokens, &notice) {
+                match notify::send(&recipients, &notice) {
                     Ok(gone) if !gone.is_empty() => {
                         let _ = host.forget_push_tokens(&gone);
                     }
@@ -2835,6 +2889,7 @@ mod tests {
                         "text": "hello",
                         "title": "New title",
                         "decision": "allow",
+                        "ref": conversation,
                     }),
                 };
                 let (request, mut reply) = Request::fake(method, params);
@@ -2853,6 +2908,47 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[gpui::test]
+    fn a_notice_names_nothing_until_details_are_on_and_the_phone_asks_where_it_leads(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (window, id, _) = super::super::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                let mut summary = shell.session_summaries[&id].clone();
+                summary.title = "Fix the build".into();
+                let conversation = shell.mobile_session_id(id);
+                let notice =
+                    shell.mobile_notice(&summary, "agentFinished", None, "Done", false, cx);
+                assert_eq!(notice.kind, notify::Kind::Finished);
+                assert_eq!(notice.details, None);
+                assert_eq!(notice.reference, conversation);
+                let detailed =
+                    shell.mobile_notice(&summary, "agentQuestion", None, "Which?", true, cx);
+                assert_eq!(detailed.kind, notify::Kind::Question);
+                let details = detailed.details.unwrap();
+                assert_eq!(
+                    (details.title.as_str(), details.body.as_str()),
+                    ("Fix the build", "Which?")
+                );
+                // Not the project's ID, which is its path.
+                assert_eq!(detailed.reference, conversation);
+
+                let mut ask = |reference: &str| {
+                    shell
+                        .mobile_resolve_notice(&json!({"ref": reference}), cx)
+                        .unwrap()
+                };
+                assert_eq!(
+                    ask(&conversation),
+                    json!({"projectId": project_id(&summary.cwd), "sessionId": conversation})
+                );
+                assert_eq!(ask("made-up"), Value::Null);
+                assert_eq!(ask("mono:gone"), Value::Null);
+            })
+            .unwrap();
     }
 
     #[gpui::test]
