@@ -266,6 +266,7 @@ fn efficiency(name: &str, speed: f64, cost: Option<f64>, turns: usize) -> ModelE
         speed_low: speed,
         speed_high: speed,
         cost,
+        actual_cost: cost,
         load: Some(100.),
     }
 }
@@ -346,22 +347,140 @@ fn builds_round_axis_ticks_that_cover_the_data() {
 
 #[test]
 fn rates_round_trip_the_desktop_shape_and_ignore_bad_text() {
-    let raw = r#"{"[\"claude\",\"claude:opus\"]":{"input":"15","output":"75"},"bad":3,"half":{"input":2}}"#;
+    let raw = r#"{"[\"claude\",\"claude:opus\"]":{"input":"15","output":"75"},"[\"codex\",\"codex:gpt\"]":{"input":"2","output":"8","cacheRead":"0.2","cacheWrite":"2"},"bad":3,"half":{"input":2}}"#;
     let rates = Rates::parse(raw);
     assert_eq!(
         rates.get(r#"["claude","claude:opus"]"#),
         Some(&Rate {
             input: "15".into(),
-            output: "75".into()
+            output: "75".into(),
+            cache_read: String::new(),
+            cache_write: String::new(),
+        })
+    );
+    assert_eq!(
+        rates.get(r#"["codex","codex:gpt"]"#),
+        Some(&Rate {
+            input: "2".into(),
+            output: "8".into(),
+            cache_read: "0.2".into(),
+            cache_write: "2".into(),
         })
     );
     assert!(rates.get("bad").is_none());
     assert_eq!(rates.get("half"), Some(&Rate::default()));
-    let again = Rates::parse(&rates.to_json());
+    let serialized = rates.to_json();
+    let parsed: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+    assert!(parsed[r#"["claude","claude:opus"]"#]
+        .get("cacheRead")
+        .is_none());
+    assert_eq!(
+        parsed[r#"["codex","codex:gpt"]"#]["cacheRead"],
+        serde_json::json!("0.2")
+    );
+    let again = Rates::parse(&serialized);
     assert_eq!(again, rates);
     for unreadable in ["", "not json", "[]", "null", "3"] {
         assert_eq!(Rates::parse(unreadable), Rates::default());
     }
+}
+
+#[test]
+fn computes_cache_adjusted_actual_cost_and_savings_with_provider_defaults_and_overrides() {
+    let claude_key = model_key("claude", Some("claude:opus"));
+    let codex_key = model_key("codex", Some("codex:gpt"));
+    let mut rates = Rates::default();
+    rates.set_field(&claude_key, RateField::Input, "10".into());
+    rates.set_field(&claude_key, RateField::Output, "50".into());
+    rates.set_field(&codex_key, RateField::Input, "2".into());
+    rates.set_field(&codex_key, RateField::Output, "8".into());
+    assert_eq!(
+        rates.default_cache_rates(&claude_key, "claude", Some("claude:opus")),
+        Some((1.0, 12.5))
+    );
+    assert_eq!(
+        rates.default_cache_rates(&codex_key, "codex", Some("codex:gpt")),
+        Some((0.2, 2.0))
+    );
+    let rows = vec![
+        // Claude: fresh=1000, read=9000, write=2000, output=100 -> total input = 12000.
+        // List = (12000 * 10 + 100 * 50) / 1e6 = 0.125
+        // Actual = (1000 * 10 + 9000 * 1 + 2000 * 12.5 + 100 * 50) / 1e6 = 0.049
+        // Savings = 0.125 - 0.049 = 0.076
+        with("c1", |r| {
+            r.provider = "claude".into();
+            r.model = Some("claude:opus".into());
+            r.metrics = Metrics {
+                input_tokens: Some(1000.),
+                cache_read_tokens: Some(9000.),
+                cache_write_tokens: Some(2000.),
+                output_tokens: Some(100.),
+                cache_hit_percent: Some(75.),
+                ..Default::default()
+            };
+        }),
+        // Codex: inputTokens (10000) ALREADY includes cacheReadTokens (8000) -> fresh=2000.
+        // List = (10000 * 2 + 500 * 8) / 1e6 = 0.024
+        // Actual = (2000 * 2 + 8000 * 0.2 + 500 * 8) / 1e6 = 0.0096
+        // Savings = 0.024 - 0.0096 = 0.0144
+        with("x1", |r| {
+            r.provider = "codex".into();
+            r.model = Some("codex:gpt".into());
+            r.metrics = Metrics {
+                input_tokens: Some(10000.),
+                cache_read_tokens: Some(8000.),
+                output_tokens: Some(500.),
+                cache_hit_percent: Some(80.),
+                ..Default::default()
+            };
+        }),
+    ];
+    let summary = summarize(&Utc, &rows, 86_400_000, Range::Day, &rates);
+    let claude = summary.model(&claude_key).unwrap().totals;
+    assert!((claude.cost().unwrap() - 0.125).abs() < 1e-12);
+    assert!((claude.actual_cost().unwrap() - 0.049).abs() < 1e-12);
+    assert!((claude.cache_savings().unwrap() - 0.076).abs() < 1e-12);
+    let codex = summary.model(&codex_key).unwrap().totals;
+    assert!((codex.cost().unwrap() - 0.024).abs() < 1e-12);
+    assert!((codex.actual_cost().unwrap() - 0.0096).abs() < 1e-12);
+    assert!((codex.cache_savings().unwrap() - 0.0144).abs() < 1e-12);
+    assert!(
+        (summary.total.cost().unwrap()
+            - summary.total.actual_cost().unwrap()
+            - summary.total.cache_savings().unwrap())
+        .abs()
+            < 1e-12
+    );
+    let bucket = summary.activity.get(&0);
+    assert!((bucket_value(bucket, Metric::Savings).unwrap() - 0.0904).abs() < 1e-12);
+    assert!((bucket_value(bucket, Metric::ActualCost).unwrap() - 0.0586).abs() < 1e-12);
+    assert_eq!(bucket_value(None, Metric::Savings), Some(0.));
+    assert_eq!(bucket_value(None, Metric::ActualCost), Some(0.));
+
+    // Overriding cache read/write rates replaces the provider default immediately.
+    rates.set_field(&claude_key, RateField::CacheRead, "0.5".into());
+    rates.set_field(&claude_key, RateField::CacheWrite, "20".into());
+    let overridden = summarize(&Utc, &rows, 86_400_000, Range::Day, &rates);
+    let claude_over = overridden.model(&claude_key).unwrap().totals;
+    // Actual = (1000 * 10 + 9000 * 0.5 + 2000 * 20 + 100 * 50) / 1e6 = 0.0595
+    assert!((claude_over.cost().unwrap() - 0.125).abs() < 1e-12);
+    assert!((claude_over.actual_cost().unwrap() - 0.0595).abs() < 1e-12);
+    assert!((claude_over.cache_savings().unwrap() - 0.0655).abs() < 1e-12);
+
+    // Efficiency frontier switches cost axis when actual_cost is enabled.
+    let eff = model_efficiency(&summary);
+    let list_frontier = efficiency_frontier_for(&eff, Expense::Cost, false);
+    let actual_frontier = efficiency_frontier_for(&eff, Expense::Cost, true);
+    let claude_list = list_frontier
+        .iter()
+        .find(|p| p.point.key == claude_key)
+        .unwrap();
+    let claude_actual = actual_frontier
+        .iter()
+        .find(|p| p.point.key == claude_key)
+        .unwrap();
+    assert!((claude_list.expense - 1.25).abs() < 1e-12);
+    assert!((claude_actual.expense - 0.49).abs() < 1e-12);
 }
 
 #[test]
@@ -434,10 +553,17 @@ fn numbers_read_like_intl_in_english_and_chinese() {
     assert_eq!(en.money(0.), "$0.00");
     assert_eq!(en.money(0.01234), "$0.012");
     assert_eq!(en.money(0.0996), "$0.1");
+    assert_eq!(en.money(-0.0375), "-$0.038");
+    assert_eq!(en.money(-2.5), "-$2.50");
     assert_eq!(en.usd_fine(0.2), "$0.2");
+    assert_eq!(en.usd_fine(-0.2), "-$0.2");
     assert_eq!(en.usd_axis(10.), "$10");
+    assert_eq!(en.usd_axis(-10.), "-$10");
     assert_eq!(en.usd_axis(0.000123), "$0.000123");
     assert_eq!(en.usd_axis(1.5), "$1.5");
+    assert_eq!(en.rate(1.5), "1.5");
+    assert_eq!(en.rate(18.75), "18.75");
+    assert_eq!(en.rate(2.0), "2");
 }
 
 #[test]

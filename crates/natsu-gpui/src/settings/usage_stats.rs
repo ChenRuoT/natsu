@@ -16,14 +16,14 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    AnyElement, App, Context, Entity, Global, Render, Role, SharedString, Subscription, Task,
-    Window, div, prelude::*, px,
+    AnyElement, App, Context, Entity, Global, MouseButton, Render, Role, SharedString,
+    Subscription, Task, Window, div, prelude::*, px,
 };
 use natsu_core::{
     i18n::{locale, tr, tr_fmt},
     usage::statistics::{
-        self as stats, Expense, Format, MODEL_RATES_KEY, Metric, ModelEfficiency, Range, Rates,
-        Summary, UsageTurn,
+        self as stats, Expense, Format, MODEL_RATES_KEY, Metric, ModelEfficiency, Range, RateField,
+        Rates, Summary, UsageTurn,
     },
 };
 use serde_json::Value;
@@ -121,7 +121,7 @@ impl ChartMode {
 
 /// Glacier counts volume and proportions, Mist counts money: docs/brand.md.
 pub(crate) fn metric_accent(metric: Metric, alpha: f32) -> gpui::Hsla {
-    if metric == Metric::Cost {
+    if metric.is_money() {
         crate::swarm::mist(alpha)
     } else {
         crate::swarm::glacier(alpha)
@@ -137,12 +137,14 @@ pub(super) fn range_label(range: Range) -> &'static str {
     }
 }
 
-fn metric_label(metric: Metric) -> &'static str {
+pub(super) fn metric_label(metric: Metric) -> &'static str {
     match metric {
         Metric::Input => tr("Input tokens"),
         Metric::Output => tr("Output tokens"),
         Metric::Cache => tr("Cache hit rate"),
+        Metric::Savings => tr("Cache savings"),
         Metric::Cost => tr("Turn cost"),
+        Metric::ActualCost => tr("Actual cost"),
     }
 }
 
@@ -167,6 +169,11 @@ pub(crate) struct UsageStats {
     range: Range,
     chart: ChartMode,
     metric: Metric,
+    /// When true, slot 2 shows cache savings instead of cache hit rate.
+    cache_as_savings: bool,
+    /// When true, slot 3 (and the model table + efficiency frontier) shows
+    /// cache-discounted actual cost instead of undiscounted list cost.
+    cost_as_actual: bool,
     expense: Expense,
     rates: Rates,
     rates_open: bool,
@@ -191,7 +198,7 @@ pub(crate) struct UsageStats {
     trend_plot: AnchorSlot,
     frontier_plot: AnchorSlot,
     frontier_marks: std::rc::Rc<std::cell::RefCell<Vec<(String, f32, f32)>>>,
-    fields: HashMap<(String, bool), Entity<Input>>,
+    fields: HashMap<(String, RateField), Entity<Input>>,
     _load: Option<Task<()>>,
     _save: Option<Task<()>>,
     /// The newest rates waiting to be saved. A save takes it while holding
@@ -208,6 +215,8 @@ impl UsageStats {
             range,
             chart: ChartMode::default_for(range),
             metric: Metric::Input,
+            cache_as_savings: false,
+            cost_as_actual: false,
             expense: Expense::Cost,
             rates: Rates::default(),
             rates_open: false,
@@ -411,16 +420,25 @@ impl UsageStats {
     }
 
     /// `updateRate`: apply at once, then keep it in the sidecar.
-    fn update_rate(&mut self, key: &str, input: bool, value: String, cx: &mut Context<Self>) {
+    fn update_rate_field(
+        &mut self,
+        key: &str,
+        field: RateField,
+        value: String,
+        cx: &mut Context<Self>,
+    ) {
         let unchanged = self
             .rates
             .get(key)
-            .is_some_and(|rate| (if input { &rate.input } else { &rate.output }) == &value);
+            .is_some_and(|rate| rate.field(field) == value);
         if unchanged {
             return;
         }
-        self.rates.set(key, input, value);
+        self.rates.set_field(key, field, value);
         self.rates_version = self.rates_version.wrapping_add(1);
+        if field == RateField::Input {
+            self.sync_cache_placeholders(key, cx);
+        }
         self.recompute();
         let json = self.rates.to_json();
         let Some(source) = cx.try_global::<Source>().cloned() else {
@@ -449,6 +467,41 @@ impl UsageStats {
         cx.notify();
     }
 
+    fn cache_placeholder(
+        &self,
+        key: &str,
+        provider: &str,
+        model: &str,
+        field: RateField,
+    ) -> SharedString {
+        if let Some((read, write)) = self.rates.default_cache_rates(key, provider, Some(model)) {
+            let value = match field {
+                RateField::CacheRead => read,
+                RateField::CacheWrite => write,
+                _ => return "—".into(),
+            };
+            return self.format().rate(value).into();
+        }
+        "—".into()
+    }
+
+    fn sync_cache_placeholders(&self, key: &str, cx: &mut Context<Self>) {
+        let Some((provider, model)) = self
+            .figures
+            .summary
+            .model(key)
+            .and_then(|u| u.model.as_deref().map(|m| (u.provider.as_str(), m)))
+        else {
+            return;
+        };
+        for field in [RateField::CacheRead, RateField::CacheWrite] {
+            if let Some(input) = self.fields.get(&(key.to_owned(), field)) {
+                let placeholder = self.cache_placeholder(key, provider, model, field);
+                input.update(cx, |input, cx| input.set_placeholder(placeholder, cx));
+            }
+        }
+    }
+
     /// The rate fields for each named model, made when the editor opens.
     fn ensure_fields(&mut self, cx: &mut Context<Self>) {
         let keys: Vec<(String, String, String)> = self
@@ -463,31 +516,33 @@ impl UsageStats {
             })
             .collect();
         for (key, provider, model) in keys {
-            for input in [true, false] {
-                if self.fields.contains_key(&(key.clone(), input)) {
+            for field_kind in [
+                RateField::Input,
+                RateField::Output,
+                RateField::CacheRead,
+                RateField::CacheWrite,
+            ] {
+                let placeholder = self.cache_placeholder(&key, &provider, &model, field_kind);
+                if let Some(existing) = self.fields.get(&(key.clone(), field_kind)) {
+                    if matches!(field_kind, RateField::CacheRead | RateField::CacheWrite) {
+                        existing.update(cx, |input, cx| input.set_placeholder(placeholder, cx));
+                    }
                     continue;
                 }
-                let label = tr_fmt(
-                    if input {
-                        "{provider} {model} input rate"
-                    } else {
-                        "{provider} {model} output rate"
-                    },
-                    &[("provider", &provider), ("model", &model)],
-                );
+                let template = match field_kind {
+                    RateField::Input => "{provider} {model} input rate",
+                    RateField::Output => "{provider} {model} output rate",
+                    RateField::CacheRead => "{provider} {model} cache read rate",
+                    RateField::CacheWrite => "{provider} {model} cache write rate",
+                };
+                let label = tr_fmt(template, &[("provider", &provider), ("model", &model)]);
                 let saved = self
                     .rates
                     .get(&key)
-                    .map(|rate| {
-                        if input {
-                            rate.input.clone()
-                        } else {
-                            rate.output.clone()
-                        }
-                    })
+                    .map(|rate| rate.field(field_kind).to_owned())
                     .unwrap_or_default();
                 let field = cx.new(|cx| {
-                    let mut field = Input::field(label, "—", content(0.25), cx);
+                    let mut field = Input::field(label, placeholder, content(0.25), cx);
                     field.set_font_size(12.);
                     field.set_text(saved, cx);
                     field
@@ -497,10 +552,10 @@ impl UsageStats {
                     &field,
                     move |this, field, _: &input::Changed, cx| {
                         let value = field.read(cx).content.to_string();
-                        this.update_rate(&rate_key, input, value, cx);
+                        this.update_rate_field(&rate_key, field_kind, value, cx);
                     },
                 ));
-                self.fields.insert((key.clone(), input), field);
+                self.fields.insert((key.clone(), field_kind), field);
             }
         }
     }
@@ -652,6 +707,22 @@ fn tile(metric: Metric, summary: &Summary, format: Format) -> (String, String) {
                 .unwrap_or_else(|| "—".into()),
             tr("Across cache-reporting input").into(),
         ),
+        Metric::Savings => {
+            let savings = total.cache_savings();
+            let note = match savings {
+                Some(saved) if saved > 0. && total.estimated > 0. => tr_fmt(
+                    "Saved {percent} vs. list price",
+                    &[("percent", &format.percent(100. * saved / total.estimated))],
+                ),
+                _ => tr("Compared to uncached input rate").into(),
+            };
+            (
+                savings
+                    .map(|saved| format.money(saved))
+                    .unwrap_or_else(|| "—".into()),
+                note,
+            )
+        }
         Metric::Cost => (
             total
                 .cost()
@@ -662,10 +733,74 @@ fn tile(metric: Metric, summary: &Summary, format: Format) -> (String, String) {
                 &[("priced", &total.priced), ("turns", &total.turns)],
             ),
         ),
+        Metric::ActualCost => (
+            total
+                .actual_cost()
+                .map(|cost| format.money(cost))
+                .unwrap_or_else(|| "—".into()),
+            tr_fmt(
+                "{priced} of {turns} turns priced",
+                &[("priced", &total.priced), ("turns", &total.turns)],
+            ),
+        ),
+    }
+}
+
+fn tile_tip(metric: Metric, note: &str) -> String {
+    match metric {
+        Metric::Cache => format!("{note} · {}", tr("Right-click for cache savings")),
+        Metric::Savings => format!("{note} · {}", tr("Right-click for cache hit rate")),
+        Metric::Cost => format!("{note} · {}", tr("Right-click for actual cost")),
+        Metric::ActualCost => format!("{note} · {}", tr("Right-click for list cost")),
+        Metric::Input | Metric::Output => note.to_owned(),
     }
 }
 
 impl UsageStats {
+    fn visible_metrics(&self) -> [Metric; 4] {
+        [
+            Metric::Input,
+            Metric::Output,
+            if self.cache_as_savings {
+                Metric::Savings
+            } else {
+                Metric::Cache
+            },
+            if self.cost_as_actual {
+                Metric::ActualCost
+            } else {
+                Metric::Cost
+            },
+        ]
+    }
+
+    fn toggle_cache_slot(&mut self, cx: &mut Context<Self>) {
+        self.cache_as_savings = !self.cache_as_savings;
+        if matches!(self.metric, Metric::Cache | Metric::Savings) {
+            self.metric = if self.cache_as_savings {
+                Metric::Savings
+            } else {
+                Metric::Cache
+            };
+            self.hover.trend = None;
+        }
+        cx.notify();
+    }
+
+    fn toggle_cost_slot(&mut self, cx: &mut Context<Self>) {
+        self.cost_as_actual = !self.cost_as_actual;
+        if matches!(self.metric, Metric::Cost | Metric::ActualCost) {
+            self.metric = if self.cost_as_actual {
+                Metric::ActualCost
+            } else {
+                Metric::Cost
+            };
+            self.hover.trend = None;
+        }
+        self.hover.point = None;
+        cx.notify();
+    }
+
     fn metric_tabs(&self, cx: &mut Context<Self>) -> AnyElement {
         let narrow = self.narrow();
         let format = self.format();
@@ -677,33 +812,56 @@ impl UsageStats {
             .grid()
             .grid_cols(if narrow { 2 } else { 4 })
             .gap_1p5()
-            .children(Metric::ALL.into_iter().enumerate().map(|(index, metric)| {
-                let selected = self.metric == metric;
-                let (value, note) = tile(metric, &self.figures.summary, format);
-                let tile = div()
-                    .id(SharedString::from(format!("usage-metric-{index}")))
-                    .debug_selector(move || format!("usage-metric-{index}"))
-                    .role(Role::Tab)
-                    .aria_label(metric_label(metric))
-                    .aria_selected(selected)
-                    .tip(note.clone())
-                    .cursor_pointer()
-                    .map(|d| {
-                        if selected {
-                            d.bg(metric_accent(metric, 0.10))
-                        } else {
-                            d.hover(|s| s.bg(content(0.05)))
-                        }
-                    });
-                let mark = selected.then(|| metric_accent(metric, 1.));
-                metric_tile(tile, metric_label(metric), value, note, mark, selected).on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.metric = metric;
-                        this.hover.trend = None;
-                        cx.notify();
+            .children(
+                self.visible_metrics()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, metric)| {
+                        let selected = self.metric == metric;
+                        let (value, note) = tile(metric, &self.figures.summary, format);
+                        let tip = tile_tip(metric, &note);
+                        let tile = div()
+                            .id(SharedString::from(format!("usage-metric-{index}")))
+                            .debug_selector(move || format!("usage-metric-{index}"))
+                            .role(Role::Tab)
+                            .aria_label(metric_label(metric))
+                            .aria_selected(selected)
+                            .tip(tip)
+                            .cursor_pointer()
+                            .map(|d| {
+                                if selected {
+                                    d.bg(metric_accent(metric, 0.10))
+                                } else {
+                                    d.hover(|s| s.bg(content(0.05)))
+                                }
+                            });
+                        let mark = selected.then(|| metric_accent(metric, 1.));
+                        metric_tile(tile, metric_label(metric), value, note, mark, selected)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.metric = metric;
+                                this.hover.trend = None;
+                                cx.notify();
+                            }))
+                            .when(index == 2, |d| {
+                                d.on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.toggle_cache_slot(cx);
+                                    }),
+                                )
+                            })
+                            .when(index == 3, |d| {
+                                d.on_mouse_down(
+                                    MouseButton::Right,
+                                    cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.toggle_cost_slot(cx);
+                                    }),
+                                )
+                            })
                     }),
-                )
-            }))
+            )
             .into_any_element()
     }
 }

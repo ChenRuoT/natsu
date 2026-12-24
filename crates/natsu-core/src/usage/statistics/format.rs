@@ -131,6 +131,9 @@ impl Format {
     }
     /// USD for a total: cents from a dollar up, two significant digits below.
     pub fn money(self, value: f64) -> String {
+        if value < 0. {
+            return format!("-{}", self.money(-value));
+        }
         if value >= 1. || value == 0. {
             format!("${}", group(&digits(value, 2, 2)))
         } else {
@@ -139,11 +142,21 @@ impl Format {
     }
     /// USD with two significant digits: a cost per unit.
     pub fn usd_fine(self, value: f64) -> String {
+        if value < 0. {
+            return format!("-{}", self.usd_fine(-value));
+        }
         format!("${}", group(&significant(value, 2)))
     }
     /// USD for an axis tick: no padding a round tick has no use for.
     pub fn usd_axis(self, value: f64) -> String {
+        if value < 0. {
+            return format!("-{}", self.usd_axis(-value));
+        }
         format!("${}", group(&digits(value, 0, 6)))
+    }
+    /// Plain ungrouped USD rate per million tokens for rate placeholders.
+    pub fn rate(self, value: f64) -> String {
+        digits(value, 0, 4)
     }
 
     /// `{month: "short", day: "numeric", year: "numeric"}`.

@@ -31,8 +31,8 @@ fn local(at: i64) -> NaiveDateTime {
 fn metric_text(format: Format, metric: Metric, value: f64, axis: bool) -> String {
     match metric {
         Metric::Cache => format.percent(value),
-        Metric::Cost if axis => format.usd_axis(value),
-        Metric::Cost => format.money(value),
+        Metric::Savings | Metric::Cost | Metric::ActualCost if axis => format.usd_axis(value),
+        Metric::Savings | Metric::Cost | Metric::ActualCost => format.money(value),
         Metric::Input | Metric::Output => format.compact(value),
     }
 }
@@ -105,13 +105,29 @@ struct Trend {
     accent: Hsla,
 }
 
-fn rounded_column(bounds: Bounds<Pixels>, radius: f32, color: Hsla, window: &mut Window) {
-    window.paint_quad(fill(bounds, color).corner_radii(Corners {
-        top_left: px(radius),
-        top_right: px(radius),
-        bottom_left: px(0.),
-        bottom_right: px(0.),
-    }));
+fn rounded_column(
+    bounds: Bounds<Pixels>,
+    radius: f32,
+    downward: bool,
+    color: Hsla,
+    window: &mut Window,
+) {
+    let corners = if downward {
+        Corners {
+            top_left: px(0.),
+            top_right: px(0.),
+            bottom_left: px(radius),
+            bottom_right: px(radius),
+        }
+    } else {
+        Corners {
+            top_left: px(radius),
+            top_right: px(radius),
+            bottom_left: px(0.),
+            bottom_right: px(0.),
+        }
+    };
+    window.paint_quad(fill(bounds, color).corner_radii(corners));
 }
 
 impl Trend {
@@ -132,6 +148,7 @@ impl Trend {
         let x = |i: usize| LEFT + band * (i as f32 + 0.5);
         let y = |v: f64| BOTTOM - self.scale.at(v) as f32 * (BOTTOM - TOP);
         let at = |x: f32, y: f32| origin + point(px(x), px(y));
+        let zero = y(0.).clamp(TOP, BOTTOM);
 
         let ticks: Vec<&(f64, String)> = if self.blank {
             self.ticks.iter().take(1).collect()
@@ -139,16 +156,8 @@ impl Trend {
             self.ticks.iter().collect()
         };
         for (value, text) in ticks {
-            paint_tick(
-                origin,
-                LEFT,
-                right,
-                y(*value),
-                *value == self.scale.min,
-                text,
-                window,
-                cx,
-            );
+            let baseline = *value == 0. || (*value == self.scale.min && self.scale.min >= 0.);
+            paint_tick(origin, LEFT, right, y(*value), baseline, text, window, cx);
         }
         if let Some(hover) = self.hover {
             window.paint_quad(
@@ -163,34 +172,45 @@ impl Trend {
             );
         }
         let column = |i: usize, v: f64| {
-            let h = (BOTTOM - y(v)).max(if v > 0. { 1.5 } else { 0. });
-            let radius = 3f32.min(bar / 2.).min(h);
-            (
-                Bounds::new(at(x(i) - bar / 2., BOTTOM - h), size(px(bar), px(h))),
-                radius,
-            )
+            if v >= 0. {
+                let h = (zero - y(v)).max(if v > 0. { 1.5 } else { 0. });
+                let radius = 3f32.min(bar / 2.).min(h);
+                (
+                    Bounds::new(at(x(i) - bar / 2., zero - h), size(px(bar), px(h))),
+                    radius,
+                    false,
+                )
+            } else {
+                let h = (y(v) - zero).max(1.5);
+                let radius = 3f32.min(bar / 2.).min(h);
+                (
+                    Bounds::new(at(x(i) - bar / 2., zero), size(px(bar), px(h))),
+                    radius,
+                    true,
+                )
+            }
         };
         if self.curves.is_empty() {
             for (i, sample) in self.samples.iter().enumerate() {
                 if self.emphasis
-                    && let Some(value) = sample.value.filter(|v| *v > 0.)
+                    && let Some(value) = sample.value.filter(|v| *v != 0.)
                 {
-                    let (bounds, radius) = column(i, value);
-                    rounded_column(bounds, radius, content(0.15), window);
+                    let (bounds, radius, downward) = column(i, value);
+                    rounded_column(bounds, radius, downward, content(0.15), window);
                 }
                 let drawn = if self.emphasis {
                     sample.part
                 } else {
                     sample.value
                 };
-                if let Some(value) = drawn.filter(|v| *v > 0.) {
-                    let (bounds, radius) = column(i, value);
+                if let Some(value) = drawn.filter(|v| *v != 0.) {
+                    let (bounds, radius, downward) = column(i, value);
                     // Keep the top at the exact value. A short halftone tail
                     // softens wide columns without a per-pixel cost on long ranges.
                     let h = bounds.size.height.as_f32();
-                    if bar >= 10. && h > 12. && self.hover != Some(i) {
+                    if !downward && bar >= 10. && h > 12. && self.hover != Some(i) {
                         use crate::visuals::dither::{Grid, inked};
-                        rounded_column(bounds, radius, self.accent.opacity(0.68), window);
+                        rounded_column(bounds, radius, false, self.accent.opacity(0.68), window);
                         let depth = h.min(48.);
                         let inset = (bar % crate::visuals::dither::CELL) * 0.5;
                         let grid = Grid::new(bounds.origin + point(px(inset), px(0.)), bar, depth);
@@ -201,11 +221,12 @@ impl Trend {
                         rounded_column(
                             Bounds::new(bounds.origin, size(px(bar), px(3.))),
                             radius,
+                            false,
                             self.accent,
                             window,
                         );
                     } else {
-                        rounded_column(bounds, radius, self.accent, window);
+                        rounded_column(bounds, radius, downward, self.accent, window);
                     }
                 }
             }
@@ -570,8 +591,19 @@ impl UsageStats {
         } else {
             samples.iter().filter_map(|s| s.value).fold(0., f64::max)
         };
+        let floor = if split {
+            curves
+                .iter()
+                .flat_map(|c| c.values.iter().flatten())
+                .copied()
+                .fold(0., f64::min)
+        } else {
+            samples.iter().filter_map(|s| s.value).fold(0., f64::min)
+        };
         let scale = if metric == Metric::Cache {
             Scale::fixed(vec![0., 50., 100.], 0., 100.)
+        } else if floor < 0. {
+            stats::linear_scale(floor, peak.max(0.), 3)
         } else {
             stats::linear_scale(0., if peak > 0. { peak } else { 1. }, 3)
         };
@@ -596,7 +628,7 @@ impl UsageStats {
         let blank = if metric == Metric::Cache {
             !curves.iter().any(|c| c.values.iter().any(Option::is_some))
         } else {
-            peak == 0.
+            peak == 0. && floor == 0.
         };
         let hover = self.hover.trend.filter(|i| *i < samples.len());
         let readout = hover.map(|i| {
@@ -683,7 +715,8 @@ impl UsageStats {
             tooltip(LEFT + band * (i as f32 + 0.5), TOP, band_width, rows)
         });
         let empty_text = match metric {
-            Metric::Cost => tr("No priced turns in this period."),
+            Metric::Cost | Metric::ActualCost => tr("No priced turns in this period."),
+            Metric::Savings => tr("No cache savings in this period."),
             Metric::Cache => tr("No data"),
             _ => tr("No saved turns with token usage in this period."),
         };
@@ -770,8 +803,10 @@ impl UsageStats {
                 sample.value.map(|value| {
                     let intensity = if metric == Metric::Cache {
                         value / 100.
+                    } else if peak > 0. {
+                        value.max(0.).ln_1p() / peak.ln_1p()
                     } else {
-                        value.ln_1p() / (if peak > 0. { peak } else { 1. }).ln_1p()
+                        0.
                     };
                     ((4. * intensity).ceil() as i32).clamp(0, 4) as usize
                 })
