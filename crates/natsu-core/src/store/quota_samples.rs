@@ -2,20 +2,26 @@
 //! so the shared desktop schema (`natsu.db`) stays untouched and older GPUI
 //! binaries remain compatible without bumping `PRAGMA user_version`.
 use super::{shared::has_table, Store};
-use crate::usage::{QuotaSample, QuotaSampleKey, QuotaSampleRecord};
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::usage::{
+    forecast::{MIN_EWMA_SAMPLES, MIN_PERCENT_DELTA},
+    QuotaSample, QuotaSampleKey, QuotaSampleRecord,
+};
+use rusqlite::{params, Connection};
 use std::collections::HashMap;
 
 /// Minimum interval between identical samples (unchanged percent & reset time).
 pub const MIN_UNCHANGED_SAMPLE_INTERVAL_MS: i64 = 5 * 60_000;
-/// Ignore sub-0.05 percentage-point jitter when deciding whether usage changed.
-pub const MIN_PERCENT_DELTA: f64 = 0.05;
 /// Retain up to 45 days so 30-day monthly windows always keep a full history.
 pub const MAX_SAMPLE_AGE_MS: i64 = 45 * 24 * 60 * 60_000;
 /// Hard cap on stored samples per logical window series.
 pub const MAX_SAMPLES_PER_WINDOW: usize = 500;
 /// APIs occasionally round `resets_at` by a second or two; match within 60 s.
 pub const CYCLE_MATCH_TOLERANCE_MS: i64 = 60_000;
+/// Readings kept of a stretch where usage stood still: the first two and the
+/// last, which moves on. Its middle says nothing more, and would push the start
+/// of a long window out of `MAX_SAMPLES_PER_WINDOW`. As many as the EWMA needs,
+/// so a forecast comes out the same.
+const LEVEL_SAMPLES: usize = MIN_EWMA_SAMPLES;
 
 const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS quota_samples (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -47,6 +53,14 @@ fn same_reset(a: Option<i64>, b: Option<i64>) -> bool {
     match (a, b) {
         (None, None) => true,
         (Some(x), Some(y)) => x == y,
+        _ => false,
+    }
+}
+
+fn near_reset(a: Option<i64>, b: Option<i64>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(x), Some(y)) => x.saturating_sub(y).abs() <= CYCLE_MATCH_TOLERANCE_MS,
         _ => false,
     }
 }
@@ -109,18 +123,22 @@ impl Store {
                 max_recorded_at = sample.recorded_at;
             }
 
-            let latest: Option<LatestRow> = sql(tx
-                .query_row(
+            // Newest first.
+            let recent: Vec<LatestRow> = {
+                let mut stmt = sql(tx.prepare(
                     "SELECT id, recorded_at, used_percent, resets_at
                      FROM quota_samples
                      WHERE provider = ?1 AND account_id = ?2 AND billing = ?3 AND window_id = ?4
                      ORDER BY recorded_at DESC, id DESC
-                     LIMIT 1",
+                     LIMIT ?5",
+                ))?;
+                let rows = sql(stmt.query_map(
                     params![
                         sample.key.provider,
                         sample.key.account_id,
                         sample.key.billing,
-                        sample.key.window_id
+                        sample.key.window_id,
+                        LEVEL_SAMPLES as i64
                     ],
                     |row| {
                         Ok(LatestRow {
@@ -130,10 +148,12 @@ impl Store {
                             resets_at: row.get(3)?,
                         })
                     },
-                )
-                .optional())?;
+                ))?;
+                let rows: rusqlite::Result<_> = rows.collect();
+                sql(rows)?
+            };
 
-            if let Some(last) = latest {
+            if let Some(last) = recent.first().copied() {
                 if sample.recorded_at < last.recorded_at {
                     // Out-of-order / stale replay: ignore cleanly.
                     continue;
@@ -166,6 +186,21 @@ impl Store {
                     && sample.recorded_at.saturating_sub(last.recorded_at)
                         < MIN_UNCHANGED_SAMPLE_INTERVAL_MS
                 {
+                    continue;
+                }
+                let level = recent.len() == LEVEL_SAMPLES
+                    && recent.iter().all(|row| {
+                        (used - row.used_percent).abs() < MIN_PERCENT_DELTA
+                            && near_reset(sample.resets_at, row.resets_at)
+                    });
+                if level {
+                    sql(tx.execute(
+                        "UPDATE quota_samples
+                         SET recorded_at = ?2, used_percent = ?3, resets_at = ?4
+                         WHERE id = ?1",
+                        params![last.id, sample.recorded_at, used, sample.resets_at],
+                    ))?;
+                    changed += 1;
                     continue;
                 }
             }
@@ -547,6 +582,75 @@ mod tests {
         let rows = store.quota_samples_for_window(&key, None, 0).unwrap();
         assert_eq!(rows.len(), MAX_SAMPLES_PER_WINDOW);
         assert!(rows[0].recorded_at >= BASE + 15 * MIN);
+    }
+
+    #[test]
+    fn a_level_stretch_keeps_its_ends_and_the_same_forecast() {
+        use crate::usage::forecast::{forecast_with_samples, ForecastSource};
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let key = QuotaSampleKey::summary("codex", "default", "", 10_080);
+        let reset = BASE + 10_080 * MIN;
+        // A reading every 15 minutes for six days: up by a point, then level
+        // for two hours. The reset time jitters, as some providers' does.
+        let every = 15 * MIN;
+        let readings: Vec<_> = (0..6 * 96i64)
+            .map(|i| {
+                let resets_at = Some(reset + i % 2 * 1_000);
+                let used = (i / 8) as f64;
+                sample_record(
+                    "codex",
+                    "default",
+                    10_080,
+                    resets_at,
+                    used,
+                    BASE + i * every,
+                )
+            })
+            .collect();
+        assert!(readings.len() > MAX_SAMPLES_PER_WINDOW);
+        for (count, reading) in readings.iter().enumerate() {
+            store
+                .record_quota_samples(std::slice::from_ref(reading))
+                .unwrap();
+            // Compared at every length a stretch can have, not only at the end.
+            if count % 7 != 0 {
+                continue;
+            }
+            let window = Window {
+                used_percent: reading.used_percent,
+                minutes: 10_080,
+                resets_at: Some(reset),
+            };
+            let all: Vec<_> = readings[..=count]
+                .iter()
+                .map(|r| QuotaSample {
+                    recorded_at: r.recorded_at,
+                    used_percent: r.used_percent,
+                    resets_at: r.resets_at,
+                })
+                .collect();
+            let kept = store.quota_samples_for_window(&key, None, 0).unwrap();
+            let now = reading.recorded_at;
+            let expected = forecast_with_samples(&window, now, now, &all);
+            let forecast = forecast_with_samples(&window, now, now, &kept);
+            assert_eq!(forecast.source, expected.source, "after {count}");
+            let rate =
+                |f: &crate::usage::forecast::WindowForecast| f.burn_rate_per_hour.unwrap_or(-1.);
+            assert!((rate(&forecast) - rate(&expected)).abs() < 1e-9);
+            if count > 100 {
+                assert_eq!(forecast.source, ForecastSource::EwmaRecent);
+            }
+        }
+        let rows = store.quota_samples_for_window(&key, None, 0).unwrap();
+        assert_eq!(rows.len(), 72 * LEVEL_SAMPLES);
+        assert_eq!(rows[0].recorded_at, BASE);
+        // Each stretch ends where the next begins, so none looks unrecorded.
+        assert_eq!(rows[2].recorded_at, BASE + 7 * every);
+        assert_eq!(rows[3].recorded_at, BASE + 8 * every);
+        assert_eq!(
+            rows.last().unwrap().recorded_at,
+            readings.last().unwrap().recorded_at
+        );
     }
 
     #[test]

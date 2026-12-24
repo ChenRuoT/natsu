@@ -63,7 +63,7 @@ fn load_rates(store: &natsu_core::store::Store, imported: Option<&str>) -> Rates
 }
 
 /// Turns since `since`, read on a WAL reader so the writer stays free.
-fn load_turns(
+pub(super) fn load_turns(
     store: &Database,
     since: i64,
     cancel: &Arc<AtomicBool>,
@@ -128,7 +128,7 @@ pub(crate) fn metric_accent(metric: Metric, alpha: f32) -> gpui::Hsla {
     }
 }
 
-fn range_label(range: Range) -> &'static str {
+pub(super) fn range_label(range: Range) -> &'static str {
     match range {
         Range::Day => tr("24 hours"),
         Range::Week => tr("7 days"),
