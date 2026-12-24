@@ -35,8 +35,8 @@ Notifications.setNotificationHandler({
 type Seen = Pick<SessionSummary, "busy" | "waiting">;
 /** Further and further apart, for a push token that didn't come. */
 const RETRY_MS = [5_000, 15_000, 45_000];
-/** Where a host's notification leads, once asked; null when nowhere any more. */
-type Target = { projectId: string; sessionId: string } | null;
+/** Where a computer's notification leads, once asked; null when nowhere any more. */
+type Target = Pick<NoticeData, "projectId" | "sessionId" | "monoId"> | null;
 const SESSION_CHANNEL = "sessions";
 
 /**

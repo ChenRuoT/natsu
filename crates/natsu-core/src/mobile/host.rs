@@ -2,6 +2,7 @@
 //! host pairs devices, serves the link and checks every request; the app
 //! answers them from its own state. No arbitrary app commands are exposed.
 use super::catalog::{recent_sessions, session_page};
+use super::notify::{Locale, Recipient};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use natsu_mobile_link::{now, Address, Gate, Identity, WatchSink, PORT, VERSION};
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,7 @@ pub const APP_METHODS: &[&str] = &[
     "mono.file",
     "mono.saveFile",
     "command.status",
+    "notification.resolve",
 ];
 /// Under the phone's own wait, so it hears why rather than timing out.
 const REPLY_WAIT: Duration = Duration::from_secs(25);
@@ -77,6 +79,8 @@ pub struct PushRegistration {
     pub token: String,
     #[serde(default)]
     pub disabled: Vec<String>,
+    #[serde(default)]
+    pub locale: Locale,
 }
 impl PushRegistration {
     /// Phones from before approvals and questions were separate categories
@@ -97,6 +101,10 @@ struct Config {
     open_router: bool,
     #[serde(default)]
     remote_address: String,
+    /// Notifications name the session and project and quote the reply. Off
+    /// until the user asks for it, also for who paired before it was a choice.
+    #[serde(default)]
+    push_details: bool,
     #[serde(default)]
     devices: Vec<Device>,
 }
@@ -106,6 +114,7 @@ impl Default for Config {
             enabled: false,
             open_router: true,
             remote_address: String::new(),
+            push_details: false,
             devices: Vec::new(),
         }
     }
@@ -122,6 +131,8 @@ pub struct Status {
     pub devices: Vec<Device>,
     pub open_router: bool,
     pub remote_address: String,
+    /// Whether notifications say what they are about.
+    pub push_details: bool,
     pub router_status: String,
     /// Why the service could not start, when it could not.
     pub error: Option<String>,
@@ -275,6 +286,10 @@ fn push_registration(params: &Value) -> Result<Option<PushRegistration>, String>
     Ok(Some(PushRegistration {
         token: token.clone(),
         disabled,
+        locale: match params["locale"].as_str() {
+            Some("zh-CN") => Locale::ZhCn,
+            _ => Locale::En,
+        },
     }))
 }
 
@@ -346,6 +361,7 @@ impl MobileHost {
             devices: inner.config.devices.clone(),
             open_router: inner.config.open_router,
             remote_address: inner.config.remote_address.clone(),
+            push_details: inner.config.push_details,
             router_status: inner.router_status.clone(),
             error: inner.error.clone(),
         }
@@ -383,6 +399,7 @@ impl MobileHost {
                 enabled,
                 open_router,
                 remote_address: remote_address.into(),
+                push_details: inner.config.push_details,
                 devices: inner.config.devices.clone(),
             };
             self.save(&config)?;
@@ -469,8 +486,8 @@ impl MobileHost {
         Ok(())
     }
 
-    /// The push tokens of paired phones that take `category`.
-    pub fn push_tokens(&self, category: &str) -> Vec<String> {
+    /// The paired phones that take `category`.
+    pub fn push_recipients(&self, category: &str) -> Vec<Recipient> {
         let Ok(inner) = self.inner.lock() else {
             return Vec::new();
         };
@@ -483,8 +500,27 @@ impl MobileHost {
             .iter()
             .filter_map(|device| device.push.as_ref())
             .filter(|push| push.takes(category))
-            .map(|push| push.token.clone())
+            .map(|push| Recipient {
+                token: push.token.clone(),
+                locale: push.locale,
+            })
             .collect()
+    }
+
+    /// Whether notifications may say what they are about.
+    pub fn push_details(&self) -> bool {
+        self.inner
+            .lock()
+            .is_ok_and(|inner| inner.config.push_details)
+    }
+
+    pub fn set_push_details(&self, on: bool) -> Result<(), String> {
+        let mut inner = self.inner.lock().map_err(unavailable)?;
+        let mut config = inner.config.clone();
+        config.push_details = on;
+        self.save(&config)?;
+        inner.config = config;
+        Ok(())
     }
 
     /// Drops tokens Expo says no longer reach a phone, as when the app was
@@ -1157,37 +1193,45 @@ mod tests {
         assert!(register(json!({"token":"https://example.com"}))
             .await
             .is_err());
+        let tokens = |category: &str| -> Vec<String> {
+            let phones = host.push_recipients(category);
+            phones.into_iter().map(|phone| phone.token).collect()
+        };
         register(json!({"token":"ExponentPushToken[abc]","disabled":["agentFinished"]}))
             .await
             .unwrap();
-        assert_eq!(
-            host.push_tokens("agentApproval"),
-            ["ExponentPushToken[abc]"]
-        );
-        assert!(host.push_tokens("agentFinished").is_empty());
+        // An app that names no language, as before there was a choice.
+        assert_eq!(host.push_recipients("agentApproval")[0].locale, Locale::En);
+        assert_eq!(tokens("agentApproval"), ["ExponentPushToken[abc]"]);
+        assert!(tokens("agentFinished").is_empty());
         register(json!({"token":"ExponentPushToken[abc]","disabled":["agentApproval"]}))
             .await
             .unwrap();
-        assert!(host.push_tokens("agentApproval").is_empty());
-        assert_eq!(
-            host.push_tokens("agentQuestion"),
-            ["ExponentPushToken[abc]"]
-        );
+        assert!(tokens("agentApproval").is_empty());
+        assert_eq!(tokens("agentQuestion"), ["ExponentPushToken[abc]"]);
         // An older phone names the two as one.
         register(json!({"token":"ExponentPushToken[abc]","disabled":["agentInput"]}))
             .await
             .unwrap();
-        assert!(host.push_tokens("agentApproval").is_empty());
-        assert!(host.push_tokens("agentQuestion").is_empty());
-        assert_eq!(
-            host.push_tokens("agentFinished"),
-            ["ExponentPushToken[abc]"]
-        );
-        let saved = std::fs::read_to_string(&host.path).unwrap();
-        assert!(saved.contains("ExponentPushToken[abc]"));
+        assert!(tokens("agentApproval").is_empty());
+        assert!(tokens("agentQuestion").is_empty());
+        assert_eq!(tokens("agentFinished"), ["ExponentPushToken[abc]"]);
+        register(json!({"token":"ExponentPushToken[abc]","locale":"zh-CN"}))
+            .await
+            .unwrap();
+        // Details are off until asked for, and other settings leave them be.
+        assert!(!host.push_details());
+        host.set_push_details(true).unwrap();
+        host.configure(false, false, "").unwrap();
+        assert!(host.status().push_details);
+        let saved: Config = serde_json::from_slice(&std::fs::read(&host.path).unwrap()).unwrap();
+        assert!(saved.push_details);
+        let push = saved.devices[0].push.as_ref().unwrap();
+        assert_eq!(push.token, "ExponentPushToken[abc]");
+        assert_eq!(push.locale, Locale::ZhCn);
         host.forget_push_tokens(&["ExponentPushToken[abc]".into()])
             .unwrap();
-        assert!(host.push_tokens("agentFinished").is_empty());
+        assert!(tokens("agentFinished").is_empty());
         std::fs::remove_dir_all(host.path.parent().unwrap()).unwrap();
     }
 }

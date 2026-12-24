@@ -250,6 +250,7 @@ impl Shell {
                 SettingsEvent::MobilePair => this.pair_mobile(cx),
                 SettingsEvent::MobileCancelInvite => this.mobile_cancel_invite(cx),
                 SettingsEvent::MobileRevoke(id) => this.mobile_revoke(id, cx),
+                SettingsEvent::MobilePushDetails(on) => this.mobile_push_details(*on, cx),
                 SettingsEvent::DirectAccessChanged => this.publish_mobile_catalog(cx),
             },
         ));

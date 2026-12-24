@@ -341,6 +341,17 @@ it.each([
 });
 
 it.each([
+  ["a session", { projectId: "p", sessionId: "s" }, session],
+  ["a Mono", { monoId: "m" }, { pathname: "/mono/[monoId]", params: { monoId: "m" } }],
+  ["a Mono's habit run", { monoId: "m", projectId: "p", sessionId: "s" }, { pathname: "/session", params: session.params }],
+])("opens %s that a computer names only when asked", async (_name, target, route) => {
+  state.command.mockResolvedValue(target);
+  await tap({ node: "desktop", ref: "opaque" });
+  expect(state.command).toHaveBeenCalledWith("notification.resolve", { ref: "opaque" });
+  expect(state.navigate.mock.calls).toEqual([["push", route]]);
+});
+
+it.each([
   ["a host no longer paired", { node: "stranger", ref: "opaque" }],
   ["a session that is gone", { node: "desktop", ref: "opaque" }],
 ])("says why a notification from %s opens nothing", async (_name, data) => {

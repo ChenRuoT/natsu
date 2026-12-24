@@ -737,6 +737,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Get the iPhone app on TestFlight", "在 TestFlight 上获取 iPhone 应用"),
     ("Get the iPhone app", "获取 iPhone 应用"),
     ("Pair phone", "配对手机"),
+    ("Show details in notifications", "在通知中显示详情"),
+    ("Phone notifications include the session title, project name and a reply excerpt. These pass through Expo’s push service and can appear on the lock screen.", "手机通知会包含会话标题、项目名称和回复摘要。这些内容会经过 Expo 推送服务，并可能显示在锁屏上。"),
     ("Your phones can reach this desktop.", "你的手机可以连接到此桌面端。"),
     ("Your phones can’t connect because this desktop isn’t accepting connections right now.", "此桌面端目前不接受连接，你的手机无法连接。"),
     ("Accept connections", "接受连接"),

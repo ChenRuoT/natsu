@@ -513,6 +513,23 @@ impl SettingsView {
                 Some(description),
                 controls,
             ))
+            .child(self.row(
+                None,
+                false,
+                tr("Show details in notifications"),
+                Some(
+                    tr("Phone notifications include the session title, project name and a reply excerpt. These pass through Expo’s push service and can appear on the lock screen.")
+                        .into(),
+                ),
+                vec![self.toggle(
+                    "mobile-push-details",
+                    tr("Show details in notifications"),
+                    status.push_details,
+                    false,
+                    cx,
+                    |_, on, cx| cx.emit(SettingsEvent::MobilePushDetails(on)),
+                )],
+            ))
             .into_any_element()
     }
 
@@ -1435,6 +1452,53 @@ mod tests {
             .update(visual, |view, _, _| assert_eq!(view.cancellations, 1))
             .unwrap();
         assert!(visual.debug_bounds("mobile-pair-dialog").is_none());
+    }
+
+    #[gpui::test]
+    fn notification_details_are_off_until_the_switch_asks_for_them(cx: &mut TestAppContext) {
+        let window = preview(cx);
+        let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = asked.clone();
+        let events = window
+            .update(cx, |preview, _, cx| {
+                preview.settings.update(cx, |view, cx| {
+                    view.ctx.mobile_invite = None;
+                    view.ctx.mobile.as_mut().unwrap().devices = vec![natsu_core::mobile::Device {
+                        id: "1".into(),
+                        name: "Pixel".into(),
+                        fingerprint: "pixel".into(),
+                        push: None,
+                    }];
+                    cx.notify();
+                });
+                cx.subscribe(&preview.settings, move |_, _, event, _| {
+                    if let SettingsEvent::MobilePushDetails(on) = event {
+                        seen.borrow_mut().push(*on);
+                    }
+                })
+            })
+            .unwrap();
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        for on in [false, true] {
+            window
+                .update(visual, |preview, _, cx| {
+                    preview.settings.update(cx, |view, cx| {
+                        view.ctx.mobile.as_mut().unwrap().push_details = on;
+                        view.scroll.scroll_to_bottom();
+                        cx.notify();
+                    })
+                })
+                .unwrap();
+            visual.run_until_parked();
+            let switch = visual
+                .debug_bounds("settings-toggle-mobile-push-details")
+                .unwrap();
+            visual.simulate_click(switch.center(), Default::default());
+            visual.run_until_parked();
+        }
+        // It asks for the opposite of what is set.
+        assert_eq!(*asked.borrow(), [true, false]);
+        drop(events);
     }
 
     #[test]
