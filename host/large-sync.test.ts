@@ -97,7 +97,7 @@ async function setup() {
     store.close();
     rmSync(directory, { recursive: true, force: true });
   });
-  const { sessionId } = engine.command({
+  const { sessionId } = await engine.command({
     type: "create",
     commandId: "create",
     projectId: project.id,
@@ -171,7 +171,7 @@ it(
     // A follow-up turn streams into the large session; only new blocks move.
     desktop.methods = [];
     desktop.largest = 0;
-    s.engine.command({
+    await s.engine.command({
       type: "send",
       commandId: "follow-up",
       sessionId: s.sessionId,

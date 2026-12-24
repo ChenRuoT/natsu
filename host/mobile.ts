@@ -6,7 +6,6 @@ import {
   verify,
 } from "node:crypto";
 import { hostname } from "node:os";
-import { statSync } from "node:fs";
 import type {
   HostModelCatalog,
   HostSession,
@@ -36,7 +35,7 @@ import { mobileUsageLimit } from "../src/features/sessions/model/usageLimit";
 import type { HostStore } from "./store";
 import { settledApproval, type HostEngine } from "./engine";
 import { readProject, runGitAction } from "./mobile-project";
-import { MAX_REMOTE_ATTACHMENT_BYTES, attachmentPath, writeAttachmentChunk } from "./attachments";
+import { MAX_REMOTE_ATTACHMENT_BYTES, writeAttachmentBuffer } from "./attachments";
 
 /** What a phone's commands run on: the host's engine and its providers. */
 export type MobileRuntime = {
@@ -44,7 +43,6 @@ export type MobileRuntime = {
   providers: RemoteProvider[];
   models: (projectId?: string) => Promise<HostModelCatalog>;
 };
-const ATTACHMENT_CHUNK = 384 * 1024;
 
 /**
  * Direct phone access to this host (Natsu Mesh, #190). A thin Rust relay
@@ -679,19 +677,22 @@ export class HostMobile {
       }
       case "conversation.send": {
         const sessionId = this.session(String(params.conversationId ?? "")).session.id;
-        engine.command({
+        const attachments = await this.attachments(params.attachments, commandId);
+        this.stillPaired(device);
+        await engine.command({
           type: "send",
           commandId,
           sessionId,
           text: typeof params.text === "string" ? params.text : "",
-          ...this.attachments(params.attachments, commandId),
+          ...attachments,
         });
         return null;
       }
       case "session.start": {
         const choice = await this.choice(String(params.projectId ?? ""), undefined, params);
+        const attachments = await this.attachments(params.attachments, commandId);
         this.stillPaired(device);
-        const { sessionId } = engine.command({
+        const { sessionId } = await engine.command({
           type: "create",
           commandId: `${commandId}:create`,
           projectId: String(params.projectId ?? ""),
@@ -700,12 +701,12 @@ export class HostMobile {
           modelSettings: choice.modelSettings,
           runtimeMode: choice.runtimeMode,
         });
-        engine.command({
+        await engine.command({
           type: "send",
           commandId: `${commandId}:send`,
           sessionId,
           text: typeof params.text === "string" ? params.text : "",
-          ...this.attachments(params.attachments, commandId),
+          ...attachments,
         });
         return { sessionId };
       }
@@ -715,7 +716,7 @@ export class HostMobile {
           throw new Error("A host session keeps its provider; start a new session to switch");
         const choice = await this.choice(value.projectId, value, params);
         this.stillPaired(device);
-        engine.command({
+        await engine.command({
           type: "configure",
           commandId,
           sessionId: value.session.id,
@@ -730,7 +731,7 @@ export class HostMobile {
         // The turn the phone saw, when it says; a Stop never ends a later turn.
         const runId = text(params.runId) ?? value.runId;
         if (value.status !== "running" || !runId || runId !== value.runId) return null;
-        engine.command({ type: "cancel", commandId, sessionId: value.session.id, runId });
+        await engine.command({ type: "cancel", commandId, sessionId: value.session.id, runId });
         return null;
       }
       case "session.decideApproval": {
@@ -750,7 +751,7 @@ export class HostMobile {
           throw new Error("This agent cannot allow a single request; decide on the desktop");
         if (decision === "allow" && !prompt.complete)
           throw new Error("The full request cannot be shown here; decide on the desktop");
-        engine.command(
+        await engine.command(
           {
             type: "approve",
             commandId,
@@ -768,7 +769,7 @@ export class HostMobile {
         const question = value.session.pendingQuestion;
         if (!question || question.requestId !== params.requestId || !value.runId)
           throw new Error("This question was already answered");
-        engine.command({
+        await engine.command({
           type: "answer",
           commandId,
           sessionId: value.session.id,
@@ -786,10 +787,10 @@ export class HostMobile {
    * The phone's inline attachments as host uploads. IDs come from the command,
    * so a retried command rewrites the same files byte for byte.
    */
-  private attachments(value: unknown, commandId: string) {
+  private async attachments(value: unknown, commandId: string) {
     if (value === undefined) return {};
     if (!Array.isArray(value) || value.length > 20) throw new Error("Invalid attachments");
-    const attachments = value.map((entry, index) => {
+    const parsed = value.map((entry, index) => {
       const item = record(entry);
       const name = text(item.name, 255);
       const mimeType = text(item.mimeType, 128);
@@ -799,29 +800,17 @@ export class HostMobile {
       if (bytes.length > MAX_REMOTE_ATTACHMENT_BYTES) throw new Error("Attachment is too large");
       const hash = createHash("sha256").update(`${commandId}:${index}`).digest("hex");
       const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-      let written = 0;
-      try {
-        written = statSync(attachmentPath(this.store, id)).size;
-      } catch {
-        /* not uploaded yet */
-      }
-      if (written !== bytes.length)
-        for (let offset = 0; offset < bytes.length || offset === 0; offset += ATTACHMENT_CHUNK) {
-          writeAttachmentChunk(this.store, {
-            id,
-            offset,
-            size: bytes.length,
-            data: bytes.subarray(offset, offset + ATTACHMENT_CHUNK).toString("base64"),
-          });
-          if (bytes.length === 0) break;
-        }
       const kind = mimeType.startsWith("image/")
         ? "image"
         : mimeType.startsWith("audio/")
           ? "audio"
           : "file";
-      return { id, name, mimeType, kind, size: bytes.length };
+      return { id, name, mimeType, kind, size: bytes.length, bytes };
     });
+    await Promise.all(
+      parsed.map((item) => writeAttachmentBuffer(this.store, item.id, item.bytes)),
+    );
+    const attachments = parsed.map(({ bytes: _bytes, ...meta }) => meta);
     return attachments.length ? { attachments } : {};
   }
 

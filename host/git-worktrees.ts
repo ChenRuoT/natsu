@@ -1,6 +1,5 @@
-import { execFile, execFileSync } from "node:child_process";
-import { existsSync, realpathSync, statSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { access, mkdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 
@@ -11,9 +10,20 @@ const options = (cwd: string) => ({
   maxBuffer: 1024 * 1024,
 });
 
-function available(path: string): boolean {
+async function resolveDirectory(path: string): Promise<string | null> {
   try {
-    return statSync(path).isDirectory();
+    const info = await stat(path);
+    if (!info.isDirectory()) return null;
+    return await realpath(path);
+  } catch {
+    return null;
+  }
+}
+
+async function pathExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
   } catch {
     return false;
   }
@@ -50,43 +60,6 @@ function parse(text: string): HostWorktree[] {
   return trees;
 }
 
-function registeredSync(cwd: string): HostWorktree[] {
-  const output = execFileSync(
-    "git",
-    ["worktree", "list", "--porcelain", "-z"],
-    {
-      ...options(cwd),
-      encoding: "utf8",
-    },
-  );
-  return parse(output).map((tree) => ({
-    ...tree,
-    path: available(tree.path) ? realpathSync.native(tree.path) : tree.path,
-  }));
-}
-
-export function resolveHostWorktree(
-  projectCwd: string,
-  requested: unknown,
-): string {
-  if (requested == null || requested === "" || requested === projectCwd)
-    return projectCwd;
-  if (
-    typeof requested !== "string" ||
-    requested.includes("\0") ||
-    requested.length > 4096
-  )
-    throw new Error("Invalid working copy");
-  const actual = available(requested) ? realpathSync.native(requested) : requested;
-  if (actual === projectCwd) return projectCwd;
-  const target = registeredSync(projectCwd).find(
-    (tree) => tree.path === actual,
-  );
-  if (!target || !available(target.path))
-    throw new Error("Choose an available worktree of this project");
-  return realpathSync.native(target.path);
-}
-
 export async function resolveHostWorktreeAsync(
   projectCwd: string,
   requested: unknown,
@@ -99,7 +72,7 @@ export async function resolveHostWorktreeAsync(
     requested.length > 4096
   )
     throw new Error("Invalid working copy");
-  const actual = available(requested) ? realpathSync.native(requested) : requested;
+  const actual = (await resolveDirectory(requested)) ?? requested;
   if (actual === projectCwd) return projectCwd;
   const listed = await hostWorktrees(projectCwd);
   if (!listed.worktrees.some((tree) => tree.path === actual && !tree.missing))
@@ -113,11 +86,16 @@ export async function hostWorktrees(cwd: string): Promise<HostWorktrees> {
     ["worktree", "list", "--porcelain", "-z"],
     options(cwd),
   );
-  const worktrees = parse(stdout).map((tree) => ({
-    ...tree,
-    path: available(tree.path) ? realpathSync.native(tree.path) : tree.path,
-    missing: !available(tree.path),
-  }));
+  const worktrees = await Promise.all(
+    parse(stdout).map(async (tree) => {
+      const resolved = await resolveDirectory(tree.path);
+      return {
+        ...tree,
+        path: resolved ?? tree.path,
+        missing: resolved === null,
+      };
+    }),
+  );
   const main = worktrees[0];
   if (!main) throw new Error("No working copies found");
   return {
@@ -155,7 +133,7 @@ export async function createHostWorktree(
     );
   const slug = `wt-${branch.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
   const path = join(listed.defaultRoot, slug);
-  if (existsSync(path))
+  if (await pathExists(path))
     throw new Error(`${path} already exists. Choose another branch name.`);
   const refs = (
     await exec(

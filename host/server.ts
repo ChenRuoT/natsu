@@ -423,15 +423,15 @@ export function createHostServer(
             break;
           }
           case "commands.dispatch":
-            result = engine.command(params, {
+            result = await engine.command(params, {
               device: engine.store.deviceName(token) ?? "Desktop",
             });
             break;
           case "attachments.upload":
-            result = writeAttachmentChunk(engine.store, params);
+            result = await writeAttachmentChunk(engine.store, params);
             break;
           case "attachments.read":
-            result = readAttachmentChunk(engine.store, params);
+            result = await readAttachmentChunk(engine.store, params);
             break;
           case "devices.revokeSelf":
             // Only the caller's own credential. Sessions and other devices
