@@ -89,15 +89,63 @@ pub fn model_key(provider: &str, model: Option<&str>) -> String {
     serde_json::to_string(&(provider, model)).unwrap_or_default()
 }
 
-/// A model's blended USD rates per million tokens, as typed.
+/// Which field of a model's [`Rate`] is being read or updated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RateField {
+    Input,
+    Output,
+    CacheRead,
+    CacheWrite,
+}
+
+/// A model's USD rates per million tokens, as typed. `cache_read` and
+/// `cache_write` are optional overrides; when blank, provider defaults apply.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rate {
     pub input: String,
     pub output: String,
+    pub cache_read: String,
+    pub cache_write: String,
+}
+impl Rate {
+    pub fn field(&self, field: RateField) -> &str {
+        match field {
+            RateField::Input => &self.input,
+            RateField::Output => &self.output,
+            RateField::CacheRead => &self.cache_read,
+            RateField::CacheWrite => &self.cache_write,
+        }
+    }
+    pub fn field_mut(&mut self, field: RateField) -> &mut String {
+        match field {
+            RateField::Input => &mut self.input,
+            RateField::Output => &mut self.output,
+            RateField::CacheRead => &mut self.cache_read,
+            RateField::CacheWrite => &mut self.cache_write,
+        }
+    }
+}
+
+/// Default `(cache_read, cache_write)` multipliers relative to the model's
+/// uncached input rate.
+pub fn default_cache_multipliers(provider: &str, model: Option<&str>) -> (f64, f64) {
+    let is_claude =
+        provider == "claude" || model.is_some_and(|m| m.to_ascii_lowercase().contains("claude"));
+    let write = if is_claude { 1.25 } else { 1.0 };
+    (0.1, write)
+}
+
+fn parse_rate_number(text: &str) -> Option<f64> {
+    let text = text.trim();
+    (!text.is_empty())
+        .then(|| text.parse::<f64>().ok())
+        .flatten()
+        .filter(|v| v.is_finite() && *v >= 0.)
 }
 
 /// Custom rates by model key, in the desktop's saved shape:
-/// `{"[\"claude\",\"claude:opus\"]": {"input": "15", "output": "75"}}`.
+/// `{"[\"claude\",\"claude:opus\"]": {"input": "15", "output": "75"}}`,
+/// with optional `cacheRead` / `cacheWrite` USD per million token overrides.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rates(pub BTreeMap<String, Rate>);
 impl Rates {
@@ -123,6 +171,8 @@ impl Rates {
                         Rate {
                             input: text(entry, "input"),
                             output: text(entry, "output"),
+                            cache_read: text(entry, "cacheRead"),
+                            cache_write: text(entry, "cacheWrite"),
                         },
                     )
                 })
@@ -134,10 +184,16 @@ impl Rates {
             .0
             .iter()
             .map(|(key, rate)| {
-                (
-                    key.clone(),
-                    serde_json::json!({"input": rate.input, "output": rate.output}),
-                )
+                let mut obj = Map::new();
+                obj.insert("input".into(), Value::String(rate.input.clone()));
+                obj.insert("output".into(), Value::String(rate.output.clone()));
+                if !rate.cache_read.is_empty() {
+                    obj.insert("cacheRead".into(), Value::String(rate.cache_read.clone()));
+                }
+                if !rate.cache_write.is_empty() {
+                    obj.insert("cacheWrite".into(), Value::String(rate.cache_write.clone()));
+                }
+                (key.clone(), Value::Object(obj))
             })
             .collect();
         Value::Object(map).to_string()
@@ -145,27 +201,61 @@ impl Rates {
     pub fn get(&self, key: &str) -> Option<&Rate> {
         self.0.get(key)
     }
-    /// `updateRate`: set one field, keeping the other.
+    /// `updateRate`: set input or output, keeping the other fields.
     pub fn set(&mut self, key: &str, input: bool, value: String) {
-        let rate = self.0.entry(key.to_owned()).or_default();
-        if input {
-            rate.input = value;
-        } else {
-            rate.output = value;
-        }
+        self.set_field(
+            key,
+            if input {
+                RateField::Input
+            } else {
+                RateField::Output
+            },
+            value,
+        );
     }
-    /// The USD cost of `input` and `output` tokens, when both rates are
-    /// non-negative numbers.
-    fn estimate(&self, key: &str, input: f64, output: f64) -> Option<f64> {
+    /// Set any single rate field, keeping the other fields.
+    pub fn set_field(&mut self, key: &str, field: RateField, value: String) {
+        *self.0.entry(key.to_owned()).or_default().field_mut(field) = value;
+    }
+    /// Default `(cache_read, cache_write)` USD per million tokens derived from
+    /// the model's typed input rate and provider defaults.
+    pub fn default_cache_rates(
+        &self,
+        key: &str,
+        provider: &str,
+        model: Option<&str>,
+    ) -> Option<(f64, f64)> {
+        let input_rate = parse_rate_number(&self.0.get(key)?.input)?;
+        let (read_mult, write_mult) = default_cache_multipliers(provider, model);
+        Some((input_rate * read_mult, input_rate * write_mult))
+    }
+    /// Undiscounted list-price cost and cache-adjusted actual cost in USD,
+    /// when both input and output rates are non-negative numbers.
+    #[allow(clippy::too_many_arguments)]
+    fn estimate_breakdown(
+        &self,
+        key: &str,
+        provider: &str,
+        model: Option<&str>,
+        fresh_input: f64,
+        reads: f64,
+        writes: f64,
+        output: f64,
+    ) -> Option<(f64, f64)> {
         let rate = self.0.get(key)?;
-        let number = |text: &str| {
-            let text = text.trim();
-            (!text.is_empty())
-                .then(|| text.parse::<f64>().ok())
-                .flatten()
-                .filter(|v| v.is_finite() && *v >= 0.)
-        };
-        Some((input * number(&rate.input)? + output * number(&rate.output)?) / 1e6)
+        let input_rate = parse_rate_number(&rate.input)?;
+        let output_rate = parse_rate_number(&rate.output)?;
+        let (read_mult, write_mult) = default_cache_multipliers(provider, model);
+        let read_rate = parse_rate_number(&rate.cache_read).unwrap_or(input_rate * read_mult);
+        let write_rate = parse_rate_number(&rate.cache_write).unwrap_or(input_rate * write_mult);
+        let total_input = fresh_input + reads + writes;
+        let list = (total_input * input_rate + output * output_rate) / 1e6;
+        let actual = (fresh_input * input_rate
+            + reads * read_rate
+            + writes * write_rate
+            + output * output_rate)
+            / 1e6;
+        Some((list, actual))
     }
 }
 
@@ -250,9 +340,16 @@ pub struct Totals {
     /// Input of turns that report their cache, the cache rate's denominator.
     pub eligible: f64,
     pub reported: f64,
+    /// Undiscounted estimated cost (all input tokens priced at the input rate).
     pub estimated: f64,
+    /// Cache-adjusted estimated cost (cache reads and writes priced at their rates).
+    pub actual_estimated: f64,
+    /// Net cache savings (`estimated - actual_estimated`) across priced turns.
+    pub savings: f64,
     pub turns: u64,
     pub priced: u64,
+    /// Estimated turns that report cache reads or writes.
+    pub cache_priced: u64,
     /// Output of priced turns, the denominator for cost per unit of output.
     pub priced_output: f64,
 }
@@ -260,12 +357,37 @@ impl Totals {
     pub fn tokens(&self) -> f64 {
         self.input + self.output
     }
+    /// Undiscounted cost (reported + undiscounted estimates).
     pub fn cost(&self) -> Option<f64> {
         (self.priced > 0).then_some(self.reported + self.estimated)
+    }
+    /// Cache-adjusted actual cost (reported + cache-discounted estimates).
+    pub fn actual_cost(&self) -> Option<f64> {
+        (self.priced > 0).then_some(self.reported + self.actual_estimated)
+    }
+    /// Either actual or undiscounted cost depending on `actual`.
+    pub fn cost_for(&self, actual: bool) -> Option<f64> {
+        if actual {
+            self.actual_cost()
+        } else {
+            self.cost()
+        }
+    }
+    /// Either actual or undiscounted estimated cost depending on `actual`.
+    pub fn estimated_for(&self, actual: bool) -> f64 {
+        if actual {
+            self.actual_estimated
+        } else {
+            self.estimated
+        }
     }
     /// Cache hit rate in percent.
     pub fn cache_rate(&self) -> Option<f64> {
         (self.eligible > 0.).then(|| 100. * self.reads / self.eligible)
+    }
+    /// Net USD saved by prompt caching across cache-reporting estimated turns.
+    pub fn cache_savings(&self) -> Option<f64> {
+        (self.cache_priced > 0).then_some(self.savings)
     }
     fn add(&mut self, turn: &Counted) {
         self.input += turn.input;
@@ -281,7 +403,13 @@ impl Totals {
             if turn.reported {
                 self.reported += cost;
             } else {
+                let actual = turn.actual_cost.unwrap_or(cost);
                 self.estimated += cost;
+                self.actual_estimated += actual;
+                if turn.cache_reported || turn.writes > 0. {
+                    self.cache_priced += 1;
+                    self.savings += cost - actual;
+                }
             }
         }
     }
@@ -291,8 +419,10 @@ struct Counted {
     input: f64,
     output: f64,
     reads: f64,
+    writes: f64,
     cache_reported: bool,
     cost: Option<f64>,
+    actual_cost: Option<f64>,
     reported: bool,
 }
 
@@ -360,22 +490,38 @@ pub fn summarize<Tz: TimeZone>(
             continue;
         }
         let m = &row.metrics;
+        let raw_input = m.input_tokens.unwrap_or(0.);
         let reads = m.cache_read_tokens.unwrap_or(0.);
-        let input = m.input_tokens.unwrap_or(0.)
-            + m.cache_write_tokens.unwrap_or(0.)
-            + if row.provider == "codex" { 0. } else { reads };
+        let writes = m.cache_write_tokens.unwrap_or(0.);
+        let (fresh_input, effective_reads, input) = if row.provider == "codex" {
+            // Codex's `inputTokens` already includes `cacheReadTokens`.
+            let effective_reads = reads.min(raw_input).max(0.);
+            let fresh = (raw_input - effective_reads).max(0.);
+            (fresh, effective_reads, raw_input + writes)
+        } else {
+            (raw_input, reads, raw_input + writes + reads)
+        };
         let output = m.output_tokens.unwrap_or(0.);
         let key = model_key(&row.provider, row.model.as_deref());
-        let estimated = row
-            .model
-            .as_ref()
-            .and_then(|_| rates.estimate(&key, input, output));
+        let estimated = row.model.as_deref().and_then(|model| {
+            rates.estimate_breakdown(
+                &key,
+                &row.provider,
+                Some(model),
+                fresh_input,
+                effective_reads,
+                writes,
+                output,
+            )
+        });
         let counted = Counted {
             input,
             output,
             reads,
+            writes,
             cache_reported: m.cache_hit_percent.is_some() || reads > 0.,
-            cost: m.cost_usd.or(estimated),
+            cost: m.cost_usd.or_else(|| estimated.map(|(list, _)| list)),
+            actual_cost: m.cost_usd.or_else(|| estimated.map(|(_, actual)| actual)),
             reported: m.cost_usd.is_some(),
         };
         let bucket = if range.hourly() {
@@ -415,7 +561,9 @@ pub enum Metric {
     Input,
     Output,
     Cache,
+    Savings,
     Cost,
+    ActualCost,
 }
 impl Metric {
     pub const ALL: [Metric; 4] = [Metric::Input, Metric::Output, Metric::Cache, Metric::Cost];
@@ -423,13 +571,19 @@ impl Metric {
     pub fn stacked(self) -> bool {
         self != Metric::Cache
     }
+    /// Whether the metric is denominated in USD.
+    pub fn is_money(self) -> bool {
+        matches!(self, Metric::Savings | Metric::Cost | Metric::ActualCost)
+    }
 }
 
 /// `bucketValue`: `None` where the metric has nothing to measure.
 pub fn bucket_value(bucket: Option<&Totals>, metric: Metric) -> Option<f64> {
     match metric {
         Metric::Cache => bucket.and_then(Totals::cache_rate),
+        Metric::Savings => bucket.map_or(Some(0.), Totals::cache_savings),
         Metric::Cost => bucket.map_or(Some(0.), Totals::cost),
+        Metric::ActualCost => bucket.map_or(Some(0.), Totals::actual_cost),
         Metric::Input => Some(bucket.map_or(0., |b| b.input)),
         Metric::Output => Some(bucket.map_or(0., |b| b.output)),
     }
@@ -456,10 +610,21 @@ pub struct ModelEfficiency {
     pub speed: f64,
     pub speed_low: f64,
     pub speed_high: f64,
-    /// USD per thousand output tokens over priced turns.
+    /// USD per thousand output tokens over priced turns (undiscounted).
     pub cost: Option<f64>,
+    /// Cache-adjusted USD per thousand output tokens over priced turns.
+    pub actual_cost: Option<f64>,
     /// Input tokens read for each output token.
     pub load: Option<f64>,
+}
+impl ModelEfficiency {
+    pub fn cost_for(&self, actual: bool) -> Option<f64> {
+        if actual {
+            self.actual_cost
+        } else {
+            self.cost
+        }
+    }
 }
 
 pub fn model_efficiency(summary: &Summary) -> Vec<ModelEfficiency> {
@@ -482,6 +647,9 @@ pub fn model_efficiency(summary: &Summary) -> Vec<ModelEfficiency> {
                 speed_high: quantile(&sorted, 0.75),
                 cost: (totals.priced_output > 0.)
                     .then(|| (totals.reported + totals.estimated) / totals.priced_output * 1000.),
+                actual_cost: (totals.priced_output > 0.).then(|| {
+                    (totals.reported + totals.actual_estimated) / totals.priced_output * 1000.
+                }),
                 load: (totals.output > 0.).then(|| totals.input / totals.output),
             })
         })
@@ -495,9 +663,9 @@ pub enum Expense {
     Load,
 }
 impl Expense {
-    fn of(self, point: &ModelEfficiency) -> Option<f64> {
+    fn of(self, point: &ModelEfficiency, actual_cost: bool) -> Option<f64> {
         match self {
-            Expense::Cost => point.cost,
+            Expense::Cost => point.cost_for(actual_cost),
             Expense::Load => point.load,
         }
     }
@@ -531,18 +699,34 @@ pub struct FrontierPoint {
 impl FrontierPoint {
     /// The rival's expense on the same axis.
     pub fn rival_expense(&self, expense: Expense) -> Option<f64> {
-        self.rival.as_ref().and_then(|rival| expense.of(rival))
+        self.rival_expense_for(expense, false)
+    }
+    /// The rival's expense on the same axis, using actual or list cost.
+    pub fn rival_expense_for(&self, expense: Expense, actual_cost: bool) -> Option<f64> {
+        self.rival
+            .as_ref()
+            .and_then(|rival| expense.of(rival, actual_cost))
     }
 }
 
 /// Faster is better and a lower expense is better. Sorted by expense, so the
 /// `Frontier` points trace the staircase from lean and slow to costly and fast.
 pub fn efficiency_frontier(points: &[ModelEfficiency], expense: Expense) -> Vec<FrontierPoint> {
+    efficiency_frontier_for(points, expense, false)
+}
+
+/// Like [`efficiency_frontier`], choosing between undiscounted and cache-adjusted
+/// cost when `expense` is [`Expense::Cost`].
+pub fn efficiency_frontier_for(
+    points: &[ModelEfficiency],
+    expense: Expense,
+    actual_cost: bool,
+) -> Vec<FrontierPoint> {
     let placed: Vec<(&ModelEfficiency, f64)> = points
         .iter()
         .filter_map(|point| {
             expense
-                .of(point)
+                .of(point, actual_cost)
                 .filter(|value| *value > 0.)
                 .map(|value| (point, value))
         })

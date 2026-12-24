@@ -105,6 +105,7 @@ fn expense_text(format: Format, expense: Expense, value: f64) -> String {
 struct Plot {
     points: Vec<FrontierPoint>,
     expense: Expense,
+    actual_cost: bool,
     format: Format,
     active: Option<String>,
     selected: Option<String>,
@@ -153,7 +154,11 @@ impl Plot {
         );
         paint_text(
             if self.expense == Expense::Cost {
-                tr("Cost per 1K output tokens (USD)")
+                if self.actual_cost {
+                    tr("Actual cost per 1K output tokens (USD)")
+                } else {
+                    tr("Cost per 1K output tokens (USD)")
+                }
             } else {
                 tr("Input tokens read per output token")
             },
@@ -348,7 +353,7 @@ impl Plot {
 }
 
 impl UsageStats {
-    fn verdict(&self, p: &FrontierPoint, expense: Expense) -> String {
+    fn verdict(&self, p: &FrontierPoint, expense: Expense, actual_cost: bool) -> String {
         let format = self.format();
         match (p.status, &p.rival) {
             (Status::Sparse, _) => tr("Too few timed turns to compare.").into(),
@@ -366,7 +371,11 @@ impl UsageStats {
                     ("speed", &format.ratio(rival.speed / p.point.speed)),
                     (
                         "expense",
-                        &format.ratio(p.rival_expense(expense).unwrap_or(p.expense) / p.expense),
+                        &format.ratio(
+                            p.rival_expense_for(expense, actual_cost)
+                                .unwrap_or(p.expense)
+                                / p.expense,
+                        ),
                     ),
                 ],
             ),
@@ -375,10 +384,11 @@ impl UsageStats {
 
     pub(super) fn frontier(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let format = self.format();
+        let actual = self.cost_as_actual;
         let models: &[ModelEfficiency] = &self.figures.efficiency;
-        let priced = models.iter().any(|m| m.cost.is_some());
+        let priced = models.iter().any(|m| m.cost_for(actual).is_some());
         let expense = if priced { self.expense } else { Expense::Load };
-        let points = stats::efficiency_frontier(models, expense);
+        let points = stats::efficiency_frontier_for(models, expense, actual);
         let model_count = self
             .figures
             .summary
@@ -506,7 +516,11 @@ impl UsageStats {
                     tooltip_row(
                         None,
                         if expense == Expense::Cost {
-                            tr("Cost per 1K output")
+                            if actual {
+                                tr("Actual cost per 1K output")
+                            } else {
+                                tr("Cost per 1K output")
+                            }
                         } else {
                             tr("Input per output token")
                         },
@@ -519,7 +533,7 @@ impl UsageStats {
                         .border_t_1()
                         .border_color(content(0.1))
                         .text_color(content(0.6))
-                        .child(self.verdict(&p, expense))
+                        .child(self.verdict(&p, expense, actual))
                         .into_any_element(),
                 ];
                 tooltip(x, (y - 14.).min(BOTTOM - 120.), width, rows)
@@ -544,7 +558,7 @@ impl UsageStats {
                                 &[("value", &expense_text(format, expense, p.expense))],
                             )
                         },
-                        self.verdict(p, expense),
+                        self.verdict(p, expense, actual),
                     ]
                     .join(" · ")
                 })
@@ -552,6 +566,7 @@ impl UsageStats {
             let plot = Plot {
                 points,
                 expense,
+                actual_cost: actual,
                 format,
                 active,
                 selected: self.emphasis().map(str::to_owned),
