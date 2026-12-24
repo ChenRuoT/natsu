@@ -1006,7 +1006,7 @@ impl Protocol {
                             || usage.get("cache_read_input_tokens").is_some()
                             || usage.get("cache_creation_input_tokens").is_some();
                         metrics.cache_hit_percent = (cached && input > 0)
-                            .then(|| metrics.cache_read_tokens as f64 / input as f64 * 100.);
+                            .then_some(metrics.cache_read_tokens as f64 / input as f64 * 100.);
                         self.metrics = metrics;
                         if metrics.reported() {
                             events.push(Event::Metrics(metrics));
