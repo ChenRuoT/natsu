@@ -394,7 +394,7 @@ fn computes_cache_adjusted_actual_cost_and_savings_with_provider_defaults_and_ov
     rates.set(&claude_key, RateField::Output, "50".into());
     rates.set(&codex_key, RateField::Input, "2".into());
     rates.set(&codex_key, RateField::Output, "8".into());
-    let blank = |provider, model, field| rates.effective(provider, model, None, field);
+    let blank = |provider, model, field| rates.inherited(provider, model, None, field);
     assert_eq!(
         blank("claude", "claude:opus", RateField::CacheRead),
         Some(0.5)
@@ -645,4 +645,60 @@ fn dates_read_like_intl_in_english_and_chinese() {
     assert_eq!(en.weekday(at), "Sun");
     assert_eq!(zh.weekday(at), "周日");
     assert_eq!(en.clock(at), "09:05");
+}
+
+#[test]
+fn subagents_add_tokens_and_cost_to_their_model_but_no_turn() {
+    let used = |model: &str| {
+        with("c", |r| {
+            r.provider = "claude".into();
+            r.model = Some(model.into());
+            r.alias = claude_alias(model);
+            r.duration = None;
+            r.subagent = true;
+            r.metrics = Metrics {
+                input_tokens: Some(100.),
+                cache_read_tokens: Some(700.),
+                cache_write_tokens: Some(200.),
+                output_tokens: Some(50.),
+                ..Default::default()
+            };
+        })
+    };
+    let main = with("c", |r| {
+        r.provider = "claude".into();
+        r.model = Some("claude:claude-opus-5-5".into());
+        r.metrics.cost_usd = Some(1.);
+    });
+    let rows = vec![
+        main.clone(),
+        used("claude:claude-haiku-5-5"),
+        used("claude:claude-opus-5-5"),
+        // A fork of the chat repeats the turn and its subagents.
+        main,
+        used("claude:claude-haiku-5-5"),
+        used("claude:claude-opus-5-5"),
+    ];
+    let mut rates = Rates::default();
+    let haiku = model_key("claude", Some("claude:haiku"));
+    rates.set(&haiku, RateField::Input, "1".into());
+    rates.set(&haiku, RateField::Output, "5".into());
+    let summary = summarize(&Utc, &rows, 86_400_005, Range::Day, &rates);
+    let total = summary.total;
+    assert_eq!((total.turns, total.priced), (1, 1));
+    assert_eq!((total.input, total.output), (2130., 110.));
+    assert_eq!(total.subagents, 2100.);
+    let key = model_key("claude", Some("claude:claude-haiku-5-5"));
+    let model = summary.model(&key).unwrap();
+    assert_eq!((model.totals.turns, model.totals.priced), (0, 0));
+    assert!(model.speeds.is_empty());
+    // (1000 * 1 + 50 * 5) / 1e6
+    assert!((model.totals.cost().unwrap() - 0.00125).abs() < 1e-12);
+    // Five-minute cache writes: (100 + 700 * 0.1 + 200 * 1.25 + 50 * 5) / 1e6
+    assert!((model.totals.actual_cost().unwrap() - 0.00067).abs() < 1e-12);
+    // Without a rate for Opus only the reported cost of its turn counts.
+    let key = model_key("claude", Some("claude:claude-opus-5-5"));
+    let opus = summary.model(&key).unwrap();
+    assert_eq!((opus.totals.turns, opus.speeds.len()), (1, 1));
+    assert_eq!(opus.totals.cost(), Some(1.));
 }

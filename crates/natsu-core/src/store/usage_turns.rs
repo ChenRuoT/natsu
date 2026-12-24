@@ -18,12 +18,14 @@ fn metered(source: &str, block: &str, account: &str) -> String {
     'model', coalesce({block} ->> '$.turnModel.resolvedId', {block} ->> '$.turnModel.id'),
     'alias', {block} ->> '$.turnModel.id',
     'project', s.cwd, 'harness', s.harness, 'account', {account},
-    'metrics', json_extract({block}, '$.turnMetrics')) AS turn
+    'metrics', json_extract({block}, '$.turnMetrics'),
+    'subagents', json_extract({block}, '$.subagentMetrics')) AS turn
  FROM {source}
    AND s.updated_at >= ?1
    AND {block} ->> '$.role' = 'user'
    AND {block} ->> '$.startedAt' >= ?1
-   AND json_type({block}, '$.turnMetrics') = 'object'"
+   AND (json_type({block}, '$.turnMetrics') = 'object'
+     OR json_type({block}, '$.subagentMetrics') = 'array')"
     )
 }
 
@@ -33,7 +35,8 @@ fn metered(source: &str, block: &str, account: &str) -> String {
 fn query(account: &str, monos: bool) -> String {
     let mut sources = metered(
         "sessions s, json_each(s.blocks_json) b
- WHERE instr(s.blocks_json, '\"turnMetrics\"') > 0",
+ WHERE (instr(s.blocks_json, '\"turnMetrics\"') > 0
+     OR instr(s.blocks_json, '\"subagentMetrics\"') > 0)",
         "b.value",
         account,
     );
@@ -50,7 +53,8 @@ fn query(account: &str, monos: bool) -> String {
 }
 
 impl Store {
-    /// Metered user turns that started at or after `since` (Unix ms). The
+    /// Metered user turns that started at or after `since` (Unix ms), each
+    /// followed by an entry for every model its subagents used. The
     /// legacy prototype store keeps no desktop blocks and has none.
     pub fn usage_turns(&self, since: i64) -> Result<Vec<UsageTurn>, String> {
         self.usage_turns_cancellable(since, &Arc::new(AtomicBool::new(false)))
@@ -88,7 +92,7 @@ impl Store {
                 let value: serde_json::Value =
                     serde_json::from_str(&row.map_err(|e| e.to_string())?)
                         .map_err(|e| e.to_string())?;
-                turns.extend(UsageTurn::from_json(&value));
+                turns.extend(UsageTurn::with_subagents(&value));
             }
             Ok(turns)
         })();
@@ -218,6 +222,52 @@ mod tests {
         assert_eq!(turns[0].metrics.input_tokens, Some(7.));
         assert_eq!(turns[0].project, "/repo");
         assert_eq!(turns[0].account.as_deref(), Some("default"));
+    }
+
+    #[test]
+    fn subagents_follow_their_turn_under_their_own_models() {
+        let used = |model: &str| json!({"model":model,"inputTokens":3,"outputTokens":4,"cacheReadTokens":5,"cacheWriteTokens":6});
+        let (_dir, store) = store_with(&[(
+            "a",
+            "claude",
+            5_000,
+            json!([
+                {"id":"u1","role":"user","startedAt":2_000,"durationMs":4_000,
+                 "turnModel":{"harness":"claude","id":"claude:opus[1m]","resolvedId":"claude:claude-opus-5-5"},
+                 "turnMetrics":{"outputTokens":7},
+                 "subagentMetrics":[used("claude:claude-haiku-5-5"),used("claude:claude-opus-5-5")]},
+                // A stopped turn can have usage of its subagents alone.
+                {"id":"u2","role":"user","startedAt":3_000,"subagentMetrics":[used("claude:claude-haiku-5-5")]}
+            ]),
+        )]);
+        let turns = store.usage_turns(1_000).unwrap();
+        let rows: Vec<_> = turns
+            .iter()
+            .map(|turn| {
+                (
+                    turn.id.as_deref().unwrap(),
+                    turn.subagent,
+                    turn.model.as_deref().unwrap(),
+                    turn.alias.as_deref().unwrap(),
+                    turn.metrics.output_tokens,
+                    turn.duration,
+                )
+            })
+            .collect();
+        let haiku = ("claude:claude-haiku-5-5", "claude:haiku");
+        let opus = ("claude:claude-opus-5-5", "claude:opus[1m]");
+        assert_eq!(
+            rows,
+            [
+                ("u1", false, opus.0, opus.1, Some(7.), Some(4_000.)),
+                ("u1", true, haiku.0, haiku.1, Some(4.), None),
+                ("u1", true, opus.0, opus.1, Some(4.), None),
+                ("u2", true, haiku.0, haiku.1, Some(4.), None),
+            ]
+        );
+        assert_eq!(turns[1].metrics.cache_write_tokens, Some(6.));
+        assert_eq!(turns[1].project, "/repo");
+        assert_eq!(turns[1].account.as_deref(), Some("default"));
     }
 
     #[test]

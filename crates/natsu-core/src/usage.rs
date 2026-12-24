@@ -16,6 +16,7 @@ mod opencode;
 mod pi;
 pub mod quota_estimate;
 pub mod statistics;
+pub mod subagents;
 
 use crate::{catalog, provider::Kind};
 use serde_json::Value;

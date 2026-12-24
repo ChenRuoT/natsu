@@ -1,7 +1,10 @@
 //! Keep delegated traffic under its real parent, rather than merging it into
 //! the assistant's answer or allowing a child completion to finish the turn.
 use super::*;
-use crate::tool::tasks::{AgentRun, AgentStep, Panel, TaskList};
+use crate::{
+    agent::SubagentUsage,
+    tool::tasks::{AgentRun, AgentStep, Panel, TaskList},
+};
 
 #[derive(Default)]
 pub(super) struct Activities {
@@ -16,6 +19,8 @@ pub(super) struct Activities {
     pub(super) claude_tasks: Vec<BackgroundTask>,
     /// What the UI was last told the yielded turn is waiting on.
     pub(super) published: Vec<BackgroundTask>,
+    /// Each Codex child thread's last reported total and its calls this turn.
+    child_usage: std::collections::BTreeMap<String, (u64, TurnMetrics)>,
 }
 fn text(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| !s.trim().is_empty())
@@ -75,6 +80,13 @@ impl Protocol {
         let thread = text(&p["threadId"])
             .or_else(|| text(&p["thread_id"]))
             .or_else(|| text(&p["thread"]["id"]));
+        if let Some(child) = thread.filter(|thread| {
+            let main = self.activities.main_thread.as_deref();
+            method == "thread/tokenUsage/updated" && main.is_some_and(|main| main != *thread)
+        }) {
+            self.codex_child_usage(child, &p["tokenUsage"], events);
+            return true;
+        }
         if let Some(parent) = thread
             .and_then(|id| self.activities.owners.get(id))
             .cloned()
@@ -244,6 +256,30 @@ impl Protocol {
             }
         }
         true
+    }
+    /// A child thread reports its calls like the main one, under its own id.
+    fn codex_child_usage(&mut self, thread: &str, usage: &Value, events: &mut Vec<Event>) {
+        let total = usage["total"]["totalTokens"].as_u64().unwrap_or(0);
+        let child = self
+            .activities
+            .child_usage
+            .entry(thread.into())
+            .or_default();
+        if !usage["last"].is_object() || (total > 0 && total == child.0) {
+            return;
+        }
+        child.0 = total;
+        add_codex_call(&mut child.1, &usage["last"]);
+        let mut used = Vec::new();
+        for (thread, (_, metrics)) in &self.activities.child_usage {
+            let call = self.activities.owners.get(thread);
+            let model = match call.and_then(|id| self.tools.get(id)?.panel()) {
+                Some(Panel::Agent(run)) => run.model,
+                _ => None,
+            };
+            SubagentUsage::add(&mut used, model.as_deref(), *metrics);
+        }
+        events.push(Event::Subagents(used));
     }
     fn codex_child(&mut self, parent: &str, method: &str, params: &Value, events: &mut Vec<Event>) {
         if method == "thread/started" {
@@ -871,6 +907,43 @@ mod tests {
             panic!()
         };
         assert!(list.items.is_empty());
+    }
+    #[test]
+    fn codex_child_usage_is_kept_apart_by_model() {
+        let mut p = protocol(Kind::Codex);
+        p.activities.main_thread = Some("main".into());
+        spawn(&mut p);
+        let mut usage = |thread: &str, total: u64, input: u64| {
+            p.frame(json!({"method":"thread/tokenUsage/updated","params":{"threadId":thread,"tokenUsage":{
+                "last":{"inputTokens":input,"cachedInputTokens":input / 2,"outputTokens":3},
+                "total":{"totalTokens":total}}}}), &mut Vec::new())
+            .unwrap()
+        };
+        let used = |events: &[Event]| {
+            events.iter().find_map(|event| match event {
+                Event::Subagents(used) => Some(used.clone()),
+                _ => None,
+            })
+        };
+        let main = usage("main", 100, 90);
+        assert!(main.iter().any(|event| matches!(event, Event::Metrics(_))));
+        assert_eq!(used(&main), None);
+        let first = usage("child", 13, 10);
+        assert!(!first
+            .iter()
+            .any(|event| matches!(event, Event::Metrics(_) | Event::Context { .. })));
+        // A repeated total is the same call.
+        assert_eq!(used(&usage("child", 13, 10)), None);
+        usage("unknown", 5, 2);
+        let used = used(&usage("child", 36, 20)).unwrap();
+        let tokens = |used: &SubagentUsage| {
+            let m = used.metrics;
+            (m.input_tokens, m.cache_read_tokens, m.output_tokens)
+        };
+        assert_eq!(used[0].model.as_deref(), Some("child-model"));
+        assert_eq!(tokens(&used[0]), (30, 15, 6));
+        assert_eq!(used[1].model, None);
+        assert_eq!(tokens(&used[1]), (2, 1, 3));
     }
     #[test]
     fn claude_child_work_never_leaks_into_parent_answer_or_metrics() {

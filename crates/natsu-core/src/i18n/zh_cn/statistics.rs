@@ -46,6 +46,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Model usage", "模型用量"),
     ("Select a model to pick it out in the chart above.", "点选模型，可在上方图表中单独查看。"),
     ("Reported {reported} · Estimated {estimated}", "已上报 {reported} · 估算 {estimated}"),
+    ("Includes {tokens} tokens used by subagents.", "其中子 Agent 使用了 {tokens} tokens。"),
+    ("Used only by subagents", "仅由子 Agent 使用"),
     ("Turns", "回合"),
     ("Input", "输入"),
     ("Output", "输出"),

@@ -98,6 +98,8 @@ pub enum Event {
         window: Option<u64>,
     },
     Metrics(TurnMetrics),
+    /// What the turn's subagents have used so far, which `Metrics` leaves out.
+    Subagents(Vec<crate::agent::SubagentUsage>),
     Approval(Approval),
     ApprovalResolved(String),
     Question(crate::agent::Question),
@@ -337,6 +339,21 @@ struct Protocol {
     async_question_items: std::collections::HashSet<String>,
     async_answers: HashMap<String, (Value, String, Value, crate::agent::Question)>,
 }
+/// Add one Codex model call. Its input includes the cached tokens.
+fn add_codex_call(metrics: &mut TurnMetrics, call: &Value) {
+    let count = |key: &str| call[key].as_u64().unwrap_or(0);
+    metrics.input_tokens += count("inputTokens");
+    metrics.output_tokens += count("outputTokens");
+    metrics.cache_read_tokens += count("cachedInputTokens");
+    metrics.cache_write_tokens += count("cacheWriteInputTokens");
+    let cached =
+        call.get("cachedInputTokens").is_some() || call.get("cacheWriteInputTokens").is_some();
+    if cached && metrics.input_tokens > 0 {
+        let input = metrics.input_tokens + metrics.cache_write_tokens;
+        metrics.cache_hit_percent = Some(metrics.cache_read_tokens as f64 / input as f64 * 100.);
+    }
+}
+
 impl Protocol {
     fn new(request: Request) -> Self {
         Self {
@@ -690,26 +707,7 @@ impl Protocol {
                         let total = usage["total"]["totalTokens"].as_u64().unwrap_or(0);
                         if usage["last"].is_object() && (total == 0 || total != self.usage_total) {
                             self.usage_total = total;
-                            let last = &usage["last"];
-                            self.metrics.input_tokens += last["inputTokens"].as_u64().unwrap_or(0);
-                            self.metrics.output_tokens +=
-                                last["outputTokens"].as_u64().unwrap_or(0);
-                            self.metrics.cache_read_tokens +=
-                                last["cachedInputTokens"].as_u64().unwrap_or(0);
-                            self.metrics.cache_write_tokens +=
-                                last["cacheWriteInputTokens"].as_u64().unwrap_or(0);
-                            if (last.get("cachedInputTokens").is_some()
-                                || last.get("cacheWriteInputTokens").is_some())
-                                && self.metrics.input_tokens > 0
-                            {
-                                self.metrics.cache_hit_percent = Some(
-                                    self.metrics.cache_read_tokens as f64
-                                        / (self.metrics.input_tokens
-                                            + self.metrics.cache_write_tokens)
-                                            as f64
-                                        * 100.,
-                                );
-                            }
+                            add_codex_call(&mut self.metrics, &usage["last"]);
                             if self.metrics.reported() {
                                 events.push(Event::Metrics(self.metrics));
                             }

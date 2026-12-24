@@ -1105,8 +1105,26 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
         output_tokens: 10,
         ..Default::default()
     });
+    let used = |model: Option<&str>| crate::agent::SubagentUsage {
+        model: model.map(str::to_owned),
+        metrics: crate::agent::TurnMetrics {
+            output_tokens: 3,
+            ..Default::default()
+        },
+    };
+    receipt.subagents = vec![used(Some("small-model")), used(None)];
     store.save_agent_settings(session.id, &settings).unwrap();
     let source = store.shared_blocks(session.id).unwrap();
+    // Usage without a model of its own ran on the turn's.
+    assert_eq!(
+        source[0]["subagentMetrics"][0]["model"],
+        "codex:small-model"
+    );
+    assert_eq!(source[0]["subagentMetrics"][0]["outputTokens"], 3);
+    assert_eq!(
+        source[0]["subagentMetrics"][1]["model"],
+        "codex:actual-model-2"
+    );
     assert_eq!(
         source[0]["turnModel"],
         json!({"harness":"codex","id":"codex:actual-model","name":"Chosen Model","resolvedId":"codex:actual-model-2"})
@@ -1116,6 +1134,13 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
     assert_eq!(source[0]["turnMetrics"]["outputTokens"], 10);
     let restored = store.agent_settings(session.id).unwrap().unwrap();
     assert_eq!(restored.turns[&turn].completed_at, Some(5100));
+    assert_eq!(
+        restored.turns[&turn].subagents,
+        [
+            used(Some("codex:small-model")),
+            used(Some("codex:actual-model-2"))
+        ]
+    );
     assert_eq!(
         restored.turns[&turn].resolved_model.as_deref(),
         Some("codex:actual-model-2")

@@ -28,7 +28,14 @@ impl UsageStats {
         let narrow = self.narrow();
         let description = (!ranked.is_empty()).then(|| {
             let mut text = tr("Select a model to pick it out in the chart above.").to_owned();
-            if total.priced > 0 {
+            if total.subagents > 0. {
+                text.push(' ');
+                text.push_str(&tr_fmt(
+                    "Includes {tokens} tokens used by subagents.",
+                    &[("tokens", &format.compact(total.subagents))],
+                ));
+            }
+            if total.cost().is_some() {
                 text.push(' ');
                 text.push_str(&tr_fmt(
                     "Reported {reported} · Estimated {estimated}",
@@ -183,7 +190,12 @@ impl UsageStats {
                                     ),
                             ),
                     )
-                    .child(number("turns", m.turns.to_string(), None))
+                    .child(if m.turns > 0 {
+                        number("turns", m.turns.to_string(), None)
+                    } else {
+                        let tip = tr("Used only by subagents").to_owned();
+                        number("turns", "—".into(), Some(tip))
+                    })
                     .child(number(
                         "input",
                         format.compact(m.input),

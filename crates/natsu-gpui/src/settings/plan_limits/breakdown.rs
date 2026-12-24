@@ -132,7 +132,9 @@ fn metered(provider: &str) -> bool {
 
 /// `42 turns · 88% of input cached`.
 pub(super) fn turns_note(total: &Totals) -> String {
-    let turns = if total.turns == 1 {
+    let turns = if total.turns == 0 && total.subagents > 0. {
+        tr("Used only by subagents").to_owned()
+    } else if total.turns == 1 {
         tr("1 turn").to_owned()
     } else {
         tr_fmt("{count} turns", &[("count", &total.turns)])
@@ -308,7 +310,7 @@ impl PlanLimits {
                 Some(Ok(figures)) => figures,
             },
         };
-        if figures.total.turns == 0 {
+        if figures.total.turns == 0 && figures.total.subagents == 0. {
             return message(if selected.is_some() {
                 tr(
                     "Natsu saved no turns in this window. Use elsewhere on this account is not listed.",
@@ -586,7 +588,13 @@ fn tokens_cell(index: usize, totals: &Totals) -> Stateful<Div> {
 fn counts(totals: &Totals) -> [Div; 2] {
     let cached = totals.cache_rate();
     [
-        number(TURNS, totals.turns.to_string()),
+        number(
+            TURNS,
+            match totals.turns {
+                0 => "—".into(),
+                turns => turns.to_string(),
+            },
+        ),
         number(
             CACHED,
             cached.map_or_else(|| "—".into(), |rate| format!("{rate:.0}%")),

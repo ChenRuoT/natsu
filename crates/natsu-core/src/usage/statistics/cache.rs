@@ -17,7 +17,7 @@ pub(super) struct Multipliers {
 /// `model` is the id a turn recorded, such as `claude:claude-opus-5-5` or
 /// `codex:gpt-6.1-sol`. An alias without a version (`claude:opus`) counts as
 /// its family's current model. Unlisted models get the most common discount.
-pub(super) fn multipliers(provider: &str, model: &str) -> Multipliers {
+pub(super) fn multipliers(provider: &str, model: &str, subagent: bool) -> Multipliers {
     let model = model.to_ascii_lowercase();
     let since = |family: &str, first: (u32, u32)| {
         model
@@ -43,10 +43,14 @@ pub(super) fn multipliers(provider: &str, model: &str) -> Multipliers {
     } else {
         0.1
     };
-    // Claude Code's main conversation, the only usage a Claude turn records,
-    // writes one-hour caches (2x). A five-minute write costs 1.25x, as do
-    // the other vendors' writes.
-    let write = if provider == "claude" { 2. } else { 1.25 };
+    // Claude Code's main conversation writes one-hour caches (2x) and its
+    // subagents five-minute ones (1.25x), which is also what the other
+    // vendors' writes cost.
+    let write = if provider == "claude" && !subagent {
+        2.
+    } else {
+        1.25
+    };
     Multipliers { read, write }
 }
 
@@ -85,10 +89,18 @@ mod tests {
             ("pi", "pi:some/local-model", 0.1, 1.25),
         ] {
             assert_eq!(
-                multipliers(provider, model),
+                multipliers(provider, model, false),
                 Multipliers { read, write },
                 "{model}"
             );
         }
+        let subagent = multipliers("claude", "claude:claude-haiku-5-5", true);
+        assert_eq!(
+            subagent,
+            Multipliers {
+                read: 0.1,
+                write: 1.25
+            }
+        );
     }
 }
