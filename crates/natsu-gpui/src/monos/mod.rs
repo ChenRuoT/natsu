@@ -485,7 +485,8 @@ impl Monos {
     pub(crate) fn hidden_session(&self, id: i64) -> bool {
         self.is_mono_session(id)
             || self.roster.monos.iter().any(|m| {
-                !m.show_started_sessions_in_sidebar && m.launches.iter().any(|l| l.session_id == id)
+                !m.show_started_sessions_in_sidebar
+                    && m.launches.iter().any(|l| l.session_id == id && l.owned)
             })
     }
     pub(crate) fn set_preferences(

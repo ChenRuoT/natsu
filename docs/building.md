@@ -1,5 +1,7 @@
 # Build from source
 
+> **The Tauri app is pending removal.** The GPUI app is the only desktop app; build it with the [native guide](native/README.md). Everything on this page except [Natsu Native](#natsu-native) describes the legacy Tauri build, which takes [no further work](../AGENTS.md#desktop-policy-gpui-only-tauri-pending-removal).
+
 Natsu supports macOS, Linux, and Windows. You need Node.js 20+ and a current stable Rust toolchain. Install and sign in to at least one agent CLI using [provider setup](providers.md).
 
 ## Platform prerequisites
@@ -76,10 +78,10 @@ Updater artifacts, Developer ID signing and notarization, and the R2 feed are no
 
 Read [CONTRIBUTING.md](../CONTRIBUTING.md) for contribution guidelines and checks. The experimental remote host has its own [build and packaging instructions](remote-access.md#release-packaging).
 
-## Natsu Native preview
+## Natsu Native
 
-The experimental GPUI app uses a separate Cargo workspace. The production
-commands above continue to build React/Tauri.
+The GPUI desktop app uses a separate Cargo workspace. The commands above build
+only the legacy React/Tauri app.
 
 Requires Node.js 22+, stable Rust, and Xcode with macOS components on macOS.
 Native commands do not need npm dependencies installed.
@@ -100,8 +102,9 @@ open "crates/natsu-gpui/target/release/Natsu Native.app"
 ```
 
 The release app reads and writes your installed Natsu data. It is locally
-signed, without notarization or automatic updates. Linux/Windows GUI builds
-remain unverified.
+signed, without notarization or automatic updates. See
+[verification](native/verification.md) for what has been checked on each
+platform.
 
 See the [native guide](native/README.md) for data paths, output locations,
-fixtures and preview limitations.
+fixtures and limitations.

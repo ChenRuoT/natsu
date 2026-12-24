@@ -53,7 +53,7 @@
 
 Natsu 从 `PATH` 或你指定的路径查找 CLI，不捆绑第三方专有 Agent 程序，也不出售 Token。
 
-[从源码构建](docs/native/README.md) · [Tauri 构建](docs/building.md) · [Linux 安装](docs/install.md) · [远程会话](docs/remote-access.md) · [移动端](mobile/README.md) · [Agent 访问权限](docs/agent-access.md)
+[从源码构建](docs/native/README.md) · [旧版 Tauri 构建（待删除）](docs/building.md) · [Linux 安装](docs/install.md) · [远程会话](docs/remote-access.md) · [移动端](mobile/README.md) · [Agent 访问权限](docs/agent-access.md)
 
 ## 为什么叫 Natsu？
 

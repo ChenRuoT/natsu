@@ -137,6 +137,7 @@ impl Monos {
                                     ),
                                     completed: false,
                                     dismissed: false,
+                                    owned: true,
                                 });
                             }
                             let _ = this.owner.update(cx, |owner, cx| {
@@ -484,6 +485,7 @@ impl Monos {
                                             notify_on_complete: true,
                                             completed: false,
                                             dismissed: false,
+                                            owned: false,
                                         });
                                     }
                                 }
@@ -756,7 +758,11 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
         else {
             return;
         };
-        let Some(launch) = mono.launches.iter().find(|l| l.session_id == session) else {
+        let Some(launch) = mono
+            .launches
+            .iter()
+            .find(|l| l.session_id == session && l.owned)
+        else {
             return;
         };
         let project = launch.cwd.clone();

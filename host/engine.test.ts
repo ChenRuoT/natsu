@@ -376,6 +376,129 @@ describe("headless session ownership", () => {
     );
   });
 
+  it("uses idx_sessions_project_id when querying project summaries", async () => {
+    const { store, project } = await setup();
+    const plan = store.db
+      .prepare("EXPLAIN QUERY PLAN SELECT id, summary FROM sessions WHERE project_id=?")
+      .all(project.id)
+      .map((row) => String(row.detail));
+    expect(plan.some((detail) => detail.includes("SEARCH sessions USING INDEX idx_sessions_project_id"))).toBe(true);
+  });
+
+  it("stores waiting state with approval precedence and backfills legacy summaries without evicting the LRU cache", async () => {
+    const { store, engine, project, id } = await setup();
+    const otherProject = store.addProject(join(project.cwd, "other"), "Other");
+    const secondId = (
+      await engine.command({
+        type: "create",
+        commandId: "create-second",
+        projectId: otherProject.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      })
+    ).sessionId;
+
+    const current = store.session(id);
+    // Question only -> waiting: "question"
+    store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: current.updatedAt + 100,
+        session: {
+          ...current.session,
+          pendingQuestion: { requestId: 1, title: "Clarify", questions: [] },
+        },
+      },
+      { type: "session.test" },
+    );
+    expect(store.summaries(project.id)[0]).toMatchObject({
+      needsInput: true,
+      waiting: "question",
+    });
+
+    // Approval + question -> approval takes precedence
+    const withQuestion = store.session(id);
+    store.save(
+      {
+        ...withQuestion,
+        revision: withQuestion.revision + 1,
+        updatedAt: withQuestion.updatedAt + 100,
+        session: {
+          ...withQuestion.session,
+          blocks: [
+            ...withQuestion.session.blocks,
+            {
+              id: "approval-block",
+              role: "assistant",
+              text: "Run command",
+              createdAt: Date.now(),
+              approval: { requestId: 2, title: "Run?", decided: false },
+            } as never,
+          ],
+        },
+      },
+      { type: "session.test" },
+    );
+    expect(store.summaries(project.id)[0]).toMatchObject({
+      needsInput: true,
+      waiting: "approval",
+    });
+
+    // worktreeRemoved suppresses needsInput and waiting
+    const withApproval = store.session(id);
+    store.save(
+      {
+        ...withApproval,
+        revision: withApproval.revision + 1,
+        updatedAt: withApproval.updatedAt + 100,
+        session: {
+          ...withApproval.session,
+          worktreeRemoved: true,
+        },
+      },
+      { type: "session.test" },
+    );
+    expect(store.summaries(project.id)[0]).toMatchObject({
+      needsInput: false,
+      waiting: null,
+    });
+
+    // Restore approval without worktreeRemoved, then strip waiting to simulate a legacy DB row
+    store.save(
+      {
+        ...withApproval,
+        revision: withApproval.revision + 2,
+        updatedAt: withApproval.updatedAt + 200,
+        session: {
+          ...withApproval.session,
+          worktreeRemoved: false,
+        },
+      },
+      { type: "session.test" },
+    );
+    const legacy = { ...store.summaries(project.id)[0] };
+    delete legacy.waiting;
+    store.db.prepare("UPDATE sessions SET summary=? WHERE id=?").run(
+      JSON.stringify(legacy),
+      id,
+    );
+
+    const sessionSpy = vi.spyOn(store, "session");
+    const all = store.allSummaries();
+    expect(all.map((entry) => entry.id)).toEqual([id, secondId]);
+    expect(all[0].waiting).toBe("approval");
+    expect(all[1].waiting).toBeNull();
+    expect(sessionSpy).not.toHaveBeenCalled();
+
+    const persisted = JSON.parse(
+      String(store.db.prepare("SELECT summary FROM sessions WHERE id=?").get(id)!.summary),
+    );
+    expect(persisted.waiting).toBe("approval");
+    sessionSpy.mockRestore();
+  });
+
   it("keeps a legacy session's last known timestamp when adding creation time", async () => {
     const { directory, store, project, id } = await setup();
     const legacy = { ...store.session(id) };

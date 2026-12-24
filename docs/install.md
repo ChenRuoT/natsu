@@ -1,5 +1,7 @@
 # Linux installation
 
+> This page covers the packages of the legacy Tauri app, which is [pending removal](../AGENTS.md#desktop-policy-gpui-only-tauri-pending-removal). For the GPUI app's Linux packages, see the [native release notes](native/preview-release-notes.md#installation-and-upgrades).
+
 Download the x86_64 `.deb`, `.rpm`, or AppImage from [GitHub Releases](https://github.com/ChenRuoT/natsu/releases/latest). Install and sign in to at least one [supported provider](providers.md) before starting a session.
 
 ## Ubuntu / Debian packages

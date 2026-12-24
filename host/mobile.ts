@@ -9,6 +9,7 @@ import { hostname } from "node:os";
 import type {
   HostModelCatalog,
   HostSession,
+  HostSessionSummary,
   RemoteProvider,
 } from "../src/features/connections/model/protocol";
 import type { ApprovalPrompt } from "../src/features/mobile/model/mobileApproval";
@@ -26,7 +27,6 @@ import {
   RUNTIME_MODES,
   RUNTIME_MODE_HINT,
   RUNTIME_MODE_LABEL,
-  hasPendingApproval,
   sessionDisplayTitle,
   type HarnessId,
   type RuntimeMode,
@@ -441,7 +441,7 @@ export class HostMobile {
       additions: 0,
       deletions: 0,
     }));
-    const sessions = this.sessions();
+    const sessions = this.sessions(this.store.allSummaries());
     const perProject = new Map<string, number>();
     return {
       projects,
@@ -457,22 +457,11 @@ export class HostMobile {
   }
 
   /** Every listed session, newest first, as the phone's SessionSummary. */
-  private sessions() {
-    return this.store
-      .projects()
-      .flatMap((project) => this.store.summaries(project.id))
+  private sessions(summaries: HostSessionSummary[]) {
+    return summaries
       .filter((summary) => !summary.archived && !summary.draft)
       .map((summary) => {
         const harness = summary.harness as HarnessId;
-        let waiting: "approval" | "question" | undefined;
-        if (summary.needsInput) {
-          const session = this.store.session(summary.id).session;
-          waiting = hasPendingApproval(session.blocks)
-            ? "approval"
-            : session.pendingQuestion
-              ? "question"
-              : undefined;
-        }
         return {
           id: summary.id,
           projectId: summary.projectId,
@@ -484,7 +473,7 @@ export class HostMobile {
           runtimeMode: summary.runtimeMode,
           updatedAt: summary.updatedAt,
           busy: summary.status === "running",
-          ...(waiting ? { waiting } : {}),
+          ...(summary.waiting ? { waiting: summary.waiting } : {}),
         };
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -499,9 +488,8 @@ export class HostMobile {
     const hidden = Array.isArray(params.hiddenHarnesses)
       ? params.hiddenHarnesses.filter((value): value is string => typeof value === "string")
       : [];
-    const matches = this.sessions().filter(
+    const matches = this.sessions(this.store.summaries(projectId)).filter(
       (session) =>
-        session.projectId === projectId &&
         (since <= 0 || session.updatedAt >= since) &&
         !hidden.includes(session.harness) &&
         (!query ||
