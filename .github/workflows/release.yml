@@ -77,6 +77,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GH_REPO: ${{ github.repository }}
@@ -123,7 +125,7 @@ jobs:
           name: host-packages
           path: release-assets/host
 
-      - name: GitHub Release
+      - name: Verify artifacts and generate desktop installer checksums
         run: |
           set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
@@ -151,15 +153,48 @@ jobs:
             echo "Expected six host archives" >&2
             exit 1
           fi
-          HOST_FILES=("${HOST_ARCHIVES[@]}")
           for archive in "${HOST_ARCHIVES[@]}"; do
             if [[ ! -f "$archive.sha256" ]]; then
               echo "Missing host checksum: $archive.sha256" >&2
               exit 1
             fi
+          done
+          node scripts/release-checksums.mjs --output "$A/SHA256SUMS" "$ARM_DMG" "$INTEL_DMG" "$DEB" "$APPIMAGE" "$RPM" "$NSIS"
+
+      - name: Attest desktop installer provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-assets/macos/*.dmg
+            release-assets/linux/*.deb
+            release-assets/linux/*.AppImage
+            release-assets/rpm/*.rpm
+            release-assets/windows/*.exe
+
+      - name: GitHub Release
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          A="release-assets"
+          ARM_DMG="$A/macos/Natsu_${VERSION}_aarch64.dmg"
+          INTEL_DMG="$A/macos/Natsu_${VERSION}_x64.dmg"
+          DEB="$A/linux/Natsu_${VERSION}_amd64.deb"
+          APPIMAGE="$A/linux/Natsu_${VERSION}_amd64.AppImage"
+          NSIS="$A/windows/Natsu_${VERSION}_x64-setup.exe"
+          CHECKSUMS="$A/SHA256SUMS"
+          shopt -s nullglob
+          RPMS=("$A"/rpm/*.rpm)
+          RPM="${RPMS[0]}"
+          HOST_ARCHIVES=("$A"/host/*.tar.gz "$A"/host/*.zip)
+          HOST_FILES=("${HOST_ARCHIVES[@]}")
+          for archive in "${HOST_ARCHIVES[@]}"; do
             HOST_FILES+=("$archive.sha256")
           done
-          RELEASE_FILES=("$ARM_DMG" "$INTEL_DMG" "$DEB" "$APPIMAGE" "$RPM" "$NSIS" "${HOST_FILES[@]}")
+          if [[ ! -f "$CHECKSUMS" ]]; then
+            echo "Missing release checksums: $CHECKSUMS" >&2
+            exit 1
+          fi
+          RELEASE_FILES=("$ARM_DMG" "$INTEL_DMG" "$DEB" "$APPIMAGE" "$RPM" "$NSIS" "$CHECKSUMS" "${HOST_FILES[@]}")
 
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
           See [CHANGELOG.md](https://github.com/ChenRuoT/natsu/blob/main/CHANGELOG.md) for details.
@@ -170,6 +205,21 @@ jobs:
           - **Windows**: run the `x64-setup.exe` installer. SmartScreen may warn about an unknown publisher; choose **More info**, then **Run anyway**.
           - **Linux**: `.deb`, `.rpm` or `.AppImage`.
           - This build does not self-update. Download the next release to upgrade.
+
+          ## Verification
+
+          Download `SHA256SUMS` alongside your installer to verify its SHA-256 digest and GitHub SLSA build provenance:
+
+          ```sh
+          # Linux
+          sha256sum --ignore-missing --check SHA256SUMS
+
+          # macOS
+          shasum -a 256 -c SHA256SUMS
+
+          # SLSA build provenance (GitHub CLI)
+          gh attestation verify <installer> --owner ChenRuoT
+          ```
           NOTES
 
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
@@ -242,7 +292,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
+
+      - name: Restore npm cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -301,15 +357,22 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
+      - name: Restore npm cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
       - run: npm ci
       - run: npm run test:host
       - run: node --test host/runtime-download.test.mjs
-      - name: Cache pinned host runtimes
-        uses: actions/cache@v4
+      - name: Restore pinned host runtimes
+        uses: actions/cache/restore@v4
         with:
           path: build/host-runtime-cache
           key: host-runtime-v1-${{ runner.os }}-${{ runner.arch }}-${{ runner.os == 'Linux' && 'all' || 'native' }}-${{ hashFiles('host/package.mjs') }}
@@ -327,11 +390,19 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
+
+      - name: Restore npm cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -398,7 +469,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
+
+      - name: Restore npm cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.npm
+          key: npm-almalinux:10-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            npm-almalinux:10-${{ runner.os }}-
+            npm-${{ runner.os }}-
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -453,11 +532,19 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
+
+      - name: Restore npm cache
+        uses: actions/cache/restore@v4
+        with:
+          path: '~\AppData\Local\npm-cache'
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
 
       - uses: dtolnay/rust-toolchain@stable
 

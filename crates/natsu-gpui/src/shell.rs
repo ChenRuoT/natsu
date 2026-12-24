@@ -5053,16 +5053,12 @@ impl Shell {
         let classic = self.workspace.classic_layout;
         let label = crate::quick_open::layout_target(classic);
         let shortcut = crate::quick_open::LAYOUT_SHORTCUT;
-        icon_button(
-            "toggle-layout",
-            label,
-            if classic { "dashboard" } else { "panel-left" },
-        )
-        .debug_selector(|| "toggle-layout".into())
-        .tip(format!("{label} ({shortcut})"))
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        // The title bar works even when no editor owns keyboard focus.
-        .on_click(cx.listener(|this, _, _, cx| this.toggle_layout(cx)))
+        icon_button("toggle-layout", label, "dashboard")
+            .debug_selector(|| "toggle-layout".into())
+            .tip(format!("{label} ({shortcut})"))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // The title bar works even when no editor owns keyboard focus.
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_layout(cx)))
     }
 
     /// The classic layout's settings fill the project rail, so its toggle

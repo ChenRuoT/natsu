@@ -68,7 +68,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+      - name: Restore npm cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -76,6 +81,7 @@ jobs:
         with:
           workspaces: crates/natsu-gpui
           key: native-release-${{ matrix.target }}
+          save-if: false
           cache-on-failure: true
       - name: Configure native channel and version
         shell: bash
@@ -93,9 +99,12 @@ jobs:
       - name: Install native Linux build dependencies
         if: runner.os == 'Linux'
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y clang cmake ninja-build pkg-config libfontconfig1-dev libfreetype6-dev libxcb1-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-randr0-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libasound2-dev libx11-xcb-dev libegl1-mesa-dev libvulkan-dev libdbus-1-dev squashfs-tools desktop-file-utils
+          APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
           curl --fail --location --retry 3 https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage -o "$RUNNER_TEMP/appimagetool"
+          printf '%s  %s\n' "$APPIMAGETOOL_SHA256" "$RUNNER_TEMP/appimagetool" | sha256sum --check -
           chmod +x "$RUNNER_TEMP/appimagetool"
           echo "APPIMAGETOOL=$RUNNER_TEMP/appimagetool" >> "$GITHUB_ENV"
       - name: Install native Windows packaging tools
@@ -133,7 +142,7 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
           echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/native-notary.p8" >> "$GITHUB_ENV"
       - run: npm ci
-      - run: node --test scripts/native-release.test.mjs scripts/package-native.test.mjs
+      - run: node --test scripts/native-release.test.mjs scripts/package-native.test.mjs scripts/release-checksums.test.mjs
       - name: Test native update backend
         run: cargo test --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --profile native-dev app_update
       - name: Reclaim Mac updater-test build space
@@ -266,6 +275,8 @@ jobs:
     runs-on: macos-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -284,7 +295,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+      - name: Restore npm cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
       - run: npm ci
       - uses: actions/download-artifact@v4
         with:
@@ -300,6 +316,7 @@ jobs:
         with:
           workspaces: crates/natsu-gpui
           key: native-publication-verifier
+          save-if: false
       # The signed update feed needs the updater and R2 secrets. Without them
       # (like release.yml) only the installers are attached to the GitHub
       # release and the builds have automatic updates disabled.
@@ -320,6 +337,33 @@ jobs:
       - name: Verify the signed feed and all packages with the native client
         if: env.FEED == 'true'
         run: cargo run --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --example verify_native_update --profile native-dev -- native-dist
+      - name: Generate desktop installer checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          INSTALLERS=(
+            native-dist/*.dmg
+            native-dist/*.deb
+            native-dist/*.AppImage
+            native-dist/*.rpm
+            native-dist/*.exe
+          )
+          if (( ${#INSTALLERS[@]} != 6 )); then
+            echo "Expected 6 desktop installers for SHA256SUMS, found ${#INSTALLERS[@]}" >&2
+            printf '  %s\n' "${INSTALLERS[@]}" >&2
+            exit 1
+          fi
+          node scripts/release-checksums.mjs --output native-dist/SHA256SUMS "${INSTALLERS[@]}"
+      - name: Attest desktop installer provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            native-dist/*.dmg
+            native-dist/*.deb
+            native-dist/*.AppImage
+            native-dist/*.rpm
+            native-dist/*.exe
       - name: Publish release assets
         env:
           MARK_LATEST: ${{ inputs.mark_latest }}
@@ -346,6 +390,7 @@ jobs:
             fi
             FILES+=("native-dist/$file")
           done < "$RUNNER_TEMP/native-files.txt"
+          FILES+=("native-dist/SHA256SUMS")
           # Host archives go only to the GitHub release, where SSH setup downloads them.
           for file in host-packages/*; do FILES+=("$file"); done
           gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber

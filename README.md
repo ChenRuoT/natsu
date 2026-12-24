@@ -53,7 +53,7 @@ Each file has a single writer. Only the lead session can merge changes.
 
 Natsu finds CLIs on your `PATH` or at a path you specify. It doesn’t bundle proprietary agent binaries or sell tokens.
 
-[Build from source](docs/native/README.md) · [Tauri build](docs/building.md) · [Linux setup](docs/install.md) · [Remote sessions](docs/remote-access.md) · [Mobile companion](mobile/README.md) · [Agent access](docs/agent-access.md)
+[Build from source](docs/native/README.md) · [Legacy Tauri build (pending removal)](docs/building.md) · [Linux setup](docs/install.md) · [Remote sessions](docs/remote-access.md) · [Mobile companion](mobile/README.md) · [Agent access](docs/agent-access.md)
 
 ## Why Natsu?
 
