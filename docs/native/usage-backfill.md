@@ -10,16 +10,37 @@ conversations of databases the Tauri app used.
 | `turnModel.id` | The model picked for the turn. For Claude this can be an alias such as `claude:opus`. |
 | `turnModel.resolvedId` | The concrete model Claude Code reported, such as `claude:claude-opus-5-5`. Statistics group by it when present. |
 | `turnModel.resolvedFrom` | Only on backfilled turns: `log` (read from Claude Code's session log) or `name` (inferred from a saved name with a version, such as `Opus 5.5`). |
+| `subagentMetrics` | What the turn's subagents used, one entry of token counts per model. `turnMetrics` never includes it. |
 | `turnMetricsFrom` | `log` on turns whose usage the backfill corrected. |
 
 A turn that is steered, or woken by a background task, gets several `result`
 messages from Claude Code. Each one's `usage` covers only the calls since the
 previous result, so Natsu adds them up. `total_cost_usd` and `modelUsage` are
-running totals and must not be added. Subagents are not included.
+running totals and must not be added.
+
+Codex repeats the usage of a thread's last call when the thread is resumed, so
+only reports of the turn that is running count. Codex turns saved by earlier
+builds can include that one extra call.
 
 Antigravity's `gemini-helium` is also an alias, but its protocol never names
 the model behind it. Only agy's unpublished conversation files do, so those
 turns keep the picked id.
+
+## Subagents
+
+Tokens and cost of `subagentMetrics` count under the model the subagent ran,
+not the turn's. They do not make another turn and leave its speed alone, so a
+model that only subagents used shows no turns.
+
+| Provider | Source |
+| --- | --- |
+| Claude | The logs in `projects/<project>/<session>/subagents`, read when the turn ends (`crates/natsu-core/src/usage/subagents.rs`). The stream has no figures for one turn's subagents. |
+| Codex | `thread/tokenUsage/updated` of the child threads. |
+| OpenCode | The assistant messages of the child sessions. |
+
+Other providers report no usage of their subagents. A subagent that still runs
+after its turn was stopped is counted only up to the stop. Helper calls such as
+titles, commit messages and `/btw` are not saved with any turn.
 
 ## Rates
 
@@ -28,8 +49,8 @@ own rate uses the one saved for its alias, so a rate entered for `claude:opus`
 still prices Opus 5.5 and 5.6. Cache reads and writes have their own rates;
 left blank, they follow the input rate at the vendor's usual discount
 (`crates/natsu-core/src/usage/statistics/cache.rs`), which the field shows as
-its placeholder. Saved Claude writes are priced as one-hour writes, the only
-kind its main conversation uses.
+its placeholder. Claude's main conversation writes one-hour caches and its
+subagents five-minute ones, so a blank write rate prices each accordingly.
 
 **Turn cost** prices every input token at the input rate. Right-click its tile
 for **Actual cost**, which uses the cache rates; right-click **Cache hit rate**
@@ -38,8 +59,9 @@ for the difference between the two, **Cache savings**.
 ## Backfill earlier turns
 
 `scripts/backfill-usage-models.mjs` fills `resolvedId` for turns saved before
-it existed and restores Claude usage that kept only the last result. It needs
-Node.js 24 and Claude Code's logs, which Claude Code deletes over time.
+it existed, restores Claude usage that kept only the last result and adds what
+Claude's subagents used. It needs Node.js 24 and Claude Code's logs, which
+Claude Code deletes over time.
 
 1. See what would change. This only reads:
 

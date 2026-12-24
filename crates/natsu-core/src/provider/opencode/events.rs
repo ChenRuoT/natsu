@@ -106,6 +106,8 @@ pub(super) struct State {
     agents: HashMap<String, String>,
     pending_agents: HashMap<String, Vec<Value>>,
     metrics: HashMap<String, TurnMetrics>,
+    /// The messages of child sessions and the models that wrote them.
+    child_metrics: std::collections::BTreeMap<String, (Option<String>, TurnMetrics)>,
     inbox: Arc<Mutex<Inbox>>,
     pub awaited: Option<String>,
     pub admitted: bool,
@@ -127,6 +129,7 @@ impl State {
             agents: HashMap::new(),
             pending_agents: HashMap::new(),
             metrics: HashMap::new(),
+            child_metrics: Default::default(),
             inbox,
             awaited: None,
             admitted: false,
@@ -533,13 +536,15 @@ impl State {
             self.roles
                 .insert(id.into(), if hidden { "hidden" } else { role }.into());
         }
-        if child || hidden || role != "assistant" {
+        if hidden || role != "assistant" {
             return;
         }
-        if let (Some(provider), Some(model)) =
-            (info["providerID"].as_str(), info["modelID"].as_str())
-        {
-            events.push(Event::Model(format!("{provider}/{model}")));
+        let model = match (info["providerID"].as_str(), info["modelID"].as_str()) {
+            (Some(provider), Some(model)) => Some(format!("{provider}/{model}")),
+            _ => None,
+        };
+        if let Some(model) = model.as_ref().filter(|_| !child) {
+            events.push(Event::Model(model.clone()));
         }
         if !info["tokens"].is_object() {
             return;
@@ -553,6 +558,17 @@ impl State {
             cache_write_tokens: tokens["cache"]["write"].as_u64().unwrap_or(0),
             cache_hit_percent: None,
         };
+        if child {
+            if metrics.reported() {
+                self.child_metrics.insert(id.into(), (model, metrics));
+                let mut used = Vec::new();
+                for (model, metrics) in self.child_metrics.values() {
+                    crate::agent::SubagentUsage::add(&mut used, model.as_deref(), *metrics);
+                }
+                events.push(Event::Subagents(used));
+            }
+            return;
+        }
         if metrics.reported() {
             events.push(Event::Context {
                 used: Some(
@@ -920,4 +936,43 @@ pub(super) fn error_message(value: &Value) -> String {
         .or_else(|| value["error"]["message"].as_str())
         .unwrap_or("OpenCode session failed.")
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn child_messages_count_by_model_and_leave_the_turn_alone() {
+        let request = Request {
+            kind: Kind::OpenCode,
+            binary: "unused".into(),
+            cwd: "/project".into(),
+            prompt: "hello".into(),
+            provider_id: None,
+            model: None,
+            settings: Default::default(),
+        };
+        let mut state = State::new(request, "main".into(), false);
+        let mut message = |id: &str, model: &str, output: u64, child: bool| {
+            let mut events = Vec::new();
+            let info = json!({"id":id,"role":"assistant","providerID":"zai","modelID":model,
+                "tokens":{"input":10,"output":output,"cache":{"read":5,"write":0}}});
+            state.message(&info, child, &mut events);
+            events
+        };
+        message("m1", "large", 100, false);
+        message("c1", "small", 1, true);
+        message("c2", "large", 7, true);
+        // A message is reported again as it grows.
+        let events = message("c1", "small", 4, true);
+        let [Event::Subagents(used)] = events.as_slice() else {
+            panic!("{events:?}")
+        };
+        let used: Vec<_> = used
+            .iter()
+            .map(|used| (used.model.as_deref().unwrap(), used.metrics.output_tokens))
+            .collect();
+        assert_eq!(used, [("zai/small", 4), ("zai/large", 7)]);
+    }
 }

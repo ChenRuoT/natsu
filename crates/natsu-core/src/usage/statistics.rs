@@ -68,8 +68,41 @@ pub struct UsageTurn {
     /// The account it ran on. `None` when the session has since moved to
     /// another provider, so its account says nothing about this turn.
     pub account: Option<String>,
+    /// Only what one model used in the turn's subagents. It adds tokens and
+    /// cost, but it is not another turn.
+    pub subagent: bool,
 }
 impl UsageTurn {
+    /// The store's row as the turn itself, when it was metered, and an entry
+    /// for every model its subagents used.
+    pub fn with_subagents(value: &Value) -> Vec<Self> {
+        let Some(turn) = Self::from_json(value) else {
+            return Vec::new();
+        };
+        let used = value.get("subagents").and_then(Value::as_array);
+        let subagents = used.into_iter().flatten().map(|used| {
+            let model = used.get("model").and_then(Value::as_str);
+            Self {
+                model: model.map(str::to_owned),
+                // The turn's own model keeps the alias it was picked by.
+                alias: if model == turn.model.as_deref() {
+                    turn.alias.clone()
+                } else {
+                    model.and_then(claude_alias)
+                },
+                duration: None,
+                metrics: Metrics::from_json(used),
+                subagent: true,
+                ..turn.clone()
+            }
+        });
+        let metered = value.get("metrics").is_some_and(Value::is_object);
+        let mut rows: Vec<Self> = subagents.collect();
+        if metered {
+            rows.insert(0, turn);
+        }
+        rows
+    }
     /// The store's `json_object` row. `None` without a start time.
     pub fn from_json(value: &Value) -> Option<Self> {
         let at = value.get("at").and_then(Value::as_f64)?;
@@ -99,8 +132,16 @@ impl UsageTurn {
                 .get("metrics")
                 .map(Metrics::from_json)
                 .unwrap_or_default(),
+            subagent: false,
         })
     }
+}
+
+/// The alias that picks a Claude model, whose saved rates also price the
+/// subagents that ran on it.
+fn claude_alias(model: &str) -> Option<String> {
+    let (family, _) = model.strip_prefix("claude:claude-")?.split_once('-')?;
+    Some(format!("claude:{family}"))
 }
 
 /// `JSON.stringify([provider, model])`.
@@ -159,6 +200,15 @@ fn parse_rate_number(text: &str) -> Option<f64> {
         .then(|| text.parse::<f64>().ok())
         .flatten()
         .filter(|v| v.is_finite() && *v >= 0.)
+}
+
+/// The model whose tokens are priced.
+#[derive(Clone, Copy)]
+struct Priced<'a> {
+    provider: &'a str,
+    model: &'a str,
+    alias: Option<&'a str>,
+    subagent: bool,
 }
 
 /// A turn's tokens by how they are billed.
@@ -231,22 +281,6 @@ impl Rates {
     pub fn set(&mut self, key: &str, field: RateField, value: String) {
         *self.0.entry(key.to_owned()).or_default().field_mut(field) = value;
     }
-    /// The USD rate that prices `field`: the one typed for the model, or else
-    /// what a blank one stands for.
-    pub fn effective(
-        &self,
-        provider: &str,
-        model: &str,
-        alias: Option<&str>,
-        field: RateField,
-    ) -> Option<f64> {
-        match self.typed(provider, model, field) {
-            Some(text) => {
-                parse_rate_number(text).or_else(|| self.discounted(provider, model, alias, field))
-            }
-            None => self.inherited(provider, model, alias, field),
-        }
-    }
     /// What prices `field` while the model has no rate of its own: the one
     /// typed for the alias it was picked by, or for cached tokens the input
     /// rate at the vendor's discount.
@@ -257,42 +291,47 @@ impl Rates {
         alias: Option<&str>,
         field: RateField,
     ) -> Option<f64> {
-        alias
-            .filter(|alias| *alias != model)
-            .and_then(|alias| self.typed(provider, alias, field))
+        let model = Priced {
+            provider,
+            model,
+            alias,
+            subagent: false,
+        };
+        self.fallback(model, field)
+    }
+    /// The USD rate that prices `field`: the one typed for the model, or else
+    /// what a blank one stands for.
+    fn rate(&self, of: Priced, field: RateField) -> Option<f64> {
+        match self.typed(of.provider, of.model, field) {
+            Some(text) => parse_rate_number(text).or_else(|| self.discounted(of, field)),
+            None => self.fallback(of, field),
+        }
+    }
+    fn fallback(&self, of: Priced, field: RateField) -> Option<f64> {
+        of.alias
+            .filter(|alias| *alias != of.model)
+            .and_then(|alias| self.typed(of.provider, alias, field))
             .and_then(parse_rate_number)
-            .or_else(|| self.discounted(provider, model, alias, field))
+            .or_else(|| self.discounted(of, field))
     }
     fn typed(&self, provider: &str, model: &str, field: RateField) -> Option<&str> {
         self.get(&model_key(provider, Some(model)))
             .map(|rate| rate.field(field))
             .filter(|text| !text.trim().is_empty())
     }
-    fn discounted(
-        &self,
-        provider: &str,
-        model: &str,
-        alias: Option<&str>,
-        field: RateField,
-    ) -> Option<f64> {
-        let cache = cache::multipliers(provider, model);
+    fn discounted(&self, of: Priced, field: RateField) -> Option<f64> {
+        let cache = cache::multipliers(of.provider, of.model, of.subagent);
         let multiplier = match field {
             RateField::Input | RateField::Output => return None,
             RateField::CacheRead => cache.read,
             RateField::CacheWrite => cache.write,
         };
-        Some(self.effective(provider, model, alias, RateField::Input)? * multiplier)
+        Some(self.rate(of, RateField::Input)? * multiplier)
     }
     /// A turn's cost in USD at the list price, with cached tokens priced as
     /// input, and at the actual one. `None` without an input and output rate.
-    fn estimate(
-        &self,
-        provider: &str,
-        model: &str,
-        alias: Option<&str>,
-        tokens: &Billed,
-    ) -> Option<(f64, f64)> {
-        let rate = |field| self.effective(provider, model, alias, field);
+    fn estimate(&self, of: Priced, tokens: &Billed) -> Option<(f64, f64)> {
+        let rate = |field| self.rate(of, field);
         let input = rate(RateField::Input)?;
         let output = tokens.output * rate(RateField::Output)?;
         let list = (tokens.input + tokens.cache_read + tokens.cache_write) * input + output;
@@ -393,10 +432,14 @@ pub struct Totals {
     pub savings: f64,
     pub turns: u64,
     pub priced: u64,
-    /// Estimated turns that report cache reads or writes.
+    /// Estimates for turns or subagents that report cache reads or writes.
     pub cache_priced: u64,
-    /// Output of priced turns, the denominator for cost per unit of output.
+    /// Output that has a cost, the denominator for cost per unit of output.
     pub priced_output: f64,
+    /// Tokens the turns' subagents used, already part of `input` and `output`.
+    pub subagents: f64,
+    /// Any of the tokens have a cost, those of subagents included.
+    pub costed: bool,
 }
 impl Totals {
     pub fn tokens(&self) -> f64 {
@@ -404,11 +447,11 @@ impl Totals {
     }
     /// Undiscounted cost (reported + undiscounted estimates).
     pub fn cost(&self) -> Option<f64> {
-        (self.priced > 0).then_some(self.reported + self.estimated)
+        self.costed.then_some(self.reported + self.estimated)
     }
     /// Cache-adjusted actual cost (reported + cache-discounted estimates).
     pub fn actual_cost(&self) -> Option<f64> {
-        (self.priced > 0).then_some(self.reported + self.actual_estimated)
+        self.costed.then_some(self.reported + self.actual_estimated)
     }
     /// Either actual or undiscounted cost depending on `actual`.
     pub fn cost_for(&self, actual: bool) -> Option<f64> {
@@ -437,13 +480,18 @@ impl Totals {
     pub(super) fn add(&mut self, turn: &Counted) {
         self.input += turn.input;
         self.output += turn.output;
-        self.turns += 1;
+        if turn.subagent {
+            self.subagents += turn.input + turn.output;
+        } else {
+            self.turns += 1;
+        }
         if turn.cache_reported {
             self.eligible += turn.input;
             self.reads += turn.reads;
         }
         if let Some(cost) = turn.cost {
-            self.priced += 1;
+            self.costed = true;
+            self.priced += u64::from(!turn.subagent);
             self.priced_output += turn.output;
             if turn.reported {
                 self.reported += cost;
@@ -469,6 +517,7 @@ pub(super) struct Counted {
     cost: Option<f64>,
     actual_cost: Option<f64>,
     reported: bool,
+    subagent: bool,
 }
 
 /// A turn's tokens with cached input counted alike for every provider: only
@@ -494,30 +543,41 @@ pub(super) fn count(row: &UsageTurn, rates: Option<&Rates>) -> Counted {
             cache_read: effective_reads,
             cache_write: writes,
         };
-        rates.estimate(&row.provider, model, row.alias.as_deref(), &tokens)
+        let of = Priced {
+            provider: &row.provider,
+            model,
+            alias: row.alias.as_deref(),
+            subagent: row.subagent,
+        };
+        rates.estimate(of, &tokens)
     });
     Counted {
         input,
         output,
         reads,
         writes,
-        cache_reported: m.cache_hit_percent.is_some() || reads > 0.,
+        // Every provider whose subagents are counted reports their cache.
+        cache_reported: m.cache_hit_percent.is_some() || reads > 0. || row.subagent,
         cost: m.cost_usd.or_else(|| estimated.map(|(list, _)| list)),
         actual_cost: m.cost_usd.or_else(|| estimated.map(|(_, actual)| actual)),
         reported: m.cost_usd.is_some(),
+        subagent: row.subagent,
     }
 }
 
 /// Forked transcripts retain the original user block and submission time;
-/// the last copy wins and the first one keeps its place.
+/// the last copy wins and the first one keeps its place. What a turn's
+/// subagents used is told apart by model.
 pub(super) fn unique_turns(rows: &[UsageTurn]) -> Vec<&UsageTurn> {
     let mut order: Vec<&UsageTurn> = Vec::new();
-    let mut seen: HashMap<(Option<&str>, i64), usize> = HashMap::new();
+    let mut seen = HashMap::new();
     for row in rows {
-        match seen.get(&(row.id.as_deref(), row.at)) {
+        let subagent = row.subagent.then_some(row.model.as_deref());
+        let key = (row.id.as_deref(), row.at, subagent);
+        match seen.get(&key) {
             Some(&at) => order[at] = row,
             None => {
-                seen.insert((row.id.as_deref(), row.at), order.len());
+                seen.insert(key, order.len());
                 order.push(row);
             }
         }

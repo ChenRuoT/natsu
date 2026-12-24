@@ -98,6 +98,8 @@ pub enum Event {
         window: Option<u64>,
     },
     Metrics(TurnMetrics),
+    /// What the turn's subagents have used so far, which `Metrics` leaves out.
+    Subagents(Vec<crate::agent::SubagentUsage>),
     Approval(Approval),
     ApprovalResolved(String),
     Question(crate::agent::Question),
@@ -337,6 +339,21 @@ struct Protocol {
     async_question_items: std::collections::HashSet<String>,
     async_answers: HashMap<String, (Value, String, Value, crate::agent::Question)>,
 }
+/// Add one Codex model call. Its input includes the cached tokens.
+fn add_codex_call(metrics: &mut TurnMetrics, call: &Value) {
+    let count = |key: &str| call[key].as_u64().unwrap_or(0);
+    metrics.input_tokens += count("inputTokens");
+    metrics.output_tokens += count("outputTokens");
+    metrics.cache_read_tokens += count("cachedInputTokens");
+    metrics.cache_write_tokens += count("cacheWriteInputTokens");
+    let cached =
+        call.get("cachedInputTokens").is_some() || call.get("cacheWriteInputTokens").is_some();
+    if cached && metrics.input_tokens > 0 {
+        let input = metrics.input_tokens + metrics.cache_write_tokens;
+        metrics.cache_hit_percent = Some(metrics.cache_read_tokens as f64 / input as f64 * 100.);
+    }
+}
+
 impl Protocol {
     fn new(request: Request) -> Self {
         Self {
@@ -688,28 +705,15 @@ impl Protocol {
                             window: usage["modelContextWindow"].as_u64().filter(|w| *w > 0),
                         });
                         let total = usage["total"]["totalTokens"].as_u64().unwrap_or(0);
-                        if usage["last"].is_object() && (total == 0 || total != self.usage_total) {
-                            self.usage_total = total;
-                            let last = &usage["last"];
-                            self.metrics.input_tokens += last["inputTokens"].as_u64().unwrap_or(0);
-                            self.metrics.output_tokens +=
-                                last["outputTokens"].as_u64().unwrap_or(0);
-                            self.metrics.cache_read_tokens +=
-                                last["cachedInputTokens"].as_u64().unwrap_or(0);
-                            self.metrics.cache_write_tokens +=
-                                last["cacheWriteInputTokens"].as_u64().unwrap_or(0);
-                            if (last.get("cachedInputTokens").is_some()
-                                || last.get("cacheWriteInputTokens").is_some())
-                                && self.metrics.input_tokens > 0
-                            {
-                                self.metrics.cache_hit_percent = Some(
-                                    self.metrics.cache_read_tokens as f64
-                                        / (self.metrics.input_tokens
-                                            + self.metrics.cache_write_tokens)
-                                            as f64
-                                        * 100.,
-                                );
-                            }
+                        let repeated = total > 0 && total == self.usage_total;
+                        self.usage_total = total;
+                        // Resuming a thread repeats the usage of its last call,
+                        // under the turn that made it.
+                        let current = self.active_turn.as_deref().is_some_and(|active| {
+                            p["turnId"].as_str().is_none_or(|turn| turn == active)
+                        });
+                        if usage["last"].is_object() && current && !repeated {
+                            add_codex_call(&mut self.metrics, &usage["last"]);
                             if self.metrics.reported() {
                                 events.push(Event::Metrics(self.metrics));
                             }
@@ -2140,6 +2144,34 @@ mod tests {
             used: Some(2050),
             window: Some(200000)
         }));
+    }
+    #[test]
+    fn a_resumed_codex_thread_does_not_count_its_last_call_again() {
+        let mut p = protocol(Kind::Codex);
+        let usage = |p: &mut Protocol, turn: &str, total: u64, input: u64| {
+            let frame = json!({"method":"thread/tokenUsage/updated","params":{"threadId":"main","turnId":turn,
+                "tokenUsage":{"last":{"totalTokens":input + 1,"inputTokens":input,"outputTokens":1},
+                    "total":{"totalTokens":total}}}});
+            let events = p.frame(frame, &mut Vec::new()).unwrap();
+            // The context meter follows every report.
+            assert!(
+                matches!(events[0], Event::Context { used: Some(used), .. } if used == input + 1)
+            );
+            events.iter().find_map(|event| match event {
+                Event::Metrics(metrics) => Some((metrics.input_tokens, metrics.output_tokens)),
+                _ => None,
+            })
+        };
+        assert_eq!(usage(&mut p, "old", 101, 100), None);
+        p.frame(
+            json!({"method":"turn/started","params":{"threadId":"main","turn":{"id":"new"}}}),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(usage(&mut p, "old", 101, 100), None);
+        assert_eq!(usage(&mut p, "new", 122, 20), Some((20, 1)));
+        assert_eq!(usage(&mut p, "new", 122, 20), None);
+        assert_eq!(usage(&mut p, "new", 153, 30), Some((50, 2)));
     }
     #[test]
     fn claude_compaction_keeps_post_tokens_through_summary() {

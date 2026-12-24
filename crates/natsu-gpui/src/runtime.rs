@@ -140,6 +140,7 @@ fn run_turn_using(
             .and_then(|s| s.data_dir().map(std::path::Path::to_path_buf));
     }
     let source_account = settings.account.id.clone();
+    let account = settings.account.clone();
     let user_request = prompt.clone();
     let mut transcript = Transcript::default();
     let mut history_loaded = false;
@@ -868,6 +869,11 @@ fn run_turn_using(
                             }
                             metrics = Some(reading);
                         }
+                        Event::Subagents(used) => {
+                            if let Some((_, info)) = &mut turn_receipt {
+                                info.subagents = used;
+                            }
+                        }
                         Event::Context { used, window } => {
                             context.merge(used, window);
                             context_changed = true;
@@ -1104,6 +1110,13 @@ fn run_turn_using(
         info.duration_known = true;
         info.completed_at = info.started_at.map(|_| completed);
         info.stopped = cancelled;
+        // Claude's stream leaves its subagents out; their logs are complete by now.
+        if info.provider == Kind::Claude.id()
+            && let (Some(at), Some(session)) = (info.started_at, &provider_id)
+            && let Ok(home) = account.home(Kind::Claude)
+        {
+            info.subagents = natsu_core::usage::subagents::claude(&home, session, at);
+        }
         if let Err(error) = persistence::save_turn_receipt(&store, summary.id, turn, info) {
             status = tr_fmt(
                 "{status} · Saving turn metadata failed: {error}",

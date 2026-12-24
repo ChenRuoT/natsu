@@ -156,6 +156,70 @@ test("two models in one turn name neither", () => {
   assert.deepEqual(edits, []);
 });
 
+test("subagents count once, by model, on the turn they ran in", () => {
+  const directory = mkdtempSync(join(tmpdir(), "natsu-backfill-"));
+  const db = new DatabaseSync(join(directory, "natsu.db"));
+  try {
+    const project = join(directory, "logs", "project");
+    const agents = join(project, "provider-1", "subagents");
+    const workflow = join(agents, "workflows", "wf_1");
+    mkdirSync(workflow, { recursive: true });
+    const agent = (id, at, output, model) =>
+      request(id, at, output, model, { isSidechain: true, agentId: "a" });
+    writeFileSync(join(project, "provider-1.jsonl"), LOG);
+    writeFileSync(
+      join(agents, "agent-a.jsonl"),
+      [
+        agent("s1", 101_000, 5, "claude-haiku-5-5"),
+        agent("s1", 101_100, 5, "claude-haiku-5-5"),
+        agent("late", 900_000, 5, "claude-haiku-5-5"),
+      ].join("\n"),
+    );
+    writeFileSync(
+      join(workflow, "agent-b.jsonl"),
+      [
+        // A fork repeats the conversation and the agent it came from.
+        agent("m1", 101_000, 10),
+        agent("s1", 101_000, 5, "claude-haiku-5-5"),
+        agent("s2", 102_000, 6, "claude-haiku-5-5"),
+        agent("s3", 102_500, 7),
+      ].join("\n"),
+    );
+    writeFileSync(join(workflow, "journal.jsonl"), agent("j", 102_000, 9));
+    db.exec(
+      "CREATE TABLE sessions(id TEXT PRIMARY KEY, harness TEXT, provider_session_id TEXT, blocks_json TEXT)",
+    );
+    const known = [{ model: "claude:claude-haiku-5-5", outputTokens: 1 }];
+    db.prepare("INSERT INTO sessions VALUES('a','claude','provider-1',?)").run(
+      JSON.stringify([
+        turn(100_000, "Opus 5.5", usage(4, 100)),
+        turn(899_000, "Opus 5.5", null, { subagentMetrics: known }),
+      ]),
+    );
+    const logs = [join(directory, "logs")];
+    assert.equal(backfill(db, logs, true).subagents, 1);
+    const saved = db.prepare("SELECT blocks_json AS raw FROM sessions").get().raw;
+    const [first, second] = JSON.parse(saved);
+    const { cacheHitPercent: _, ...one } = usage(1, 7);
+    const { cacheHitPercent: __, ...two } = usage(2, 11);
+    assert.deepEqual(first.subagentMetrics, [
+      { model: "claude:claude-haiku-5-5", ...two },
+      { model: "claude:claude-opus-5-5", ...one },
+    ]);
+    assert.deepEqual(first.turnMetrics, usage(4, 100));
+    // What the app saved itself stays.
+    assert.deepEqual(second.subagentMetrics, known);
+    const models = totals(db);
+    assert.equal(models["claude:claude-haiku-5-5"].turns, 0);
+    assert.equal(models["claude:claude-haiku-5-5"].outputTokens, 12);
+    assert.equal(models["claude:claude-opus-5-5"].outputTokens, 107);
+    assert.equal(backfill(db, logs, true).changed, 0);
+  } finally {
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("saving changes only the planned fields, once, and a dry run nothing", () => {
   const directory = mkdtempSync(join(tmpdir(), "natsu-backfill-"));
   const db = new DatabaseSync(join(directory, "natsu.db"));

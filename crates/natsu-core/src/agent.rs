@@ -182,6 +182,9 @@ pub struct TurnInfo {
     pub started_at: Option<u64>,
     pub completed_at: Option<u64>,
     pub metrics: Option<TurnMetrics>,
+    /// What its subagents used, by model. `metrics` leaves them out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<SubagentUsage>,
     /// The user or a Mono stopped this turn. Native stops leave no transcript
     /// row, so completion reports read this after a reload or restart.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -230,6 +233,34 @@ impl TurnMetrics {
             || self.cache_read_tokens > 0
             || self.cache_write_tokens > 0
             || self.cache_hit_percent.is_some()
+    }
+}
+/// What one model used in a turn's subagents.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SubagentUsage {
+    /// `None` for the model of the turn itself.
+    pub model: Option<String>,
+    pub metrics: TurnMetrics,
+}
+impl SubagentUsage {
+    /// Add `used` to the entry of its model.
+    pub fn add(list: &mut Vec<Self>, model: Option<&str>, used: TurnMetrics) {
+        let at = list
+            .iter()
+            .position(|entry| entry.model.as_deref() == model)
+            .unwrap_or_else(|| {
+                list.push(Self {
+                    model: model.map(str::to_owned),
+                    ..Default::default()
+                });
+                list.len() - 1
+            });
+        let metrics = &mut list[at].metrics;
+        metrics.input_tokens += used.input_tokens;
+        metrics.output_tokens += used.output_tokens;
+        metrics.cache_read_tokens += used.cache_read_tokens;
+        metrics.cache_write_tokens += used.cache_write_tokens;
     }
 }
 #[derive(Clone, Debug, PartialEq)]

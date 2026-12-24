@@ -7,9 +7,10 @@ use super::statistics::Totals;
 
 /// The percentage points of the window's quota that `part` of `whole` stands
 /// for. A reported cost weighs models and cached input much as plans do, so it
-/// goes before tokens when every turn has one.
+/// goes before tokens when every turn has one and no subagents, whose cost
+/// nothing reports.
 pub fn points(used_percent: f64, part: &Totals, whole: &Totals) -> Option<f64> {
-    let priced = whole.priced == whole.turns && whole.reported > 0.;
+    let priced = whole.priced == whole.turns && whole.reported > 0. && whole.subagents == 0.;
     let (part, whole) = if priced {
         (part.reported, whole.reported)
     } else {
@@ -44,6 +45,10 @@ mod tests {
         let part = totals(10., 3., 1, 1);
         assert_eq!(points(40., &part, &totals(100., 4., 2, 2)), Some(30.));
         assert_eq!(points(40., &part, &totals(100., 4., 2, 1)), Some(4.));
+        // The reported cost leaves subagents out.
+        let mut whole = totals(100., 4., 2, 2);
+        whole.subagents = 20.;
+        assert_eq!(points(40., &part, &whole), Some(4.));
         assert_eq!(points(40., &part, &Totals::default()), None);
     }
 

@@ -192,10 +192,22 @@ pub(super) fn project_turns(
                 .get("turnMetrics")
                 .filter(|value| value.is_object())
                 .and_then(|value| serde_json::from_value(value.clone()).ok());
+            let subagents: Vec<_> = block["subagentMetrics"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|used| {
+                    Some(crate::agent::SubagentUsage {
+                        model: used["model"].as_str().map(str::to_owned),
+                        metrics: serde_json::from_value(used.clone()).ok()?,
+                    })
+                })
+                .collect();
             if model.is_object()
                 || duration.is_some()
                 || started_at.is_some()
                 || metrics.is_some()
+                || !subagents.is_empty()
                 || block["providerTurnId"].is_string()
                 || joined_turn.is_some()
             {
@@ -214,6 +226,7 @@ pub(super) fn project_turns(
                         completed_at: started_at
                             .and_then(|at| at.checked_add(duration.unwrap_or(0))),
                         metrics,
+                        subagents,
                         stopped: block["nativeStopped"] == true,
                     },
                 );
@@ -928,6 +941,9 @@ impl Store {
             if source.metrics.is_some() {
                 info.metrics = source.metrics;
             }
+            if !source.subagents.is_empty() {
+                info.subagents = source.subagents;
+            }
         }
         Ok(Some(settings))
     }
@@ -1093,6 +1109,26 @@ impl Store {
                 fields.push(("turnMetrics", json!({"inputTokens":metrics.input_tokens,
                     "outputTokens":metrics.output_tokens,"cacheReadTokens":metrics.cache_read_tokens,
                     "cacheWriteTokens":metrics.cache_write_tokens,"cacheHitPercent":metrics.cache_hit_percent})));
+            }
+            let subagents: Vec<Value> = info
+                .subagents
+                .iter()
+                .filter(|used| used.metrics.reported())
+                .map(|used| {
+                    let own = info.resolved_model.as_ref().or(info.model_id.as_ref());
+                    let prefix = format!("{}:", info.provider);
+                    let model = used.model.as_ref().or(own).map(|id| {
+                        let id = id.strip_prefix(&prefix).unwrap_or(id);
+                        format!("{prefix}{id}")
+                    });
+                    json!({"model":model,"inputTokens":used.metrics.input_tokens,
+                        "outputTokens":used.metrics.output_tokens,
+                        "cacheReadTokens":used.metrics.cache_read_tokens,
+                        "cacheWriteTokens":used.metrics.cache_write_tokens})
+                })
+                .collect();
+            if !subagents.is_empty() {
+                fields.push(("subagentMetrics", json!(subagents)));
             }
             for (key, value) in fields {
                 if block[key].is_null() {
