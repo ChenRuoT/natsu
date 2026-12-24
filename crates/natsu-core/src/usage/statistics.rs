@@ -428,7 +428,7 @@ impl Totals {
     }
     /// Cache hit rate in percent.
     pub fn cache_rate(&self) -> Option<f64> {
-        (self.eligible > 0.).then(|| 100. * self.reads / self.eligible)
+        (self.eligible > 0.).then_some(100. * self.reads / self.eligible)
     }
     /// Net USD saved by prompt caching across cache-reporting estimated turns.
     pub fn cache_savings(&self) -> Option<f64> {
@@ -704,11 +704,11 @@ pub fn model_efficiency(summary: &Summary) -> Vec<ModelEfficiency> {
                 speed_low: quantile(&sorted, 0.25),
                 speed_high: quantile(&sorted, 0.75),
                 cost: (totals.priced_output > 0.)
-                    .then(|| (totals.reported + totals.estimated) / totals.priced_output * 1000.),
-                actual_cost: (totals.priced_output > 0.).then(|| {
-                    (totals.reported + totals.actual_estimated) / totals.priced_output * 1000.
-                }),
-                load: (totals.output > 0.).then(|| totals.input / totals.output),
+                    .then_some((totals.reported + totals.estimated) / totals.priced_output * 1000.),
+                actual_cost: (totals.priced_output > 0.).then_some(
+                    (totals.reported + totals.actual_estimated) / totals.priced_output * 1000.,
+                ),
+                load: (totals.output > 0.).then_some(totals.input / totals.output),
             })
         })
         .collect()
