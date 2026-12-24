@@ -267,6 +267,18 @@ impl Store {
         let conn = sql(Connection::open_with_flags(path, flags))?;
         sql(conn.busy_timeout(std::time::Duration::from_secs(5)))?;
         sql(conn.execute_batch("PRAGMA foreign_keys=ON;"))?;
+        // blocks_json rows reach tens of MB; the 2 MB default page cache
+        // thrashes on every read/rewrite. 64 MB is modest next to the DB.
+        // journal_size_limit bounds the WAL file after checkpoints so it
+        // cannot sit at a multi-GB high-water mark forever (#248).
+        sql(conn.execute_batch("PRAGMA cache_size=-65536; PRAGMA journal_size_limit=67108864;"))?;
+        if !read_only && exists {
+            // Opportunistic startup checkpoint: reclaim a bloated -wal
+            // left by a long previous session. Best-effort — if another
+            // connection holds the WAL, SQLite reports busy and we move on
+            // rather than stalling startup.
+            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        }
         if !exists && !read_only {
             sql(conn.execute_batch("PRAGMA journal_mode=WAL;"))?;
             let tx = sql(conn.unchecked_transaction())?;
