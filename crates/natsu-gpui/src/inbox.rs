@@ -7,6 +7,15 @@ mod ui;
 pub(crate) use avatar::image as avatar_image;
 pub(crate) use ui::relative_time;
 
+fn is_http_url(url: &str) -> bool {
+    let url = url.trim();
+    ["https://", "http://"].iter().any(|scheme| {
+        url.get(..scheme.len())
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+            && url.len() > scheme.len()
+    })
+}
+
 use crate::{
     diff_view::{DiffEvent, DiffView},
     input::{self, Input},

@@ -162,14 +162,29 @@ impl InboxDocument {
         let row = &self.rows[ix];
         match row {
             Row::Image { url, alt } => {
-                let source = attachment(url, window, cx);
                 let label = if alt.trim().is_empty() {
                     tr("Image")
                 } else {
                     alt
                 }
                 .to_string();
-                let url = url.clone();
+                if !super::is_http_url(url) {
+                    return div()
+                        .id(("inbox-image", ix))
+                        .role(Role::Image)
+                        .aria_label(label.clone())
+                        .py_2()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_size(px(14.))
+                                .text_color(content(0.78))
+                                .child(label),
+                        )
+                        .into_any_element();
+                }
+                let url = url.trim().to_string();
+                let source = attachment(&url, window, cx);
                 let media = match source {
                     Some(Ok(image)) => img(image)
                         .w_full()
@@ -277,7 +292,9 @@ impl InboxDocument {
             .iter()
             .take(count)
             .filter_map(|row| match row {
-                Row::Image { url, .. } => Some(attachment(url, window, cx).is_some()),
+                Row::Image { url, .. } if super::is_http_url(url) => {
+                    Some(attachment(url.trim(), window, cx).is_some())
+                }
                 _ => None,
             })
             .collect()
@@ -796,5 +813,81 @@ mod tests {
                 assert!(view.scroll.offset().y < px(-39000.));
             })
             .unwrap();
+    }
+
+    #[test]
+    fn is_http_url_allows_only_http_and_https_schemes() {
+        for allowed in [
+            "http://example.com/image.png",
+            "https://example.com/image.png",
+            "HTTPS://EXAMPLE.COM/image.png",
+            "  Http://example.com/path?x=1  ",
+            "\thttps://github.com/org/repo/issues/1\n",
+        ] {
+            assert!(
+                super::super::is_http_url(allowed),
+                "expected HTTP(S) URL to be allowed: {allowed:?}"
+            );
+        }
+
+        for rejected in [
+            "",
+            "   ",
+            "http://",
+            "https://",
+            "file:///tmp/natsu-inert-marker",
+            "javascript:alert(1)",
+            "smb://host/share",
+            r"\\server\share\file",
+            "mailto:user@example.com",
+            "data:image/png;base64,AAAA",
+            "/etc/passwd",
+        ] {
+            assert!(
+                !super::super::is_http_url(rejected),
+                "expected non-HTTP(S) URL to be rejected: {rejected:?}"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn non_http_image_rows_are_inert_on_click(cx: &mut TestAppContext) {
+        for markdown in [
+            "![local](file:///tmp/natsu-inert-marker)",
+            "![script](javascript:alert(1))",
+            "![share](smb://host/share)",
+            r"![unc](\\server\share\file)",
+            "![mail](mailto:user@example.com)",
+        ] {
+            let window = fixture(markdown.into(), None, cx);
+            let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+            visual.run_until_parked();
+            visual.refresh().unwrap();
+            visual.simulate_click(point(px(24.), px(16.)), Default::default());
+            visual.run_until_parked();
+            assert_eq!(
+                visual.opened_url(),
+                None,
+                "clicking non-HTTP(S) image {markdown:?} must not open a URL"
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn http_image_rows_open_trimmed_url_on_click(cx: &mut TestAppContext) {
+        let window = fixture(
+            "![preview](  HTTPS://example.com/non-allowlisted.png  )".into(),
+            None,
+            cx,
+        );
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+        visual.simulate_click(point(px(24.), px(16.)), Default::default());
+        visual.run_until_parked();
+        assert_eq!(
+            visual.opened_url().as_deref(),
+            Some("HTTPS://example.com/non-allowlisted.png")
+        );
     }
 }
