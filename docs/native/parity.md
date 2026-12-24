@@ -2,7 +2,8 @@
 
 Natsu's Rust + GPUI desktop app (`crates/natsu-core` + `crates/natsu-gpui`) has
 completed milestones **M0–M4** (including PR #69 Windows 11 manual verification)
-and is in **M5 cutover execution**. A feature being present in source still
+and is in **M5 cutover execution**. It is the only desktop app; the Tauri app is
+pending removal. A feature being present in source still
 requires real-machine verification across target platforms before cutover; see
 [verification](verification.md) for the active M5 E2E regression & dogfooding
 matrix and recorded results.
@@ -73,5 +74,12 @@ an independent sandbox guarantee beyond the provider CLI.
 - **Tauri retirement (ADR-4):**
   - `.github/workflows/native-release.yml` becomes the formal Natsu release
     pipeline in M5, while `release.yml` (Tauri) stays as a temporary fallback
-    until M5 cutover sign-off, after which `src/` and `src-tauri/` will be
-    removed immediately.
+    until the Tauri code is removed. ADR-4 originally set that for right after
+    M5 cutover sign-off.
+  - **2026-12-23:** the owner decided to start the removal early, before M5
+    sign-off. The M5 acceptance and dogfooding conditions are not yet met and
+    stay open in [verification](verification.md). Nothing has been deleted yet;
+    the removal will be planned in a separate issue.
+  - Until then the Tauri app takes no work of any kind, bug fixes included. See
+    the [desktop policy](../../AGENTS.md#desktop-policy-gpui-only-tauri-pending-removal)
+    for the two exceptions.

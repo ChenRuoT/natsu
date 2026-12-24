@@ -2628,6 +2628,7 @@ fn completion_report_flags_an_interrupted_child_and_names_its_project(cx: &mut T
             notify_on_complete: true,
             completed: false,
             dismissed: false,
+            owned: true,
         });
         m.check_completions(cx);
     });
@@ -2722,6 +2723,7 @@ fn completion_is_held_until_the_child_settles(
                 notify_on_complete: true,
                 completed: false,
                 dismissed: false,
+                owned: true,
             });
         m.check_completions(cx);
         view.update(cx, |chat, _| disturb(chat));
@@ -2819,6 +2821,7 @@ fn completion_report_flags_a_child_stopped_before_a_restart(cx: &mut TestAppCont
                 notify_on_complete: true,
                 completed: false,
                 dismissed: false,
+                owned: true,
             });
         m.check_completions(cx);
     });

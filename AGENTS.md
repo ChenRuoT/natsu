@@ -3,6 +3,30 @@
 > Entry-point guide for AI coding agents and contributors working in `E:\natsu`.
 > See [handoff.md](handoff.md) for current project handoff details and phased roadmap.
 
+## Desktop policy: GPUI only, Tauri pending removal
+
+**The GPUI native app (`crates/natsu-gpui/`, `crates/natsu-core/`) is the only desktop app.** The Tauri app is **pending removal** (owner decision, 2026-12-23): `src-tauri/`, and the code in `src/` that only serves the Tauri UI. That code stays in the tree until the removal work lands.
+
+This applies to people, coding agents and automated loops:
+
+- **Do not work on Tauri**: no new features, refactors, performance, accessibility, styling, added tests or bug fixes.
+- **Do not open PRs or issues for it.** Desktop work goes into GPUI. If a change spans several surfaces, leave the Tauri part out.
+- **Only two exceptions**: the removal work itself, and shared `src/` modules that `host/`, `scripts/` or `mobile/` (including `tests/mobile/`) actually use, when those consumers need the change.
+
+To check whether a `src/` file is shared, search for its path without the extension:
+
+```powershell
+# Imported directly?
+git grep -n "src/features/swarm/model/engine" -- host scripts mobile tests/mobile
+# Bundled into the host through another module?
+npm run host:build
+git grep --no-index -n "^// src/features/swarm/model/engine" -- build/host/natsu-host.mjs
+```
+
+An import in the first result or any match in the second means shared; other mentions of the path do not count. If only another `src/` file imports it, check that file the same way. No match means Tauri-only: leave it alone. Tauri details further down are reference for the removal and for GPUI parity.
+
+---
+
 ## 1. Project Identity & Origin
 - **Project**: **Natsu** — Multi-Agent CLI Workbench (desktop workbench for orchestrating multiple CLI coding agents across Git worktrees, terminals, diffs, and remote hosts).
 - **Origin & License**: Independent open-source continuation and fork of `hardbeat920/monocode` under the **MIT License**.
@@ -33,18 +57,19 @@ This repository houses **four** cooperating surfaces across **two separate Cargo
 
 | Surface | Path(s) | Stack | Maturity / Role |
 |---|---|---|---|
-| **Desktop (Tauri v2)** | `src/`, `src-tauri/`, `public/`, root `Cargo.toml`, `package.json` | React 19 + Vite 7 + TypeScript + Tauri v2 (Rust) | **Production desktop app** (Windows 11 / macOS / Linux verified) |
-| **Desktop (GPUI Native)** | `crates/natsu-core/`, `crates/natsu-gpui/`, `vendor/gpui-pre*` | Pure Rust + GPUI (separate Cargo workspace) | **Experimental native preview** (macOS-focused upstream; Windows/Linux GUI builds unverified) |
+| **Desktop (GPUI Native)** | `crates/natsu-core/`, `crates/natsu-gpui/`, `vendor/gpui-pre*` | Pure Rust + GPUI (separate Cargo workspace) | **The only desktop app** (Windows 11 and macOS first, Linux second; in beta, [M5 checks](docs/native/verification.md) still open) |
+| **Legacy desktop (Tauri v2)** | `src/`, `src-tauri/`, `public/`, root `Cargo.toml`, `package.json` | React 19 + Vite 7 + TypeScript + Tauri v2 (Rust) | **Pending removal, no work accepted** (see [Desktop policy](#desktop-policy-gpui-only-tauri-pending-removal)); some `src/` modules are shared with `host/` and `scripts/` |
 | **Remote Host Daemon** | `host/` | Node.js 24+ + TypeScript + `node:sqlite` + esbuild | Headless HTTP/JSON RPC daemon (`127.0.0.1:3774`) for remote workspaces (no PTY; piped stdio) |
 | **Mobile Companion & Link** | `mobile/`, `crates/mobile-link/` | Expo SDK 57 / React Native + Rust QUIC FFI (`UDP 38416`) | Mobile companion client (see [mobile/AGENTS.md](mobile/AGENTS.md) before touching `mobile/`) |
 
 ### Directory Map
+In `src/`, only modules shared with `host/`, `scripts/` or `mobile/` still take changes; `src-tauri/` takes none.
 - `src/app/` — App bootstrap, shell layout, titlebar, sidebar, lifecycle, release notes, updater UI.
 - `src/features/` — Co-located domain slices (`ui/`, `model/`, `hooks/`, `data/`, `*.test.ts`): `sessions`, `terminal`, `source-control`, `files`, `providers`, `connections`, `mobile`, `monos`, `orchestration`, `automations`, `inbox`, `notes`, `notifications`, `projects`, `quick-composer`, `settings`, `skills`, `workspace`.
 - `src/integrations/harness/` — Provider-agnostic harness runtime (`core/{registry,child,auth,availability,apply}.ts`) + 12 CLI provider adapters (`providers/{claude,codex,cursor,opencode,omp,pi,fx,grok,hermes,devin,antigravity,dsh}/`). Each provider's `*Protocol.ts` is a pure parser with colocated unit tests.
 - `src/platform/tauri/` — Frontend wrappers over Tauri IPC (`pty.ts`, `fs.ts`, `clipboard.ts`).
 - `src/shared/` — Feature-agnostic UI components, hooks, and utilities. `src/shared/i18n/` holds the i18n layer and message catalogs.
-- `src-tauri/src/` — Tauri Rust backend: ConPTY/PTY (`pty.rs`, `windows.rs`), CLI harness execution (`harness.rs`), SQLite store (`session_store.rs`), Git & worktrees (`fs.rs`, `worktrees.rs`, `worktree_lifecycle.rs`), remote SSH (`remote.rs`, `remote_ssh.rs`, `ssh_askpass.rs`), control loopback host (`control.rs`), mobile access (`mobile_access.rs`), artifacts (`artifacts.rs`).
+- `src-tauri/src/` — Tauri Rust backend (pending removal): ConPTY/PTY (`pty.rs`, `windows.rs`), CLI harness execution (`harness.rs`), SQLite store (`session_store.rs`), Git & worktrees (`fs.rs`, `worktrees.rs`, `worktree_lifecycle.rs`), remote SSH (`remote.rs`, `remote_ssh.rs`, `ssh_askpass.rs`), control loopback host (`control.rs`), mobile access (`mobile_access.rs`), artifacts (`artifacts.rs`).
 - `crates/natsu-core/` — Shared Rust core for the GPUI frontend (store, providers, git/scm, remote, mobile, updater, desktop preferences).
 - `crates/natsu-gpui/` — GPUI native desktop UI (separate `[workspace]` in `crates/natsu-gpui/Cargo.toml`).
 - `crates/mobile-link/` — Shared Rust QUIC transport crate (`natsu-mobile-link`) used by `src-tauri`, `natsu-core`, and `mobile/modules/natsu-link`.
@@ -107,24 +132,24 @@ This repository houses **four** cooperating surfaces across **two separate Cargo
 
 ### Core Commands (Run from Repository Root)
 ```powershell
-# Tauri + React Desktop (Production)
-npm install
-npm run tauri dev           # Start Vite + Tauri dev app
-npm run check               # Full CI check: vitest + tsc + cargo fmt/clippy/test
-npm run check:web           # vitest run && tsc --noEmit (app) && tsc -p tsconfig.test.json (tests)
-npm run check:rust          # cargo fmt --check && clippy (-D warnings) && tests (nextest if installed, else cargo test)
-npm run test:browser        # Playwright browser geometry tests (port 1435)
-npm run build:windows       # Build Windows NSIS installer (stable-x86_64-pc-windows-msvc)
-
-# Remote Host Daemon
-npm run host:build          # Typecheck + esbuild bundle
-npm run test:host           # Build + Vitest host test suite
-
-# GPUI Native Preview (Separate Cargo Workspace)
+# GPUI Desktop (Separate Cargo Workspace)
 npm run native:dev          # Dev runner with isolated dev DB (type 'r' + Enter to rebuild)
 npm run native:build        # Optimized native build
 npm run native:test         # Core + GPUI tests (parallel nextest if installed; else cargo test, gpui --test-threads=1)
 npm run native:check        # Script tests + fmt + clippy + native:test
+
+# Remote Host Daemon
+npm install                 # Root dependencies for host/ and src/
+npm run host:build          # Typecheck + esbuild bundle
+npm run test:host           # Build + Vitest host test suite
+
+# Shared src/ modules and legacy Tauri (pending removal; not for new Tauri work)
+npm run tauri dev           # Start Vite + Tauri dev app
+npm run check               # check:web + check:rust; does not cover GPUI or host/
+npm run check:web           # vitest run && tsc --noEmit (app) && tsc -p tsconfig.test.json (tests)
+npm run check:rust          # cargo fmt --check && clippy (-D warnings) && tests (nextest if installed, else cargo test)
+npm run test:browser        # Playwright browser geometry tests (port 1435)
+npm run build:windows       # Build the Tauri NSIS installer (stable-x86_64-pc-windows-msvc)
 ```
 > For `mobile/`, always follow [mobile/AGENTS.md](mobile/AGENTS.md) (`npx expo install`, `npx tsc --noEmit`, `npx expo lint`).
 
@@ -146,23 +171,24 @@ This is valid only while the worktree's `package.json` and `package-lock.json` m
 ---
 
 ## 6. Engineering Conventions for Agents
-1. **Verify before finishing**: Run the narrowest matching check suite (`npm run check:web`, `npm run check:rust`, `npm run test:host`, `npm run native:check`) after edits; `cargo clippy` runs with `-D warnings`.
+1. **Verify before finishing**: Run the narrowest matching check suite after edits: `npm run native:check` for the desktop, `npm run test:host` for `host/`, `npm run check:web` for shared `src/` modules (`npm run check:rust` covers only the Tauri workspace); `cargo clippy` runs with `-D warnings`.
 2. **Keep Cargo workspaces distinct**: Root `Cargo.toml` intentionally excludes `crates/natsu-core`, `crates/natsu-gpui`, and `vendor/*`. Never run root `cargo test` expecting GPUI tests to execute — use `npm run native:test`.
 3. **Windows-first diligence**: Always consider path separators, `PATHEXT` / `.cmd` / `.ps1` wrappers, `CREATE_NO_WINDOW`, Windows Job Object cleanup, and `%APPDATA%` vs `%LOCALAPPDATA%` isolation.
-4. **Protocol & UI tests**: Keep harness protocol parsing pure in `*Protocol.ts` with unit tests; run `npm run test:browser` for transcript layout/scroll changes.
+4. **Protocol & UI tests**: Keep harness protocol parsing pure in `*Protocol.ts` with unit tests. `npm run test:browser` covers only the Tauri transcript.
 5. **Keep docs synchronized**: Whenever rebranding, data paths, or architecture change, update `AGENTS.md` and `handoff.md` accordingly.
 6. **Internationalization (en / zh-CN)**: Every surface has its own hand-rolled i18n layer (no library); English is the source and Chinese is typed or tested against it. Read the README and `glossary.md` before adding or changing UI text (Chinese terms; `MCP`, `Agent`, `Skill(s)`, `Mono`, provider names stay English; never translate text sent to a model, persisted values or raw backend errors). English values must match the original text because tests assert it.
-   - **Tauri frontend (`src/`)**: `src/shared/i18n/` (`README.md`, `glossary.md`); catalogs in `messages/{en,zh-CN}/<area>.ts`; language in `localStorage` `natsu.language`, chosen in Settings > Appearance. The Windows tray menu and the macOS menu bar follow it through `tray_set_language` / `menu_set_language` (`src-tauri/src/tray.rs`, `menu.rs`, synced by `src/platform/tauri/nativeLanguage.ts`).
+   - **Tauri frontend (`src/`, pending removal)**: `src/shared/i18n/` (`README.md`, `glossary.md`); catalogs in `messages/{en,zh-CN}/<area>.ts`; language in `localStorage` `natsu.language`, chosen in Settings > Appearance. The Windows tray menu and the macOS menu bar follow it through `tray_set_language` / `menu_set_language` (`src-tauri/src/tray.rs`, `menu.rs`, synced by `src/platform/tauri/nativeLanguage.ts`).
    - **Mobile (`mobile/`)**: `mobile/src/i18n/` (same conventions, `@/i18n/i18n`); language preference in the kv-store, chosen in Settings > Appearance (System / English / 简体中文).
    - **GPUI (`crates/natsu-gpui/`)**: `natsu_core::i18n` with English as the key (`tr("…")`, `tr_fmt("{n} files", …)`); Chinese tables in `crates/natsu-core/src/i18n/zh_cn/<area>.rs`; chosen in Settings > Appearance (System / English / 简体中文); `System` follows `NATSU_LANGUAGE`, then the desktop app's `natsu.language`, then the OS. `tests/i18n_coverage.rs` fails if a `tr` text has no Chinese entry.
    - **Native app metadata**: the mobile iOS/Android permission texts are localized through `mobile/locales/zh-Hans.json` (`locales` in `app.json`); the macOS menu bar and Mono chat popup are translated in `src-tauri/src/menu.rs` (macOS-only code, verified only by unit tests and a temporary Windows-cfg compile).
    - Provider-supplied option labels (Reasoning, Effort, ...) are data; the model picker translates the known ones through `settingText` in `src/features/sessions/model/models.ts`.
 
-7. For fixed product accents, prefer Glacier and Mist from [the brand guide](docs/brand.md). Use shared theme tokens in the desktop frontend. User-selected colours, provider marks, and semantic status colours take precedence.
+7. For fixed product accents, prefer Glacier and Mist from [the brand guide](docs/brand.md). Use shared theme tokens in the desktop app. User-selected colours, provider marks, and semantic status colours take precedence.
 
 ---
 
 ## 7. Roadmap Summary
+- **Tauri removal**: decided on 2026-12-23, ahead of M5 sign-off; to be planned in a separate issue. Nothing has been deleted yet. See [ADR-4](docs/native/parity.md#platform-and-distribution). Everything below targets GPUI, `host/` and `mobile/`.
 - **Phase 1 (Current — `feat/rebrand-natsu`)**: Read-only audit complete; Step 2 rebranding, OS/filesystem data isolation (`com.chenruot.natsu`, `natsu.db`, `natsu/*` worktrees, `~/.natsu-host`), MIT dual-copyright `LICENSE`, `README.md`, and `workflow_dispatch`-only release workflows implemented on `feat/rebrand-natsu` pending verification & smoke tests.
 - **Phase 2+ (Do Not Implement Until Phase 1 Passes Smoke Tests)**:
   1. **Worktree Lifecycle Hooks**: Auto-execute setup commands (e.g., symlink `node_modules`, copy `.env`) when creating an agent worktree.

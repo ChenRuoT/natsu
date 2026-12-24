@@ -228,6 +228,15 @@ pub struct Launch {
     pub completed: bool,
     #[serde(default)]
     pub dismissed: bool,
+    /// True when this Mono created the session via `sessions.start`.
+    /// `sessions.send` + notifyOnComplete on a pre-existing user session
+    /// records a non-owned subscription: it must never hide, regroup, or
+    /// stop that session. Legacy entries default to owned.
+    #[serde(default = "default_true")]
+    pub owned: bool,
+}
+fn default_true() -> bool {
+    true
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

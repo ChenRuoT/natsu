@@ -13,7 +13,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-function setup(harness: "codex" | "claude" = "codex") {
+async function setup(harness: "codex" | "claude" = "codex") {
   const directory = mkdtempSync(join(tmpdir(), "natsu-engine-test-"));
   const store = new HostStore(join(directory, "host.db"));
   const project = store.addProject(directory, "Test");
@@ -36,7 +36,7 @@ function setup(harness: "codex" | "claude" = "codex") {
     answer: vi.fn(),
   };
   const engine = new HostEngine(store, { codex: provider, claude: provider });
-  const created = engine.command({
+  const created = await engine.command({
     type: "create",
     commandId: "create",
     projectId: project.id,
@@ -62,18 +62,18 @@ function setup(harness: "codex" | "claude" = "codex") {
 
 describe("headless session ownership", () => {
   it.each(["send", "compact"] as const)("clears the old draft when a normal %s starts", async (type) => {
-    const { engine, store, turns, provider, id } = setup();
+    const { engine, store, turns, provider, id } = await setup();
     provider.compact = (input) => provider.send({ ...input, text: "/compact" });
-    engine.command({ type: "draft", commandId: "draft", sessionId: id, text: "Later" });
-    engine.command({ type, commandId: "next", sessionId: id, text: "New work" });
+    await engine.command({ type: "draft", commandId: "draft", sessionId: id, text: "Later" });
+    await engine.command({ type, commandId: "next", sessionId: id, text: "New work" });
     expect(store.session(id).session.blocks.some((block) => block.draft)).toBe(false);
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     turns[0].finish();
   });
 
   it("contains a persistence failure while requesting approval", async () => {
-    const { engine, store, turns, provider, id } = setup();
-    engine.command({ type: "send", commandId: "approval-failure", sessionId: id, text: "Work" });
+    const { engine, store, turns, provider, id } = await setup();
+    await engine.command({ type: "send", commandId: "approval-failure", sessionId: id, text: "Work" });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(store, "save").mockImplementationOnce(() => { throw new Error("disk full"); });
@@ -85,10 +85,10 @@ describe("headless session ownership", () => {
   });
 
   it("stores a remote draft with an uploaded file, then sends it in plan mode", async () => {
-    const { engine, store, turns, id } = setup();
+    const { engine, store, turns, id } = await setup();
     const fileId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     expect(
-      writeAttachmentChunk(store, {
+      await writeAttachmentChunk(store, {
         id: fileId,
         offset: 0,
         size: 5,
@@ -102,7 +102,7 @@ describe("headless session ownership", () => {
       kind: "file" as const,
       size: 5,
     };
-    engine.command({
+    await engine.command({
       type: "draft",
       commandId: "draft-1",
       sessionId: id,
@@ -114,7 +114,7 @@ describe("headless session ownership", () => {
       attachments: [{ name: "notes.txt" }],
     });
     expect(store.summaries(store.session(id).projectId)[0].draft).toBe(true);
-    engine.command({
+    await engine.command({
       type: "send",
       commandId: "send-draft",
       sessionId: id,
@@ -133,16 +133,16 @@ describe("headless session ownership", () => {
   });
 
   it("passes an uploaded image to the host provider on an attachment-only turn", async () => {
-    const { engine, store, turns, id } = setup("claude");
+    const { engine, store, turns, id } = await setup("claude");
     const fileId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     const image = Buffer.from("image-bytes");
-    writeAttachmentChunk(store, {
+    await writeAttachmentChunk(store, {
       id: fileId,
       offset: 0,
       size: image.length,
       data: image.toString("base64"),
     });
-    engine.command({
+    await engine.command({
       type: "send",
       commandId: "image-turn",
       sessionId: id,
@@ -162,24 +162,24 @@ describe("headless session ownership", () => {
       name: "shot.png",
       data: image.toString("base64"),
     });
-    expect(readAttachmentChunk(store, { sessionId: id, id: fileId, offset: 0 })).toEqual({
+    expect(await readAttachmentChunk(store, { sessionId: id, id: fileId, offset: 0 })).toEqual({
       offset: image.length, size: image.length, data: image.toString("base64"),
     });
-    const other = engine.command({ type: "create", commandId: "other-session", projectId: store.session(id).projectId,
+    const other = await engine.command({ type: "create", commandId: "other-session", projectId: store.session(id).projectId,
       harness: "claude", model: "claude:test", runtimeMode: "supervised" });
-    expect(() => readAttachmentChunk(store, { sessionId: other.sessionId, id: fileId, offset: 0 })).toThrow();
+    await expect(readAttachmentChunk(store, { sessionId: other.sessionId, id: fileId, offset: 0 })).rejects.toThrow();
     turns[0].finish();
   });
 
-  it("removes a remote draft without starting the provider", () => {
-    const { engine, store, provider, id } = setup();
-    engine.command({
+  it("removes a remote draft without starting the provider", async () => {
+    const { engine, store, provider, id } = await setup();
+    await engine.command({
       type: "draft",
       commandId: "draft-2",
       sessionId: id,
       text: "Later",
     });
-    engine.command({
+    await engine.command({
       type: "removeDraft",
       commandId: "remove-2",
       sessionId: id,
@@ -190,8 +190,8 @@ describe("headless session ownership", () => {
   });
 
   it("marks a reviewed host plan as built after its build turn", async () => {
-    const { engine, store, turns, id } = setup();
-    engine.command({
+    const { engine, store, turns, id } = await setup();
+    await engine.command({
       type: "send",
       commandId: "plan-turn",
       sessionId: id,
@@ -205,7 +205,7 @@ describe("headless session ownership", () => {
     const plan = store
       .session(id)
       .session.blocks.find((block) => block.role === "plan")!;
-    engine.command({
+    await engine.command({
       type: "send",
       commandId: "build-turn",
       sessionId: id,
@@ -227,7 +227,7 @@ describe("headless session ownership", () => {
   });
 
   it("keeps a manually renamed title when first-turn generation finishes later", async () => {
-    const { engine, store, provider, turns, id } = setup();
+    const { engine, store, provider, turns, id } = await setup();
     let finishTitle: (title: {
       title: string;
       workItem: null;
@@ -238,7 +238,7 @@ describe("headless session ownership", () => {
           finishTitle = resolve;
         }),
     );
-    engine.command({
+    await engine.command({
       type: "send",
       commandId: "name-first-turn",
       sessionId: id,
@@ -255,11 +255,11 @@ describe("headless session ownership", () => {
     expect(store.session(id).session.title).toBe("codex · My own title");
   });
 
-  it("uses one creation timestamp and advances only updatedAt on later commands", () => {
+  it("uses one creation timestamp and advances only updatedAt on later commands", async () => {
     let now = 1_700_000_000_000;
     const clock = vi.spyOn(Date, "now").mockImplementation(() => now++);
     try {
-      const { engine, store, project, id } = setup();
+      const { engine, store, project, id } = await setup();
       const initial = store.session(id);
       const timestamps = {
         createdAt: initial.createdAt,
@@ -271,7 +271,7 @@ describe("headless session ownership", () => {
       expect(store.summaries(project.id)[0]).toMatchObject(timestamps);
 
       now = initial.updatedAt + 1_000;
-      engine.command({
+      await engine.command({
         type: "configure",
         commandId: "configure-timestamps",
         sessionId: id,
@@ -292,8 +292,8 @@ describe("headless session ownership", () => {
     }
   });
 
-  it("keeps remote card changes in host history and removes deleted sessions", () => {
-    const { store, project, id } = setup();
+  it("keeps remote card changes in host history and removes deleted sessions", async () => {
+    const { store, project, id } = await setup();
     const initial = store.summaries(project.id)[0];
     expect(initial.model).toBe("codex:test");
     expect(initial.createdAt).toBe(initial.updatedAt);
@@ -344,8 +344,8 @@ describe("headless session ownership", () => {
     expect(() => store.session(id)).toThrow("Session not found");
   });
 
-  it("includes the harness ID in remote summaries, including older cached rows", () => {
-    const { store, project, id } = setup();
+  it("includes the harness ID in remote summaries, including older cached rows", async () => {
+    const { store, project, id } = await setup();
     const current = store.session(id);
     store.save(
       {
@@ -376,8 +376,131 @@ describe("headless session ownership", () => {
     );
   });
 
-  it("keeps a legacy session's last known timestamp when adding creation time", () => {
-    const { directory, store, project, id } = setup();
+  it("uses idx_sessions_project_id when querying project summaries", async () => {
+    const { store, project } = await setup();
+    const plan = store.db
+      .prepare("EXPLAIN QUERY PLAN SELECT id, summary FROM sessions WHERE project_id=?")
+      .all(project.id)
+      .map((row) => String(row.detail));
+    expect(plan.some((detail) => detail.includes("SEARCH sessions USING INDEX idx_sessions_project_id"))).toBe(true);
+  });
+
+  it("stores waiting state with approval precedence and backfills legacy summaries without evicting the LRU cache", async () => {
+    const { store, engine, project, id } = await setup();
+    const otherProject = store.addProject(join(project.cwd, "other"), "Other");
+    const secondId = (
+      await engine.command({
+        type: "create",
+        commandId: "create-second",
+        projectId: otherProject.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      })
+    ).sessionId;
+
+    const current = store.session(id);
+    // Question only -> waiting: "question"
+    store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: current.updatedAt + 100,
+        session: {
+          ...current.session,
+          pendingQuestion: { requestId: 1, title: "Clarify", questions: [] },
+        },
+      },
+      { type: "session.test" },
+    );
+    expect(store.summaries(project.id)[0]).toMatchObject({
+      needsInput: true,
+      waiting: "question",
+    });
+
+    // Approval + question -> approval takes precedence
+    const withQuestion = store.session(id);
+    store.save(
+      {
+        ...withQuestion,
+        revision: withQuestion.revision + 1,
+        updatedAt: withQuestion.updatedAt + 100,
+        session: {
+          ...withQuestion.session,
+          blocks: [
+            ...withQuestion.session.blocks,
+            {
+              id: "approval-block",
+              role: "assistant",
+              text: "Run command",
+              createdAt: Date.now(),
+              approval: { requestId: 2, title: "Run?", decided: false },
+            } as never,
+          ],
+        },
+      },
+      { type: "session.test" },
+    );
+    expect(store.summaries(project.id)[0]).toMatchObject({
+      needsInput: true,
+      waiting: "approval",
+    });
+
+    // worktreeRemoved suppresses needsInput and waiting
+    const withApproval = store.session(id);
+    store.save(
+      {
+        ...withApproval,
+        revision: withApproval.revision + 1,
+        updatedAt: withApproval.updatedAt + 100,
+        session: {
+          ...withApproval.session,
+          worktreeRemoved: true,
+        },
+      },
+      { type: "session.test" },
+    );
+    expect(store.summaries(project.id)[0]).toMatchObject({
+      needsInput: false,
+      waiting: null,
+    });
+
+    // Restore approval without worktreeRemoved, then strip waiting to simulate a legacy DB row
+    store.save(
+      {
+        ...withApproval,
+        revision: withApproval.revision + 2,
+        updatedAt: withApproval.updatedAt + 200,
+        session: {
+          ...withApproval.session,
+          worktreeRemoved: false,
+        },
+      },
+      { type: "session.test" },
+    );
+    const legacy = { ...store.summaries(project.id)[0] };
+    delete legacy.waiting;
+    store.db.prepare("UPDATE sessions SET summary=? WHERE id=?").run(
+      JSON.stringify(legacy),
+      id,
+    );
+
+    const sessionSpy = vi.spyOn(store, "session");
+    const all = store.allSummaries();
+    expect(all.map((entry) => entry.id)).toEqual([id, secondId]);
+    expect(all[0].waiting).toBe("approval");
+    expect(all[1].waiting).toBeNull();
+    expect(sessionSpy).not.toHaveBeenCalled();
+
+    const persisted = JSON.parse(
+      String(store.db.prepare("SELECT summary FROM sessions WHERE id=?").get(id)!.summary),
+    );
+    expect(persisted.waiting).toBe("approval");
+    sessionSpy.mockRestore();
+  });
+
+  it("keeps a legacy session's last known timestamp when adding creation time", async () => {
+    const { directory, store, project, id } = await setup();
     const legacy = { ...store.session(id) };
     delete legacy.createdAt;
     store.db.prepare("UPDATE sessions SET snapshot=? WHERE id=?").run(
@@ -402,8 +525,8 @@ describe("headless session ownership", () => {
     });
   });
 
-  it("preserves the transaction error and invalidates cached state if rollback fails", () => {
-    const { store, id } = setup();
+  it("preserves the transaction error and invalidates cached state if rollback fails", async () => {
+    const { store, id } = await setup();
     const cached = store.session(id);
     store.db.prepare("UPDATE sessions SET snapshot=? WHERE id=?").run(
       JSON.stringify({
@@ -433,7 +556,7 @@ describe("headless session ownership", () => {
     }
   });
   it("keeps the checkout idle while a branch switch is in progress", async () => {
-    const { engine, project, id, turns } = setup();
+    const { engine, project, id, turns } = await setup();
     let finishSwitch = () => {};
     const switching = engine.withIdleProject(
       project.id,
@@ -442,15 +565,15 @@ describe("headless session ownership", () => {
           finishSwitch = resolve;
         }),
     );
-    expect(() =>
+    await expect(
       engine.command({
         type: "send",
         commandId: "during-switch",
         sessionId: id,
         text: "Work",
       }),
-    ).toThrow("branch switch");
-    expect(() =>
+    ).rejects.toThrow("branch switch");
+    await expect(
       engine.command({
         type: "create",
         commandId: "new-during-switch",
@@ -459,10 +582,10 @@ describe("headless session ownership", () => {
         model: "codex:test",
         runtimeMode: "supervised",
       }),
-    ).toThrow("branch switch");
+    ).rejects.toThrow("branch switch");
     finishSwitch();
     await switching;
-    engine.command({
+    await engine.command({
       type: "send",
       commandId: "after-switch",
       sessionId: id,
@@ -473,7 +596,7 @@ describe("headless session ownership", () => {
   });
 
   it("runs provider context compaction once and persists its transcript marker", async () => {
-    const { engine, store, provider, id } = setup();
+    const { engine, store, provider, id } = await setup();
     let finishCompact = () => {};
     provider.compact = vi.fn(
       () =>
@@ -482,8 +605,8 @@ describe("headless session ownership", () => {
         }),
     );
     const command = { type: "compact", commandId: "compact", sessionId: id };
-    const receipt = engine.command(command);
-    expect(engine.command(command)).toEqual(receipt);
+    const receipt = await engine.command(command);
+    expect(await engine.command(command)).toEqual(receipt);
     await vi.waitFor(() => expect(provider.compact).toHaveBeenCalledTimes(1));
     expect(store.session(id).session.blocks).toContainEqual(
       expect.objectContaining({ text: "/compact" }),
@@ -493,7 +616,7 @@ describe("headless session ownership", () => {
   });
 
   it("persists model and permission changes for the next turn and rejects changes mid-turn", async () => {
-    const { engine, store, turns, id } = setup();
+    const { engine, store, turns, id } = await setup();
     const change = {
       type: "configure",
       commandId: "settings",
@@ -502,14 +625,14 @@ describe("headless session ownership", () => {
       modelSettings: { reasoningEffort: "high" },
       runtimeMode: "full-access",
     };
-    const receipt = engine.command(change);
-    expect(engine.command(change)).toEqual(receipt);
+    const receipt = await engine.command(change);
+    expect(await engine.command(change)).toEqual(receipt);
     expect(store.session(id).session).toMatchObject({
       model: "codex:new",
       modelSettings: { reasoningEffort: "high" },
       runtimeMode: "full-access",
     });
-    engine.command({
+    await engine.command({
       type: "send",
       commandId: "turn",
       sessionId: id,
@@ -521,21 +644,21 @@ describe("headless session ownership", () => {
       modelSettings: { reasoningEffort: "high" },
       runtimeMode: "full-access",
     });
-    expect(() => engine.command({ ...change, commandId: "later" })).toThrow(
+    await expect(engine.command({ ...change, commandId: "later" })).rejects.toThrow(
       "current turn",
     );
     turns[0].finish();
   });
   it("keeps working with no client, persists output, and deduplicates a lost acknowledgement", async () => {
-    const { engine, store, turns, provider, id } = setup();
+    const { engine, store, turns, provider, id } = await setup();
     const command = {
       type: "send",
       commandId: "send-once",
       sessionId: id,
       text: "Do the work",
     };
-    const receipt = engine.command(command);
-    expect(engine.command(command)).toEqual(receipt);
+    const receipt = await engine.command(command);
+    expect(await engine.command(command)).toEqual(receipt);
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     expect(provider.send).toHaveBeenCalledTimes(1);
     const before = store.session(id).revision;
@@ -555,23 +678,23 @@ describe("headless session ownership", () => {
         .session.blocks.some((block) => block.text.includes("still working")),
     ).toBe(true);
     expect(store.events(id, before).events?.length).toBeGreaterThan(1);
-    expect(engine.command(command)).toEqual(receipt);
+    expect(await engine.command(command)).toEqual(receipt);
     expect(provider.send).toHaveBeenCalledTimes(1);
     expect(provider.bind).toHaveBeenCalledWith(
       id,
       "provider-thread",
       expect.any(String),
     );
-    expect(() =>
+    await expect(
       engine.command({ ...command, text: "Changed payload" }),
-    ).toThrow("different payload");
+    ).rejects.toThrow("different payload");
   });
 
   it.each(["codex", "claude"] as const)(
     "keeps %s turn timing and model provenance after settlement and reconnect",
     async (harness) => {
-      const { engine, store, turns, id } = setup(harness);
-      engine.command({
+      const { engine, store, turns, id } = await setup(harness);
+      await engine.command({
         type: "send",
         commandId: "first-turn",
         sessionId: id,
@@ -614,21 +737,21 @@ describe("headless session ownership", () => {
   );
 
   it("serializes concurrent sends and accepts only one approval decision for a run", async () => {
-    const { engine, store, turns, provider, id } = setup();
-    engine.command({
+    const { engine, store, turns, provider, id } = await setup();
+    await engine.command({
       type: "send",
       commandId: "send",
       sessionId: id,
       text: "Work",
     });
-    expect(() =>
+    await expect(
       engine.command({
         type: "send",
         commandId: "other-send",
         sessionId: id,
         text: "More work",
       }),
-    ).toThrow("already running");
+    ).rejects.toThrow("already running");
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     turns[0].input.onEvent({
       type: "approval.requested",
@@ -644,25 +767,25 @@ describe("headless session ownership", () => {
       requestId: 7,
       decision: "allow",
     };
-    expect(() => engine.command({ ...approval, runId: "stale" })).toThrow(
+    await expect(engine.command({ ...approval, runId: "stale" })).rejects.toThrow(
       "finished or replaced",
     );
-    engine.command(approval);
-    engine.command(approval);
-    expect(() =>
+    await engine.command(approval);
+    await engine.command(approval);
+    await expect(
       engine.command({
         ...approval,
         commandId: "approval-2",
         decision: "deny",
       }),
-    ).toThrow("already allowed");
+    ).rejects.toThrow("already allowed");
     expect(provider.approve).toHaveBeenCalledTimes(1);
     expect(provider.approve).toHaveBeenCalledWith(id, 7, "allow");
   });
 
   it("stores pending questions and rejects a second device's stale answer", async () => {
-    const { engine, store, turns, provider, id } = setup();
-    engine.command({
+    const { engine, store, turns, provider, id } = await setup();
+    await engine.command({
       type: "send",
       commandId: "send",
       sessionId: id,
@@ -690,16 +813,16 @@ describe("headless session ownership", () => {
       requestId: 3,
       reply: { kind: "answered", answers: { q1: ["yes"] } },
     };
-    engine.command(reply);
+    await engine.command(reply);
     expect(store.session(id).session.pendingQuestion).toBeUndefined();
-    expect(() =>
+    await expect(
       engine.command({ ...reply, commandId: "other-answer" }),
-    ).toThrow("already resolved");
+    ).rejects.toThrow("already resolved");
     expect(provider.answer).toHaveBeenCalledTimes(1);
   });
 
   it("recovers interrupted durable state without replaying an uncertain provider send", async () => {
-    const { store, provider, id } = setup();
+    const { store, provider, id } = await setup();
     const value = store.session(id);
     store.transaction(() =>
       store.save(
@@ -739,8 +862,8 @@ describe("headless session ownership", () => {
   });
 
   it("retries a failed event write and settles the stopped turn", async () => {
-    const { engine, store, turns, id } = setup();
-    engine.command({
+    const { engine, store, turns, id } = await setup();
+    await engine.command({
       type: "send",
       commandId: "send",
       sessionId: id,
@@ -781,8 +904,8 @@ describe("headless session ownership", () => {
   });
 
   it("retries a failed final settlement", async () => {
-    const { engine, store, turns, id } = setup();
-    engine.command({
+    const { engine, store, turns, id } = await setup();
+    await engine.command({
       type: "send",
       commandId: "send",
       sessionId: id,
@@ -814,8 +937,8 @@ describe("headless session ownership", () => {
   });
 
   it("batches streamed output and syncs only changed blocks", async () => {
-    const { engine, store, turns, id, project } = setup();
-    engine.command({
+    const { engine, store, turns, id, project } = await setup();
+    await engine.command({
       type: "send",
       commandId: "send",
       sessionId: id,
@@ -864,8 +987,8 @@ describe("headless session ownership", () => {
     });
   });
 
-  it("requires snapshot recovery when the client's event cursor is invalid", () => {
-    const { store, id } = setup();
+  it("requires snapshot recovery when the client's event cursor is invalid", async () => {
+    const { store, id } = await setup();
     expect(store.events(id, 100_000).snapshot?.session.id).toBe(id);
   });
 
@@ -928,7 +1051,7 @@ describe("headless session ownership", () => {
       rmSync(directory, { recursive: true, force: true });
     });
 
-    const created = engine.command({
+    const created = await engine.command({
       type: "create",
       commandId: "create-ka",
       projectId: project.id,
@@ -936,7 +1059,7 @@ describe("headless session ownership", () => {
       model: "codex:test",
       runtimeMode: "supervised",
     });
-    engine.command({
+    await engine.command({
       type: "send",
       commandId: "send-ka",
       sessionId: created.sessionId,
