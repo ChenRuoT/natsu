@@ -1,7 +1,9 @@
 # Models, usage and cost of saved turns
 
 Settings › Statistics counts each prompt's `turnMetrics` under its
-`turnModel`, both saved in the prompt's block in `natsu.db`.
+`turnModel`, both saved in the prompt's block in `natsu.db`. The blocks are in
+`sessions.blocks_json`, or one row each in `mono_blocks` for the long Mono
+conversations of databases the Tauri app used.
 
 | Field | Meaning |
 | --- | --- |
