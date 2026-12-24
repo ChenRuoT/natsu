@@ -2,7 +2,10 @@
 //! quota on one time axis, solid up to now and dashed on to its reset.
 use super::{
     Meter, PlanLimits,
-    plot::{LEFT, RIGHT, dash, display_value, dot, line, stroke_mark, time_axis},
+    plot::{
+        LEFT, RIGHT, dash, display_value, dot, measured_line, stretches, stroke_mark, time_axis,
+        unrecorded,
+    },
     widgets::{critical_color, format_clock_time, window_title},
 };
 use crate::{
@@ -21,7 +24,10 @@ use natsu_core::{
     provider::Kind,
     usage::{
         self, QuotaSample, QuotaSampleKey,
-        forecast::{BurndownPoint, CYCLE_MATCH_TOLERANCE_MS, RESET_DROP_PP, build_burndown},
+        forecast::{
+            BurndownPoint, CYCLE_MATCH_TOLERANCE_MS, RESET_DROP_PP, UNRECORDED_AFTER_MS,
+            build_burndown,
+        },
     },
 };
 use std::collections::HashSet;
@@ -80,9 +86,11 @@ fn cycles(samples: impl IntoIterator<Item = QuotaSample>) -> Vec<Vec<BurndownPoi
                 (Some(a), Some(b)) => (a - b).abs() > CYCLE_MATCH_TOLERANCE_MS,
                 (a, b) => a != b,
             };
+            // Between two idle readings far apart, a cycle may have come and gone.
+            let apart = sample.recorded_at - last.recorded_at > UNRECORDED_AFTER_MS;
             drop > RESET_DROP_PP
                 || (drop > 0. && moved)
-                || (expired && moved && last.used_percent > 0.)
+                || (expired && moved && (last.used_percent > 0. || apart))
         });
         let point = BurndownPoint {
             at_ms: sample.recorded_at,
@@ -234,14 +242,15 @@ impl Plot {
         for series in &self.lines {
             let color = series.color;
             for cycle in &series.cycles {
-                let points: Vec<_> = cycle
-                    .iter()
-                    .map(|p| (self.x(p.at_ms, right), self.y(p.used_percent)))
-                    .collect();
-                if let [only] = points.as_slice() {
-                    dot(at(only.0, only.1), 3.5, color, window);
+                let spot = |p: &BurndownPoint| (self.x(p.at_ms, right), self.y(p.used_percent));
+                measured_line(origin, cycle, spot, color, window);
+                // A reading with none beside it has no line to show it.
+                for stretch in stretches(cycle) {
+                    if let [only] = stretch {
+                        let (x, y) = spot(only);
+                        dot(at(x, y), 3.5, color, window);
+                    }
                 }
-                line(origin, &points, 2., color, window);
             }
             for pair in series.future.windows(2) {
                 let spot = |p: &BurndownPoint| at(self.x(p.at_ms, right), self.y(p.used_percent));
@@ -299,7 +308,7 @@ impl Plot {
         if let Some(frac) = self.hover {
             let time = self.time(frac);
             for series in &self.lines {
-                if let Some(used) = series.value(time, self.now) {
+                if let Some((used, true)) = series.value(time, self.now) {
                     let spot = at(LEFT + frac * (right - LEFT), self.y(used));
                     dot(spot, 4.5, series.color, window);
                 }
@@ -313,14 +322,23 @@ impl Plot {
 }
 
 impl PlotLine {
-    fn value(&self, at: i64, now: i64) -> Option<f64> {
-        let measured = || self.cycles.iter().find_map(|cycle| value_at(cycle, at));
+    /// The line's height at `at`, and whether that is a figure to quote: across
+    /// a gap in the readings it is only where the line happens to run.
+    fn value(&self, at: i64, now: i64) -> Option<(f64, bool)> {
+        let projected = || Some((value_at(&self.future, at)?, true));
         if at > now {
-            value_at(&self.future, at)
-        } else {
-            // The projection starts at the last reading, which may be older.
-            measured().or_else(|| value_at(&self.future, at))
+            return projected();
         }
+        let measured = self.cycles.iter().find_map(|cycle| {
+            let used = value_at(cycle, at)?;
+            let recorded = stretches(cycle).any(|stretch| {
+                let (first, last) = (stretch[0], stretch[stretch.len() - 1]);
+                (first.at_ms..=last.at_ms).contains(&at)
+            });
+            Some((used, recorded))
+        });
+        // The projection starts at the last reading, which may be older.
+        measured.or_else(projected)
     }
 }
 
@@ -608,22 +626,31 @@ impl PlanLimits {
                 .zip(&plot.lines)
                 .filter_map(|(s, line)| Some((s, line.value(at, now)?)))
                 .collect();
-            values.sort_by(|a, b| b.1.total_cmp(&a.1));
+            values.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
             if values.is_empty() {
                 rows.push(div().child(tr("No data")).into_any_element());
             }
-            rows.extend(values.into_iter().map(|(s, used)| {
+            rows.extend(values.into_iter().map(|(s, (used, recorded))| {
+                let color = if recorded {
+                    s.color
+                } else {
+                    unrecorded(s.color)
+                };
                 let mark = div()
                     .flex()
                     .flex_shrink_0()
                     .items_center()
                     .gap(px(6.))
-                    .child(stroke_mark(s.color, at > now))
+                    .child(stroke_mark(color, at > now))
                     .child(provider_icon(s.kind.id(), 12.));
                 tooltip_row(
                     Some(mark.into_any_element()),
                     s.name.clone(),
-                    format!("{:.0}%", display_value(used, show_remaining)),
+                    if recorded {
+                        format!("{:.0}%", display_value(used, show_remaining))
+                    } else {
+                        tr("Not recorded").to_owned()
+                    },
                 )
             }));
             let x = LEFT + frac * (width - RIGHT - LEFT);
@@ -725,6 +752,33 @@ mod tests {
         // An idle quota whose reset keeps moving stays one line.
         let idle = cycles((1..4).map(|i| sample(i * hour, 0., (i + 5) * hour)));
         assert_eq!(idle.len(), 1);
+        // Unless it was not read for longer than its window.
+        let closed = cycles([sample(0, 0., 5 * hour), sample(9 * hour, 0., 14 * hour)]);
+        assert_eq!(closed.len(), 2);
+    }
+
+    #[test]
+    fn a_gap_in_the_readings_has_no_figure() {
+        let quarter = 15 * MINUTE_MS;
+        let reset = 1_000 * quarter;
+        // Closed from the third reading to the fourth, 40 quarters later.
+        let line = PlotLine {
+            color: gpui::black(),
+            cycles: cycles([
+                sample(0, 10., reset),
+                sample(quarter, 12., reset),
+                sample(2 * quarter, 14., reset),
+                sample(42 * quarter, 54., reset),
+                sample(43 * quarter, 55., reset),
+            ]),
+            future: Vec::new(),
+        };
+        assert_eq!(line.cycles.len(), 1);
+        assert_eq!(stretches(&line.cycles[0]).count(), 2);
+        let now = 43 * quarter;
+        assert_eq!(line.value(quarter, now), Some((12., true)));
+        assert_eq!(line.value(22 * quarter, now), Some((34., false)));
+        assert_eq!(line.value(42 * quarter, now), Some((54., true)));
     }
 
     #[test]

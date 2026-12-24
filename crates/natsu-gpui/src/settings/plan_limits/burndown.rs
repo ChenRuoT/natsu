@@ -3,7 +3,10 @@
 //! line in the risk's colour over a shaded stretch from now to the reset.
 use super::{
     Meter, PlanLimits,
-    plot::{LEFT, RIGHT, dash, display_value, dot, line, stroke_mark, time_axis, trace},
+    plot::{
+        LEFT, RIGHT, dash, display_value, dot, measured_line, stretches, stroke_mark, time_axis,
+        trace, unrecorded,
+    },
     widgets::{critical_color, format_clock_time, rate_text, recorded_samples, risk_bar_color},
 };
 use crate::{
@@ -37,8 +40,10 @@ fn measured() -> Hsla {
 /// The figures under the pointer at `frac` of the window.
 struct Readout {
     at_ms: i64,
-    /// The nearest sample, when one is close enough to stand for this time.
+    /// Usage at this time, or the nearest sample when it is close enough.
     actual: Option<BurndownPoint>,
+    /// Between two samples too far apart to say.
+    unrecorded: bool,
     pace_used: f64,
     projected_used: Option<f64>,
 }
@@ -47,15 +52,34 @@ fn readout(curve: &BurndownCurve, frac: f32) -> Readout {
     let frac = f64::from(frac.clamp(0., 1.));
     let span = (curve.window_end_ms - curve.window_start_ms).max(1) as f64;
     let at_ms = curve.window_start_ms + (span * frac).round() as i64;
-    let tolerance = (span * 0.08).max(60_000.) as i64;
-    let actual = curve
+    let between = curve
         .actual
-        .iter()
-        .min_by_key(|p| (p.at_ms - at_ms).abs())
-        .filter(|p| {
-            (p.at_ms - at_ms).abs() <= tolerance && at_ms <= curve.now_ms + (span * 0.02) as i64
-        })
-        .copied();
+        .windows(2)
+        .find(|pair| pair[0].at_ms <= at_ms && at_ms <= pair[1].at_ms);
+    let gap = between.is_some_and(|pair| pair[0].unrecorded_until(&pair[1]));
+    // Beside a gap only the sample under the pointer counts.
+    let tolerance = (span * if gap { 0.01 } else { 0.08 }).max(60_000.) as i64;
+    let nearest = || {
+        curve
+            .actual
+            .iter()
+            .min_by_key(|p| (p.at_ms - at_ms).abs())
+            .filter(|p| {
+                (p.at_ms - at_ms).abs() <= tolerance && at_ms <= curve.now_ms + (span * 0.02) as i64
+            })
+            .copied()
+    };
+    let actual = match between {
+        // A level stretch keeps few samples, so read the line between them.
+        Some([a, b]) if !gap => {
+            let share = (at_ms - a.at_ms) as f64 / (b.at_ms - a.at_ms).max(1) as f64;
+            Some(BurndownPoint {
+                at_ms,
+                used_percent: a.used_percent + (b.used_percent - a.used_percent) * share,
+            })
+        }
+        _ => nearest(),
+    };
     let projected_used = match curve.projection.as_slice() {
         [from, to] if at_ms >= from.at_ms && at_ms <= to.at_ms && to.at_ms > from.at_ms => {
             let t = (at_ms - from.at_ms) as f64 / (to.at_ms - from.at_ms) as f64;
@@ -66,6 +90,7 @@ fn readout(curve: &BurndownCurve, frac: f32) -> Readout {
     };
     Readout {
         at_ms,
+        unrecorded: gap && actual.is_none(),
         actual,
         pace_used: frac * 100.,
         projected_used,
@@ -220,7 +245,8 @@ impl Plot {
         }
     }
 
-    /// The samples as a smooth line over a light fill down to the axis.
+    /// The samples as a smooth line over a light fill down to the axis, with no
+    /// fill where nothing was recorded.
     fn paint_measured(
         &self,
         x: &impl Fn(i64) -> f32,
@@ -228,17 +254,12 @@ impl Plot {
         at: &impl Fn(f32, f32) -> Point<Pixels>,
         window: &mut Window,
     ) {
-        let points: Vec<(f32, f32)> = self
-            .curve
-            .actual
-            .iter()
-            .map(|p| (x(p.at_ms), y(p.used_percent)))
-            .collect();
-        let (Some(first), Some(last)) = (points.first(), points.last()) else {
-            return;
-        };
+        let samples = &self.curve.actual;
+        let place = |p: &BurndownPoint| (x(p.at_ms), y(p.used_percent));
         let origin = at(0., 0.);
-        if points.len() > 1 {
+        for stretch in stretches(samples).filter(|stretch| stretch.len() > 1) {
+            let points: Vec<_> = stretch.iter().map(place).collect();
+            let (first, last) = (points[0], points[points.len() - 1]);
             let mut area = PathBuilder::fill();
             area.move_to(at(first.0, BOTTOM));
             area.line_to(at(first.0, first.1));
@@ -248,11 +269,11 @@ impl Plot {
             if let Ok(area) = area.build() {
                 window.paint_path(area, measured().opacity(0.12));
             }
-            line(origin, &points, 2., measured(), window);
         }
+        measured_line(origin, samples, place, measured(), window);
         // Newest first; a sample that would touch the last mark is left to the line.
         let mut edge = f32::INFINITY;
-        for p in points.iter().rev() {
+        for p in samples.iter().rev().map(place) {
             if edge - p.0 >= 9. {
                 dot(at(p.0, p.1), 3.5, measured(), window);
                 edge = p.0;
@@ -261,7 +282,7 @@ impl Plot {
     }
 }
 
-fn legend(projected: Option<Hsla>) -> Div {
+fn legend(projected: Option<Hsla>, gaps: bool) -> Div {
     let entry = |mark: AnyElement, text: &'static str| {
         div()
             .flex()
@@ -280,6 +301,10 @@ fn legend(projected: Option<Hsla>) -> Div {
         .line_height(px(16.))
         .text_color(content(0.55))
         .child(entry(stroke_mark(measured(), false), tr("Measured")))
+        .when(gaps, |d| {
+            let mark = stroke_mark(unrecorded(measured()), false);
+            d.child(entry(mark, tr("Not recorded")))
+        })
         .children(projected.map(|color| entry(stroke_mark(color, true), tr("Projected"))))
         .child(entry(stroke_mark(content(0.3), true), tr("Even pace")))
         .child(entry(stroke_mark(critical_color(0.6), false), tr("Limit")))
@@ -384,7 +409,8 @@ impl PlanLimits {
             Some(curve) if curve.has_history => {
                 let projected = risk_bar_color(f.risk).opacity(1.);
                 let shown = (curve.projection.len() == 2).then_some(projected);
-                (Some(legend(shown)), self.plot(curve, projected, cx))
+                let gaps = stretches(&curve.actual).count() > 1;
+                (Some(legend(shown, gaps)), self.plot(curve, projected, cx))
             }
             other => {
                 let reason = if other.is_some() {
@@ -505,6 +531,13 @@ impl PlanLimits {
                     percent(sample.used_percent),
                 ));
             }
+            if at.unrecorded {
+                rows.push(tooltip_row(
+                    Some(stroke_mark(unrecorded(measured()), false)),
+                    tr("Measured"),
+                    tr("Not recorded").to_owned(),
+                ));
+            }
             if let Some(used) = at.projected_used {
                 rows.push(tooltip_row(
                     Some(stroke_mark(projected, true)),
@@ -561,5 +594,45 @@ impl PlanLimits {
                 }
             }))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use natsu_core::usage::{QuotaSample, Window};
+
+    #[test]
+    fn a_gap_is_not_read_as_measured_and_a_level_stretch_is() {
+        let hour = 60 * 60_000_i64;
+        let reset = 200 * hour;
+        let start = reset - 168 * hour;
+        let sample = |hours: i64, used_percent| QuotaSample {
+            recorded_at: start + hours * hour,
+            used_percent,
+            resets_at: Some(reset),
+        };
+        // Level for 40 hours, then closed for 30 while usage went on.
+        let samples = [sample(10, 20.), sample(50, 20.), sample(80, 60.)];
+        let window = Window {
+            used_percent: 60.,
+            minutes: 10_080,
+            resets_at: Some(reset),
+        };
+        let now = start + 80 * hour;
+        let curve = forecast::build_burndown(&window, now, now, &samples).unwrap();
+        let at = |hours: f32| readout(&curve, hours / 168.);
+        let used = |hours: f32| at(hours).actual.map(|p| p.used_percent);
+
+        // The nearest sample is too far to stand for this time; the line is not.
+        assert_eq!(used(30.), Some(20.));
+        assert!(!at(30.).unrecorded);
+        assert_eq!(used(65.), None);
+        assert!(at(65.).unrecorded);
+        // At its edge the sample itself is under the pointer.
+        assert_eq!(used(79.), Some(60.));
+        assert!(!at(79.).unrecorded);
+        // After now there is nothing to have recorded.
+        assert!(!at(120.).unrecorded);
     }
 }

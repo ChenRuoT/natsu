@@ -100,6 +100,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Sign in with the provider's CLI, then refresh it here.", "请先在对应 CLI 中登录，再到此处刷新。"),
     ("Not checked yet", "尚未检查"),
     ("Measured", "实测"),
+    ("Not recorded", "未记录"),
     ("Usage by provider", "各提供方用量"),
     ("Chart windows", "图表窗口"),
     ("Long windows", "长周期"),
