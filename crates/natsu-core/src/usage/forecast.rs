@@ -16,8 +16,13 @@ pub const MIN_EWMA_SAMPLES: usize = 3;
 const MIN_INTERVAL_MS: i64 = 10_000;
 /// Within one cycle, a drop larger than 10 pp indicates a reset/rollback.
 pub const RESET_DROP_PP: f64 = 10.0;
+/// Ignore sub-0.05 percentage-point jitter when deciding whether usage changed.
+pub const MIN_PERCENT_DELTA: f64 = 0.05;
 /// Tolerance for matching `resets_at` across API jitter (±60 s).
 pub const CYCLE_MATCH_TOLERANCE_MS: i64 = 60_000;
+/// Readings come every 15 minutes while Natsu runs. Further apart than this,
+/// it was closed, asleep or could not read the quota.
+pub const UNRECORDED_AFTER_MS: i64 = 45 * MINUTE_MS;
 /// Threshold below which an EWMA rate is treated as a flat plateau.
 const ZERO_RATE_EPS: f64 = 1e-4;
 
@@ -86,6 +91,16 @@ pub struct WindowForecast {
 pub struct BurndownPoint {
     pub at_ms: i64,
     pub used_percent: f64,
+}
+
+impl BurndownPoint {
+    /// Whether nobody knows how usage got from this reading to the `next` one of
+    /// its cycle. Equal readings are known however far apart: usage only grows
+    /// within a cycle, so there was none.
+    pub fn unrecorded_until(&self, next: &Self) -> bool {
+        next.at_ms.saturating_sub(self.at_ms) > UNRECORDED_AFTER_MS
+            && (next.used_percent - self.used_percent).abs() >= MIN_PERCENT_DELTA
+    }
 }
 
 /// Pure rendering data model for a quota window's burndown chart.
@@ -930,6 +945,20 @@ mod tests {
         assert_eq!(active[0].used_percent, 0.0);
         assert_eq!(active[1].used_percent, 12.0);
         assert_eq!(active[2].used_percent, 100.0);
+    }
+
+    #[test]
+    fn only_a_long_change_is_unrecorded() {
+        let at = |minutes: i64, used_percent| BurndownPoint {
+            at_ms: NOW + minutes * MINUTE_MS,
+            used_percent,
+        };
+        let from = at(0, 20.0);
+        // Two polls missed, then a night without Natsu.
+        assert!(!from.unrecorded_until(&at(45, 30.0)));
+        assert!(from.unrecorded_until(&at(600, 30.0)));
+        // Usage that did not move was not spent meanwhile.
+        assert!(!from.unrecorded_until(&at(600, 20.0)));
     }
 
     #[test]

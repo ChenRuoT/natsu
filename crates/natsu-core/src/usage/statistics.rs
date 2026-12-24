@@ -58,12 +58,25 @@ pub struct UsageTurn {
     /// Milliseconds, tool time included.
     pub duration: Option<f64>,
     pub metrics: Metrics,
+    /// The session's project folder.
+    pub project: String,
+    /// The account it ran on. `None` when the session has since moved to
+    /// another provider, so its account says nothing about this turn.
+    pub account: Option<String>,
 }
 impl UsageTurn {
     /// The store's `json_object` row. `None` without a start time.
     pub fn from_json(value: &Value) -> Option<Self> {
         let at = value.get("at").and_then(Value::as_f64)?;
+        let text = |key: &str| value.get(key).and_then(Value::as_str);
         Some(Self {
+            project: text("project").unwrap_or_default().to_owned(),
+            account: (text("harness") == text("provider")).then(|| {
+                text("account")
+                    .filter(|id| !id.is_empty())
+                    .unwrap_or(crate::accounts::DEFAULT)
+                    .to_owned()
+            }),
             id: value.get("id").and_then(Value::as_str).map(str::to_owned),
             at: at as i64,
             provider: value
@@ -389,7 +402,7 @@ impl Totals {
     pub fn cache_savings(&self) -> Option<f64> {
         (self.cache_priced > 0).then_some(self.savings)
     }
-    fn add(&mut self, turn: &Counted) {
+    pub(super) fn add(&mut self, turn: &Counted) {
         self.input += turn.input;
         self.output += turn.output;
         self.turns += 1;
@@ -415,7 +428,7 @@ impl Totals {
     }
 }
 
-struct Counted {
+pub(super) struct Counted {
     input: f64,
     output: f64,
     reads: f64,
@@ -424,6 +437,64 @@ struct Counted {
     cost: Option<f64>,
     actual_cost: Option<f64>,
     reported: bool,
+}
+
+/// A turn's tokens with cached input counted alike for every provider: only
+/// Codex already includes it. `rates` price a turn that reports no cost.
+pub(super) fn count(row: &UsageTurn, rates: Option<(&Rates, &str)>) -> Counted {
+    let m = &row.metrics;
+    let raw_input = m.input_tokens.unwrap_or(0.);
+    let reads = m.cache_read_tokens.unwrap_or(0.);
+    let writes = m.cache_write_tokens.unwrap_or(0.);
+    let (fresh_input, effective_reads, input) = if row.provider == "codex" {
+        // Codex's `inputTokens` already includes `cacheReadTokens`.
+        let effective_reads = reads.min(raw_input).max(0.);
+        let fresh = (raw_input - effective_reads).max(0.);
+        (fresh, effective_reads, raw_input + writes)
+    } else {
+        (raw_input, reads, raw_input + writes + reads)
+    };
+    let output = m.output_tokens.unwrap_or(0.);
+    let estimated = rates
+        .zip(row.model.as_deref())
+        .and_then(|((rates, key), model)| {
+            rates.estimate_breakdown(
+                key,
+                &row.provider,
+                Some(model),
+                fresh_input,
+                effective_reads,
+                writes,
+                output,
+            )
+        });
+    Counted {
+        input,
+        output,
+        reads,
+        writes,
+        cache_reported: m.cache_hit_percent.is_some() || reads > 0.,
+        cost: m.cost_usd.or_else(|| estimated.map(|(list, _)| list)),
+        actual_cost: m.cost_usd.or_else(|| estimated.map(|(_, actual)| actual)),
+        reported: m.cost_usd.is_some(),
+    }
+}
+
+/// Forked transcripts retain the original user block and submission time;
+/// the last copy wins and the first one keeps its place.
+pub(super) fn unique_turns(rows: &[UsageTurn]) -> Vec<&UsageTurn> {
+    let mut order: Vec<&UsageTurn> = Vec::new();
+    let mut seen: HashMap<(Option<&str>, i64), usize> = HashMap::new();
+    for row in rows {
+        match seen.get(&(row.id.as_deref(), row.at)) {
+            Some(&at) => order[at] = row,
+            None => {
+                seen.insert((row.id.as_deref(), row.at), order.len());
+                order.push(row);
+            }
+        }
+    }
+    order
 }
 
 /// One provider and model's figures in the period.
@@ -472,58 +543,13 @@ pub fn summarize<Tz: TimeZone>(
     let since = range_start(tz, end, range);
     let mut summary = Summary::default();
     let mut index: HashMap<String, usize> = HashMap::new();
-    // Forked transcripts retain the original user block and submission time;
-    // the last copy wins and the first one keeps its place.
-    let mut order: Vec<&UsageTurn> = Vec::new();
-    let mut seen: HashMap<(Option<&str>, i64), usize> = HashMap::new();
-    for row in rows {
-        match seen.get(&(row.id.as_deref(), row.at)) {
-            Some(&at) => order[at] = row,
-            None => {
-                seen.insert((row.id.as_deref(), row.at), order.len());
-                order.push(row);
-            }
-        }
-    }
-    for row in order {
+    for row in unique_turns(rows) {
         if row.at < since || row.at > end {
             continue;
         }
-        let m = &row.metrics;
-        let raw_input = m.input_tokens.unwrap_or(0.);
-        let reads = m.cache_read_tokens.unwrap_or(0.);
-        let writes = m.cache_write_tokens.unwrap_or(0.);
-        let (fresh_input, effective_reads, input) = if row.provider == "codex" {
-            // Codex's `inputTokens` already includes `cacheReadTokens`.
-            let effective_reads = reads.min(raw_input).max(0.);
-            let fresh = (raw_input - effective_reads).max(0.);
-            (fresh, effective_reads, raw_input + writes)
-        } else {
-            (raw_input, reads, raw_input + writes + reads)
-        };
-        let output = m.output_tokens.unwrap_or(0.);
         let key = model_key(&row.provider, row.model.as_deref());
-        let estimated = row.model.as_deref().and_then(|model| {
-            rates.estimate_breakdown(
-                &key,
-                &row.provider,
-                Some(model),
-                fresh_input,
-                effective_reads,
-                writes,
-                output,
-            )
-        });
-        let counted = Counted {
-            input,
-            output,
-            reads,
-            writes,
-            cache_reported: m.cache_hit_percent.is_some() || reads > 0.,
-            cost: m.cost_usd.or_else(|| estimated.map(|(list, _)| list)),
-            actual_cost: m.cost_usd.or_else(|| estimated.map(|(_, actual)| actual)),
-            reported: m.cost_usd.is_some(),
-        };
+        let counted = count(row, Some((rates, &key)));
+        let output = counted.output;
         let bucket = if range.hourly() {
             since + ((row.at - since) / HOUR).min(23) * HOUR
         } else {

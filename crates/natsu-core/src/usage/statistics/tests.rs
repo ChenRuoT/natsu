@@ -20,6 +20,7 @@ fn turn() -> UsageTurn {
             cache_hit_percent: Some(30.),
             ..Default::default()
         },
+        ..Default::default()
     }
 }
 

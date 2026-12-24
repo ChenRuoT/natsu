@@ -1,31 +1,37 @@
-//! The burndown curve under a selected window, drawn as Statistics' trend.
+//! The picked window's burndown curve, in the place of the trend and as tall.
 //! What was measured is a solid Glacier line; what is projected is a dashed
 //! line in the risk's colour over a shaded stretch from now to the reset.
 use super::{
-    PlanLimits,
-    plot::{LEFT, RIGHT, dash, display_value, dot, line, stroke_mark, time_axis, trace},
-    widgets::{critical_color, format_clock_time, rate_text, risk_bar_color},
+    Meter, PlanLimits,
+    plot::{
+        LEFT, RIGHT, dash, display_value, dot, measured_line, stretches, stroke_mark, time_axis,
+        trace, unrecorded,
+    },
+    widgets::{critical_color, format_clock_time, rate_text, recorded_samples, risk_bar_color},
 };
 use crate::{
     settings::charts::{Align, measure, paint_text, paint_tick, tooltip, tooltip_row},
+    swarm::Tip,
     theme::*,
 };
 use gpui::{
     AnyElement, App, Bounds, Context, Div, FontWeight, Hsla, MouseMoveEvent, PathBuilder, Pixels,
-    Point, Role, SharedString, Window, canvas, div, fill, point, prelude::*, px, size,
+    Point, Role, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use natsu_core::{
     i18n::{tr, tr_fmt},
-    usage::{
-        QuotaSampleKey,
-        forecast::{BurndownCurve, BurndownPoint, ForecastSource, WindowForecast},
-    },
+    usage::forecast::{self, BurndownCurve, BurndownPoint, ForecastSource, WindowForecast},
 };
 
 /// Plot geometry below the shared left and right edges.
 const TOP: f32 = 24.;
-const BOTTOM: f32 = 168.;
-const HEIGHT: f32 = 190.;
+const BOTTOM: f32 = 126.;
+const HEIGHT: f32 = 148.;
+/// The figures under the curve. With them it is as tall as the trend, so the
+/// table stays where it is when a window is picked.
+const DETAILS: f32 = 42.;
+/// The line over either chart.
+pub(super) const HEADER: f32 = 34.;
 
 fn measured() -> Hsla {
     crate::swarm::glacier(1.)
@@ -34,8 +40,10 @@ fn measured() -> Hsla {
 /// The figures under the pointer at `frac` of the window.
 struct Readout {
     at_ms: i64,
-    /// The nearest sample, when one is close enough to stand for this time.
+    /// Usage at this time, or the nearest sample when it is close enough.
     actual: Option<BurndownPoint>,
+    /// Between two samples too far apart to say.
+    unrecorded: bool,
     pace_used: f64,
     projected_used: Option<f64>,
 }
@@ -44,15 +52,34 @@ fn readout(curve: &BurndownCurve, frac: f32) -> Readout {
     let frac = f64::from(frac.clamp(0., 1.));
     let span = (curve.window_end_ms - curve.window_start_ms).max(1) as f64;
     let at_ms = curve.window_start_ms + (span * frac).round() as i64;
-    let tolerance = (span * 0.08).max(60_000.) as i64;
-    let actual = curve
+    let between = curve
         .actual
-        .iter()
-        .min_by_key(|p| (p.at_ms - at_ms).abs())
-        .filter(|p| {
-            (p.at_ms - at_ms).abs() <= tolerance && at_ms <= curve.now_ms + (span * 0.02) as i64
-        })
-        .copied();
+        .windows(2)
+        .find(|pair| pair[0].at_ms <= at_ms && at_ms <= pair[1].at_ms);
+    let gap = between.is_some_and(|pair| pair[0].unrecorded_until(&pair[1]));
+    // Beside a gap only the sample under the pointer counts.
+    let tolerance = (span * if gap { 0.01 } else { 0.08 }).max(60_000.) as i64;
+    let nearest = || {
+        curve
+            .actual
+            .iter()
+            .min_by_key(|p| (p.at_ms - at_ms).abs())
+            .filter(|p| {
+                (p.at_ms - at_ms).abs() <= tolerance && at_ms <= curve.now_ms + (span * 0.02) as i64
+            })
+            .copied()
+    };
+    let actual = match between {
+        // A level stretch keeps few samples, so read the line between them.
+        Some([a, b]) if !gap => {
+            let share = (at_ms - a.at_ms) as f64 / (b.at_ms - a.at_ms).max(1) as f64;
+            Some(BurndownPoint {
+                at_ms,
+                used_percent: a.used_percent + (b.used_percent - a.used_percent) * share,
+            })
+        }
+        _ => nearest(),
+    };
     let projected_used = match curve.projection.as_slice() {
         [from, to] if at_ms >= from.at_ms && at_ms <= to.at_ms && to.at_ms > from.at_ms => {
             let t = (at_ms - from.at_ms) as f64 / (to.at_ms - from.at_ms) as f64;
@@ -63,6 +90,7 @@ fn readout(curve: &BurndownCurve, frac: f32) -> Readout {
     };
     Readout {
         at_ms,
+        unrecorded: gap && actual.is_none(),
         actual,
         pace_used: frac * 100.,
         projected_used,
@@ -217,7 +245,8 @@ impl Plot {
         }
     }
 
-    /// The samples as a smooth line over a light fill down to the axis.
+    /// The samples as a smooth line over a light fill down to the axis, with no
+    /// fill where nothing was recorded.
     fn paint_measured(
         &self,
         x: &impl Fn(i64) -> f32,
@@ -225,17 +254,12 @@ impl Plot {
         at: &impl Fn(f32, f32) -> Point<Pixels>,
         window: &mut Window,
     ) {
-        let points: Vec<(f32, f32)> = self
-            .curve
-            .actual
-            .iter()
-            .map(|p| (x(p.at_ms), y(p.used_percent)))
-            .collect();
-        let (Some(first), Some(last)) = (points.first(), points.last()) else {
-            return;
-        };
+        let samples = &self.curve.actual;
+        let place = |p: &BurndownPoint| (x(p.at_ms), y(p.used_percent));
         let origin = at(0., 0.);
-        if points.len() > 1 {
+        for stretch in stretches(samples).filter(|stretch| stretch.len() > 1) {
+            let points: Vec<_> = stretch.iter().map(place).collect();
+            let (first, last) = (points[0], points[points.len() - 1]);
             let mut area = PathBuilder::fill();
             area.move_to(at(first.0, BOTTOM));
             area.line_to(at(first.0, first.1));
@@ -245,11 +269,11 @@ impl Plot {
             if let Ok(area) = area.build() {
                 window.paint_path(area, measured().opacity(0.12));
             }
-            line(origin, &points, 2., measured(), window);
         }
+        measured_line(origin, samples, place, measured(), window);
         // Newest first; a sample that would touch the last mark is left to the line.
         let mut edge = f32::INFINITY;
-        for p in points.iter().rev() {
+        for p in samples.iter().rev().map(place) {
             if edge - p.0 >= 9. {
                 dot(at(p.0, p.1), 3.5, measured(), window);
                 edge = p.0;
@@ -258,7 +282,7 @@ impl Plot {
     }
 }
 
-fn legend(projected: Option<Hsla>) -> Div {
+fn legend(projected: Option<Hsla>, gaps: bool) -> Div {
     let entry = |mark: AnyElement, text: &'static str| {
         div()
             .flex()
@@ -273,16 +297,20 @@ fn legend(projected: Option<Hsla>) -> Div {
         .items_center()
         .gap_x_4()
         .gap_y_1()
-        .pb_1()
         .text_size(px(11.))
+        .line_height(px(16.))
         .text_color(content(0.55))
         .child(entry(stroke_mark(measured(), false), tr("Measured")))
+        .when(gaps, |d| {
+            let mark = stroke_mark(unrecorded(measured()), false);
+            d.child(entry(mark, tr("Not recorded")))
+        })
         .children(projected.map(|color| entry(stroke_mark(color, true), tr("Projected"))))
         .child(entry(stroke_mark(content(0.3), true), tr("Even pace")))
         .child(entry(stroke_mark(critical_color(0.6), false), tr("Limit")))
 }
 
-/// The forecast behind the row's figures, which no longer crowd it.
+/// The forecast behind the row's figures, which would crowd it.
 fn details(
     f: &WindowForecast,
     minutes: u64,
@@ -334,18 +362,23 @@ fn details(
 }
 
 impl PlanLimits {
-    pub(super) fn burndown_panel(
+    pub(super) fn burndown(
         &mut self,
-        key: QuotaSampleKey,
-        f: &WindowForecast,
-        minutes: u64,
-        curve: Option<BurndownCurve>,
-        recorded: Option<usize>,
+        meter: &Meter,
+        now: i64,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let id = format!("{}-{}-{}", key.provider, key.account_id, key.window_id);
-        let selector = format!("limits-burndown-panel-{}", key.window_id);
+        let (w, f) = (&meter.window, &meter.forecast);
+        let samples = self.sample_slice(&meter.key);
+        let curve = forecast::build_burndown(w, meter.updated_at, now, samples);
+        // Without a reset there is no cycle to count samples in.
+        let recorded = w
+            .resets_at
+            .map(|_| recorded_samples(w, meter.updated_at, now, samples));
         let details = div()
+            .min_h(px(DETAILS))
+            .pt_1()
+            .pl(px(LEFT))
             .flex()
             .flex_wrap()
             .gap_x_6()
@@ -353,7 +386,7 @@ impl PlanLimits {
             .font_features(crate::right_panel::tabular())
             .line_height(px(16.))
             .children(
-                details(f, minutes, recorded)
+                details(f, w.minutes, recorded)
                     .into_iter()
                     .map(|(label, value)| {
                         div()
@@ -372,62 +405,100 @@ impl PlanLimits {
                             )
                     }),
             );
-        let body = match curve {
+        let (legend, body) = match curve {
             Some(curve) if curve.has_history => {
                 let projected = risk_bar_color(f.risk).opacity(1.);
                 let shown = (curve.projection.len() == 2).then_some(projected);
-                div()
-                    .child(legend(shown))
-                    .child(self.plot(key, &id, curve, projected, cx))
+                let gaps = stretches(&curve.actual).count() > 1;
+                (Some(legend(shown, gaps)), self.plot(curve, projected, cx))
             }
-            other => div()
-                .pb_1()
-                .max_w(px(672.))
-                .text_size(px(12.))
-                .line_height(px(19.5))
-                .text_color(content(0.45))
-                .child(if other.is_some() {
-                    tr("The curve appears after two samples in this window. Each refresh adds one when usage has changed.")
+            other => {
+                let reason = if other.is_some() {
+                    tr(
+                        "The curve appears after two samples in this window. Each refresh adds one when usage has changed.",
+                    )
                 } else if f.reset_due {
                     tr("Window reset passed — refresh for new quota.")
                 } else {
                     tr("Reset time unavailable; burndown chart and forecast are disabled.")
-                }),
+                };
+                let note = div()
+                    .h(px(HEIGHT))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .px_4()
+                    .text_size(px(12.))
+                    .line_height(px(19.5))
+                    .text_color(content(0.45))
+                    .child(reason);
+                (None, note.into_any_element())
+            }
         };
+        let back = div()
+            .id("limits-chart-back")
+            .debug_selector(|| "limits-chart-back".into())
+            .role(Role::Button)
+            .aria_label(tr("Show every window"))
+            .tip(tr("Show every window"))
+            .size(px(20.))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .cursor_pointer()
+            .hover(|s| s.bg(content(0.1)))
+            .child(icon("x", 12.).text_color(content(0.5)))
+            .on_click(cx.listener(|this, _, _, cx| this.select(None, cx)));
         div()
-            .id(SharedString::from(format!("limits-burndown-panel-{id}")))
-            .debug_selector(move || selector.clone())
+            .id("limits-burndown")
+            .debug_selector(|| "limits-burndown".into())
             .role(Role::Region)
             .aria_label(tr("Burndown curve"))
             .min_w_0()
-            .pt_3()
-            .pb_4()
-            .map(|d| {
-                if self.stacked() {
-                    d.px_2()
-                } else {
-                    d.pl(px(32.)).pr_2()
-                }
-            })
+            .child(
+                div()
+                    .min_h(px(HEADER))
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_4()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(12.))
+                            .line_height(px(18.))
+                            .child(provider_icon(meter.kind.id(), 14.))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(content(0.95))
+                                    .child(format!("{} · {}", meter.name, meter.title)),
+                            )
+                            .child(back),
+                    )
+                    .children(legend),
+            )
             .child(body)
-            .child(details.pt_2())
+            .child(details)
             .into_any_element()
     }
 
     fn plot(
         &mut self,
-        key: QuotaSampleKey,
-        id: &str,
         curve: BurndownCurve,
         projected: Hsla,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let slot = self.chart_slots.entry(key.clone()).or_default().clone();
-        let hover = self
-            .hover
-            .as_ref()
-            .filter(|(k, _)| *k == key)
-            .map(|(_, frac)| *frac);
+        let slot = self.chart_slot.clone();
+        let hover = self.hover;
         let show_remaining = self.show_remaining;
         let card = hover.map(|frac| {
             let width = slot.get().map_or(640., |b| b.size.width.as_f32()).max(160.);
@@ -460,6 +531,13 @@ impl PlanLimits {
                     percent(sample.used_percent),
                 ));
             }
+            if at.unrecorded {
+                rows.push(tooltip_row(
+                    Some(stroke_mark(unrecorded(measured()), false)),
+                    tr("Measured"),
+                    tr("Not recorded").to_owned(),
+                ));
+            }
             if let Some(used) = at.projected_used {
                 rows.push(tooltip_row(
                     Some(stroke_mark(projected, true)),
@@ -481,17 +559,15 @@ impl PlanLimits {
             hover,
             projected,
         };
-        let selector = format!("limits-burndown-chart-{}", key.window_id);
-        let left_key = key.clone();
         div()
-            .id(SharedString::from(format!("limits-burndown-chart-{id}")))
-            .debug_selector(move || selector.clone())
+            .id("limits-burndown-chart")
+            .debug_selector(|| "limits-burndown-chart".into())
             .role(Role::Image)
             .aria_label(tr("Burndown curve"))
             .relative()
             .w_full()
             .h(px(HEIGHT))
-            .child(slot.layout_probe())
+            .child(slot.width_probe(cx.entity_id()))
             .child(
                 canvas(
                     |_, _, _| {},
@@ -506,18 +582,57 @@ impl PlanLimits {
                 let right = bounds.size.width.as_f32().max(160.) - RIGHT;
                 let next = (LEFT..=right)
                     .contains(&x)
-                    .then(|| (key.clone(), (x - LEFT) / (right - LEFT)));
+                    .then(|| (x - LEFT) / (right - LEFT));
                 if next != this.hover {
                     this.hover = next;
                     cx.notify();
                 }
             }))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                if !hovered && this.hover.as_ref().is_some_and(|(k, _)| *k == left_key) {
-                    this.hover = None;
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if !hovered && this.hover.take().is_some() {
                     cx.notify();
                 }
             }))
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use natsu_core::usage::{QuotaSample, Window};
+
+    #[test]
+    fn a_gap_is_not_read_as_measured_and_a_level_stretch_is() {
+        let hour = 60 * 60_000_i64;
+        let reset = 200 * hour;
+        let start = reset - 168 * hour;
+        let sample = |hours: i64, used_percent| QuotaSample {
+            recorded_at: start + hours * hour,
+            used_percent,
+            resets_at: Some(reset),
+        };
+        // Level for 40 hours, then closed for 30 while usage went on.
+        let samples = [sample(10, 20.), sample(50, 20.), sample(80, 60.)];
+        let window = Window {
+            used_percent: 60.,
+            minutes: 10_080,
+            resets_at: Some(reset),
+        };
+        let now = start + 80 * hour;
+        let curve = forecast::build_burndown(&window, now, now, &samples).unwrap();
+        let at = |hours: f32| readout(&curve, hours / 168.);
+        let used = |hours: f32| at(hours).actual.map(|p| p.used_percent);
+
+        // The nearest sample is too far to stand for this time; the line is not.
+        assert_eq!(used(30.), Some(20.));
+        assert!(!at(30.).unrecorded);
+        assert_eq!(used(65.), None);
+        assert!(at(65.).unrecorded);
+        // At its edge the sample itself is under the pointer.
+        assert_eq!(used(79.), Some(60.));
+        assert!(!at(79.).unrecorded);
+        // After now there is nothing to have recorded.
+        assert!(!at(120.).unrecorded);
     }
 }
