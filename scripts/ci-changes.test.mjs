@@ -106,3 +106,25 @@ test("native: workflow_dispatch enables all native jobs", () => {
     allEnabled("native"),
   );
 });
+
+test("native: windows_release_cache triggers on dependency or native workflow changes only", () => {
+  for (const file of [
+    "crates/natsu-gpui/Cargo.lock",
+    "crates/natsu-gpui/Cargo.toml",
+    "crates/natsu-core/Cargo.toml",
+    "crates/mobile-link/Cargo.toml",
+    "vendor/gpui-pre/src/lib.rs",
+    ".github/workflows/native.yml",
+    ".github/workflows/native-release.yml",
+  ]) {
+    assert.equal(classifyChanges("native", [file]).windows_release_cache, true, file);
+  }
+  for (const file of [
+    "crates/natsu-gpui/src/history.rs",
+    "crates/natsu-core/src/scm.rs",
+    "scripts/dev-native.mjs",
+    "assets/desktop/icon.ico",
+  ]) {
+    assert.equal(classifyChanges("native", [file]).windows_release_cache, false, file);
+  }
+});

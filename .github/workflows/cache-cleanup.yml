@@ -6,8 +6,9 @@ name: Cache cleanup
 #   per-PR concurrency group so concurrent closures do not cancel each other.
 # - Daily (or on manual dispatch), prunes superseded cache generations on
 #   refs/heads/main while retaining the newest entry per logical cache family,
-#   and sweeps orphaned refs/pull/*/merge caches for closed or merged pull
-#   requests, skipping caches created within the last 30 minutes.
+#   sweeps orphaned refs/pull/*/merge caches for closed or merged pull
+#   requests, and prunes refs/tags/* release caches, skipping caches created
+#   within the last 30 minutes.
 
 on:
   pull_request:
@@ -119,6 +120,7 @@ jobs:
           const dryRun = String(process.env.DRY_RUN).toLowerCase() === "true";
           const mainRef = "refs/heads/main";
           const PR_REF_RE = /^refs\/pull\/(\d+)\/merge$/;
+          const TAG_REF_RE = /^refs\/tags\/.+$/;
           const MIN_AGE_MS = 30 * 60 * 1000;
           const MAX_BUFFER = 10 * 1024 * 1024;
           const PLATFORM_TOKEN_RE =
@@ -224,6 +226,7 @@ jobs:
 
           const mainCaches = [];
           const prCaches = [];
+          const tagCaches = [];
           let otherRefCaches = 0;
 
           for (const cache of allCaches) {
@@ -235,6 +238,10 @@ jobs:
             const prMatch = cacheRef.match(PR_REF_RE);
             if (prMatch) {
               prCaches.push({ prNumber: Number(prMatch[1]), cache });
+              continue;
+            }
+            if (TAG_REF_RE.test(cacheRef)) {
+              tagCaches.push(cache);
               continue;
             }
             otherRefCaches += 1;
@@ -250,12 +257,13 @@ jobs:
           }
 
           console.log(
-            `Found ${allCaches.length} total cache(s): ${mainCaches.length} on ${mainRef} across ${groups.size} logical family group(s), ${prCaches.length} on PR merge refs (${openPrNumbers.size} open PR(s)), ${otherRefCaches} on other refs (dry_run=${dryRun}).`,
+            `Found ${allCaches.length} total cache(s): ${mainCaches.length} on ${mainRef} across ${groups.size} logical family group(s), ${prCaches.length} on PR merge refs (${openPrNumbers.size} open PR(s)), ${tagCaches.length} on tag refs, ${otherRefCaches} on other refs (dry_run=${dryRun}).`,
           );
 
           const toDelete = [];
           let mainCandidates = 0;
           let prCandidates = 0;
+          let tagCandidates = 0;
           let openPrKept = 0;
           let skippedRecent = 0;
 
@@ -312,6 +320,27 @@ jobs:
             toDelete.push({ scope: `ref=${cache.ref}`, entry: cache });
           }
 
+          tagCaches.sort((a, b) => {
+            const refDiff = String(a.ref).localeCompare(String(b.ref));
+            if (refDiff !== 0) return refDiff;
+            const timeDiff = Date.parse(b.created_at) - Date.parse(a.created_at);
+            if (!Number.isNaN(timeDiff) && timeDiff !== 0) return timeDiff;
+            return Number(b.id) - Number(a.id);
+          });
+
+          for (const cache of tagCaches) {
+            const createdMs = Date.parse(cache.created_at);
+            if (Number.isNaN(createdMs) || now - createdMs < MIN_AGE_MS) {
+              skippedRecent += 1;
+              console.log(
+                `[skip]   ref=${cache.ref} id=${cache.id} key=${cache.key} created_at=${cache.created_at} (tag cache created within last 30 minutes)`,
+              );
+              continue;
+            }
+            tagCandidates += 1;
+            toDelete.push({ scope: `ref=${cache.ref}`, entry: cache });
+          }
+
           let deleted = 0;
           let skipped404 = 0;
           let reclaimedBytes = 0;
@@ -341,6 +370,6 @@ jobs:
 
           const mib = (reclaimedBytes / (1024 * 1024)).toFixed(1);
           console.log(
-            `Summary: main_groups=${groups.size}, main_candidates=${mainCandidates}, closed_pr_candidates=${prCandidates}, open_pr_kept=${openPrKept}, deleted=${deleted}, skipped_recent=${skippedRecent}, ignored_404=${skipped404}, ${dryRun ? "would_reclaim" : "reclaimed"}=${mib} MiB.`,
+            `Summary: main_groups=${groups.size}, main_candidates=${mainCandidates}, closed_pr_candidates=${prCandidates}, tag_candidates=${tagCandidates}, open_pr_kept=${openPrKept}, deleted=${deleted}, skipped_recent=${skippedRecent}, ignored_404=${skipped404}, ${dryRun ? "would_reclaim" : "reclaimed"}=${mib} MiB.`,
           );
           NODE

@@ -62,6 +62,13 @@ const NATIVE_RULES = {
     /^assets\/desktop\/AppIcon\.icon\//,
     /^scripts\/compile-macos-icon\.sh$/,
   ],
+  windows_release_cache: [
+    /^crates\/natsu-gpui\/Cargo\.(toml|lock)$/,
+    /^crates\/natsu-core\/Cargo\.toml$/,
+    /^crates\/mobile-link\/Cargo\.toml$/,
+    /^vendor\/gpui-pre[^/]*\//,
+    /^\.github\/workflows\/native(-release)?\.yml$/,
+  ],
 };
 
 function matchesAny(files, patterns) {

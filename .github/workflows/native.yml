@@ -67,6 +67,7 @@ jobs:
       core: ${{ steps.diff.outputs.core }}
       gpui: ${{ steps.diff.outputs.gpui }}
       macos_icon: ${{ steps.diff.outputs.macos_icon }}
+      windows_release_cache: ${{ steps.diff.outputs.windows_release_cache }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -246,3 +247,49 @@ jobs:
         run: cargo fmt --manifest-path crates/natsu-gpui/Cargo.toml --all --check
       - run: cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --all-targets --profile native-dev -- -D warnings
       - run: xvfb-run -a cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --cargo-profile native-dev --config profile.native-dev.package.natsu-gpui.opt-level=0 --config-file .config/nextest.toml --profile ci
+
+  # Warms the Windows release dependency cache on refs/heads/main so tag-based
+  # native-release.yml runs can restore it (tags cannot restore caches saved on
+  # other tags). Scoped to Windows only to stay within the 10 GiB cache budget.
+  windows-release-cache:
+    name: Windows release cache
+    needs: changes
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && needs.changes.outputs.windows_release_cache == 'true'))
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exclude Cargo and workspace from Windows Defender
+        shell: pwsh
+        run: |
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+          try {
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $cargoHome -ErrorAction Stop
+          } catch {
+            Write-Warning "Could not add Windows Defender exclusions: $_"
+          }
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction Stop
+          } catch {
+            Write-Warning "Could not disable Windows Defender real-time monitoring: $_"
+          }
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Configure Windows release toolchain (crt-static and rust-lld)
+        shell: pwsh
+        run: |
+          'RUSTFLAGS=-C target-feature=+crt-static' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/natsu-gpui
+          shared-key: native-release-x86_64-pc-windows-msvc
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Warm Windows release dependencies
+        run: cargo build --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-gpui --target x86_64-pc-windows-msvc --release
