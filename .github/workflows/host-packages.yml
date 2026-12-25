@@ -104,7 +104,7 @@ jobs:
           node-version: 24
       - name: Restore npm cache
         id: npm-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -112,7 +112,7 @@ jobs:
       - run: npm ci
       - name: Save npm cache
         if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
@@ -123,7 +123,7 @@ jobs:
           path: build/host-link
       - name: Restore pinned host runtimes
         id: host-runtime-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: build/host-runtime-cache
           key: host-runtime-v1-${{ runner.os }}-${{ runner.arch }}-all-${{ hashFiles('host/package.mjs') }}
@@ -139,7 +139,7 @@ jobs:
           npm run host:package -- --all --require-link
       - name: Save pinned host runtimes
         if: github.ref == 'refs/heads/main' && steps.host-runtime-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: build/host-runtime-cache
           key: host-runtime-v1-${{ runner.os }}-${{ runner.arch }}-all-${{ hashFiles('host/package.mjs') }}
