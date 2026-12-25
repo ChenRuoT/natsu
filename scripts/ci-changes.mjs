@@ -36,6 +36,7 @@ const CI_RULES = {
 const NATIVE_RULES = {
   scripts: [
     /^scripts\/[^/]*native[^/]*$/,
+    /^scripts\/[^/]+\.mjs$/,
     /^scripts\/native-editor\//,
     /^scripts\/native-settings\//,
     /^crates\/natsu-gpui\/dependency_guard\.rs$/,
