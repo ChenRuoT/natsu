@@ -2,11 +2,22 @@ pre-commit:
   parallel: true
   commands:
     biome:
-      glob: "{host,scripts,tests}/**/*.{js,mjs,cjs,jsx,ts,tsx}"
+      glob:
+        - "host/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "host/**/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "scripts/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "scripts/**/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "tests/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "tests/**/*.{js,mjs,cjs,jsx,ts,tsx}"
       run: npx --no-install biome check --diagnostic-level=error --no-errors-on-unmatched {staged_files}
     rustfmt-gpui:
-      glob: "crates/natsu-gpui/**/*.rs"
+      glob:
+        - "crates/natsu-gpui/*.rs"
+        - "crates/natsu-gpui/**/*.rs"
       run: rustfmt --edition 2024 --check {staged_files}
     rustfmt-crates:
-      glob: "{crates/natsu-core,crates/mobile-link,crates/natsu-host-link}/**/*.rs"
+      glob:
+        - "crates/natsu-core/**/*.rs"
+        - "crates/mobile-link/**/*.rs"
+        - "crates/natsu-host-link/**/*.rs"
       run: rustfmt --edition 2021 --check {staged_files}
