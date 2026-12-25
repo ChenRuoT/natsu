@@ -6,8 +6,8 @@ Follow each provider’s linked installation guide for platform requirements and
 
 - [Claude Code](https://claude.com/product/claude-code) - `claude auth login`
 - [Codex](https://developers.openai.com/codex/cli) - `codex login`
-- [Cursor CLI](https://cursor.com/cli) - `agent login`
-- [Grok Build](https://docs.x.ai/build/overview) - `curl -fsSL https://x.ai/cli/install.sh | bash` then `grok login`
+- [Grok Build](https://docs.grok.com/build/overview) - `curl -fsSL https://x.ai/cli/install.sh | bash` then `grok login`
+- Grok Build (cursor-agent), the former Cursor CLI - `cursor-agent login`. [Grok Build 2.x replaces it](https://docs.grok.com/build/whats-new); Natsu keeps supporting an existing installation, and lists the `cursor-agent` command that Grok Build 2.x installs only as Grok Build
 - [OpenCode](https://opencode.ai) - `opencode auth login`
 - [Antigravity](https://antigravity.google/docs/cli/getting-started/) (Windows, macOS, Linux). Install the official `agy` CLI, confirm `agy acp --help` works, and sign in with `agy acp --login` or interactive `agy`. For an old `.par` override, clear the binary path or point it to `agy` (`agy.exe` on Windows).
 - [Pi](https://pi.dev/) - `npm install -g @earendil-works/pi-coding-agent`
