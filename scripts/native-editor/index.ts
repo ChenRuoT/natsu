@@ -1,6 +1,6 @@
 // The editor's parsers, completions, folding and search run without a DOM
 // in a bounded QuickJS worker. All offsets at this boundary are UTF-16.
-import { EditorState, Text } from "@codemirror/state";
+import { EditorState, Text, type TransactionSpec } from "@codemirror/state";
 import { ensureSyntaxTree, foldable } from "@codemirror/language";
 import { CompletionContext, completeFromList } from "@codemirror/autocomplete";
 import { SearchQuery } from "@codemirror/search";
@@ -37,8 +37,8 @@ function originalState(state: EditorState, source: string, original: string) {
 
 globalThis.natsuAnalyze = async (path: string, source: string, original: string | null) => {
   const state = await stateFor(path, source, 0, true);
-  const tokensFor = state => {
-    const tokens = [];
+  const tokensFor = (state: EditorState) => {
+    const tokens: { from: number; to: number; kind: string }[] = [];
     highlightTree(syntaxTree(state), syntaxTagHighlighter, (from, to, kind) => tokens.push({ from, to, kind }));
     return tokens;
   };
@@ -78,7 +78,7 @@ globalThis.natsuComplete = async (path: string, source: string, pos: number, exp
       // CodeMirror snippet applications only need state and dispatch to expand.
       if (typeof option.apply === "function") {
         try {
-          option.apply({ state, dispatch: spec => {
+          option.apply({ state, dispatch: (spec: TransactionSpec) => {
             const tr = state.update(spec);
             insert = tr.newDoc.sliceString(result.from, tr.newDoc.length - (source.length - (result.to ?? pos)));
             cursor = tr.newSelection.main.head - result.from;
@@ -94,7 +94,7 @@ globalThis.natsuComplete = async (path: string, source: string, pos: number, exp
 globalThis.natsuEmmet = async (path: string, source: string, pos: number) => {
   const state = await stateFor(path, source, pos);
   let result = null;
-  tryExpandEmmet({ state, dispatch: spec => {
+  tryExpandEmmet({ state, dispatch: (spec: TransactionSpec) => {
     const tr = state.update(spec);
     result = { formatted: tr.newDoc.toString(), cursorOffset: tr.newSelection.main.head };
   } } as any);
@@ -107,9 +107,9 @@ globalThis.natsuSearch = (source: string, query: string, replacement: string, ca
   if (!search.valid) return JSON.stringify({ matches: [], invalid: !!query });
   const cursor = search.getCursor(state);
   const matches = [];
-  while (!cursor.next().done) {
-    const { from, to } = cursor.value;
-    if (to > from) matches.push({ from, to, insert: (search as any).create().getReplacement(cursor.value) });
+  for (let step = cursor.next(); !step.done; step = cursor.next()) {
+    const { from, to } = step.value;
+    if (to > from) matches.push({ from, to, insert: (search as any).create().getReplacement(step.value) });
   }
   return JSON.stringify({ matches, invalid: false });
 };

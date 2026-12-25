@@ -14,6 +14,11 @@ on:
       - 'scripts/native-settings/**'
       - 'scripts/ci-changes.mjs'
       - 'scripts/compile-macos-icon.sh'
+      - 'scripts/prepare-hooks.mjs'
+      - 'biome.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
       - '.config/nextest.toml'
       - '.github/workflows/native.yml'
       - '.github/workflows/native-release.yml'
@@ -30,6 +35,11 @@ on:
       - 'scripts/native-settings/**'
       - 'scripts/ci-changes.mjs'
       - 'scripts/compile-macos-icon.sh'
+      - 'scripts/prepare-hooks.mjs'
+      - 'biome.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
       - '.config/nextest.toml'
       - '.github/workflows/native.yml'
       - '.github/workflows/native-release.yml'
@@ -96,7 +106,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Restore npm cache
+        id: npm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.npm
+          key: npm-scripts-${{ runner.os }}-${{ hashFiles('package-lock.json', 'scripts/native-editor/package-lock.json') }}
+          restore-keys: npm-scripts-${{ runner.os }}-
+      - run: npm ci
+      - run: npm ci
+        working-directory: scripts/native-editor
+      - name: Save npm cache
+        if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.npm
+          key: npm-scripts-${{ runner.os }}-${{ hashFiles('package-lock.json', 'scripts/native-editor/package-lock.json') }}
       - uses: dtolnay/rust-toolchain@stable
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck:scripts
       - run: npm run native:test:dev
 
   macos-icon:

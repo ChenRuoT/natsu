@@ -4,6 +4,12 @@
   "version": "0.1.0-alpha.4",
   "type": "module",
   "scripts": {
+    "prepare": "node scripts/prepare-hooks.mjs",
+    "lint": "biome check --diagnostic-level=error",
+    "lint:fix": "biome check --write",
+    "format:check": "biome format",
+    "format": "biome format --write",
+    "typecheck:scripts": "tsc --noEmit -p scripts/native-editor/tsconfig.json && tsc --noEmit -p scripts/native-settings/arcade/tsconfig.json",
     "host:build": "tsc --noEmit -p host/tsconfig.json && node host/build.mjs",
     "host:package": "npm run host:build && node host/package.mjs",
     "host": "node build/host/natsu-host.mjs",
@@ -22,10 +28,12 @@
     "@codemirror/state": "^6.7.1"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@types/node": "26.5.0",
     "@types/react-dom": "^19.1.6",
     "esbuild": "0.28.2",
     "happy-dom": "20.14.0",
+    "lefthook": "^2.3.3",
     "playwright": "^1.63.0",
     "typescript": "~5.8.3",
     "vitest": "^3.2.4"

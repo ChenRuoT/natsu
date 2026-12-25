@@ -13,6 +13,7 @@ const CI_RULES = {
     /^crates\/natsu-core\/src\/remote\/remote_bootstrap\.(sh|ps1)$/,
     // host/tsconfig.json extends it.
     /^tsconfig\.json$/,
+    /^biome\.json$/,
     /^package(-lock)?\.json$/,
     /^\.github\/workflows\/ci\.yml$/,
   ],
@@ -38,6 +39,10 @@ const NATIVE_RULES = {
     /^scripts\/[^/]*native[^/]*$/,
     /^scripts\/native-editor\//,
     /^scripts\/native-settings\//,
+    /^scripts\/prepare-hooks\.mjs$/,
+    /^biome\.json$/,
+    /^tsconfig\.json$/,
+    /^package(-lock)?\.json$/,
     /^crates\/natsu-gpui\/dependency_guard\.rs$/,
     /^\.github\/workflows\/native(-release)?\.yml$/,
   ],

@@ -47,6 +47,7 @@ test("files outside host/ that its checks read trigger host", () => {
     "crates/natsu-core/src/remote/remote_bootstrap.sh",
     "crates/natsu-core/src/remote/remote_bootstrap.ps1",
     "tsconfig.json",
+    "biome.json",
   ]) {
     assert.deepEqual(classifyChanges("ci", [file]), only("host"), file);
   }
@@ -94,10 +95,21 @@ test("native: core change runs both core and gpui, skips scripts", () => {
 });
 
 test("native: script-only change runs only scripts job", () => {
-  const out = classifyChanges("native", ["scripts/dev-native.mjs"]);
-  assert.equal(out.scripts, true);
-  assert.equal(out.core, false);
-  assert.equal(out.gpui, false);
+  for (const file of [
+    "scripts/dev-native.mjs",
+    "scripts/prepare-hooks.mjs",
+    "scripts/native-editor/tsconfig.json",
+    "scripts/native-settings/arcade/tsconfig.json",
+    "biome.json",
+    "tsconfig.json",
+    "package.json",
+    "package-lock.json",
+  ]) {
+    const out = classifyChanges("native", [file]);
+    assert.equal(out.scripts, true, file);
+    assert.equal(out.core, false, file);
+    assert.equal(out.gpui, false, file);
+  }
 });
 
 test("native: workflow_dispatch enables all native jobs", () => {
