@@ -165,8 +165,9 @@ impl Store {
             index: users(&blocks[..first]),
             total: users(&blocks),
         };
+        // Receipts live in the blocks here, not in the saved settings.
         let checkpoint_turns =
-            super::super::edit::replaced_checkpoints(&rows, &settings.turns, start);
+            super::super::edit::replaced_checkpoints(&rows, &project_turns(&blocks)?, start);
         let mut prompt = block["text"].as_str().unwrap_or("").to_owned();
         if block["natsu"] == true || block["monocode"] == true {
             prompt = format!("/operator {prompt}");

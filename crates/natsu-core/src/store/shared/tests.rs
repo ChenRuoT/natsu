@@ -1113,6 +1113,8 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
         },
     };
     receipt.subagents = vec![used(Some("small-model")), used(None)];
+    // Arrives after the turn's first receipt is saved.
+    receipt.checkpoint_turn_id = Some("checkpoint".into());
     store.save_agent_settings(session.id, &settings).unwrap();
     let source = store.shared_blocks(session.id).unwrap();
     // Usage without a model of its own ran on the turn's.
@@ -1129,6 +1131,7 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
         source[0]["turnModel"],
         json!({"harness":"codex","id":"codex:actual-model","name":"Chosen Model","resolvedId":"codex:actual-model-2"})
     );
+    assert_eq!(source[0]["checkpointTurnId"], "checkpoint");
     assert_eq!(source[0]["providerTurnId"], "provider-turn");
     assert_eq!(source[0]["durationMs"], 5000);
     assert_eq!(source[0]["turnMetrics"]["outputTokens"], 10);
