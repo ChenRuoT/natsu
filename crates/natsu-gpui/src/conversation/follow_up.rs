@@ -23,6 +23,26 @@ pub(super) struct QueueEdit {
 }
 
 impl Conversation {
+    /// Whether a turn or a queued message still has to end. Commands the agent
+    /// left running after its answer don't count: a dev server never ends.
+    pub(crate) fn unfinished(&self) -> bool {
+        if self.preparing_worktree {
+            return true;
+        }
+        if self.busy {
+            let tasks = &self.background.tasks;
+            return tasks.is_empty() || tasks.iter().any(|task| task.agent);
+        }
+        let queue = &self.follow_ups;
+        queue.sending.is_some()
+            || (self.loaded
+                && !queue.state.messages.is_empty()
+                && !queue.state.paused
+                && queue.edit.is_none()
+                && self.settings.usage_limit.is_none()
+                && !self.settings.worktree_removed
+                && self.settings.mono.is_none())
+    }
     pub(super) fn draft_active(&self, cx: &gpui::App) -> bool {
         self.follow_ups.draft_selected
             || natsu_core::composer::consume_command(&self.input.read(cx).content, "draft")

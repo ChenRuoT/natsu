@@ -13,6 +13,7 @@ mod classic_surfaces;
 mod detached;
 pub(crate) use detached::ChatWindow;
 mod file_panes;
+mod finish_exit;
 mod github_star;
 mod global_pins;
 mod idle_agents;
@@ -723,6 +724,8 @@ pub(crate) struct Shell {
     /// The project whose colors were last painted; leaving it blends colors.
     theme_project: Option<String>,
     quit_prompted: bool,
+    /// Set while Natsu waits for its chats before it quits.
+    finish_exit: Option<finish_exit::FinishExit>,
     pub(crate) menu: Option<ShellMenu>,
     background_dialog: Option<project_settings::OpenBackground>,
     backgrounds: HashMap<i64, Entity<crate::project_background::ProjectBackground>>,
@@ -1171,6 +1174,7 @@ impl Shell {
             window_glass: None,
             theme_project: None,
             quit_prompted: false,
+            finish_exit: None,
             menu: None,
             background_dialog: None,
             backgrounds: HashMap::new(),
@@ -9426,7 +9430,11 @@ impl Render for Shell {
                     .when(caption && !self.fullscreen, |root| {
                         root.child(window_chrome::controls(
                             window,
-                            cx.listener(|this, _, window, cx| this.request_quit(window, cx)),
+                            cx.listener(|this, _, window, cx| {
+                                if !this.close_until_finished(window, cx) {
+                                    this.request_quit(window, cx)
+                                }
+                            }),
                         ))
                     })
                     .children(window_chrome::resize_handles(window));

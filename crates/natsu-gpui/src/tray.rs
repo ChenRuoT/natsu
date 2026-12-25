@@ -15,16 +15,24 @@ pub(crate) struct TrayLabels {
     pub show: String,
     pub quick_composer: String,
     pub quit: String,
+    /// What Natsu waits for before it quits, with the item that keeps it
+    /// running, while it does.
+    pub waiting: Option<(String, String)>,
 }
 
 impl TrayLabels {
     /// The labels in the current interface language.
-    pub(crate) fn current() -> Self {
+    pub(crate) fn current(waiting: Option<String>) -> Self {
         use natsu_core::i18n::tr;
         Self {
             show: tr("Show Natsu").into(),
             quick_composer: tr("Quick Composer").into(),
-            quit: tr("Quit Natsu").into(),
+            quit: if waiting.is_some() {
+                tr("Quit Now").into()
+            } else {
+                tr("Quit Natsu").into()
+            },
+            waiting: waiting.map(|status| (status, tr("Keep Natsu Running").into())),
         }
     }
 }
@@ -33,6 +41,7 @@ impl TrayLabels {
 pub(crate) enum TrayEvent {
     Show,
     QuickComposer,
+    KeepRunning,
     Quit,
 }
 
@@ -78,8 +87,8 @@ mod windows {
             WindowsAndMessaging::{
                 AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
                 DestroyMenu, DestroyWindow, DispatchMessageW, GetMessageW, GetSystemMetrics, HICON,
-                IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW, LoadImageW, MF_SEPARATOR,
-                MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW,
+                IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW, LoadImageW, MF_GRAYED,
+                MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW,
                 RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow,
                 SetMenuDefaultItem, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenuEx,
                 TranslateMessage, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_DESTROY, WM_LBUTTONDBLCLK,
@@ -96,6 +105,7 @@ mod windows {
     const SHOW: usize = 1;
     const QUICK_COMPOSER: usize = 2;
     const QUIT: usize = 3;
+    const KEEP_RUNNING: usize = 4;
     /// GPUI and the installer load the app icon from resource ID 1 (build.rs).
     const APP_ICON: u16 = 1;
 
@@ -338,6 +348,10 @@ mod windows {
         let show = menu_text(&labels.show);
         let quick_composer = menu_text(&labels.quick_composer);
         let quit = menu_text(&labels.quit);
+        let waiting = labels
+            .waiting
+            .as_ref()
+            .map(|(status, keep)| (menu_text(status), menu_text(keep)));
         // The menu is created, shown and destroyed here on the tray thread.
         let command = unsafe {
             let menu = CreatePopupMenu();
@@ -347,6 +361,10 @@ mod windows {
             AppendMenuW(menu, MF_STRING, SHOW, show.as_ptr());
             AppendMenuW(menu, MF_STRING, QUICK_COMPOSER, quick_composer.as_ptr());
             AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+            if let Some((status, keep)) = &waiting {
+                AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, status.as_ptr());
+                AppendMenuW(menu, MF_STRING, KEEP_RUNNING, keep.as_ptr());
+            }
             AppendMenuW(menu, MF_STRING, QUIT, quit.as_ptr());
             SetMenuDefaultItem(menu, SHOW as u32, 0);
             // Without the foreground the menu would not close when the user
@@ -368,6 +386,7 @@ mod windows {
         match command {
             SHOW => send(TrayEvent::Show),
             QUICK_COMPOSER => send(TrayEvent::QuickComposer),
+            KEEP_RUNNING => send(TrayEvent::KeepRunning),
             QUIT => send(TrayEvent::Quit),
             _ => {}
         }
