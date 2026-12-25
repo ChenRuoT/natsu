@@ -61,7 +61,6 @@ jobs:
             kind: windows
     runs-on: ${{ matrix.os }}
     env:
-      CARGO_BUILD_JOBS: 2
       NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
       R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
       # Unset: the macOS app is ad-hoc signed and not notarized.
@@ -73,21 +72,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Restore npm cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
-          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: npm-${{ runner.os }}-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+      - name: Exclude build directories from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+          $rustupHome = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $HOME '.rustup' }
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $cargoHome, $rustupHome
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/natsu-gpui
           key: native-release-${{ matrix.target }}
-          save-if: false
-          cache-on-failure: true
+          save-if: ${{ startsWith(github.ref, 'refs/tags/native-v') }}
+          cache-on-failure: false
       - name: Configure native channel and version
         shell: bash
         run: |
@@ -119,6 +119,12 @@ jobs:
           choco install nsis --yes --no-progress
           "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           'RUSTFLAGS=-C target-feature=+crt-static' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+      - name: Link with rust-lld (Windows CI only)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append'
       - name: Import existing Apple distribution credentials
         if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
         env:
@@ -146,16 +152,7 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$PASSWORD" "$KEYCHAIN"
           security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
           echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/native-notary.p8" >> "$GITHUB_ENV"
-      - run: npm ci
       - run: node --test scripts/native-release.test.mjs scripts/package-native.test.mjs scripts/release-checksums.test.mjs
-      - name: Test native update backend
-        run: cargo test --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --profile native-dev app_update
-      - name: Reclaim Mac updater-test build space
-        if: runner.os == 'macOS'
-        run: |
-          df -h .
-          cargo clean --manifest-path crates/natsu-gpui/Cargo.toml --profile native-dev
-          df -h .
       - name: Require a current macOS SDK
         if: runner.os == 'macOS'
         run: |
@@ -175,6 +172,8 @@ jobs:
         run: /usr/sbin/softwareupdate --install-rosetta --agree-to-license || arch -x86_64 /usr/bin/true
       - name: Build optimized native app
         run: cargo build --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-gpui --target ${{ matrix.target }} --release
+      - name: Test native update backend
+        run: cargo test --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --target ${{ matrix.target }} --release app_update
       - name: Use TCP for Mac notarization
         if: runner.os == 'macOS' && env.APPLE_SIGNING_IDENTITY != ''
         run: |
@@ -222,7 +221,6 @@ jobs:
     runs-on: ubuntu-latest
     container: almalinux:10
     env:
-      CARGO_BUILD_JOBS: 2
       NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
       R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
     steps:
@@ -244,7 +242,8 @@ jobs:
         with:
           workspaces: crates/natsu-gpui
           key: native-release-rpm
-          save-if: false
+          save-if: ${{ startsWith(github.ref, 'refs/tags/native-v') }}
+          cache-on-failure: false
       - name: Configure native rpm channel
         run: |
           set -euo pipefail
@@ -257,8 +256,8 @@ jobs:
             echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/stable/latest.json" >> "$GITHUB_ENV"
             echo "NATSU_NATIVE_UPDATER_PUBKEY=$NATSU_UPDATER_PUBKEY" >> "$GITHUB_ENV"
           fi
-      - run: cargo test --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --profile native-dev app_update
       - run: cargo build --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-gpui --release
+      - run: cargo test --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --release app_update
       - run: node scripts/package-native.mjs rpm crates/natsu-gpui/target/release/natsu-gpui native-dist x86_64
       - uses: actions/upload-artifact@v4
         with:
@@ -314,7 +313,8 @@ jobs:
         with:
           workspaces: crates/natsu-gpui
           key: native-publication-verifier
-          save-if: false
+          save-if: ${{ startsWith(github.ref, 'refs/tags/native-v') }}
+          cache-on-failure: false
       # The signed update feed needs the updater and R2 secrets. Without them
       # only the installers are attached to the GitHub
       # release and the builds have automatic updates disabled.
