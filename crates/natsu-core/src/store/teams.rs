@@ -400,6 +400,15 @@ pub(super) fn forget_session(conn: &Connection, session_id: &str) -> Result<(), 
                 ))?;
             }
         }
+        // A long worker chat keeps its blocks as rows instead.
+        if has("mono_blocks")? {
+            sql(conn.execute(
+                "UPDATE mono_blocks SET block_json = json_remove(block_json, '$.orchestrationLeadId')
+                 WHERE session_id IN (SELECT session_id FROM orchestration_workers WHERE lead_id = ?1)
+                 AND is_user = 1 AND block_json ->> '$.orchestrationLeadId' = ?1",
+                [session_id],
+            ))?;
+        }
     }
     let runs_table = has("orchestration_runs")?;
     let sidebar_table = has("orchestration_sidebar")?;

@@ -1,7 +1,7 @@
 use super::*;
 
-/// Tables the Tauri desktop app adds for indexed Mono transcripts.
-const DESKTOP_MONO_SCHEMA: &str = include_str!("../fixtures/desktop_mono.sql");
+/// Tables the Tauri desktop app added for indexed Mono transcripts.
+const DESKTOP_MONO_SCHEMA: &str = include_str!("mono_schema.sql");
 
 #[test]
 fn desktop_operator_access_restores_only_from_submitted_user_messages() {

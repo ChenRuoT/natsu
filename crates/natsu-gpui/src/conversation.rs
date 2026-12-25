@@ -816,7 +816,7 @@ impl Conversation {
                 let edits = if mono {
                     Vec::new()
                 } else {
-                    git_actions::restored_session_edits(&s, id, &loaded.transcript.rows)?
+                    crate::runtime::edited_paths(&loaded.transcript.rows)
                 };
                 Ok((loaded, edits))
             });
@@ -896,10 +896,12 @@ impl Conversation {
                 match result {
                     Ok((history, edits)) => {
                         this.remember_session_edits(edits);
+                        let before = before.ok().flatten();
+                        this.remember_older_edits(before, cx);
                         let pager = this.history_pager();
                         this.transcript.update(cx, |v, cx| {
                             v.install_prepared_history(history, cx);
-                            v.set_history_pager(before.ok().flatten(), Some(pager));
+                            v.set_history_pager(before, Some(pager));
                         });
                         this.status = "Ready".into();
                         this.loaded = true;
@@ -2476,8 +2478,9 @@ impl Conversation {
                 if let Some(pending) = &self.settings.pending_provider_switch {
                     self.settings.handoff = Some(natsu_core::agent::Handoff {
                         from: pending.from.clone(),
-                        brief: natsu_core::response::handoff(
+                        brief: natsu_core::response::handoff_with(
                             self.transcript.read(cx).source_rows(),
+                            &self.session_edits,
                         ),
                     });
                 }

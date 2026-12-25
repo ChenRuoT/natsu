@@ -64,6 +64,20 @@ pub(super) struct Outline {
     tweens: HashMap<usize, Tween>,
 }
 impl Outline {
+    #[cfg(test)]
+    pub(super) fn prompts(&self) -> &[usize] {
+        &self.prompts
+    }
+    /// This outline once `rows` older rows are loaded above it. Its prompts
+    /// are read again from the longer source.
+    pub(super) fn above(&mut self, rows: usize) -> Self {
+        Self {
+            hovered: self.hovered.map(|prompt| prompt + rows),
+            open: self.open,
+            opening: self.opening.take(),
+            ..Self::default()
+        }
+    }
     /// Patches only replace or extend the source from `start`.
     pub(super) fn patched(&mut self, source: &[natsu_core::transcript::Row], start: usize) {
         self.prompts.retain(|&ix| ix < start);
@@ -136,6 +150,7 @@ impl TranscriptView {
             let _ = this.update(cx, |this, cx| {
                 this.outline.opening = None;
                 this.outline.open = true;
+                this.load_outline_history(cx);
                 cx.notify();
             });
         }));

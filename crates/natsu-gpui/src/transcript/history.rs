@@ -74,8 +74,8 @@ impl TranscriptView {
         self.patch(0, history.rows, cx);
     }
 
-    /// Where turns above the loaded rows come from. A paged Mono loads only
-    /// its newest turns; scrolling up reads the rest a page at a time.
+    /// Where turns above the loaded rows come from. A Mono or a long chat loads
+    /// only its newest turns; scrolling up reads the rest a page at a time.
     pub(crate) fn set_history_pager(&mut self, before: Option<i64>, pager: Option<HistoryPager>) {
         self.history_before = before;
         self.window_before = before;
@@ -164,13 +164,25 @@ impl TranscriptView {
         cx.notify();
     }
 
+    /// The outline lists every prompt, so opening it reads all older turns.
+    /// The reader stays where they are, following the newest turn or not.
+    pub(super) fn load_outline_history(&mut self, cx: &mut Context<Self>) {
+        if !self.history_loading {
+            self.read_older_page(true, cx);
+        }
+    }
     /// Read the turns above the loaded rows from the store, off the main thread.
     fn load_older_page(&mut self, all: bool, cx: &mut Context<Self>) {
+        if self.history_before.is_some() {
+            self.list.pause_following_tail();
+        }
+        self.read_older_page(all, cx);
+    }
+    fn read_older_page(&mut self, all: bool, cx: &mut Context<Self>) {
         let (Some(before), Some(pager)) = (self.history_before, self.history_pager.clone()) else {
             return;
         };
         self.history_loading = true;
-        self.list.pause_following_tail();
         let epoch = self.highlight_epoch;
         let mono = self.mono;
         let work = cx.background_executor().spawn(async move {
@@ -213,6 +225,7 @@ impl TranscriptView {
         if k == 0 {
             return;
         }
+        let outline = self.outline.above(k);
         self.shift_rows(&|row| Some(row + k));
         for message in &mut self.messages {
             message.start += k;
@@ -224,12 +237,17 @@ impl TranscriptView {
             }
         }
         self.base += k;
+        for row in page.rows.iter().filter(|row| row.role == "assistant") {
+            visuals::placements(&row.text, &mut self.placed);
+        }
         self.source_bytes = page.rows.iter().fold(self.source_bytes, |bytes, row| {
             bytes.saturating_add(row.text.capacity().saturating_add(row.role.capacity()))
         });
         let mut source = page.rows;
         source.append(&mut self.source);
         self.source = source;
+        self.outline = outline;
+        self.outline.patched(&self.source, 0);
         for (turn, info) in page.turns {
             self.turns.entry(turn).or_insert(info);
         }
@@ -309,6 +327,7 @@ impl TranscriptView {
                 None => self.burst = None,
             }
         }
+        self.published.clear();
         self.mono_groups.get_mut().clear();
         self.hover_rows.clear();
         self.hovered_turn = None;
@@ -707,6 +726,49 @@ mod tests {
             assert_eq!(view.history_rows(), &full[50..]);
             assert_eq!(view.turns.len(), 1);
             assert_eq!(view.turns[&1].model, "Window");
+        });
+    }
+
+    #[gpui::test]
+    fn an_ordinary_chats_older_pages_reach_its_outline_and_placed_visuals(cx: &mut TestAppContext) {
+        let mut full = long_mono(35);
+        full[1].text = "See ![plot](visual:plot-1)".into();
+        let pager: HistoryPager = {
+            let full = full.clone();
+            Arc::new(move |before, all| {
+                let before = before as usize;
+                let start = if all { 0 } else { before - 20 };
+                Ok(HistoryPage {
+                    rows: full[start..before].to_vec(),
+                    turns: HashMap::new(),
+                    before: (start > 0).then_some(start as i64),
+                })
+            })
+        };
+        let view = cx.new(|_| TranscriptView::new());
+        view.update(cx, |view, cx| {
+            view.install_prepared_history(PreparedHistory::new(full[50..].to_vec(), false), cx);
+            view.set_history_pager(Some(50), Some(pager));
+            view.list.pause_following_tail();
+            view.load_older_history(cx);
+        });
+        cx.run_until_parked();
+        view.update(cx, |view, cx| {
+            assert_eq!(view.base, 20);
+            assert_eq!(view.source_rows(), &full[50..]);
+            assert_eq!(view.outline.prompts().len(), 20, "both pages are listed");
+            // Opening the outline reads the rest without moving the reader.
+            view.list.set_follow_mode(FollowMode::Tail);
+            view.load_outline_history(cx);
+            assert!(view.list.is_following_tail());
+        });
+        cx.run_until_parked();
+        view.update(cx, |view, _| {
+            assert!(view.history_complete());
+            assert_eq!(view.history_rows(), &full[..]);
+            assert_eq!(view.outline.prompts().len(), 35);
+            assert!(view.placed.contains("plot-1"));
+            assert!(view.list.is_following_tail());
         });
     }
 
