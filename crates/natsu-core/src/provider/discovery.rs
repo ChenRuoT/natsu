@@ -101,9 +101,20 @@ fn mentions_pi_coding_agent(text: &str) -> bool {
         || text.contains("@mariozechner/pi-coding-agent")
         || text.contains("PI_CODING_AGENT")
 }
+/// Grok Build 2.x links `~/.local/bin/cursor-agent` (and `agent`) to its own
+/// `~/.grok/downloads/agent-host-<version>-<platform>`. `resolved` is what a
+/// command finally points to; `$GROK_HOME` may move the folder, not the name.
+fn is_grok_build(resolved: &Path) -> bool {
+    resolved.components().any(|p| p.as_os_str() == ".grok")
+        || resolved
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("agent-host"))
+}
 pub(super) fn matches(kind: Kind, path: &Path) -> bool {
     if kind == Kind::Cursor {
-        if path.components().any(|p| p.as_os_str() == ".grok") {
+        // Grok Build is listed as itself, never a second time under the name
+        // of the CLI it replaced.
+        if is_grok_build(path) || path.canonicalize().is_ok_and(|p| is_grok_build(&p)) {
             return false;
         }
         if path.file_stem().is_some_and(|name| name == "agent") {
@@ -170,6 +181,40 @@ fn help_matches(kind: Kind, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn grok_build_is_told_from_the_legacy_cursor_agent() {
+        for path in [
+            "/home/ada/.grok/bin/agent",
+            "/home/ada/.grok/downloads/agent-host-0.1.7567-linux-x86_64",
+            "/opt/grok-home/downloads/agent-host-0.1.7567-linux-x86_64",
+        ] {
+            assert!(is_grok_build(Path::new(path)), "{path}");
+        }
+        for path in [
+            "/home/ada/.local/bin/cursor-agent",
+            "/home/ada/.local/share/cursor-agent/versions/2026.12.23-045d656/cursor-agent",
+        ] {
+            assert!(!is_grok_build(Path::new(path)), "{path}");
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_cursor_agent_link_to_grok_build_is_not_the_legacy_cli() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let build = dir.path().join("agent-host-0.1.7567-linux-x86_64");
+        let legacy = dir.path().join("versions-cursor-agent");
+        std::fs::write(&build, "").unwrap();
+        std::fs::write(&legacy, "").unwrap();
+        // As the installer does it: cursor-agent -> agent-host -> the build.
+        symlink(&build, dir.path().join("agent-host")).unwrap();
+        let command = dir.path().join("cursor-agent");
+        symlink("agent-host", &command).unwrap();
+        assert!(!matches(Kind::Cursor, &command));
+        std::fs::remove_file(&command).unwrap();
+        symlink(&legacy, &command).unwrap();
+        assert!(matches(Kind::Cursor, &command));
+    }
     #[test]
     fn rejects_unrelated_binaries_with_the_same_name() {
         assert!(!help_matches(

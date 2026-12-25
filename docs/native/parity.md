@@ -21,7 +21,7 @@ providers (see [verification](verification.md)).
 | Codex | app-server | Streaming, relaunch persistence, resumed context, cancellation, Swarm MCP (M0/M4 Windows 11 + Oct 22 macOS) |
 | Antigravity (`agy`) | ACP | Live conversation in M0 Windows 11; `agy -p /usage` quota footer & token/cache history backfill verified in M4 Windows 11 |
 | DeepSeek Harness (`dsh`) | ACP | Live conversation in M0 Windows 11; `harness_scratch_dir` probing & title generation added in M4 (PR #69); full M5 regression pending |
-| Cursor | ACP | Catalog, streaming, two-turn resume and read-only Plan mode (Oct 19 macOS); M5 Windows 11 + macOS regression pending |
+| Grok Build (`cursor-agent`) | ACP | Catalog, streaming, two-turn resume and read-only Plan mode (Oct 19 macOS); M5 Windows 11 + macOS regression pending |
 | OpenCode | HTTP/SSE v1/v2 | Source & unit-test coverage; live M5 Windows 11 + macOS regression pending |
 | Grok Build | ACP | Catalog, streaming and two-turn resume (Oct 19 macOS) |
 | Pi | RPC | Catalog, streaming and two-turn resume (Oct 19 macOS) |
@@ -31,7 +31,7 @@ providers (see [verification](verification.md)).
 | Devin | ACP | Catalog, streaming, two-turn resume and supervised write approval (Oct 19 macOS) |
 
 Command discovery before the first turn remains limited outside Pi/omp.
-Provider permissions depend on each CLI: for example, Cursor's default policy
+Provider permissions depend on each CLI: for example, `cursor-agent`'s default policy
 may not request approval for every edit, and Native Supervised mode does not add
 an independent sandbox guarantee beyond the provider CLI.
 

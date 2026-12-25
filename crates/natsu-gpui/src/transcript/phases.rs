@@ -4,6 +4,43 @@ use natsu_core::{
     transcript::Row,
 };
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+#[derive(Clone)]
+pub(crate) struct CachedTool {
+    /// Full parsed tool call shared with `Body::Tool` without cloning 64 KiB outputs.
+    pub(crate) call: Arc<ToolCall>,
+    /// Lightweight summary copy with `output` and `Panel::Agent` steps cleared.
+    pub(crate) summary: ToolCall,
+    pub(crate) is_agent_panel: bool,
+}
+
+impl CachedTool {
+    pub(crate) fn from_call(call: ToolCall) -> Self {
+        let is_agent_panel = matches!(call.panel(), Some(Panel::Agent(_)));
+        let summary = ToolCall {
+            id: call.id.clone(),
+            name: call.name.clone(),
+            input: call.input.clone(),
+            output: String::new(),
+            state: call.state.clone(),
+            panel: call.panel.as_ref().map(|panel| match panel {
+                Panel::Agent(run) => {
+                    let mut stripped = run.clone();
+                    stripped.steps.clear();
+                    Panel::Agent(stripped)
+                }
+                Panel::Tasks(tasks) => Panel::Tasks(tasks.clone()),
+            }),
+            display: call.display.clone(),
+        };
+        Self {
+            call: Arc::new(call),
+            summary,
+            is_agent_panel,
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Phases {
@@ -28,6 +65,34 @@ impl Phases {
 }
 
 pub(crate) fn collect(rows: &[Row], from: usize, streaming: bool) -> Phases {
+    collect_inner(rows, from, streaming, |at| {
+        let mut call = serde_json::from_str::<ToolCall>(&rows[at].text).ok()?;
+        // Summaries never need command output; do not retain another copy.
+        call.output = String::new();
+        if let Some(Panel::Agent(run)) = &mut call.panel {
+            run.steps.clear();
+        }
+        Some(call)
+    })
+}
+
+pub(crate) fn collect_with_cache<'a>(
+    rows: &[Row],
+    from: usize,
+    streaming: bool,
+    mut resolve: impl FnMut(usize) -> Option<&'a CachedTool>,
+) -> Phases {
+    collect_inner(rows, from, streaming, |at| {
+        resolve(at).map(|cached| cached.summary.clone())
+    })
+}
+
+fn collect_inner(
+    rows: &[Row],
+    from: usize,
+    streaming: bool,
+    mut resolve_summary: impl FnMut(usize) -> Option<ToolCall>,
+) -> Phases {
     let mut result = Phases::default();
     let mut members = Vec::new();
     let mut calls = Vec::new();
@@ -67,7 +132,7 @@ pub(crate) fn collect(rows: &[Row], from: usize, streaming: bool) -> Phases {
         } else if role == "reasoning" {
             members.push(at);
         } else if role == "tool"
-            && let Ok(mut call) = serde_json::from_str::<ToolCall>(&rows[at].text)
+            && let Some(call) = resolve_summary(at)
         {
             let standalone = match call.panel() {
                 Some(Panel::Agent(_))
@@ -93,11 +158,6 @@ pub(crate) fn collect(rows: &[Row], from: usize, streaming: bool) -> Phases {
                 flush(at, &mut members, &mut calls, &mut result);
             }
             members.push(at);
-            // Summaries never need command output; do not retain another copy.
-            call.output = String::new();
-            if let Some(Panel::Agent(run)) = &mut call.panel {
-                run.steps.clear();
-            }
             calls.push(call);
             leading = false;
             if compaction {

@@ -79,12 +79,26 @@ const providerDirectories = (provider: RemoteProvider): string[] => {
   ];
 };
 
+/**
+ * Whether a command is Grok Build 2.x, whose installer also links
+ * `cursor-agent` and `agent` to its own `agent-host-<version>-<platform>`.
+ */
+async function isGrokBuild(candidate: string): Promise<boolean> {
+  const target = await realpath(candidate).catch(() => candidate);
+  return (
+    target.split(/[\\/]/).includes(".grok") ||
+    basename(target).startsWith("agent-host")
+  );
+}
+
 /** Verify that an ambiguous launcher name belongs to requested provider. */
 async function matchesProvider(
   candidate: string,
   provider: RemoteProvider,
   name: string,
 ): Promise<boolean> {
+  // Listed as Grok Build, never again under the CLI it replaced.
+  if (provider === "cursor" && (await isGrokBuild(candidate))) return false;
   if (provider === "cursor" && name === "agent") {
     try {
       if ((await readlink(candidate)).toLowerCase().includes("cursor-agent"))

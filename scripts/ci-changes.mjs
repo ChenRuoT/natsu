@@ -30,6 +30,8 @@ const CI_RULES = {
     /^crates\/natsu-host-link\//,
     /^Cargo\.(toml|lock)$/,
     /^\.config\/nextest\.toml$/,
+    /^rust-toolchain\.toml$/,
+    /^\.github\/actions\/setup-rust\//,
     /^\.github\/workflows\/ci\.yml$/,
   ],
 };
@@ -37,6 +39,7 @@ const CI_RULES = {
 const NATIVE_RULES = {
   scripts: [
     /^scripts\/[^/]*native[^/]*$/,
+    /^scripts\/[^/]+\.mjs$/,
     /^scripts\/native-editor\//,
     /^scripts\/native-settings\//,
     /^scripts\/prepare-hooks\.mjs$/,
@@ -44,6 +47,8 @@ const NATIVE_RULES = {
     /^tsconfig\.json$/,
     /^package(-lock)?\.json$/,
     /^crates\/natsu-gpui\/dependency_guard\.rs$/,
+    /^rust-toolchain\.toml$/,
+    /^\.github\/actions\/setup-rust\//,
     /^\.github\/workflows\/native(-release)?\.yml$/,
   ],
   core: [
@@ -51,6 +56,8 @@ const NATIVE_RULES = {
     /^crates\/mobile-link\//,
     /^crates\/natsu-gpui\/Cargo\.(toml|lock)$/,
     /^\.config\/nextest\.toml$/,
+    /^rust-toolchain\.toml$/,
+    /^\.github\/actions\/setup-rust\//,
     /^\.github\/workflows\/native\.yml$/,
   ],
   gpui: [
@@ -61,6 +68,8 @@ const NATIVE_RULES = {
     // The Windows icon and the macOS menu-bar image are compiled in.
     /^assets\/desktop\//,
     /^\.config\/nextest\.toml$/,
+    /^rust-toolchain\.toml$/,
+    /^\.github\/actions\/setup-rust\//,
     /^\.github\/workflows\/native\.yml$/,
   ],
   macos_icon: [
