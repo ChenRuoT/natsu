@@ -160,18 +160,68 @@ impl Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Saved sessions store these IDs, and `host/` and the mobile app use the
+    /// same ones.
     #[test]
-    fn registry_matches_the_react_harnesses() {
-        let source = include_str!("../../../../src/integrations/harness/core/register.ts");
-        for kind in Kind::ALL {
-            assert_eq!(Kind::parse(kind.id()), Some(kind));
-            assert!(source.contains(&format!("../providers/{}/", kind.id())));
+    fn provider_ids_and_install_hints_are_stable() {
+        let expected = [
+            ("claude", "Claude Code CLI", None),
+            ("codex", "Codex CLI", None),
+            ("cursor", "Cursor CLI", None),
+            (
+                "grok",
+                "Grok Build CLI",
+                Some("curl -fsSL https://x.ai/cli/install.sh | bash"),
+            ),
+            ("opencode", "OpenCode CLI", None),
+            (
+                "pi",
+                "Pi CLI",
+                Some("npm i -g @earendil-works/pi-coding-agent"),
+            ),
+            (
+                "omp",
+                "omp CLI",
+                Some("curl -fsSL https://omp.sh/install | sh"),
+            ),
+            (
+                "fx",
+                "fx CLI",
+                Some("curl -fsSL https://fx.sh/setup.sh | bash"),
+            ),
+            (
+                "hermes",
+                "Hermes Agent CLI",
+                Some("Install from hermes-agent.nousresearch.com, then run hermes model"),
+            ),
+            ("antigravity", "Antigravity CLI (agy)", None),
+            (
+                "devin",
+                "Devin CLI",
+                Some(if cfg!(windows) {
+                    "irm https://static.devin.ai/cli/setup.ps1 | iex"
+                } else {
+                    "curl -fsSL https://cli.devin.ai/install.sh | bash"
+                }),
+            ),
+            (
+                "dsh",
+                "DeepSeek Harness CLI (dsh)",
+                Some("npm i -g @deepseek-ai/dsh"),
+            ),
+        ];
+        assert_eq!(Kind::ALL.len(), expected.len());
+        for (id, name, install) in expected {
+            let kind = Kind::parse(id).unwrap();
+            assert_eq!(kind.id(), id);
+            assert_eq!(kind.install_name(), name);
+            assert_eq!(kind.install_command(), install);
         }
         assert_eq!(Kind::parse("unknown"), None);
         assert_eq!(Kind::Cursor.binary_name(), "cursor-agent");
     }
     #[test]
-    fn unavailable_hint_matches_the_react_copy() {
+    fn unavailable_hint_names_the_cli_and_its_install_command() {
         assert_eq!(
             Kind::Antigravity.unavailable_hint(),
             "Antigravity CLI (agy) not found. Install it, or restart Natsu if it is already installed."
@@ -184,25 +234,5 @@ mod tests {
             Kind::Codex.unavailable_hint(),
             "Codex CLI not found. Install it, or restart Natsu if it is already installed."
         );
-    }
-    #[test]
-    fn hints_match_the_react_source() {
-        let source = include_str!("../../../../src/integrations/harness/core/availability.ts");
-        for kind in Kind::ALL {
-            assert!(
-                source.contains(&format!("\"{}\"", kind.install_name())),
-                "React is missing the install name for {}",
-                kind.id()
-            );
-            if let Some(install) = kind.install_command() {
-                assert!(
-                    source.contains(install),
-                    "React is missing the install command for {}",
-                    kind.id()
-                );
-            }
-        }
-        assert!(source
-            .contains("not found${how}. Install it, or restart Natsu if it is already installed."));
     }
 }

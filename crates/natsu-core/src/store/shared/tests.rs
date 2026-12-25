@@ -1,5 +1,8 @@
 use super::*;
 
+/// Tables the Tauri desktop app adds for indexed Mono transcripts.
+const DESKTOP_MONO_SCHEMA: &str = include_str!("../fixtures/desktop_mono.sql");
+
 #[test]
 fn desktop_operator_access_restores_only_from_submitted_user_messages() {
     for (block, enabled) in [
@@ -70,20 +73,7 @@ fn saved_turn_metrics_reload_with_the_same_revision() {
 #[test]
 fn streamed_indexed_mono_load_preserves_projection_and_revision_guards() {
     let mut store = Store::open_natsu(Path::new(":memory:")).unwrap();
-    let legacy = include_str!("../../../../../src-tauri/src/mono_transcript.rs");
-    let schema = legacy
-        .split("CREATE TABLE IF NOT EXISTS mono_transcripts (")
-        .nth(1)
-        .unwrap()
-        .split("\",")
-        .next()
-        .unwrap();
-    store
-        .conn
-        .execute_batch(&format!(
-            "CREATE TABLE IF NOT EXISTS mono_transcripts ({schema}"
-        ))
-        .unwrap();
+    store.conn.execute_batch(DESKTOP_MONO_SCHEMA).unwrap();
     let blocks = (0..1_000)
         .map(|i| {
             json!({
@@ -120,20 +110,7 @@ fn streamed_indexed_mono_load_preserves_projection_and_revision_guards() {
 }
 
 fn indexed_mono(store: &mut Store, turns: usize) -> (i64, String, Vec<Value>) {
-    let legacy = include_str!("../../../../../src-tauri/src/mono_transcript.rs");
-    let schema = legacy
-        .split("CREATE TABLE IF NOT EXISTS mono_transcripts (")
-        .nth(1)
-        .unwrap()
-        .split("\",")
-        .next()
-        .unwrap();
-    store
-        .conn
-        .execute_batch(&format!(
-            "CREATE TABLE IF NOT EXISTS mono_transcripts ({schema}"
-        ))
-        .unwrap();
+    store.conn.execute_batch(DESKTOP_MONO_SCHEMA).unwrap();
     let blocks = (0..turns)
         .flat_map(|turn| {
             [
@@ -385,16 +362,9 @@ fn search_connections_share_the_same_read_only_preference_snapshot() {
 fn original_desktop_schema_opens_without_schema_or_history_migration() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("natsu.db");
-    let source = include_str!("../../../../../src-tauri/src/session_store.rs");
-    let schema = source
-        .split("const MIGRATION_V1: &str = r#\"")
-        .nth(1)
-        .unwrap()
-        .split("\"#;")
-        .next()
-        .unwrap();
     let conn = Connection::open(&path).unwrap();
-    conn.execute_batch(schema).unwrap();
+    conn.execute_batch(include_str!("../fixtures/desktop_v1.sql"))
+        .unwrap();
     conn.execute("INSERT INTO sessions VALUES('old-string-id','/project','codex','codex:old','{}','supervised','Old title','thread','[{\"id\":\"u\",\"role\":\"user\",\"text\":\"Old history\"}]',1,2)",[]).unwrap();
     let version: i64 = conn
         .query_row("PRAGMA schema_version", [], |r| r.get(0))
@@ -420,20 +390,7 @@ fn original_desktop_schema_opens_without_schema_or_history_migration() {
 fn indexed_mono_history_stays_in_its_desktop_tables_with_block_ids_intact() {
     let store = Store::open_natsu(Path::new(":memory:")).unwrap();
     let (id, source) = saved(&store, json!([]));
-    let legacy = include_str!("../../../../../src-tauri/src/mono_transcript.rs");
-    let schema = legacy
-        .split("CREATE TABLE IF NOT EXISTS mono_transcripts (")
-        .nth(1)
-        .unwrap()
-        .split("\",")
-        .next()
-        .unwrap();
-    store
-        .conn
-        .execute_batch(&format!(
-            "CREATE TABLE IF NOT EXISTS mono_transcripts ({schema}"
-        ))
-        .unwrap();
+    store.conn.execute_batch(DESKTOP_MONO_SCHEMA).unwrap();
     store
         .conn
         .execute("INSERT INTO mono_transcripts VALUES(?1)", [&source])
@@ -1167,20 +1124,7 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
 fn indexed_mono_turn_receipts_restore_and_save_in_the_original_block_table() {
     let mut store = Store::open_natsu(Path::new(":memory:")).unwrap();
     let (id, original) = saved(&store, json!([]));
-    let legacy = include_str!("../../../../../src-tauri/src/mono_transcript.rs");
-    let schema = legacy
-        .split("CREATE TABLE IF NOT EXISTS mono_transcripts (")
-        .nth(1)
-        .unwrap()
-        .split("\",")
-        .next()
-        .unwrap();
-    store
-        .conn
-        .execute_batch(&format!(
-            "CREATE TABLE IF NOT EXISTS mono_transcripts ({schema}"
-        ))
-        .unwrap();
+    store.conn.execute_batch(DESKTOP_MONO_SCHEMA).unwrap();
     store
         .conn
         .execute("INSERT INTO mono_transcripts VALUES(?1)", [&original])
