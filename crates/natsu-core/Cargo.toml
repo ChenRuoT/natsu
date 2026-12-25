@@ -48,13 +48,13 @@ unicode-normalization = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["windows-native"] }
-rusty-leveldb = "1"
+rusty-leveldb = "4"
 tempfile = "3"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 # Exercise WebView2 storage fixtures on Linux and macOS too.
 [target.'cfg(not(windows))'.dev-dependencies]
-rusty-leveldb = "1"
+rusty-leveldb = "4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["linux-native-sync-persistent", "crypto-rust"] }
