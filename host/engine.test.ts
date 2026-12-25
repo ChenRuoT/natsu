@@ -1017,4 +1017,63 @@ describe("headless session ownership", () => {
       }),
     ).toThrow();
   });
+
+  it("acquires keep-awake while a turn runs, releases on settle, and disposes on close", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "natsu-engine-keepawake-"));
+    const store = new HostStore(join(directory, "host.db"));
+    const project = store.addProject(directory, "Test");
+    const turns: Array<{ finish: () => void }> = [];
+    const provider: HostProvider = {
+      send: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            turns.push({ finish: resolve });
+          }),
+      ),
+      cancel: vi.fn(async () => {
+        turns.at(-1)?.finish();
+      }),
+      stop: vi.fn(async () => {
+        turns.at(-1)?.finish();
+      }),
+      bind: vi.fn(),
+      approve: vi.fn(),
+      answer: vi.fn(),
+    };
+    const keepAwake = {
+      acquire: vi.fn(),
+      release: vi.fn(),
+      dispose: vi.fn(),
+    };
+    const engine = new HostEngine(store, { codex: provider }, keepAwake);
+    cleanups.push(async () => {
+      store.close();
+      rmSync(directory, { recursive: true, force: true });
+    });
+
+    const created = await engine.command({
+      type: "create",
+      commandId: "create-ka",
+      projectId: project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    await engine.command({
+      type: "send",
+      commandId: "send-ka",
+      sessionId: created.sessionId,
+      text: "Run turn",
+    });
+
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    expect(keepAwake.acquire).toHaveBeenCalledTimes(1);
+    expect(keepAwake.release).not.toHaveBeenCalled();
+
+    turns[0].finish();
+    await vi.waitFor(() => expect(keepAwake.release).toHaveBeenCalledTimes(1));
+
+    await engine.close();
+    expect(keepAwake.dispose).toHaveBeenCalledTimes(1);
+  });
 });

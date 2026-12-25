@@ -584,6 +584,8 @@ pub(crate) struct Shell {
     /// The sidebar rails under orchestrators and /operator threads.
     rails: rails::Rails,
     usage_footer: Entity<UsageFooter>,
+    keep_awake: natsu_core::keep_awake::KeepAwakeGuard,
+    keep_awake_check: Option<gpui::Task<()>>,
     /// The footer's high-usage chip and its running-work dialog.
     resources: Entity<ResourceMonitor>,
     sidebar_frame: Entity<Chrome>,
@@ -1015,6 +1017,29 @@ impl Shell {
             .get(&workspace.project)
             .map(|id| classic_sidebar::ClassicSidebarTab::from_id(id))
             .unwrap_or_default();
+        let usage_footer = cx.new(|cx| UsageFooter::new(active_kind, cx));
+        let usage_footer_events = cx.subscribe(
+            &usage_footer,
+            |this, _, event: &crate::usage_footer::UsageFooterEvent, cx| match event {
+                crate::usage_footer::UsageFooterEvent::CycleKeepAwake => {
+                    let next = this.workspace.preferences.keep_awake_mode().next();
+                    this.workspace.preferences.set_keep_awake_mode(next);
+                    this.apply_preferences(cx);
+                    this.persist(cx);
+                    this.sync_settings(cx);
+                    cx.notify();
+                }
+            },
+        );
+        #[cfg(test)]
+        let keep_awake =
+            natsu_core::keep_awake::KeepAwakeGuard::with_factory(std::time::Duration::ZERO, || {
+                struct NoopInhibitor;
+                impl natsu_core::keep_awake::SleepInhibitor for NoopInhibitor {}
+                Ok(Box::new(NoopInhibitor))
+            });
+        #[cfg(not(test))]
+        let keep_awake = natsu_core::keep_awake::KeepAwakeGuard::new();
         let mut this = Self {
             monos: None,
             quick_open: None,
@@ -1029,7 +1054,9 @@ impl Shell {
             orchestration_workers: sidebar_metadata.orchestration_workers,
             started_by: sidebar_metadata.started_by,
             rails: Default::default(),
-            usage_footer: cx.new(|cx| UsageFooter::new(active_kind, cx)),
+            usage_footer,
+            keep_awake,
+            keep_awake_check: None,
             resources,
             sidebar_frame,
             projects_frame,
@@ -1218,6 +1245,7 @@ impl Shell {
                 resource_notices,
                 resource_stops,
                 classic_search_subscription,
+                usage_footer_events,
             ],
             generation: Arc::new(AtomicU64::new(0)),
             latest_state,
@@ -1228,6 +1256,7 @@ impl Shell {
         }
         this.observe_accounts(cx);
         this.load_note_count(cx);
+        this.sync_keep_awake(cx);
         this.observe_picker_preferences(cx);
         let mono_owner = cx.weak_entity();
         let mono_active =

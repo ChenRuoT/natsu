@@ -221,6 +221,31 @@ impl SettingsView {
                 |this, v, cx| this.update(cx, |p| p.set_terminal_placement(v)),
             )],
         ));
+        workspace.push(self.row(
+            Some("keep-awake"),
+            false,
+            tr("Keep awake"),
+            Some(
+                tr("Prevent the computer from sleeping while agents work. Agent keeps awake during active turns; On stays awake while Natsu is open.")
+                    .into(),
+            ),
+            vec![self.segmented(
+                "keep-awake",
+                tr("Keep awake"),
+                p.keep_awake_mode().as_str(),
+                &[
+                    ("agent", tr("Agent")),
+                    ("on", tr("On")),
+                    ("off", tr("Off")),
+                ],
+                cx,
+                |this, v, cx| {
+                    this.update(cx, |p| {
+                        p.set_keep_awake_mode(natsu_core::keep_awake::KeepAwakeMode::parse(v))
+                    })
+                },
+            )],
+        ));
         if cfg!(target_os = "windows") {
             workspace.push(self.row(
                 Some("close-to-tray"),

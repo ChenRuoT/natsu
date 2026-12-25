@@ -3,6 +3,10 @@
 use super::*;
 use crate::settings::{ArchivedSession, Section, SettingsContext, SettingsEvent, SettingsView};
 use std::path::Path;
+
+/// How often the keep-awake state is looked at again while it is active.
+const KEEP_AWAKE_CHECK: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl Shell {
     fn settings_context(&self, cx: &App) -> SettingsContext {
         let mut archived: Vec<_> = self
@@ -393,6 +397,24 @@ impl Shell {
         }
         self.usage_footer.update(cx, |footer, cx| {
             footer.set_remaining(self.workspace.preferences.show_remaining_usage, cx)
+        });
+        self.sync_keep_awake(cx);
+    }
+    /// Local turns only: a dev server left in a terminal, or a turn on another
+    /// machine, is no reason to keep this one from sleeping.
+    pub(super) fn sync_keep_awake(&mut self, cx: &mut Context<Self>) {
+        let mode = self.workspace.preferences.keep_awake_mode();
+        let status = self.keep_awake.sync(mode, self.responding_chats(cx).len());
+        self.usage_footer.update(cx, |footer, cx| {
+            footer.set_keep_awake(status.mode, status.active, status.failed, cx);
+        });
+        // The grace period ends, the OS can refuse, and a chat can close
+        // without any session event, so look again while it is active.
+        self.keep_awake_check = status.active.then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(KEEP_AWAKE_CHECK).await;
+                let _ = this.update(cx, |this, cx| this.sync_keep_awake(cx));
+            })
         });
     }
     fn choose_chat_background(&mut self, cx: &mut Context<Self>) {
