@@ -5,6 +5,7 @@ pub mod catalog;
 pub mod host;
 pub mod notify;
 mod router;
+pub mod tailscale;
 pub mod watch;
 
 pub use host::{

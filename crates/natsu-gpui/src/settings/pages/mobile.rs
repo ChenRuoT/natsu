@@ -1,6 +1,7 @@
 //! Port of src/features/mobile/ui/MobileSettings.tsx and PairPhoneDialog.tsx:
 //! the phones paired with this desktop, and the one-use code a new one scans.
 use crate::{
+    command_run::{self, Request, Then},
     input::{self, Input},
     settings::{
         Section, SettingsEvent, SettingsView,
@@ -9,14 +10,18 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    Animation, AnimationExt, AnyElement, ClipboardItem, Context, Div, Entity, FontWeight,
+    Animation, AnimationExt, AnyElement, App, ClipboardItem, Context, Div, Entity, FontWeight,
     HighlightStyle, MouseButton, Role, SharedString, Stateful, StyledText, Subscription, Task,
-    Window, canvas, div, prelude::*, px, relative, rgb,
+    WeakEntity, Window, canvas, div, prelude::*, px, relative, rgb,
 };
 use natsu_core::i18n::{tr, tr_fmt};
-use natsu_core::mobile::Status;
+use natsu_core::mobile::{
+    Status,
+    tailscale::{self, Tailscale},
+};
 use std::{
     collections::HashSet,
+    rc::Rc,
     sync::Arc,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -28,6 +33,8 @@ pub(super) const EMERALD: u32 = 0x10b981;
 const TESTFLIGHT_URL: &str = "https://testflight.apple.com/join/xdwX38bB";
 /// How long Pair phone waits for the desktop to listen and make a code.
 const PAIRING_WAIT: Duration = Duration::from_secs(15);
+/// How often to look whether Tailscale was set up outside Natsu.
+const TAILSCALE_RECHECK: Duration = Duration::from_secs(5);
 /// PairPhoneDialog.tsx's LINEUP: mascots fanning out from the middle,
 /// nearest first, each side in turn, in TAB_GROUP_COLORS after the wash.
 const LINEUP: [(&str, u32); 9] = [
@@ -61,6 +68,10 @@ pub(in crate::settings) struct MobileState {
     copied_reset: Option<Task<()>>,
     /// "Connect away from home" is open.
     away: bool,
+    /// What the last look at this desktop's Tailscale found, and when.
+    tailscale: Option<Tailscale>,
+    tailscale_checked: Option<Instant>,
+    tailscale_check: Option<Task<()>>,
     remote: Option<Entity<Input>>,
     qr: Option<(String, Arc<Qr>)>,
     poll: Option<Task<()>>,
@@ -119,6 +130,58 @@ pub(super) fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
+/// Runs the vendor's command where it has one, else opens its download page.
+fn install_tailscale(view: WeakEntity<SettingsView>, window: &mut Window, cx: &mut App) {
+    let install = tailscale::install();
+    let Some(command) = install.command else {
+        cx.open_url(install.page);
+        return;
+    };
+    let after = view.clone();
+    let connect: Then = Rc::new(move |window, cx| connect_tailscale(after.clone(), window, cx));
+    command_run::open(
+        Request {
+            title: tr_fmt("Install {provider}", &[("provider", &"Tailscale")]).into(),
+            subject: "Tailscale".into(),
+            command,
+            page: install.page,
+            program: Arc::new(move || install.program().map_err(str::to_owned)),
+            check: Arc::new(|| tailscale::detect() != Tailscale::Missing),
+            succeeded: recheck_tailscale(view),
+            next: tailscale::connect().map(|_| (tr("Connect…").into(), connect)),
+        },
+        window,
+        cx,
+    );
+}
+
+/// Starts Tailscale and signs in, where its command line is what does it.
+fn connect_tailscale(view: WeakEntity<SettingsView>, window: &mut Window, cx: &mut App) {
+    let Some(connect) = tailscale::connect() else {
+        return;
+    };
+    command_run::open(
+        Request {
+            title: tr("Connect Tailscale").into(),
+            subject: "Tailscale".into(),
+            command: connect.command.unwrap_or_default(),
+            page: connect.page,
+            program: Arc::new(move || connect.program().map_err(str::to_owned)),
+            check: Arc::new(|| matches!(tailscale::detect(), Tailscale::Running { .. })),
+            succeeded: recheck_tailscale(view),
+            next: None,
+        },
+        window,
+        cx,
+    );
+}
+
+fn recheck_tailscale(view: WeakEntity<SettingsView>) -> Rc<dyn Fn(&mut App)> {
+    Rc::new(move |cx| {
+        let _ = view.update(cx, |view, cx| view.check_tailscale(cx));
+    })
+}
+
 impl SettingsView {
     /// Status and the router change on their own, and the code counts down:
     /// read them every second while the page is open.
@@ -144,6 +207,16 @@ impl SettingsView {
                     if this.ctx.mobile_invite.is_some() || this.connections.phones.showing_invite()
                     {
                         cx.notify();
+                    }
+                    let settled = matches!(this.mobile.tailscale, Some(Tailscale::Running { .. }));
+                    if this.mobile.away
+                        && !settled
+                        && this
+                            .mobile
+                            .tailscale_checked
+                            .is_none_or(|at| at.elapsed() > TAILSCALE_RECHECK)
+                    {
+                        this.check_tailscale(cx);
                     }
                     cx.emit(SettingsEvent::MobileRefresh);
                 });
@@ -688,6 +761,120 @@ impl SettingsView {
             .into_any_element()
     }
 
+    /// Looks at this desktop's Tailscale; one look at a time.
+    fn check_tailscale(&mut self, cx: &mut Context<Self>) {
+        if self.mobile.tailscale_check.is_some() {
+            return;
+        }
+        let work = cx
+            .background_executor()
+            .spawn(async { tailscale::detect() });
+        self.mobile.tailscale_check = Some(cx.spawn(async move |this, cx| {
+            let found = work.await;
+            let _ = this.update(cx, |this, cx| {
+                this.mobile.tailscale = Some(found);
+                this.mobile.tailscale_checked = Some(Instant::now());
+                this.mobile.tailscale_check = None;
+                cx.notify();
+            });
+        }));
+    }
+
+    /// Tailscale is the way in that needs no public address: what is missing
+    /// for it here, and the next step. Pairing codes list every address of
+    /// this desktop, so once it runs there is nothing to choose.
+    fn tailscale_card(&self, cx: &mut Context<Self>) -> AnyElement {
+        let state = self.mobile.tailscale.as_ref();
+        let text: SharedString = match state {
+            None => tr("Looking for Tailscale…").into(),
+            Some(Tailscale::Missing) => tr("Tailscale isn’t installed on this desktop. It gives the desktop a private address your phone reaches from anywhere, without opening a port. Install it on both and sign in to the same account.").into(),
+            Some(Tailscale::Stopped) => tr("Tailscale is stopped on this desktop. Start it, and your phone reaches this desktop from anywhere without opening a port.").into(),
+            Some(Tailscale::SignedOut) => tr("Tailscale is signed out on this desktop. Sign in, and your phone reaches this desktop from anywhere without opening a port.").into(),
+            Some(Tailscale::Running { address: Some(address) }) => tr_fmt(
+                "Tailscale is connected. A phone signed in to the same Tailscale account reaches this desktop at {address} from anywhere. New pairing codes include this address; phones you already paired learn it the next time they connect.",
+                &[("address", address)],
+            ).into(),
+            Some(Tailscale::Running { address: None }) => tr("Tailscale is running, but this desktop has no address on it yet.").into(),
+        };
+        let setup = match state {
+            Some(Tailscale::Missing) if tailscale::install().command.is_some() => {
+                Some(tr("Install…"))
+            }
+            Some(Tailscale::Missing) => Some(tr("Download Tailscale")),
+            Some(Tailscale::Stopped | Tailscale::SignedOut) if tailscale::connect().is_some() => {
+                Some(tr("Connect…"))
+            }
+            _ => None,
+        };
+        let waiting = !matches!(state, None | Some(Tailscale::Running { address: Some(_) }));
+        let missing = state == Some(&Tailscale::Missing);
+        div()
+            .id("mobile-tailscale")
+            .debug_selector(|| "mobile-tailscale".into())
+            .role(Role::Group)
+            .aria_label("Tailscale")
+            .rounded_lg()
+            .border_1()
+            .border_color(content(0.1))
+            .bg(content(0.03))
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Tailscale"),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .line_height(px(19.5))
+                    .text_color(content(0.55))
+                    .child(text),
+            )
+            .when(waiting, |card| {
+                let checking = self.mobile.tailscale_check.is_some();
+                card.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .children(setup.map(|label| {
+                            secondary_button("mobile-tailscale-setup", label, false, false)
+                                .debug_selector(|| "mobile-tailscale-setup".into())
+                                .child(label)
+                                .on_click(cx.listener(move |_, _, window, cx| {
+                                    let view = cx.weak_entity();
+                                    if missing {
+                                        install_tailscale(view, window, cx)
+                                    } else {
+                                        connect_tailscale(view, window, cx)
+                                    }
+                                }))
+                        }))
+                        .child(
+                            secondary_button(
+                                "mobile-tailscale-check",
+                                tr("Check Again"),
+                                false,
+                                checking,
+                            )
+                            .debug_selector(|| "mobile-tailscale-check".into())
+                            .child(tr("Check Again"))
+                            .when(!checking, |d| {
+                                d.on_click(cx.listener(|this, _, _, cx| {
+                                    this.check_tailscale(cx);
+                                    cx.notify();
+                                }))
+                            }),
+                        ),
+                )
+            })
+            .into_any_element()
+    }
+
     /// MobileSettings.tsx's "Connect away from home" details.
     fn mobile_away(&mut self, status: &Status, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let open = self.mobile.away;
@@ -710,6 +897,9 @@ impl SettingsView {
                 })
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.mobile.away = !this.mobile.away;
+                    if this.mobile.away {
+                        this.check_tailscale(cx);
+                    }
                     cx.notify();
                 }))
                 .into_any_element(),
@@ -740,8 +930,9 @@ impl SettingsView {
                 .flex_col()
                 .gap_3()
                 .child(paragraph(
-                    tr("On the same Wi-Fi, phones connect without any setup. To reach this desktop from anywhere else, it needs a public address. Keep the desktop awake.").into(),
+                    tr("On the same Wi-Fi, phones connect without any setup. From anywhere else, use Tailscale or a public address. Keep the desktop awake.").into(),
                 ))
+                .child(self.tailscale_card(cx))
                 .child(
                     div()
                         .flex()
@@ -1499,6 +1690,43 @@ mod tests {
         // It asks for the opposite of what is set.
         assert_eq!(*asked.borrow(), [true, false]);
         drop(events);
+    }
+
+    #[gpui::test]
+    fn tailscale_offers_the_next_step_until_it_runs(cx: &mut TestAppContext) {
+        let window = preview(cx);
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        for (state, setup) in [
+            (Tailscale::Missing, true),
+            // Elsewhere its own app starts it and signs in.
+            (Tailscale::SignedOut, cfg!(target_os = "linux")),
+            (Tailscale::Stopped, cfg!(target_os = "linux")),
+            (
+                Tailscale::Running {
+                    address: Some("100.101.102.103".into()),
+                },
+                false,
+            ),
+        ] {
+            let waiting = !matches!(state, Tailscale::Running { .. });
+            window
+                .update(visual, |preview, _, cx| {
+                    preview.settings.update(cx, |view, cx| {
+                        view.ctx.mobile_invite = None;
+                        view.mobile.away = true;
+                        view.mobile.tailscale = Some(state.clone());
+                        view.scroll.scroll_to_bottom();
+                        cx.notify();
+                    })
+                })
+                .unwrap();
+            visual.run_until_parked();
+            assert!(visual.debug_bounds("mobile-tailscale").is_some());
+            let button = visual.debug_bounds("mobile-tailscale-setup").is_some();
+            assert_eq!(button, setup, "{state:?}");
+            let check = visual.debug_bounds("mobile-tailscale-check").is_some();
+            assert_eq!(check, waiting, "{state:?}");
+        }
     }
 
     #[test]
