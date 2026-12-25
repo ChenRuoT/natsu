@@ -680,7 +680,7 @@ impl PlanLimits {
                 let right = bounds.size.width.as_f32().max(160.) - RIGHT;
                 let next = (LEFT..=right)
                     .contains(&x)
-                    .then(|| (x - LEFT) / (right - LEFT));
+                    .then_some((x - LEFT) / (right - LEFT));
                 if next != this.hover {
                     this.hover = next;
                     cx.notify();
