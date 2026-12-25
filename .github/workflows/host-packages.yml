@@ -85,7 +85,7 @@ jobs:
           set -euo pipefail
           EXE=$(ls stage/${{ matrix.host }}/natsu-host-link*)
           "$EXE" identity | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s);if(!v.certificate||!v.privateKey)process.exit(1)})'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: host-link-${{ matrix.host }}
           path: stage/
@@ -143,7 +143,7 @@ jobs:
         with:
           path: build/host-runtime-cache
           key: host-runtime-v1-${{ runner.os }}-${{ runner.arch }}-all-${{ hashFiles('host/package.mjs') }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: host-packages
           path: |
