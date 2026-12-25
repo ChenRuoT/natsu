@@ -120,7 +120,7 @@ The host looks for the relay in `NATSU_HOST_LINK`, then beside the host bundle, 
 
 `npm run host:package` builds a self-contained package for the current Windows/Mac/Linux architecture. `npm run host:package -- --all` builds all six archives, using pinned official Node binaries and checksums. Archives contain the host bundle, runtime, launcher, and licenses. `host/package.mjs` pins the runtime version. Cross-packaging Windows on Unix requires `zip` and `unzip`; native Windows packaging uses PowerShell.
 
-`.github/workflows/host-packages.yml` builds `natsu-host-link` for each target (Linux as static musl binaries) and packages `natsu-host-{darwin,linux}-{arm64,x64}.tar.gz`, `natsu-host-win32-{arm64,x64}.zip`, and their `.sha256` files with `--require-link`. Both release workflows call it and attach the archives to their release: `v<version>` for the Tauri app and `native-v<version>` for the native app, whose host reports the native version (`NATSU_HOST_VERSION`). SSH setup downloads from the exact desktop version's GitHub release (`native-v<version>` from the native app), then installs under `~/.natsu-host/runtime`. Pull requests that touch the relay or the packaging run the same workflow.
+`.github/workflows/host-packages.yml` builds `natsu-host-link` for each target (Linux as static musl binaries) and packages `natsu-host-{darwin,linux}-{arm64,x64}.tar.gz`, `natsu-host-win32-{arm64,x64}.zip`, and their `.sha256` files with `--require-link`. The release workflow calls it and attaches the archives to the `native-v<version>` release, whose host reports the native version (`NATSU_HOST_VERSION`). SSH setup downloads from the exact desktop version's GitHub release (`native-v<version>`), then installs under `~/.natsu-host/runtime`. Pull requests that touch the relay or the packaging run the same workflow.
 
 **Unreleased development builds:** automatic first-time installation and **Update Host** require host archives published for the desktop version. Release builds from v0.5.0 onward include the matching archives; an unreleased checkout may not have them. Until the matching release is available, use the manual development connection above. A missing archive produces an explicit error in Settings. No fallback to an arbitrary latest release or unverified download is used. Connecting does not automatically upgrade a running host. When an SSH host lacks Explorer or Changes, Settings → Connections offers **Update Host**. This downloads and verifies the matching package, restarts the host service, and reconnects using the existing device credential. The restart interrupts active agent turns; sessions and history remain on the host. URL connections must be updated on the host manually.
 
@@ -137,13 +137,10 @@ The headless host runs the reused TypeScript adapters with a Node process backen
 ```sh
 npm run host:build
 npm run test:host
-npm run check:web
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test
+npm run links:check
 ```
 
-Host tests use fake provider executables and temporary loopback servers. They do not contact paid models. They cover the Codex and Claude transports, Pi/OMP RPC, ACP providers, OpenCode HTTP and event streaming, cross-client reattachment, duplicate sends, approval races, interruption recovery, device revocation, path checks, and detached host lifecycle. On Node 26, use `NODE_OPTIONS=--no-experimental-webstorage npm run check:web` to avoid its experimental global storage interfering with the existing happy-dom tests.
+Host tests use fake provider executables and temporary loopback servers. They do not contact paid models. They cover the Codex and Claude transports, Pi/OMP RPC, ACP providers, OpenCode HTTP and event streaming, cross-client reattachment, duplicate sends, approval races, interruption recovery, device revocation, path checks, and detached host lifecycle.
 
 For the real OpenSSH transport and native askpass smoke test on Linux/macOS, build with `npm run host:package` and `cargo build --bin natsu`, then run `python3 scripts/test-remote-ssh.py`. It uses a disposable loopback sshd, temporary keys and known-hosts file, and an isolated packaged host. It leaves personal SSH configuration, provider credentials, and OS services untouched.
 

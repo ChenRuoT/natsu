@@ -5,7 +5,7 @@
 > **基线提交**：`main` @ `8c41327b`（2026-12-08，已包含 PR #33 `feat/dsh-gpui-mobile` 与 PR #34 `fix/harness-idle-prompt-timeout`）
 > **目标**：将 Rust + GPUI 原生桌面端（`crates/natsu-core` + `crates/natsu-gpui`）推进至 **Windows 11 + macOS 双主力生产可用（Linux 次优先）**，正式替代 React + Tauri v2 桌面端成为 Natsu 生产主力应用。
 > **当前进度（2026-12-11）**：M0–M4 已全部完成（含 PR #69 手工核对通过），ADR-1 至 ADR-4 已最终拍板，正式进入 **M5（用量统计页移植、ADR-2 直接接管、打包自更新、端到端回归与 Cutover）**。
-> **更新（2026-12-23）**：用户决定提前启动 Tauri 移除，不再等 M5 签收。GPUI 是唯一的桌面端，Tauri 待删除，不再接受任何改动，缺陷修复也不例外（[规则与两种例外](../../AGENTS.md#desktop-policy-gpui-only-tauri-pending-removal)）。M5 验收与试用条件尚未满足，下文清单仍然有效；代码尚未删除，移除工作另开 issue 规划。下文与此不一致的 Tauri 安排以本条为准。
+> **更新（2026-12-25）**：Tauri 桌面端已移除（#239），比 M5 签收更早；最后一版见标签 `tauri-final`。GPUI 是唯一的桌面端（[规则](../../AGENTS.md#desktop-policy-gpui-only)），没有后备应用。M5 验收与试用条件尚未满足，下文清单仍然有效；下文与此不一致的 Tauri 安排以本条为准。
 
 ---
 

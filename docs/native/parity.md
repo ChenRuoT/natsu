@@ -79,6 +79,5 @@ an independent sandbox guarantee beyond the provider CLI.
     sign-off. The M5 acceptance and dogfooding conditions are not yet met and
     stay open in [verification](verification.md). The steps are tracked in
     issue #239.
-  - Until then the Tauri app takes no work of any kind, bug fixes included. See
-    the [desktop policy](../../AGENTS.md#desktop-policy-gpui-only-tauri-pending-removal)
-    for the two exceptions.
+  - **Removed in December 2026.** The last version is at the tag `tauri-final`.
+    See the [desktop policy](../../AGENTS.md#desktop-policy-gpui-only).
