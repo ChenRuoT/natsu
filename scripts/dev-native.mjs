@@ -21,10 +21,10 @@ const gpuiManifest = ["--manifest-path", "crates/natsu-gpui/Cargo.toml"];
 // native workspace is crates/natsu-gpui, so it needs the repository file named.
 const gpuiNextest = ["--config-file", ".config/nextest.toml"];
 
-// The test suites behind check:rust and native:test. Doctests are not run by
+// The test suites behind links:check and native:test. Doctests are not run by
 // nextest; none of these crates has one (their only fenced doc blocks are `text`).
 export const testSuites = {
-  tauri: { packages: [], cargoArgs: [], nextestArgs: [], config: [], threads: [] },
+  links: { packages: ["natsu-mobile-link", "natsu-host-link"], cargoArgs: ["--locked"], nextestArgs: [], config: [], threads: [] },
   core: { packages: ["natsu-core"], cargoArgs: [...gpuiManifest, "--locked"], nextestArgs: gpuiNextest, config: [], profile: "native-dev", threads: [] },
   // Tests compile natsu-gpui unoptimized: 59 s instead of 158 s from scratch and
   // ~19 s instead of 125 s after an edit, for ~5% slower tests. The app keeps

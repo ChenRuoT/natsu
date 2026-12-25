@@ -31,9 +31,6 @@ You need Python 3 with `pip install pillow resvg-py`. resvg is the same renderer
 Another resvg version can change anti-aliased edges by a few colour levels, so commit regenerated images
 only when the design changed.
 
-The Tauri app's own copies in `src-tauri/` and `public/` are frozen until that app is removed; nothing regenerates
-them.
-
 | Output | Source |
 |---|---|
 | `assets/desktop/icon.ico` | 16 ← `-16`, 24 ← `-24`, 32 and 48 ← `-32`, 64 and 256 ← master |

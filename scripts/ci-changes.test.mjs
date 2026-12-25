@@ -24,12 +24,10 @@ const only = (...names) => ({
   mobile: names.includes("mobile"),
 });
 
-test("GPUI-only and Tauri-only changes skip all ci.yml jobs on PR and push", () => {
+test("GPUI-only changes skip all ci.yml jobs on PR and push", () => {
   const files = [
     "crates/natsu-gpui/src/history.rs",
     "crates/natsu-core/src/scm.rs",
-    "src/features/mobile/model/mobileWatch.ts",
-    "src-tauri/src/pty.rs",
   ];
   assert.deepEqual(classifyChanges("ci", files), only());
   assert.deepEqual(classifyChanges("ci", files, { event: "push" }), only());

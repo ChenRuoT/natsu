@@ -22,7 +22,7 @@ test("builds with every CPU unless memory is short, and never overrides an expli
 const gpuiOptLevel = ["--config", "profile.native-dev.package.natsu-gpui.opt-level=0"];
 
 test("cargo test keeps the original commands, including serial GPUI tests", () => {
-  assert.deepEqual(testCommands(["tauri"], { nextest: false }), [["test"]]);
+  assert.deepEqual(testCommands(["links"], { nextest: false }), [["test", "--locked", "-p", "natsu-mobile-link", "-p", "natsu-host-link"]]);
   assert.deepEqual(testCommands(["core", "gpui"], { nextest: false }), [
     ["test", "--manifest-path", "crates/natsu-gpui/Cargo.toml", "--locked", "-p", "natsu-core", "--profile", "native-dev"],
     ["test", "--manifest-path", "crates/natsu-gpui/Cargo.toml", "--locked", ...gpuiOptLevel, "-p", "natsu-gpui", "--profile", "native-dev", "--", "--test-threads=1"],
@@ -31,12 +31,12 @@ test("cargo test keeps the original commands, including serial GPUI tests", () =
 });
 
 test("nextest builds the native suites once and runs them in parallel", () => {
-  assert.deepEqual(testCommands(["tauri"], { nextest: true }), [["nextest", "run"]]);
+  assert.deepEqual(testCommands(["links"], { nextest: true }), [["nextest", "run", "--locked", "-p", "natsu-mobile-link", "-p", "natsu-host-link"]]);
   assert.deepEqual(testCommands(["core", "gpui"], { nextest: true, extra: ["terminal"] }), [
     ["nextest", "run", "--config-file", ".config/nextest.toml", "--manifest-path", "crates/natsu-gpui/Cargo.toml", "--locked", ...gpuiOptLevel, "-p", "natsu-core", "-p", "natsu-gpui", "--cargo-profile", "native-dev", "terminal"],
   ]);
   assert.equal(testCommands(["core"], { nextest: true })[0].includes("--config"), false);
-  assert.equal(testCommands(["tauri", "core", "gpui"], { nextest: true }).length, 2);
+  assert.equal(testCommands(["links", "core", "gpui"], { nextest: true }).length, 2);
   assert.throws(() => testCommands(["web"], { nextest: true }), /Unknown test suite "web"/);
 });
 
