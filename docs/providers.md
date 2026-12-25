@@ -2,18 +2,20 @@
 
 Install and sign in to at least one supported agent before using Natsu. Natsu runs the CLIs you install and reuses their existing logins.
 
+First-launch setup and Settings > Providers list the agents that are missing, with the command each vendor documents for your system and a link to its guide. Natsu shows these commands; it never downloads a CLI itself. They are kept in `crates/natsu-core/src/provider/install.rs`.
+
 Follow each provider’s linked installation guide for platform requirements and installation options. Use the installation and login commands below where provided.
 
 - [Claude Code](https://claude.com/product/claude-code) - `claude auth login`
 - [Codex](https://developers.openai.com/codex/cli) - `codex login`
-- [Grok Build](https://docs.grok.com/build/overview) - `curl -fsSL https://x.ai/cli/install.sh | bash` then `grok login`
+- [Grok Build](https://docs.grok.com/build/overview) - macOS/Linux: `curl -fsSL https://x.ai/cli/unified/install.sh | bash`; Windows PowerShell: `irm https://x.ai/cli/unified/install.ps1 | iex`; then run `grok login`
 - Grok Build (cursor-agent), the former Cursor CLI - `cursor-agent login`. [Grok Build 2.x replaces it](https://docs.grok.com/build/whats-new); Natsu keeps supporting an existing installation, and lists the `cursor-agent` command that Grok Build 2.x installs only as Grok Build
 - [OpenCode](https://opencode.ai) - `opencode auth login`
 - [Antigravity](https://antigravity.google/docs/cli/getting-started/) (Windows, macOS, Linux). Install the official `agy` CLI, confirm `agy acp --help` works, and sign in with `agy acp --login` or interactive `agy`. For an old `.par` override, clear the binary path or point it to `agy` (`agy.exe` on Windows).
-- [Pi](https://pi.dev/) - `npm install -g @earendil-works/pi-coding-agent`
-- [omp](https://omp.sh) - `curl -fsSL https://omp.sh/install | sh`
+- [Pi](https://pi.dev/) - `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`
+- [omp](https://omp.sh) - macOS/Linux: `curl -fsSL https://omp.sh/install | sh`; Windows PowerShell: `irm https://omp.sh/install.ps1 | iex`
 - [fx](https://fx.sh) - `curl -fsSL https://fx.sh/setup.sh | bash` then `fx login`
-- [Hermes Agent](https://github.com/NousResearch/hermes-agent) - macOS/Linux: `curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash`; Windows PowerShell: `iex (irm https://hermes-agent.nousresearch.com/install.ps1)`; then run `hermes model`
+- [Hermes Agent](https://github.com/NousResearch/hermes-agent) - macOS/Linux: `curl -fsSL https://hermesagent.com/install.sh | bash`; Windows PowerShell: `iex (irm https://hermesagent.com/install.ps1)`; then run `hermes model`
 - [Devin CLI](https://docs.devin.ai/cli) - macOS/Linux: `curl -fsSL https://cli.devin.ai/install.sh | bash` (or `brew install --cask devin-cli`); Windows PowerShell: `irm https://static.devin.ai/cli/setup.ps1 | iex`; then run `devin auth login` (Natsu reuses that login)
 - [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (desktop app only, developer preview) - `npm install -g @deepseek-ai/dsh` (needs Node.js 24.9+), or the official DeepSeek Harness Desktop app, whose bundled `dsh` Natsu finds on its own; give it a DeepSeek key with `DEEPSEEK_API_KEY` or on the Models page of `dsh web`. Natsu launches `dsh --profile acp` and needs dsh 0.2.1 or newer
 
