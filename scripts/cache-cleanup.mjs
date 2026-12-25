@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Plans and executes GitHub Actions cache cleanup for refs/heads/main and
-// refs/pull/*/merge. Keeps only active main cache families that are accessed
-// within the idle TTL, pruning retired families, stale entries, superseded
-// generations, and closed PR caches.
+// Plans and executes GitHub Actions cache cleanup for refs/heads/main,
+// refs/pull/*/merge and refs/tags/*. Keeps only active main cache families that
+// are accessed within the idle TTL, pruning retired families, stale entries,
+// superseded generations, closed PR caches, and release tag caches.
 
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 
 export const MAIN_REF = "refs/heads/main";
 export const PR_REF_RE = /^refs\/pull\/(\d+)\/merge$/;
+// Only a re-run of the same tag could restore these.
+export const TAG_REF_RE = /^refs\/tags\/.+$/;
 export const MIN_AGE_MS = 30 * 60 * 1000;
 export const DEFAULT_MAX_IDLE_DAYS = 5;
 export const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -96,6 +98,7 @@ export function planCacheCleanup(
   const maxIdleMs = maxIdleDays * MS_PER_DAY;
   const mainCaches = [];
   const prCaches = [];
+  const tagCaches = [];
   let otherRefCaches = 0;
 
   for (const cache of allCaches) {
@@ -107,6 +110,10 @@ export function planCacheCleanup(
     const prMatch = cacheRef.match(PR_REF_RE);
     if (prMatch) {
       prCaches.push({ prNumber: Number(prMatch[1]), cache });
+      continue;
+    }
+    if (TAG_REF_RE.test(cacheRef)) {
+      tagCaches.push(cache);
       continue;
     }
     otherRefCaches += 1;
@@ -127,6 +134,7 @@ export function planCacheCleanup(
   let staleCandidates = 0;
   let supersededCandidates = 0;
   let closedPrCandidates = 0;
+  let tagCandidates = 0;
   let openPrKept = 0;
   let skippedRecent = 0;
 
@@ -238,11 +246,33 @@ export function planCacheCleanup(
     toDelete.push({ scope, reason: "closed_pr", entry: cache });
   }
 
+  tagCaches.sort(
+    (a, b) => String(a.ref).localeCompare(String(b.ref)) || sortCachesNewestFirst(a, b),
+  );
+
+  for (const cache of tagCaches) {
+    const scope = `ref=${cache.ref}`;
+    const createdMs = Date.parse(cache.created_at);
+    if (Number.isNaN(createdMs) || now - createdMs < minAgeMs) {
+      skippedRecent += 1;
+      events.push({
+        action: "skip",
+        scope,
+        reason: "tag cache, created within last 30 minutes",
+        entry: cache,
+      });
+      continue;
+    }
+    tagCandidates += 1;
+    toDelete.push({ scope, reason: "tag", entry: cache });
+  }
+
   return {
     totalCaches: allCaches.length,
     mainCachesCount: mainCaches.length,
     mainGroupsCount: groups.size,
     prCachesCount: prCaches.length,
+    tagCachesCount: tagCaches.length,
     openPrCount: openPrNumbers.size,
     otherRefCaches,
     maxIdleDays,
@@ -254,6 +284,7 @@ export function planCacheCleanup(
       stale: staleCandidates,
       superseded: supersededCandidates,
       closedPr: closedPrCandidates,
+      tag: tagCandidates,
       openPrKept,
       skippedRecent,
     },
@@ -265,7 +296,7 @@ export function executeCleanup(
   { dryRun = false, deleteCache, log = console.log } = {},
 ) {
   log(
-    `Found ${plan.totalCaches} total cache(s): ${plan.mainCachesCount} on ${MAIN_REF} across ${plan.mainGroupsCount} logical family group(s), ${plan.prCachesCount} on PR merge refs (${plan.openPrCount} open PR(s)), ${plan.otherRefCaches} on other refs (dry_run=${dryRun}, max_idle_days=${plan.maxIdleDays}).`,
+    `Found ${plan.totalCaches} total cache(s): ${plan.mainCachesCount} on ${MAIN_REF} across ${plan.mainGroupsCount} logical family group(s), ${plan.prCachesCount} on PR merge refs (${plan.openPrCount} open PR(s)), ${plan.tagCachesCount} on tag refs, ${plan.otherRefCaches} on other refs (dry_run=${dryRun}, max_idle_days=${plan.maxIdleDays}).`,
   );
 
   for (const { action, scope, reason, entry } of plan.events) {
@@ -283,6 +314,7 @@ export function executeCleanup(
     stale: 0,
     superseded: 0,
     closed_pr: 0,
+    tag: 0,
   };
 
   for (const { scope, reason, entry } of plan.toDelete) {
@@ -311,7 +343,7 @@ export function executeCleanup(
   }
 
   const mib = (reclaimedBytes / (1024 * 1024)).toFixed(1);
-  const summary = `Summary: main_groups=${plan.stats.mainGroups}, retired_candidates=${plan.stats.retired}, stale_candidates=${plan.stats.stale}, superseded_candidates=${plan.stats.superseded}, closed_pr_candidates=${plan.stats.closedPr}, open_pr_kept=${plan.stats.openPrKept}, deleted=${deleted} (retired=${deletedByReason.retired}, stale=${deletedByReason.stale}, superseded=${deletedByReason.superseded}, closed_pr=${deletedByReason.closed_pr}), skipped_recent=${plan.stats.skippedRecent}, ignored_404=${skipped404}, ${dryRun ? "would_reclaim" : "reclaimed"}=${mib} MiB.`;
+  const summary = `Summary: main_groups=${plan.stats.mainGroups}, retired_candidates=${plan.stats.retired}, stale_candidates=${plan.stats.stale}, superseded_candidates=${plan.stats.superseded}, closed_pr_candidates=${plan.stats.closedPr}, tag_candidates=${plan.stats.tag}, open_pr_kept=${plan.stats.openPrKept}, deleted=${deleted} (retired=${deletedByReason.retired}, stale=${deletedByReason.stale}, superseded=${deletedByReason.superseded}, closed_pr=${deletedByReason.closed_pr}, tag=${deletedByReason.tag}), skipped_recent=${plan.stats.skippedRecent}, ignored_404=${skipped404}, ${dryRun ? "would_reclaim" : "reclaimed"}=${mib} MiB.`;
   log(summary);
 
   return {
