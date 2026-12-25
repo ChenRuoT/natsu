@@ -1,6 +1,18 @@
 //! Chinese text for the settings screens, keyed by the exact English text.
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
+    ("Plugin changes require a local Claude account.", "更改插件需要本地 Claude 账号。"),
+    ("Inspect installed plugins", "查看已安装的插件"),
+    ("User settings · {path}", "用户设置 · {path}"),
+    ("Changes affect all projects using this account. Start a new session to check loading.", "更改会影响使用此账号的所有项目。请在新会话中检查加载状态。"),
+    ("Natsu disables Claude hooks.", "Natsu 已停用 Claude 钩子。"),
+    ("No installed plugins.", "未安装插件。"),
+    ("Enabled", "已启用"),
+    ("Confirm disable", "确认停用"),
+    ("Confirm enable", "确认启用"),
+    ("Enable", "启用"),
+    ("Disable", "停用"),
+    ("Read only", "只读"),
     // Worktree removal guard (worktree_management/lifecycle.rs).
     (
         "This working copy is starting a process or being deleted. Try again when it finishes.",
