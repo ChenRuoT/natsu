@@ -1,7 +1,9 @@
-//! App updates. Uses the same Minisign keys and package signatures as Tauri.
+//! App updates. Packages carry Minisign signatures in Tauri's format.
 //! The feed is additionally signed, binding app ID, version, channel and
 //! platform to the package; the Tauri app never reads it.
 mod install;
+#[cfg(test)]
+mod signing;
 #[cfg(test)]
 mod tests;
 
@@ -370,7 +372,7 @@ impl Update {
         let signature =
             Signature::decode(&decoded(&self.artifact.signature)?).map_err(|e| e.to_string())?;
         let key = decode_key(&self.public_key)?;
-        // Tauri's signer emits prehashed Minisign signatures, allowing bounded
+        // The release signer emits prehashed Minisign signatures, allowing bounded
         // memory verification even for large app bundles.
         let mut verifier = key.verify_stream(&signature).map_err(|e| e.to_string())?;
         let mut file = File::open(path).map_err(|e| e.to_string())?;
