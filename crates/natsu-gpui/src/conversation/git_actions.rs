@@ -7,19 +7,22 @@
 use super::*;
 use natsu_core::i18n::{tr, tr_fmt};
 
-/// Read older pages without installing their transcript payload in the UI.
-pub(super) fn restored_session_edits(
-    store: &natsu_core::store::Store,
+/// Files edited before the loaded window. Each page takes the store lock on its
+/// own, so a long history does not hold up other chats.
+fn older_session_edits(
+    store: &Database,
     session: i64,
-    rows: &[natsu_core::transcript::Row],
+    mut before: Option<i64>,
 ) -> Result<Vec<String>, String> {
-    let mut paths = crate::runtime::edited_paths(rows);
-    if let Some(before) = store.history_before(session)? {
-        for path in crate::runtime::edited_paths(&store.load_before(session, before, true)?.rows) {
+    let mut paths = Vec::new();
+    while let Some(cursor) = before {
+        let page = locked(store)?.load_before(session, cursor, false)?;
+        for path in crate::runtime::edited_paths(&page.rows) {
             if !paths.contains(&path) {
                 paths.push(path);
             }
         }
+        before = page.before;
     }
     Ok(paths)
 }
@@ -156,6 +159,24 @@ impl Conversation {
                 self.session_edits.push(path);
             }
         }
+    }
+    /// Add the files this chat edited before its loaded turns.
+    pub(super) fn remember_older_edits(&mut self, before: Option<i64>, cx: &mut Context<Self>) {
+        if before.is_none() || self.settings.mono.is_some() {
+            return;
+        }
+        let (store, id) = (self.store.clone(), self.summary.id);
+        let work = cx
+            .background_executor()
+            .spawn(async move { older_session_edits(&store, id, before) });
+        cx.spawn(async move |this, cx| {
+            let Ok(paths) = work.await else { return };
+            let _ = this.update(cx, |this, cx| {
+                this.remember_session_edits(paths);
+                this.refresh_git_actions(cx);
+            });
+        })
+        .detach();
     }
     pub(super) fn collect_session_edits(&mut self, cx: &mut Context<Self>) {
         let paths = crate::runtime::edited_paths(self.transcript.read(cx).source_rows());

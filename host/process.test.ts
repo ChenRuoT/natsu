@@ -120,7 +120,28 @@ it.runIf(process.platform !== "win32")(
 );
 
 it.runIf(process.platform !== "win32")(
-  "recognizes a Cursor agent shim without executing it",
+  "does not take Grok Build's cursor-agent link for the legacy CLI",
+  async () => {
+    const directory = mkdtempSync(join(tmpdir(), "natsu-grok-build-"));
+    const build = join(directory, "agent-host-0.1.7567-linux-x86_64");
+    writeFileSync(build, "#!/bin/sh\n");
+    chmodSync(build, 0o755);
+    symlinkSync(build, join(directory, "agent-host"));
+    const candidate = join(directory, "cursor-agent");
+    symlinkSync("agent-host", candidate);
+    vi.stubEnv("PATH", directory);
+    try {
+      const resolved = await resolveProvider("cursor").catch(() => undefined);
+      expect(resolved).not.toBe(candidate);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(process.platform !== "win32")(
+  "recognizes a cursor-agent shim without executing it",
   async () => {
     const directory = mkdtempSync(join(tmpdir(), "natsu-cursor-identity-"));
     const targetDirectory = join(directory, "cursor-agent-package");

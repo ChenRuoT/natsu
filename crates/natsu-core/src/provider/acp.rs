@@ -1,4 +1,4 @@
-//! ACP lifecycle shared by Cursor, Grok, OpenCode, Antigravity, fx, Hermes, Devin and DeepSeek Harness.
+//! ACP lifecycle shared by Grok Build (`grok` and the older `cursor-agent`), OpenCode, Antigravity, fx, Hermes, Devin and DeepSeek Harness.
 //! Mirrors the ACP adapters in src/integrations/harness/providers. Providers own
 //! filesystem/terminal access; we never claim client capabilities we cannot serve.
 use super::*;

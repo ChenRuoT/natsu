@@ -175,6 +175,57 @@ mod tests {
     use std::sync::Mutex;
 
     #[gpui::test]
+    fn a_long_chat_loads_its_newest_turns_and_still_knows_its_older_edits(cx: &mut TestAppContext) {
+        let dir =
+            std::env::temp_dir().join(format!("natsu-long-chat-{}", natsu_core::mono::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("natsu.db");
+        let project = dir.to_string_lossy().into_owned();
+        let mut store = Store::open_natsu(&path).unwrap();
+        let id = store.create("codex", &project).unwrap().id;
+        let mut history = natsu_core::transcript::Transcript::default();
+        for turn in 0..25 {
+            history.begin("user");
+            history.append(&format!("Question {turn}"));
+            if turn == 2 {
+                let mut edit = natsu_core::tool::ToolCall::new("edit", "Edit");
+                edit.state = natsu_core::tool::ToolState::Completed;
+                edit.input = serde_json::json!({"file_path":dir.join("early.rs"),
+                    "cwd":project})
+                .to_string();
+                history.begin("tool");
+                history.append(&serde_json::to_string(&edit).unwrap());
+            }
+            history.begin("assistant");
+            history.append(&format!("Answer {turn} {}", "x".repeat(60_000)));
+        }
+        store.write_rows(id, 0, &history.rows).unwrap();
+        drop(store);
+
+        let store = Store::open_natsu(&path).unwrap();
+        let session = store.sessions().unwrap().remove(0);
+        let chat = cx.new(|cx| Conversation::new(session, Arc::new(Mutex::new(store)), cx));
+        chat.update(cx, |chat, cx| chat.load(cx));
+        cx.run_until_parked();
+        chat.update(cx, |chat, cx| {
+            let view = chat.transcript.read(cx);
+            assert_eq!(view.source_rows()[0].text, "Question 15");
+            assert!(!view.history_complete());
+            assert!(
+                chat.session_edits
+                    .iter()
+                    .any(|path| path.ends_with("early.rs")),
+                "{:?}",
+                chat.session_edits
+            );
+            let brief = natsu_core::response::handoff_with(view.source_rows(), &chat.session_edits);
+            assert!(brief.contains("early.rs"), "{brief}");
+        });
+        drop(chat);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[gpui::test]
     fn history_eviction_keeps_live_state_and_pins_drafts_running_and_failed_saves(
         cx: &mut TestAppContext,
     ) {

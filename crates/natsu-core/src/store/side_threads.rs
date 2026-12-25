@@ -201,7 +201,7 @@ impl Store {
         if self.shared.is_none() {
             return Ok(Vec::new());
         }
-        let blocks = self.shared_blocks(id)?;
+        let blocks = self.shared_all_blocks(id)?;
         let session = self
             .sessions()?
             .into_iter()

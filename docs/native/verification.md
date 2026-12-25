@@ -49,7 +49,7 @@ isolated dev DB first, then production `natsu.db` during dogfooding):
 | **Codex** (`app-server`) | Model catalog & reasoning/effort selector, streaming reply, multi-turn resume across restart, Stop/cancellation, steering, compaction, rewind, approval & question prompt, MCP tool confirmation (including `natsu_swarm` in `/swarm`) | [ ] | [ ] |
 | **Antigravity (`agy`)** (`ACP`) | Model catalog discovery, streaming reply, multi-turn resume across restart, Stop/cancellation, `agy -p /usage` 5h/weekly quota footer (plus unauthenticated/missing-CLI state), token & cache usage display and history backfill from `~/.gemini/antigravity-cli/conversations/*.db` | [ ] | [ ] |
 | **DeepSeek Harness (`dsh`)** (`ACP`) | Binary discovery (`PATH` / Node global managers / Desktop launcher), catalog & title probing isolated in `harness_scratch_dir` (no workspace dirtied), streaming reply, multi-turn resume, Stop/cancellation, automatic session title generation | [ ] | [ ] |
-| **Cursor** (`ACP`) | Model catalog discovery, streaming reply, multi-turn resume across restart, read-only Plan mode, Stop/cancellation, approval behavior | [ ] | [ ] |
+| **Grok Build (cursor-agent)** (`ACP`) | Model catalog discovery, streaming reply, multi-turn resume across restart, read-only Plan mode, Stop/cancellation, approval behavior | [ ] | [ ] |
 | **OpenCode** (`HTTP/SSE v1/v2`) | Server startup/reuse & model catalog discovery, streaming reply, multi-turn resume across restart, Stop/cancellation, shared-server child-env isolation (no leaked Swarm control env) | [ ] | [ ] |
 
 ### 2. Core features and multi-agent workflows (Windows 11 & macOS)
