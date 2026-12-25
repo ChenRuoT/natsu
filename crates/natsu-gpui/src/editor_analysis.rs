@@ -573,10 +573,24 @@ mod parity_tests {
     }
     #[test]
     fn large_tsx_analysis_highlights_the_end_of_the_current_and_original_file() {
-        // A Windows checkout with core.autocrlf stores this file with CRLF,
-        // which the editor never sees: its documents are LF.
-        let source = include_str!("../../../src/app/App.tsx").replace("\r\n", "\n");
+        let source: String = (0..1_800)
+            .map(|i| {
+                format!(
+                    r#"export function Panel{i}({{ label }}: {{ label: string }}) {{
+  const [count, setCount] = useState<number>({i});
+  // Zähler 漢字 🙂
+  return (
+    <button className="panel-{i}" onClick={{() => setCount(count + 1)}}>
+      {{label}} · {{`${{count}} ×`}} 🙂
+    </button>
+  );
+}}
+"#
+                )
+            })
+            .collect();
         let source = source.as_str();
+        assert!(source.len() > 500_000);
         let original = format!("{source}\nexport const previousHighlightTail = \"tail\";\n");
         let analysis = analyze("App.tsx", source, Some(&original)).unwrap();
         let last = analysis
