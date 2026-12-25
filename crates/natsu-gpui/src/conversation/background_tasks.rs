@@ -325,6 +325,15 @@ mod tests {
         assert!(visual.debug_bounds("background-task-dev").is_some());
         assert!(visual.debug_bounds("background-task-review").is_some());
 
+        window
+            .update(visual, |view, _, cx| {
+                // Quitting waits for the review, not for the dev server.
+                assert!(view.unfinished());
+                view.set_background(vec![task("dev", false)], cx);
+                assert!(!view.unfinished());
+                view.set_background(vec![task("dev", false), task("review", true)], cx);
+            })
+            .unwrap();
         let header = visual.debug_bounds("background-tasks-header").unwrap();
         visual.simulate_click(header.center(), Default::default());
         visual.refresh().unwrap();

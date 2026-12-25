@@ -35,7 +35,7 @@ pub(super) struct State {
     linked_started_at: u64,
     linked_seen_writes: Option<gpui::Task<()>>,
     pub(super) whats_new: Option<(Entity<WhatsNew>, Subscription, FocusHandle)>,
-    permission: Permission,
+    pub permission: Permission,
     permission_probe: Option<Receiver<Permission>>,
     announcements: approvals::InputAnnouncements,
     responding: HashSet<i64>,
@@ -111,6 +111,9 @@ impl Shell {
         self.observations
             .push(cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
+                if this.window_active {
+                    this.finish_exit_window_activated();
+                }
                 this.refresh_notification_permission();
                 cx.notify();
             }));
@@ -1036,6 +1039,7 @@ impl Shell {
             .items_end()
             .gap(px(8.))
             .child(state.region.probe())
+            .children(self.finish_exit_notice(cx))
             .children(self.archive_notice(cx))
             .when_some(self.error.clone(), |stack, message| {
                 stack.child(errors::card(

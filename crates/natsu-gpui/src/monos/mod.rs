@@ -170,6 +170,8 @@ pub(crate) struct Monos {
     skip_click: bool,
     floating: Vec<gpui::AnyWindowHandle>,
     scheduling: bool,
+    /// Natsu is about to quit, so no habit or heartbeat starts.
+    pub(crate) hold_schedule: bool,
     persisted_messages: HashSet<String>,
     failed_reports: HashSet<String>,
     inflight: HashMap<String, Message>,
@@ -430,6 +432,7 @@ impl Monos {
             skip_click: false,
             floating: Vec::new(),
             scheduling: false,
+            hold_schedule: false,
             persisted_messages,
             failed_reports: HashSet::new(),
             inflight: HashMap::new(),

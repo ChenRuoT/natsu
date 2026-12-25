@@ -92,6 +92,15 @@ enum ExitRequest {
     Install(async_channel::Sender<bool>),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    /// Leave once the running chats are done.
+    Wait,
+    Exit,
+    Hide,
+    Cancel,
+}
+
 impl ExitRequest {
     fn resolve(self, confirmed: bool, cx: &mut App) {
         match self {
@@ -128,8 +137,13 @@ impl Shell {
             &self.notification_state.updater,
             window,
             |this, _, event: &crate::notifications::updater::Event, window, cx| {
-                if let crate::notifications::updater::Event::ConfirmInstall(reply) = event {
-                    this.confirm_exit(ExitRequest::Install(reply.clone()), window, cx);
+                use crate::notifications::updater::Event;
+                match event {
+                    Event::ConfirmInstall(reply) => {
+                        this.confirm_exit(ExitRequest::Install(reply.clone()), window, cx)
+                    }
+                    Event::Error(_) => this.finish_exit_failed(window, cx),
+                    Event::Changed => {}
                 }
             },
         ));
@@ -139,6 +153,9 @@ impl Shell {
                 .update(cx, |shell, cx| {
                     shell.save_window_state(window, cx);
                     if shell.quit_prompted {
+                        return false;
+                    }
+                    if shell.close_until_finished(window, cx) {
                         return false;
                     }
                     if !shell.unsaved_files(cx) && shell.hide_to_tray(window, cx) {
@@ -282,8 +299,15 @@ impl Shell {
             return;
         }
         let unsaved = self.unsaved_files(cx);
-        let work = self.running_work(cx);
-        if !unsaved && work.is_empty() {
+        let mut work = self.running_work(cx);
+        // Unsaved edits need the person, so Natsu can't leave by itself.
+        let unfinished = if unsaved {
+            Vec::new()
+        } else {
+            self.unfinished_chats(cx)
+        };
+        let can_wait = !unfinished.is_empty();
+        if !unsaved && work.is_empty() && !can_wait {
             request.resolve(true, cx);
             return;
         }
@@ -301,29 +325,52 @@ impl Shell {
         if unsaved {
             detail.push(tr("Unsaved file edits will be lost.").to_owned());
         }
-        if !work.is_empty() {
-            detail.push(tr("The following work will stop:").to_owned());
-            for name in work.iter().take(8) {
+        let mut list = |title: &str, names: &[String]| {
+            if names.is_empty() {
+                return;
+            }
+            detail.push(title.to_owned());
+            for name in names.iter().take(8) {
                 detail.push(format!("• {}", name.chars().take(96).collect::<String>()));
             }
-            if work.len() > 8 {
-                detail.push(tr_fmt("And {count} more", &[("count", &(work.len() - 8))]));
+            if names.len() > 8 {
+                detail.push(tr_fmt("And {count} more", &[("count", &(names.len() - 8))]));
+            }
+        };
+        let mut choices = Vec::new();
+        if can_wait {
+            work.retain(|name| !unfinished.contains(name));
+            list(tr("Still working:"), &unfinished);
+            list(tr("Won’t be waited for, and will stop:"), &work);
+            // The first answer is the default: Return never stops a turn.
+            let (wait, now) = if matches!(request, ExitRequest::Install(_)) {
+                (tr("Install When Finished"), tr("Install Now"))
+            } else {
+                (tr("Quit When Finished"), tr("Quit Now"))
+            };
+            choices.push((gpui::PromptButton::new(wait), Answer::Wait));
+            choices.push((gpui::PromptButton::new(now), Answer::Exit));
+        } else {
+            list(tr("The following work will stop:"), &work);
+            choices.push((gpui::PromptButton::new(action), Answer::Exit));
+            // Closing the window does the same, so the answers above skip it.
+            if let Some(label) = self.tray_label(cx) {
+                choices.push((gpui::PromptButton::new(label), Answer::Hide));
             }
         }
-        let mut buttons = vec![
-            gpui::PromptButton::cancel(tr("Cancel")),
-            gpui::PromptButton::new(action),
-        ];
-        if let Some(label) = self.tray_label(cx) {
-            buttons.push(gpui::PromptButton::new(label));
-        }
+        choices.push((gpui::PromptButton::cancel(tr("Cancel")), Answer::Cancel));
+        let (buttons, answers): (Vec<_>, Vec<_>) = choices.into_iter().unzip();
         self.quit_prompted = true;
         #[cfg(all(windows, not(test)))]
-        if self.tray_label(cx).is_some() && !window.is_window_active() {
+        if cx.has_global::<crate::TrayIcon>() && !window.is_window_active() {
             tray_window::show(window, cx);
         }
         let answer = window.prompt(
-            gpui::PromptLevel::Critical,
+            if can_wait {
+                gpui::PromptLevel::Warning
+            } else {
+                gpui::PromptLevel::Critical
+            },
             title,
             Some(&detail.join("\n")),
             &buttons,
@@ -333,10 +380,23 @@ impl Shell {
             let answer = answer.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.quit_prompted = false;
-                if answer == Ok(2) {
-                    this.hide_to_tray(window, cx);
+                let answer = answer.ok().and_then(|ix| answers.get(ix).copied());
+                match (answer, request) {
+                    (Some(Answer::Wait), request) => {
+                        let install = match request {
+                            ExitRequest::Install(reply) => Some(reply),
+                            ExitRequest::Quit => None,
+                        };
+                        this.exit_when_finished(install, window, cx);
+                    }
+                    (Some(Answer::Exit), request) => request.resolve(true, cx),
+                    (answer, request) => {
+                        if answer == Some(Answer::Hide) {
+                            this.hide_to_tray(window, cx);
+                        }
+                        request.resolve(false, cx);
+                    }
                 }
-                request.resolve(answer == Ok(1), cx);
             });
         })
         .detach();
@@ -345,14 +405,14 @@ impl Shell {
     /// when it is turned off; otherwise brings its menu to the current
     /// language. Runs at startup and on every preference change.
     #[cfg(all(windows, not(test)))]
-    fn sync_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.workspace.preferences.close_to_tray {
+    pub(super) fn sync_tray(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.workspace.preferences.close_to_tray && self.finish_exit.is_none() {
             if cx.has_global::<crate::TrayIcon>() {
                 drop(cx.remove_global::<crate::TrayIcon>());
             }
             return;
         }
-        let labels = crate::tray::TrayLabels::current();
+        let labels = crate::tray::TrayLabels::current(self.finish_exit_status());
         if let Some(icon) = cx.try_global::<crate::TrayIcon>() {
             icon.tray.set_labels(labels);
             return;
@@ -388,6 +448,13 @@ impl Shell {
             // Like the global shortcut: the composer opens over other apps
             // and the workspace window stays where it is.
             crate::tray::TrayEvent::QuickComposer => self.show_quick_composer(window, cx),
+            crate::tray::TrayEvent::KeepRunning => self.keep_running(window, cx),
+            // Its label is Quit Now while Natsu waits, so it doesn't ask again.
+            crate::tray::TrayEvent::Quit
+                if self.finish_exit.is_some() && !self.unsaved_files(cx) =>
+            {
+                crate::quit(cx)
+            }
             crate::tray::TrayEvent::Quit => self.request_quit(window, cx),
         }
     }
