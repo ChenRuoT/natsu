@@ -14,7 +14,7 @@ Before starting a larger change, open an issue so we can agree on the scope and 
 
 ## Get it running
 
-You need Node.js 22+, a current stable Rust toolchain, and at least one provider CLI installed and logged in. See [provider setup](docs/providers.md) for installation and login instructions.
+You need Node.js 22+, Rust installed via `rustup` (`rust-toolchain.toml` pins the toolchain version and `rustup` selects it automatically), and at least one provider CLI installed and logged in. See [provider setup](docs/providers.md) for installation and login instructions.
 
 macOS, Linux, and Windows are supported targets. See [the native guide](docs/native/README.md#requirements) for platform prerequisites and build commands.
 

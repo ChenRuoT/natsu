@@ -119,3 +119,19 @@ test("native: workflow_dispatch enables all native jobs", () => {
     allEnabled("native"),
   );
 });
+
+test("rust-toolchain.toml and setup-rust action trigger Rust jobs only", () => {
+  for (const file of ["rust-toolchain.toml", ".github/actions/setup-rust/action.yml"]) {
+    assert.deepEqual(classifyChanges("ci", [file]), only("links"), `ci: ${file}`);
+    assert.deepEqual(
+      classifyChanges("native", [file]),
+      {
+        scripts: true,
+        core: true,
+        gpui: true,
+        macos_icon: false,
+      },
+      `native: ${file}`,
+    );
+  }
+});
