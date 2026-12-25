@@ -169,6 +169,9 @@ pub struct TurnInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joined_turn: Option<usize>,
     pub provider_turn_id: Option<String>,
+    /// The recording of this turn's file changes in `checkpoint::Store`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkpoint_turn_id: Option<String>,
     pub provider: String,
     pub model: String,
     /// The id picked for the turn, which can be an alias such as `opus`.

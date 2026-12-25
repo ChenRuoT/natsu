@@ -24,7 +24,7 @@ mod thread_files;
 mod usage_turns;
 mod worktree_removals;
 use crate::transcript::{Row, Transcript};
-pub use edit::EditSnapshot;
+pub use edit::{turn_info, EditSnapshot};
 pub use monocode_import::native_model;
 pub use monocode_import::{monocode_database, natsu_database, ImportReport};
 use rusqlite::{params, Connection};
