@@ -363,7 +363,7 @@ jobs:
           fi
           node scripts/release-checksums.mjs --output native-dist/SHA256SUMS "${INSTALLERS[@]}"
       - name: Attest desktop installer provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             native-dist/*.dmg
