@@ -76,6 +76,7 @@ This repository houses **three** cooperating surfaces across **two separate Carg
 
 ### 4.2 Process, ConPTY & CLI Harness Spawning
 - **GPUI Terminal** (`crates/natsu-gpui/src/terminal.rs`): uses `alacritty_terminal::tty::new`.
+- **Vendor commands** (`crates/natsu-gpui/src/command_run.rs`): the one dialog that shows a command, runs it after confirmation as its own program in a visible terminal, and checks the result. Installing an agent uses it (`agent_install.rs`, commands in `crates/natsu-core/src/provider/install.rs`); reuse it for network setup (#196). Never run such a command without the confirmation.
 - **CLI Harnesses** (`crates/natsu-core/src/provider.rs`, `host/process.ts`):
   - 12 providers supported: `claude`, `codex`, `cursor`, `opencode`, `omp`, `pi`, `fx`, `grok`, `hermes`, `devin`, `antigravity`, `dsh`.
   - `cursor` is shown as "Grok Build (cursor-agent)": Cursor's CLI and the Grok CLI merged into Grok Build 2.x, which is `grok`. Keep the ID `cursor` (saved sessions, `host/` and phones use it). Grok Build 2.x also installs a `cursor-agent` link to itself; the resolvers skip it so one program is not listed twice.

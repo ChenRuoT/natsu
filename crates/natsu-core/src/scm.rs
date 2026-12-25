@@ -25,6 +25,11 @@ pub(crate) use shell::{expand_home, path_to_js};
 pub fn terminal_search_path() -> String {
     shell::gui_search_path()
 }
+/// Read the login shell's PATH again next time: an installer may have added a
+/// folder to the shell's profile. Windows never caches it.
+pub fn forget_login_path() {
+    shell::forget_login_path()
+}
 /// Resolve a CLI using the login-shell PATH available to Finder-launched apps.
 pub fn resolve_gui_binary(name: &str) -> Option<std::path::PathBuf> {
     shell::resolve_gui_binary(name)

@@ -66,7 +66,7 @@ mod tasks;
 pub use rewind::{rewind_turn, supports_rewind, RewindError, RewindTarget, UserPosition};
 #[cfg(all(test, unix))]
 mod text_tests;
-pub use install::Install;
+pub use install::{found_after_install, Install};
 pub use kind::Kind;
 
 const BATCH_BYTES: usize = 64 * 1024;

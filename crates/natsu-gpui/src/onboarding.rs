@@ -171,6 +171,12 @@ impl Onboarding {
             })
             .detach();
         }
+        let installs = crate::agent_install::events(cx);
+        cx.subscribe(
+            &installs,
+            |this, _, _: &crate::agent_install::Installed, cx| this.scan_agents(cx),
+        )
+        .detach();
         Self {
             store,
             prefs,

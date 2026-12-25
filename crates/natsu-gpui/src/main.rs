@@ -12,6 +12,7 @@ mod arcade;
 mod assets;
 mod automations;
 mod changes;
+mod command_run;
 mod composer_completion;
 mod composer_motion;
 mod composer_runner;

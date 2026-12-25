@@ -2,7 +2,7 @@
 
 Install and sign in to at least one supported agent before using Natsu. Natsu runs the CLIs you install and reuses their existing logins.
 
-First-launch setup and Settings > Providers list the agents that are missing, with the command each vendor documents for your system and a link to its guide. Natsu shows these commands; it never downloads a CLI itself. They are kept in `crates/natsu-core/src/provider/install.rs`.
+First-launch setup and Settings > Providers list the agents that are missing, with the command each vendor documents for your system and a link to its guide. **Install…** shows the command and, after you confirm, runs it in a terminal inside Natsu. When it ends, Natsu looks for the CLI again and offers to sign in; no restart is needed. Natsu never bundles or downloads a CLI itself, and never asks for administrator rights on its own. The commands are kept in `crates/natsu-core/src/provider/install.rs`.
 
 Follow each provider’s linked installation guide for platform requirements and installation options. Use the installation and login commands below where provided.
 

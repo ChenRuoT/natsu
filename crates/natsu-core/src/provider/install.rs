@@ -15,6 +15,43 @@ pub struct Install {
 
 const NODE: &str = "Node.js";
 
+impl Install {
+    /// The program that runs `command` in the shell it is written for, or the
+    /// name of the missing tool. Blocking: it searches PATH.
+    pub fn program(&self) -> Result<(String, Vec<String>), &'static str> {
+        self.program_with(cfg!(windows), |name| {
+            crate::scm::resolve_gui_binary(name).map(|path| path.to_string_lossy().into_owned())
+        })
+    }
+    fn program_with(
+        &self,
+        windows: bool,
+        find: impl Fn(&str) -> Option<String>,
+    ) -> Result<(String, Vec<String>), &'static str> {
+        let command = self.command.unwrap_or_default();
+        if self.needs == NODE {
+            find("npm").ok_or(NODE)?;
+        }
+        let (shell, args): (_, &[&str]) = if !windows {
+            if self.needs == "curl" {
+                find("curl").ok_or("curl")?;
+            }
+            // With pipefail, a download that fails is not a success of the
+            // shell it was piped into.
+            (find("bash").ok_or("bash")?, &["-o", "pipefail", "-c"])
+        } else if self.needs == NODE {
+            // PowerShell would pick npm.ps1, which its default policy blocks.
+            (find("cmd").ok_or("cmd.exe")?, &["/d", "/s", "/c"])
+        } else {
+            let shell = find("pwsh").or_else(|| find("powershell"));
+            let args = &["-NoLogo", "-NoProfile", "-Command"];
+            (shell.ok_or("PowerShell")?, args)
+        };
+        let args = args.iter().copied().chain([command]).map(str::to_owned);
+        Ok((shell, args.collect()))
+    }
+}
+
 impl Kind {
     /// `None` for a CLI its vendor has replaced: an existing installation
     /// keeps working, but nobody should start with it.
@@ -93,9 +130,46 @@ impl Kind {
     }
 }
 
+/// Looks for a CLI whose installer just ended, with the PATH a new login shell
+/// would get, and shares the answer with the model pickers. Blocking.
+pub fn found_after_install(kind: Kind) -> bool {
+    crate::scm::forget_login_path();
+    crate::catalog::invalidate(kind, &Default::default());
+    super::refresh_availability_kind(kind, true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commands_run_in_the_shell_they_are_written_for() {
+        let all = |name: &str| Some(format!("/bin/{name}"));
+        let run = |kind: Kind, windows, find: &dyn Fn(&str) -> Option<String>| {
+            kind.install_on(windows)
+                .unwrap()
+                .program_with(windows, find)
+        };
+        let (shell, args) = run(Kind::Claude, true, &all).unwrap();
+        assert_eq!(shell, "/bin/pwsh");
+        assert_eq!(
+            args.last().unwrap(),
+            "irm https://claude.ai/install.ps1 | iex"
+        );
+        let old = |name: &str| (name != "pwsh").then(|| name.to_owned());
+        assert_eq!(run(Kind::Claude, true, &old).unwrap().0, "powershell");
+        assert_eq!(run(Kind::Pi, true, &all).unwrap().0, "/bin/cmd");
+        let (shell, args) = run(Kind::Grok, false, &all).unwrap();
+        assert_eq!(shell, "/bin/bash");
+        assert_eq!(args[..3], ["-o", "pipefail", "-c"]);
+
+        let nothing = |_: &str| None;
+        for windows in [false, true] {
+            assert_eq!(run(Kind::Dsh, windows, &nothing), Err(NODE));
+        }
+        assert_eq!(run(Kind::Claude, true, &nothing), Err("PowerShell"));
+        assert_eq!(run(Kind::Claude, false, &nothing), Err("curl"));
+    }
 
     #[test]
     fn commands_match_the_shell_they_are_shown_for() {
