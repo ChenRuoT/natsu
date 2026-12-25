@@ -1,4 +1,5 @@
 //! Notes share their identities, slugs and storage format with the desktop app.
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_TITLE: usize = 200;
@@ -82,37 +83,208 @@ impl Note {
     }
 
     pub fn preview(&self) -> String {
-        let mut parts = Vec::new();
-        let mut fence = false;
-        for line in self.body.lines() {
-            let line = line.trim();
-            if line.starts_with("```") {
-                fence = !fence;
-                continue;
-            }
-            if fence || heading(line).is_some() || line.is_empty() || line == "---" {
-                continue;
-            }
-            let text = unwrap_markdown(
-                line.strip_prefix("- ")
-                    .or_else(|| line.strip_prefix("* "))
-                    .or_else(|| line.strip_prefix("+ "))
-                    .unwrap_or(line),
-            );
-            if text.is_empty() || text == self.title {
-                continue;
-            }
-            parts.push(text);
-            if parts.join(" ").chars().count() >= 120 {
-                break;
-            }
+        preview_text(&self.body, &self.title)
+    }
+}
+
+/// Longest preview in characters; a longer one ends with an ellipsis.
+const PREVIEW_CHARS: usize = 120;
+/// A long note is first read up to a blank line after this many bytes.
+const PREVIEW_HEAD: usize = 8 * 1024;
+
+fn preview_text(body: &str, title: &str) -> String {
+    let head = preview_head(body);
+    let mut text = scan_preview(head, title);
+    // A short result is read again from the whole note. A long one is taken from the
+    // head, which only differs when a list that starts near the top runs past the cut.
+    if head.len() < body.len() && text.chars().count() < PREVIEW_CHARS {
+        text = scan_preview(body, title);
+    }
+    if text.chars().count() > PREVIEW_CHARS {
+        format!(
+            "{}…",
+            text.chars().take(PREVIEW_CHARS - 1).collect::<String>()
+        )
+    } else {
+        text
+    }
+}
+
+/// The start of a long note, ending after a blank line, so that a 1 MB note is not parsed on every draw.
+fn preview_head(body: &str) -> &str {
+    if body.len() <= PREVIEW_HEAD {
+        return body;
+    }
+    let mut from = PREVIEW_HEAD;
+    while !body.is_char_boundary(from) {
+        from -= 1;
+    }
+    let Some(newline) = body[from..].find('\n') else {
+        return body;
+    };
+    let mut end = from + newline + 1;
+    for line in body[end..].split_inclusive('\n') {
+        end += line.len();
+        if line.trim().is_empty() {
+            return &body[..end];
         }
-        let text = parts.join(" ");
-        if text.chars().count() > 120 {
-            format!("{}…", text.chars().take(119).collect::<String>())
+    }
+    body
+}
+
+fn scan_preview(markdown: &str, title: &str) -> String {
+    let mut scan = PreviewScan {
+        title,
+        ..PreviewScan::default()
+    };
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH;
+    for event in Parser::new_ext(markdown, options) {
+        if scan.chars >= PREVIEW_CHARS {
+            break;
+        }
+        scan.event(event);
+    }
+    scan.parts.join(" ")
+}
+
+/// Keeps the words of paragraphs and list items, the first column of a table and a
+/// count of task-list items. Markup goes, identifiers such as `test_units` stay.
+#[derive(Default)]
+struct PreviewScan<'a> {
+    title: &'a str,
+    parts: Vec<String>,
+    chars: usize,
+    text: String,
+    /// Open headings, code blocks and images: their text is not shown.
+    hidden: usize,
+    /// One entry per open list item: `Some(checked)` for a task.
+    items: Vec<Option<bool>>,
+    /// One entry per open list: tasks done and tasks open.
+    lists: Vec<(usize, usize)>,
+    /// First-column values of the table being read.
+    table: Option<Vec<String>>,
+    in_table_head: bool,
+    table_cell: usize,
+}
+
+impl PreviewScan<'_> {
+    fn event(&mut self, event: Event<'_>) {
+        match event {
+            Event::Text(value) | Event::Code(value) => {
+                if self.hidden == 0 {
+                    self.text.push_str(&value);
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if self.hidden == 0 && !self.text.is_empty() {
+                    self.text.push(' ');
+                }
+            }
+            Event::TaskListMarker(checked) => {
+                if let Some(item) = self.items.last_mut() {
+                    *item = Some(checked);
+                }
+                if let Some((done, open)) = self.lists.last_mut() {
+                    if checked {
+                        *done += 1;
+                    } else {
+                        *open += 1;
+                    }
+                }
+            }
+            Event::Start(tag) => {
+                if matches!(
+                    tag,
+                    Tag::Paragraph
+                        | Tag::Heading { .. }
+                        | Tag::BlockQuote(..)
+                        | Tag::CodeBlock(..)
+                        | Tag::List(..)
+                        | Tag::Item
+                        | Tag::Table(..)
+                ) {
+                    self.finish_block();
+                }
+                match tag {
+                    Tag::Heading { .. } | Tag::CodeBlock(..) | Tag::Image { .. } => {
+                        self.hidden += 1
+                    }
+                    Tag::Item => self.items.push(None),
+                    Tag::List(..) => self.lists.push((0, 0)),
+                    Tag::Table(..) => self.table = Some(Vec::new()),
+                    Tag::TableHead => {
+                        self.in_table_head = true;
+                        self.table_cell = 0;
+                    }
+                    Tag::TableRow => self.table_cell = 0,
+                    _ => {}
+                }
+            }
+            Event::End(tag) => match tag {
+                TagEnd::Heading(_) | TagEnd::CodeBlock | TagEnd::Image => {
+                    self.hidden = self.hidden.saturating_sub(1)
+                }
+                TagEnd::Paragraph => self.finish_block(),
+                TagEnd::Item => {
+                    if self.items.pop().flatten().is_some() {
+                        self.text.clear();
+                    } else {
+                        self.commit();
+                    }
+                }
+                TagEnd::List(_) => {
+                    let (done, open) = self.lists.pop().unwrap_or_default();
+                    if done + open > 0 {
+                        self.push(format!("{done} done, {open} open"));
+                    }
+                }
+                TagEnd::Table => {
+                    if let Some(values) = self.table.take() {
+                        if !values.is_empty() {
+                            self.push(values.join(", "));
+                        }
+                    }
+                }
+                TagEnd::TableHead => self.in_table_head = false,
+                TagEnd::TableCell => {
+                    let value = std::mem::take(&mut self.text).trim().to_owned();
+                    if !self.in_table_head && self.table_cell == 0 && !value.is_empty() {
+                        if let Some(column) = self.table.as_mut() {
+                            column.push(value);
+                        }
+                    }
+                    self.table_cell += 1;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    /// A task item shows only its list's count, so its own text is dropped.
+    fn finish_block(&mut self) {
+        if matches!(self.items.last(), Some(Some(_))) {
+            self.text.clear();
         } else {
-            text
+            self.commit();
         }
+    }
+
+    fn commit(&mut self) {
+        let text = std::mem::take(&mut self.text).trim().to_owned();
+        if !text.is_empty() {
+            self.push(text);
+        }
+    }
+
+    fn push(&mut self, part: String) {
+        // The first line is the title, which `title` has already unwrapped.
+        if unwrap_markdown(&part) == self.title {
+            return;
+        }
+        self.chars += part.chars().count() + 1;
+        self.parts.push(part);
     }
 }
 
@@ -282,4 +454,52 @@ pub fn image_markdown(asset: &NoteImageAsset) -> String {
         .replace('[', "\\[")
         .replace(']', "\\]");
     format!("![{alt}]({})", asset.markdown_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(body: &str) -> Note {
+        Note {
+            id: "n1".into(),
+            slug: "n1".into(),
+            title: "Untitled note".into(),
+            body: body.into(),
+            tags: Vec::new(),
+            source_session_id: None,
+            source_cwd: None,
+            slug_pending: false,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn preview_keeps_identifiers_and_drops_only_markup() {
+        let preview = |body: &str| note(body).preview();
+        assert_eq!(
+            preview("`src/test_units.py`, see MAX_RETRIES"),
+            "src/test_units.py, see MAX_RETRIES"
+        );
+        assert_eq!(preview("3 * 4 = 12"), "3 * 4 = 12");
+        assert_eq!(
+            preview(
+                "| Unit | Factor |\n|---|---|\n| knots | 1.944 |\n| kilometres per hour | 1.852 |\n| Beaufort | 0.837 |"
+            ),
+            "knots, kilometres per hour, Beaufort"
+        );
+        assert_eq!(
+            preview("- [x] run the tests\n- [x] fix the build\n- [ ] write the notes"),
+            "2 done, 1 open"
+        );
+        assert_eq!(
+            preview("**src/test_units.py** holds MAX_RETRIES"),
+            "src/test_units.py holds MAX_RETRIES"
+        );
+        assert_eq!(
+            preview("| Unit | Factor |\n|---|---|\n| knots | 1.944 |"),
+            "knots"
+        );
+    }
 }

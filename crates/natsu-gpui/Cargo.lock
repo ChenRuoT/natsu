@@ -3934,6 +3934,7 @@ dependencies = [
  "minisign-verify",
  "natpmp",
  "natsu-mobile-link",
+ "pulldown-cmark",
  "quinn",
  "rand 0.9.5",
  "regex",
