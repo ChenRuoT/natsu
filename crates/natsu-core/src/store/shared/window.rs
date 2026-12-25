@@ -1,5 +1,6 @@
-//! An indexed Mono is read like the desktop app pages it: the newest turns
-//! first, older turns only on request. Row indices count from a sticky window
+//! A chat stored block by block (a Mono, or a long chat; see `index`) is read
+//! the way the desktop app paged Monos: the newest turns first, older turns
+//! only on request. Row indices count from a sticky window
 //! start, so saves, turn receipts and edits never read or rewrite older blocks.
 use super::*;
 
@@ -16,6 +17,24 @@ pub struct HistoryPage {
     pub before: Option<i64>,
 }
 
+/// Where an indexed chat's rows are numbered from.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Window {
+    from: i64,
+    pub(super) older: Older,
+}
+
+/// What the turns before a window decide about the whole chat. They never
+/// change while the window stays put, so they are read once.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Older {
+    pub(super) operator: bool,
+    /// Editable user messages.
+    pub(super) users: usize,
+    /// The provider's turn of the last of them.
+    pub(super) last_turn: Option<String>,
+}
+
 impl Store {
     pub(super) fn shared_indexed(&self, original: &str) -> Result<bool, String> {
         Ok(has_table(&self.conn, "mono_transcripts")?
@@ -25,16 +44,18 @@ impl Store {
                 |row| row.get::<_, bool>(0),
             ))?)
     }
-    /// The first block sequence of an indexed Mono's window, chosen once per
+    /// The first block sequence of an indexed chat's window, chosen once per
     /// store so that every row index handed out for it shares one origin.
     /// None for a history stored as one blob, which is always read whole.
+    /// Every path that numbers rows asks here first, so a long blob is indexed
+    /// here, before any of its rows has a number.
     pub(super) fn shared_window(&self, id: i64, original: &str) -> Result<Option<i64>, String> {
-        if !self.shared_indexed(original)? {
+        if !self.shared_indexed(original)? && !self.shared_index_long(id, original)? {
             return Ok(None);
         }
         let windows = &self.shared.as_ref().unwrap().windows;
-        if let Some(from) = windows.borrow().get(&id) {
-            return Ok(Some(*from));
+        if let Some(window) = windows.borrow().get(&id) {
+            return Ok(Some(window.from));
         }
         let from = if has_table(&self.conn, "mono_turns")? {
             sql(self
@@ -49,8 +70,37 @@ impl Store {
         } else {
             0
         };
-        windows.borrow_mut().insert(id, from);
+        let older = self.shared_read_older(original, from)?;
+        windows.borrow_mut().insert(id, Window { from, older });
         Ok(Some(from))
+    }
+    /// What precedes an indexed chat's window; None for one stored as a blob.
+    pub(super) fn shared_older(&self, id: i64) -> Result<Option<Older>, String> {
+        let original = self.persisted_session_id(id)?;
+        if self.shared_window(id, &original)?.is_none() {
+            return Ok(None);
+        }
+        let windows = self.shared.as_ref().unwrap().windows.borrow();
+        Ok(windows.get(&id).map(|window| window.older.clone()))
+    }
+    fn shared_read_older(&self, original: &str, from: i64) -> Result<Older, String> {
+        let mut older = Older::default();
+        if from <= 1 {
+            return Ok(older);
+        }
+        let mut query = sql(self.conn.prepare(
+            "SELECT block_json FROM mono_blocks WHERE session_id=?1 AND seq<?2 AND is_user=1 ORDER BY seq",
+        ))?;
+        let mut records = sql(query.query(params![original, from]))?;
+        while let Some(record) = sql(records.next())? {
+            let block: Value = parse(&sql(record.get::<_, String>(0))?)?;
+            older.operator |= grants_operator(&block);
+            if block["internal"] != true && block["draft"] != true {
+                older.users += 1;
+                older.last_turn = block["providerTurnId"].as_str().map(str::to_owned);
+            }
+        }
+        Ok(older)
     }
     pub(super) fn shared_indexed_blocks(
         &self,
@@ -70,12 +120,12 @@ impl Store {
     }
     /// Every block, numbered from the first. Only whole-history readers such as
     /// search use this; row indices it implies are not the window's.
-    pub(super) fn shared_all_blocks(&self, id: i64) -> Result<Vec<Value>, String> {
+    pub(in crate::store) fn shared_all_blocks(&self, id: i64) -> Result<Vec<Value>, String> {
         let original = self.persisted_session_id(id)?;
         if self.shared_indexed(&original)? {
             self.shared_indexed_blocks(&original, 0, i64::MAX)
         } else {
-            self.shared_blocks(id)
+            self.shared_blob_blocks(&original)
         }
     }
     /// The cursor for the page before the window, if anything precedes it.
@@ -133,7 +183,7 @@ impl Store {
         let original = self.persisted_session_id(id)?;
         if !self.shared_indexed(&original)? {
             return Ok(self
-                .shared_blocks(id)?
+                .shared_blob_blocks(&original)?
                 .iter()
                 .any(|b| b["appRequestId"].as_str() == Some(message)));
         }

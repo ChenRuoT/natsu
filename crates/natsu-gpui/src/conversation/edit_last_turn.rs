@@ -458,8 +458,15 @@ impl Conversation {
                         this.editing_last_turn.prepared = None;
                         this.summary.provider_id = Some(binding);
                         this.settings.turns.retain(|&row,_| row < edit.start);
-                        this.transcript.update(cx,|view,cx| view.replace_history(edit.rows[..edit.start].to_vec(),cx));
-                        this.summary.has_messages = edit.start > 0;
+                        let pager = this.history_pager();
+                        let older = this.transcript.update(cx,|view,cx| {
+                            // The edit only replaces rows of the store's window.
+                            let older = view.older_history_cursor();
+                            view.replace_history(edit.rows[..edit.start].to_vec(),cx);
+                            view.set_history_pager(older,Some(pager));
+                            older.is_some()
+                        });
+                        this.summary.has_messages = edit.start > 0 || older;
                         this.context = None;
                         this.editing_last_turn.files_kept = files_kept.map(|reason| {
                             tr_fmt(

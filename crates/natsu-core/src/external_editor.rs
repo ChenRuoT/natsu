@@ -74,7 +74,8 @@ const EDITORS: &[EditorDefinition] = &[
     },
     EditorDefinition {
         id: "cursor",
-        name: "Cursor",
+        // Its app, folder and command are still called Cursor.
+        name: "Grok Build",
         commands: &["cursor"],
         #[cfg(target_os = "macos")]
         mac_apps: &["Cursor.app"],

@@ -51,7 +51,7 @@ async function discoverViaAcp(workingDirectory?: string): Promise<AgentModel[]> 
   watchChild(
     probeId,
     (line) => acp.pushLine(line),
-    () => acp.close(new Error("Cursor probe exited")),
+    () => acp.close(new Error("Grok Build (cursor-agent) probe exited")),
   );
 
   try {
@@ -456,7 +456,7 @@ async function withTimeout<T>(
       new Promise<T>((_, reject) => {
         timer = setTimeout(() => {
           onTimeout();
-          reject(new Error("Cursor model discovery timed out"));
+          reject(new Error("Grok Build (cursor-agent) model discovery timed out"));
         }, ms);
       }),
     ]);

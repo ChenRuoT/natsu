@@ -61,6 +61,9 @@ impl PendingSave {
         let mut store = locked(store)?;
         if let Some(from) = self.from {
             store.write_rows(session, from, &transcript.rows[from..])?;
+            if let Some(report) = store.wal_report() {
+                log::warn!("{report}");
+            }
         }
         if self.context_dirty {
             let selected = if let Some((provider, account)) = &self.context_owner {

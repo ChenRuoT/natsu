@@ -74,8 +74,8 @@ impl TranscriptView {
         self.patch(0, history.rows, cx);
     }
 
-    /// Where turns above the loaded rows come from. A paged Mono loads only
-    /// its newest turns; scrolling up reads the rest a page at a time.
+    /// Where turns above the loaded rows come from. A Mono or a long chat loads
+    /// only its newest turns; scrolling up reads the rest a page at a time.
     pub(crate) fn set_history_pager(&mut self, before: Option<i64>, pager: Option<HistoryPager>) {
         self.history_before = before;
         self.window_before = before;
@@ -164,13 +164,25 @@ impl TranscriptView {
         cx.notify();
     }
 
+    /// The outline lists every prompt, so opening it reads all older turns.
+    /// The reader stays where they are, following the newest turn or not.
+    pub(super) fn load_outline_history(&mut self, cx: &mut Context<Self>) {
+        if !self.history_loading {
+            self.read_older_page(true, cx);
+        }
+    }
     /// Read the turns above the loaded rows from the store, off the main thread.
     fn load_older_page(&mut self, all: bool, cx: &mut Context<Self>) {
+        if self.history_before.is_some() {
+            self.list.pause_following_tail();
+        }
+        self.read_older_page(all, cx);
+    }
+    fn read_older_page(&mut self, all: bool, cx: &mut Context<Self>) {
         let (Some(before), Some(pager)) = (self.history_before, self.history_pager.clone()) else {
             return;
         };
         self.history_loading = true;
-        self.list.pause_following_tail();
         let epoch = self.highlight_epoch;
         let mono = self.mono;
         let work = cx.background_executor().spawn(async move {
@@ -213,6 +225,7 @@ impl TranscriptView {
         if k == 0 {
             return;
         }
+        let outline = self.outline.above(k);
         self.shift_rows(&|row| Some(row + k));
         for message in &mut self.messages {
             message.start += k;
@@ -224,12 +237,34 @@ impl TranscriptView {
             }
         }
         self.base += k;
+        for row in page.rows.iter().filter(|row| row.role == "assistant") {
+            visuals::placements(&row.text, &mut self.placed);
+        }
         self.source_bytes = page.rows.iter().fold(self.source_bytes, |bytes, row| {
             bytes.saturating_add(row.text.capacity().saturating_add(row.role.capacity()))
         });
         let mut source = page.rows;
         source.append(&mut self.source);
         self.source = source;
+        if !self.mono {
+            self.index_source_tools_range(0, k);
+            if k < self.source.len() && !self.source[k].is_prompt() {
+                let merged_turn = self.source[..k]
+                    .iter()
+                    .rposition(|r| r.is_prompt())
+                    .map_or(0, |i| i + 1);
+                if merged_turn != k
+                    && let Some(rows) = self.source_agent_panel_turns.remove(&k)
+                {
+                    self.source_agent_panel_turns
+                        .entry(merged_turn)
+                        .or_default()
+                        .extend(rows);
+                }
+            }
+        }
+        self.outline = outline;
+        self.outline.patched(&self.source, 0);
         for (turn, info) in page.turns {
             self.turns.entry(turn).or_insert(info);
         }
@@ -260,6 +295,16 @@ impl TranscriptView {
             }
         };
         map(&mut self.visuals, f);
+        map(&mut self.parsed_tools, f);
+        map(&mut self.rendered_agent_panel_turns, f);
+        self.source_agent_panel_turns = std::mem::take(&mut self.source_agent_panel_turns)
+            .into_iter()
+            .filter_map(|(turn, rows)| {
+                let turn = f(turn)?;
+                let rows: HashSet<usize> = rows.into_iter().filter_map(f).collect();
+                (!rows.is_empty()).then_some((turn, rows))
+            })
+            .collect();
         map(&mut self.prepared_parsers, f);
         map(&mut self.entrances, f);
         map(&mut self.reactions, f);
@@ -309,6 +354,7 @@ impl TranscriptView {
                 None => self.burst = None,
             }
         }
+        self.published.clear();
         self.mono_groups.get_mut().clear();
         self.hover_rows.clear();
         self.hovered_turn = None;
@@ -425,6 +471,9 @@ impl TranscriptView {
         self.mono_groups = Default::default();
         self.attachment_images = HashMap::new();
         self.visuals = HashMap::new();
+        self.parsed_tools = HashMap::new();
+        self.source_agent_panel_turns = HashMap::new();
+        self.rendered_agent_panel_turns = HashMap::new();
         self.messages = Vec::new();
         self.rows = Vec::new();
         self.reveals = HashMap::new();
@@ -468,6 +517,9 @@ impl TranscriptView {
         // Reopening also handles a source that became empty in another window.
         self.source = Vec::new();
         self.source_bytes = 0;
+        self.parsed_tools.clear();
+        self.source_agent_panel_turns.clear();
+        self.rendered_agent_panel_turns.clear();
         self.messages = Vec::new();
         self.rows = Vec::new();
         self.history_start = 0;
@@ -711,6 +763,49 @@ mod tests {
     }
 
     #[gpui::test]
+    fn an_ordinary_chats_older_pages_reach_its_outline_and_placed_visuals(cx: &mut TestAppContext) {
+        let mut full = long_mono(35);
+        full[1].text = "See ![plot](visual:plot-1)".into();
+        let pager: HistoryPager = {
+            let full = full.clone();
+            Arc::new(move |before, all| {
+                let before = before as usize;
+                let start = if all { 0 } else { before - 20 };
+                Ok(HistoryPage {
+                    rows: full[start..before].to_vec(),
+                    turns: HashMap::new(),
+                    before: (start > 0).then_some(start as i64),
+                })
+            })
+        };
+        let view = cx.new(|_| TranscriptView::new());
+        view.update(cx, |view, cx| {
+            view.install_prepared_history(PreparedHistory::new(full[50..].to_vec(), false), cx);
+            view.set_history_pager(Some(50), Some(pager));
+            view.list.pause_following_tail();
+            view.load_older_history(cx);
+        });
+        cx.run_until_parked();
+        view.update(cx, |view, cx| {
+            assert_eq!(view.base, 20);
+            assert_eq!(view.source_rows(), &full[50..]);
+            assert_eq!(view.outline.prompts().len(), 20, "both pages are listed");
+            // Opening the outline reads the rest without moving the reader.
+            view.list.set_follow_mode(FollowMode::Tail);
+            view.load_outline_history(cx);
+            assert!(view.list.is_following_tail());
+        });
+        cx.run_until_parked();
+        view.update(cx, |view, _| {
+            assert!(view.history_complete());
+            assert_eq!(view.history_rows(), &full[..]);
+            assert_eq!(view.outline.prompts().len(), 35);
+            assert!(view.placed.contains("plot-1"));
+            assert!(view.list.is_following_tail());
+        });
+    }
+
+    #[gpui::test]
     fn replacing_history_discards_an_in_flight_mono_page(cx: &mut TestAppContext) {
         let view = cx.new(|_| TranscriptView::new());
         view.update(cx, |view, cx| {
@@ -800,6 +895,110 @@ mod tests {
             view.restore_history(Vec::new(), cx);
             assert!(view.source.is_empty());
             assert!(view.history_position.is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn prepend_history_shifts_tool_caches_and_agent_panel_tracking(cx: &mut TestAppContext) {
+        use natsu_core::tool::tasks::{AgentRun, Panel};
+
+        let row = |role: &str, text: String| Row {
+            role: role.into(),
+            text,
+            first: true,
+            sent_at: None,
+        };
+        let tool_row = |id: &str| {
+            let mut call = ToolCall::new(id, "Bash");
+            call.input = r#"{"command":"ls"}"#.into();
+            call.output = "ok".into();
+            call.state = ToolState::Completed;
+            row("tool", serde_json::to_string(&call).unwrap())
+        };
+        let agent_row = |id: &str| {
+            let mut call = ToolCall::new(id, "Agent");
+            call.state = ToolState::Failed;
+            call.panel = Some(Panel::Agent(AgentRun {
+                name: Some("Worker".into()),
+                brief: "Check history".into(),
+                ..Default::default()
+            }));
+            row("tool", serde_json::to_string(&call).unwrap())
+        };
+
+        let view = cx.new(|_| TranscriptView::new());
+        view.update(cx, |view, cx| {
+            cx.set_reduce_motion(true);
+            view.smooth_reveal = false;
+            view.patch(
+                0,
+                vec![
+                    row("user", "Recent turn".into()),
+                    tool_row("recent-tool"),
+                    agent_row("recent-agent"),
+                    row("assistant", "Recent answer".into()),
+                ],
+                cx,
+            );
+            assert_eq!(view.tool_parse_count, 2);
+            assert!(view.parsed_tools.contains_key(&1));
+            assert!(view.parsed_tools.contains_key(&2));
+            assert_eq!(
+                view.source_agent_panel_turns.get(&1),
+                Some(&HashSet::from([2]))
+            );
+            assert_eq!(view.rendered_agent_panel_turns.get(&1), Some(&1));
+
+            let older_rows = vec![
+                row("user", "Older turn".into()),
+                tool_row("older-tool"),
+                agent_row("older-agent"),
+                row("assistant", "Older answer".into()),
+            ];
+            let k = older_rows.len();
+            view.prepend_history(
+                HistoryPage {
+                    rows: older_rows,
+                    turns: HashMap::new(),
+                    before: None,
+                },
+                HashMap::new(),
+                cx,
+            );
+
+            // Only the 2 newly prepended tool rows should be parsed; shifted ones stay cached.
+            assert_eq!(view.tool_parse_count, 4);
+            assert!(view.parsed_tools.contains_key(&1));
+            assert!(view.parsed_tools.contains_key(&2));
+            assert!(view.parsed_tools.contains_key(&(1 + k)));
+            assert!(view.parsed_tools.contains_key(&(2 + k)));
+            assert_eq!(
+                view.source_agent_panel_turns.get(&1),
+                Some(&HashSet::from([2]))
+            );
+            assert_eq!(
+                view.source_agent_panel_turns.get(&(1 + k)),
+                Some(&HashSet::from([2 + k]))
+            );
+            assert_eq!(view.rendered_agent_panel_turns.get(&1), Some(&1));
+            assert_eq!(view.rendered_agent_panel_turns.get(&(1 + k)), Some(&1));
+
+            // Subsequent streaming patch in the shifted turn must not re-parse any tool rows.
+            view.streaming(true, cx);
+            view.patch(
+                3,
+                vec![row("assistant", "Updated recent answer".into())],
+                cx,
+            );
+            assert_eq!(view.tool_parse_count, 4);
+
+            // Suspending clears all tool caches and agent-panel turn tracking.
+            view.streaming(false, cx);
+            view.visible(false, cx);
+            assert!(view.suspend_history(cx));
+            assert!(view.parsed_tools.is_empty());
+            assert!(view.source_agent_panel_turns.is_empty());
+            assert!(view.rendered_agent_panel_turns.is_empty());
         });
     }
 }

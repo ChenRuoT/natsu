@@ -363,7 +363,7 @@ impl Conversation {
         ];
         items.extend(ACCESS_MODES.iter().map(|(id, label, hint, glyph)| {
                     let hint = match (provider,*id) {
-                        (Kind::Cursor,"supervised") => tr("Confirm commands using Cursor's permission policy; Cursor may accept edits automatically."),
+                        (Kind::Cursor,"supervised") => tr("Confirm commands using Grok Build's permission policy; Grok Build may accept edits automatically."),
                         (Kind::Pi | Kind::Omp,_) => tr("Tool confirmations follow this provider's configured extensions."),
                         _ => tr(hint),
                     };

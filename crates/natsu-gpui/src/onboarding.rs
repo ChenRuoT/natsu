@@ -90,7 +90,8 @@ pub(crate) enum Scan {
     Error,
 }
 
-type AgentProbe = Arc<dyn Fn() -> Vec<Kind> + Send + Sync>;
+/// The installed agents, and whether each one names its signed-in account.
+type AgentProbe = Arc<dyn Fn() -> Vec<(Kind, bool)> + Send + Sync>;
 
 pub(crate) struct Onboarding {
     store: Database,
@@ -101,6 +102,9 @@ pub(crate) struct Onboarding {
     scroll: ScrollHandle,
     pub(crate) agent_state: Scan,
     pub(crate) agents: Vec<Kind>,
+    /// Agents known to be signed in. Only some CLIs tell; an agent that is not
+    /// here may be signed in too, so it is never called signed out.
+    signed_in: HashSet<Kind>,
     agent_choices: HashMap<Kind, bool>,
     pub(crate) project_state: Scan,
     discovered: Vec<DiscoveredProject>,
@@ -127,10 +131,12 @@ impl Focusable for Onboarding {
 }
 
 /// The installed agents, in the picker's order.
-fn installed_agents() -> Vec<Kind> {
+fn installed_agents() -> Vec<(Kind, bool)> {
+    let account = natsu_core::accounts::Profile::default();
     Kind::ALL
         .into_iter()
         .filter(|kind| natsu_core::provider::resolve(*kind).is_some())
+        .map(|kind| (kind, account.identity(kind).is_some()))
         .collect()
 }
 
@@ -154,6 +160,17 @@ fn chosen_path(path: &Path) -> String {
 
 impl Onboarding {
     pub(crate) fn new(store: Database, prefs: Preferences, cx: &mut Context<Self>) -> Self {
+        // A sign-in started from the Agents step shows there once it is done.
+        if let Some(accounts) = crate::accounts::get(cx) {
+            cx.subscribe(&accounts, |this, _, event, cx| {
+                if matches!(event, crate::accounts::AccountEvent::Authenticated(..))
+                    && this.agent_state == Scan::Done
+                {
+                    this.scan_agents(cx);
+                }
+            })
+            .detach();
+        }
         Self {
             store,
             prefs,
@@ -163,6 +180,7 @@ impl Onboarding {
             scroll: ScrollHandle::new(),
             agent_state: Scan::Idle,
             agents: Vec::new(),
+            signed_in: HashSet::new(),
             agent_choices: HashMap::new(),
             project_state: Scan::Idle,
             discovered: Vec::new(),
@@ -184,7 +202,11 @@ impl Onboarding {
     /// Tests read fixtures instead of this machine's agents and history.
     #[cfg(test)]
     pub(crate) fn with_sources(mut self, agents: Vec<Kind>, homes: HistoryHomes) -> Self {
-        self.probe = Arc::new(move || agents.clone());
+        self.probe = Arc::new(move || {
+            // Codex stands for a CLI that names its account.
+            let known = |kind| (kind, kind == Kind::Codex);
+            agents.iter().copied().map(known).collect()
+        });
         self.homes = Some(homes);
         self
     }
@@ -274,7 +296,8 @@ impl Onboarding {
         self._work = Some(cx.spawn(async move |this, cx| {
             let agents = work.await;
             let _ = this.update(cx, |this, cx| {
-                this.agents = agents;
+                this.signed_in = agents.iter().filter(|a| a.1).map(|a| a.0).collect();
+                this.agents = agents.into_iter().map(|a| a.0).collect();
                 this.agent_state = Scan::Done;
                 cx.notify();
             });
@@ -928,8 +951,13 @@ impl Onboarding {
             Scan::Done if self.agents.is_empty() => body.push(status(
                 "first-launch-no-agents",
                 tr(
-                    "No supported local agents were found. You can install one and check again, or set it up later in Settings → Providers.",
+                    "No supported local agents were found. Install one below and check again, or set it up later in Settings → Providers.",
                 ),
+                false,
+            )),
+            Scan::Done if self.agents.len() == 1 => body.push(status(
+                "first-launch-one-agent",
+                tr("One agent is enough to start. You can add others now, or later in Settings → Providers."),
                 false,
             )),
             _ => {}
@@ -940,11 +968,13 @@ impl Onboarding {
                 .iter()
                 .map(|&kind| {
                     let checked = self.visible(kind);
-                    let signs_in = natsu_core::accounts::login_arguments(
-                        kind,
-                        natsu_core::accounts::AuthAction::SignIn,
-                    )
-                    .is_some();
+                    let signed_in = self.signed_in.contains(&kind);
+                    let signs_in = !signed_in
+                        && natsu_core::accounts::login_arguments(
+                            kind,
+                            natsu_core::accounts::AuthAction::SignIn,
+                        )
+                        .is_some();
                     div()
                         .w_full()
                         .flex()
@@ -977,6 +1007,17 @@ impl Onboarding {
                                     cx.notify();
                                 })),
                         )
+                        .when(signed_in, |d| {
+                            d.child(
+                                div()
+                                    .debug_selector(move || {
+                                        format!("first-launch-signed-in-{}", kind.id())
+                                    })
+                                    .flex_shrink_0()
+                                    .text_color(content(0.5))
+                                    .child(tr("Signed in")),
+                            )
+                        })
                         .when(signs_in, |d| {
                             d.child(
                                 secondary_button(
@@ -1011,6 +1052,43 @@ impl Onboarding {
                 })
                 .collect();
             body.push(list("first-launch-agents", rows));
+        }
+        if self.agent_state == Scan::Done {
+            let rows: Vec<AnyElement> = Kind::ALL
+                .into_iter()
+                .filter(|kind| kind.install().is_some() && !self.agents.contains(kind))
+                .map(|kind| {
+                    div()
+                        .debug_selector(move || format!("first-launch-missing-{}", kind.id()))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(provider_icon(kind.id(), 16.))
+                        .child(
+                            div().flex_1().min_w_0().child(kind.label()).child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(content(0.45))
+                                    .child(crate::agent_install::description(kind)),
+                            ),
+                        )
+                        .children(crate::agent_install::actions(kind, "first-launch"))
+                        .into_any_element()
+                })
+                .collect();
+            if !rows.is_empty() {
+                body.push(
+                    div()
+                        .mb(px(6.))
+                        .text_size(px(12.))
+                        .text_color(content(0.6))
+                        .child(tr("Not installed"))
+                        .into_any_element(),
+                );
+                body.push(list("first-launch-missing-agents", rows));
+            }
         }
         let scanning = self.agent_state == Scan::Scanning;
         body.push(

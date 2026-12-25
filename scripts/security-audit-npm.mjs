@@ -5,7 +5,7 @@
 // expired-waiver high/critical advisory, or if npm audit fails to return valid
 // JSON.
 
-import { execFileSync } from "node:child_process";
+import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,16 +112,13 @@ export function evaluateAuditFindings({
 export function runNpmAuditJson(cwd) {
   let stdout = "";
   try {
-    stdout = execFileSync(
-      "npm",
-      ["audit", "--package-lock-only", "--audit-level=high", "--json"],
-      {
-        cwd,
-        encoding: "utf8",
-        maxBuffer: 20 * 1024 * 1024,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
+    // Through a shell, because npm is npm.cmd on Windows. The command is constant.
+    stdout = execSync("npm audit --package-lock-only --audit-level=high --json", {
+      cwd,
+      encoding: "utf8",
+      maxBuffer: 20 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
   } catch (err) {
     if (typeof err.stdout === "string" && err.stdout.trim().startsWith("{")) {
       stdout = err.stdout;

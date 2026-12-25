@@ -166,7 +166,7 @@ async function startLive(
     () => {
       session.closed = true;
       if (live === session) live = null;
-      acp.close(new Error("Cursor text generator exited"));
+      acp.close(new Error("Grok Build (cursor-agent) text generator exited"));
     },
   );
 
@@ -207,7 +207,7 @@ async function openSession(
     configOptions?: unknown;
   }>("session/new", { cwd, mcpServers: [] }, REQUEST_TIMEOUT_MS);
   const acpSessionId = setup.sessionId?.trim();
-  if (!acpSessionId) throw new Error("Cursor did not return a session id");
+  if (!acpSessionId) throw new Error("Grok Build (cursor-agent) did not return a session id");
 
   await session.acp
     .request(

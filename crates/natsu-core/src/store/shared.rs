@@ -3,10 +3,13 @@
 mod accounts;
 pub(super) mod blocks;
 mod edit;
+mod index;
 mod settings;
 #[cfg(test)]
 mod tests;
+mod wal;
 mod window;
+use window::Window;
 pub use window::{HistoryPage, PAGE_TURNS};
 
 use super::{Reminder, Session, Store};
@@ -19,7 +22,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
 };
@@ -38,12 +41,17 @@ pub(super) struct Shared {
     extras: RefCell<BTreeMap<String, String>>,
     extras_db: Option<Connection>,
     snapshots: RefCell<HashMap<i64, HistoryRevision>>,
-    /// The first block sequence of each indexed Mono's row numbering.
-    windows: RefCell<HashMap<i64, i64>>,
+    /// Where each block-indexed chat's row numbering starts.
+    windows: RefCell<HashMap<i64, Window>>,
+    /// Chats whose rows this store may have numbered from their first block.
+    /// Indexing one of these must keep that numbering.
+    numbered: RefCell<HashSet<i64>>,
     queues: RefCell<HashMap<i64, String>>,
     account_source: RefCell<Option<crate::accounts::Book>>,
     preferences: std::sync::Arc<crate::desktop_preferences::DesktopPreferences>,
     read_only: bool,
+    /// The WAL size last reported while it keeps growing, in bytes.
+    wal_reported: Cell<u64>,
 }
 
 impl Shared {
@@ -166,6 +174,21 @@ fn turn_start(block: &Value) -> Option<u64> {
             .is_none_or(|sent| at.saturating_add(START_SLACK_MS) >= sent)
     })
 }
+/// A sent message that gave this chat access to Natsu's own tools.
+fn grants_operator(block: &Value) -> bool {
+    block["role"] == "user"
+        && block["draft"] != true
+        && block["internal"] != true
+        && (block["natsu"] == true
+            || block["monocode"] == true
+            || ["mono", "natsu", "monocode"].into_iter().any(|command| {
+                crate::composer::consume_command(
+                    block["text"].as_str().unwrap_or_default(),
+                    command,
+                )
+                .is_some()
+            }))
+}
 /// Turn keys are row offsets, including invisible document/card metadata rows.
 /// Never substitute the session's current model for missing historical provenance.
 pub(super) fn project_turns(
@@ -283,6 +306,9 @@ impl Store {
         let conn = sql(Connection::open_with_flags(path, flags))?;
         sql(conn.busy_timeout(std::time::Duration::from_secs(5)))?;
         sql(conn.execute_batch("PRAGMA foreign_keys=ON;"))?;
+        if !read_only {
+            wal::bound(&conn)?;
+        }
         if !exists && !read_only {
             sql(conn.execute_batch("PRAGMA journal_mode=WAL;"))?;
             let tx = sql(conn.unchecked_transaction())?;
@@ -329,6 +355,7 @@ impl Store {
                 extras_db,
                 snapshots: RefCell::new(HashMap::new()),
                 windows: RefCell::new(HashMap::new()),
+                numbered: RefCell::default(),
                 queues: RefCell::new(HashMap::new()),
                 account_source: RefCell::new(None),
                 preferences: preferences.unwrap_or_else(|| {
@@ -340,6 +367,7 @@ impl Store {
                     )
                 }),
                 read_only,
+                wal_reported: Cell::new(0),
             }),
         };
         // Register only identities here. No blocks_json is read at startup.
@@ -842,6 +870,12 @@ impl Store {
             .map(|raw| parse(&raw))
             .transpose()?
             .unwrap_or_default();
+        let older = self.shared_older(id)?;
+        if older.is_some() {
+            // These count from a window an earlier launch chose. The blocks
+            // hold every receipt, numbered from this one.
+            settings.turns.clear();
+        }
         settings.model = super::monocode_import::native_model(&model, &provider);
         // A prior native launch may have created an untouched default blank.
         // Seed only that blank, never a saved or resumed conversation's model.
@@ -898,20 +932,8 @@ impl Store {
                 }
             }
         }
-        settings.operator_enabled |= blocks.iter().any(|block| {
-            block["role"] == "user"
-                && block["draft"] != true
-                && block["internal"] != true
-                && (block["natsu"] == true
-                    || block["monocode"] == true
-                    || ["mono", "natsu", "monocode"].into_iter().any(|command| {
-                        crate::composer::consume_command(
-                            block["text"].as_str().unwrap_or_default(),
-                            command,
-                        )
-                        .is_some()
-                    }))
-        });
+        settings.operator_enabled |=
+            older.is_some_and(|older| older.operator) || blocks.iter().any(grants_operator);
         for (turn, source) in project_turns(blocks)? {
             let info = settings.turns.entry(turn).or_default();
             if !source.provider.is_empty() {
@@ -1034,6 +1056,28 @@ impl Store {
         {
             return Err("This conversation changed in another window. Reopen it before saving; its data was preserved.".into());
         }
+        let changed = self.shared_apply_turns(id, &mut blocks, turns)?;
+        if changed {
+            self.shared_store_blocks(id, &blocks)?;
+        }
+        sql(tx.commit())?;
+        if changed {
+            self.shared
+                .as_ref()
+                .unwrap()
+                .snapshots
+                .borrow_mut()
+                .insert(id, HistoryRevision::of(&blocks));
+        }
+        Ok(())
+    }
+    /// Fill in what each prompt's block lacks of its turn's receipt.
+    fn shared_apply_turns(
+        &self,
+        id: i64,
+        blocks: &mut [Value],
+        turns: &HashMap<usize, crate::agent::TurnInfo>,
+    ) -> Result<bool, String> {
         let (session_provider, session_model): (String, String) = sql(self.conn.query_row(
             "SELECT harness,model FROM sessions WHERE id=?1",
             [self.persisted_session_id(id)?],
@@ -1041,7 +1085,7 @@ impl Store {
         ))?;
         let mut offset = 0;
         let mut changed = false;
-        for block in &mut blocks {
+        for block in blocks {
             let rows = blocks::project(std::slice::from_ref(block))?;
             let turn = rows
                 .iter()
@@ -1153,19 +1197,7 @@ impl Store {
                 }
             }
         }
-        if changed {
-            self.shared_store_blocks(id, &blocks)?;
-        }
-        sql(tx.commit())?;
-        if changed {
-            self.shared
-                .as_ref()
-                .unwrap()
-                .snapshots
-                .borrow_mut()
-                .insert(id, HistoryRevision::of(&blocks));
-        }
-        Ok(())
+        Ok(changed)
     }
     pub(super) fn shared_context(&self, id: i64) -> Result<Option<Usage>, String> {
         if self.new_chats().borrow().contains_key(&id) {
@@ -1345,7 +1377,10 @@ impl Store {
                 |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
             ))?
         } else {
-            self.shared_patch(id, &[("blocks_json", json!(encode(&blocks)?))])?;
+            let raw = encode(&blocks)?;
+            if raw.len() < index::LONG || !self.shared_index_grown(id, &original, blocks)? {
+                self.shared_patch(id, &[("blocks_json", json!(raw))])?;
+            }
             (
                 blocks.iter().any(|b| b["role"] == "user"),
                 blocks
@@ -1446,25 +1481,12 @@ impl Store {
                 }
             };
             if changed {
-                let search = [
-                    block["text"].as_str(),
-                    block["tool"]["title"].as_str(),
-                    block["tool"]["detail"].as_str(),
-                    block["image"]["name"].as_str(),
-                    block["image"]["alt"].as_str(),
-                    block["tool"]["preview"]["path"].as_str(),
-                    block["tool"]["preview"]["query"].as_str(),
-                    block["tool"]["preview"]["output"].as_str(),
-                ]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join("\n")
-                .to_lowercase();
+                // Nothing reads search_text since the Tauri app; a copy of the
+                // text there would only double what a save writes.
                 sql(self.conn.execute("INSERT INTO mono_blocks(session_id,seq,block_id,block_json,search_text,is_user,is_draft)
-                    VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(session_id,seq) DO UPDATE SET block_json=excluded.block_json,
+                    VALUES(?1,?2,?3,?4,'',?5,?6) ON CONFLICT(session_id,seq) DO UPDATE SET block_json=excluded.block_json,
                     search_text=excluded.search_text,is_user=excluded.is_user,is_draft=excluded.is_draft",
-                    params![original,seq,id,encode(block)?,search,block["role"]=="user",block["draft"]==true]))?;
+                    params![original,seq,id,encode(block)?,block["role"]=="user",block["draft"]==true]))?;
             }
             if ix == 0
                 || after_handoff
@@ -1861,6 +1883,7 @@ impl Store {
         shared.snapshots.borrow_mut().extend(guards);
         shared.snapshots.borrow_mut().remove(&id);
         shared.windows.borrow_mut().remove(&id);
+        shared.numbered.borrow_mut().remove(&id);
         shared.queues.borrow_mut().remove(&id);
         shared.new_chats.borrow_mut().remove(&id);
         shared.ids.borrow_mut().remove(&id);
