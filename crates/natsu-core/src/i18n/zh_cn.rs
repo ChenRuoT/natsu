@@ -1,6 +1,6 @@
 //! Simplified Chinese text, keyed by the exact English text passed to `tr`.
 //! One file per area so screens can be translated independently. Follow
-//! `src/shared/i18n/glossary.md` for terminology.
+//! `docs/i18n-glossary.md` for terminology.
 
 mod changes;
 mod contextual;
