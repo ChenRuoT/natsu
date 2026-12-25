@@ -284,7 +284,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: macos-assets-car
-          path: src-tauri/macos/Assets.car
+          path: assets/desktop/Assets.car
           if-no-files-found: error
 
       - name: Install Linux system dependencies

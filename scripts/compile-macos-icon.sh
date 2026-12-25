@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Compile src-tauri/macos/AppIcon.icon (an Icon Composer bundle) into
-# src-tauri/macos/Assets.car, the asset catalogue macOS 26 draws the app icon
-# from. Both the Tauri app (bundle.resources) and the native app
-# (scripts/bundle-native-macos.sh) ship that file next to icon.icns.
+# Compile assets/desktop/AppIcon.icon (an Icon Composer bundle) into
+# assets/desktop/Assets.car, the asset catalogue macOS 26 draws the app icon
+# from. scripts/bundle-native-macos.sh ships that file next to icon.icns.
 #
 #   scripts/compile-macos-icon.sh           keep the committed Assets.car if actool fails
 #   scripts/compile-macos-icon.sh --strict  exit non-zero instead (CI smoke test)
@@ -16,15 +15,15 @@ set -uo pipefail
 strict=0
 [ "${1:-}" = "--strict" ] && strict=1
 root=$(cd "$(dirname "$0")/.." && pwd)
-icon="$root/src-tauri/macos/AppIcon.icon"
-dest="$root/src-tauri/macos/Assets.car"
+icon="$root/assets/desktop/AppIcon.icon"
+dest="$root/assets/desktop/Assets.car"
 
 give_up() {
   echo "compile-macos-icon: $*" >&2
   if [ "$strict" = 1 ]; then exit 1; fi
   # Surface it on the GitHub Actions run summary without failing the release.
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
-    echo "::warning title=macOS 26 app icon not compiled::$* - shipping the committed src-tauri/macos/Assets.car"
+    echo "::warning title=macOS 26 app icon not compiled::$* - shipping the committed assets/desktop/Assets.car"
   fi
   exit 0
 }
@@ -70,7 +69,7 @@ for dev in ${candidates[@]+"${candidates[@]}"}; do
       [ -s "$out/Assets.car" ] &&
       DEVELOPER_DIR="$dev" xcrun assetutil --info "$out/Assets.car" | grep -q '"AppIcon"'; then
       cp "$out/Assets.car" "$dest"
-      echo "compile-macos-icon: wrote src-tauri/macos/Assets.car ($(wc -c < "$dest" | tr -d ' ') bytes)"
+      echo "compile-macos-icon: wrote assets/desktop/Assets.car ($(wc -c < "$dest" | tr -d ' ') bytes)"
       exit 0
     fi
     sleep 5

@@ -28,18 +28,18 @@ python assets/brand/tools/build_assets.py
 ```
 
 You need Python 3 with Pillow, plus the repo's `node_modules`: images are rasterised with
-`npx tauri icon`, which uses resvg, the same renderer Tauri and GPUI use.
+`npx tauri icon`, which uses resvg, the same renderer GPUI uses.
+
+The Tauri app's own copies in `src-tauri/` and `public/` are frozen until that app is removed; nothing regenerates
+them.
 
 | Output | Source |
 |---|---|
-| `src-tauri/icons/icon.ico` | 16 ← `-16`, 24 ← `-24`, 32 and 48 ← `-32`, 64 and 256 ← master |
-| `src-tauri/icons/icon.icns` | `natsu-app-icon-macos.svg` |
-| `src-tauri/icons/32x32.png`, `Square30x30Logo.png`, `Square44x44Logo.png`, `StoreLogo.png` | `-32` |
-| `src-tauri/icons/128x128.png`, `128x128@2x.png`, `icon.png`, other `Square*Logo.png` | master |
-| `src-tauri/icons/installer-sidebar.bmp` | Master on a pale glacier-to-mist gradient, with the "Natsu" wordmark (164 × 314, 24-bit) |
-| `src-tauri/macos/AppIcon.icon/` | `icon.json` (white fill, no glass) + `Assets/natsu-mark.png` (master at 0.8 scale) |
-| `src-tauri/macos/AppIcon.icon/Assets/icon.png` | White mono mark, `-24` preset. **Not** an Icon Composer layer; see below |
-| `public/natsu.png`, `crates/natsu-gpui/assets/natsu.png` | Master, 1024 px |
+| `assets/desktop/icon.ico` | 16 ← `-16`, 24 ← `-24`, 32 and 48 ← `-32`, 64 and 256 ← master |
+| `assets/desktop/icon.icns` | `natsu-app-icon-macos.svg` |
+| `assets/desktop/AppIcon.icon/` | `icon.json` (white fill, no glass) + `Assets/natsu-mark.png` (master at 0.8 scale) |
+| `assets/desktop/AppIcon.icon/Assets/icon.png` | White mono mark, `-24` preset. **Not** an Icon Composer layer; see below |
+| `crates/natsu-gpui/assets/natsu.png` | Master, 1024 px |
 | `mobile/assets/images/icon.png` | `natsu-app-icon-square.svg` |
 | `mobile/assets/images/android-icon-foreground.png` | Master at 0.72 scale (inside the adaptive-icon safe zone) |
 | `mobile/assets/images/android-icon-background.png` | Solid white |
@@ -53,21 +53,20 @@ You need Python 3 with Pillow, plus the repo's `node_modules`: images are raster
 ## Things to know
 
 - **`AppIcon.icon/Assets/icon.png` is the menu-bar template, not the app icon.**
-  `src-tauri/src/mono_chat.rs` and `crates/natsu-gpui/src/monos/status.rs` both read this file as a
-  single-colour template image. It therefore stays a white mark with `>_` cut out. The Icon Composer layer
-  is `Assets/natsu-mark.png`.
-- **`src-tauri/macos/Assets.car` is compiled in CI, not here.** macOS 26 draws the app icon from this
+  `crates/natsu-gpui/src/monos/status.rs` reads this file as a single-colour template image. It therefore
+  stays a white mark with `>_` cut out. The Icon Composer layer is `Assets/natsu-mark.png`.
+- **`assets/desktop/Assets.car` is compiled in CI, not here.** macOS 26 draws the app icon from this
   catalogue. [`scripts/compile-macos-icon.sh`](../../scripts/compile-macos-icon.sh) compiles it from
   `AppIcon.icon` with Xcode 26's `actool`, so no local Mac is needed:
-  - Both macOS release jobs (`release.yml`, `native-release.yml`) run the script before packaging.
+  - The macOS release jobs (`native-release.yml`) run the script before packaging.
   - The macOS `check` job in `ci.yml` runs it with `--strict` and uploads the result as the
     `macos-assets-car` artifact.
   - The committed copy is the fallback a release ships if `actool` fails; the run then shows a warning.
     When `AppIcon.icon` changes, refresh it from that artifact
-    (`gh run download <run-id> --repo ChenRuoT/natsu -n macos-assets-car -D src-tauri/macos`).
+    (`gh run download <run-id> --repo ChenRuoT/natsu -n macos-assets-car -D assets/desktop`).
   - Older macOS versions use `icon.icns`.
-- **Small in-app logos.** `public/natsu.png` and the GPUI `natsu.png` are 1024 px renders of the master.
-  The desktop UI shows them at 16 px (update card, update notification), where the petals blur. If that
+- **Small in-app logos.** The GPUI `natsu.png` is a 1024 px render of the master.
+  The desktop UI shows it at 16 px (update card, update notification), where the petals blur. If that
   matters, point those spots at a raster of `natsu-mark-16.svg` / `natsu-mark-32.svg`.
 - **Mobile config.** `mobile/app.json` still sets `android.adaptiveIcon.backgroundColor` and the splash
   `backgroundColor` to `#000000`. Neither was changed here. Set the adaptive-icon colour to `#FFFFFF` to match
