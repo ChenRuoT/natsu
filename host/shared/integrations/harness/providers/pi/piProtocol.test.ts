@@ -5,8 +5,6 @@ import {
   assistantDeltaFromEvent,
   buildPiPrompt,
   buildPiSpawnArgs,
-  buildPiSteer,
-  forkMessagesFromRpcData,
   contextFromSessionStats,
   contextFromUsage,
   turnMetricsFromUsage,
@@ -138,27 +136,6 @@ describe("buildPiPrompt", () => {
       streamingBehavior: "steer",
       images: [{ type: "image", data: "abc", mimeType: "image/png" }],
     });
-  });
-
-  it("builds a steer command", () => {
-    expect(buildPiSteer({ text: "stop" })).toEqual({
-      type: "steer",
-      message: "stop",
-    });
-  });
-
-  it("parses forkable user messages from rpc data", () => {
-    expect(
-      forkMessagesFromRpcData({
-        messages: [
-          { entryId: "u1", text: "first" },
-          { entryId: "u2", text: "second" },
-        ],
-      }),
-    ).toEqual([
-      { entryId: "u1", text: "first" },
-      { entryId: "u2", text: "second" },
-    ]);
   });
 });
 

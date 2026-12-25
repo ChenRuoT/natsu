@@ -6,7 +6,7 @@ import {
   watchChild,
 } from "../../core/child";
 import { PiRpc } from "./piClient";
-import { OMP_FLAVOR, PI_FLAVOR, type PiFlavor } from "./piFlavor";
+import { type PiFlavor } from "./piFlavor";
 import {
   agentEndWillRetry,
   asRecord,
@@ -68,25 +68,6 @@ function pickTextModel(
     ),
   );
   return (cheap ?? models[0])?.nativeId?.trim() || undefined;
-}
-
-export async function stopTextPrompt(flavor: PiFlavor): Promise<void> {
-  await dropLive(flavor);
-}
-
-export function warmupText(flavor: PiFlavor, cwd: string): Promise<void> {
-  if (!cwd || cwd === "~") return Promise.resolve();
-  const state = stateFor(flavor);
-  const run = state.turns
-    .catch(() => undefined)
-    .then(async () => {
-      await ensureLive(flavor, cwd);
-    });
-  state.turns = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run.catch(() => undefined);
 }
 
 export async function runTextPrompt(
@@ -345,27 +326,3 @@ function modelSettingsKey(settings?: Record<string, string>): string {
     fast: settings?.fast,
   });
 }
-
-export const stopPiTextPrompt = () => stopTextPrompt(PI_FLAVOR);
-export const warmupPiText = (cwd: string) => warmupText(PI_FLAVOR, cwd);
-export const runPiTextPrompt = (input: {
-  cwd: string;
-  model?: string;
-  modelSettings?: Record<string, string>;
-  prompt: string;
-  timeoutMs?: number;
-  signal?: AbortSignal;
-  onEvent?: (event: HarnessEvent) => void;
-}) => runTextPrompt(PI_FLAVOR, input);
-
-export const stopOmpTextPrompt = () => stopTextPrompt(OMP_FLAVOR);
-export const warmupOmpText = (cwd: string) => warmupText(OMP_FLAVOR, cwd);
-export const runOmpTextPrompt = (input: {
-  cwd: string;
-  model?: string;
-  modelSettings?: Record<string, string>;
-  prompt: string;
-  timeoutMs?: number;
-  signal?: AbortSignal;
-  onEvent?: (event: HarnessEvent) => void;
-}) => runTextPrompt(OMP_FLAVOR, input);

@@ -18,7 +18,6 @@ import type {
   HarnessEvent,
   HarnessSessionInput,
   SendTurnInput,
-  SteerTurnInput,
 } from "../../core/types";
 import {
   asRecord,
@@ -170,10 +169,6 @@ async function runTurn(
   }
 }
 
-export async function steerDevinTurn(_input: SteerTurnInput): Promise<void> {
-  throw new Error("Devin does not support steering an in-flight turn");
-}
-
 export function respondDevinApproval(
   sessionId: string,
   requestId: number,
@@ -233,20 +228,6 @@ export function bindDevinSession(
   const sessionId = acpSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
   resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
-}
-
-/** The slash commands the live Devin session advertised, if any yet. */
-export function devinSessionCommands(threadId: string): NativeCommand[] | undefined {
-  return commandsByThread.get(threadId);
-}
-
-export function subscribeDevinCommands(
-  listener: (threadId: string, commands: NativeCommand[]) => void,
-): () => void {
-  commandListeners.add(listener);
-  return () => {
-    commandListeners.delete(listener);
-  };
 }
 
 /**

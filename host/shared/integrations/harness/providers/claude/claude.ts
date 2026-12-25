@@ -1,14 +1,7 @@
-import { TurnNotReadyError } from "../../core/types";
 import { approvalRequest } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
-import { CLAUDE_USAGE_WINDOWS_EVENT } from "../../../../features/providers/model/rateLimits";
 import { sameProviderAccountId } from "../../../../features/providers/model/providerAccounts";
-import type {
-  RuntimeMode,
-  TaskListItem,
-  TaskListMeta,
-} from "../../../../features/sessions/model/session";
-import { loadClaudeHooks } from "../../../../features/settings/model/settings";
+import type { RuntimeMode, TaskListItem } from "../../../../features/sessions/model/session";
 import {
   killChild,
   resolveClaudeBinary,
@@ -70,7 +63,6 @@ import {
   tryParseJsonRecord,
   turnStatusFromResult,
   usageLimitFromRateLimitEvent,
-  claudeUsageWindows,
   type ClaudeAgentTaskNotification,
   type ClaudeCliSettings,
   type ClaudeControlRequest,
@@ -88,7 +80,6 @@ import type {
   HarnessEvent,
   HarnessSessionInput,
   SendTurnInput,
-  SteerTurnInput,
 } from "../../core/types";
 
 /**
@@ -212,13 +203,6 @@ const cancelledThreads = new Set<string>();
 let resolveClaudeBinaryImpl: () => Promise<{ path: string }> =
   resolveClaudeBinary;
 
-/** Test seam. */
-export function setClaudeBinaryResolver(
-  fn: () => Promise<{ path: string }>,
-): void {
-  resolveClaudeBinaryImpl = fn;
-}
-
 export async function sendClaudeTurn(input: SendTurnInput): Promise<void> {
   let live: Live;
   try {
@@ -283,21 +267,6 @@ export async function compactClaudeContext(
       }
     });
   await live.turns;
-}
-
-export async function steerClaudeTurn(input: SteerTurnInput): Promise<void> {
-  const live = liveByThread.get(input.sessionId);
-  if (!live?.activeTurn) throw new TurnNotReadyError("No active turn to steer");
-
-  const message = buildClaudeUserMessage({
-    text: input.text,
-    attachments: input.attachments,
-    effort: input.modelSettings?.effort,
-  });
-  const content = (message.message as { content: unknown[] }).content;
-  if (content.length === 0) return;
-
-  await writeJson(input.sessionId, message);
 }
 
 export function respondClaudeApproval(
@@ -397,32 +366,6 @@ export function bindClaudeSession(
   if (tasksByThread.get(threadId)?.providerSessionId !== sessionId) {
     tasksByThread.delete(threadId);
   }
-}
-
-/**
- * Seed the task map from a restored session's persisted panel. After an app
- * restart only the transcript survives, and a resumed conversation still
- * refers to its earlier task ids.
- */
-export function restoreClaudeTaskLists(
-  threadId: string,
-  lists: TaskListMeta[],
-): void {
-  if (!threadId || tasksByThread.has(threadId)) return;
-  // Only a list produced by the conversation bound to this thread applies.
-  const providerSessionId = resumeByThread.get(threadId)?.sessionId;
-  if (!providerSessionId) return;
-  let items: TaskListItem[] = [];
-  for (const entry of lists) {
-    if (entry.key !== CLAUDE_TASKS_KEY) continue;
-    if (entry.providerSessionId !== providerSessionId) continue;
-    items = entry.items.filter((item) => item.id);
-  }
-  if (items.length === 0) return;
-  tasksByThread.set(threadId, {
-    providerSessionId,
-    tasks: new Map(items.map((item) => [item.id!, { ...item }])),
-  });
 }
 
 async function ensureLive(input: HarnessSessionInput): Promise<Live> {
@@ -730,13 +673,6 @@ function handleLine(sessionId: string, live: Live, line: string): void {
     return;
   }
   if (type === "rate_limit_event") {
-    if (typeof window !== "undefined" && !isSubagentMessage(rec) &&
-        (live.providerAccountId ?? "default") === "default") {
-      const windows = claudeUsageWindows(rec);
-      if (windows.session || windows.weekly) {
-        window.dispatchEvent(new CustomEvent(CLAUDE_USAGE_WINDOWS_EVENT, { detail: windows }));
-      }
-    }
     live.usageLimit = usageLimitFromRateLimitEvent(rec);
     return;
   }
@@ -1779,7 +1715,7 @@ function settingsKeyFor(input: HarnessSessionInput): string {
     thinking: input.modelSettings?.thinking,
     context: input.modelSettings?.context,
     runtimeMode: input.runtimeMode,
-    hooks: loadClaudeHooks(),
+    hooks: true,
   })}`;
 }
 
@@ -1808,9 +1744,6 @@ function launchOptions(
   if (isClaudeUltracodeEffort(effortRaw)) {
     settings.ultracode = true;
   }
-  if (!loadClaudeHooks()) {
-    settings.disableAllHooks = true;
-  }
   return {
     model: resolveClaudeApiModelId(native, context),
     effort: normalizeClaudeCliEffort(effortRaw, native),
@@ -1822,12 +1755,4 @@ function launchOptions(
     sessionId: resume ? undefined : sessionId,
     settings: Object.keys(settings).length > 0 ? settings : undefined,
   };
-}
-
-/** Exported for tests. */
-export function __claudeTestReset(): void {
-  liveByThread.clear();
-  resumeByThread.clear();
-  tasksByThread.clear();
-  cancelledThreads.clear();
 }

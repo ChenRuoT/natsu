@@ -1,10 +1,5 @@
-import { homeDir } from "../../../../platform/tauri/fs";
-import {
-  setHarnessModels,
-  type AgentModel,
-  type ModelSetting,
-  type ModelSettingChoice,
-} from "../../../../features/sessions/model/models";
+import { homeDir } from "../../../../platform/homeDir";
+import { type AgentModel, type ModelSetting, type ModelSettingChoice } from "../../../../features/sessions/model/models";
 import {
   killChild,
   resolveCodexBinary,
@@ -29,23 +24,6 @@ const REASONING_LABELS: Record<string, string> = {
   max: "Max",
   ultra: "Ultra",
 };
-
-let inflight: Promise<void> | null = null;
-
-export function refreshCodexCatalog(): Promise<void> {
-  if (inflight) return inflight;
-  inflight = discoverCodexModels()
-    .then((models) => {
-      if (models.length > 0) setHarnessModels("codex", models);
-    })
-    .catch((error: unknown) => {
-      console.debug("[natsu] codex catalog", error);
-    })
-    .finally(() => {
-      inflight = null;
-    });
-  return inflight;
-}
 
 export async function discoverCodexModels(
   workingDirectory?: string,

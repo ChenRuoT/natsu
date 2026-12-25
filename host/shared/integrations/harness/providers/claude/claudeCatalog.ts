@@ -1,9 +1,5 @@
-import { homeDir } from "../../../../platform/tauri/fs";
-import {
-  setHarnessModels,
-  type AgentModel,
-  type ModelSetting,
-} from "../../../../features/sessions/model/models";
+import { homeDir } from "../../../../platform/homeDir";
+import { type AgentModel, type ModelSetting } from "../../../../features/sessions/model/models";
 import {
   execChild,
   killChild,
@@ -215,23 +211,6 @@ const EFFORT_LABELS: Record<string, string> = {
   xhigh: "Extra High",
   max: "Max",
 };
-
-let inflight: Promise<void> | null = null;
-
-export function refreshClaudeCatalog(): Promise<void> {
-  if (inflight) return inflight;
-  inflight = discoverClaudeModels()
-    .then((models) => {
-      if (models.length > 0) setHarnessModels("claude", models);
-    })
-    .catch((error: unknown) => {
-      console.debug("[natsu] claude catalog", error);
-    })
-    .finally(() => {
-      inflight = null;
-    });
-  return inflight;
-}
 
 export async function discoverClaudeModels(
   workingDirectory?: string,

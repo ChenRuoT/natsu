@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { AcpSubagents } from "../../core/acpSubagents";
 import { applyHarnessEvent } from "../../core/apply";
-import { newSession, type Session } from "../../../../features/sessions/model/session";
-import { devinAgentMessageText, devinEventsFromUpdate } from "./devinProtocol";
+import { type Session } from "../../../../features/sessions/model/session";
+import { newSession } from "../../../../testSession";
+import { devinEventsFromUpdate } from "./devinProtocol";
 import { DevinSubagents } from "./devinSubagents";
 
 function harness() {
@@ -250,22 +251,5 @@ describe("Devin subagents", () => {
       ["tool:call_inner", "completed"],
       ["tool:read:9", undefined],
     ]);
-  });
-
-  it("leaves a subagent's reply out of collected answer text", () => {
-    const reply = (meta?: Record<string, unknown>) => ({
-      sessionId: "s",
-      update: {
-        sessionUpdate: "agent_message_chunk",
-        content: { type: "text", text: "hi" },
-        ...(meta ? { _meta: meta } : {}),
-      },
-    });
-    expect(devinAgentMessageText(reply())).toBe("hi");
-    expect(
-      devinAgentMessageText(
-        reply({ "cognition.ai/subagent_context": { parentAgentId: "a" } }),
-      ),
-    ).toBe("");
   });
 });

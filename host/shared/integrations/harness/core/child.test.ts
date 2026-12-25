@@ -1,14 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { UnlistenFn } from "@tauri-apps/api/event";
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: { payload: never }) => void>(),
   invoke: vi.fn(),
   listen: vi.fn(),
 }));
-
-vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
-vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
 
 type Deferred<T> = {
   promise: Promise<T>;
@@ -37,7 +33,9 @@ function installResolvedListeners() {
 
 async function loadChild() {
   vi.resetModules();
-  return import("./child");
+  const child = await import("./child");
+  child.configureChildBackend({ invoke: mocks.invoke, listen: mocks.listen });
+  return child;
 }
 
 async function flush() {
@@ -65,7 +63,7 @@ describe("isCurrentChildExit", () => {
 
 describe("child bridge", () => {
   it("waits until every listener is installed", async () => {
-    const pending = deferred<UnlistenFn>();
+    const pending = deferred<() => void>();
     mocks.listen.mockImplementation(
       (name: string, handler: (event: { payload: never }) => void) => {
         mocks.handlers.set(name, handler);
@@ -92,7 +90,7 @@ describe("child bridge", () => {
 
   it("cleans a failed installation and allows retry", async () => {
     vi.useFakeTimers();
-    const late = deferred<UnlistenFn>();
+    const late = deferred<() => void>();
     const firstUnlisten = vi.fn();
     const lateUnlisten = vi.fn();
     mocks.listen
@@ -145,76 +143,6 @@ describe("child bridge", () => {
     await spawning;
     expect(onExit).toHaveBeenCalledWith(1);
     release();
-  });
-
-  it("passes stored overrides through resolution and command validation", async () => {
-    vi.stubGlobal("localStorage", {
-      getItem: (key: string) =>
-        key === "natsu.providerBinaryPaths.v1"
-          ? JSON.stringify({
-              claude: "/opt/claude/bin/claude",
-              codex: "/opt/codex/bin/codex",
-              cursor: "/opt/cursor/bin/cursor-agent",
-              grok: "/opt/grok/bin/grok",
-              opencode: "/opt/opencode/bin/opencode",
-              pi: "/opt/pi/bin/pi",
-              omp: "/opt/omp/bin/omp",
-              fx: "/opt/fx/bin/fx",
-              hermes: "/opt/hermes/bin/hermes",
-              antigravity: "/opt/antigravity/bin/agy",
-            })
-          : null,
-    });
-    mocks.invoke.mockResolvedValue({ path: "/resolved" });
-    const child = await loadChild();
-
-    await child.resolveCodexBinary();
-    expect(mocks.invoke).toHaveBeenCalledWith("harness_resolve_configured", {
-      provider: "codex",
-      binaryPath: "/opt/codex/bin/codex",
-    });
-
-    for (const [provider, binaryPath, resolve] of [
-      ["claude", "/opt/claude/bin/claude", child.resolveClaudeBinary],
-      ["cursor", "/opt/cursor/bin/cursor-agent", child.resolveCursorBinary],
-      ["grok", "/opt/grok/bin/grok", child.resolveGrokBinary],
-      ["pi", "/opt/pi/bin/pi", child.resolvePiBinary],
-      ["omp", "/opt/omp/bin/omp", child.resolveOmpBinary],
-      ["fx", "/opt/fx/bin/fx", child.resolveFxBinary],
-      ["hermes", "/opt/hermes/bin/hermes", child.resolveHermesBinary],
-      [
-        "antigravity",
-        "/opt/antigravity/bin/agy",
-        child.resolveAntigravityBinary,
-      ],
-    ] as const) {
-      await resolve();
-      expect(mocks.invoke).toHaveBeenLastCalledWith(
-        "harness_resolve_configured",
-        {
-          provider,
-          binaryPath,
-        },
-      );
-    }
-
-    await child.execChild("/resolved", ["--version"], undefined, "opencode");
-    expect(mocks.invoke).toHaveBeenCalledWith("harness_exec", {
-      command: "/resolved",
-      args: ["--version"],
-      cwd: undefined,
-      binaryProvider: "opencode",
-      binaryPath: "/opt/opencode/bin/opencode",
-    });
-
-    await child.execChild("/resolved", ["--version"], undefined, "codex", null);
-    expect(mocks.invoke).toHaveBeenLastCalledWith("harness_exec", {
-      command: "/resolved",
-      args: ["--version"],
-      cwd: undefined,
-      binaryProvider: "codex",
-      binaryPath: null,
-    });
   });
 
   it("never routes a retired generation's stdout or exit to its replacement", async () => {

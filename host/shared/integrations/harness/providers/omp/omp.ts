@@ -4,21 +4,10 @@ import {
   compactContext,
   forgetSession,
   respondApproval,
-  rewindLastTurn,
   sendTurn,
-  setPiBinaryResolver as setFlavorBinaryResolver,
-  steerTurn,
-  stopSession,
 } from "../pi/piFamily";
 import { OMP_FLAVOR } from "../pi/piFlavor";
-import type {
-  ApprovalDecision,
-  CompactContextInput,
-  RewindLastTurnInput,
-  RewindLastTurnResult,
-  SendTurnInput,
-  SteerTurnInput,
-} from "../../core/types";
+import type { ApprovalDecision, CompactContextInput, SendTurnInput } from "../../core/types";
 
 /**
  * Live omp (oh-my-pi) adapter. Spawns `omp --mode rpc` with the user's config
@@ -34,16 +23,6 @@ export function compactOmpContext(input: CompactContextInput): Promise<void> {
   return compactContext(OMP_FLAVOR, input);
 }
 
-export function rewindOmpLastTurn(
-  input: RewindLastTurnInput,
-): Promise<RewindLastTurnResult> {
-  return rewindLastTurn(OMP_FLAVOR, input);
-}
-
-export function steerOmpTurn(input: SteerTurnInput): Promise<void> {
-  return steerTurn(OMP_FLAVOR, input);
-}
-
 export function respondOmpApproval(
   sessionId: string,
   requestId: number,
@@ -56,10 +35,6 @@ export function cancelOmpTurn(sessionId: string): Promise<void> {
   return cancelTurn(OMP_FLAVOR, sessionId);
 }
 
-export function stopOmpSession(sessionId: string): Promise<void> {
-  return stopSession(OMP_FLAVOR, sessionId);
-}
-
 export function forgetOmpSession(sessionId: string): Promise<void> {
   return forgetSession(OMP_FLAVOR, sessionId);
 }
@@ -70,11 +45,4 @@ export function bindOmpSession(
   cwd: string,
 ): void {
   bindSession(OMP_FLAVOR, threadId, providerSessionId, cwd);
-}
-
-/** Test seam. */
-export function setOmpBinaryResolver(
-  fn: () => Promise<{ path: string }>,
-): void {
-  setFlavorBinaryResolver(OMP_FLAVOR, fn);
 }

@@ -1,10 +1,5 @@
-import { homeDir } from "../../../../platform/tauri/fs";
-import {
-  setHarnessModels,
-  type AgentModel,
-  type ModelSetting,
-  type ModelSettingChoice,
-} from "../../../../features/sessions/model/models";
+import { homeDir } from "../../../../platform/homeDir";
+import { type AgentModel, type ModelSetting, type ModelSettingChoice } from "../../../../features/sessions/model/models";
 import { execChild, resolveOpenCodeBinary } from "../../core/child";
 import { OpenCodeClient } from "./opencodeClient";
 import { resolveOpenCodeV2Service } from "./opencodeService";
@@ -43,23 +38,6 @@ export type OpenCodeAgent = {
   mode: string;
   hidden: boolean;
 };
-
-let inflight: Promise<void> | null = null;
-
-export function refreshOpenCodeCatalog(): Promise<void> {
-  if (inflight) return inflight;
-  inflight = discoverOpenCodeModels()
-    .then((models) => {
-      if (models.length > 0) setHarnessModels("opencode", models);
-    })
-    .catch((error: unknown) => {
-      console.debug("[natsu] opencode catalog", error);
-    })
-    .finally(() => {
-      inflight = null;
-    });
-  return inflight;
-}
 
 export async function discoverOpenCodeModels(
   workingDirectory?: string,

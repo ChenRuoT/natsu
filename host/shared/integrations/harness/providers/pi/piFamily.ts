@@ -1,16 +1,10 @@
-import { TurnNotReadyError } from "../../core/types";
 import { approvalRequest } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import { taskListFromToolInput } from "../../../../features/sessions/model/taskList";
 import { normalizeProjectPath } from "../../../../features/projects/model/recents";
 import type { UserQuestionReply } from "../../../../features/sessions/model/userQuestion";
-import type {
-  CommandContext,
-  NativeCommand,
-  NativeCommandProvider,
-} from "../../core/nativeCommands";
-import { discoverOmpCommands, ompCommandsFromRpcData } from "./piSkills";
-import { OMP_FLAVOR } from "./piFlavor";
+import type { CommandContext, NativeCommand } from "../../core/nativeCommands";
+import { ompCommandsFromRpcData } from "./piSkills";
 import {
   killChild,
   spawnChild,
@@ -28,12 +22,10 @@ import {
   assistantDeltaFromEvent,
   buildPiPrompt,
   buildPiSpawnArgs,
-  buildPiSteer,
   contextFromSessionStats,
   contextFromUsage,
   extensionUiResponse,
   extensionUiTitle,
-  forkMessagesFromRpcData,
   isAgentSettled,
   isPiThinkingLevel,
   mergeToolInput,
@@ -65,9 +57,7 @@ import type {
   CompactContextInput,
   HarnessEvent,
   HarnessSessionInput,
-  RewindLastTurnInput,
   SendTurnInput,
-  SteerTurnInput,
 } from "../../core/types";
 
 type PendingApproval = {
@@ -166,55 +156,6 @@ function commandContextKey(context: CommandContext): string {
   return `${context.sessionId ?? ""}\0${normalizeProjectPath(context.cwd)}`;
 }
 
-export const ompCommandProvider: NativeCommandProvider = {
-  rawSlashCommands: true,
-  async discover(context) {
-    const live = context.sessionId
-      ? stateFor(OMP_FLAVOR).liveByThread.get(context.sessionId)
-      : undefined;
-    if (
-      !live ||
-      normalizeProjectPath(live.cwd) !== normalizeProjectPath(context.cwd)
-    ) {
-      return discoverOmpCommands(context.cwd);
-    }
-    if (live.availableCommands) return live.availableCommands;
-    const response = await live.rpc.request(
-      { type: "get_available_commands" },
-      INIT_TIMEOUT_MS,
-    );
-    return live.availableCommands ?? ompCommandsFromRpcData(response.data);
-  },
-  subscribe(context, onCommands) {
-    const state = stateFor(OMP_FLAVOR);
-    const key = commandContextKey(context);
-    let listeners = state.commandListeners.get(key);
-    if (!listeners) state.commandListeners.set(key, (listeners = new Set()));
-    listeners.add(onCommands);
-    const live = context.sessionId
-      ? state.liveByThread.get(context.sessionId)
-      : undefined;
-    if (
-      live?.availableCommands &&
-      normalizeProjectPath(live.cwd) === normalizeProjectPath(context.cwd)
-    ) {
-      onCommands(live.availableCommands);
-    }
-    return () => {
-      listeners.delete(onCommands);
-      if (!listeners.size) state.commandListeners.delete(key);
-    };
-  },
-};
-
-/** Test seam. */
-export function setPiBinaryResolver(
-  flavor: PiFlavor,
-  fn: () => Promise<{ path: string }>,
-): void {
-  stateFor(flavor).resolveBinary = fn;
-}
-
 /**
  * Live Pi adapter. Spawns `pi --mode rpc` with the user's config and extensions
  * loaded (no `--no-extensions`). Todos/subagents packages in `~/.pi/agent`
@@ -285,61 +226,6 @@ export async function compactContext(
       }
     });
   await live.turns;
-}
-
-export async function rewindLastTurn(
-  flavor: PiFlavor,
-  input: RewindLastTurnInput,
-): Promise<{ submitted: boolean }> {
-  const state = stateFor(flavor);
-  let live = state.liveByThread.get(input.sessionId);
-  if (!live || live.cwd !== input.cwd) {
-    live = await ensureLive(flavor, input);
-  } else {
-    live.onEvent = input.onEvent;
-    await applyModel(flavor, live, input);
-  }
-  if (live.activeTurn) {
-    throw new Error("Stop the current turn before editing the last message");
-  }
-
-  const forkMessages = await live.rpc.request({ type: "get_fork_messages" });
-  const messages = forkMessagesFromRpcData(forkMessages.data);
-  const last = messages[messages.length - 1];
-  if (!last) throw new Error("No user message to edit");
-
-  const fork = await live.rpc.request({ type: "fork", entryId: last.entryId });
-  if (asRecord(fork.data)?.cancelled === true) {
-    throw new Error("Edit cancelled");
-  }
-  const forkState = await live.rpc.request({ type: "get_state" });
-  const providerSessionId = providerSessionIdFromState(forkState.data);
-  if (!providerSessionId) {
-    throw new Error("Pi did not expose the forked session");
-  }
-  bindState(flavor, input.sessionId, live, forkState.data);
-  live.onEvent({ type: "session.providerBound", providerSessionId });
-  return { submitted: false };
-}
-
-export async function steerTurn(
-  flavor: PiFlavor,
-  input: SteerTurnInput,
-): Promise<void> {
-  const live = stateFor(flavor).liveByThread.get(input.sessionId);
-  if (!live?.activeTurn) throw new TurnNotReadyError("No active turn to steer");
-  const message = input.text.trim();
-  const buildCommand =
-    flavor.id === "omp" && message.startsWith("/")
-      ? (input: Parameters<typeof buildPiPrompt>[0]) =>
-          buildPiPrompt({ ...input, streaming: true })
-      : buildPiSteer;
-  const command = buildCommand({
-    text: message,
-    attachments: input.attachments,
-  });
-  if (!command.message && !Array.isArray(command.images)) return;
-  await live.rpc.request(command);
 }
 
 export function respondApproval(

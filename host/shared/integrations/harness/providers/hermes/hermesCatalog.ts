@@ -1,8 +1,5 @@
-import { homeDir } from "../../../../platform/tauri/fs";
-import {
-  setHarnessModels,
-  type AgentModel,
-} from "../../../../features/sessions/model/models";
+import { homeDir } from "../../../../platform/homeDir";
+import { type AgentModel } from "../../../../features/sessions/model/models";
 import { AcpClient } from "../../core/acp";
 import {
   killChild,
@@ -16,23 +13,6 @@ import { modelsFromHermesSession } from "./hermesProtocol";
 const PROBE_ID = "natsu-hermes-probe";
 const DISCOVERY_TIMEOUT_MS = 30_000;
 const REQUEST_TIMEOUT_MS = 20_000;
-
-let inflight: Promise<void> | null = null;
-
-export function refreshHermesCatalog(): Promise<void> {
-  if (inflight) return inflight;
-  inflight = discoverHermesModels()
-    .then((models) => {
-      if (models.length > 0) setHarnessModels("hermes", models);
-    })
-    .catch((error: unknown) => {
-      console.debug("[natsu] hermes catalog", error);
-    })
-    .finally(() => {
-      inflight = null;
-    });
-  return inflight;
-}
 
 export async function discoverHermesModels(
   workingDirectory?: string,

@@ -355,7 +355,6 @@ describe("mergeOpenCodeAssistantText", () => {
 });
 
 describe("OpenCode helpers", () => {
-
   it("detects 404 / NotFoundError", () => {
     expect(isOpenCodeNotFound({ status: 404 })).toBe(true);
     expect(isOpenCodeNotFound({ name: "NotFoundError" })).toBe(true);

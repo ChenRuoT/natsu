@@ -108,24 +108,6 @@ function pickTextModel(requested?: string): string {
   return haiku?.nativeId ?? TEXT_MODEL;
 }
 
-export async function stopClaudeTextPrompt(): Promise<void> {
-  await dropLive();
-}
-
-export function warmupClaudeText(cwd: string): Promise<void> {
-  if (!cwd || cwd === "~") return Promise.resolve();
-  const run = turns
-    .catch(() => undefined)
-    .then(async () => {
-      await ensureLive(cwd);
-    });
-  turns = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run.catch(() => undefined);
-}
-
 export async function runClaudeTextPrompt(input: {
   cwd: string;
   providerAccountId?: string;

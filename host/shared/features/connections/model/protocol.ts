@@ -39,13 +39,6 @@ export type HostModelCatalog = {
   models: Partial<Record<RemoteProvider, AgentModel[]>>;
   errors: Partial<Record<RemoteProvider, string>>;
 };
-export type HostWorktree = {
-  path: string;
-  branch: string | null;
-  head: string;
-  isMain: boolean;
-  missing: boolean;
-};
 export type HostSession = {
   session: Session;
   projectId: string;
@@ -210,24 +203,6 @@ export type CommandReceipt = {
   commandId: string;
   sessionId: string;
   revision: number;
-};
-
-/** Credentials never leave the desktop's native connection store. */
-export type RemoteMachine = {
-  id: string;
-  name: string;
-  endpoint: string;
-  environmentId: string;
-  ssh?: { target: string; port?: number | null; remotePort: number } | null;
-};
-
-export type SshSetup = {
-  id: string;
-  message: string;
-  prompt?: { id: string; message: string; confirm: boolean } | null;
-  done: boolean;
-  error?: string | null;
-  machine?: RemoteMachine | null;
 };
 
 export function isRemoteProvider(value: unknown): value is RemoteProvider {

@@ -390,7 +390,6 @@ export function sessionIdFromResult(result: unknown): string | undefined {
   return typeof id === "string" && id.trim() ? id.trim() : undefined;
 }
 
-
 function usageFromUpdate(update: Record<string, unknown>): HarnessEvent[] {
   const usage =
     asRecord(update.usage) ??

@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   writeChild: vi.fn(async (_id: string, _line: string) => {}),
 }));
 
-vi.mock("../../../../platform/tauri/fs", () => ({
+vi.mock("../../../../platform/homeDir", () => ({
   homeDir: vi.fn(async () => "/home/test"),
 }));
 vi.mock("../../../../features/sessions/model/models", () => ({
@@ -25,11 +25,7 @@ vi.mock("../../core/child", () => ({
   watchChild: mocks.watchChild,
   writeChild: mocks.writeChild,
 }));
-import {
-  discoverOmpModels,
-  discoverPiModels,
-  refreshPiCatalog,
-} from "./piCatalog";
+import { discoverOmpModels, discoverPiModels } from "./piCatalog";
 
 const builtin = { provider: "meta", id: "shared-id", name: "Built-in" };
 const extension = {
@@ -202,35 +198,6 @@ it("discovers extension-only catalogs after initially empty responses", async ()
   expect((await result).map((model) => model.nativeId)).toEqual([
     "antigravity/shared-id",
   ]);
-  expectStopped();
-});
-
-it("finishes an empty catalog without replacing existing models", async () => {
-  mocks.writeChild.mockImplementation(async (id, line) => reply(id, line, []));
-  const result = refreshPiCatalog();
-  await vi.runAllTimersAsync();
-  await result;
-  expect(Date.now()).toBe(5_000);
-  expect(mocks.setHarnessModels).not.toHaveBeenCalled();
-  expectStopped();
-});
-
-it("deduplicates concurrent refreshes and publishes the settled catalog", async () => {
-  mocks.writeChild.mockImplementation(async (id, line) => {
-    reply(id, line, Date.now() < 3_000 ? [builtin] : [builtin, extension]);
-  });
-  const first = refreshPiCatalog();
-  const second = refreshPiCatalog();
-  expect(first).toBe(second);
-  await vi.runAllTimersAsync();
-  await first;
-  expect(mocks.spawnChild).toHaveBeenCalledTimes(1);
-  expect(mocks.setHarnessModels).toHaveBeenCalledExactlyOnceWith(
-    "pi",
-    expect.arrayContaining([
-      expect.objectContaining({ nativeId: "antigravity/shared-id" }),
-    ]),
-  );
   expectStopped();
 });
 

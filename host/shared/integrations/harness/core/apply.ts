@@ -1,14 +1,13 @@
 import type {
   AgentRunMeta,
   AgentStep,
-  Attachment,
   Block,
   Session,
   TaskListItem,
   ToolPreview,
 } from "../../../features/sessions/model/session";
 import { mergeContextUsage } from "../../../features/sessions/model/contextUsage";
-import { displayPath } from "../../../shared/lib/paths";
+import { displayPath } from "../../../lib/paths";
 import {
   composeToolTitle,
   isFileTool,
@@ -19,39 +18,8 @@ import {
 import { joinStreamText } from "./streamText";
 import { hasReadableText } from "../../../features/sessions/model/transcriptActivity";
 import { taskListText } from "../../../features/sessions/model/taskList";
-import { isReviewablePlan } from "../../../features/sessions/model/plan";
-import { resolveModel } from "../../../features/sessions/model/models";
 import type { HarnessEvent } from "./types";
 import { usageLimitFromError } from "../../../features/sessions/model/usageLimit";
-
-/** Apply one delivery batch without copying the transcript for every token. */
-export function applyHarnessEvents(
-  session: Session,
-  events: readonly HarnessEvent[],
-): Session {
-  let next = session;
-  for (let index = 0; index < events.length; index++) {
-    const event = events[index];
-    if (event.type !== "message.delta" && event.type !== "reasoning.delta") {
-      next = applyHarnessEvent(next, event);
-      continue;
-    }
-    const texts = [event.text];
-    while (index + 1 < events.length) {
-      const following = events[index + 1];
-      if (following.type !== event.type) break;
-      texts.push(following.text);
-      index++;
-    }
-    next = patchStreaming(
-      next,
-      event.type === "message.delta" ? "assistant" : "reasoning",
-      texts,
-      true,
-    );
-  }
-  return next;
-}
 
 export function applyHarnessEvent(
   session: Session,
@@ -449,89 +417,6 @@ function lastMatchingBlock(
   return -1;
 }
 
-type UserTurnExtra = {
-  secondOpinion?: Block["secondOpinion"];
-  noteCard?: Block["noteCard"];
-  ciContext?: string;
-  internal?: boolean;
-  natsu?: boolean;
-  intent?: Block["intent"];
-  appRequestId?: string;
-  monoSessionCompletion?: Block["monoSessionCompletion"];
-};
-
-function userTurnFields(extra?: UserTurnExtra) {
-  return {
-    ...(extra?.secondOpinion ? { secondOpinion: extra.secondOpinion } : {}),
-    ...(extra?.noteCard ? { noteCard: extra.noteCard } : {}),
-    ...(extra?.ciContext ? { ciContext: extra.ciContext } : {}),
-    ...(extra?.internal ? { internal: true } : {}),
-    ...(extra?.natsu ? { natsu: true } : {}),
-    ...(extra?.intent ? { intent: extra.intent } : {}),
-    ...(extra?.appRequestId ? { appRequestId: extra.appRequestId } : {}),
-    ...(extra?.monoSessionCompletion
-      ? { monoSessionCompletion: extra.monoSessionCompletion }
-      : {}),
-  };
-}
-
-function turnModelFields(session: Session) {
-  const model = resolveModel(session.harness, session.model);
-  return {
-    turnModel: {
-      harness: session.harness,
-      id: session.model,
-      name: model.name,
-    },
-  };
-}
-
-export function appendUser(
-  session: Session,
-  text: string,
-  attachments: Attachment[] = [],
-  extra?: UserTurnExtra,
-): Session {
-  session = settlePendingApprovals(session);
-  return appendBlock(
-    { ...session, busy: true, turnReady: false },
-    {
-      id: crypto.randomUUID(),
-      role: "user",
-      text,
-      startedAt: Date.now(),
-      ...turnModelFields(session),
-      ...(attachments.length > 0 ? { attachments } : {}),
-      ...userTurnFields(extra),
-    },
-  );
-}
-
-/** Append a follow-up user message during an active turn without sealing streams. */
-export function appendSteerUser(
-  session: Session,
-  text: string,
-  attachments: Attachment[] = [],
-  extra?: UserTurnExtra,
-): Session {
-  return {
-    ...session,
-    busy: true,
-    blocks: [
-      ...session.blocks,
-      {
-        id: crypto.randomUUID(),
-        role: "user",
-        text,
-        sentAt: Date.now(),
-        ...turnModelFields(session),
-        ...(attachments.length > 0 ? { attachments } : {}),
-        ...userTurnFields(extra),
-      },
-    ],
-  };
-}
-
 export function stopStreaming(session: Session, endedAt = Date.now()): Session {
   const { backgroundTasks: _cleared, ...settled } =
     settlePendingApprovals(session);
@@ -628,59 +513,6 @@ function failStreaming(session: Session): Session {
       };
     }),
   };
-}
-
-/**
- * Harnesses without a structured plan event return their plan as the final
- * assistant message. Convert only that final message after the turn has
- * actually ended; progress commentary earlier in the turn must stay normal
- * assistant text.
- */
-export function promoteLastAssistantToPlan(
-  session: Session,
-  key?: string,
-): Session {
-  let lastUser = -1;
-  for (let index = session.blocks.length - 1; index >= 0; index -= 1) {
-    if (session.blocks[index].role === "user") {
-      lastUser = index;
-      break;
-    }
-  }
-
-  if (
-    session.blocks.some(
-      (block, index) => index > lastUser && block.role === "plan",
-    )
-  ) {
-    return session;
-  }
-
-  let assistant = -1;
-  for (let index = session.blocks.length - 1; index > lastUser; index -= 1) {
-    const block = session.blocks[index];
-    if (block.role === "assistant" && block.text.trim()) {
-      assistant = index;
-      break;
-    }
-  }
-  if (assistant < 0) return session;
-
-  const blocks = session.blocks.slice();
-  const block = blocks[assistant];
-  if (!isReviewablePlan(block.text)) return session;
-  blocks[assistant] = {
-    ...block,
-    role: "plan",
-    streaming: false,
-    plan: {
-      ...(key ? { key } : {}),
-      status: "ready",
-      originalText: block.text,
-      edited: false,
-    },
-  };
-  return { ...session, blocks };
 }
 
 function stopBlockProgress(block: Block): Block {

@@ -1,4 +1,3 @@
-import { TurnNotReadyError } from "../../core/types";
 import { approvalRequest } from "../../core/approvalRequest";
 import {
   modelContextWindow,
@@ -68,10 +67,7 @@ import type {
   CompactContextInput,
   HarnessEvent,
   HarnessSessionInput,
-  RewindLastTurnInput,
-  RewindLastTurnResult,
   SendTurnInput,
-  SteerTurnInput,
 } from "../../core/types";
 import {
   questionPromptTitle,
@@ -149,13 +145,6 @@ const cancelledThreads = new Set<string>();
 let resolveOpenCodeBinaryImpl: () => Promise<{ path: string }> =
   resolveOpenCodeBinary;
 
-/** Test seam. */
-export function setOpenCodeBinaryResolver(
-  fn: () => Promise<{ path: string }>,
-): void {
-  resolveOpenCodeBinaryImpl = fn;
-}
-
 export async function sendOpenCodeTurn(input: SendTurnInput): Promise<void> {
   let live: Live;
   try {
@@ -216,87 +205,6 @@ export async function compactOpenCodeContext(
       }
     });
   await live.turns;
-}
-
-export async function rewindOpenCodeLastTurn(
-  input: RewindLastTurnInput,
-): Promise<RewindLastTurnResult> {
-  let live: Live;
-  try {
-    live = await ensureLive(input);
-  } catch (error) {
-    cancelledThreads.delete(input.sessionId);
-    throw error;
-  }
-  if (cancelledThreads.delete(input.sessionId)) return { submitted: false };
-
-  live.onEvent = input.onEvent;
-  await live.turns;
-  if (live.activeTurn) {
-    throw new Error("Stop the current turn before editing the last message");
-  }
-
-  const messageID = await latestOpenCodeUserMessageId(live);
-  await live.client.revertSession(live.openCodeSessionId, messageID);
-  return { submitted: false };
-}
-
-async function latestOpenCodeUserMessageId(live: Live): Promise<string> {
-  const messages = await live.client.getMessages(live.openCodeSessionId);
-  const candidates = messages.flatMap((message) => {
-    const info = asRecord(message.info);
-    if (stringField(info, "role") !== "user") return [];
-    const id = stringField(info, "id");
-    if (!id) return [];
-    const created = asRecord(info?.time)?.created;
-    return [
-      {
-        id,
-        created:
-          typeof created === "number" && Number.isFinite(created)
-            ? created
-            : undefined,
-      },
-    ];
-  });
-  const timestamped = candidates.filter(
-    (candidate): candidate is { id: string; created: number } =>
-      candidate.created !== undefined,
-  );
-  const latest =
-    candidates.length > 0 && timestamped.length === candidates.length
-      ? timestamped.reduce((current, candidate) =>
-          candidate.created >= current.created ? candidate : current,
-        )
-      : candidates[candidates.length - 1];
-  if (!latest) {
-    throw new Error("OpenCode did not expose the last user message");
-  }
-  return latest.id;
-}
-
-export async function steerOpenCodeTurn(input: SteerTurnInput): Promise<void> {
-  const live = liveByThread.get(input.sessionId);
-  if (!live?.activeTurn) throw new TurnNotReadyError("No active turn to steer");
-
-  const parsed = parseOpenCodeModelSlug(nativeModelId(input.model));
-  if (!parsed) {
-    throw new Error(
-      "OpenCode models use provider/model ids. Wait for the catalog to load, then pick a model.",
-    );
-  }
-
-  const parts = toOpenCodePromptParts(input.text, input.attachments);
-  if (parts.length === 0) return;
-
-  await live.client.promptAsync({
-    sessionID: live.openCodeSessionId,
-    model: parsed,
-    agent: input.modelSettings?.agent,
-    variant: input.modelSettings?.variant,
-    parts,
-    delivery: "steer",
-  });
 }
 
 export function respondOpenCodeApproval(
@@ -1622,11 +1530,4 @@ function waitForServerUrl(
     };
     tick();
   });
-}
-
-/** Exported for tests. */
-export function __openCodeTestReset(): void {
-  liveByThread.clear();
-  resumeByThread.clear();
-  cancelledThreads.clear();
 }

@@ -1,9 +1,8 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { HarnessEvent } from "../../core/types";
 
 const sent: string[] = [];
 let onLine: ((line: string) => void) | undefined;
-let onExit: (() => void) | undefined;
 const execChild = vi.fn(async () => "");
 const killChild = vi.fn(async () => undefined);
 
@@ -16,18 +15,20 @@ vi.mock("../../core/child", () => ({
   watchChild: (
     _id: string,
     line: (value: string) => void,
-    exit: () => void,
   ) => {
     onLine = line;
-    onExit = exit;
   },
   writeChild: async (_id: string, line: string) => {
     sent.push(line);
   },
 }));
 
-const { runGrokTextPrompt, stopGrokTextPrompt, warmupGrokText } =
-  await import("./grokText");
+let runGrokTextPrompt: typeof import("./grokText").runGrokTextPrompt;
+// Each test starts with a fresh module, and so without a provider session.
+beforeEach(async () => {
+  vi.resetModules();
+  ({ runGrokTextPrompt } = await import("./grokText"));
+});
 
 function messages() {
   return sent.map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -53,14 +54,9 @@ async function waitFor(predicate: () => boolean, label: string) {
 beforeEach(() => {
   sent.length = 0;
   onLine = undefined;
-  onExit = undefined;
   execChild.mockReset();
   execChild.mockResolvedValue("");
   killChild.mockClear();
-});
-
-afterEach(async () => {
-  await stopGrokTextPrompt();
 });
 
 it("forwards Grok text deltas without duplicating snapshots", async () => {
@@ -188,60 +184,4 @@ it("deletes the temporary session when generation is cancelled", async () => {
     "/repo",
     "grok",
   );
-});
-
-it("cleans up warmup sessions before starting with a different model", async () => {
-  const warmup = warmupGrokText("/repo");
-  await openTextSession("550e8400-e29b-41d4-a716-446655440001");
-  await warmup;
-  sent.length = 0;
-
-  const result = runGrokTextPrompt({
-    cwd: "/repo",
-    model: "other-model",
-    prompt: "Generate text",
-  });
-  await openTextSession();
-  expect(execChild).toHaveBeenCalledWith(
-    "/fake/grok",
-    [
-      "--no-auto-update",
-      "sessions",
-      "delete",
-      "550e8400-e29b-41d4-a716-446655440001",
-    ],
-    "/repo",
-    "grok",
-  );
-  await waitFor(() => !!outbound("session/prompt"), "session/prompt");
-  reply("session/prompt", {});
-  await result;
-  expect(execChild).toHaveBeenCalledTimes(2);
-});
-
-it("cleans up its session even if the provider exits before teardown", async () => {
-  const warmup = warmupGrokText("/repo");
-  await openTextSession();
-  await warmup;
-  onExit?.();
-  await stopGrokTextPrompt();
-  expect(execChild).toHaveBeenCalledWith(
-    "/fake/grok",
-    [
-      "--no-auto-update",
-      "sessions",
-      "delete",
-      "550e8400-e29b-41d4-a716-446655440000",
-    ],
-    "/repo",
-    "grok",
-  );
-});
-
-it("does not pass an invalid provider session id to the cleanup command", async () => {
-  const warmup = warmupGrokText("/repo");
-  await openTextSession("--all");
-  await warmup;
-  await stopGrokTextPrompt();
-  expect(execChild).not.toHaveBeenCalled();
 });

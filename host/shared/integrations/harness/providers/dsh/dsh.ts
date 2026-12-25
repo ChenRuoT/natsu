@@ -18,12 +18,7 @@ import {
   writeHarnessAttachment,
 } from "../../core/child";
 import { JsonRpcError } from "../../core/jsonRpc";
-import type {
-  ApprovalDecision,
-  HarnessEvent,
-  SendTurnInput,
-  SteerTurnInput,
-} from "../../core/types";
+import type { ApprovalDecision, HarnessEvent, SendTurnInput } from "../../core/types";
 import {
   antigravitySessionCapabilities,
   asRecord,
@@ -189,10 +184,6 @@ export async function sendDshTurn(input: SendTurnInput): Promise<void> {
       turnsByThread.delete(input.sessionId);
     }
   }
-}
-
-export async function steerDshTurn(_input: SteerTurnInput): Promise<void> {
-  throw new Error("DeepSeek Harness does not support steering an in-flight turn");
 }
 
 export function respondDshApproval(

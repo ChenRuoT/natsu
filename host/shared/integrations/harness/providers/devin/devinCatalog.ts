@@ -1,8 +1,5 @@
-import { homeDir } from "../../../../platform/tauri/fs";
-import {
-  setHarnessModels,
-  type AgentModel,
-} from "../../../../features/sessions/model/models";
+import { homeDir } from "../../../../platform/homeDir";
+import { type AgentModel } from "../../../../features/sessions/model/models";
 import { killChild, unwatchChild, watchChild } from "../../core/child";
 import { JsonRpcClient } from "../../core/jsonRpc";
 import { sessionIdFromResult } from "../antigravity/antigravityProtocol";
@@ -20,23 +17,6 @@ const DISCOVERY_TIMEOUT_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const THOUGHT_PROBE_BUDGET_MS = 20_000;
 const MODEL_PROBE_TIMEOUT_MS = 5_000;
-
-let inflight: Promise<void> | null = null;
-
-export function refreshDevinCatalog(): Promise<void> {
-  if (inflight) return inflight;
-  inflight = discoverDevinModels()
-    .then((models) => {
-      if (models.length > 0) setHarnessModels("devin", models);
-    })
-    .catch((error: unknown) => {
-      console.debug("[natsu] devin catalog", error);
-    })
-    .finally(() => {
-      inflight = null;
-    });
-  return inflight;
-}
 
 /**
  * Devin's efforts differ per model and a session only shows the current

@@ -1,4 +1,3 @@
-import { setHarnessModels } from "../../../../features/sessions/model/models";
 import { AcpClient } from "../../core/acp";
 import { harnessScratchDir, killChild, unwatchChild, watchChild } from "../../core/child";
 import { sessionIdFromResult } from "../antigravity/antigravityProtocol";
@@ -7,23 +6,6 @@ import { dshModelsFromSession } from "./dshProtocol";
 
 const PROBE_ID = "natsu-dsh-probe";
 const REQUEST_TIMEOUT_MS = 20_000;
-let inflight: Promise<void> | null = null;
-
-export function refreshDshCatalog(): Promise<void> {
-  if (inflight) return inflight;
-  inflight = discoverDshModels()
-    .then((models) => {
-      if (models.length > 0) setHarnessModels("dsh", models);
-    })
-    .catch((error: unknown) => {
-      // Keep the last live catalog (or the startup seed) when dsh is offline.
-      console.debug("[natsu] dsh catalog", error);
-    })
-    .finally(() => {
-      inflight = null;
-    });
-  return inflight;
-}
 
 /**
  * Open a throwaway session in an empty scratch directory and read its model

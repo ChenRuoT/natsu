@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   CUSTOM_OPTION_ID,
-  buildQuestionReply,
-  questionIsComplete,
   questionPromptTitle,
   questionsFromUnknown,
   selectedAnswerLabels,
@@ -114,63 +112,5 @@ describe("question answers", () => {
         custom: { [question.id]: "c.ts" },
       }),
     ).toEqual(["c.ts"]);
-  });
-});
-
-describe("buildQuestionReply", () => {
-  const questions = questionsFromUnknown({
-    questions: [
-      {
-        question: "Language?",
-        header: "Language",
-        options: [{ label: "TypeScript" }, { label: "JavaScript" }],
-      },
-      {
-        question: "Which files?",
-        header: "Files",
-        multiSelect: true,
-        options: [{ label: "a.ts" }, { label: "b.ts" }],
-      },
-    ],
-  });
-  const language = questions[0]!;
-  const files = questions[1]!;
-
-  it("skips the whole prompt when no question was answered", () => {
-    expect(buildQuestionReply(questions, {}, {})).toEqual({ kind: "skipped" });
-    expect(questionIsComplete(language, {}, {})).toBe(false);
-  });
-
-  it("keeps answers for questions that were filled and drops skipped ones", () => {
-    expect(
-      buildQuestionReply(
-        questions,
-        { [files.id]: ["a.ts", "b.ts"] },
-        {},
-      ),
-    ).toEqual({
-      kind: "answered",
-      answers: { [files.id]: ["a.ts", "b.ts"] },
-    });
-  });
-
-  it("includes every completed question", () => {
-    expect(
-      buildQuestionReply(
-        questions,
-        {
-          [language.id]: [CUSTOM_OPTION_ID],
-          [files.id]: ["a.ts"],
-        },
-        { [language.id]: "Python" },
-      ),
-    ).toEqual({
-      kind: "answered",
-      answers: {
-        [language.id]: [CUSTOM_OPTION_ID],
-        [files.id]: ["a.ts"],
-      },
-      custom: { [language.id]: "Python" },
-    });
   });
 });

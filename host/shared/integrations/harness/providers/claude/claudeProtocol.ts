@@ -9,7 +9,7 @@ import {
   attachmentPathText,
   promptText,
 } from "../../../../features/sessions/model/attachments";
-import { parseResetTimestamp, SESSION_WINDOW_MINUTES, WEEKLY_WINDOW_MINUTES, type RateLimitWindow } from "../../../../features/providers/model/rateLimits";
+import { parseResetTimestamp } from "../../../../features/providers/model/rateLimits";
 import {
   isTaskListToolName,
   normalizeTaskListStatus,
@@ -27,7 +27,7 @@ import {
   titleFromToolInput,
 } from "../../core/preview";
 import { streamTextDelta } from "../../core/streamText";
-import type { ApprovalDecision, HarnessEvent } from "../../core/types";
+import type { ApprovalDecision } from "../../core/types";
 
 /** Claude Code versions that first ship Opus 5.5 / Opus 5 / Sonnet 5 / Fable 5 / Opus 4.8 / 4.7. */
 export const MINIMUM_CLAUDE_OPUS_5_5_VERSION = "2.1.280";
@@ -55,17 +55,6 @@ export type ClaudeControlRequest = {
   toolName?: string;
   input?: Record<string, unknown>;
   toolUseId?: string;
-};
-
-export type ClaudeMappedLine = {
-  events: HarnessEvent[];
-  sessionId?: string;
-  control?: ClaudeControlRequest;
-  cancelRequestId?: string;
-  turnCompleted?: {
-    status: "completed" | "failed" | "interrupted" | "cancelled";
-    error?: string;
-  };
 };
 
 export type ClaudeCliSettings = {
@@ -498,24 +487,6 @@ export function turnStatusFromResult(rec: Record<string, unknown>): {
   if (joined.includes("cancel")) return { status: "cancelled" };
   const error = errors.find((item) => !item.startsWith("[ede_diagnostic]"));
   return { status: "failed", error: error ?? "Claude turn failed." };
-}
-
-export type ClaudeUsageWindows = Partial<Record<"session" | "weekly", RateLimitWindow>>;
-
-export function claudeUsageWindows(rec: Record<string, unknown>): ClaudeUsageWindows {
-  const info = asRecord(rec.rate_limit_info);
-  const unified = asRecord(info?.unifiedWindows);
-  const windows: ClaudeUsageWindows = {};
-  for (const [key, type, windowMinutes] of [
-    ["session", "five_hour", SESSION_WINDOW_MINUTES],
-    ["weekly", "seven_day", WEEKLY_WINDOW_MINUTES],
-  ] as const) {
-    const window = asRecord(unified?.[type]) ?? (info?.rateLimitType === type ? info : null);
-    const fraction = window?.utilization;
-    if (typeof fraction !== "number" || !Number.isFinite(fraction) || fraction < 0 || fraction > 1) continue;
-    windows[key] = { windowMinutes, usedPercent: fraction * 100, resetsAt: parseResetTimestamp(window?.resetsAt) };
-  }
-  return windows;
 }
 
 /**

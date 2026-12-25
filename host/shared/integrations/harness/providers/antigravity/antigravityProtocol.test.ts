@@ -1,35 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { harnessSupportsAttachments, RUNTIME_MODES } from "../../../../features/sessions/model/session";
-import { ATTACHMENT_ONLY_PROMPT } from "../../../../features/sessions/model/attachments";
+import { RUNTIME_MODES } from "../../../../features/sessions/model/session";
 import * as antigravity from "./antigravityProtocol";
 
 const providers = [
   { id: "antigravity", protocol: antigravity, mode: antigravity.antigravityModeId,
-    blocks: antigravity.antigravityPromptBlocks,
     modes: ["default", "accept-edits", "auto", "default"], plan: "plan" },
 ] as const;
 
-describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, modes, plan }) => {
+describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, modes, plan }) => {
   it("maps every runtime mode and overrides full access for planning", () => {
     const advertised = ["default", "accept-edits", "auto", "plan"];
     expect(RUNTIME_MODES.map((runtimeMode) => mode(runtimeMode, false, advertised))).toEqual(modes);
     for (const runtimeMode of RUNTIME_MODES) expect(mode(runtimeMode, true, advertised)).toBe(plan);
     expect(mode("auto", false, ["default"])).toBe("default");
     expect(mode("supervised", false, [])).toBeUndefined();
-  });
-
-  it("delivers image-only prompts and leaves attachments enabled", () => {
-    const image = {
-      id: "image", name: "image.png", kind: "image", mimeType: "image/png",
-      size: 4, data: "aGV5",
-    } as const;
-    expect(harnessSupportsAttachments(id)).toBe(true);
-    expect(blocks("", [image])).toEqual([
-      { type: "text", text: ATTACHMENT_ONLY_PROMPT },
-      { type: "image", mimeType: "image/png", data: "aGV5" },
-    ]);
-    expect(blocks(" hi ")).toEqual([{ type: "text", text: "hi" }]);
-    expect(blocks("  ")).toEqual([]);
   });
 
   it("extracts session IDs and rejects malformed IDs", () => {

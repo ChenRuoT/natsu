@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { newSession, type Block } from "../../sessions/model/session";
+import { type Block } from "../../sessions/model/session";
+import { newSession } from "../../../testSession";
 import { mobileTranscript } from "./mobileTranscript";
 
 const at = Date.UTC(2026, 9, 13, 9);

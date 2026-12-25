@@ -1,4 +1,4 @@
-import { t as tNow } from "../../../shared/i18n/i18n";
+import { t as tNow } from "../../../i18n/i18n";
 import { monoReactionBlocks } from "../../monos/model/monoReaction";
 import {
   launchAnchors,

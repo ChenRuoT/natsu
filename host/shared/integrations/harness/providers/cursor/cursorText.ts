@@ -36,29 +36,6 @@ type LiveText = {
 let live: LiveText | null = null;
 let turns: Promise<void> = Promise.resolve();
 
-export async function stopCursorTextPrompt(childId?: string): Promise<void> {
-  await dropLive();
-  if (childId && childId !== TEXT_CHILD_ID) {
-    unwatchChild(childId);
-    await killChild(childId).catch(() => undefined);
-  }
-}
-
-/** Start the shared text ACP process in the background so the first prompt is fast. */
-export function warmupCursorText(cwd: string): Promise<void> {
-  if (!cwd || cwd === "~") return Promise.resolve();
-  const run = turns
-    .catch(() => undefined)
-    .then(async () => {
-      await ensureLive(cwd);
-    });
-  turns = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run.catch(() => undefined);
-}
-
 /** Cursor ACP turn in ask mode. Reuses a warm `cursor-agent acp` process. */
 export async function runCursorTextPrompt(input: {
   cwd: string;

@@ -1,4 +1,3 @@
-import { TurnNotReadyError } from "../../core/types";
 import { acpApprovalRequest } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
@@ -34,7 +33,6 @@ import type {
   HarnessEvent,
   HarnessSessionInput,
   SendTurnInput,
-  SteerTurnInput,
 } from "../../core/types";
 
 type Live = {
@@ -112,19 +110,6 @@ export async function sendHermesTurn(input: SendTurnInput): Promise<void> {
     }
     throw error;
   }
-}
-
-/** Hermes redirects a concurrent text prompt, or queues it when redirect is unavailable. */
-export async function steerHermesTurn(input: SteerTurnInput): Promise<void> {
-  const live = liveByThread.get(input.sessionId);
-  if (!live) throw new TurnNotReadyError("No active Hermes Agent session");
-  const blocks = hermesPromptBlocks(input.text, input.attachments);
-  if (blocks.length === 0) return;
-  await live.acp.request(
-    "session/prompt",
-    { sessionId: live.acpSessionId, prompt: blocks },
-    CONTROL_TIMEOUT_MS,
-  );
 }
 
 export function respondHermesApproval(

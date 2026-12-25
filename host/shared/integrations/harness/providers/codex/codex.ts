@@ -1,4 +1,3 @@
-import { TurnNotReadyError } from "../../core/types";
 import { approvalRequest } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import { sameProviderAccountId } from "../../../../features/providers/model/providerAccounts";
@@ -37,10 +36,7 @@ import {
   type CodexTurnUsage,
 } from "./codexProtocol";
 import { JsonRpcClient, type JsonRpcId } from "../../core/jsonRpc";
-import {
-  deleteGeneratedImages,
-  saveGeneratedImage,
-} from "../../../../platform/tauri/fs";
+import { deleteGeneratedImages, saveGeneratedImage } from "../../../../platform/generatedImages";
 import {
   codexAsyncQuestions,
   codexAsyncQuestionResponse,
@@ -55,10 +51,7 @@ import type {
   CompactContextInput,
   HarnessEvent,
   HarnessSessionInput,
-  RewindLastTurnInput,
-  RewindLastTurnResult,
   SendTurnInput,
-  SteerTurnInput,
 } from "../../core/types";
 
 type ApprovalOutcome = ApprovalDecision | "cancelled";
@@ -156,13 +149,6 @@ const cancelledThreads = new Set<string>();
 let resolveCodexBinaryImpl: () => Promise<{ path: string }> =
   resolveCodexBinary;
 
-/** Test seam. */
-export function setCodexBinaryResolver(
-  fn: () => Promise<{ path: string }>,
-): void {
-  resolveCodexBinaryImpl = fn;
-}
-
 export async function sendCodexTurn(input: SendTurnInput): Promise<void> {
   let live: Live;
   try {
@@ -220,99 +206,6 @@ export async function compactCodexContext(
       }
     });
   await live.turns;
-}
-
-export async function rewindCodexLastTurn(
-  input: RewindLastTurnInput,
-): Promise<RewindLastTurnResult> {
-  // An ephemeral helper has no native turn to revert after its process exits.
-  if (input.ephemeral && !hasLiveCodexSession(input.sessionId, true)) {
-    return { submitted: false };
-  }
-  let live: Live;
-  try {
-    live = await ensureLive(input);
-  } catch (error) {
-    cancelledThreads.delete(input.sessionId);
-    throw error;
-  }
-  if (cancelledThreads.delete(input.sessionId)) return { submitted: false };
-
-  live.onEvent = input.onEvent;
-  await live.turns;
-  if (live.activeTurnId) {
-    throw new Error("Stop the current turn before editing the last message");
-  }
-
-  const beforeTurnId = await lastUserTurnId(live, input.providerTurnId);
-  await live.rpc.request("thread/revert", {
-    threadId: live.threadId,
-    beforeTurnId,
-  });
-  return { submitted: false };
-}
-
-async function lastUserTurnId(
-  live: Live,
-  providerTurnId?: string,
-): Promise<string> {
-  const exact = providerTurnId?.trim();
-  if (exact) return exact;
-
-  const page = await live.rpc.request<{ data?: unknown[] }>(
-    "thread/turns/list",
-    {
-      threadId: live.threadId,
-      limit: 100,
-      sortDirection: "desc",
-      itemsView: "summary",
-    },
-  );
-  const turns = Array.isArray(page.data) ? page.data : [];
-  const userTurn = turns.find((candidate) => {
-    const turn = asRecord(candidate);
-    return (
-      Array.isArray(turn?.items) &&
-      turn.items.some(
-        (item) => stringField(asRecord(item), "type") === "userMessage",
-      )
-    );
-  });
-  const latest = asRecord(userTurn);
-  const turnId = stringField(latest, "id");
-  if (!turnId) throw new Error("Codex did not expose a user turn id to edit");
-  return turnId;
-}
-
-export async function steerCodexTurn(input: SteerTurnInput): Promise<void> {
-  const live = liveByThread.get(input.sessionId);
-  if (!live) throw new TurnNotReadyError("No active Codex session");
-  const turnId = live.activeTurnId;
-  if (!turnId) throw new TurnNotReadyError("No active turn to steer");
-
-  const params = buildTurnSteerParams({
-    threadId: live.threadId,
-    expectedTurnId: turnId,
-    prompt: input.text.trim() || undefined,
-    attachments: input.attachments,
-  });
-  if (
-    !params.input ||
-    (Array.isArray(params.input) && params.input.length === 0)
-  ) {
-    return;
-  }
-
-  try {
-    await live.rpc.request("turn/steer", params);
-  } catch (error) {
-    if (live.activeTurnId !== turnId)
-      throw new TurnNotReadyError(
-        "The Codex turn ended before the follow-up arrived",
-      );
-    throw error;
-  }
-  live.onEvent({ type: "turn.started", providerTurnId: turnId });
 }
 
 export function respondCodexApproval(
@@ -475,16 +368,6 @@ export function bindCodexSession(
     cwd,
     providerAccountId,
   });
-}
-
-export async function migrateMonoCodexSession(input: {
-  sessionId: string;
-  threadId: string;
-  cwd: string;
-  providerAccountId?: string;
-}): Promise<void> {
-  const { path } = await resolveCodexBinaryImpl();
-  await prepareCodexMonoContext({ ...input, path, migrationOnly: true });
 }
 
 /** Ephemeral context exists only while its app-server is alive. */
@@ -1649,15 +1532,4 @@ function autoApproval(
   // auto-accept-edits: auto file changes, ask for commands.
   if (kind === "file-change") return "allow";
   return null;
-}
-
-/** Exported for tests. */
-export function __codexTestReset(): void {
-  liveByThread.clear();
-  resumeByThread.clear();
-  cancelledThreads.clear();
-}
-
-export function __codexTestResumeMap(): Map<string, Resume> {
-  return resumeByThread;
 }

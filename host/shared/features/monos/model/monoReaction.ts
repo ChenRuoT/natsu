@@ -24,12 +24,6 @@ function partialReaction(block: Block): boolean {
     : text.startsWith(OPEN) && !text.includes("</");
 }
 
-/** How a reply reads outside the chat, such as in a notification. */
-export function monoReplyText(text: string): string {
-  const emoji = monoReaction(text);
-  return emoji ? `Reacted ${emoji} to your message` : text;
-}
-
 const reacted = new WeakMap<Block, Map<string, Block>>();
 /** The same copy each time, so unchanged turns keep their identity. */
 function withReaction(block: Block, emoji: string, key: keyof Block): Block {

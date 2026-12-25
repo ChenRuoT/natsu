@@ -8,16 +8,11 @@ import {
   isWeakToolTitle,
 } from "../../../integrations/harness/core/preview";
 import { leafName } from "../../files/model/fileName";
-import {
-  displayPath,
-  pathKey,
-  resolveWorkspacePath,
-} from "../../../shared/lib/paths";
+import { displayPath } from "../../../lib/paths";
 import { INTERRUPT_MESSAGE } from "./inFlight";
-import type { Block, ToolPreview } from "./session";
-import { allModels } from "./models";
+import type { Block } from "./session";
 import { natsuWorkSummary } from "./natsuToolCall";
-import { t as tNow, type TFunction } from "../../../shared/i18n/i18n";
+import { t as tNow, type TFunction } from "../../../i18n/i18n";
 
 export type ToolCallState = "pending" | "accepted" | "rejected";
 
@@ -206,129 +201,6 @@ export function proseSummary(text: string): string {
 }
 
 /**
- * Canonical verb for a write-preview row, so edits read as "Edit src/app.ts"
- * alongside "Read" and "Find". Harnesses phrase these in past tense, hence the
- * doubled-up forms.
- */
-export function editVerb(label: string): string {
-  const word = label.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-  if (/^(delete|deleted|remove|removed)$/.test(word)) return "Delete";
-  if (/^(move|moved|rename|renamed)$/.test(word)) return "Move";
-  if (/^(create|created|add|added|new)$/.test(word)) return "Create";
-  if (/^(write|wrote|writing)$/.test(word)) return "Write";
-  return "Edit";
-}
-
-export type ToolCallDisplay = {
-  action?: string;
-  target?: string;
-  fileName: string;
-  filePath?: string;
-  isFile: boolean;
-  /**
-   * False when a write preview's own path resolves to a different file than
-   * `filePath` - the label showed one file, but the preview would diff
-   * another. A row like this must fall back to the plain file control rather
-   * than a diff for the wrong file.
-   */
-  previewMatchesFile: boolean;
-};
-
-/**
- * Parses a tool call row's label into the action/target shown on screen, and
- * resolves the file path a click should open. The opened path is always
- * derived from `target` (what the user reads), never from `preview.path` on
- * its own - those two can disagree (e.g. two files sharing a SKILL.md name,
- * one under the project and one under a provider's own skills folder), and
- * opening a path the label never showed is confusing at best.
- */
-export function resolveToolCallDisplay(
-  label: string,
-  preview: ToolPreview | undefined,
-  cwd: string | undefined,
-): ToolCallDisplay {
-  const parts = label.match(/^(Read|Find|Skill|List|Edit|Write)\s+(.+)$/);
-  const labelVerb = parts?.[1];
-  const labelTarget = parts?.[2];
-  // A write preview carries the path itself, so edits get the same verb + file
-  // chip as reads rather than falling through to a raw label.
-  const writeTarget =
-    preview?.kind === "write"
-      ? preview.path
-        ? displayPath(preview.path, cwd)
-        : preview.fileName
-      : undefined;
-  const isFileVerb = (verb: string | undefined) =>
-    verb === "Read" || verb === "List" || verb === "Edit" || verb === "Write";
-  // A file-verb's captured target is only trustworthy as a path when it
-  // looks like one. Harnesses sometimes phrase these in plain English (e.g.
-  // "Edit dependency versions"), and treating that phrase itself as a
-  // filename both fails to resolve and shoulders out a real path the write
-  // preview already has.
-  const trustedLabelTarget =
-    labelTarget &&
-    (!isFileVerb(labelVerb) || !!resolveWorkspacePath(labelTarget, cwd))
-      ? labelTarget
-      : undefined;
-  const action =
-    labelVerb ??
-    (writeTarget ? editVerb(label) : undefined) ??
-    (/^read$/i.test(label.trim()) && (preview?.path || preview?.fileName)
-      ? "Read"
-      : /^find$/i.test(label.trim()) && preview?.query
-        ? "Find"
-        : /^list$/i.test(label.trim()) && (preview?.path || preview?.fileName)
-          ? "List"
-          : /^skill$/i.test(label.trim())
-            ? "Skill"
-            : undefined);
-  const target =
-    trustedLabelTarget ??
-    writeTarget ??
-    (action === "Read" ||
-    action === "List" ||
-    action === "Edit" ||
-    action === "Write"
-      ? preview?.path
-        ? displayPath(preview.path, cwd)
-        : preview?.fileName
-      : action === "Find"
-        ? preview?.query
-        : undefined);
-  if (!action || !target) {
-    return { fileName: "file", isFile: false, previewMatchesFile: true };
-  }
-  const isFile = action !== "Find" && action !== "Skill";
-  const fileName =
-    preview?.fileName ||
-    target
-      .replace(/[/\\]+$/, "")
-      .split(/[/\\]/)
-      .filter(Boolean)
-      .pop() ||
-    "file";
-  // Resolve from `target`, not `preview.path`, so the file that opens always
-  // matches the path the row displays.
-  const filePath = resolveWorkspacePath(target, cwd);
-  // A write preview's own path can still disagree with `target` (e.g. two
-  // files sharing a SKILL.md name). When it does, the preview would render a
-  // diff for a file other than the one the row opens, so callers must not
-  // show it as this row's diff.
-  const hasWritePreviewPath = preview?.kind === "write" && !!preview.path;
-  const previewPath = hasWritePreviewPath
-    ? resolveWorkspacePath(displayPath(preview.path as string, cwd), cwd)
-    : undefined;
-  // A write preview with a path that failed to resolve, or a target that
-  // failed to resolve, is not a confirmed match - it is unknown, and an
-  // unknown match must not render as if it were one. Only "no write preview
-  // path at all" defaults to true, since there is then nothing to disagree.
-  const previewMatchesFile = !hasWritePreviewPath
-    ? true
-    : !!previewPath && !!filePath && pathKey(previewPath) === pathKey(filePath);
-  return { action, target, fileName, filePath, isFile, previewMatchesFile };
-}
-
-/**
  * User turns, with handoffs and habit updates sitting on their own row. `managed` is for
  * a worker's own transcript, where the app-written turns are the orchestrator
  * talking to it — the whole prompt side of that conversation, and the only
@@ -372,23 +244,6 @@ function groupTranscriptTurns(
   }
   if (current.length > 0) turns.push(current);
   return turns;
-}
-
-/**
- * A message sent mid-turn opens a turn of its own in `groupTurns`, but it
- * joined the turn already running: when that turn started.
- */
-export function joinedTurnStart(
-  turns: Block[][],
-  index: number,
-): number | undefined {
-  for (let i = index; i >= 0; i--) {
-    const first = turns[i]?.[0];
-    if (first?.role !== "user") return undefined;
-    if (first.startedAt != null) return first.startedAt;
-    if (first.sentAt == null) return undefined;
-  }
-  return undefined;
 }
 
 /** The hidden turn the app writes when a session a Mono launched finishes. */
@@ -650,28 +505,6 @@ function withoutSupersededInitialThinking(blocks: Block[]): Block[] {
   return [...blocks.slice(0, start), ...blocks.slice(end)];
 }
 
-/** The leading reasoning-only activity shown before the first response arrives. */
-export function initialThinkingIndex(items: TurnItem[]): number {
-  for (let index = 0; index < items.length; index += 1) {
-    const item = items[index];
-    if (
-      item.type === "block" &&
-      (item.block.role === "user" || item.block.role === "system")
-    ) {
-      continue;
-    }
-    if (
-      item.type === "activity" &&
-      item.blocks.length > 0 &&
-      item.blocks.every(isThinkingBlock)
-    ) {
-      return index;
-    }
-    return -1;
-  }
-  return -1;
-}
-
 function isIgnoredTurnBlock(block: Block): boolean {
   // Keep thinking as a step in the group, so a long think does not read as
   // the agent having stalled.
@@ -694,28 +527,6 @@ export function turnCopyText(blocks: Block[]): string {
 }
 
 /**
- * The activity group a settled turn hangs its "Worked for" line on: the last
- * one, which sits right above the final answer.
- */
-export function lastActivityIndex(items: TurnItem[]): number {
-  for (let index = items.length - 1; index >= 0; index -= 1) {
-    if (items[index].type === "activity") return index;
-  }
-  return -1;
-}
-
-/** True while a tool in this turn is still running or waiting on the user. */
-export function activityStillRunning(blocks: Block[]): boolean {
-  return blocks.some(
-    (block) =>
-      (isToolBlock(block) &&
-        !isHiddenTool(block) &&
-        toolCallState(block) === "pending") ||
-      needsApproval(block),
-  );
-}
-
-/**
  * A delegated run: the tool call that spawned a subagent. One still waiting on
  * you is not one yet — it stays in the work trail, where its approval controls
  * are.
@@ -726,62 +537,6 @@ export function isSubagentBlock(block: Block): boolean {
     !needsApproval(block) &&
     isAgentTool(block.tool?.kind, block.text || block.tool?.title)
   );
-}
-
-/**
- * The whole brief a run was spawned with. Providers put the instructions here,
- * so this can be a paragraph; it belongs on a tooltip, not on a row.
- */
-export function subagentBrief(block: Block, t: TFunction = tNow): string {
-  const name =
-    block.agentRun?.name?.trim() ||
-    (block.text || block.tool?.title || "").trim();
-  const stripped = name
-    .replace(/^(?:agent|task|subagent)\b[\s:·-]*/i, "")
-    .trim();
-  return stripped || t("sessions.transcriptActivity.subagent");
-}
-
-/** Past this a name stops being a name and starts being the brief again. */
-const MAX_SUBAGENT_NAME = 56;
-
-/**
- * What to call a run on its row. A row is one line next to a live status, so
- * take the brief's first sentence and cap it on a word — the full text stays
- * one hover away.
- */
-export function subagentName(block: Block): string {
-  const brief = subagentBrief(block);
-  const sentence = (brief.match(/^[^.!?]*[.!?]?/)?.[0] ?? brief).trim();
-  const name = sentence || brief;
-  if (name.length <= MAX_SUBAGENT_NAME) return name;
-  const cut = name.slice(0, MAX_SUBAGENT_NAME);
-  const space = cut.lastIndexOf(" ");
-  const trimmed = space > MAX_SUBAGENT_NAME / 2 ? cut.slice(0, space) : cut;
-  return `${trimmed.replace(/[\s,;:]+$/, "")}\u2026`;
-}
-
-export function subagentModelName(block: Block): string | undefined {
-  const id = block.agentRun?.model?.trim();
-  if (!id || /^(?:auto|default|inherit|unspecified)$/i.test(id))
-    return undefined;
-  return (
-    allModels().find((model) => model.id === id || model.nativeId === id)
-      ?.name ?? id
-  );
-}
-
-/**
- * What a delegated run handed back: its report, or the reason it died. The
- * provider puts both in the tool result, so a finished run always has the one
- * thing worth reading at the end of its trail.
- */
-export function subagentReport(
-  block: Block,
-  detail = block.tool?.detail,
-): string | undefined {
-  if (toolCallState(block) === "pending") return undefined;
-  return detail?.trim() || undefined;
 }
 
 /** A failed delegated call must stay visible even when the work trail folds. */
@@ -1247,28 +1002,4 @@ function isFoldableItem(item: TurnItem): boolean {
  */
 export function firstFoldableIndex(items: TurnItem[]): number {
   return items.findIndex(isFoldableItem);
-}
-
-/** Every block inside a fold, work and commentary alike. */
-export function foldedBlocks(items: TurnItem[], fold: WorkFold): Block[] {
-  return items.slice(fold.start, fold.end + 1).flatMap((item) =>
-    item.type === "block"
-      ? [item.block]
-      : // Delegated runs keep their own rows, so they are not part of what
-        // the fold summarises.
-        item.type === "subagents"
-        ? []
-        : item.blocks,
-  );
-}
-
-/** True when a nested scroller should consume this wheel, not the parent. */
-export function nestedScrollAbsorbsWheel(
-  el: { scrollTop: number; scrollHeight: number; clientHeight: number },
-  deltaY: number,
-): boolean {
-  if (el.scrollHeight <= el.clientHeight + 1) return false;
-  const atTop = el.scrollTop <= 0;
-  const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
-  return (deltaY < 0 && !atTop) || (deltaY > 0 && !atBottom);
 }

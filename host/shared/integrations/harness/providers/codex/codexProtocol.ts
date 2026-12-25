@@ -15,7 +15,7 @@ import {
   normalizeImageMime,
   promptText,
 } from "../../../../features/sessions/model/attachments";
-import { displayPath } from "../../../../shared/lib/paths";
+import { displayPath } from "../../../../lib/paths";
 import { normalizeTaskListStatus } from "../../../../features/sessions/model/taskList";
 import {
   composeToolTitle,

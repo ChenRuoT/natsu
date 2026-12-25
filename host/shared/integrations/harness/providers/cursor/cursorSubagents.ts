@@ -1,10 +1,5 @@
-import type { Session } from "../../../../features/sessions/model/session";
 import { isTaskListToolName } from "../../../../features/sessions/model/taskList";
-import { applyHarnessEvent } from "../../core/apply";
-import {
-  readStoredCursorSubagentRuns,
-  type StoredCursorSubagentRun,
-} from "./cursorStore";
+import { type StoredCursorSubagentRun } from "./cursorStore";
 import {
   extractToolPreview,
   formatAgentType,
@@ -97,31 +92,6 @@ export function cursorSubagentEvents(
     });
   }
   return events;
-}
-
-/** Reopen older Cursor rows with the work already saved in their child stores. */
-export async function recoverCursorSubagents(
-  session: Session,
-): Promise<Session> {
-  if (session.harness !== "cursor" || !session.providerSessionId)
-    return session;
-  const rows = session.blocks.filter(
-    (block) => block.tool?.kind === "agent" && block.tool.callId,
-  );
-  if (!rows.length) return session;
-  const runs = await readStoredCursorSubagentRuns(
-    session.providerSessionId,
-    rows.map((row) => row.tool!.callId!).slice(-256),
-  ).catch(() => []);
-  const titles = new Map(
-    rows.map((row) => [row.tool!.callId, row.tool!.title ?? row.text]),
-  );
-  for (const run of runs) {
-    if (!titles.has(run.toolCallId)) continue;
-    for (const event of cursorSubagentEvents(run, titles.get(run.toolCallId)))
-      session = applyHarnessEvent(session, event);
-  }
-  return session;
 }
 
 export function kindFromCursorToolName(

@@ -4,14 +4,7 @@ import {
   isProseBlock,
   type TurnItem,
 } from "../../sessions/model/transcriptActivity";
-import {
-  HARNESSES,
-  sessionDraftBlock,
-  sessionNeedsInput,
-  type Block,
-  type MonoSpawnedSession,
-  type Session,
-} from "../../sessions/model/session";
+import { HARNESSES, type Block, type MonoSpawnedSession } from "../../sessions/model/session";
 
 export function sanitizeMonoSpawnedSessions(
   value: unknown,
@@ -42,31 +35,6 @@ export function sanitizeMonoSpawnedSessions(
       });
   }
   return [...result.values()];
-}
-
-/** Record accepted launches and follow-ups; retries never duplicate a card. */
-export function recordMonoSpawnedSession(
-  mono: Session,
-  turnId: string,
-  launched: MonoSpawnedSession,
-): Session {
-  const index = mono.blocks.findIndex(
-    (block) => block.id === turnId && block.role === "user",
-  );
-  if (index < 0) return mono;
-  const block = mono.blocks[index];
-  if (
-    block.monoSpawnedSessions?.some(
-      (entry) => entry.sessionId === launched.sessionId,
-    )
-  )
-    return mono;
-  const blocks = mono.blocks.slice();
-  blocks[index] = {
-    ...block,
-    monoSpawnedSessions: [...(block.monoSpawnedSessions ?? []), launched],
-  };
-  return { ...mono, blocks };
 }
 
 type SessionReceipt = {
@@ -185,21 +153,6 @@ export function monoSpawnedSessions(
 /** Where a launched session stands, for its card in the Mono's chat. */
 export type LaunchedSessionState =
   "working" | "input" | "draft" | "failed" | "stopped" | "done";
-
-export type LaunchedSessionView = {
-  state: LaunchedSessionState;
-  title: string;
-};
-
-export function launchedSessionState(session: Session): LaunchedSessionState {
-  if (sessionNeedsInput(session)) return "input";
-  if (session.busy) return "working";
-  if (sessionDraftBlock(session)) return "draft";
-  const notice = session.blocks[session.blocks.length - 1]?.notice;
-  if (notice === "error") return "failed";
-  if (notice === "interrupt") return "stopped";
-  return "done";
-}
 
 /**
  * Where a turn's launched sessions go: each after the first reply that came

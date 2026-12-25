@@ -88,25 +88,6 @@ function pickTextServiceTier(
   return value || undefined;
 }
 
-export async function stopCodexTextPrompt(): Promise<void> {
-  await dropLive();
-}
-
-/** Start the shared Codex app-server in the background so the first prompt is fast. */
-export function warmupCodexText(cwd: string): Promise<void> {
-  if (!cwd || cwd === "~") return Promise.resolve();
-  const run = turns
-    .catch(() => undefined)
-    .then(async () => {
-      await ensureLive({ cwd });
-    });
-  turns = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run.catch(() => undefined);
-}
-
 /** Codex app-server turn that reuses a warm process, like Cursor text generation. */
 export async function runCodexTextPrompt(
   input: TextPromptInput,

@@ -29,12 +29,7 @@ import {
   turnMetricsFromPromptResult,
   type SessionConfigOption,
 } from "./antigravityProtocol";
-import type {
-  ApprovalDecision,
-  HarnessEvent,
-  SendTurnInput,
-  SteerTurnInput,
-} from "../../core/types";
+import type { ApprovalDecision, HarnessEvent, SendTurnInput } from "../../core/types";
 
 type SessionSetupResult = {
   sessionId?: string;
@@ -206,10 +201,6 @@ export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
       turnsByThread.delete(input.sessionId);
     }
   }
-}
-
-export async function steerAntigravityTurn(_input: SteerTurnInput): Promise<void> {
-  throw new Error("Antigravity does not support steering an in-flight turn");
 }
 
 export function respondAntigravityApproval(

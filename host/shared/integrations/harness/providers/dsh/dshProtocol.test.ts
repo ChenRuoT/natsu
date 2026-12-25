@@ -3,7 +3,6 @@ import type { Attachment } from "../../../../features/sessions/model/session";
 import { permissionRequestFromAcp } from "../antigravity/antigravityProtocol";
 import {
   dshAcceptsImages,
-  dshCurrentSelection,
   dshError,
   dshEventsFromUpdate,
   dshModelKey,
@@ -11,7 +10,6 @@ import {
   dshModelValue,
   dshPromptBlocks,
   dshToolKind,
-  dshVersionTooOld,
   DSH_API_KEY_HELP,
   isDshMissingApiKey,
   isMissingDshSession,
@@ -144,13 +142,6 @@ describe("dsh models", () => {
     ]);
     expect(dshModelsFromSession({})).toEqual([]);
   });
-
-  it("reports the session's current selection", () => {
-    expect(dshCurrentSelection(SESSION_NEW)).toEqual({
-      model: "deepseek-official/deepseek-v4-flash",
-      effort: "high",
-    });
-  });
 });
 
 describe("dsh prompts", () => {
@@ -192,12 +183,5 @@ describe("dsh errors and versions", () => {
   it("recognizes a conversation dsh can no longer resume", () => {
     expect(isMissingDshSession(new Error("Invalid params: session is not resumable: 0000"))).toBe(true);
     expect(isMissingDshSession(new Error("Invalid params: unknown model option: nope"))).toBe(false);
-  });
-
-  it("flags versions older than the supported ACP server", () => {
-    expect(dshVersionTooOld("0.2.1-rc.3")).toBeNull();
-    expect(dshVersionTooOld("0.2.2-rc.2")).toBeNull();
-    expect(dshVersionTooOld("0.1.9")).toBe("0.1.9");
-    expect(dshVersionTooOld("garbage")).toBeNull();
   });
 });

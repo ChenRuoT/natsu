@@ -3,31 +3,19 @@ import type { Block } from "./session";
 import { INTERRUPT_MESSAGE } from "./inFlight";
 import {
   activityPhaseTitle,
-  activityStillRunning,
   buildActivityPhases,
-  editVerb,
   firstFoldableIndex,
   foldableWork,
-  foldedBlocks,
   groupMonoChatTurns,
   groupMonoTurnItems,
   groupMonoTurns,
   groupTurnItems,
   groupTurns,
-  joinedTurnStart,
-  initialThinkingIndex,
-  lastActivityIndex,
   monoTurnRuns,
-  nestedScrollAbsorbsWheel,
   proseSummary,
-  resolveToolCallDisplay,
-  isSubagentBlock,
-  subagentBrief,
   subagentFailureSummary,
-  subagentName,
   toolCallLabel,
   turnCopyText,
-  subagentModelName,
   workKind,
   workSummaryLine,
 } from "./transcriptActivity";
@@ -452,43 +440,6 @@ describe("groupTurnItems", () => {
     expect(items[0].blocks.map((block) => block.id)).toEqual(["a", "b", "c"]);
   });
 
-  it("hides provider todo calls in favor of the shared tasks block", () => {
-    const tasks: Block = {
-      id: "tasks",
-      role: "tasks",
-      text: "[~] Implement",
-      taskList: {
-        items: [{ text: "Implement", status: "in_progress" }],
-      },
-    };
-    expect(
-      groupTurnItems([
-        {
-          id: "todo-tool",
-          role: "tool",
-          text: "Update TODOs",
-          tool: {
-            kind: "tasks",
-            title: "Update TODOs",
-            status: "completed",
-          },
-        },
-        tasks,
-      ]),
-    ).toEqual([{ type: "block", block: tasks }]);
-    expect(
-      activityStillRunning([
-        {
-          id: "todo-tool",
-          role: "tool",
-          text: "Update TODOs",
-          streaming: true,
-          tool: { kind: "tasks", status: "pending" },
-        },
-      ]),
-    ).toBe(false);
-  });
-
   it("folds edits into the activity stack", () => {
     const items = groupTurnItems([shell("a"), edit("b"), shell("c")]);
     expect(items).toHaveLength(1);
@@ -597,22 +548,6 @@ describe("groupTurnItems", () => {
       { type: "activity", blocks: [{ id: "t1" }] },
     ]);
   });
-
-  it("identifies leading reasoning while the first prose is pending", () => {
-    const thinking = groupTurnItems([
-      { id: "u", role: "user", text: "Investigate it" },
-      thought("r1"),
-      thought("r2"),
-    ]);
-    expect(initialThinkingIndex(thinking)).toBe(1);
-
-    const toolActivity = groupTurnItems([
-      { id: "u", role: "user", text: "Investigate it" },
-      thought("r1"),
-      read("t1"),
-    ]);
-    expect(initialThinkingIndex(toolActivity)).toBe(-1);
-  });
 });
 
 describe("turnCopyText", () => {
@@ -711,35 +646,6 @@ describe("groupTurns", () => {
       ["h1"],
       ["u2"],
     ]);
-  });
-});
-
-describe("joinedTurnStart", () => {
-  it("times messages sent mid-turn from the turn they joined", () => {
-    const turns = groupTurns([
-      { id: "u1", role: "user", text: "go", startedAt: 1_000 },
-      { id: "a1", role: "assistant", text: "working" },
-      { id: "s1", role: "user", text: "also this", sentAt: 5_000 },
-      { id: "s2", role: "user", text: "and this", sentAt: 6_000 },
-      { id: "a2", role: "assistant", text: "on it" },
-    ]);
-    expect(
-      turns.map((turn) => joinedTurnStart(turns, turns.indexOf(turn))),
-    ).toEqual([1_000, 1_000, 1_000]);
-  });
-
-  it("does not reach across a handoff or into a turn without a start", () => {
-    const handoff = groupTurns([
-      { id: "u1", role: "user", text: "go", startedAt: 1_000 },
-      { id: "h1", role: "handoff", text: "Goal: go" },
-      { id: "s1", role: "user", text: "also", sentAt: 5_000 },
-    ]);
-    expect(joinedTurnStart(handoff, 2)).toBeUndefined();
-    const plain = groupTurns([
-      { id: "u1", role: "user", text: "old turn" },
-      { id: "s1", role: "user", text: "also", sentAt: 5_000 },
-    ]);
-    expect(joinedTurnStart(plain, 1)).toBeUndefined();
   });
 });
 
@@ -1093,59 +999,6 @@ describe("the subagent stack", () => {
       "subagents",
     ]);
   });
-
-  it("folds across a stack, so the turn's status line stays at the top", () => {
-    const items = groupTurnItems([
-      { id: "lead", role: "assistant", text: "Running two reviews." },
-      agent("a1"),
-      shell("s1"),
-      { id: "answer", role: "assistant", text: "Both agree." },
-    ]);
-    const fold = foldableWork(items);
-
-    expect(fold).toBeDefined();
-    // The stack does not cut the fold short: it starts at the turn's first
-    // work, which is where the "working for" line sits.
-    expect(fold!.start).toBe(0);
-    expect(items.slice(fold!.start, fold!.end + 1).map((i) => i.type)).toEqual([
-      "block",
-      "subagents",
-      "activity",
-    ]);
-    // The stack keeps its own rows, so it is not part of what the fold
-    // collapses or summarises.
-    expect(foldedBlocks(items, fold!).map((block) => block.id)).toEqual([
-      "lead",
-      "s1",
-    ]);
-  });
-
-  it("shortens a run named with its whole brief, keeping the brief intact", () => {
-    const briefed = agent(
-      "a1",
-      "Independently review the current repository's recent changes for correctness and regressions. Inspect the uncommitted diff.",
-    );
-
-    expect(subagentName(briefed)).toBe(
-      "Independently review the current repository's recent\u2026",
-    );
-    expect(subagentName(briefed).length).toBeLessThanOrEqual(57);
-    expect(subagentBrief(briefed)).toContain("Inspect the uncommitted diff.");
-  });
-
-  it("names a run from its description, without the tool's own prefix", () => {
-    expect(subagentName(agent("a1", "Task: Correctness review"))).toBe(
-      "Correctness review",
-    );
-    expect(
-      subagentName({
-        ...agent("a1", "Explore"),
-        agentRun: { name: "Quality review", steps: [] },
-      }),
-    ).toBe("Quality review");
-    expect(isSubagentBlock(agent("a1"))).toBe(true);
-    expect(isSubagentBlock(shell("s1"))).toBe(false);
-  });
 });
 
 describe("the settled work trail", () => {
@@ -1201,72 +1054,6 @@ describe("the settled work trail", () => {
     );
   });
 
-  it("keeps a failed run on its own row once settled, outside the fold", () => {
-    const items = groupTurnItems(
-      [
-        { id: "u", role: "user", text: "go" },
-        shell("t1"),
-        agent("ag", "Correctness review"),
-        {
-          id: "dead",
-          role: "tool",
-          text: "Quality review",
-          tool: { kind: "agent", title: "Quality review", status: "failed" },
-        },
-        shell("t2"),
-        { id: "done", role: "assistant", text: "It could not finish." },
-      ],
-      { settled: true },
-    );
-    expect(items.map((item) => item.type)).toEqual([
-      "block",
-      "activity",
-      "subagents",
-      "activity",
-      "block",
-    ]);
-    // The fold spans the failed run's row, which the transcript parks under
-    // the fold line rather than collapsing into it — so the reason it died
-    // stays one click away, exactly as it was while live.
-    const fold = foldableWork(items)!;
-    expect(fold).toEqual({ start: 1, end: 3 });
-    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual([
-      "t1",
-      "ag",
-      "t2",
-    ]);
-  });
-
-  it("spans the whole trail once settled, status rows and notes included", () => {
-    const items = groupTurnItems(
-      [
-        { id: "u", role: "user", text: "go" },
-        shell("t1"),
-        status("st"),
-        shell("t2"),
-        irc("i1"),
-        irc("i2"),
-        shell("t3"),
-        { id: "done", role: "assistant", text: "All set." },
-      ],
-      { settled: true },
-    );
-    const fold = foldableWork(items);
-    expect(fold).toEqual({ start: 1, end: 1 });
-    const folded = foldedBlocks(items, fold!);
-    expect(folded.map((block) => block.id)).toEqual([
-      "t1",
-      "st",
-      "t2",
-      "i1",
-      "i2",
-      "t3",
-    ]);
-    const summary = workSummaryLine(folded);
-    expect(summary).toBe("Ran 3 commands · 2 notes");
-    expect(summary).not.toContain("Advisor reviewed");
-  });
-
   it("leaves notes that arrive after the answer as their own trail under it", () => {
     const items = groupTurnItems(
       [
@@ -1294,136 +1081,6 @@ describe("the settled work trail", () => {
     expect(phases[0].kind).toBe("note");
     expect(activityPhaseTitle(phases[0])).toBe("2 notes");
     expect(workKind(trailing.blocks)).toBe("note");
-  });
-
-  it("keeps the answer Claude yielded with above what a background task wakes it to say", () => {
-    const background: Block = {
-      ...shell("bg"),
-      tool: {
-        kind: "shell",
-        title: "bash ls",
-        status: "completed",
-        background: true,
-      },
-    };
-    const items = groupTurnItems(
-      [
-        { id: "u", role: "user", text: "go" },
-        shell("t1"),
-        { id: "note", role: "assistant", text: "Updating the state file." },
-        shell("t2"),
-        { id: "answer", role: "assistant", text: "Two new findings." },
-        background,
-        {
-          id: "late",
-          role: "assistant",
-          text: "Stray command, nothing to do.",
-        },
-      ],
-      { settled: true },
-    );
-    const fold = foldableWork(items)!;
-    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual([
-      "t1",
-      "note",
-      "t2",
-    ]);
-    expect(items.slice(fold.end + 1).map((item) => item.type)).toEqual([
-      "block",
-      "activity",
-      "block",
-    ]);
-  });
-
-  it("keeps a yielded answer visible when status precedes the background tool", () => {
-    const items = groupTurnItems(
-      [
-        shell("before"),
-        { id: "answer", role: "assistant", text: "The initial answer." },
-        status("after-yield"),
-        {
-          ...shell("background"),
-          tool: { kind: "shell", background: true, status: "completed" },
-        },
-        { id: "late", role: "assistant", text: "The follow-up." },
-      ],
-      { settled: true },
-    );
-    const fold = foldableWork(items)!;
-    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual([
-      "before",
-    ]);
-    expect(items.slice(fold.end + 1).map((item) => item.type)).toEqual([
-      "block",
-      "activity",
-      "block",
-    ]);
-  });
-
-  it("lets the settled fold reach across an interjection that stops it live", () => {
-    const turn: Block[] = [
-      { id: "u", role: "user", text: "go" },
-      shell("t1"),
-      note("mid", "Halfway there."),
-      irc("i1"),
-      shell("t2"),
-      note("done", "All set."),
-    ];
-    // Live: the interjection stands alone and bounds the fold.
-    expect(foldableWork(groupTurnItems(turn))).toEqual({ start: 4, end: 4 });
-    // Settled: it joins the trail and the fold spans the turn's work.
-    const items = groupTurnItems(turn, { settled: true });
-    const fold = foldableWork(items)!;
-    expect(fold).toEqual({ start: 1, end: 3 });
-    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual([
-      "t1",
-      "mid",
-      "i1",
-      "t2",
-    ]);
-  });
-
-  it("never counts a status row as running work", () => {
-    expect(activityStillRunning([status("st")])).toBe(false);
-    expect(
-      activityStillRunning([
-        shell("done"),
-        status("st"),
-        status("st2", "Working on it"),
-      ]),
-    ).toBe(false);
-  });
-
-  it("keeps an error outside the trail after a completed call, live or settled", () => {
-    const turn: Block[] = [
-      { id: "u", role: "user", text: "go" },
-      shell("t1"),
-      {
-        id: "e1",
-        role: "system",
-        text: "Provider connection lost",
-        notice: "error",
-      },
-      { id: "done", role: "assistant", text: "It failed." },
-    ];
-    for (const options of [undefined, { settled: false }, { settled: true }]) {
-      const items = groupTurnItems(turn, options);
-      expect(items.map((item) => item.type)).toEqual([
-        "block",
-        "activity",
-        "block",
-        "block",
-      ]);
-      expect(items[2]).toMatchObject({ type: "block", block: { id: "e1" } });
-      // And on the bare sequence — user, done call, error — all the same.
-      expect(
-        groupTurnItems(turn.slice(0, 3), options).map((item) => item.type),
-      ).toEqual(["block", "activity", "block"]);
-    }
-    // And the fold the answer puts away stops short of the error's row.
-    const items = groupTurnItems(turn, { settled: true });
-    const fold = foldableWork(items)!;
-    expect(foldedBlocks(items, fold).map((block) => block.id)).toEqual(["t1"]);
   });
 
   it("keeps a persisted interrupt outside the trail even without the tag", () => {
@@ -1455,23 +1112,6 @@ describe("the settled work trail", () => {
 
 describe("foldableWork", () => {
   const items = (blocks: Block[]) => groupTurnItems(blocks);
-
-  it("folds the work the agent has already answered for", () => {
-    const turn = items([
-      { id: "u", role: "user", text: "go" },
-      shell("c1"),
-      note("n1", "Checking the other half now."),
-      shell("c2"),
-      { id: "done", role: "assistant", text: "All set." },
-    ]);
-    const fold = foldableWork(turn);
-    expect(fold).toEqual({ start: 1, end: 3 });
-    expect(foldedBlocks(turn, fold!).map((block) => block.id)).toEqual([
-      "c1",
-      "n1",
-      "c2",
-    ]);
-  });
 
   it("leaves work the agent has not answered for alone", () => {
     expect(
@@ -1509,47 +1149,12 @@ describe("foldableWork", () => {
     expect(foldableWork(turn)).toEqual({ start: 3, end: 3 });
   });
 
-  it("uses an interjection as a hard boundary between answered work phases", () => {
-    const turn = items([
-      shell("before"),
-      note("answer", "The complete answer."),
-      {
-        id: "advisor",
-        role: "system",
-        text: "Check the fallback.",
-        interjection: { customType: "advisor", severity: "nit" },
-      },
-      shell("after"),
-      note("ack", "Checked."),
-    ]);
-    const fold = foldableWork(turn)!;
-
-    expect(fold).toEqual({ start: 3, end: 3 });
-    expect(foldedBlocks(turn, fold).map((block) => block.id)).toEqual([
-      "after",
-    ]);
-  });
-
   it("leaves an approval attached to earlier work outside the fold", () => {
     const turn = items([
       shell("pending", "pending", { requestId: 1 }),
       note("n1", "I need permission to run that command."),
     ]);
     expect(foldableWork(turn)).toBeUndefined();
-  });
-
-  it("does not swallow an earlier approval when later work folds", () => {
-    const turn = items([
-      shell("pending", "pending", { requestId: 1 }),
-      note("n1", "Checking something else meanwhile."),
-      shell("finished"),
-      note("n2", "That check passed."),
-    ]);
-    const fold = foldableWork(turn)!;
-    expect(foldedBlocks(turn, fold).map((block) => block.id)).toEqual([
-      "n1",
-      "finished",
-    ]);
   });
 
   it("folds work normally once its approval has been resolved", () => {
@@ -1578,27 +1183,6 @@ describe("foldableWork", () => {
         ]),
       ),
     ).toBeUndefined();
-  });
-});
-
-describe("lastActivityIndex", () => {
-  it("points at the fold that sits under the final answer", () => {
-    const items = groupTurnItems([
-      { id: "u", role: "user", text: "go" },
-      shell("a"),
-      { id: "p", role: "plan", text: "## Plan" },
-      shell("b"),
-      { id: "done", role: "assistant", text: "Done." },
-    ]);
-    expect(lastActivityIndex(items)).toBe(3);
-  });
-
-  it("returns -1 for a turn that ran no tools", () => {
-    expect(
-      lastActivityIndex(
-        groupTurnItems([{ id: "a", role: "assistant", text: "Hi." }]),
-      ),
-    ).toBe(-1);
   });
 });
 
@@ -1662,207 +1246,6 @@ describe("toolCallLabel", () => {
   });
 });
 
-describe("editVerb", () => {
-  it("canonicalises past-tense harness phrasing", () => {
-    expect(editVerb("Edited src/App.tsx")).toBe("Edit");
-    expect(editVerb("Deleted src/old.ts")).toBe("Delete");
-    expect(editVerb("Renamed src/a.ts")).toBe("Move");
-    expect(editVerb("Created src/new.ts")).toBe("Create");
-    expect(editVerb("Wrote src/new.ts")).toBe("Write");
-  });
-
-  it("falls back to Edit for unknown phrasing", () => {
-    expect(editVerb("Patching src/App.tsx")).toBe("Edit");
-    expect(editVerb("")).toBe("Edit");
-  });
-});
-
-describe("resolveToolCallDisplay", () => {
-  it("opens the exact path shown in the label, even when preview.path disagrees", () => {
-    // Two skills named SKILL.md: one under the provider's own skills folder
-    // (what the label names, from issue #322) and one under the project's
-    // .claude/skills that a preview field points at instead.
-    const label = "Read /Users/dev/.codex/skills/zuse/SKILL.md";
-    const preview = {
-      kind: "read" as const,
-      path: "/Users/dev/project/.claude/skills/custom-skill/SKILL.md",
-      fileName: "SKILL.md",
-    };
-    const result = resolveToolCallDisplay(label, preview, "/Users/dev/project");
-    expect(result.target).toBe("/Users/dev/.codex/skills/zuse/SKILL.md");
-    expect(result.filePath).toBe(result.target);
-    expect(result.filePath).not.toBe(preview.path);
-  });
-
-  it("still resolves from preview.path when the label carries no literal path", () => {
-    const preview = {
-      kind: "read" as const,
-      path: "/Users/dev/project/src/App.tsx",
-      fileName: "App.tsx",
-    };
-    const result = resolveToolCallDisplay(
-      "Read",
-      preview,
-      "/Users/dev/project",
-    );
-    expect(result.target).toBe("src/App.tsx");
-    expect(result.filePath).toBe("/Users/dev/project/src/App.tsx");
-  });
-
-  it("falls back to the raw label when there is no recognisable action", () => {
-    const result = resolveToolCallDisplay(
-      "Thinking",
-      undefined,
-      "/Users/dev/project",
-    );
-    expect(result.action).toBeUndefined();
-    expect(result.target).toBeUndefined();
-  });
-
-  it("flags a write preview whose own path disagrees with the label's file", () => {
-    // Same two-SKILL.md situation as above, but for a write: the row must
-    // still open the label's file, and must not show it a diff meant for the
-    // other one.
-    const label = "Edit /Users/dev/.codex/skills/zuse/SKILL.md";
-    const preview = {
-      kind: "write" as const,
-      path: "/Users/dev/project/.claude/skills/custom-skill/SKILL.md",
-      fileName: "SKILL.md",
-    };
-    const result = resolveToolCallDisplay(label, preview, "/Users/dev/project");
-    expect(result.filePath).toBe("/Users/dev/.codex/skills/zuse/SKILL.md");
-    expect(result.previewMatchesFile).toBe(false);
-  });
-
-  it("keeps the write preview when its path agrees with the label's file", () => {
-    const label = "Edit src/App.tsx";
-    const preview = {
-      kind: "write" as const,
-      path: "/Users/dev/project/src/App.tsx",
-      fileName: "App.tsx",
-    };
-    const result = resolveToolCallDisplay(label, preview, "/Users/dev/project");
-    expect(result.filePath).toBe("/Users/dev/project/src/App.tsx");
-    expect(result.previewMatchesFile).toBe(true);
-  });
-
-  it("keeps the write preview when the label carries no literal path of its own", () => {
-    const preview = {
-      kind: "write" as const,
-      path: "/Users/dev/project/src/App.tsx",
-      fileName: "App.tsx",
-    };
-    const result = resolveToolCallDisplay(
-      "Write",
-      preview,
-      "/Users/dev/project",
-    );
-    expect(result.previewMatchesFile).toBe(true);
-  });
-
-  it("falls back to the write preview's path when the label's target is plain English, not a filename", () => {
-    // A harness can phrase an edit's label as a description ("dependency
-    // versions") rather than a path. That description does not look like a
-    // file, so the row must still open and diff the preview's real file
-    // instead of failing to resolve anything.
-    const label = "Edit dependency versions";
-    const preview = {
-      kind: "write" as const,
-      path: "/Users/dev/project/package.json",
-      fileName: "package.json",
-    };
-    const result = resolveToolCallDisplay(label, preview, "/Users/dev/project");
-    expect(result.target).toBe("package.json");
-    expect(result.filePath).toBe("/Users/dev/project/package.json");
-    expect(result.previewMatchesFile).toBe(true);
-  });
-
-  it("still trusts a label's own path over the write preview when it looks like a file", () => {
-    const label = "Edit /Users/dev/.codex/skills/zuse/SKILL.md";
-    const preview = {
-      kind: "write" as const,
-      path: "/Users/dev/project/.claude/skills/custom-skill/SKILL.md",
-      fileName: "SKILL.md",
-    };
-    const result = resolveToolCallDisplay(label, preview, "/Users/dev/project");
-    expect(result.target).toBe("/Users/dev/.codex/skills/zuse/SKILL.md");
-  });
-
-  it("does not treat an unresolved write-preview path as a confirmed match", () => {
-    // The preview's own path is relative and cwd is unknown here, so it
-    // cannot be resolved at all - that is not the same as it agreeing with
-    // the label's file, and must not be shown as though it were.
-    const label = "Edit /Users/dev/project/src/App.tsx";
-    const preview = {
-      kind: "write" as const,
-      path: "src/App.tsx",
-      fileName: "App.tsx",
-    };
-    const result = resolveToolCallDisplay(label, preview, undefined);
-    expect(result.filePath).toBe("/Users/dev/project/src/App.tsx");
-    expect(result.previewMatchesFile).toBe(false);
-  });
-
-  it("trusts a label target with a line:column suffix over a disagreeing write preview", () => {
-    // "main.ts:12" does not end in ".ts" once the location suffix is
-    // counted, so a plain extension check on the label text alone rejects
-    // it. resolveWorkspacePath already strips that suffix, so the trust
-    // check must go through it instead of looksLikeFilePath directly.
-    const label = "Edit src/main.ts:12";
-    const preview = {
-      kind: "write" as const,
-      path: "/Users/dev/project/other.ts",
-      fileName: "other.ts",
-    };
-    const result = resolveToolCallDisplay(label, preview, "/Users/dev/project");
-    expect(result.target).toBe("src/main.ts:12");
-    expect(result.filePath).toBe("/Users/dev/project/src/main.ts");
-    expect(result.previewMatchesFile).toBe(false);
-  });
-
-  it("trusts a Windows-style label target ending in an extensionless filename", () => {
-    // Backslash separators mean looksLikeFilePath's own "/" check never
-    // fires, and "Dockerfile" alone has no dot extension - resolving through
-    // resolveWorkspacePath (which normalises slashes first) is what makes
-    // this recognisable as a real path instead of plain English.
-    const label = "Read C:\\repo\\docker\\Dockerfile";
-    const result = resolveToolCallDisplay(label, undefined, "C:/repo");
-    expect(result.target).toBe("C:\\repo\\docker\\Dockerfile");
-    expect(result.filePath).toBe("C:/repo/docker/Dockerfile");
-  });
-});
-
-describe("nestedScrollAbsorbsWheel", () => {
-  const overflowing = {
-    scrollTop: 40,
-    scrollHeight: 200,
-    clientHeight: 80,
-  };
-
-  it("lets the parent handle the wheel when the list does not overflow", () => {
-    expect(
-      nestedScrollAbsorbsWheel(
-        { scrollTop: 0, scrollHeight: 80, clientHeight: 80 },
-        -20,
-      ),
-    ).toBe(false);
-  });
-
-  it("consumes scrolling that still has room inside the list", () => {
-    expect(nestedScrollAbsorbsWheel(overflowing, -20)).toBe(true);
-    expect(nestedScrollAbsorbsWheel(overflowing, 20)).toBe(true);
-  });
-
-  it("releases the wheel at the edges so the transcript can take over", () => {
-    expect(
-      nestedScrollAbsorbsWheel({ ...overflowing, scrollTop: 0 }, -20),
-    ).toBe(false);
-    expect(
-      nestedScrollAbsorbsWheel({ ...overflowing, scrollTop: 120 }, 20),
-    ).toBe(false);
-  });
-});
-
 describe("proseSummary", () => {
   it("reduces a paragraph to one plain line", () => {
     expect(
@@ -1876,20 +1259,5 @@ describe("proseSummary", () => {
     expect(
       proseSummary("```ts\nconst a = 1;\n```\n\n- Ran [checks](x.md)"),
     ).toBe("Ran checks");
-  });
-});
-
-describe("subagent model labels", () => {
-  it("keeps unknown model IDs and leaves unspecified models blank", () => {
-    const row = (model?: string): Block => ({
-      id: "agent",
-      role: "tool",
-      text: "Review",
-      agentRun: { name: "Review", model, steps: [] },
-    });
-    expect(subagentModelName(row("claude-haiku-4-5"))).toBe("Haiku 4.5");
-    expect(subagentModelName(row("custom-model-v2"))).toBe("custom-model-v2");
-    for (const model of [undefined, "", "auto", "inherit", "default"])
-      expect(subagentModelName(row(model))).toBeUndefined();
   });
 });

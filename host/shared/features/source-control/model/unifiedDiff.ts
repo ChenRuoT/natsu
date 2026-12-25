@@ -19,8 +19,6 @@ export type UnifiedBlock =
   | { kind: "hunk"; lines: UnifiedLine[]; pos?: number }
   | { kind: "fold"; id: string; lines: UnifiedLine[] };
 
-export type FoldReveal = { start: number; end: number };
-
 export type UnifiedFileDiff = {
   additions: number;
   deletions: number;
@@ -46,14 +44,6 @@ export function buildUnifiedFile(
     lines,
     blocks: foldUnifiedLines(lines, context),
   };
-}
-
-export function blocksFromLines(
-  lines: readonly UnifiedLine[],
-  context = UNIFIED_CONTEXT_DEFAULT,
-): UnifiedBlock[] {
-  const copy = lines.map((line) => ({ ...line }));
-  return foldUnifiedLines(copy, context);
 }
 
 export function foldUnifiedLines(
@@ -100,20 +90,6 @@ export function foldUnifiedLines(
     });
   }
   return blocks;
-}
-
-export function revealedFold(
-  total: number,
-  reveal: FoldReveal | undefined,
-): { head: number; tail: number; hidden: number } {
-  const start = Math.max(0, Math.min(reveal?.start ?? 0, total));
-  const remaining = total - start;
-  const end = Math.max(0, Math.min(reveal?.end ?? 0, remaining));
-  return {
-    head: start,
-    tail: end,
-    hidden: total - start - end,
-  };
 }
 
 function unifiedLinesFromTexts(original: string, current: string): UnifiedLine[] {

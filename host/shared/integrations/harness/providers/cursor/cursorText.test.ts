@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { HarnessEvent } from "../../core/types";
 
 const sent: string[] = [];
@@ -17,8 +17,12 @@ vi.mock("../../core/child", () => ({
   },
 }));
 
-const { runCursorTextPrompt, stopCursorTextPrompt } =
-  await import("./cursorText");
+let runCursorTextPrompt: typeof import("./cursorText").runCursorTextPrompt;
+// Each test starts with a fresh module, and so without a provider session.
+beforeEach(async () => {
+  vi.resetModules();
+  ({ runCursorTextPrompt } = await import("./cursorText"));
+});
 
 function messages() {
   return sent.map((line) => JSON.parse(line) as Record<string, unknown>);
@@ -44,10 +48,6 @@ async function waitFor(predicate: () => boolean, label: string) {
 beforeEach(() => {
   sent.length = 0;
   onLine = undefined;
-});
-
-afterEach(async () => {
-  await stopCursorTextPrompt();
 });
 
 it("forwards Cursor text deltas without duplicating snapshots", async () => {

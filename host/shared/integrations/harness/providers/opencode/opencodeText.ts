@@ -51,24 +51,6 @@ let live: LiveText | null = null;
 let turns: Promise<void> = Promise.resolve();
 let serverUrl = "";
 
-export async function stopOpenCodeTextPrompt(): Promise<void> {
-  await dropLive();
-}
-
-export function warmupOpenCodeText(cwd: string): Promise<void> {
-  if (!cwd || cwd === "~") return Promise.resolve();
-  const run = turns
-    .catch(() => undefined)
-    .then(async () => {
-      await ensureLive(cwd);
-    });
-  turns = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run.catch(() => undefined);
-}
-
 export async function runOpenCodeTextPrompt(input: {
   cwd: string;
   model?: string;

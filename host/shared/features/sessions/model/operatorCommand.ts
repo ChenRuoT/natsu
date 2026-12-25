@@ -1,26 +1,4 @@
-import type { BuiltinSkill } from "../../skills/model/skills";
 import type { Block } from "./session";
-
-export const OPERATOR_COMMAND: BuiltinSkill = {
-  kind: "builtin",
-  name: "operator",
-  invocation: "operator",
-  description:
-    "Give this thread access to Natsu sessions, folders, and notes.",
-  scope: "builtin",
-  source: "natsu",
-};
-
-/** Activate app access with a leading composer command. */
-export function consumeOperatorCommand(text: string): {
-  text: string;
-  matched: boolean;
-} {
-  // Keep the old spellings as unlisted aliases for existing drafts and threads.
-  const match = text.match(/^\s*\/(?:operator|mono|natsu)(?=\s|$)\s*/i);
-  if (!match) return { text, matched: false };
-  return { text: text.slice(match[0].length), matched: true };
-}
 
 const LEGACY_COMMAND = /^\s*\/(?:mono|natsu)(?=\s|$)\s*/i;
 
@@ -43,8 +21,4 @@ export function operatorUserPrompt(block: Block): string {
     block.text.slice(legacy[0].length).trim() ||
     "Explain what you can do in Natsu with the app CLI."
   );
-}
-
-export function operatorEnabledInThread(blocks: Block[]): boolean {
-  return blocks.some(isOperatorUserTurn);
 }

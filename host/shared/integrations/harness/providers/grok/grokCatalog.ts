@@ -1,5 +1,4 @@
-import { homeDir } from "../../../../platform/tauri/fs";
-import { setHarnessModels } from "../../../../features/sessions/model/models";
+import { homeDir } from "../../../../platform/homeDir";
 import { AcpClient } from "../../core/acp";
 import {
   execChild,
@@ -26,23 +25,6 @@ const CLIENT_CAPABILITIES = {
   fs: { readTextFile: false, writeTextFile: false },
   terminal: false,
 };
-
-let inflight: Promise<void> | null = null;
-
-export function refreshGrokCatalog(): Promise<void> {
-  if (inflight) return inflight;
-  inflight = discoverGrokModels()
-    .then((models) => {
-      if (models.length > 0) setHarnessModels("grok", models);
-    })
-    .catch((error: unknown) => {
-      console.debug("[natsu] grok catalog", error);
-    })
-    .finally(() => {
-      inflight = null;
-    });
-  return inflight;
-}
 
 export async function discoverGrokModels(workingDirectory?: string) {
   const fromAcp = await discoverViaAcp(workingDirectory).catch((error: unknown) => {

@@ -36,7 +36,6 @@ import type {
   HarnessEvent,
   HarnessSessionInput,
   SendTurnInput,
-  SteerTurnInput,
 } from "../../core/types";
 import { questionPromptTitle, type UserQuestionReply } from "../../../../features/sessions/model/userQuestion";
 
@@ -147,10 +146,6 @@ export async function compactGrokContext(
       }
     });
   await live.turns;
-}
-
-export async function steerGrokTurn(_input: SteerTurnInput): Promise<void> {
-  throw new Error("Grok Build does not support steering an in-flight turn");
 }
 
 export function respondGrokApproval(

@@ -3,7 +3,7 @@ import {
   t as tNow,
   type MessageKey,
   type TFunction,
-} from "../../../shared/i18n/i18n";
+} from "../../../i18n/i18n";
 
 export type NatsuToolCall = {
   action: string;

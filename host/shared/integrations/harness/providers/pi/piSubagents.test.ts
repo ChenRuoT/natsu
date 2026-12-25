@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { piSubagentEvents } from "./piSubagents";
 import { applyHarnessEvent } from "../../core/apply";
-import { newSession } from "../../../../features/sessions/model/session";
+import { newSession } from "../../../../testSession";
 import type { HarnessEvent } from "../../core/types";
 
 function apply(events: HarnessEvent[]) {

@@ -1,8 +1,5 @@
-import { homeDir } from "../../../../platform/tauri/fs";
-import {
-  setHarnessModels,
-  type AgentModel,
-} from "../../../../features/sessions/model/models";
+import { homeDir } from "../../../../platform/homeDir";
+import { type AgentModel } from "../../../../features/sessions/model/models";
 import {
   killChild,
   spawnChild,
@@ -20,25 +17,6 @@ const DISCOVERY_TIMEOUT_MS = 45_000;
 const PI_STARTUP_WINDOW_MS = 5_000;
 const PI_CATALOG_QUIET_MS = 1_000;
 const PI_CATALOG_POLL_MS = 500;
-
-const inflight = new Map<string, Promise<void>>();
-
-function refreshCatalog(flavor: PiFlavor): Promise<void> {
-  const running = inflight.get(flavor.id);
-  if (running) return running;
-  const run = discoverModels(flavor)
-    .then((models) => {
-      if (models.length > 0) setHarnessModels(flavor.id, models);
-    })
-    .catch((error: unknown) => {
-      console.debug(`[natsu] ${flavor.id} catalog`, error);
-    })
-    .finally(() => {
-      inflight.delete(flavor.id);
-    });
-  inflight.set(flavor.id, run);
-  return run;
-}
 
 /**
  * Probe models in the supplied directory, or the user's home directory.
@@ -146,14 +124,6 @@ async function discoverModels(flavor: PiFlavor, workingDirectory?: string) {
     if (timeout !== undefined) clearTimeout(timeout);
     await stop();
   }
-}
-
-export function refreshPiCatalog(): Promise<void> {
-  return refreshCatalog(PI_FLAVOR);
-}
-
-export function refreshOmpCatalog(): Promise<void> {
-  return refreshCatalog(OMP_FLAVOR);
 }
 
 export function discoverPiModels(workingDirectory: string) {

@@ -1,5 +1,4 @@
 import type { TaskListItem, TaskListItemStatus } from "./session";
-import { t as tNow, type TFunction } from "../../../shared/i18n/i18n";
 
 export function isTaskListToolName(value: string): boolean {
   const name = value.trim().toLowerCase().replace(/[\s_-]+/g, "");
@@ -60,52 +59,11 @@ export function taskListText(items: TaskListItem[]): string {
     .join("\n");
 }
 
-/** Read task snapshots persisted before task lists had their own block role. */
-export function legacyTaskListFromText(text: string): TaskListItem[] | null {
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (lines.length === 0) return null;
-  const items = lines.map((line) => {
-    const match = line.match(/^\[([xX ~…-])\]\s+(.+)$/);
-    if (!match) return null;
-    return {
-      text: match[2].trim(),
-      status: statusFromLegacyMark(match[1]),
-    } satisfies TaskListItem;
-  });
-  return items.every((item): item is TaskListItem => item !== null)
-    ? items
-    : null;
-}
-
-export function taskListProgressLabel(
-  items: TaskListItem[],
-  t: TFunction = tNow,
-): string {
-  const completed = items.filter((item) => item.status === "completed").length;
-  const actionable = items.filter((item) => item.status !== "cancelled").length;
-  if (actionable > 0 && completed === actionable)
-    return t("sessions.taskList.complete");
-  return t("sessions.taskList.progress", {
-    completed,
-    total: actionable || items.length,
-  });
-}
-
 function taskListMark(status: TaskListItemStatus): string {
   if (status === "completed") return "[x]";
   if (status === "in_progress") return "[~]";
   if (status === "cancelled") return "[-]";
   return "[ ]";
-}
-
-function statusFromLegacyMark(mark: string): TaskListItemStatus {
-  if (mark.toLowerCase() === "x") return "completed";
-  if (mark === "~" || mark === "…") return "in_progress";
-  if (mark === "-") return "cancelled";
-  return "pending";
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {

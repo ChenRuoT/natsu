@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { HarnessEvent } from "../../core/types";
 
 let onStdout: ((line: string) => void) | undefined;
@@ -49,8 +49,12 @@ vi.mock("../../core/child", () => ({
   },
 }));
 
-const { runOpenCodeTextPrompt, stopOpenCodeTextPrompt } =
-  await import("./opencodeText");
+let runOpenCodeTextPrompt: typeof import("./opencodeText").runOpenCodeTextPrompt;
+// Each test starts with a fresh module, and so without a provider session.
+beforeEach(async () => {
+  vi.resetModules();
+  ({ runOpenCodeTextPrompt } = await import("./opencodeText"));
+});
 
 async function waitFor(predicate: () => boolean, label: string) {
   for (let index = 0; index < 200; index += 1) {
@@ -102,10 +106,6 @@ beforeEach(() => {
   finishPrompt = undefined;
   promptStarted = false;
   harnessHttp.mockClear();
-});
-
-afterEach(async () => {
-  await stopOpenCodeTextPrompt();
 });
 
 it("forwards only incremental OpenCode assistant text", async () => {

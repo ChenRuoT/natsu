@@ -3,7 +3,7 @@ import { AcpSubagents } from "./acpSubagents";
 import { eventsFromAcpUpdate as fxEvents } from "../providers/fx/fxProtocol";
 import { eventsFromAcpUpdate as grokEvents } from "../providers/grok/grokProtocol";
 import { applyHarnessEvent } from "./apply";
-import { newSession } from "../../../features/sessions/model/session";
+import { newSession } from "../../../testSession";
 import type { HarnessEvent } from "./types";
 
 describe.each([

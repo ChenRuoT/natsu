@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  blocksFromLines,
-  buildUnifiedFile,
-  foldUnifiedLines,
-  type UnifiedLine,
-} from "./unifiedDiff";
+import { buildUnifiedFile, foldUnifiedLines, type UnifiedLine } from "./unifiedDiff";
 
 describe("buildUnifiedFile", () => {
   it("marks a replacement as a delete then an add", () => {
@@ -104,20 +99,6 @@ describe("foldUnifiedLines", () => {
     const blocks = foldUnifiedLines(lines, Number.POSITIVE_INFINITY);
     expect(blocks.map((block) => block.kind)).toEqual(["hunk"]);
     expect(blocks[0]?.kind === "hunk" && blocks[0].lines).toEqual(lines);
-  });
-});
-
-describe("blocksFromLines", () => {
-  it("keeps hunk headers visible so they split folds", () => {
-    const blocks = blocksFromLines(
-      [
-        { kind: "hunk", text: "@@ -1,3 +1,3 @@", oldNumber: null, newNumber: null },
-        { kind: "context", text: "keep", oldNumber: 1, newNumber: 1 },
-        { kind: "add", text: "plus", oldNumber: null, newNumber: 2 },
-      ],
-      1,
-    );
-    expect(blocks[0]?.kind).toBe("hunk");
   });
 });
 

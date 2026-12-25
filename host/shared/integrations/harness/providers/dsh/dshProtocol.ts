@@ -10,7 +10,6 @@ import type {
 } from "../../../../features/sessions/model/models";
 import type { Attachment } from "../../../../features/sessions/model/session";
 import type { HarnessEvent } from "../../core/types";
-import { compareSemver, parseOpenCodeVersion } from "../opencode/opencodeProtocol";
 import {
   asRecord,
   eventsFromAcpUpdate,
@@ -220,21 +219,6 @@ export function dshModelsFromSession(raw: unknown): AgentModel[] {
   return models;
 }
 
-/** The current model key and effort a dsh session reports, for the transcript. */
-export function dshCurrentSelection(raw: unknown): { model?: string; effort?: string } {
-  const options = configOptionList(raw);
-  const model =
-    options.find((option) => option.id === "model") ??
-    options.find((option) => option.category === "model");
-  const effort = options.find((option) => option.category === "thought_level");
-  return {
-    ...(typeof model?.currentValue === "string"
-      ? { model: dshModelKey(model.currentValue) }
-      : {}),
-    ...(typeof effort?.currentValue === "string" ? { effort: effort.currentValue } : {}),
-  };
-}
-
 type RawConfigOption = {
   id?: string;
   category?: string;
@@ -263,19 +247,6 @@ function flatChoices(raw: unknown): ModelSettingChoice[] {
     const value = stringField(rec ?? {}, "value");
     return value ? [{ value, label: String(rec?.name ?? value) }] : [];
   });
-}
-
-/**
- * Oldest dsh whose ACP server matches what this adapter speaks (route-tuple
- * model options, `session/resume`). Pre-release tags count as their release.
- */
-export const MINIMUM_DSH_VERSION = "0.2.1";
-
-/** The installed version when `dsh --version` reports one older than supported. */
-export function dshVersionTooOld(versionOutput: string): string | null {
-  const version = parseOpenCodeVersion(versionOutput);
-  if (!version) return null;
-  return compareSemver(version, MINIMUM_DSH_VERSION) < 0 ? version : null;
 }
 
 /** `session/resume` for a conversation dsh no longer has. */

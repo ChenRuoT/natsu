@@ -1,15 +1,6 @@
 import { expect, it } from "vitest";
-import {
-  newSession,
-  type Block,
-  type MonoSpawnedSession,
-} from "../../sessions/model/session";
-import {
-  launchedSessionState,
-  monoSpawnedSessions,
-  recordMonoSpawnedSession,
-  sanitizeMonoSpawnedSessions,
-} from "./monoSpawnedSessions";
+import { type Block, type MonoSpawnedSession } from "../../sessions/model/session";
+import { monoSpawnedSessions, sanitizeMonoSpawnedSessions } from "./monoSpawnedSessions";
 
 const launch: MonoSpawnedSession = {
   sessionId: "app-mono-review",
@@ -18,24 +9,6 @@ const launch: MonoSpawnedSession = {
   harness: "codex",
   model: "gpt-6",
 };
-
-it("attaches accepted launches to their originating turn without mutating or duplicating them", () => {
-  const mono = newSession("codex", "/repo");
-  mono.blocks = [
-    { id: "first", role: "user", text: "Review" },
-    { id: "reply", role: "assistant", text: "Started" },
-    { id: "second", role: "user", text: "Another task" },
-  ];
-  const updated = recordMonoSpawnedSession(mono, "first", launch);
-  expect(mono.blocks[0].monoSpawnedSessions).toBeUndefined();
-  expect(updated.blocks[0].monoSpawnedSessions).toEqual([launch]);
-  expect(updated.blocks[2]).toBe(mono.blocks[2]);
-  expect(monoSpawnedSessions(updated.blocks.slice(0, 2))).toEqual([launch]);
-  expect(monoSpawnedSessions(updated.blocks.slice(2))).toEqual([]);
-  expect(recordMonoSpawnedSession(updated, "first", launch)).toBe(updated);
-  expect(recordMonoSpawnedSession(mono, "missing", launch)).toBe(mono);
-  expect(recordMonoSpawnedSession(mono, "reply", launch)).toBe(mono);
-});
 
 function receipt(command = "natsu app sessions.start", ok = true): Block {
   return {
@@ -192,23 +165,6 @@ it("requires a successful submission and trustworthy session details to recover 
   ).toEqual([]);
 });
 
-it("keeps a reused session in both Monos without moving or duplicating its original card", () => {
-  const first = {
-    ...newSession("codex", "/repo"),
-    blocks: [{ id: "first", role: "user" as const, text: "Start" }],
-  };
-  const second = {
-    ...newSession("codex", "/repo"),
-    blocks: [{ id: "second", role: "user" as const, text: "Continue" }],
-  };
-  const original = recordMonoSpawnedSession(first, "first", launch);
-  const followUp = recordMonoSpawnedSession(second, "second", launch);
-  expect(monoSpawnedSessions(original.blocks)).toEqual([launch]);
-  expect(monoSpawnedSessions(followUp.blocks)).toEqual([launch]);
-  expect(second.blocks[0]).not.toHaveProperty("monoSpawnedSessions");
-  expect(recordMonoSpawnedSession(followUp, "second", launch)).toBe(followUp);
-});
-
 it("sanitizes saved references and strips extra fields", () => {
   expect(
     sanitizeMonoSpawnedSessions([
@@ -221,35 +177,4 @@ it("sanitizes saved references and strips extra fields", () => {
     ]),
   ).toEqual([{ ...launch, title: "Review" }]);
   expect(sanitizeMonoSpawnedSessions({})).toEqual([]);
-});
-
-it("reads a launched session's state for its card", () => {
-  const session = newSession("codex", "/repo");
-  const ran = (blocks: Block[], extra = {}) =>
-    launchedSessionState({ ...session, blocks, ...extra });
-  const prompt: Block = { id: "u", role: "user", text: "Fix it" };
-  expect(ran([prompt], { busy: true })).toBe("working");
-  // Waiting on the user outranks working, so the card asks for attention.
-  expect(
-    ran(
-      [
-        prompt,
-        { id: "a", role: "tool", text: "rm", approval: { requestId: 1 } },
-      ],
-      { busy: true },
-    ),
-  ).toBe("input");
-  expect(ran([{ ...prompt, draft: true }])).toBe("draft");
-  expect(
-    ran([prompt, { id: "e", role: "system", text: "Boom", notice: "error" }]),
-  ).toBe("failed");
-  expect(
-    ran([
-      prompt,
-      { id: "i", role: "system", text: "Stopped", notice: "interrupt" },
-    ]),
-  ).toBe("stopped");
-  expect(ran([prompt, { id: "r", role: "assistant", text: "Done." }])).toBe(
-    "done",
-  );
 });

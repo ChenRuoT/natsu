@@ -13,7 +13,6 @@ import {
   readConfigOptions,
   sessionIdFromResult,
 } from "./fxProtocol";
-import { harnessSupportsAttachments } from "../../../../features/sessions/model/session";
 
 describe("fx protocol", () => {
   // fx's "ask" mode stops for every read and command, and we surface none of
@@ -30,12 +29,6 @@ describe("fx protocol", () => {
       { type: "text", text: "hello" },
     ]);
     expect(fxPromptBlocks("   ")).toEqual([]);
-  });
-
-  it("does not support attachments", () => {
-    expect(harnessSupportsAttachments("fx")).toBe(false);
-    expect(harnessSupportsAttachments("grok")).toBe(true);
-    expect(harnessSupportsAttachments("cursor")).toBe(true);
   });
 
   it("auto-allows in every runtime mode so a turn never parks on approval", () => {

@@ -1,5 +1,5 @@
 import type { ToolPreview, ToolPreviewKind, ToolPreviewLine } from "../../../features/sessions/model/session";
-import { displayPath } from "../../../shared/lib/paths";
+import { displayPath } from "../../../lib/paths";
 import {
   formatShellIntent,
   inferShellIntent,
@@ -463,20 +463,6 @@ export function isWeakToolTitle(value: string): boolean {
   return /^(tool|shell|bash|execute|command|skill|read|edit|search|find|grep|glob|fetch|other|write|delete|move|think|run|list|working|reading|editing|searching|writing|running|listing|fetching|thinking|deleting|moving|mcp:\s*tool|read file|edit file|write file|run command|ran command|unnamed)$/i.test(
     value.trim(),
   );
-}
-
-export function contextLines(
-  text: string,
-  startLine?: number,
-): ToolPreviewLine[] {
-  const raw = text.replace(/\r\n/g, "\n").replace(/\s+$/, "").split("\n");
-  const start = Math.max(1, startLine ?? 1);
-  const from = Math.min(Math.max(0, start - 1), Math.max(0, raw.length - 1));
-  return raw.slice(from, from + MAX_PREVIEW_LINES).map((line, index) => ({
-    number: from + index + 1,
-    kind: "context" as const,
-    text: capLine(line),
-  }));
 }
 
 export function mergeToolPreview(

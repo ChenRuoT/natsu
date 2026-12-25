@@ -1,12 +1,9 @@
-import { invoke as tauriInvoke } from "@tauri-apps/api/core";
-import { listen as tauriListen, type UnlistenFn } from "@tauri-apps/api/event";
-import {
-  runtimeProviderBinaryPath,
-  type ConfigurableBinaryProvider,
-} from "../../../features/providers/model/providerBinaryPaths";
+import type { HarnessId } from "../../../features/sessions/model/session";
 
-/** Process I/O is supplied by the desktop or a headless host. Provider
- * protocols never need to know which process owns their children. */
+type UnlistenFn = () => void;
+
+/** Process I/O is supplied by the host. Provider protocols never need to know
+ * which process owns their children. */
 export interface ChildBackend {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
   listen<T>(
@@ -23,15 +20,9 @@ export function configureChildBackend(next: ChildBackend): void {
   backend = next;
 }
 
-export function hasHeadlessChildBackend(): boolean {
-  return backend !== undefined;
-}
-
 /** Provider-owned transcript files are read on the machine running the child. */
 export function readHarnessTextFile(path: string): Promise<string> {
-  return invoke<string>(backend ? "harness_read_text_file" : "read_text_file", {
-    path,
-  });
+  return invoke<string>("harness_read_text_file", { path });
 }
 
 export function prepareMonoCodexStore(
@@ -55,22 +46,6 @@ export function copyMonoCodexThreads(
   });
 }
 
-/** Copy a native Claude or Codex conversation into another account's home,
- * so that account resumes the same provider session id. */
-export function transferProviderSession(
-  provider: "claude" | "codex",
-  fromAccountId: string | undefined,
-  toAccountId: string | undefined,
-  providerSessionId: string,
-): Promise<void> {
-  return invoke("provider_session_transfer", {
-    provider,
-    fromAccountId,
-    toAccountId,
-    providerSessionId,
-  });
-}
-
 export function restoreMonoCodexAgentState(
   providerAccountId: string | undefined,
   threadId: string,
@@ -87,14 +62,16 @@ function invoke<T>(
 ): Promise<T> {
   return backend
     ? backend.invoke<T>(command, args)
-    : tauriInvoke<T>(command, args);
+    : Promise.reject(new Error("The child backend is not configured"));
 }
 
 function listen<T>(
   event: string,
   handler: (event: { payload: T }) => void,
 ): Promise<UnlistenFn> {
-  return backend ? backend.listen(event, handler) : tauriListen(event, handler);
+  return backend
+    ? backend.listen(event, handler)
+    : Promise.reject(new Error("The child backend is not configured"));
 }
 
 type LinePayload = { sessionId: string; line: string };
@@ -294,17 +271,6 @@ export async function acquireHarnessBridge(): Promise<() => void> {
   }
 }
 
-if (import.meta.hot) {
-  import.meta.hot.dispose(() => {
-    users = 0;
-    if (teardownTimer) {
-      clearTimeout(teardownTimer);
-      teardownTimer = undefined;
-    }
-    teardownBridge();
-  });
-}
-
 export function watchChild(
   sessionId: string,
   onLine: LineHandler,
@@ -353,7 +319,7 @@ export async function spawnChild(
   args: string[],
   cwd: string,
   account?: { provider: "claude" | "codex"; id: string },
-  binaryProvider?: ConfigurableBinaryProvider,
+  binaryProvider?: HarnessId,
   codexStore?: "mono",
   /** `devin acp` only: start with an approval rule for every edit. */
   devinAskEdits?: boolean,
@@ -361,9 +327,6 @@ export async function spawnChild(
   livePid.delete(sessionId);
   pendingExit.delete(sessionId);
   ownedChildren.add(sessionId);
-  const binaryPath = binaryProvider
-    ? runtimeProviderBinaryPath(binaryProvider)
-    : undefined;
   const pid = await invoke<number>("harness_spawn", {
     sessionId,
     command,
@@ -371,7 +334,6 @@ export async function spawnChild(
     cwd,
     account,
     binaryProvider,
-    binaryPath,
     ...(codexStore ? { codexStore } : {}),
     ...(devinAskEdits ? { devinAskEdits } : {}),
   });
@@ -396,38 +358,12 @@ export function killChild(sessionId: string): Promise<void> {
   return invoke("harness_kill", { sessionId });
 }
 
-export function killAllChildren(): Promise<void> {
-  lineHandlers.clear();
-  exitHandlers.clear();
-  lineBuffer.clear();
-  stderrHandlers.clear();
-  sseHandlers.clear();
-  sseEndHandlers.clear();
-  sseBuffer.clear();
-  ownedChildren.clear();
-  ownedSse.clear();
-  livePid.clear();
-  pendingExit.clear();
-  return invoke("harness_kill_all");
-}
-
 type ResolvedHarnessBinary = { path: string; args?: string[] };
 
 async function resolveHarnessBinary(
-  provider: ConfigurableBinaryProvider,
-  binaryPath?: string | null,
+  provider: HarnessId,
 ): Promise<ResolvedHarnessBinary> {
-  const configuredPath =
-    binaryPath === undefined
-      ? runtimeProviderBinaryPath(provider)
-      : binaryPath?.trim();
-  if (configuredPath) {
-    return invoke("harness_resolve_configured", {
-      provider,
-      binaryPath: configuredPath,
-    });
-  }
-  const command: Record<ConfigurableBinaryProvider, string> = {
+  const command: Record<HarnessId, string> = {
     claude: "harness_resolve_claude",
     codex: "harness_resolve_codex",
     cursor: "harness_resolve_cursor",
@@ -444,71 +380,49 @@ async function resolveHarnessBinary(
   return invoke(command[provider]);
 }
 
-export function resolveCursorBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
-  return resolveHarnessBinary("cursor", binaryPath);
+export function resolveCursorBinary(): Promise<{ path: string }> {
+  return resolveHarnessBinary("cursor");
 }
 
-export function resolveCodexBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
-  return resolveHarnessBinary("codex", binaryPath);
+export function resolveCodexBinary(): Promise<{ path: string }> {
+  return resolveHarnessBinary("codex");
 }
 
-export function resolveOpenCodeBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
-  return resolveHarnessBinary("opencode", binaryPath);
+export function resolveOpenCodeBinary(): Promise<{ path: string }> {
+  return resolveHarnessBinary("opencode");
 }
 
-export function resolveClaudeBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
-  return resolveHarnessBinary("claude", binaryPath);
+export function resolveClaudeBinary(): Promise<{ path: string }> {
+  return resolveHarnessBinary("claude");
 }
 
-export function resolvePiBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
-  return resolveHarnessBinary("pi", binaryPath);
+export function resolvePiBinary(): Promise<{ path: string }> {
+  return resolveHarnessBinary("pi");
 }
 
-export function resolveOmpBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
-  return resolveHarnessBinary("omp", binaryPath);
+export function resolveOmpBinary(): Promise<{ path: string }> {
+  return resolveHarnessBinary("omp");
 }
 
-export function resolveFxBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
-  return resolveHarnessBinary("fx", binaryPath);
+export function resolveFxBinary(): Promise<{ path: string }> {
+  return resolveHarnessBinary("fx");
 }
 
-export function resolveGrokBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
-  return resolveHarnessBinary("grok", binaryPath);
+export function resolveGrokBinary(): Promise<{ path: string }> {
+  return resolveHarnessBinary("grok");
 }
 
-export function resolveHermesBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
-  return resolveHarnessBinary("hermes", binaryPath);
+export function resolveHermesBinary(): Promise<{ path: string }> {
+  return resolveHarnessBinary("hermes");
 }
 
-export function resolveDevinBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string }> {
-  return resolveHarnessBinary("devin", binaryPath);
+export function resolveDevinBinary(): Promise<{ path: string }> {
+  return resolveHarnessBinary("devin");
 }
 
 /** `dsh` plus the `--profile acp` arguments that start its ACP server. */
-export function resolveDshBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string; args: string[] }> {
-  return resolveHarnessBinary("dsh", binaryPath) as Promise<{
+export function resolveDshBinary(): Promise<{ path: string; args: string[] }> {
+  return resolveHarnessBinary("dsh") as Promise<{
     path: string;
     args: string[];
   }>;
@@ -527,19 +441,8 @@ export function writeHarnessAttachment(
   return invoke<string>("write_attachment", { name, data });
 }
 
-/**
- * Whether dsh will find a DeepSeek credential (environment, its saved
- * settings, or an account sign-in), checked without starting it. A soft
- * signal: dsh also reads a project's `.env`.
- */
-export function dshKeyStatus(): Promise<{ found: boolean }> {
-  return invoke<{ found: boolean }>("harness_dsh_key_status");
-}
-
-export function resolveAntigravityBinary(
-  binaryPath?: string | null,
-): Promise<{ path: string; args: string[] }> {
-  return resolveHarnessBinary("antigravity", binaryPath) as Promise<{
+export function resolveAntigravityBinary(): Promise<{ path: string; args: string[] }> {
+  return resolveHarnessBinary("antigravity") as Promise<{
     path: string;
     args: string[];
   }>;
@@ -573,70 +476,16 @@ export function closeHarnessSse(sessionId: string): Promise<void> {
   return invoke("harness_sse_close", { sessionId });
 }
 
-export type HarnessBinaryInspection = {
-  path: string;
-  version?: string;
-  error?: string;
-};
-
-export function inspectHarnessBinary(
-  provider: ConfigurableBinaryProvider,
-  binaryPath?: string | null,
-): Promise<HarnessBinaryInspection> {
-  return resolveHarnessBinary(provider, binaryPath).then(async (resolved) => {
-    if (provider === "antigravity") {
-      return { path: resolved.path, version: "ACP server" };
-    }
-    try {
-      const version = (
-        await execChild(
-          resolved.path,
-          ["--version"],
-          undefined,
-          provider,
-          binaryPath,
-        )
-      ).trim();
-      return /\d+\.\d+\.\d+/.test(version)
-        ? { path: resolved.path, version }
-        : { path: resolved.path, error: "CLI returned no valid version." };
-    } catch (error) {
-      return {
-        path: resolved.path,
-        error: error instanceof Error ? error.message : String(error),
-      };
-    }
-  });
-}
-
-/** Runs the CLI's own self-update against the binary Natsu uses. */
-export async function updateHarnessCli(
-  provider: ConfigurableBinaryProvider,
-): Promise<void> {
-  const resolved = await resolveHarnessBinary(provider);
-  await invoke("harness_update", {
-    command: resolved.path,
-    binaryProvider: provider,
-    binaryPath: runtimeProviderBinaryPath(provider),
-  });
-}
-
 export function execChild(
   command: string,
   args: string[],
   cwd?: string,
-  binaryProvider?: ConfigurableBinaryProvider,
-  binaryPathOverride?: string | null,
+  binaryProvider?: HarnessId,
 ): Promise<string> {
-  const binaryPath =
-    binaryPathOverride === undefined && binaryProvider
-      ? runtimeProviderBinaryPath(binaryProvider)
-      : binaryPathOverride;
   return invoke("harness_exec", {
     command,
     args,
     cwd,
     binaryProvider,
-    binaryPath,
   });
 }

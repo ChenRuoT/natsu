@@ -157,9 +157,6 @@ export type HarnessEvent =
 
 export type ApprovalDecision = "allow" | "deny";
 
-/** The turn is connecting or has just ended; retain the follow-up for later. */
-export class TurnNotReadyError extends Error {}
-
 export type HarnessSessionInput = {
   sessionId: string;
   cwd: string;
@@ -192,25 +189,3 @@ export type SendTurnInput = HarnessSessionInput & {
 };
 
 export type CompactContextInput = HarnessSessionInput;
-
-export type SteerTurnInput = {
-  sessionId: string;
-  cwd: string;
-  model: string;
-  modelSettings?: Record<string, string>;
-  text: string;
-  attachments?: Attachment[];
-};
-
-export type RewindLastTurnInput = CompactContextInput & {
-  /** Provider turn boundary for the visible user message, when known. */
-  providerTurnId?: string;
-  /** When set, Cursor may resend via session/edit_prompt in one RPC. */
-  text?: string;
-  attachments?: Attachment[];
-};
-
-export type RewindLastTurnResult = {
-  /** True when the harness already ran the replacement turn. */
-  submitted: boolean;
-};

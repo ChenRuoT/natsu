@@ -1,4 +1,3 @@
-import { TurnNotReadyError } from "../../core/types";
 import { acpApprovalRequest } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import { AcpSubagents } from "../../core/acpSubagents";
@@ -28,12 +27,7 @@ import {
   kindFromCursorToolName,
 } from "./cursorSubagents";
 import { stopCursorTitleGeneration } from "./cursorTitle";
-import type {
-  ApprovalDecision,
-  HarnessEvent,
-  SendTurnInput,
-  SteerTurnInput,
-} from "../../core/types";
+import type { ApprovalDecision, HarnessEvent, SendTurnInput } from "../../core/types";
 import {
   CUSTOM_OPTION_ID,
   questionPromptTitle,
@@ -146,24 +140,6 @@ export async function sendCursorTurn(input: SendTurnInput): Promise<void> {
       }
     });
   await live.turns;
-}
-
-export async function steerCursorTurn(input: SteerTurnInput): Promise<void> {
-  const live = liveByThread.get(input.sessionId);
-  if (!live) throw new TurnNotReadyError("No active Cursor session");
-
-  const blocks = promptBlocks(input.text, input.attachments);
-  if (blocks.length === 0) return;
-
-  const params = {
-    sessionId: live.acpSessionId,
-    prompt: blocks,
-  };
-  try {
-    await live.acp.notify("session/steer", params);
-  } catch {
-    await live.acp.notify("_session/steer", params);
-  }
 }
 
 export function respondCursorApproval(
@@ -1636,15 +1612,4 @@ function joinContentParts(parts: string[], separator: string): string {
     joined += boundaryAlreadyPresent ? part : separator + part;
   }
   return joined;
-}
-
-export function __cursorTestReset(): void {
-  for (const live of liveByThread.values()) {
-    retireCursorSubagentPolling(live);
-    if (live.toolEnrichmentTimer) clearTimeout(live.toolEnrichmentTimer);
-    live.muteUpdates = true;
-  }
-  liveByThread.clear();
-  resumeByThread.clear();
-  cancelledThreads.clear();
 }

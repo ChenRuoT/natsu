@@ -1,10 +1,5 @@
-import { homeDir } from "../../../../platform/tauri/fs";
-import {
-  setHarnessModels,
-  type AgentModel,
-  type ModelSetting,
-  type ModelSettingChoice,
-} from "../../../../features/sessions/model/models";
+import { homeDir } from "../../../../platform/homeDir";
+import { type AgentModel, type ModelSetting, type ModelSettingChoice } from "../../../../features/sessions/model/models";
 import { AcpClient } from "../../core/acp";
 import {
   execChild,
@@ -24,23 +19,6 @@ const CURSOR_CLIENT_CAPABILITIES = {
   terminal: false,
   _meta: { parameterizedModelPicker: true },
 };
-
-let inflight: Promise<void> | null = null;
-
-export function refreshCursorCatalog(): Promise<void> {
-  if (inflight) return inflight;
-  inflight = discoverCursorModels()
-    .then((models) => {
-      if (models.length > 0) setHarnessModels("cursor", models);
-    })
-    .catch((error: unknown) => {
-      console.debug("[natsu] cursor catalog", error);
-    })
-    .finally(() => {
-      inflight = null;
-    });
-  return inflight;
-}
 
 export async function discoverCursorModels(workingDirectory?: string): Promise<AgentModel[]> {
   const fromAcp = await discoverViaAcp(workingDirectory).catch((error: unknown) => {

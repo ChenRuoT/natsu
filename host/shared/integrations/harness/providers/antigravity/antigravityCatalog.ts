@@ -1,5 +1,4 @@
-import { homeDir } from "../../../../platform/tauri/fs";
-import { setHarnessModels } from "../../../../features/sessions/model/models";
+import { homeDir } from "../../../../platform/homeDir";
 import { AcpClient } from "../../core/acp";
 import {
   killChild,
@@ -12,23 +11,6 @@ import { modelsFromSessionNew } from "./antigravityProtocol";
 
 const PROBE_ID = "natsu-antigravity-probe";
 const REQUEST_TIMEOUT_MS = 12_000;
-let inflight: Promise<void> | null = null;
-
-export function refreshAntigravityCatalog(): Promise<void> {
-  if (inflight) return inflight;
-  inflight = discoverAntigravityModels()
-    .then((models) => {
-      if (models.length > 0) setHarnessModels("antigravity", models);
-    })
-    .catch((error: unknown) => {
-      // Preserve the last live catalog (or startup seeds) when offline/logged out.
-      console.debug("[natsu] antigravity catalog", error);
-    })
-    .finally(() => {
-      inflight = null;
-    });
-  return inflight;
-}
 
 export async function discoverAntigravityModels(workingDirectory?: string) {
   const { path, args } = await resolveAntigravityBinary();

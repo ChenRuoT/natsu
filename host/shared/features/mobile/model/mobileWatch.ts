@@ -1,4 +1,4 @@
-import { t as tNow } from "../../../shared/i18n/i18n";
+import { t as tNow } from "../../../i18n/i18n";
 import type { MobileUsageLimit } from "../../sessions/model/usageLimit";
 import type { UserQuestionPrompt } from "../../sessions/model/userQuestion";
 import type { ApprovalPrompt } from "./mobileApproval";

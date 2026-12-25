@@ -1,4 +1,4 @@
-import { extractJsonObject, limitSection } from "../../../shared/lib/jsonText";
+import { extractJsonObject, limitSection } from "../../../lib/jsonText";
 
 const MESSAGE_LIMIT = 8_000;
 const TITLE_LIMIT = 50;
@@ -36,14 +36,6 @@ export type GeneratedSessionTitle = {
   title: string;
   workItem: GeneratedWorkItemHint | null;
 };
-
-export function shouldGenerateSessionTitle(
-  isFirstTurn: boolean,
-  placeholderTitle: boolean,
-  refreshTitle = false,
-): boolean {
-  return refreshTitle || (isFirstTurn && placeholderTitle);
-}
 
 export function buildThreadTitlePrompt(message: string): string {
   return `${THREAD_TITLE_PROMPT}\n\nUser message:\n${limitSection(message, MESSAGE_LIMIT)}`;
@@ -108,9 +100,4 @@ export function parseGeneratedSessionTitle(
   const words = fallback.split(" ").filter(Boolean).length;
   if (words < 2 || words > 10) return null;
   return { title: fallback, workItem: null };
-}
-
-/** Backwards-compatible title-only parser for callers that do not need metadata. */
-export function parseGeneratedThreadTitle(raw: string): string | null {
-  return parseGeneratedSessionTitle(raw, "")?.title ?? null;
 }

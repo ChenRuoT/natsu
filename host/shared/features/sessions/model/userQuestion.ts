@@ -54,47 +54,6 @@ export function questionPromptTitle(questions: UserQuestion[]): string {
   return first?.header || first?.prompt || "Question";
 }
 
-export function questionIsComplete(
-  question: UserQuestion,
-  answers: Record<string, string[]>,
-  custom: Record<string, string> = {},
-): boolean {
-  const selected = answers[question.id] ?? [];
-  if (selected.length === 0) {
-    return question.allowCustom && !!custom[question.id]?.trim();
-  }
-  if (!question.multiSelect && selected.length !== 1) return false;
-  return selected.every((id) => {
-    if (!isCustomSelection(question, id)) return true;
-    return !!custom[question.id]?.trim();
-  });
-}
-
-/** Skip every question → skipped. Any answered question → answered with those only. */
-export function buildQuestionReply(
-  questions: UserQuestion[],
-  answers: Record<string, string[]>,
-  custom: Record<string, string> = {},
-): UserQuestionReply {
-  const answered = questions.filter((question) =>
-    questionIsComplete(question, answers, custom),
-  );
-  if (answered.length === 0) return { kind: "skipped" };
-  const nextAnswers: Record<string, string[]> = {};
-  const nextCustom: Record<string, string> = {};
-  for (const question of answered) {
-    const selected = answers[question.id];
-    if (selected?.length) nextAnswers[question.id] = selected;
-    const text = custom[question.id]?.trim();
-    if (text) nextCustom[question.id] = text;
-  }
-  return {
-    kind: "answered",
-    answers: nextAnswers,
-    ...(Object.keys(nextCustom).length > 0 ? { custom: nextCustom } : {}),
-  };
-}
-
 export function selectedAnswerLabels(
   question: UserQuestion,
   reply: Extract<UserQuestionReply, { kind: "answered" }>,

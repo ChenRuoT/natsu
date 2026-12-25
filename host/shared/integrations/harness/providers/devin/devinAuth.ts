@@ -1,4 +1,4 @@
-import { homeDir } from "../../../../platform/tauri/fs";
+import { homeDir } from "../../../../platform/homeDir";
 import { execChild, readHarnessTextFile } from "../../core/child";
 import {
   devinApiKeyFromCredentials,
@@ -45,9 +45,4 @@ async function credentialPaths(binaryPath: string): Promise<string[]> {
     // Headless hosts have no desktop home lookup; status covers them.
   }
   return [...new Set(paths)];
-}
-
-/** Test seam. */
-export function resetDevinAuthCache(): void {
-  credentialsPath = null;
 }

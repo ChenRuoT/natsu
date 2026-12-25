@@ -22,12 +22,7 @@ import {
   sessionIdFromResult,
   type SessionConfigOption,
 } from "./fxProtocol";
-import type {
-  ApprovalDecision,
-  HarnessEvent,
-  SendTurnInput,
-  SteerTurnInput,
-} from "../../core/types";
+import type { ApprovalDecision, HarnessEvent, SendTurnInput } from "../../core/types";
 
 type SessionSetupResult = {
   sessionId?: string;
@@ -140,10 +135,6 @@ export async function sendFxTurn(input: SendTurnInput): Promise<void> {
     }
     throw error;
   }
-}
-
-export async function steerFxTurn(_input: SteerTurnInput): Promise<void> {
-  throw new Error("fx does not support steering an in-flight turn");
 }
 
 /** fx auto-approves in `code` mode, so there is never a pending approval. */

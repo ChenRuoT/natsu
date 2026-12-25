@@ -19,14 +19,8 @@ import {
   planFromExitPlan,
   sessionIdFromResult,
 } from "./grokProtocol";
-import { harnessSupportsAttachments } from "../../../../features/sessions/model/session";
 
 describe("grok protocol", () => {
-  it("supports attachments despite Grok's stale advertised capability", () => {
-    expect(harnessSupportsAttachments("grok")).toBe(true);
-    expect(harnessSupportsAttachments("cursor")).toBe(true);
-  });
-
   it("sends text and image prompt blocks", () => {
     expect(
       grokPromptBlocks("  describe this  ", [

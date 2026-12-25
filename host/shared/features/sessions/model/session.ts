@@ -1,21 +1,12 @@
-import { dropContextWindow, type ContextUsage } from "./contextUsage";
-import type { MessageKey } from "../../../shared/i18n/i18n";
+import { type ContextUsage } from "./contextUsage";
 import type { UserQuestionPrompt } from "./userQuestion";
 import type { HandoffComposerCard } from "./handoff";
 import type { InboxComposerCard } from "../../inbox/model/githubTasks";
 import type { InboxAskContext } from "../../inbox/model/inboxAsk";
-import type { NoteCardMeta, NoteComposerCard } from "../../notes";
+import type { NoteCardMeta, NoteComposerCard } from "../../notes/notes";
 import type { OrchestrationProposal } from "../../orchestration/model/orchestrationPlan";
 import type { SwarmProposal } from "../../swarm/model/plan";
 import type { LinkedWorkItemUpdateCard } from "../../inbox/model/linkedWorkItemActivity";
-import {
-  defaultSessionChoice,
-  firstEnabledHarness,
-  preferredModelId,
-  preferredModelSettings,
-  resolveModel,
-} from "./models";
-import { loadProjectProviderSettings } from "./projectProviders";
 
 export type HarnessId =
   | "claude"
@@ -88,18 +79,6 @@ export type TaskListMeta = {
 
 /** One-shot behavior selected in the composer for the next harness turn. */
 export type TurnIntent = "default" | "plan" | "build" | "orchestrate" | "swarm";
-export type EditedResendRejection = {
-  /** The provider removed the old turn, so retry as a normal unsent prompt. */
-  providerRewound: boolean;
-};
-export type ComposerTurnOptions = {
-  intent?: TurnIntent;
-  resendEdited?: boolean;
-  /** Restore an edited prompt when the resend rejects asynchronously. */
-  onResendRejected?: (recovery: EditedResendRejection) => void;
-  /** Promote an existing unsent transcript block instead of appending a turn. */
-  draftBlockId?: string;
-};
 
 export type PlanStatus = "streaming" | "ready" | "building" | "built";
 
@@ -113,14 +92,6 @@ export type PlanBlockMeta = {
   approvedText?: string;
   edited?: boolean;
 };
-
-export type ModelTarget = {
-  harness: HarnessId;
-  model: string;
-  modelSettings: Record<string, string>;
-};
-
-export type PlanBuildTarget = ModelTarget;
 
 export type HandoffStatus = "preparing" | "ready";
 
@@ -444,8 +415,6 @@ export const RUNTIME_MODES: RuntimeMode[] = [
   "full-access",
 ];
 
-export const DEFAULT_RUNTIME_MODE: RuntimeMode = "supervised";
-
 export const RUNTIME_MODE_LABEL: Record<RuntimeMode, string> = {
   supervised: "Supervised",
   "auto-accept-edits": "Auto-accept edits",
@@ -460,21 +429,6 @@ export const RUNTIME_MODE_HINT: Record<RuntimeMode, string> = {
   "full-access":
     "Allow commands, edits, and supported MCP confirmations in non-plan turns without prompts.",
 };
-
-/** Translation keys for the mode text above; render with `t(key)`. */
-export const RUNTIME_MODE_LABEL_KEY = {
-  supervised: "sessions.session.runtimeModeSupervised",
-  "auto-accept-edits": "sessions.session.runtimeModeAutoAcceptEdits",
-  auto: "sessions.session.runtimeModeAuto",
-  "full-access": "sessions.session.runtimeModeFullAccess",
-} as const satisfies Record<RuntimeMode, MessageKey>;
-
-export const RUNTIME_MODE_HINT_KEY = {
-  supervised: "sessions.session.runtimeModeSupervisedHint",
-  "auto-accept-edits": "sessions.session.runtimeModeAutoAcceptEditsHint",
-  auto: "sessions.session.runtimeModeAutoHint",
-  "full-access": "sessions.session.runtimeModeFullAccessHint",
-} as const satisfies Record<RuntimeMode, MessageKey>;
 
 export type WorkspaceMode = "current" | "worktree";
 
@@ -606,135 +560,6 @@ export const HARNESS_TITLE: Record<HarnessId, string> = {
   dsh: "DeepSeek Harness",
 };
 
-/** fx ACP rejects attachment prompt blocks. */
-export function harnessSupportsAttachments(id: HarnessId): boolean {
-  return id !== "fx";
-}
-
-export function newSession(
-  harness: HarnessId = "claude",
-  cwd = "~",
-  model?: string,
-  runtimeMode: RuntimeMode = DEFAULT_RUNTIME_MODE,
-  modelSettings?: Record<string, string>,
-): Session {
-  const resolved = resolveModel(harness, model ?? preferredModelId(harness));
-  return {
-    id: crypto.randomUUID(),
-    harness,
-    model: resolved.id,
-    modelSettings: preferredModelSettings(resolved, modelSettings),
-    runtimeMode,
-    title: HARNESS_LABEL[harness],
-    cwd,
-    blocks: [],
-  };
-}
-
-/** New conversation using the Providers defaults. */
-export function newDefaultSession(
-  cwd = "~",
-  runtimeMode: RuntimeMode = DEFAULT_RUNTIME_MODE,
-): Session {
-  const choice = defaultSessionChoice(cwd);
-  return newSession(choice.harness, cwd, choice.model, runtimeMode);
-}
-
-/**
- * Provider and model a seeded session should use in `cwd`. The project's own
- * default provider and model win over the seed; when the project has neither,
- * the seed's provider and model are carried. A provider the project hides is
- * swapped for its first enabled one.
- */
-function projectSessionChoice(
-  seed: Pick<Session, "harness" | "model"> | undefined,
-  cwd: string,
-): { harness: HarnessId; model?: string } {
-  const project = loadProjectProviderSettings(cwd);
-  const seedHarness = seed?.harness ?? "claude";
-  const harness = firstEnabledHarness(
-    cwd,
-    project.defaultHarness ?? seedHarness,
-  );
-  const model =
-    project.models?.[harness] ??
-    (project.defaultHarness === harness ? project.defaultModel : undefined) ??
-    (project.defaultHarness == null && harness === seedHarness
-      ? seed?.model
-      : undefined);
-  return { harness, model };
-}
-
-/**
- * New conversation for a project. The project's default provider and model win
- * over the seed's; a provider the project has hidden is swapped for its first
- * enabled one.
- */
-export function newSessionForProject(
-  seed: Session | undefined,
-  cwd: string,
-): Session {
-  const { harness, model } = projectSessionChoice(seed, cwd);
-  const carriesSeed =
-    model != null && model === seed?.model && harness === seed?.harness;
-  return newSession(
-    harness,
-    cwd,
-    model,
-    seed?.runtimeMode,
-    carriesSeed ? seed?.modelSettings : undefined,
-  );
-}
-
-/**
- * Retarget an existing session (typically a blank one) to a project, adopting
- * that project's provider defaults while keeping its id, blocks and composer
- * seed.
- */
-export function retargetSessionToProject(
-  session: Session,
-  cwd: string,
-): Session {
-  const { harness, model } = projectSessionChoice(session, cwd);
-  const resolved = resolveModel(harness, model ?? preferredModelId(harness));
-  const carriesSeed =
-    model != null && model === session.model && harness === session.harness;
-  return {
-    ...session,
-    cwd,
-    harness,
-    model: resolved.id,
-    modelSettings: preferredModelSettings(
-      resolved,
-      carriesSeed ? session.modelSettings : undefined,
-    ),
-    title: HARNESS_LABEL[harness],
-    ...(harness === session.harness
-      ? {}
-      : { providerSessionId: undefined, providerAccountId: undefined }),
-    // The account was chosen for the old project. The new project reads its
-    // own stored choice, so a stamp carried over would show the wrong account.
-    ...(cwd === session.cwd ? {} : { providerAccountId: undefined }),
-    ...(resolved.id === session.model
-      ? {}
-      : { context: dropContextWindow(session.context) }),
-  };
-}
-
-/** New conversation carrying another session's harness, model and settings. */
-export function newSessionLike(
-  seed: Session | undefined,
-  cwd: string,
-): Session {
-  return newSession(
-    seed?.harness ?? "claude",
-    cwd,
-    seed?.model,
-    seed?.runtimeMode,
-    seed?.modelSettings,
-  );
-}
-
 /** First line of a prompt, truncated for the tab strip. */
 export function titleFromPrompt(
   prompt: string,
@@ -787,39 +612,6 @@ export function sessionNeedsInput(session: Session): boolean {
   );
 }
 
-/** The single unsent user turn held by a session, when present. */
-export function sessionDraftBlock(
-  session: Pick<Session, "blocks">,
-): Block | undefined {
-  return session.blocks.find((block) => block.role === "user" && block.draft);
-}
-
-/** Remove one saved draft without disturbing the conversation before it. */
-export function removeSessionDraft(
-  session: Session,
-  draftBlockId: string,
-): Session | undefined {
-  const draft = session.blocks.find(
-    (block) =>
-      block.id === draftBlockId && block.role === "user" && block.draft,
-  );
-  if (!draft) return undefined;
-  const blocks = session.blocks.filter((block) => block.id !== draftBlockId);
-  const draftTitle = titleFromPrompt(
-    draft.text,
-    session.harness,
-    draft.attachments,
-  );
-  return {
-    ...session,
-    blocks,
-    title:
-      blocks.length === 0 && session.title === draftTitle
-        ? HARNESS_LABEL[session.harness]
-        : session.title,
-  };
-}
-
 /** Title without the harness prefix stored for the tab strip. */
 export function sessionDisplayTitle(title: string, harness: HarnessId): string {
   const prefix = `${HARNESS_LABEL[harness]} · `;
@@ -828,12 +620,4 @@ export function sessionDisplayTitle(title: string, harness: HarnessId): string {
     return "New session";
   }
   return title;
-}
-
-/** Working copy the agent and session git UIs should use. */
-export function sessionWorkCwd(session: {
-  cwd: string;
-  worktreeCwd?: string;
-}): string {
-  return session.worktreeCwd || session.cwd;
 }

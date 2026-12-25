@@ -1,5 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
-import { hasHeadlessChildBackend } from "../../core/child";
+// The desktop fills gaps in Cursor's ACP stream from Cursor's own database.
+// The host does not read that database yet, so there is nothing to add.
 
 export type StoredCursorToolCall = {
   toolCallId: string;
@@ -25,26 +25,17 @@ export type StoredCursorSubagentRun = {
   }>;
 };
 
-export function readStoredCursorSubagentRuns(
-  sessionId: string,
-  toolCallIds: string[],
-  knownRevisions: Record<string, string> = {},
+export async function readStoredCursorSubagentRuns(
+  _sessionId: string,
+  _toolCallIds: string[],
+  _knownRevisions: Record<string, string> = {},
 ): Promise<StoredCursorSubagentRun[]> {
-  if (hasHeadlessChildBackend()) return Promise.resolve([]);
-  return invoke("cursor_subagent_runs", {
-    sessionId,
-    toolCallIds,
-    knownRevisions,
-  });
+  return [];
 }
 
-export function readStoredCursorToolCalls(
-  sessionId: string,
-  toolCallIds: string[],
+export async function readStoredCursorToolCalls(
+  _sessionId: string,
+  _toolCallIds: string[],
 ): Promise<StoredCursorToolCall[]> {
-  if (hasHeadlessChildBackend()) return Promise.resolve([]);
-  return invoke<StoredCursorToolCall[]>("cursor_tool_calls", {
-    sessionId,
-    toolCallIds,
-  });
+  return [];
 }

@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "../../sessions/model/session";
-import {
-  monoReaction,
-  monoReactionBlocks,
-  monoReplyText,
-} from "./monoReaction";
+import { monoReactionBlocks } from "./monoReaction";
 
 const user = (id: string, extra: Partial<Block> = {}): Block => ({
   id,
@@ -20,18 +16,6 @@ const reply = (id: string, text: string, extra: Partial<Block> = {}): Block => (
 });
 
 describe("Mono reactions", () => {
-  it("reads a reply that is only one emoji in the tag", () => {
-    expect(monoReaction("<reaction>👍</reaction>")).toBe("👍");
-    expect(monoReaction(" <reaction> 👍🏽 </reaction>\n")).toBe("👍🏽");
-    expect(monoReaction("<reaction>👍👍</reaction>")).toBeUndefined();
-    expect(monoReaction("<reaction>ok</reaction>")).toBeUndefined();
-    expect(monoReaction("Sure! <reaction>👍</reaction>")).toBeUndefined();
-    expect(monoReplyText("<reaction>🎉</reaction>")).toBe(
-      "Reacted 🎉 to your message",
-    );
-    expect(monoReplyText("Done.")).toBe("Done.");
-  });
-
   it("moves the reaction onto the message it answers", () => {
     const blocks = [
       user("a"),

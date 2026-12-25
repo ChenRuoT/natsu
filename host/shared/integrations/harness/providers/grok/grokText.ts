@@ -42,28 +42,6 @@ type LiveText = {
 let live: LiveText | null = null;
 let turns: Promise<void> = Promise.resolve();
 
-export async function stopGrokTextPrompt(childId?: string): Promise<void> {
-  await dropLive();
-  if (childId && childId !== TEXT_CHILD_ID) {
-    unwatchChild(childId);
-    await killChild(childId).catch(() => undefined);
-  }
-}
-
-export function warmupGrokText(cwd: string): Promise<void> {
-  if (!cwd || cwd === "~") return Promise.resolve();
-  const run = turns
-    .catch(() => undefined)
-    .then(async () => {
-      await ensureLive(cwd);
-    });
-  turns = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run.catch(() => undefined);
-}
-
 export async function runGrokTextPrompt(input: {
   cwd: string;
   model?: string;

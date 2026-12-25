@@ -1,11 +1,4 @@
-import {
-  JsonRpcClient,
-  type JsonRpcHandlers,
-  type JsonRpcId,
-  type JsonRpcMessage,
-} from "./jsonRpc";
-
-export type { JsonRpcMessage };
+import { JsonRpcClient, type JsonRpcHandlers, type JsonRpcId } from "./jsonRpc";
 
 export type AcpHandlers = {
   onNotification?: (method: string, params: unknown) => void;
