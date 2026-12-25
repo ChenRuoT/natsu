@@ -1,4 +1,5 @@
 import { modelsFor } from "../../../../features/sessions/model/models";
+import type { TurnIntent } from "../../../../features/sessions/model/session";
 import {
   killChild,
   resolveClaudeBinary,
@@ -8,6 +9,8 @@ import {
   writeChild,
 } from "../../core/child";
 import { isAgentToolName } from "../../core/preview";
+import { mergeStream } from "../../core/streamText";
+import type { HarnessEvent } from "../../core/types";
 import {
   assistantTextBlocks,
   buildClaudeSpawnArgs,
@@ -27,9 +30,6 @@ import {
   tryParseJsonRecord,
   turnStatusFromResult,
 } from "./claudeProtocol";
-import type { TurnIntent } from "../../../../features/sessions/model/session";
-import type { HarnessEvent } from "../../core/types";
-import { mergeStream } from "../../core/streamText";
 
 const TEXT_CHILD_ID = "natsu-claude-text";
 const INIT_TIMEOUT_MS = 8_000;

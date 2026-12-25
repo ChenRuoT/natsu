@@ -115,8 +115,15 @@ npm run native:test         # Core + GPUI tests (parallel nextest if installed; 
 npm run native:test:dev     # Node tests for scripts/ (dev, packaging, release checksums, backfill)
 npm run native:check        # Script tests + fmt + clippy + native:test
 
+# Root JS/TS Lint, Format & Scripts Typecheck (host/, scripts/, tests/)
+npm run lint                # Strict Biome lint + format check (fails on errors)
+npm run lint:fix            # Auto-fix safe Biome lint + format issues
+npm run format:check        # Biome format check only
+npm run format              # Biome format write
+npm run typecheck:scripts   # tsc --noEmit for scripts/native-editor/ and scripts/native-settings/arcade/ (requires `npm ci --prefix scripts/native-editor`)
+
 # Remote Host Daemon
-npm install                 # Root dependencies for host/ and tests/mobile/
+npm install                 # Root dependencies for host/ and tests/mobile/ (also installs Lefthook hooks locally; skipped when CI is set)
 npm run host:build          # Typecheck + esbuild bundle
 npm run test:host           # Build + unit tests of host/shared/ + host test suite
 node --test host/runtime-download.test.mjs  # Host runtime download script tests
@@ -136,6 +143,7 @@ npm --prefix scripts/native-editor audit --package-lock-only --audit-level=high
 node scripts/security-audit-npm.mjs  # Runs all 3 npm lockfile audits with .github/security-audit-waivers.json
 ```
 > For `mobile/`, always follow [mobile/AGENTS.md](mobile/AGENTS.md) (`npx expo install`, `npx tsc --noEmit`, `npx expo lint`, and `npx vitest run --config mobile/vitest.config.ts` from the repository root).
+> Pre-commit hooks: `npm install` runs `scripts/prepare-hooks.mjs`, which installs Lefthook hooks from `lefthook.yml` locally (running strict Biome on staged JS/TS files in `host/`, `scripts/`, and `tests/`, and `rustfmt --check` on staged `.rs` files) while exiting `0` without calling `git` when `CI` is set. Git worktrees share these hooks; in a worktree without `node_modules/@biomejs/biome` the Biome step is skipped, so link or install `node_modules` there, or run `npm run lint` before pushing.
 
 ### Faster Rust builds & tests
 - **Parallel tests**: `links:check` and `native:test` run through `node scripts/build-native.mjs test <links|core|gpui>... [-- FILTER]`, which uses `cargo nextest run` when `cargo-nextest` is installed (`cargo install cargo-nextest --locked`) and otherwise the old `cargo test` commands (GPUI still `--test-threads=1`). nextest runs every test in its own process, so GPUI tests run in parallel and natsu-core + natsu-gpui build once; test groups live in `.config/nextest.toml` (the native workspace's root is `crates/natsu-gpui`, so a direct `cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml` needs `--config-file .config/nextest.toml`; the runner passes it). Tests compile natsu-gpui at opt-level 0 (`--config profile.native-dev.package.natsu-gpui.opt-level=0`, ~19 s instead of ~125 s to recompile after an edit, tests ~5% slower); `native:dev`/`native:build` keep opt-level 1 because of Windows' 1 MB main-thread stack. `native-dev` is incremental locally (which grows `crates/natsu-gpui/target`; clear with `cargo clean --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-gpui --profile native-dev`); CI turns incremental off with `CARGO_INCREMENTAL=0`. `NATSU_NEXTEST=0` forces `cargo test`, `NATSU_NEXTEST=1` fails if nextest is missing, `NEXTEST_PROFILE` picks a nextest profile. nextest skips doctests; none of the crates has one (fenced doc blocks are `text`), so add `cargo test --doc` to the runner if that changes.
@@ -155,7 +163,7 @@ This is valid only while the worktree's `package.json` and `package-lock.json` m
 ---
 
 ## 6. Engineering Conventions for Agents
-1. **Verify before finishing**: Run the narrowest matching check suite after edits: `npm run native:check` for the desktop, `npm run test:host` for `host/`, `npm run links:check` for the phone link crates; `cargo clippy` runs with `-D warnings`.
+1. **Verify before finishing**: Run the narrowest matching check suite after edits: `npm run native:check` for the desktop, `npm run test:host` + `npm run lint` + `npm run format:check` for `host/`, `npm run lint` + `npm run format:check` + `npm run typecheck:scripts` + `npm run native:test:dev` for `scripts/`, and `npm run links:check` for the phone link crates; `cargo clippy` runs with `-D warnings`.
 2. **Keep Cargo workspaces distinct**: Root `Cargo.toml` intentionally excludes `crates/natsu-core`, `crates/natsu-gpui`, and `vendor/*`. Never run root `cargo test` expecting GPUI tests to execute — use `npm run native:test`.
 3. **Windows-first diligence**: Always consider path separators, `PATHEXT` / `.cmd` / `.ps1` wrappers, `CREATE_NO_WINDOW`, Windows Job Object cleanup, and `%APPDATA%` vs `%LOCALAPPDATA%` isolation.
 4. **Protocol & UI tests**: Keep harness protocol parsing pure in `*Protocol.ts` with unit tests.

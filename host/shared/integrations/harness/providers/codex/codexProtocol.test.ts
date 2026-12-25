@@ -26,16 +26,18 @@ describe("runtimeModeToCodexConfig", () => {
   it("opens loopback for a lead, since every sandbox denies network by default", () => {
     // Without this an orchestration lead cannot reach its own control CLI.
     for (const mode of ["supervised", "auto-accept-edits", "auto"] as const)
-      expect(
-        runtimeModeToCodexConfig(mode, true).sandboxPolicy,
-      ).toMatchObject({ networkAccess: true });
+      expect(runtimeModeToCodexConfig(mode, true).sandboxPolicy).toMatchObject({
+        networkAccess: true,
+      });
     // Ordinary sessions keep the default, and full access needs no flag.
     expect(runtimeModeToCodexConfig("auto").sandboxPolicy).not.toHaveProperty(
       "networkAccess",
     );
-    expect(runtimeModeToCodexConfig("full-access", true).sandboxPolicy).toEqual({
-      type: "dangerFullAccess",
-    });
+    expect(runtimeModeToCodexConfig("full-access", true).sandboxPolicy).toEqual(
+      {
+        type: "dangerFullAccess",
+      },
+    );
   });
 
   it("maps auto-accept-edits to workspace-write with user reviewer", () => {
@@ -67,9 +69,11 @@ describe("runtimeModeToCodexConfig", () => {
       });
     }
     // full-access already permits it, and its policy takes no such field.
-    expect(runtimeModeToCodexConfig("full-access", true).sandboxPolicy).toEqual({
-      type: "dangerFullAccess",
-    });
+    expect(runtimeModeToCodexConfig("full-access", true).sandboxPolicy).toEqual(
+      {
+        type: "dangerFullAccess",
+      },
+    );
   });
 
   it("carries the lead's network grant onto the turn, including a plan turn", () => {
@@ -311,12 +315,8 @@ describe("mapCodexNotification", () => {
       savedPath: "/tmp/image_1.png",
     };
 
-    expect(
-      mapCodexNotification("item/started", { item }).events,
-    ).toEqual([]);
-    expect(
-      mapCodexNotification("item/completed", { item }).events,
-    ).toEqual([
+    expect(mapCodexNotification("item/started", { item }).events).toEqual([]);
+    expect(mapCodexNotification("item/completed", { item }).events).toEqual([
       {
         type: "image.generated",
         itemId: "image_1",
@@ -415,7 +415,10 @@ describe("mapCodexNotification", () => {
       callId: "cmd_arr",
       kind: "execute",
     });
-    const event = mapped.events[0] as { title: string; preview?: { title?: string } };
+    const event = mapped.events[0] as {
+      title: string;
+      preview?: { title?: string };
+    };
     expect(event.title).not.toBe("Shell");
     expect(event.preview?.title).toBe("rg --files -g AGENTS.md");
   });
@@ -425,7 +428,12 @@ describe("mapCodexNotification", () => {
       item: {
         id: "cmd_pwsh",
         type: "commandExecution",
-        command: ["pwsh.exe", "-NoProfile", "-Command", "Get-Content package.json"],
+        command: [
+          "pwsh.exe",
+          "-NoProfile",
+          "-Command",
+          "Get-Content package.json",
+        ],
         status: "inProgress",
       },
     });
@@ -454,18 +462,18 @@ describe("mapCodexNotification", () => {
     expect(
       codexCommandText({ command: ["git", "-c", "core.editor=vim", "status"] }),
     ).toBe("git -c core.editor=vim status");
-    expect(
-      codexCommandText({ command: ["cmd.exe", "/c", "dir /b"] }),
-    ).toBe("dir /b");
-    expect(
-      codexCommandText({ command: ["bash", "-aEc", "echo x"] }),
-    ).toBe("echo x");
-    expect(
-      codexCommandText({ command: ["bash", "--command", "echo x"] }),
-    ).toBe("echo x");
-    expect(
-      codexCommandText({ command: ["bash", "-C", "script.sh"] }),
-    ).toBe("bash -C script.sh");
+    expect(codexCommandText({ command: ["cmd.exe", "/c", "dir /b"] })).toBe(
+      "dir /b",
+    );
+    expect(codexCommandText({ command: ["bash", "-aEc", "echo x"] })).toBe(
+      "echo x",
+    );
+    expect(codexCommandText({ command: ["bash", "--command", "echo x"] })).toBe(
+      "echo x",
+    );
+    expect(codexCommandText({ command: ["bash", "-C", "script.sh"] })).toBe(
+      "bash -C script.sh",
+    );
     expect(
       codexCommandText({
         command: [
@@ -486,12 +494,16 @@ describe("mapCodexNotification", () => {
         commandActions: [{ type: "unknown", command: "gh auth status" }],
       },
     });
-    expect((mapped.events[0] as { title: string }).title).toBe("gh auth status");
+    expect((mapped.events[0] as { title: string }).title).toBe(
+      "gh auth status",
+    );
   });
 
   it("falls back to the older snake_case spelling of the parsed actions", () => {
     expect(
-      codexCommandText({ parsed_cmd: [{ type: "unknown", cmd: "gh auth status" }] }),
+      codexCommandText({
+        parsed_cmd: [{ type: "unknown", cmd: "gh auth status" }],
+      }),
     ).toBe("gh auth status");
   });
 
@@ -1043,7 +1055,9 @@ describe("mapCodexSubagentSteps", () => {
     });
 
   it("keeps a failed child tool's output on its step, where it can be read", () => {
-    expect(subagentBash("failed", "Tests failed: assertion error")).toMatchObject([
+    expect(
+      subagentBash("failed", "Tests failed: assertion error"),
+    ).toMatchObject([
       {
         type: "agent.step",
         stepId: "cmd_1",

@@ -1,26 +1,26 @@
 import { execFile, spawn } from "node:child_process";
-import { promisify } from "node:util";
 import {
   lstat,
   mkdir,
   open,
-  readFile,
   readdir,
+  readFile,
   realpath,
   rm,
   stat,
   writeFile,
 } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import type {
+  ProjectSearchMatch,
+  ProjectSearchResult,
+} from "./shared/features/search/model/search";
 import type {
   GitChangedFile,
   GitDiffIndex,
   GitFileDiff,
 } from "./shared/platform/workspaceTypes";
-import type {
-  ProjectSearchMatch,
-  ProjectSearchResult,
-} from "./shared/features/search/model/search";
 
 const exec = promisify(execFile);
 const MAX_FILE = 1024 * 1024;
@@ -45,7 +45,11 @@ export function workspacePath(
   return path;
 }
 
-export async function existingPath(root: string, input: unknown, allowRoot = false) {
+export async function existingPath(
+  root: string,
+  input: unknown,
+  allowRoot = false,
+) {
   const path = workspacePath(root, input, allowRoot);
   const actual = await realpath(path);
   const rel = relative(root, actual);
@@ -181,9 +185,15 @@ async function hostFilePaths(root: string): Promise<string[]> {
   let paths: string[];
   let repository = false;
   try {
-    repository = (await git(root, ["rev-parse", "--is-inside-work-tree"])).trim() === "true";
+    repository =
+      (await git(root, ["rev-parse", "--is-inside-work-tree"])).trim() ===
+      "true";
   } catch (error) {
-    if (!String((error as { stderr?: string }).stderr).includes("not a git repository"))
+    if (
+      !String((error as { stderr?: string }).stderr).includes(
+        "not a git repository",
+      )
+    )
       throw error;
   }
   if (repository) {
@@ -425,7 +435,7 @@ function matchesFilters(path: string, options: ContentSearchOptions): boolean {
       .replace(/\*\*/g, "\u0000")
       .replace(/\*/g, "[^/]*")
       .replace(/\?/g, "[^/]")
-      .replace(/\u0000/g, ".*");
+      .replaceAll("\u0000", ".*");
     const regex = new RegExp(`^${pattern}$`);
     return (
       regex.test(path) ||
@@ -621,13 +631,24 @@ export async function hostGitIndex(root: string): Promise<GitDiffIndex> {
   }
   if (!upstreamText.trim() && defaultBranch) {
     const fallback = await git(root, [
-      "rev-list", "--left-right", "--count", `origin/${defaultBranch}...HEAD`,
+      "rev-list",
+      "--left-right",
+      "--count",
+      `origin/${defaultBranch}...HEAD`,
     ]).catch(() => "");
     [behind, ahead] = fallback.trim().split(/\s+/).map(Number);
   }
-  const headPushed = Boolean((await git(root, [
-    "for-each-ref", "--count=1", "--contains", "HEAD", "refs/remotes",
-  ]).catch(() => "")).trim());
+  const headPushed = Boolean(
+    (
+      await git(root, [
+        "for-each-ref",
+        "--count=1",
+        "--contains",
+        "HEAD",
+        "refs/remotes",
+      ]).catch(() => "")
+    ).trim(),
+  );
   const aheadOfDefault = defaultBranch
     ? Number(
         (
@@ -769,7 +790,9 @@ export async function hostGitAction(
   };
   switch (action) {
     case "stageContents": {
-      const path = relative(root, workspacePath(root, input)).split(sep).join("/");
+      const path = relative(root, workspacePath(root, input))
+        .split(sep)
+        .join("/");
       if (
         typeof contents !== "string" ||
         Buffer.byteLength(contents) > MAX_FILE
@@ -812,7 +835,9 @@ export async function hostGitAction(
       await git(root, ["reset", "-q", "--", "."]);
       return;
     case "discard": {
-      const path = relative(root, workspacePath(root, input)).split(sep).join("/");
+      const path = relative(root, workspacePath(root, input))
+        .split(sep)
+        .join("/");
       const file = (await hostGitIndex(root)).files.find(
         (entry) => entry.relative === path && entry.unstaged,
       );
@@ -844,7 +869,12 @@ export async function hostGitAction(
         await git(root, ["pull", "--no-edit", "--ff"], undefined, SLOW_GIT_MS);
         await git(root, ["push"], undefined, SLOW_GIT_MS);
       } else
-        await git(root, ["push", "-u", "origin", "HEAD"], undefined, SLOW_GIT_MS);
+        await git(
+          root,
+          ["push", "-u", "origin", "HEAD"],
+          undefined,
+          SLOW_GIT_MS,
+        );
       return;
     case "createPr": {
       const output = await exec("gh", ["pr", "create", "--fill"], {

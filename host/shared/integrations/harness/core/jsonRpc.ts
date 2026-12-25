@@ -8,7 +8,10 @@ type Pending = {
 export type JsonRpcId = number | string;
 
 export class JsonRpcError extends Error {
-  constructor(message: string, readonly code?: number) {
+  constructor(
+    message: string,
+    readonly code?: number,
+  ) {
     super(message);
   }
 }

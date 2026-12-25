@@ -1,5 +1,5 @@
-import { build } from "esbuild";
 import { copyFile } from "node:fs/promises";
+import { build } from "esbuild";
 
 await build({
   entryPoints: ["host/cli.ts"],
@@ -12,7 +12,9 @@ await build({
   define: {
     // A release names the host after the desktop it ships with (native-v*
     // tags differ from package.json); unset, the bundle uses package.json's.
-    "process.env.NATSU_HOST_VERSION": JSON.stringify(process.env.NATSU_HOST_VERSION ?? ""),
+    "process.env.NATSU_HOST_VERSION": JSON.stringify(
+      process.env.NATSU_HOST_VERSION ?? "",
+    ),
   },
   sourcemap: true,
 });

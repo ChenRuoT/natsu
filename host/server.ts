@@ -1,25 +1,15 @@
+import { execFile } from "node:child_process";
+import { realpath, stat } from "node:fs/promises";
 import {
   createServer,
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
-import { hostname, homedir } from "node:os";
-import { execFile } from "node:child_process";
-import { realpath, stat } from "node:fs/promises";
+import { homedir, hostname } from "node:os";
 import { promisify } from "node:util";
-import {
-  HOST_PROTOCOL_VERSION,
-  type HostModelCatalog,
-  type RemoteProvider,
-} from "./shared/features/connections/model/protocol";
-import { HostEngine } from "./engine";
-import type { HostMobile } from "./mobile";
-import type { HostMobileAdmin } from "./mobile-admin";
-import { writeAttachmentChunk, readAttachmentChunk } from "./attachments";
-import type { LinkedWorkItem } from "./shared/features/sessions/model/session";
-import { parseGithubWorkItemUrl } from "./shared/features/sessions/model/sessionWorkItem";
-import { SyncTransfers } from "./sync-transfer";
+import { readAttachmentChunk, writeAttachmentChunk } from "./attachments";
 import { browseHostDirectories } from "./browse";
+import type { HostEngine } from "./engine";
 import {
   createHostBranch,
   hostBranches,
@@ -30,31 +20,19 @@ import {
   hostWorktrees,
   resolveHostWorktreeAsync,
 } from "./git-worktrees";
+import type { HostMobile } from "./mobile";
+import type { HostMobileAdmin } from "./mobile-admin";
 import {
-  createHostPath,
-  hostFileDiff,
-  hostGitAction,
-  hostGitIndex,
-  indexHostFiles,
-  listHostFiles,
-  readHostFile,
-  searchHostContent,
-  searchHostFiles,
-  writeHostFile,
-} from "./workspace";
-import { WorkspaceCommands } from "./workspace-commands";
-import { discoverCodexModels } from "./shared/integrations/harness/providers/codex/codexCatalog";
-import { discoverClaudeModels } from "./shared/integrations/harness/providers/claude/claudeCatalog";
-import { discoverCursorModels } from "./shared/integrations/harness/providers/cursor/cursorCatalog";
-import { discoverGrokModels } from "./shared/integrations/harness/providers/grok/grokCatalog";
-import { discoverOpenCodeModels } from "./shared/integrations/harness/providers/opencode/opencodeCatalog";
-import { discoverPiModels, discoverOmpModels } from "./shared/integrations/harness/providers/pi/piCatalog";
-import { discoverFxModels } from "./shared/integrations/harness/providers/fx/fxCatalog";
-import { discoverHermesModels } from "./shared/integrations/harness/providers/hermes/hermesCatalog";
-import { discoverAntigravityModels } from "./shared/integrations/harness/providers/antigravity/antigravityCatalog";
-import { discoverDevinModels } from "./shared/integrations/harness/providers/devin/devinCatalog";
-import { discoverDshModels } from "./shared/integrations/harness/providers/dsh/dshCatalog";
-import { setHarnessModels, type AgentModel } from "./shared/features/sessions/model/models";
+  HOST_PROTOCOL_VERSION,
+  type HostModelCatalog,
+  type RemoteProvider,
+} from "./shared/features/connections/model/protocol";
+import {
+  type AgentModel,
+  setHarnessModels,
+} from "./shared/features/sessions/model/models";
+import type { LinkedWorkItem } from "./shared/features/sessions/model/session";
+import { parseGithubWorkItemUrl } from "./shared/features/sessions/model/sessionWorkItem";
 import {
   resolveAntigravityBinary,
   resolveClaudeBinary,
@@ -69,6 +47,34 @@ import {
   resolveOpenCodeBinary,
   resolvePiBinary,
 } from "./shared/integrations/harness/core/child";
+import { discoverAntigravityModels } from "./shared/integrations/harness/providers/antigravity/antigravityCatalog";
+import { discoverClaudeModels } from "./shared/integrations/harness/providers/claude/claudeCatalog";
+import { discoverCodexModels } from "./shared/integrations/harness/providers/codex/codexCatalog";
+import { discoverCursorModels } from "./shared/integrations/harness/providers/cursor/cursorCatalog";
+import { discoverDevinModels } from "./shared/integrations/harness/providers/devin/devinCatalog";
+import { discoverDshModels } from "./shared/integrations/harness/providers/dsh/dshCatalog";
+import { discoverFxModels } from "./shared/integrations/harness/providers/fx/fxCatalog";
+import { discoverGrokModels } from "./shared/integrations/harness/providers/grok/grokCatalog";
+import { discoverHermesModels } from "./shared/integrations/harness/providers/hermes/hermesCatalog";
+import { discoverOpenCodeModels } from "./shared/integrations/harness/providers/opencode/opencodeCatalog";
+import {
+  discoverOmpModels,
+  discoverPiModels,
+} from "./shared/integrations/harness/providers/pi/piCatalog";
+import { SyncTransfers } from "./sync-transfer";
+import {
+  createHostPath,
+  hostFileDiff,
+  hostGitAction,
+  hostGitIndex,
+  indexHostFiles,
+  listHostFiles,
+  readHostFile,
+  searchHostContent,
+  searchHostFiles,
+  writeHostFile,
+} from "./workspace";
+import { WorkspaceCommands } from "./workspace-commands";
 
 const exec = promisify(execFile);
 // Providers also add models server-side, without a CLI update.
@@ -90,7 +96,10 @@ const resolveBinary: Record<RemoteProvider, () => Promise<{ path: string }>> = {
 // A 1 MiB text file can expand to 6 MiB when JSON escapes control characters.
 // Existing files.write sends both the original and replacement contents.
 const MAX_BODY = 16 * 1024 * 1024;
-const discoverModels: Record<RemoteProvider, (cwd: string) => Promise<AgentModel[]>> = {
+const discoverModels: Record<
+  RemoteProvider,
+  (cwd: string) => Promise<AgentModel[]>
+> = {
   codex: discoverCodexModels,
   claude: discoverClaudeModels,
   cursor: discoverCursorModels,
@@ -149,9 +158,8 @@ export function createHostServer(
     { binaries: string; probed: number; catalog: Promise<HostModelCatalog> }
   >();
   const transfers = new SyncTransfers();
-  const workspace = new WorkspaceCommands(
-    engine.store,
-    (projectId, action) => engine.withIdleProject(projectId, action),
+  const workspace = new WorkspaceCommands(engine.store, (projectId, action) =>
+    engine.withIdleProject(projectId, action),
   );
   const models = async (projectId?: unknown) => {
     const cwd =
@@ -244,9 +252,11 @@ export function createHostServer(
         // Reading a request body yields: a device may have been revoked since
         // the headers arrived. Reject it before dispatching any operation.
         if (!engine.store.authenticated(token)) {
-          response.writeHead(401).end(JSON.stringify({
-            error: "Device credential is invalid or revoked",
-          }));
+          response.writeHead(401).end(
+            JSON.stringify({
+              error: "Device credential is invalid or revoked",
+            }),
+          );
           return;
         }
         if (input.version !== HOST_PROTOCOL_VERSION)
@@ -276,7 +286,7 @@ export function createHostServer(
               providers: providers.filter((provider) =>
                 Array.isArray(params.supportedProviders)
                   ? params.supportedProviders.includes(provider)
-                  : provider === "codex" || provider === "claude"
+                  : provider === "codex" || provider === "claude",
               ),
               capabilities: [
                 "sessions",
@@ -307,7 +317,9 @@ export function createHostServer(
                 "sessions.plan",
                 ...(mobile?.admin ? ["mobile.access"] : []),
               ],
-              ...(mobile ? { mobileAccess: { enabled: !!mobile.host.config() } } : {}),
+              ...(mobile
+                ? { mobileAccess: { enabled: !!mobile.host.config() } }
+                : {}),
             };
             break;
           case "projects.list":
@@ -326,19 +338,36 @@ export function createHostServer(
             const projectId = String(params.projectId ?? "");
             const project = engine.store.project(projectId);
             const summaries = engine.store.summaries(projectId);
-            const paths = [...new Set(summaries.map((session) => session.cwd ?? project.cwd))];
-            const branches = new Map(await Promise.all(paths.map(async (cwd) => {
-              const branch = await exec("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], {
-                cwd, timeout: 2_000,
-              }).then(({ stdout }) => stdout.trim()).catch(() => "");
-              return [cwd, branch] as const;
-            })));
+            const paths = [
+              ...new Set(
+                summaries.map((session) => session.cwd ?? project.cwd),
+              ),
+            ];
+            const branches = new Map(
+              await Promise.all(
+                paths.map(async (cwd) => {
+                  const branch = await exec(
+                    "git",
+                    ["symbolic-ref", "--quiet", "--short", "HEAD"],
+                    {
+                      cwd,
+                      timeout: 2_000,
+                    },
+                  )
+                    .then(({ stdout }) => stdout.trim())
+                    .catch(() => "");
+                  return [cwd, branch] as const;
+                }),
+              ),
+            );
             result = summaries.map((session) => ({
               ...session,
               repo: project.name,
               branch: branches.get(session.cwd ?? project.cwd) || undefined,
-              worktreeCwd: session.cwd && session.cwd !== project.cwd
-                ? session.cwd : undefined,
+              worktreeCwd:
+                session.cwd && session.cwd !== project.cwd
+                  ? session.cwd
+                  : undefined,
             }));
             break;
           }
@@ -347,35 +376,50 @@ export function createHostServer(
             const current = engine.store.session(sessionId);
             if (current.projectId !== params.projectId)
               throw new Error("Session does not belong to this project");
-            const patch: { title?: string; archived?: boolean; pinned?: boolean; linkedWorkItem?: LinkedWorkItem | null } = {};
+            const patch: {
+              title?: string;
+              archived?: boolean;
+              pinned?: boolean;
+              linkedWorkItem?: LinkedWorkItem | null;
+            } = {};
             if (params.title !== undefined) {
-              if (typeof params.title !== "string") throw new Error("Invalid session title");
+              if (typeof params.title !== "string")
+                throw new Error("Invalid session title");
               patch.title = params.title;
             }
             if (params.archived !== undefined) {
-              if (typeof params.archived !== "boolean") throw new Error("Invalid archive value");
+              if (typeof params.archived !== "boolean")
+                throw new Error("Invalid archive value");
               patch.archived = params.archived;
             }
             if (params.pinned !== undefined) {
-              if (typeof params.pinned !== "boolean") throw new Error("Invalid pin value");
+              if (typeof params.pinned !== "boolean")
+                throw new Error("Invalid pin value");
               patch.pinned = params.pinned;
             }
             if (params.linkedWorkItem !== undefined) {
               const item = params.linkedWorkItem;
-              const parsed = item && typeof item === "object" && !Array.isArray(item)
-                ? parseGithubWorkItemUrl(String((item as LinkedWorkItem).url ?? ""))
-                : null;
-              if (item !== null && (
-                typeof item !== "object" || Array.isArray(item) ||
-                !parsed ||
-                parsed.kind !== (item as LinkedWorkItem).kind ||
-                parsed.repo !== (item as LinkedWorkItem).repo ||
-                parsed.number !== (item as LinkedWorkItem).number ||
-                parsed.url !== (item as LinkedWorkItem).url
-              )) throw new Error("Invalid linked work item");
+              const parsed =
+                item && typeof item === "object" && !Array.isArray(item)
+                  ? parseGithubWorkItemUrl(
+                      String((item as LinkedWorkItem).url ?? ""),
+                    )
+                  : null;
+              if (
+                item !== null &&
+                (typeof item !== "object" ||
+                  Array.isArray(item) ||
+                  !parsed ||
+                  parsed.kind !== (item as LinkedWorkItem).kind ||
+                  parsed.repo !== (item as LinkedWorkItem).repo ||
+                  parsed.number !== (item as LinkedWorkItem).number ||
+                  parsed.url !== (item as LinkedWorkItem).url)
+              )
+                throw new Error("Invalid linked work item");
               patch.linkedWorkItem = item as LinkedWorkItem | null;
             }
-            if (Object.keys(patch).length === 0) throw new Error("No session changes supplied");
+            if (Object.keys(patch).length === 0)
+              throw new Error("No session changes supplied");
             result = engine.updateSession(sessionId, patch);
             break;
           }
@@ -681,7 +725,8 @@ async function mobileRoute(
     const chunks: Buffer[] = [];
     for await (const chunk of request) {
       size += chunk.length;
-      if (size > MOBILE_BODY) throw new Error("Message exceeds the connection limit");
+      if (size > MOBILE_BODY)
+        throw new Error("Message exceeds the connection limit");
       chunks.push(chunk);
     }
     const input = JSON.parse(Buffer.concat(chunks).toString("utf8")) as {
@@ -691,9 +736,10 @@ async function mobileRoute(
       watchId?: unknown;
       waitMs?: unknown;
     };
-    const peer = typeof input.peer === "string" && /^[0-9a-f]{64}$/.test(input.peer)
-      ? input.peer
-      : undefined;
+    const peer =
+      typeof input.peer === "string" && /^[0-9a-f]{64}$/.test(input.peer)
+        ? input.peer
+        : undefined;
     let result: unknown;
     switch (input.op) {
       case "gate":
@@ -708,7 +754,10 @@ async function mobileRoute(
         result = { watchId: mobile.host.watch(peer, input.request) };
         break;
       case "next":
-        result = await mobile.host.next(String(input.watchId ?? ""), Number(input.waitMs) || 10_000);
+        result = await mobile.host.next(
+          String(input.watchId ?? ""),
+          Number(input.waitMs) || 10_000,
+        );
         break;
       case "close":
         mobile.host.closeWatch(String(input.watchId ?? ""));
@@ -721,7 +770,9 @@ async function mobileRoute(
   } catch (error) {
     if (!response.destroyed)
       response.writeHead(400).end(
-        JSON.stringify({ error: error instanceof Error ? error.message : "Host request failed" }),
+        JSON.stringify({
+          error: error instanceof Error ? error.message : "Host request failed",
+        }),
       );
   }
 }

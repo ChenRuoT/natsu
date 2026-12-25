@@ -1,3 +1,4 @@
+import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { AcpClient } from "../../core/acp";
 import {
   killChild,
@@ -6,7 +7,6 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
-import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { mergeStream } from "../../core/streamText";
 import type { HarnessEvent } from "../../core/types";
 
@@ -207,7 +207,8 @@ async function openSession(
     configOptions?: unknown;
   }>("session/new", { cwd, mcpServers: [] }, REQUEST_TIMEOUT_MS);
   const acpSessionId = setup.sessionId?.trim();
-  if (!acpSessionId) throw new Error("Grok Build (cursor-agent) did not return a session id");
+  if (!acpSessionId)
+    throw new Error("Grok Build (cursor-agent) did not return a session id");
 
   await session.acp
     .request(

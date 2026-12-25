@@ -1,4 +1,3 @@
-import { approvalRequest } from "../../core/approvalRequest";
 import {
   modelContextWindow,
   nativeModelId,
@@ -9,6 +8,14 @@ import type {
 } from "../../../../features/sessions/model/session";
 import { taskListFromToolInput } from "../../../../features/sessions/model/taskList";
 import {
+  questionPromptTitle,
+  questionsFromUnknown,
+  selectedAnswerLabels,
+  type UserQuestion,
+  type UserQuestionReply,
+} from "../../../../features/sessions/model/userQuestion";
+import { approvalRequest } from "../../core/approvalRequest";
+import {
   closeHarnessSse,
   execChild,
   freeHarnessPort,
@@ -18,44 +25,6 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
-import {
-  OpenCodeClient,
-  OpenCodeHttpError,
-  type OpenCodeMessage,
-} from "./opencodeClient";
-import {
-  appendOpenCodeAssistantTextDelta,
-  asRecord,
-  assertSupportedOpenCodeVersion,
-  buildOpenCodePermissionRules,
-  contextUsedFromMessageInfo,
-  turnMetricsFromMessageInfo,
-  detailFromToolPart,
-  eventSessionId,
-  isOpenCodeNotFound,
-  openCodeChildSessionId,
-  mergeOpenCodeAssistantText,
-  KNOWN_HIDDEN_AGENTS,
-  parseOpenCodeModelSlug,
-  parseOpenCodeVersion,
-  parseServerUrlFromOutput,
-  permissionTitle,
-  previewFromToolPart,
-  sameDirectory,
-  sessionErrorMessage,
-  stringField,
-  textDeltaEvent,
-  toOpenCodePromptParts,
-  toOpenCodePermissionReply,
-  toolKindFromName,
-  type OpenCodeApiGeneration,
-  type OpenCodePart,
-} from "./opencodeProtocol";
-import { resolveOpenCodeV2Service } from "./opencodeService";
-import {
-  OpenCodeV2InboxTracker,
-  type OpenCodeV2InboxOutcome,
-} from "./opencodeV2Events";
 import {
   composeToolTitle,
   extractShellCommand,
@@ -70,12 +39,43 @@ import type {
   SendTurnInput,
 } from "../../core/types";
 import {
-  questionPromptTitle,
-  questionsFromUnknown,
-  selectedAnswerLabels,
-  type UserQuestion,
-  type UserQuestionReply,
-} from "../../../../features/sessions/model/userQuestion";
+  OpenCodeClient,
+  OpenCodeHttpError,
+  type OpenCodeMessage,
+} from "./opencodeClient";
+import {
+  appendOpenCodeAssistantTextDelta,
+  asRecord,
+  assertSupportedOpenCodeVersion,
+  buildOpenCodePermissionRules,
+  contextUsedFromMessageInfo,
+  detailFromToolPart,
+  eventSessionId,
+  isOpenCodeNotFound,
+  KNOWN_HIDDEN_AGENTS,
+  mergeOpenCodeAssistantText,
+  type OpenCodeApiGeneration,
+  type OpenCodePart,
+  openCodeChildSessionId,
+  parseOpenCodeModelSlug,
+  parseOpenCodeVersion,
+  parseServerUrlFromOutput,
+  permissionTitle,
+  previewFromToolPart,
+  sameDirectory,
+  sessionErrorMessage,
+  stringField,
+  textDeltaEvent,
+  toOpenCodePermissionReply,
+  toOpenCodePromptParts,
+  toolKindFromName,
+  turnMetricsFromMessageInfo,
+} from "./opencodeProtocol";
+import { resolveOpenCodeV2Service } from "./opencodeService";
+import {
+  type OpenCodeV2InboxOutcome,
+  OpenCodeV2InboxTracker,
+} from "./opencodeV2Events";
 
 type PendingApproval = {
   id: string;
@@ -142,7 +142,7 @@ const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
 const cancelledThreads = new Set<string>();
 
-let resolveOpenCodeBinaryImpl: () => Promise<{ path: string }> =
+const resolveOpenCodeBinaryImpl: () => Promise<{ path: string }> =
   resolveOpenCodeBinary;
 
 export async function sendOpenCodeTurn(input: SendTurnInput): Promise<void> {
@@ -646,8 +646,7 @@ function gateAwaitedInbox(
     (type === "session.status" &&
       stringField(asRecord(properties.status), "type") === "idle");
   const compactionEnd =
-    type === "session.compaction.ended" ||
-    type === "session.compaction.failed";
+    type === "session.compaction.ended" || type === "session.compaction.failed";
   if (!terminal && !compactionEnd) return false;
   if (!awaited.id) {
     if (awaited.uncorrelated) {
@@ -681,7 +680,8 @@ function inboxFallbackOutcome(
       : undefined;
   }
   const execution = stringField(properties, "execution");
-  if (execution === "failed") return { kind: "failed", error: properties.error };
+  if (execution === "failed")
+    return { kind: "failed", error: properties.error };
   return { kind: execution === "interrupted" ? "interrupted" : "succeeded" };
 }
 
@@ -690,8 +690,7 @@ function finishAwaitedInbox(
   fallback?: OpenCodeV2InboxOutcome,
 ): void {
   const awaited = live.awaitedInbox;
-  const outcome =
-    (awaited?.id && live.inbox.outcome(awaited.id)) || fallback;
+  const outcome = (awaited?.id && live.inbox.outcome(awaited.id)) || fallback;
   if (!awaited || !outcome) return;
   live.awaitedInbox = null;
   if (awaited.kind === "compaction") {
@@ -901,7 +900,11 @@ async function handleEvent(
         // what the tool was actually given.
         request: approvalRequest(
           { ...metadata, patterns },
-          { complete: ["input", "command", "diff"].some((key) => !!metadata[key]) },
+          {
+            complete: ["input", "command", "diff"].some(
+              (key) => !!metadata[key],
+            ),
+          },
         ),
       });
       await pending;

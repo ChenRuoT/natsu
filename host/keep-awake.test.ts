@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { KeepAwakeGuard, type KeepAwakeChild } from "./keep-awake";
+import { type KeepAwakeChild, KeepAwakeGuard } from "./keep-awake";
 
 function fakeChild(): KeepAwakeChild & EventEmitter & { killed: boolean } {
   const emitter = new EventEmitter() as KeepAwakeChild &
@@ -32,11 +32,9 @@ describe("KeepAwakeGuard", () => {
 
     guard.acquire();
     expect(spawn).toHaveBeenCalledTimes(1);
-    expect(spawn).toHaveBeenCalledWith(
-      "caffeinate",
-      ["-i", "-w", "4242"],
-      { stdio: "ignore" },
-    );
+    expect(spawn).toHaveBeenCalledWith("caffeinate", ["-i", "-w", "4242"], {
+      stdio: "ignore",
+    });
     expect(guard.active).toBe(true);
 
     // Second concurrent run reuses the same inhibitor.

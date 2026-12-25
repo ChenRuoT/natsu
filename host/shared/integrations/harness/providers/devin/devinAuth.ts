@@ -14,7 +14,9 @@ let credentialsPath: string | null = null;
  * runs the child, so remote hosts read their own login — instead of asking
  * for a second sign-in. Returns null when the CLI has never been logged in.
  */
-export async function readDevinApiKey(binaryPath: string): Promise<string | null> {
+export async function readDevinApiKey(
+  binaryPath: string,
+): Promise<string | null> {
   for (const path of await credentialPaths(binaryPath)) {
     try {
       const key = devinApiKeyFromCredentials(await readHarnessTextFile(path));
@@ -33,7 +35,12 @@ async function credentialPaths(binaryPath: string): Promise<string[]> {
   const paths: string[] = [];
   if (credentialsPath) paths.push(credentialsPath);
   try {
-    const status = await execChild(binaryPath, ["auth", "status"], undefined, "devin");
+    const status = await execChild(
+      binaryPath,
+      ["auth", "status"],
+      undefined,
+      "devin",
+    );
     const reported = devinCredentialsPathFromStatus(status);
     if (reported) paths.push(reported);
   } catch {

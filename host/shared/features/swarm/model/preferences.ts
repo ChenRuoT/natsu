@@ -1,4 +1,4 @@
-import { type HarnessId } from "../../sessions/model/session";
+import type { HarnessId } from "../../sessions/model/session";
 
 export const SWARM_WORK_KINDS = ["decide", "investigate", "execute"] as const;
 export type SwarmWorkKind = (typeof SWARM_WORK_KINDS)[number];

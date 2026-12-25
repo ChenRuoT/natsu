@@ -2,15 +2,15 @@
 // Tauri app build.
 import { spawnSync } from "node:child_process";
 import {
-  cp,
-  mkdir,
-  readFile,
-  readdir,
-  writeFile,
   chmod,
+  cp,
   lstat,
+  mkdir,
+  readdir,
+  readFile,
+  writeFile,
 } from "node:fs/promises";
-import { join, resolve, dirname, basename } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -313,10 +313,7 @@ export async function packageNative({
       process.env.APPIMAGETOOL || "appimagetool",
       [
         appDir,
-        add(
-          `${appName}_${version}_amd64.AppImage`,
-          "linux-x86_64-appimage",
-        ),
+        add(`${appName}_${version}_amd64.AppImage`, "linux-x86_64-appimage"),
       ],
       {
         env: { ...process.env, ARCH: "x86_64", APPIMAGE_EXTRACT_AND_RUN: "1" },

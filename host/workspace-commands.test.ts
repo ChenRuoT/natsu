@@ -15,12 +15,9 @@ import { HostStore } from "./store";
 import { WorkspaceCommands } from "./workspace-commands";
 
 const cleanups: Array<() => void> = [];
-afterEach(() =>
-  cleanups
-    .splice(0)
-    .reverse()
-    .forEach((cleanup) => cleanup()),
-);
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
 
 function fixture() {
   // Use the same native resolution as fs/promises.realpath in the host,

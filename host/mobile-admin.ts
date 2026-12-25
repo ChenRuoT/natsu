@@ -1,8 +1,17 @@
 import { isIP } from "node:net";
 import type { HostMobile, LinkAddress, MobileDevice } from "./mobile";
 import { fingerprint } from "./mobile";
-import { isWildcard, listenAddress, parseAddress, type MobileRelay } from "./mobile-link";
-import { hostNetwork, isLocalAddress, type HostNetwork } from "./mobile-network";
+import {
+  isWildcard,
+  listenAddress,
+  type MobileRelay,
+  parseAddress,
+} from "./mobile-link";
+import {
+  type HostNetwork,
+  hostNetwork,
+  isLocalAddress,
+} from "./mobile-network";
 
 export type MobileStatus = HostNetwork & {
   /** Whether this host has the relay phones connect through. */
@@ -45,20 +54,30 @@ export class HostMobileAdmin {
     };
   }
 
-  async request(method: string, params: Record<string, unknown>): Promise<unknown> {
+  async request(
+    method: string,
+    params: Record<string, unknown>,
+  ): Promise<unknown> {
     switch (method) {
       case "mobile.status":
         return this.status();
       case "mobile.enable": {
         const listen = parseAddress(String(params.listen ?? ""));
-        if (!isIP(listen.host)) throw new Error("Listen on one of this host's IP addresses");
+        if (!isIP(listen.host))
+          throw new Error("Listen on one of this host's IP addresses");
         if (!isLocalAddress(listen.host))
           throw new Error(`This host does not have the address ${listen.host}`);
-        const advertise = Array.isArray(params.advertise) ? params.advertise : [];
-        const addresses = advertise.map((value) => parseAddress(String(value), listen.port));
+        const advertise = Array.isArray(params.advertise)
+          ? params.advertise
+          : [];
+        const addresses = advertise.map((value) =>
+          parseAddress(String(value), listen.port),
+        );
         if (!addresses.length) {
           if (isWildcard(listen.host))
-            throw new Error("Listening on every address needs the addresses phones should dial");
+            throw new Error(
+              "Listening on every address needs the addresses phones should dial",
+            );
           addresses.push(listen);
         }
         await this.mobile.enable(listenAddress(listen), addresses);
@@ -76,7 +95,8 @@ export class HostMobileAdmin {
         this.mobile.cancelInvite();
         return null;
       case "mobile.revoke":
-        if (!this.mobile.revoke(String(params.id ?? ""))) throw new Error("Phone not found");
+        if (!this.mobile.revoke(String(params.id ?? "")))
+          throw new Error("Phone not found");
         return this.status();
       default:
         throw new Error("Unsupported host method");

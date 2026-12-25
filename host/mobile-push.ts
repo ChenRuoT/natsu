@@ -1,7 +1,7 @@
-import { hasPendingApproval } from "./shared/features/sessions/model/session";
-import type { HostSession } from "./shared/features/connections/model/protocol";
 import type { HostEngine } from "./engine";
 import type { HostMobile, PushSubscription } from "./mobile";
+import type { HostSession } from "./shared/features/connections/model/protocol";
+import { hasPendingApproval } from "./shared/features/sessions/model/session";
 
 const ENDPOINT = "https://exp.host/--/api/v2/push/send";
 const MAX_BATCH = 100;
@@ -51,14 +51,21 @@ export async function sendExpo(messages: PushMessage[]): Promise<string[]> {
     const batch = messages.slice(at, at + MAX_BATCH);
     const response = await fetch(ENDPOINT, {
       method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify(batch),
       signal: AbortSignal.timeout(15_000),
     });
-    if (!response.ok) throw new Error(`Expo push returned HTTP ${response.status}`);
-    const tickets = ((await response.json()) as { data?: { details?: { error?: string } }[] }).data;
+    if (!response.ok)
+      throw new Error(`Expo push returned HTTP ${response.status}`);
+    const tickets = (
+      (await response.json()) as { data?: { details?: { error?: string } }[] }
+    ).data;
     batch.forEach((message, index) => {
-      if (tickets?.[index]?.details?.error === "DeviceNotRegistered") gone.push(message.to);
+      if (tickets?.[index]?.details?.error === "DeviceNotRegistered")
+        gone.push(message.to);
     });
   }
   return gone;
@@ -104,13 +111,22 @@ export class MobilePush {
         }
       });
     };
-    const settled = (id: string, outcome: { error?: string; cancelled: boolean }) => {
+    const settled = (
+      id: string,
+      outcome: { error?: string; cancelled: boolean },
+    ) => {
       if (outcome.cancelled) return;
-      this.notify(id, outcome.error || failed(store.session(id)) ? "error" : "finished");
+      this.notify(
+        id,
+        outcome.error || failed(store.session(id)) ? "error" : "finished",
+      );
     };
     store.saved.add(saved);
     engine.settledTurns.add(settled);
-    this.stops = [() => store.saved.delete(saved), () => engine.settledTurns.delete(settled)];
+    this.stops = [
+      () => store.saved.delete(saved),
+      () => engine.settledTurns.delete(settled),
+    ];
   }
 
   stop() {
@@ -125,8 +141,10 @@ export class MobilePush {
       return;
     }
     let seen = this.seen.get(id);
-    if (!seen || seen.runId !== value.runId)
-      this.seen.set(id, (seen = { runId: value.runId, approvals: new Set() }));
+    if (!seen || seen.runId !== value.runId) {
+      seen = { runId: value.runId, approvals: new Set() };
+      this.seen.set(id, seen);
+    }
     const question = value.session.pendingQuestion;
     const asked = question ? String(question.requestId) : undefined;
     if (asked && asked !== seen.question) this.notify(id, "question");
@@ -157,7 +175,9 @@ export class MobilePush {
     void this.send(devices.map(message))
       .then((gone) => this.mobile.forgetTokens(gone))
       .catch((error) =>
-        console.error(`Phone notification not sent: ${error instanceof Error ? error.message : "unknown error"}`),
+        console.error(
+          `Phone notification not sent: ${error instanceof Error ? error.message : "unknown error"}`,
+        ),
       );
   }
 }

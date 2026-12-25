@@ -1,13 +1,3 @@
-import type { ApprovalRequest } from "../../../../features/sessions/model/session";
-import { approvalRequest } from "../../core/approvalRequest";
-import type {
-  Attachment,
-  RuntimeMode,
-  TaskListItem,
-  ToolPreview,
-  TurnIntent,
-  TurnMetrics,
-} from "../../../../features/sessions/model/session";
 import {
   attachmentPath,
   attachmentPathText,
@@ -15,8 +5,18 @@ import {
   normalizeImageMime,
   promptText,
 } from "../../../../features/sessions/model/attachments";
-import { displayPath } from "../../../../lib/paths";
+import type {
+  ApprovalRequest,
+  Attachment,
+  RuntimeMode,
+  TaskListItem,
+  ToolPreview,
+  TurnIntent,
+  TurnMetrics,
+} from "../../../../features/sessions/model/session";
 import { normalizeTaskListStatus } from "../../../../features/sessions/model/taskList";
+import { displayPath } from "../../../../lib/paths";
+import { approvalRequest } from "../../core/approvalRequest";
 import {
   composeToolTitle,
   extractToolPreview,
@@ -252,7 +252,11 @@ export function stringField(
  * used `parsed_cmd`/`parsedCmd`, and an item replayed from one still carries
  * those, so every spelling is read.
  */
-const PARSED_COMMAND_KEYS = ["commandActions", "parsed_cmd", "parsedCmd"] as const;
+const PARSED_COMMAND_KEYS = [
+  "commandActions",
+  "parsed_cmd",
+  "parsedCmd",
+] as const;
 
 /** The action's own text. `command` is the protocol's, `cmd` the rollout files'. */
 const PARSED_COMMAND_FIELDS = ["command", "cmd"] as const;
@@ -284,9 +288,12 @@ export function codexCommandText(
     const posixShell = ["sh", "bash", "zsh", "dash", "ksh"].includes(
       launcher ?? "",
     );
-    const powerShell = ["pwsh", "pwsh.exe", "powershell", "powershell.exe"].includes(
-      launcher ?? "",
-    );
+    const powerShell = [
+      "pwsh",
+      "pwsh.exe",
+      "powershell",
+      "powershell.exe",
+    ].includes(launcher ?? "");
     const cmd = launcher === "cmd" || launcher === "cmd.exe";
     let flag = -1;
     for (let index = 1; index < parts.length - 1; index += 1) {
@@ -977,7 +984,8 @@ function mapSubAgentActivity(
   completed: boolean,
 ): HarnessEvent {
   const kind = (stringField(item, "kind") ?? "").toLowerCase();
-  const path = stringField(item, "agentPath") ?? stringField(item, "agent_path");
+  const path =
+    stringField(item, "agentPath") ?? stringField(item, "agent_path");
   const leaf = path?.split(/[/\\]/).filter(Boolean).pop();
   const title = leaf ? `${formatAgentType(leaf)} subagent` : "Subagent";
   if (kind === "interrupted") {
@@ -1387,7 +1395,8 @@ export function codexApprovalInput(
   );
   if (Array.isArray(input.command))
     input.command = codexCommandText(rec) ?? input.command;
-  if (method !== "item/fileChange/requestApproval") return approvalRequest(input);
+  if (method !== "item/fileChange/requestApproval")
+    return approvalRequest(input);
   const known = Array.isArray(changes) && changes.length > 0;
   return approvalRequest(known ? { ...input, changes } : input, {
     complete: known,

@@ -1,5 +1,10 @@
-import { HARNESS_LABEL, type HarnessId, type RuntimeMode, type Session } from "./features/sessions/model/session";
 import { resolveModel } from "./features/sessions/model/models";
+import {
+  HARNESS_LABEL,
+  type HarnessId,
+  type RuntimeMode,
+  type Session,
+} from "./features/sessions/model/session";
 
 /** An empty session for tests. */
 export function newSession(

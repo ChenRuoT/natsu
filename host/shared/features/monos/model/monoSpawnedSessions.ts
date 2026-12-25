@@ -1,10 +1,14 @@
 import { unwrapShellCommand } from "../../../integrations/harness/core/shellIntent";
 import { natsuToolCall } from "../../sessions/model/natsuToolCall";
 import {
+  type Block,
+  HARNESSES,
+  type MonoSpawnedSession,
+} from "../../sessions/model/session";
+import {
   isProseBlock,
   type TurnItem,
 } from "../../sessions/model/transcriptActivity";
-import { HARNESSES, type Block, type MonoSpawnedSession } from "../../sessions/model/session";
 
 export function sanitizeMonoSpawnedSessions(
   value: unknown,

@@ -54,7 +54,8 @@ export async function runPowerShell(script: string): Promise<string> {
         maxBuffer: 128 * 1024,
       },
       (error, stdout, stderr) => {
-        if (error) reject(new Error(powershellErrorText(stderr) || error.message));
+        if (error)
+          reject(new Error(powershellErrorText(stderr) || error.message));
         else resolve(stdout);
       },
     );

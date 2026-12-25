@@ -1,9 +1,9 @@
 import { execFile, spawn } from "node:child_process";
-import { promisify } from "node:util";
 import { appendFileSync, closeSync, existsSync, openSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import {
   runPowerShell,
   windowsTaskScript,

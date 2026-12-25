@@ -1,4 +1,3 @@
-import { acpApprovalRequest, acpToolInput } from "../../core/approvalRequest";
 import {
   nativeModelId,
   setHarnessModels,
@@ -9,6 +8,7 @@ import type {
 } from "../../../../features/sessions/model/session";
 import { AcpClient, type AcpHandlers } from "../../core/acp";
 import { AcpSubagents } from "../../core/acpSubagents";
+import { acpApprovalRequest, acpToolInput } from "../../core/approvalRequest";
 import {
   killChild,
   resolveDshBinary,
@@ -18,7 +18,11 @@ import {
   writeHarnessAttachment,
 } from "../../core/child";
 import { JsonRpcError } from "../../core/jsonRpc";
-import type { ApprovalDecision, HarnessEvent, SendTurnInput } from "../../core/types";
+import type {
+  ApprovalDecision,
+  HarnessEvent,
+  SendTurnInput,
+} from "../../core/types";
 import {
   antigravitySessionCapabilities,
   asRecord,
@@ -27,8 +31,8 @@ import {
   permissionRequestFromAcp,
   readConfigOptions,
   resolveSettingConfigId,
-  sessionIdFromResult,
   type SessionConfigOption,
+  sessionIdFromResult,
 } from "../antigravity/antigravityProtocol";
 import {
   dshAcceptsImages,
@@ -282,7 +286,10 @@ function noteActivity(live: Live): void {
   }, STALL_NOTIFY_MS);
 }
 
-async function ensureLive(input: SendTurnInput, recycle: boolean): Promise<Live> {
+async function ensureLive(
+  input: SendTurnInput,
+  recycle: boolean,
+): Promise<Live> {
   const existing = liveByThread.get(input.sessionId);
   if (existing) {
     if (!recycle) return existing;
@@ -321,7 +328,13 @@ function queueLifecycle(input: SendTurnInput, recycle: boolean): Promise<Live> {
 export async function startDshAcp(
   childKey: string,
   cwd: string,
-  acp: { request<T>(method: string, params?: unknown, timeoutMs?: number): Promise<T> },
+  acp: {
+    request<T>(
+      method: string,
+      params?: unknown,
+      timeoutMs?: number,
+    ): Promise<T>;
+  },
   binary?: { path: string; args: string[] },
 ): Promise<unknown> {
   const { path, args } = binary ?? (await resolveDshBinary());
@@ -378,7 +391,10 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
     if (live) noteActivity(live);
     if (!live) {
       void acp
-        .respondError(id, { code: -32601, message: `Method not found: ${method}` })
+        .respondError(id, {
+          code: -32601,
+          message: `Method not found: ${method}`,
+        })
         .catch(() => undefined);
       return;
     }
@@ -425,7 +441,11 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
 
     if (canResume && resume) {
       const capabilities = antigravitySessionCapabilities(initialized);
-      const params = { sessionId: resume.acpSessionId, cwd: input.cwd, mcpServers: [] };
+      const params = {
+        sessionId: resume.acpSessionId,
+        cwd: input.cwd,
+        mcpServers: [],
+      };
       const methods = [
         ...(capabilities.resume ? ["session/resume"] : []),
         ...(capabilities.load ? ["session/load"] : []),
@@ -434,20 +454,30 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
       for (const method of methods) {
         if (retired()) throw new Error(stopped);
         try {
-          setup = await acp.request<SessionSetupResult>(method, params, SESSION_TIMEOUT_MS);
+          setup = await acp.request<SessionSetupResult>(
+            method,
+            params,
+            SESSION_TIMEOUT_MS,
+          );
           acpSessionId = sessionIdFromResult(setup) ?? resume.acpSessionId;
           didResume = true;
           break;
         } catch (error) {
           const notFound = isMissingDshSession(error);
-          if (!notFound && !(error instanceof JsonRpcError && error.code === -32601)) throw error;
+          if (
+            !notFound &&
+            !(error instanceof JsonRpcError && error.code === -32601)
+          )
+            throw error;
           missing ||= notFound;
         }
       }
       if (!acpSessionId) {
-        throw new Error(missing
-          ? "DeepSeek Harness could not find the saved conversation. Start a new DeepSeek Harness chat to continue."
-          : "This dsh version could not reopen the saved conversation. Update dsh and retry.");
+        throw new Error(
+          missing
+            ? "DeepSeek Harness could not find the saved conversation. Start a new DeepSeek Harness chat to continue."
+            : "This dsh version could not reopen the saved conversation. Update dsh and retry.",
+        );
       }
     }
 
@@ -460,7 +490,8 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
       );
       acpSessionId = sessionIdFromResult(setup);
     }
-    if (!acpSessionId) throw new Error("DeepSeek Harness did not return a session id");
+    if (!acpSessionId)
+      throw new Error("DeepSeek Harness did not return a session id");
     if (retired()) throw new Error(stopped);
 
     publishCatalog(setup);
@@ -491,7 +522,10 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
     liveByThread.set(input.sessionId, live);
     resumeByThread.set(input.sessionId, { acpSessionId, cwd: input.cwd });
     clearPending();
-    live.onEvent({ type: "session.providerBound", providerSessionId: acpSessionId });
+    live.onEvent({
+      type: "session.providerBound",
+      providerSessionId: acpSessionId,
+    });
     live.onEvent({ type: "session.started" });
     return live;
   } catch (error) {
@@ -510,15 +544,24 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
   }
 }
 
-async function applyModelSelection(live: Live, input: SendTurnInput): Promise<void> {
+async function applyModelSelection(
+  live: Live,
+  input: SendTurnInput,
+): Promise<void> {
   const base = nativeModelId(input.model);
   const modelConfigId = live.modelConfigId;
 
   if (base && base !== "default") {
     const option = live.configOptions.find((item) => item.id === modelConfigId);
     const value = dshModelValue(base, option?.choices);
-    if (option?.choices && !option.choices.includes(value) && option.currentValue !== value) {
-      throw new Error(`DeepSeek Harness does not offer model "${base}". Pick a model from its current list and retry.`);
+    if (
+      option?.choices &&
+      !option.choices.includes(value) &&
+      option.currentValue !== value
+    ) {
+      throw new Error(
+        `DeepSeek Harness does not offer model "${base}". Pick a model from its current list and retry.`,
+      );
     }
     await setConfigOption(live, modelConfigId, value);
   }
@@ -539,7 +582,13 @@ async function setConfigOption(
   // Only options the session advertised may be set.
   if (!current) return;
   const isBool = current.type === "boolean";
-  if (isBool && typeof value !== "boolean" && value !== "true" && value !== "false") return;
+  if (
+    isBool &&
+    typeof value !== "boolean" &&
+    value !== "true" &&
+    value !== "false"
+  )
+    return;
   const boolValue = value === true || value === "true";
   const already = isBool
     ? current.currentValue === boolValue
@@ -582,7 +631,10 @@ async function ensureAttachmentPaths(
 async function prompt(live: Live, input: SendTurnInput): Promise<void> {
   live.toolCalls.clear();
   try {
-    const attachments = await ensureAttachmentPaths(input.attachments, live.images);
+    const attachments = await ensureAttachmentPaths(
+      input.attachments,
+      live.images,
+    );
     if (live.cancelled) return;
     const blocks = dshPromptBlocks(input.text, attachments, live.images);
     if (blocks.length === 0) return;
@@ -647,12 +699,20 @@ function handleNotification(live: Live, method: string, params: unknown) {
   }
 }
 
-async function handleRequest(live: Live, id: number, method: string, params: unknown) {
+async function handleRequest(
+  live: Live,
+  id: number,
+  method: string,
+  params: unknown,
+) {
   if (method === "session/request_permission") {
     await handlePermission(live, id, params);
     return;
   }
-  await live.acp.respondError(id, { code: -32601, message: `Method not found: ${method}` });
+  await live.acp.respondError(id, {
+    code: -32601,
+    message: `Method not found: ${method}`,
+  });
 }
 
 /**
@@ -678,7 +738,11 @@ async function handlePermission(live: Live, id: number, params: unknown) {
       request.optionKinds,
     );
   } else if (live.runtimeMode === "full-access") {
-    optionId = permissionOptionId("allow", request.optionIds, request.optionKinds);
+    optionId = permissionOptionId(
+      "allow",
+      request.optionIds,
+      request.optionKinds,
+    );
   } else {
     const pending = new Promise<ApprovalDecision>((resolve) => {
       live.approvals.set(id, resolve);
@@ -701,6 +765,8 @@ async function handlePermission(live: Live, id: number, params: unknown) {
       : permissionOptionId(decision, request.optionIds, request.optionKinds);
   }
   await live.acp.respond(id, {
-    outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" },
+    outcome: optionId
+      ? { outcome: "selected", optionId }
+      : { outcome: "cancelled" },
   });
 }

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { AcpSubagents } from "./acpSubagents";
+import { newSession } from "../../../testSession";
 import { eventsFromAcpUpdate as fxEvents } from "../providers/fx/fxProtocol";
 import { eventsFromAcpUpdate as grokEvents } from "../providers/grok/grokProtocol";
+import { AcpSubagents } from "./acpSubagents";
 import { applyHarnessEvent } from "./apply";
-import { newSession } from "../../../testSession";
 import type { HarnessEvent } from "./types";
 
 describe.each([

@@ -31,31 +31,62 @@ if (process.argv[2] === "test") {
   let nextest;
   let commands;
   try {
-    if (!names.length) throw new Error("Name at least one test suite: links, core, gpui.");
+    if (!names.length)
+      throw new Error("Name at least one test suite: links, core, gpui.");
     nextest = useNextest(env);
     commands = testCommands(names, { nextest, extra });
   } catch (error) {
     console.error(error.message);
     process.exit(1);
   }
-  if (!nextest) console.log("[test] Using cargo test; install cargo-nextest (cargo install cargo-nextest --locked) to run tests in parallel.");
+  if (!nextest)
+    console.log(
+      "[test] Using cargo test; install cargo-nextest (cargo install cargo-nextest --locked) to run tests in parallel.",
+    );
   for (const args of commands) run("cargo", args);
   process.exit(0);
 }
 
 const metadata = JSON.parse(
-  run("cargo", ["metadata", "--manifest-path", "crates/natsu-gpui/Cargo.toml", "--locked", "--no-deps", "--format-version", "1"], true),
+  run(
+    "cargo",
+    [
+      "metadata",
+      "--manifest-path",
+      "crates/natsu-gpui/Cargo.toml",
+      "--locked",
+      "--no-deps",
+      "--format-version",
+      "1",
+    ],
+    true,
+  ),
 );
 const app = metadata.packages.find((pkg) => pkg.name === "natsu-gpui");
 if (!app) throw new Error("The natsu-gpui package was not found.");
 
-run("cargo", ["build", "--manifest-path", "crates/natsu-gpui/Cargo.toml", "--locked", "-p", app.name, "--release"]);
+run("cargo", [
+  "build",
+  "--manifest-path",
+  "crates/natsu-gpui/Cargo.toml",
+  "--locked",
+  "-p",
+  app.name,
+  "--release",
+]);
 const target = process.env.CARGO_BUILD_TARGET
   ? join(metadata.target_directory, process.env.CARGO_BUILD_TARGET)
   : metadata.target_directory;
 if (process.platform === "darwin") {
-  run("bash", ["scripts/bundle-native-macos.sh", "release", target, app.version, "natsu-data"]);
+  run("bash", [
+    "scripts/bundle-native-macos.sh",
+    "release",
+    target,
+    app.version,
+    "natsu-data",
+  ]);
 } else {
-  const executable = process.platform === "win32" ? "natsu-gpui.exe" : "natsu-gpui";
+  const executable =
+    process.platform === "win32" ? "natsu-gpui.exe" : "natsu-gpui";
   console.log(`Executable: ${join(target, "release", executable)}`);
 }

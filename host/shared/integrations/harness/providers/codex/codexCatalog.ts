@@ -1,5 +1,9 @@
+import type {
+  AgentModel,
+  ModelSetting,
+  ModelSettingChoice,
+} from "../../../../features/sessions/model/models";
 import { homeDir } from "../../../../platform/homeDir";
-import { type AgentModel, type ModelSetting, type ModelSettingChoice } from "../../../../features/sessions/model/models";
 import {
   killChild,
   resolveCodexBinary,
@@ -7,8 +11,8 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
-import { asRecord, stringField } from "./codexProtocol";
 import { JsonRpcClient } from "../../core/jsonRpc";
+import { asRecord, stringField } from "./codexProtocol";
 
 const PROBE_ID = "natsu-codex-probe";
 const DISCOVERY_TIMEOUT_MS = 15_000;

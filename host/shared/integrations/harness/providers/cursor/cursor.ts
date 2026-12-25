@@ -1,33 +1,10 @@
-import { acpApprovalRequest } from "../../core/approvalRequest";
-import { nativeModelId } from "../../../../features/sessions/model/models";
-import { AcpSubagents } from "../../core/acpSubagents";
-import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { promptBlocks } from "../../../../features/sessions/model/attachments";
+import { nativeModelId } from "../../../../features/sessions/model/models";
+import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import {
   isTaskListToolName,
   taskListFromToolInput,
 } from "../../../../features/sessions/model/taskList";
-import { AcpClient, type AcpHandlers } from "../../core/acp";
-import {
-  killChild,
-  resolveCursorBinary,
-  spawnChild,
-  unwatchChild,
-  watchChild,
-} from "../../core/child";
-import {
-  readStoredCursorToolCalls,
-  readStoredCursorSubagentRuns,
-  type StoredCursorToolCall,
-  type StoredCursorSubagentRun,
-} from "./cursorStore";
-import {
-  cursorAgentLabel,
-  cursorSubagentEvents,
-  kindFromCursorToolName,
-} from "./cursorSubagents";
-import { stopCursorTitleGeneration } from "./cursorTitle";
-import type { ApprovalDecision, HarnessEvent, SendTurnInput } from "../../core/types";
 import {
   CUSTOM_OPTION_ID,
   questionPromptTitle,
@@ -35,6 +12,16 @@ import {
   type UserQuestion,
   type UserQuestionReply,
 } from "../../../../features/sessions/model/userQuestion";
+import { AcpClient, type AcpHandlers } from "../../core/acp";
+import { AcpSubagents } from "../../core/acpSubagents";
+import { acpApprovalRequest } from "../../core/approvalRequest";
+import {
+  killChild,
+  resolveCursorBinary,
+  spawnChild,
+  unwatchChild,
+  watchChild,
+} from "../../core/child";
 import {
   agentToolTitle,
   composeToolTitle,
@@ -47,6 +34,23 @@ import {
   isWeakToolTitle,
   mergeToolPreview,
 } from "../../core/preview";
+import type {
+  ApprovalDecision,
+  HarnessEvent,
+  SendTurnInput,
+} from "../../core/types";
+import {
+  readStoredCursorSubagentRuns,
+  readStoredCursorToolCalls,
+  type StoredCursorSubagentRun,
+  type StoredCursorToolCall,
+} from "./cursorStore";
+import {
+  cursorAgentLabel,
+  cursorSubagentEvents,
+  kindFromCursorToolName,
+} from "./cursorSubagents";
+import { stopCursorTitleGeneration } from "./cursorTitle";
 
 type SessionConfigOption = {
   id: string;
@@ -328,7 +332,8 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
       });
       acpSessionId = setup.sessionId?.trim();
     }
-    if (!acpSessionId) throw new Error("Grok Build (cursor-agent) did not return a session id");
+    if (!acpSessionId)
+      throw new Error("Grok Build (cursor-agent) did not return a session id");
 
     const live: Live = {
       subagents: new AcpSubagents(),

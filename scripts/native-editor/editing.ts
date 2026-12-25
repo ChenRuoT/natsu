@@ -6,12 +6,12 @@ import {
   syntaxTree,
 } from "@codemirror/language";
 import {
-  Facet,
-  Prec,
   type EditorState,
   type Extension,
+  Facet,
+  Prec,
 } from "@codemirror/state";
-import { keymap, type EditorView } from "@codemirror/view";
+import { type EditorView, keymap } from "@codemirror/view";
 import type { SyntaxNode } from "@lezer/common";
 import { basename } from "./language";
 
@@ -48,7 +48,8 @@ export function tryExpandEmmet(view: EditorView): boolean {
   if (!pieces) return false;
 
   const indent = line.text.match(/^\s*/)?.[0] ?? "";
-  const unit = view.state.facet(indentUnit) || " ".repeat(getIndentUnit(view.state));
+  const unit =
+    view.state.facet(indentUnit) || " ".repeat(getIndentUnit(view.state));
   const expanded = expandPieces(pieces, syntax === "jsx", indent, unit);
   if (!expanded.text || expanded.text === abbr) return false;
 

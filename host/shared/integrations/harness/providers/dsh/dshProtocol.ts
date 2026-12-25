@@ -1,7 +1,7 @@
 import {
   attachmentPathText,
-  promptBlocks,
   type PromptContentBlock,
+  promptBlocks,
 } from "../../../../features/sessions/model/attachments";
 import type {
   AgentModel,
@@ -48,7 +48,10 @@ const WRAPPED_RESULT =
   /^\s*<path>([\s\S]*?)<\/path>\s*(?:<type>[\s\S]*?<\/type>\s*)?<content>\n?([\s\S]*?)\n?<\/content>\s*$/;
 
 /** Unwrap dsh's `<path>…</path><type>…</type><content>…</content>` tool result. */
-export function unwrapDshToolText(text: string): { path?: string; text: string } {
+export function unwrapDshToolText(text: string): {
+  path?: string;
+  text: string;
+} {
   const match = WRAPPED_RESULT.exec(text);
   if (!match) return { text };
   const path = match[1].trim();
@@ -115,7 +118,10 @@ export function dshPromptBlocks(
   return blocks.map((block, index) => {
     if (block.type === "text") return block;
     if (block.type === "image" && images) return block;
-    return { type: "text", text: attachmentPathText(attachments[index - offset]) };
+    return {
+      type: "text",
+      text: attachmentPathText(attachments[index - offset]),
+    };
   });
 }
 
@@ -140,8 +146,13 @@ export function dshModelKey(value: string): string {
  * it came from when the session lists one, else the route tuple rebuilt from
  * `route/model` (split at the first slash, since model names may contain more).
  */
-export function dshModelValue(key: string, choices: readonly string[] = []): string {
-  const advertised = choices.find((choice) => choice === key || dshModelKey(choice) === key);
+export function dshModelValue(
+  key: string,
+  choices: readonly string[] = [],
+): string {
+  const advertised = choices.find(
+    (choice) => choice === key || dshModelKey(choice) === key,
+  );
   if (advertised) return advertised;
   const slash = key.indexOf("/");
   if (slash <= 0 || slash === key.length - 1) return key;
@@ -172,8 +183,9 @@ function parseRouteTuple(value: string): [string, string] | null {
  */
 export function dshModelsFromSession(raw: unknown): AgentModel[] {
   const options = configOptionList(raw);
-  const model = options.find((option) => option.id === "model")
-    ?? options.find((option) => option.category === "model");
+  const model =
+    options.find((option) => option.id === "model") ??
+    options.find((option) => option.category === "model");
   const settings: ModelSetting[] = [];
   const effort = options.find((option) => option.category === "thought_level");
   const efforts = effort ? flatChoices(effort.options) : [];
@@ -191,7 +203,10 @@ export function dshModelsFromSession(raw: unknown): AgentModel[] {
   }
   const models: AgentModel[] = [];
   const seen = new Set<string>();
-  const push = (choice: ModelSettingChoice, group?: { id: string; name: string }) => {
+  const push = (
+    choice: ModelSettingChoice,
+    group?: { id: string; name: string },
+  ) => {
     const key = dshModelKey(choice.value);
     if (seen.has(key)) return;
     seen.add(key);
@@ -251,13 +266,18 @@ function flatChoices(raw: unknown): ModelSettingChoice[] {
 
 /** `session/resume` for a conversation dsh no longer has. */
 export function isMissingDshSession(error: unknown): boolean {
-  return error instanceof Error && /\bsession is not resumable\b/i.test(error.message);
+  return (
+    error instanceof Error &&
+    /\bsession is not resumable\b/i.test(error.message)
+  );
 }
 
 /** dsh has no DeepSeek key: neither its credential store nor `DEEPSEEK_API_KEY`. */
 export function isDshMissingApiKey(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? "");
-  return /\bno API key\b/i.test(message) || /\bDEEPSEEK_API_KEY\b/.test(message);
+  return (
+    /\bno API key\b/i.test(message) || /\bDEEPSEEK_API_KEY\b/.test(message)
+  );
 }
 
 export const DSH_API_KEY_HELP =
@@ -265,7 +285,9 @@ export const DSH_API_KEY_HELP =
 
 /** Keep dsh's own message (raw backend errors are never rewritten) and add the fix. */
 export function dshError(error: unknown): Error {
-  const detail = (error instanceof Error ? error.message : String(error)).trim();
+  const detail = (
+    error instanceof Error ? error.message : String(error)
+  ).trim();
   if (!isDshMissingApiKey(error) || detail.includes(DSH_API_KEY_HELP)) {
     return new Error(detail);
   }

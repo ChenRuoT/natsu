@@ -32,6 +32,7 @@ export const ACTIVE_MAIN_FAMILY_PATTERNS = [
   /^v0-rust-host-link-.+$/,
   /^npm-(?:Linux|macOS|Windows)$/,
   /^npm-mobile-(?:Linux|macOS|Windows)$/,
+  /^npm-scripts-(?:Linux|macOS|Windows)$/,
   /^host-runtime-v1-(?:Linux|macOS|Windows)-[A-Za-z0-9]+-(?:native|all)$/,
 ];
 
@@ -93,7 +94,11 @@ function lastActivityMs(entry) {
 export function planCacheCleanup(
   allCaches,
   openPrNumbers,
-  { now = Date.now(), maxIdleDays = DEFAULT_MAX_IDLE_DAYS, minAgeMs = MIN_AGE_MS } = {},
+  {
+    now = Date.now(),
+    maxIdleDays = DEFAULT_MAX_IDLE_DAYS,
+    minAgeMs = MIN_AGE_MS,
+  } = {},
 ) {
   const maxIdleMs = maxIdleDays * MS_PER_DAY;
   const mainCaches = [];
@@ -138,7 +143,9 @@ export function planCacheCleanup(
   let openPrKept = 0;
   let skippedRecent = 0;
 
-  for (const [family, entries] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [family, entries] of [...groups.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
     entries.sort(sortCachesNewestFirst);
     const scope = `family=${family}`;
 
@@ -150,7 +157,8 @@ export function planCacheCleanup(
           events.push({
             action: "skip",
             scope,
-            reason: "retired family, created within last 30 minutes or invalid created_at",
+            reason:
+              "retired family, created within last 30 minutes or invalid created_at",
             entry,
           });
           continue;
@@ -247,7 +255,8 @@ export function planCacheCleanup(
   }
 
   tagCaches.sort(
-    (a, b) => String(a.ref).localeCompare(String(b.ref)) || sortCachesNewestFirst(a, b),
+    (a, b) =>
+      String(a.ref).localeCompare(String(b.ref)) || sortCachesNewestFirst(a, b),
   );
 
   for (const cache of tagCaches) {
@@ -392,7 +401,9 @@ function listOpenPrNumbers(repo) {
     if (!trimmed) continue;
     const num = Number(trimmed);
     if (!Number.isInteger(num) || num <= 0) {
-      throw new Error(`Unexpected pull request number from GitHub API: ${trimmed}`);
+      throw new Error(
+        `Unexpected pull request number from GitHub API: ${trimmed}`,
+      );
     }
     openPrs.add(num);
   }
@@ -439,6 +450,9 @@ export function runCli(env = process.env) {
   });
 }
 
-if (process.argv[1] && resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])) {
+if (
+  process.argv[1] &&
+  resolve(fileURLToPath(import.meta.url)) === resolve(process.argv[1])
+) {
   runCli();
 }

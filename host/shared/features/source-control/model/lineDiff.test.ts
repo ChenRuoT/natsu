@@ -1,15 +1,18 @@
-import { describe, expect, it } from "vitest";
 import { Chunk } from "@codemirror/merge";
 import { Text } from "@codemirror/state";
+import { describe, expect, it } from "vitest";
 import { LINE_DIFF_CONFIG, lineDiff } from "./lineDiff";
 import { buildUnifiedFile } from "./unifiedDiff";
 
 /** A large file: many distinct lines, like real source. */
 function bigFile(lines: number): string {
-  return Array.from(
-    { length: lines },
-    (_, index) => `  const value${index} = compute(${index}, "${index * 7}");`,
-  ).join("\n") + "\n";
+  return (
+    Array.from(
+      { length: lines },
+      (_, index) =>
+        `  const value${index} = compute(${index}, "${index * 7}");`,
+    ).join("\n") + "\n"
+  );
 }
 
 /** Edits spread through the whole file, the case char-level diff gives up on. */

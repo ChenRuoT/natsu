@@ -1,7 +1,8 @@
 /** Text the host puts into transcripts and notifications it sends to clients. */
 export const en = {
   "providers.rateLimits.now": "now",
-  "mobile.watch.unavailable": "This part of the conversation is no longer available",
+  "mobile.watch.unavailable":
+    "This part of the conversation is no longer available",
   "mobile.transcript.waitingApproval": "Waiting for approval",
   "mobile.transcript.waitingAnswers": "Waiting for answers",
   "mobile.transcript.waitingAnswersEllipsis": "Waiting for answers…",

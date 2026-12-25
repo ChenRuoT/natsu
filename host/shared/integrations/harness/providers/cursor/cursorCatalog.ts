@@ -1,5 +1,9 @@
+import type {
+  AgentModel,
+  ModelSetting,
+  ModelSettingChoice,
+} from "../../../../features/sessions/model/models";
 import { homeDir } from "../../../../platform/homeDir";
-import { type AgentModel, type ModelSetting, type ModelSettingChoice } from "../../../../features/sessions/model/models";
 import { AcpClient } from "../../core/acp";
 import {
   execChild,
@@ -20,11 +24,15 @@ const CURSOR_CLIENT_CAPABILITIES = {
   _meta: { parameterizedModelPicker: true },
 };
 
-export async function discoverCursorModels(workingDirectory?: string): Promise<AgentModel[]> {
-  const fromAcp = await discoverViaAcp(workingDirectory).catch((error: unknown) => {
-    console.debug("[natsu] cursor ACP catalog failed", error);
-    return [];
-  });
+export async function discoverCursorModels(
+  workingDirectory?: string,
+): Promise<AgentModel[]> {
+  const fromAcp = await discoverViaAcp(workingDirectory).catch(
+    (error: unknown) => {
+      console.debug("[natsu] cursor ACP catalog failed", error);
+      return [];
+    },
+  );
   if (fromAcp.length > 0) return fromAcp;
   return discoverViaCli(workingDirectory).catch((error: unknown) => {
     console.debug("[natsu] cursor CLI catalog failed", error);
@@ -32,7 +40,9 @@ export async function discoverCursorModels(workingDirectory?: string): Promise<A
   });
 }
 
-async function discoverViaAcp(workingDirectory?: string): Promise<AgentModel[]> {
+async function discoverViaAcp(
+  workingDirectory?: string,
+): Promise<AgentModel[]> {
   const { path } = await resolveCursorBinary();
   const cwd = workingDirectory ?? (await homeDir());
   const probeId = `${PROBE_ID}-${crypto.randomUUID()}`;
@@ -56,42 +66,48 @@ async function discoverViaAcp(workingDirectory?: string): Promise<AgentModel[]> 
 
   try {
     await spawnChild(probeId, path, ["acp"], cwd, undefined, "cursor");
-    return await withTimeout(DISCOVERY_TIMEOUT_MS, async () => {
-      await acp.request(
-        "initialize",
-        {
-          protocolVersion: 1,
-          clientCapabilities: CURSOR_CLIENT_CAPABILITIES,
-          clientInfo: { name: "natsu", version: "0.1.0" },
-        },
-        REQUEST_TIMEOUT_MS,
-      );
-      // ACP reads existing CLI credentials at startup. `cursor_login` can
-      // launch a browser, so a catalog refresh must never request it. Missing
-      // credentials fall back to CLI discovery and the bundled model list.
-      const listed = await acp.request<unknown>(
-        "cursor/list_available_models",
-        {},
-        REQUEST_TIMEOUT_MS,
-      );
-      const models = modelsFromListAvailable(listed);
-      if (models.length > 0) return models;
+    return await withTimeout(
+      DISCOVERY_TIMEOUT_MS,
+      async () => {
+        await acp.request(
+          "initialize",
+          {
+            protocolVersion: 1,
+            clientCapabilities: CURSOR_CLIENT_CAPABILITIES,
+            clientInfo: { name: "natsu", version: "0.1.0" },
+          },
+          REQUEST_TIMEOUT_MS,
+        );
+        // ACP reads existing CLI credentials at startup. `cursor_login` can
+        // launch a browser, so a catalog refresh must never request it. Missing
+        // credentials fall back to CLI discovery and the bundled model list.
+        const listed = await acp.request<unknown>(
+          "cursor/list_available_models",
+          {},
+          REQUEST_TIMEOUT_MS,
+        );
+        const models = modelsFromListAvailable(listed);
+        if (models.length > 0) return models;
 
-      const created = await acp.request<unknown>(
-        "session/new",
-        { cwd, mcpServers: [] },
-        REQUEST_TIMEOUT_MS,
-      );
-      return modelsFromSessionNew(created);
-    }, () => {
-      void stop();
-    });
+        const created = await acp.request<unknown>(
+          "session/new",
+          { cwd, mcpServers: [] },
+          REQUEST_TIMEOUT_MS,
+        );
+        return modelsFromSessionNew(created);
+      },
+      () => {
+        void stop();
+      },
+    );
   } finally {
     await stop();
   }
 }
 
-async function discoverViaCli(workingDirectory?: string): Promise<AgentModel[]> {
+async function discoverViaCli(
+  workingDirectory?: string,
+): Promise<AgentModel[]> {
   const { path } = await resolveCursorBinary();
   const cwd = workingDirectory ?? (await homeDir());
   const stdout = await execChild(path, ["--list-models"], cwd, "cursor");
@@ -165,6 +181,7 @@ function modelsFromSessionNew(result: unknown): AgentModel[] {
 function modelsFromListModelsOutput(stdout: string): AgentModel[] {
   const rows: Array<{ id: string; name: string }> = [];
   for (const raw of stdout.split(/\r?\n/)) {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: strips ANSI escape sequences from CLI output
     const line = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").trim();
     const match = /^(\S+)\s+-\s+(.+)$/.exec(line);
     if (!match) continue;
@@ -316,7 +333,9 @@ function parseConfigOptions(raw: unknown): ModelSetting[] | undefined {
     const rec = asRecord(item);
     if (!rec) continue;
     const id = String(rec.id ?? rec.configId ?? "").trim();
-    const category = String(rec.category ?? "").trim().toLowerCase();
+    const category = String(rec.category ?? "")
+      .trim()
+      .toLowerCase();
     if (
       !id ||
       id === "mode" ||
@@ -415,7 +434,11 @@ function stripVariantWords(name: string): string {
 }
 
 function effortKeyFor(base: string): string {
-  if (base.startsWith("gpt-") || base.startsWith("kimi-") || base.startsWith("glm-")) {
+  if (
+    base.startsWith("gpt-") ||
+    base.startsWith("kimi-") ||
+    base.startsWith("glm-")
+  ) {
     return "reasoning";
   }
   return "effort";
@@ -456,7 +479,9 @@ async function withTimeout<T>(
       new Promise<T>((_, reject) => {
         timer = setTimeout(() => {
           onTimeout();
-          reject(new Error("Grok Build (cursor-agent) model discovery timed out"));
+          reject(
+            new Error("Grok Build (cursor-agent) model discovery timed out"),
+          );
         }, ms);
       }),
     ]);

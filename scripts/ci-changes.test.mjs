@@ -14,7 +14,9 @@ test("docs-only changes skip all CI jobs", () => {
 });
 
 test("docs-only push to main also skips all CI jobs", () => {
-  const out = classifyChanges("ci", ["README.md", "docs/swarm.md"], { event: "push" });
+  const out = classifyChanges("ci", ["README.md", "docs/swarm.md"], {
+    event: "push",
+  });
   assert.equal(Object.values(out).some(Boolean), false);
 });
 
@@ -38,7 +40,9 @@ test("host-only change runs only host checks", () => {
 });
 
 test("the watch protocol in host/shared triggers host and mobile", () => {
-  const out = classifyChanges("ci", ["host/shared/features/mobile/model/mobileWatch.ts"]);
+  const out = classifyChanges("ci", [
+    "host/shared/features/mobile/model/mobileWatch.ts",
+  ]);
   assert.deepEqual(out, only("host", "mobile"));
 });
 
@@ -47,17 +51,25 @@ test("files outside host/ that its checks read trigger host", () => {
     "crates/natsu-core/src/remote/remote_bootstrap.sh",
     "crates/natsu-core/src/remote/remote_bootstrap.ps1",
     "tsconfig.json",
+    "biome.json",
   ]) {
     assert.deepEqual(classifyChanges("ci", [file]), only("host"), file);
   }
 });
 
 test("mobile-only change runs only mobile checks", () => {
-  assert.deepEqual(classifyChanges("ci", ["mobile/src/app/index.tsx"]), only("mobile"));
+  assert.deepEqual(
+    classifyChanges("ci", ["mobile/src/app/index.tsx"]),
+    only("mobile"),
+  );
 });
 
 test("the phone link crates and their lockfile run the links job", () => {
-  for (const file of ["crates/mobile-link/src/lib.rs", "crates/natsu-host-link/src/main.rs", "Cargo.lock"]) {
+  for (const file of [
+    "crates/mobile-link/src/lib.rs",
+    "crates/natsu-host-link/src/main.rs",
+    "Cargo.lock",
+  ]) {
     assert.deepEqual(classifyChanges("ci", [file]), only("links"), file);
   }
 });
@@ -104,6 +116,13 @@ test("native: script-only change runs only scripts job", () => {
     "scripts/release-checksums.test.mjs",
     "scripts/backfill-usage-models.mjs",
     "scripts/backfill-usage-models.test.mjs",
+    "scripts/prepare-hooks.mjs",
+    "scripts/native-editor/tsconfig.json",
+    "scripts/native-settings/arcade/tsconfig.json",
+    "biome.json",
+    "tsconfig.json",
+    "package.json",
+    "package-lock.json",
   ]) {
     const out = classifyChanges("native", [file]);
     assert.equal(out.scripts, true, file);
@@ -131,7 +150,11 @@ test("native: windows_release_cache triggers on dependency or native workflow ch
     ".github/workflows/native.yml",
     ".github/workflows/native-release.yml",
   ]) {
-    assert.equal(classifyChanges("native", [file]).windows_release_cache, true, file);
+    assert.equal(
+      classifyChanges("native", [file]).windows_release_cache,
+      true,
+      file,
+    );
   }
   for (const file of [
     "crates/natsu-gpui/src/history.rs",
@@ -139,13 +162,24 @@ test("native: windows_release_cache triggers on dependency or native workflow ch
     "scripts/dev-native.mjs",
     "assets/desktop/icon.ico",
   ]) {
-    assert.equal(classifyChanges("native", [file]).windows_release_cache, false, file);
+    assert.equal(
+      classifyChanges("native", [file]).windows_release_cache,
+      false,
+      file,
+    );
   }
 });
 
 test("rust-toolchain.toml and setup-rust action trigger Rust jobs only", () => {
-  for (const file of ["rust-toolchain.toml", ".github/actions/setup-rust/action.yml"]) {
-    assert.deepEqual(classifyChanges("ci", [file]), only("links"), `ci: ${file}`);
+  for (const file of [
+    "rust-toolchain.toml",
+    ".github/actions/setup-rust/action.yml",
+  ]) {
+    assert.deepEqual(
+      classifyChanges("ci", [file]),
+      only("links"),
+      `ci: ${file}`,
+    );
     assert.deepEqual(
       classifyChanges("native", [file]),
       {

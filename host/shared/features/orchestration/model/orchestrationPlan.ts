@@ -1,4 +1,4 @@
-import { type HarnessId } from "../../sessions/model/session";
+import type { HarnessId } from "../../sessions/model/session";
 
 export type OrchestrationChoice = {
   harness: HarnessId;

@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -11,36 +13,34 @@ import {
 import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import {
-  configureChildBackend,
-  acquireHarnessBridge,
-} from "./shared/integrations/harness/core/child";
+import { version as packageVersion } from "../package.json";
 import { HostChildBackend } from "./child-backend";
-import { HostStore } from "./store";
-import { acquireHostOwner } from "./owner";
 import { HostEngine } from "./engine";
 import { KeepAwakeGuard } from "./keep-awake";
-import { hostProviders } from "./providers";
-import { createHostServer } from "./server";
-import { HostMobile, fingerprint, type LinkAddress } from "./mobile";
+import { fingerprint, HostMobile, type LinkAddress } from "./mobile";
 import { HostMobileAdmin } from "./mobile-admin";
-import { MobilePush } from "./mobile-push";
 import {
-  MobileRelay,
   isWildcard,
   listenAddress,
+  MobileRelay,
   parseAddress,
   relayIdentity,
   relayPath,
 } from "./mobile-link";
+import { MobilePush } from "./mobile-push";
+import { acquireHostOwner } from "./owner";
+import { hostProviders } from "./providers";
+import { createHostServer } from "./server";
+import { connectionInfo, installService, uninstallService } from "./service";
 import {
   REMOTE_PROVIDERS,
   type RemoteProvider,
 } from "./shared/features/connections/model/protocol";
-import { connectionInfo, installService, uninstallService } from "./service";
-import { version as packageVersion } from "../package.json";
+import {
+  acquireHarnessBridge,
+  configureChildBackend,
+} from "./shared/integrations/harness/core/child";
+import { HostStore } from "./store";
 import { protectWindowsDirectory } from "./windows";
 
 const version = process.env.NATSU_HOST_VERSION || packageVersion;
@@ -60,9 +60,7 @@ const option = (name: string, fallback: string): string => {
     throw new Error(`Missing --${name} value`);
   return args[i + 1];
 };
-const directory = resolve(
-  option("data-dir", join(homedir(), ".natsu-host")),
-);
+const directory = resolve(option("data-dir", join(homedir(), ".natsu-host")));
 const port = Number(option("port", "3774"));
 const statePath = join(directory, "running.json");
 type Running = { pid: number; port: number; secret: string };
@@ -277,38 +275,43 @@ Connect another computer using an SSH forward to the loopback port.`);
     let stop: () => Promise<void>;
     // A separate local administrative credential cannot be used as a paired
     // client credential, and is never sent to the desktop.
-    const server = createHostServer(engine, available, (request, response) => {
-      if (
-        request.method !== "POST" ||
-        request.headers.origin ||
-        request.headers.authorization !== `Bearer ${secret}`
-      ) {
-        response.writeHead(403).end();
-        return;
-      }
-      let body = "";
-      request.on("data", (chunk) => {
-        body += String(chunk);
-        if (body.length > 128) request.destroy();
-      });
-      request.on("end", () => {
-        try {
-          const action = JSON.parse(body).action;
-          if (action !== "status" && action !== "stop") {
-            response.writeHead(400).end();
-            return;
-          }
-          response.end("{}");
-          if (action === "stop") void stop();
-        } catch {
-          response.writeHead(400).end();
+    const server = createHostServer(
+      engine,
+      available,
+      (request, response) => {
+        if (
+          request.method !== "POST" ||
+          request.headers.origin ||
+          request.headers.authorization !== `Bearer ${secret}`
+        ) {
+          response.writeHead(403).end();
+          return;
         }
-      });
-    }, {
-      host: mobile,
-      secret: mobileSecret,
-      admin: new HostMobileAdmin(mobile, mobileRelay),
-    });
+        let body = "";
+        request.on("data", (chunk) => {
+          body += String(chunk);
+          if (body.length > 128) request.destroy();
+        });
+        request.on("end", () => {
+          try {
+            const action = JSON.parse(body).action;
+            if (action !== "status" && action !== "stop") {
+              response.writeHead(400).end();
+              return;
+            }
+            response.end("{}");
+            if (action === "stop") void stop();
+          } catch {
+            response.writeHead(400).end();
+          }
+        });
+      },
+      {
+        host: mobile,
+        secret: mobileSecret,
+        admin: new HostMobileAdmin(mobile, mobileRelay),
+      },
+    );
     stop = async () => {
       if (stopping) return;
       stopping = true;
@@ -368,20 +371,26 @@ async function mobileCommand(mobile: HostMobile) {
     );
     if (!advertised.length) {
       if (isWildcard(listen.host))
-        throw new Error("Listening on every interface: give the addresses phones dial with --advertise");
+        throw new Error(
+          "Listening on every interface: give the addresses phones dial with --advertise",
+        );
       advertised.push(listen);
     }
     await mobile.enable(listenAddress(listen), advertised);
     console.log(
       `Mobile access enabled on ${listenAddress(listen)} (UDP). Phones dial ${advertised
         .map(listenAddress)
-        .join(", ")}.\nA running host picks this up within seconds. Next: natsu-host mobile invite`,
+        .join(
+          ", ",
+        )}.\nA running host picks this up within seconds. Next: natsu-host mobile invite`,
     );
     return;
   }
   if (action === "disable") {
     mobile.disable();
-    console.log("Mobile access disabled. Paired phones stay paired; enable again to let them back in.");
+    console.log(
+      "Mobile access disabled. Paired phones stay paired; enable again to let them back in.",
+    );
     return;
   }
   if (action === "invite") {
@@ -398,16 +407,25 @@ async function mobileCommand(mobile: HostMobile) {
     return;
   }
   if (action === "devices") {
-    console.log(JSON.stringify({ config: mobile.config(), devices: mobile.devices() }, null, 2));
+    console.log(
+      JSON.stringify(
+        { config: mobile.config(), devices: mobile.devices() },
+        null,
+        2,
+      ),
+    );
     return;
   }
   if (action === "revoke") {
-    if (!args[2] || args[2].startsWith("--")) throw new Error("Provide a phone ID to revoke");
+    if (!args[2] || args[2].startsWith("--"))
+      throw new Error("Provide a phone ID to revoke");
     if (!mobile.revoke(args[2])) throw new Error("Phone not found");
     console.log("Phone revoked");
     return;
   }
-  throw new Error("Use: mobile enable | invite | devices | revoke <id> | disable");
+  throw new Error(
+    "Use: mobile enable | invite | devices | revoke <id> | disable",
+  );
 }
 
 main().catch((error) => {

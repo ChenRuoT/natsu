@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Block } from "./session";
 import { monoWorkStatus } from "./monoWorkStatus";
+import type { Block } from "./session";
 
 const tool = (kind: string): Block => ({
   id: kind,

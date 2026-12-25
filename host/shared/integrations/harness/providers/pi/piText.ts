@@ -1,12 +1,15 @@
 import { modelsFor } from "../../../../features/sessions/model/models";
+import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import {
   killChild,
   spawnChild,
   unwatchChild,
   watchChild,
 } from "../../core/child";
+import { mergeStream } from "../../core/streamText";
+import type { HarnessEvent } from "../../core/types";
 import { PiRpc } from "./piClient";
-import { type PiFlavor } from "./piFlavor";
+import type { PiFlavor } from "./piFlavor";
 import {
   agentEndWillRetry,
   asRecord,
@@ -16,9 +19,6 @@ import {
   isAgentSettled,
   isPiThinkingLevel,
 } from "./piProtocol";
-import { abortTextPromptRace } from "../../core/abortTextPrompt";
-import { mergeStream } from "../../core/streamText";
-import type { HarnessEvent } from "../../core/types";
 
 const INIT_TIMEOUT_MS = 15_000;
 const REQUEST_TIMEOUT_MS = 45_000;

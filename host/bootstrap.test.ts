@@ -1,16 +1,16 @@
-import { afterEach, expect, it } from "vitest";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
+  existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
-  writeFileSync,
-  mkdirSync,
   rmSync,
-  existsSync,
+  writeFileSync,
 } from "node:fs";
-import { spawn, execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
 import { version } from "../package.json";
 
 const directories: string[] = [];
@@ -45,7 +45,10 @@ function fixture(badChecksum = false) {
     `#!/bin/sh\nfor arg do previous="$last"; last="$arg"; done\ncase "$previous" in -o) ;; *) exit 1 ;; esac\ncase "$last" in */checksum) cp "$NATSU_TEST_CHECKSUM" "$last" ;; *) cp "$NATSU_TEST_ARCHIVE" "$last" ;; esac\nprintf 'download\\n' >> "$NATSU_TEST_DOWNLOADS"\n`,
     { mode: 0o755 },
   );
-  const script = readFileSync("crates/natsu-core/src/remote/remote_bootstrap.sh", "utf8")
+  const script = readFileSync(
+    "crates/natsu-core/src/remote/remote_bootstrap.sh",
+    "utf8",
+  )
     .replace('BASE="$HOME/.natsu-host"', `BASE=${quote(base)}`)
     .replace("@@VERSION@@", quote(version))
     .replace("@@RELEASE@@", "'https://example.invalid/releases'");

@@ -1,7 +1,7 @@
 import {
   buildThreadTitlePrompt,
-  parseGeneratedSessionTitle,
   type GeneratedSessionTitle,
+  parseGeneratedSessionTitle,
 } from "../../../../features/sessions/model/sessionTitle";
 import { OMP_FLAVOR, PI_FLAVOR, type PiFlavor } from "./piFlavor";
 import { runTextPrompt } from "./piText";

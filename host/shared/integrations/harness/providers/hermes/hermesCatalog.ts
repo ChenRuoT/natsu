@@ -1,5 +1,5 @@
+import type { AgentModel } from "../../../../features/sessions/model/models";
 import { homeDir } from "../../../../platform/homeDir";
-import { type AgentModel } from "../../../../features/sessions/model/models";
 import { AcpClient } from "../../core/acp";
 import {
   killChild,

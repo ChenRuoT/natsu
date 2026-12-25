@@ -16,9 +16,9 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 const IDENTIFIER = "com.chenruot.natsu";
 /// The last request of a turn can reach the log just after Natsu closes it.
@@ -32,9 +32,10 @@ const KINDS = [
 
 /// `Opus 5.5` names one model; `Opus` or `Claude Opus` does not.
 export function modelFromName(name) {
-  const match = /^(?:Claude )?(Fable|Opus|Sonnet|Haiku) (\d{1,2})\.(\d{1,2})$/.exec(
-    name ?? "",
-  );
+  const match =
+    /^(?:Claude )?(Fable|Opus|Sonnet|Haiku) (\d{1,2})\.(\d{1,2})$/.exec(
+      name ?? "",
+    );
   return match && `claude-${match[1].toLowerCase()}-${match[2]}-${match[3]}`;
 }
 
@@ -170,7 +171,8 @@ export function planBlocks(blocks, sessionHarness, log) {
         source = logged.length > 1 ? "mixed" : "unknown";
       } else if (
         !(source === "name" && model.resolvedFrom === "log") &&
-        (model.resolvedId !== `claude:${found}` || model.resolvedFrom !== source)
+        (model.resolvedId !== `claude:${found}` ||
+          model.resolvedFrom !== source)
       ) {
         set.push([".turnModel.resolvedId", `claude:${found}`]);
         set.push([".turnModel.resolvedFrom", source]);
@@ -257,14 +259,20 @@ function readLogs({ main, agents }) {
 export function totals(db) {
   const models = {};
   const add = (key, turns, metrics) => {
-    const row = (models[key] ??= { turns: 0 });
+    let row = models[key];
+    if (!row) {
+      row = { turns: 0 };
+      models[key] = row;
+    }
     row.turns += turns;
-    for (const [name] of KINDS) row[name] = (row[name] ?? 0) + (metrics[name] ?? 0);
+    for (const [name] of KINDS)
+      row[name] = (row[name] ?? 0) + (metrics[name] ?? 0);
   };
   const each = (harness, blocks) => {
     for (const block of blocks) {
       if (block?.role === "user")
-        for (const used of block.subagentMetrics ?? []) add(used.model, 0, used);
+        for (const used of block.subagentMetrics ?? [])
+          add(used.model, 0, used);
       const metrics = block?.turnMetrics;
       if (block?.role !== "user" || !metrics || typeof metrics !== "object")
         continue;
@@ -284,7 +292,9 @@ function* sessionRows(db) {
   const monos = db
     .prepare("SELECT 1 FROM sqlite_master WHERE name='mono_blocks'")
     .get();
-  for (const { id } of db.prepare("SELECT id FROM sessions ORDER BY id").all()) {
+  for (const { id } of db
+    .prepare("SELECT id FROM sessions ORDER BY id")
+    .all()) {
     const session = db
       .prepare(
         "SELECT harness, provider_session_id AS provider, blocks_json AS raw FROM sessions WHERE id=?",
@@ -313,11 +323,21 @@ function* sessionRows(db) {
 /// transaction. Returns the counts for the report.
 export function backfill(db, logs, write) {
   const files = logFiles(logs);
-  const report = { sessions: 0, changed: 0, source: {}, usage: {}, subagents: 0 };
+  const report = {
+    sessions: 0,
+    changed: 0,
+    source: {},
+    usage: {},
+    subagents: 0,
+  };
   const count = (group, key) => (group[key] = (group[key] ?? 0) + 1);
   for (const session of sessionRows(db)) {
     const { id, blocks, seqs } = session;
-    if (!blocks.some((block) => (block?.turnModel?.harness ?? session.harness) === "claude"))
+    if (
+      !blocks.some(
+        (block) => (block?.turnModel?.harness ?? session.harness) === "claude",
+      )
+    )
       continue;
     report.sessions += 1;
     const paths = session.harness === "claude" && files.get(session.provider);
@@ -335,7 +355,9 @@ export function backfill(db, logs, write) {
     if (!write || !edits.length) continue;
     // SQLite sets only the planned fields and keeps the rest of the text.
     const slots = (pairs) =>
-      pairs.map(([, value]) => (Array.isArray(value) ? ", ?, json(?)" : ", ?, ?")).join("");
+      pairs
+        .map(([, value]) => (Array.isArray(value) ? ", ?, json(?)" : ", ?, ?"))
+        .join("");
     const values = (pairs) =>
       pairs.flatMap(([path, value]) => [
         path,
@@ -362,14 +384,20 @@ export function backfill(db, logs, write) {
     }
     const saved = seqs
       ? db
-          .prepare("SELECT block_json AS raw FROM mono_blocks WHERE session_id=? ORDER BY seq")
+          .prepare(
+            "SELECT block_json AS raw FROM mono_blocks WHERE session_id=? ORDER BY seq",
+          )
           .all(id)
           .map((row) => JSON.parse(row.raw))
       : JSON.parse(
-          db.prepare("SELECT blocks_json AS raw FROM sessions WHERE id=?").get(id).raw,
+          db
+            .prepare("SELECT blocks_json AS raw FROM sessions WHERE id=?")
+            .get(id).raw,
         );
     if (!isDeepStrictEqual(saved, applied(blocks, edits)))
-      throw new Error(`Session ${id} did not save as planned; nothing was changed.`);
+      throw new Error(
+        `Session ${id} did not save as planned; nothing was changed.`,
+      );
   }
   return report;
 }
@@ -405,10 +433,13 @@ function natsuProcesses() {
 function refuseWhileRunning(database) {
   const running = natsuProcesses();
   const usual = defaultDatabase();
-  const real = existsSync(usual) && realpathSync(usual) === realpathSync(database);
+  const real =
+    existsSync(usual) && realpathSync(usual) === realpathSync(database);
   let owner = null;
   try {
-    owner = JSON.parse(readFileSync(`${database}.gpui-instance.json`, "utf8")).pid;
+    owner = JSON.parse(
+      readFileSync(`${database}.gpui-instance.json`, "utf8"),
+    ).pid;
   } catch {
     // No app has recorded itself for this database.
   }
@@ -420,7 +451,12 @@ function refuseWhileRunning(database) {
 }
 
 function parseArguments(list) {
-  const options = { db: defaultDatabase(), logs: [], backup: null, apply: false };
+  const options = {
+    db: defaultDatabase(),
+    logs: [],
+    backup: null,
+    apply: false,
+  };
   const rest = [...list];
   const value = (flag) => {
     const next = rest.shift();
@@ -437,17 +473,26 @@ function parseArguments(list) {
   }
   if (!options.logs.length)
     options.logs.push(
-      join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "projects"),
+      join(
+        process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"),
+        "projects",
+      ),
     );
   options.backup ??= dirname(options.db);
   for (const path of [options.db, options.backup, ...options.logs])
     if (!existsSync(path)) throw new Error(`Not found: ${path}`);
-  if (!statSync(options.db).isFile()) throw new Error(`Not a file: ${options.db}`);
+  if (!statSync(options.db).isFile())
+    throw new Error(`Not a file: ${options.db}`);
   return options;
 }
 
 function main() {
-  const { db: path, logs, backup, apply } = parseArguments(process.argv.slice(2));
+  const {
+    db: path,
+    logs,
+    backup,
+    apply,
+  } = parseArguments(process.argv.slice(2));
   if (apply) refuseWhileRunning(path);
   const db = new DatabaseSync(path, { readOnly: !apply });
   try {
@@ -480,24 +525,35 @@ function main() {
     console.log(`Database: ${path}`);
     console.log(`Metered Claude turns by the source of their model:`);
     console.table(report.source);
-    console.log(`Metered Claude turns by how their usage compares with the log:`);
+    console.log(
+      `Metered Claude turns by how their usage compares with the log:`,
+    );
     console.table(report.usage);
-    console.log(`Claude turns whose subagents' usage is added: ${report.subagents}`);
+    console.log(
+      `Claude turns whose subagents' usage is added: ${report.subagents}`,
+    );
     console.log("Before");
     console.table(before);
     if (apply) {
       console.log("After");
       console.table(after);
-      console.log(`Saved ${report.changed} turns. The earlier database: ${copy}`);
+      console.log(
+        `Saved ${report.changed} turns. The earlier database: ${copy}`,
+      );
     } else {
-      console.log(`${report.changed} turns would change. Add --apply to save them.`);
+      console.log(
+        `${report.changed} turns would change. Add --apply to save them.`,
+      );
     }
   } finally {
     db.close();
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
+) {
   try {
     main();
   } catch (error) {

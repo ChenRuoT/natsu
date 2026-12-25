@@ -1,4 +1,4 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
@@ -6,7 +6,8 @@ import type { HostMobile, LinkAddress, LinkIdentity } from "./mobile";
 import { MOBILE_PORT } from "./mobile";
 
 const exec = promisify(execFile);
-const RELAY = process.platform === "win32" ? "natsu-host-link.exe" : "natsu-host-link";
+const RELAY =
+  process.platform === "win32" ? "natsu-host-link.exe" : "natsu-host-link";
 
 /**
  * The QUIC relay binary: `NATSU_HOST_LINK`, else beside the host bundle (the
@@ -21,10 +22,15 @@ export function relayPath(entry: string): string {
 
 /** Why the relay cannot run here, or undefined when it is there. */
 export function relayMissing(relay: string): string | undefined {
-  const found = isAbsolute(relay) || relay.includes("/") || relay.includes("\\")
-    ? existsSync(relay)
-    : (process.env.PATH ?? "").split(delimiter).some((dir) => dir && existsSync(join(dir, relay)));
-  return found ? undefined : `${RELAY} was not found on this host. Update Natsu Host to a release that includes it.`;
+  const found =
+    isAbsolute(relay) || relay.includes("/") || relay.includes("\\")
+      ? existsSync(relay)
+      : (process.env.PATH ?? "")
+          .split(delimiter)
+          .some((dir) => dir && existsSync(join(dir, relay)));
+  return found
+    ? undefined
+    : `${RELAY} was not found on this host. Update Natsu Host to a release that includes it.`;
 }
 
 export async function relayIdentity(relay: string): Promise<LinkIdentity> {
@@ -34,7 +40,10 @@ export async function relayIdentity(relay: string): Promise<LinkIdentity> {
       windowsHide: true,
     });
     const identity = JSON.parse(stdout) as LinkIdentity;
-    if (typeof identity.certificate !== "string" || typeof identity.privateKey !== "string")
+    if (
+      typeof identity.certificate !== "string" ||
+      typeof identity.privateKey !== "string"
+    )
       throw new Error("Invalid identity");
     return identity;
   } catch (error) {
@@ -65,14 +74,22 @@ export function parseAddress(value: string, port = MOBILE_PORT): LinkAddress {
     [host, portText] = input.split(":");
   } else host = input;
   const parsed = portText === undefined ? port : Number(portText);
-  if (!host || !Number.isInteger(parsed) || parsed < 1 || parsed > 65535 || !/^[A-Za-z0-9.\-:_]+$/.test(host))
+  if (
+    !host ||
+    !Number.isInteger(parsed) ||
+    parsed < 1 ||
+    parsed > 65535 ||
+    !/^[A-Za-z0-9.\-:_]+$/.test(host)
+  )
     throw new Error("Invalid address");
   return { host, port: parsed };
 }
 
 /** The relay's listen socket address, in the form Rust's SocketAddr parses. */
 export function listenAddress(address: LinkAddress): string {
-  return address.host.includes(":") ? `[${address.host}]:${address.port}` : `${address.host}:${address.port}`;
+  return address.host.includes(":")
+    ? `[${address.host}]:${address.port}`
+    : `${address.host}:${address.port}`;
 }
 
 export const isWildcard = (host: string) => host === "0.0.0.0" || host === "::";
@@ -111,7 +128,10 @@ export class MobileRelay {
   status(): { running: boolean; error?: string } {
     return this.child
       ? { running: true }
-      : { running: false, ...(this.error && this.running ? { error: this.error } : {}) };
+      : {
+          running: false,
+          ...(this.error && this.running ? { error: this.error } : {}),
+        };
   }
 
   /** Matches the relay to the saved configuration, now rather than at the next tick. */
@@ -155,10 +175,13 @@ export class MobileRelay {
         if (child.pid === undefined) {
           this.child = undefined;
           this.failures++;
-          this.retryAt = Date.now() + Math.min(60_000, 1_000 * 2 ** this.failures);
+          this.retryAt =
+            Date.now() + Math.min(60_000, 1_000 * 2 ** this.failures);
         }
       }
-      console.error(`Mobile access: could not start ${this.relay}: ${error.message}`);
+      console.error(
+        `Mobile access: could not start ${this.relay}: ${error.message}`,
+      );
     });
     child.on("exit", (code) => {
       if (this.child !== child) return;
@@ -166,7 +189,9 @@ export class MobileRelay {
       if (this.stopped) return;
       this.failures++;
       this.retryAt = Date.now() + Math.min(60_000, 1_000 * 2 ** this.failures);
-      console.error(`Mobile access relay exited (${code ?? "signal"}); retrying`);
+      console.error(
+        `Mobile access relay exited (${code ?? "signal"}); retrying`,
+      );
     });
     child.stdin?.on("error", () => {});
     child.stdin?.write(

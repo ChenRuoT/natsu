@@ -25,6 +25,7 @@ vi.mock("../../core/child", () => ({
   watchChild: mocks.watchChild,
   writeChild: mocks.writeChild,
 }));
+
 import { discoverOmpModels, discoverPiModels } from "./piCatalog";
 
 const builtin = { provider: "meta", id: "shared-id", name: "Built-in" };

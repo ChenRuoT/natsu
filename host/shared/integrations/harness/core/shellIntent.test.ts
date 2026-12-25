@@ -79,8 +79,8 @@ sed -n '960,1060p' src/index.css"`,
     });
     expect(
       inferShellIntent(
-        `/bin/zsh -lc "rg -n \\\"function upsertTool\\\" src/lib/harness/apply.ts && sed -n '520,620p' src/lib/harness/apply.ts
-rg -n \\\"mapApprovalRequest\\\" src/lib/harness/codexProtocol.test.ts | head -n 60
+        `/bin/zsh -lc "rg -n \\"function upsertTool\\" src/lib/harness/apply.ts && sed -n '520,620p' src/lib/harness/apply.ts
+rg -n \\"mapApprovalRequest\\" src/lib/harness/codexProtocol.test.ts | head -n 60
 sed -n '560,640p' src/lib/harness/codexProtocol.test.ts"`,
       ),
     ).toEqual({
@@ -110,12 +110,16 @@ sed -n '560,640p' src/lib/harness/codexProtocol.test.ts"`,
   it("leaves real shell as the command", () => {
     expect(inferShellIntent("git status -s")).toBeUndefined();
     expect(inferShellIntent("/bin/zsh -lc 'git status -s'")).toBeUndefined();
-    expect(inferShellIntent("git diff src/surfaces/AgentTranscript.tsx")).toBeUndefined();
+    expect(
+      inferShellIntent("git diff src/surfaces/AgentTranscript.tsx"),
+    ).toBeUndefined();
     expect(inferShellIntent("npm test")).toBeUndefined();
     expect(inferShellIntent("cat file && python script.py")).toBeUndefined();
     expect(inferShellIntent("cat $(echo foo)")).toBeUndefined();
     expect(inferShellIntent("python3 - <<'PY'")).toBeUndefined();
-    expect(inferShellIntent("rm src/hooks/useActivityTicker.ts && python3 - <<'PY'")).toBeUndefined();
+    expect(
+      inferShellIntent("rm src/hooks/useActivityTicker.ts && python3 - <<'PY'"),
+    ).toBeUndefined();
   });
 
   it("treats file-mutating bash as Edit / Write", () => {
@@ -184,12 +188,12 @@ describe("formatShellIntent", () => {
 
 describe("unwrapShellCommand", () => {
   it("unwraps POSIX shells without including trailing shell arguments", () => {
-    expect(unwrapShellCommand(`/bin/zsh -lc "npm test -- --run app.test.ts"`)).toBe(
-      "npm test -- --run app.test.ts",
-    );
-    expect(unwrapShellCommand(`/bin/zsh -lc "rg -n \\"foo\\" src" ignored`)).toBe(
-      'rg -n "foo" src',
-    );
+    expect(
+      unwrapShellCommand(`/bin/zsh -lc "npm test -- --run app.test.ts"`),
+    ).toBe("npm test -- --run app.test.ts");
+    expect(
+      unwrapShellCommand(`/bin/zsh -lc "rg -n \\"foo\\" src" ignored`),
+    ).toBe('rg -n "foo" src');
   });
 
   it("unwraps PowerShell command remainders", () => {
@@ -222,15 +226,15 @@ describe("unwrapShellCommand", () => {
   });
 
   it("stops scanning PowerShell launcher options at -File", () => {
-    expect(unwrapShellCommand(`pwsh -File script.ps1 -Mode -Command build`)).toBe(
-      `pwsh -File script.ps1 -Mode -Command build`,
-    );
+    expect(
+      unwrapShellCommand(`pwsh -File script.ps1 -Mode -Command build`),
+    ).toBe(`pwsh -File script.ps1 -Mode -Command build`);
     expect(unwrapShellCommand(`pwsh -f script.ps1 -Mode -c build`)).toBe(
       `pwsh -f script.ps1 -Mode -c build`,
     );
-    expect(
-      unwrapShellCommand(`pwsh "-File" script.ps1 "-Command" build`),
-    ).toBe(`pwsh "-File" script.ps1 "-Command" build`);
+    expect(unwrapShellCommand(`pwsh "-File" script.ps1 "-Command" build`)).toBe(
+      `pwsh "-File" script.ps1 "-Command" build`,
+    );
   });
 
   it("leaves ordinary and incomplete commands unchanged", () => {

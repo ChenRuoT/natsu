@@ -1,5 +1,5 @@
+import { type TFunction, t as tNow } from "../../../i18n/i18n";
 import { asRecord } from "../../../integrations/harness/providers/codex/codexProtocol";
-import { t as tNow, type TFunction } from "../../../i18n/i18n";
 
 export type RateLimitProvider =
   "claude" | "codex" | "opencode" | "devin" | "antigravity";
@@ -49,7 +49,12 @@ export type RateLimitGroup = {
 export type ProviderRateLimits = {
   provider: RateLimitProvider;
   /** Effective external credential reported by the default Claude CLI. */
-  claudeAuthMethod?: "oauth_token" | "api_key" | "api_key_helper" | "third_party" | "external";
+  claudeAuthMethod?:
+    | "oauth_token"
+    | "api_key"
+    | "api_key_helper"
+    | "third_party"
+    | "external";
   session: RateLimitWindow | null;
   weekly: RateLimitWindow | null;
   monthly: RateLimitWindow | null;

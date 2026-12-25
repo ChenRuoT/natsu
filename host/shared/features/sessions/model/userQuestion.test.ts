@@ -23,10 +23,7 @@ describe("questionsFromUnknown", () => {
           header: "Sections",
           question: "Which sections should I include?",
           multiSelect: true,
-          options: [
-            { label: "Introduction" },
-            { label: "Conclusion" },
-          ],
+          options: [{ label: "Introduction" }, { label: "Conclusion" }],
         },
       ],
     });

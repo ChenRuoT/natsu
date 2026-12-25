@@ -27,15 +27,19 @@ const CLIENT_CAPABILITIES = {
 };
 
 export async function discoverGrokModels(workingDirectory?: string) {
-  const fromAcp = await discoverViaAcp(workingDirectory).catch((error: unknown) => {
-    console.debug("[natsu] grok ACP catalog failed", error);
-    return [];
-  });
+  const fromAcp = await discoverViaAcp(workingDirectory).catch(
+    (error: unknown) => {
+      console.debug("[natsu] grok ACP catalog failed", error);
+      return [];
+    },
+  );
   if (fromAcp.length > 0) return fromAcp;
-  const fromCli = await discoverViaCli(workingDirectory).catch((error: unknown) => {
-    console.debug("[natsu] grok CLI catalog failed", error);
-    return [];
-  });
+  const fromCli = await discoverViaCli(workingDirectory).catch(
+    (error: unknown) => {
+      console.debug("[natsu] grok CLI catalog failed", error);
+      return [];
+    },
+  );
   if (fromCli.length > 0) return fromCli;
   return fallbackGrokModels();
 }
@@ -71,38 +75,42 @@ async function discoverViaAcp(workingDirectory?: string) {
       undefined,
       "grok",
     );
-    return await withTimeout(DISCOVERY_TIMEOUT_MS, async () => {
-      const init = await acp.request(
-        "initialize",
-        {
-          protocolVersion: 1,
-          clientCapabilities: CLIENT_CAPABILITIES,
-          clientInfo: { name: "natsu", version: "0.1.0" },
-        },
-        REQUEST_TIMEOUT_MS,
-      );
-      const fromInit = modelsFromInitialize(init);
-      if (fromInit.length > 0) return fromInit;
+    return await withTimeout(
+      DISCOVERY_TIMEOUT_MS,
+      async () => {
+        const init = await acp.request(
+          "initialize",
+          {
+            protocolVersion: 1,
+            clientCapabilities: CLIENT_CAPABILITIES,
+            clientInfo: { name: "natsu", version: "0.1.0" },
+          },
+          REQUEST_TIMEOUT_MS,
+        );
+        const fromInit = modelsFromInitialize(init);
+        if (fromInit.length > 0) return fromInit;
 
-      const methodId = grokAuthMethodId(init);
-      if (methodId) {
-        await acp
-          .request(
-            "authenticate",
-            { methodId, _meta: { headless: true } },
-            REQUEST_TIMEOUT_MS,
-          )
-          .catch(() => undefined);
-      }
-      const created = await acp.request(
-        "session/new",
-        { cwd, mcpServers: [] },
-        REQUEST_TIMEOUT_MS,
-      );
-      return modelsFromSessionNew(created);
-    }, () => {
-      void stop();
-    });
+        const methodId = grokAuthMethodId(init);
+        if (methodId) {
+          await acp
+            .request(
+              "authenticate",
+              { methodId, _meta: { headless: true } },
+              REQUEST_TIMEOUT_MS,
+            )
+            .catch(() => undefined);
+        }
+        const created = await acp.request(
+          "session/new",
+          { cwd, mcpServers: [] },
+          REQUEST_TIMEOUT_MS,
+        );
+        return modelsFromSessionNew(created);
+      },
+      () => {
+        void stop();
+      },
+    );
   } finally {
     await stop();
   }

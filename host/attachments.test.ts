@@ -1,16 +1,18 @@
-import { afterEach, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { HostStore } from "./store";
+import { afterEach, expect, it } from "vitest";
 import {
   attachmentPath,
   writeAttachmentBuffer,
   writeAttachmentChunk,
 } from "./attachments";
+import { HostStore } from "./store";
 
 const cleanups: Array<() => void> = [];
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()));
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+});
 
 it("accepts ordered chunks and an identical retry while rejecting changes", async () => {
   const directory = mkdtempSync(join(tmpdir(), "remote-upload-test-"));

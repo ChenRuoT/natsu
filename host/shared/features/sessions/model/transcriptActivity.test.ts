@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Block } from "./session";
 import { INTERRUPT_MESSAGE } from "./inFlight";
+import type { Block } from "./session";
 import {
   activityPhaseTitle,
   buildActivityPhases,

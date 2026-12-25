@@ -1,3 +1,8 @@
+import { parseResetTimestamp } from "../../../../features/providers/model/rateLimits";
+import {
+  attachmentPathText,
+  promptText,
+} from "../../../../features/sessions/model/attachments";
 import type {
   Attachment,
   RuntimeMode,
@@ -5,11 +10,6 @@ import type {
   ToolPreview,
   TurnMetrics,
 } from "../../../../features/sessions/model/session";
-import {
-  attachmentPathText,
-  promptText,
-} from "../../../../features/sessions/model/attachments";
-import { parseResetTimestamp } from "../../../../features/providers/model/rateLimits";
 import {
   isTaskListToolName,
   normalizeTaskListStatus,
@@ -814,7 +814,9 @@ export function assistantTextBlocks(rec: Record<string, unknown>): string[] {
 }
 
 /** Reasoning a message carries, used to mirror a subagent's thinking. */
-export function assistantThinkingBlocks(rec: Record<string, unknown>): string[] {
+export function assistantThinkingBlocks(
+  rec: Record<string, unknown>,
+): string[] {
   const message = asRecord(rec.message);
   const content = message?.content;
   if (!Array.isArray(content)) return [];
@@ -970,8 +972,7 @@ export function applyClaudeTaskTool(
   if (name === "TaskCreate") {
     const text = [input.subject, input.activeForm, input.description]
       .find(
-        (value): value is string =>
-          typeof value === "string" && !!value.trim(),
+        (value): value is string => typeof value === "string" && !!value.trim(),
       )
       ?.trim();
     const id = resultText.match(/Task #([^\s:]+)/)?.[1];

@@ -1,4 +1,7 @@
-import { nativeCommandInvocation, type NativeCommand } from "../../core/nativeCommands";
+import {
+  type NativeCommand,
+  nativeCommandInvocation,
+} from "../../core/nativeCommands";
 import { asRecord } from "./piProtocol";
 
 export function ompCommandsFromRpcData(data: unknown): NativeCommand[] {

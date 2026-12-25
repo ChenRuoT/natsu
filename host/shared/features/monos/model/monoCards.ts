@@ -1,4 +1,4 @@
-import { type HabitSchedule } from "./monoHabits";
+import type { HabitSchedule } from "./monoHabits";
 
 /**
  * Cards a Mono puts in its chat beside its words, with the app CLI's

@@ -1,9 +1,5 @@
+import { type MessageKey, type TFunction, t as tNow } from "../../../i18n/i18n";
 import type { Block } from "./session";
-import {
-  t as tNow,
-  type MessageKey,
-  type TFunction,
-} from "../../../i18n/i18n";
 
 export type NatsuToolCall = {
   action: string;
@@ -114,8 +110,7 @@ export function natsuToolCall(block: Block): NatsuToolCall | undefined {
           command,
         };
   }
-  if (!Object.prototype.hasOwnProperty.call(ACTION_LABELS, action))
-    return undefined;
+  if (!Object.hasOwn(ACTION_LABELS, action)) return undefined;
   for (let index = 3; index < words.length; index += 2) {
     if (
       !["--json", "--input", "--request-id"].includes(words[index]) ||

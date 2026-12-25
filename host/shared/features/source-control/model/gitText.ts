@@ -1,4 +1,8 @@
-import { limitSection, parseJsonObject, stringField } from "../../../lib/jsonText";
+import {
+  limitSection,
+  parseJsonObject,
+  stringField,
+} from "../../../lib/jsonText";
 
 export function buildBranchNamePrompt(message: string): string {
   return [
@@ -17,9 +21,7 @@ export function buildBranchNamePrompt(message: string): string {
 
 export function parseBranchName(raw: string): string | null {
   const rec = parseJsonObject(raw);
-  const branch = sanitizeBranchFragment(
-    rec ? stringField(rec, "branch") : raw,
-  );
+  const branch = sanitizeBranchFragment(rec ? stringField(rec, "branch") : raw);
   return branch || null;
 }
 

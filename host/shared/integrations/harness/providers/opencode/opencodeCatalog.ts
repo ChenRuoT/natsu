@@ -1,8 +1,12 @@
+import type {
+  AgentModel,
+  ModelSetting,
+  ModelSettingChoice,
+} from "../../../../features/sessions/model/models";
 import { homeDir } from "../../../../platform/homeDir";
-import { type AgentModel, type ModelSetting, type ModelSettingChoice } from "../../../../features/sessions/model/models";
 import { execChild, resolveOpenCodeBinary } from "../../core/child";
+import { upstreamProviderName } from "../../core/providerNames";
 import { OpenCodeClient } from "./opencodeClient";
-import { resolveOpenCodeV2Service } from "./opencodeService";
 import {
   asRecord,
   assertSupportedOpenCodeVersion,
@@ -15,7 +19,7 @@ import {
   stringField,
   titleCaseSlug,
 } from "./opencodeProtocol";
-import { upstreamProviderName } from "../../core/providerNames";
+import { resolveOpenCodeV2Service } from "./opencodeService";
 
 const SLUG_LINE_RE = /^(\S+\/\S+)\s*$/;
 const AGENT_HEADER_RE = /^(.+)\s+\((\S+)\)\s*$/;
