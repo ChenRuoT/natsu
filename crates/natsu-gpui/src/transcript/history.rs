@@ -230,6 +230,23 @@ impl TranscriptView {
         let mut source = page.rows;
         source.append(&mut self.source);
         self.source = source;
+        if !self.mono {
+            self.index_source_tools_range(0, k);
+            if k < self.source.len() && !self.source[k].is_prompt() {
+                let merged_turn = self.source[..k]
+                    .iter()
+                    .rposition(|r| r.is_prompt())
+                    .map_or(0, |i| i + 1);
+                if merged_turn != k
+                    && let Some(rows) = self.source_agent_panel_turns.remove(&k)
+                {
+                    self.source_agent_panel_turns
+                        .entry(merged_turn)
+                        .or_default()
+                        .extend(rows);
+                }
+            }
+        }
         for (turn, info) in page.turns {
             self.turns.entry(turn).or_insert(info);
         }
@@ -260,6 +277,16 @@ impl TranscriptView {
             }
         };
         map(&mut self.visuals, f);
+        map(&mut self.parsed_tools, f);
+        map(&mut self.rendered_agent_panel_turns, f);
+        self.source_agent_panel_turns = std::mem::take(&mut self.source_agent_panel_turns)
+            .into_iter()
+            .filter_map(|(turn, rows)| {
+                let turn = f(turn)?;
+                let rows: HashSet<usize> = rows.into_iter().filter_map(f).collect();
+                (!rows.is_empty()).then_some((turn, rows))
+            })
+            .collect();
         map(&mut self.prepared_parsers, f);
         map(&mut self.entrances, f);
         map(&mut self.reactions, f);
@@ -425,6 +452,9 @@ impl TranscriptView {
         self.mono_groups = Default::default();
         self.attachment_images = HashMap::new();
         self.visuals = HashMap::new();
+        self.parsed_tools = HashMap::new();
+        self.source_agent_panel_turns = HashMap::new();
+        self.rendered_agent_panel_turns = HashMap::new();
         self.messages = Vec::new();
         self.rows = Vec::new();
         self.reveals = HashMap::new();
@@ -468,6 +498,9 @@ impl TranscriptView {
         // Reopening also handles a source that became empty in another window.
         self.source = Vec::new();
         self.source_bytes = 0;
+        self.parsed_tools.clear();
+        self.source_agent_panel_turns.clear();
+        self.rendered_agent_panel_turns.clear();
         self.messages = Vec::new();
         self.rows = Vec::new();
         self.history_start = 0;
@@ -800,6 +833,110 @@ mod tests {
             view.restore_history(Vec::new(), cx);
             assert!(view.source.is_empty());
             assert!(view.history_position.is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn prepend_history_shifts_tool_caches_and_agent_panel_tracking(cx: &mut TestAppContext) {
+        use natsu_core::tool::tasks::{AgentRun, Panel};
+
+        let row = |role: &str, text: String| Row {
+            role: role.into(),
+            text,
+            first: true,
+            sent_at: None,
+        };
+        let tool_row = |id: &str| {
+            let mut call = ToolCall::new(id, "Bash");
+            call.input = r#"{"command":"ls"}"#.into();
+            call.output = "ok".into();
+            call.state = ToolState::Completed;
+            row("tool", serde_json::to_string(&call).unwrap())
+        };
+        let agent_row = |id: &str| {
+            let mut call = ToolCall::new(id, "Agent");
+            call.state = ToolState::Failed;
+            call.panel = Some(Panel::Agent(AgentRun {
+                name: Some("Worker".into()),
+                brief: "Check history".into(),
+                ..Default::default()
+            }));
+            row("tool", serde_json::to_string(&call).unwrap())
+        };
+
+        let view = cx.new(|_| TranscriptView::new());
+        view.update(cx, |view, cx| {
+            cx.set_reduce_motion(true);
+            view.smooth_reveal = false;
+            view.patch(
+                0,
+                vec![
+                    row("user", "Recent turn".into()),
+                    tool_row("recent-tool"),
+                    agent_row("recent-agent"),
+                    row("assistant", "Recent answer".into()),
+                ],
+                cx,
+            );
+            assert_eq!(view.tool_parse_count, 2);
+            assert!(view.parsed_tools.contains_key(&1));
+            assert!(view.parsed_tools.contains_key(&2));
+            assert_eq!(
+                view.source_agent_panel_turns.get(&1),
+                Some(&HashSet::from([2]))
+            );
+            assert_eq!(view.rendered_agent_panel_turns.get(&1), Some(&1));
+
+            let older_rows = vec![
+                row("user", "Older turn".into()),
+                tool_row("older-tool"),
+                agent_row("older-agent"),
+                row("assistant", "Older answer".into()),
+            ];
+            let k = older_rows.len();
+            view.prepend_history(
+                HistoryPage {
+                    rows: older_rows,
+                    turns: HashMap::new(),
+                    before: None,
+                },
+                HashMap::new(),
+                cx,
+            );
+
+            // Only the 2 newly prepended tool rows should be parsed; shifted ones stay cached.
+            assert_eq!(view.tool_parse_count, 4);
+            assert!(view.parsed_tools.contains_key(&1));
+            assert!(view.parsed_tools.contains_key(&2));
+            assert!(view.parsed_tools.contains_key(&(1 + k)));
+            assert!(view.parsed_tools.contains_key(&(2 + k)));
+            assert_eq!(
+                view.source_agent_panel_turns.get(&1),
+                Some(&HashSet::from([2]))
+            );
+            assert_eq!(
+                view.source_agent_panel_turns.get(&(1 + k)),
+                Some(&HashSet::from([2 + k]))
+            );
+            assert_eq!(view.rendered_agent_panel_turns.get(&1), Some(&1));
+            assert_eq!(view.rendered_agent_panel_turns.get(&(1 + k)), Some(&1));
+
+            // Subsequent streaming patch in the shifted turn must not re-parse any tool rows.
+            view.streaming(true, cx);
+            view.patch(
+                3,
+                vec![row("assistant", "Updated recent answer".into())],
+                cx,
+            );
+            assert_eq!(view.tool_parse_count, 4);
+
+            // Suspending clears all tool caches and agent-panel turn tracking.
+            view.streaming(false, cx);
+            view.visible(false, cx);
+            assert!(view.suspend_history(cx));
+            assert!(view.parsed_tools.is_empty());
+            assert!(view.source_agent_panel_turns.is_empty());
+            assert!(view.rendered_agent_panel_turns.is_empty());
         });
     }
 }
