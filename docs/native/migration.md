@@ -3,9 +3,8 @@
 `crates/natsu-core` and `crates/natsu-gpui` implement Natsu's Rust + GPUI
 desktop application, Natsu's only desktop app on Windows 11 and macOS (Linux
 secondary). Milestones M0–M4 are complete and the M5 acceptance checks are still
-open. The legacy Tauri implementation in `src/` and `src-tauri/` is pending
-removal and takes no further work. Until it is removed, use it only as a
-behavioral reference (**ADR-4**).
+open. The former Tauri implementation was removed in December 2026 (**ADR-4**); its
+last version is at the tag `tauri-final`.
 
 ## Code layout
 
@@ -54,12 +53,8 @@ cutover (full details in Section 5 of
   retaining `host/`, `mobile/`, `crates/mobile-link/`, MIT dual copyright, and
   all third-party notices in [NOTICE](../../NOTICE)).
   **Update, 2026-12-23:** the owner decided to start the removal early, before
-  M5 sign-off. The M5 acceptance and dogfooding conditions are not yet met and
-  stay open. Nothing has been deleted yet; the removal will be planned in a
-  separate issue. It must first deal with what other surfaces still use: the `src/`
-  modules imported by `host/`, `scripts/` and `tests/mobile/`, the icons under
-  `src-tauri/` used by the GPUI build, and the `src/` and `src-tauri/` sources
-  that native tests read with `include_str!`.
+  M5 sign-off, and it was completed the same month (issue #239). The M5
+  acceptance and dogfooding conditions are not yet met and stay open.
 
 ## Rendering and responsiveness
 

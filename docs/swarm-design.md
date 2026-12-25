@@ -6,19 +6,19 @@
 
 ## 沿用的项目语言
 
-卡片直接沿用 [Orchestrator 方案卡](../src/features/orchestration/ui/OrchestrationPreview.tsx) 的外框、标题区和页脚：`rounded-xl` 低对比边框与 `bg-content/3` 底色，32 px 图标槽，13 px 标题，11 px 辅助信息，行间 `border-stroke` 细线；主按钮用实心 `bg-content`，次按钮用淡化文字加悬停底色。成员的模型选择和简报编辑直接复用该卡片的 `AssignmentModel` 与 `InstructionsField`，页脚的单选组沿用"Parallel workers"的样式。
+卡片直接沿用 [Orchestrator 方案卡](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/features/orchestration/ui/OrchestrationPreview.tsx) 的外框、标题区和页脚：`rounded-xl` 低对比边框与 `bg-content/3` 底色，32 px 图标槽，13 px 标题，11 px 辅助信息，行间 `border-stroke` 细线；主按钮用实心 `bg-content`，次按钮用淡化文字加悬停底色。成员的模型选择和简报编辑直接复用该卡片的 `AssignmentModel` 与 `InstructionsField`，页脚的单选组沿用"Parallel workers"的样式。
 
 ## 图标与入口
 
-- **图标**：蜂巢的三个分开的六边形格子（`Swarm`，[icons.tsx](../src/shared/ui/icons.tsx)），与其他模式图标同为 1.5 描边、圆角线条。三格并列、没有中心，对应成员之间平等交流，和 Orchestrator 的 `Share` 图标一眼可分。
-- **颜色**：绿色（`green`），与 Plan 的黄、Operator 的天蓝、Orchestrator 的紫红并列，也和 `/btw` 的 `emerald` 区分开。提示词里的 `/swarm`、模式胶囊和侧栏的团队标记取自 [modeCommands.tsx](../src/features/sessions/ui/modeCommands.tsx) 的 `MODE_COMMAND_STYLES.swarm`，+ 菜单行用同一图标和 `menu.iconClassName` 的颜色。
+- **图标**：蜂巢的三个分开的六边形格子（`Swarm`，[icons.tsx](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/shared/ui/icons.tsx)），与其他模式图标同为 1.5 描边、圆角线条。三格并列、没有中心，对应成员之间平等交流，和 Orchestrator 的 `Share` 图标一眼可分。
+- **颜色**：绿色（`green`），与 Plan 的黄、Operator 的天蓝、Orchestrator 的紫红并列，也和 `/btw` 的 `emerald` 区分开。提示词里的 `/swarm`、模式胶囊和侧栏的团队标记取自 [modeCommands.tsx](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/features/sessions/ui/modeCommands.tsx) 的 `MODE_COMMAND_STYLES.swarm`，+ 菜单行用同一图标和 `menu.iconClassName` 的颜色。
 - **WIP 标记**：+ 菜单里 Swarm 行的名字后面有一个 `WIP` 小标签，样式与 Orchestrator 的 `v1` 相同（`menu.badge`，由 `ModeMenuBadge` 渲染），表示它目前还是原型。
 
 ## 发送特效
 
 ![Swarm 发送特效逐帧](swarm-preview/burst.png)
 
-刚发出的 Swarm 消息在气泡里播放一次自己的特效（[SwarmComb.tsx](../src/features/sessions/ui/SwarmComb.tsx)）。光晕和扫光与 Plan、Orchestrator 共用，颜色用 Swarm 的绿色，形状取自图标的蜂巢格子：
+刚发出的 Swarm 消息在气泡里播放一次自己的特效（[SwarmComb.tsx](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/features/sessions/ui/SwarmComb.tsx)）。光晕和扫光与 Plan、Orchestrator 共用，颜色用 Swarm 的绿色，形状取自图标的蜂巢格子：
 
 - 3–7 个分开的六边形格子同时描边出现，相邻格子上下错开，没有哪一个在中心。它们都落在同一张蜂巢网格上。数量只取决于气泡宽度：发送时方案还没生成，它不代表成员数。
 - 两个不相邻的格子先亮起，光点跨过格子之间的空隙传给邻居，落到的格子随之亮起。至少有一对格子互相回复；四个以上时还有光点越过邻居。格子之间不留连线。
@@ -48,4 +48,4 @@
 3. 方案卡修改并发数、预算和简报后立即反映在方案中，Start swarm 可用。
 4. Swarm 消息播放蜂巢特效，格子都在气泡之内；Orchestrator 消息仍是星座；特效结束后从页面移除，减少动态效果时隐藏。
 
-场景 1–3 由 [tests/browser/swarm-board.spec.ts](../tests/browser/swarm-board.spec.ts) 覆盖，场景 4 由 [tests/browser/swarm-comb.spec.ts](../tests/browser/swarm-comb.spec.ts) 覆盖。
+场景 1–3 由 [tests/browser/swarm-board.spec.ts](https://github.com/ChenRuoT/natsu/blob/tauri-final/tests/browser/swarm-board.spec.ts) 覆盖，场景 4 由 [tests/browser/swarm-comb.spec.ts](https://github.com/ChenRuoT/natsu/blob/tauri-final/tests/browser/swarm-comb.spec.ts) 覆盖。
