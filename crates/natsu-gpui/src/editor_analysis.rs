@@ -573,7 +573,7 @@ mod parity_tests {
     }
     #[test]
     fn large_tsx_analysis_highlights_the_end_of_the_current_and_original_file() {
-        let source: String = (0..1_800)
+        let source: String = (0..2_200)
             .map(|i| {
                 format!(
                     r#"export function Panel{i}({{ label }}: {{ label: string }}) {{
