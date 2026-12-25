@@ -266,7 +266,7 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
     input.sessionId,
     (line) => acp.pushLine(line),
     (code) => {
-      acp.close(new Error("Cursor CLI exited"));
+      acp.close(new Error("Grok Build (cursor-agent) exited"));
       liveByThread.delete(input.sessionId);
       const live = liveRef.current;
       if (live) {
@@ -328,7 +328,7 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
       });
       acpSessionId = setup.sessionId?.trim();
     }
-    if (!acpSessionId) throw new Error("Cursor did not return a session id");
+    if (!acpSessionId) throw new Error("Grok Build (cursor-agent) did not return a session id");
 
     const live: Live = {
       subagents: new AcpSubagents(),

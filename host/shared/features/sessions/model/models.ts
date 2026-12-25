@@ -102,7 +102,7 @@ export const MODELS: AgentModel[] = [
   {
     id: "cursor:grok-4.6",
     harness: "cursor",
-    name: "Cursor Grok 4.6",
+    name: "Grok 4.6",
     nativeId: "grok-4.6",
   },
 

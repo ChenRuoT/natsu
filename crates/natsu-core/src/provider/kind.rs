@@ -49,7 +49,9 @@ impl Kind {
         match self {
             Self::Codex => "Codex",
             Self::Claude => "Claude Code",
-            Self::Cursor => "Cursor",
+            // Cursor's CLI and the Grok CLI became Grok Build 2.x (`grok`). This is
+            // the older of the two, which its vendor still ships as `cursor-agent`.
+            Self::Cursor => "Grok Build (cursor-agent)",
             Self::Grok => "Grok Build",
             Self::OpenCode => "OpenCode",
             Self::Antigravity => "Antigravity",
@@ -112,7 +114,7 @@ impl Kind {
         match self {
             Self::Codex => "Codex CLI",
             Self::Claude => "Claude Code CLI",
-            Self::Cursor => "Cursor CLI",
+            Self::Cursor => "Grok Build CLI (cursor-agent)",
             Self::Grok => "Grok Build CLI",
             Self::OpenCode => "OpenCode CLI",
             Self::Antigravity => "Antigravity CLI (agy)",
@@ -146,6 +148,11 @@ impl Kind {
     /// exists, so the hint never mentions signing in.
     pub fn unavailable_hint(self) -> String {
         let name = self.install_name();
+        if self == Self::Cursor {
+            return format!(
+                "{name} not found. Use Grok Build instead, or restart Natsu if cursor-agent is already installed."
+            );
+        }
         match self.install_command() {
             Some(install) => format!(
                 "{name} not found (`{install}`). Install it, or restart Natsu if it is already installed."
@@ -167,7 +174,7 @@ mod tests {
         let expected = [
             ("claude", "Claude Code CLI", None),
             ("codex", "Codex CLI", None),
-            ("cursor", "Cursor CLI", None),
+            ("cursor", "Grok Build CLI (cursor-agent)", None),
             (
                 "grok",
                 "Grok Build CLI",
@@ -225,6 +232,10 @@ mod tests {
         assert_eq!(
             Kind::Antigravity.unavailable_hint(),
             "Antigravity CLI (agy) not found. Install it, or restart Natsu if it is already installed."
+        );
+        assert_eq!(
+            Kind::Cursor.unavailable_hint(),
+            "Grok Build CLI (cursor-agent) not found. Use Grok Build instead, or restart Natsu if cursor-agent is already installed."
         );
         assert_eq!(
             Kind::Pi.unavailable_hint(),
