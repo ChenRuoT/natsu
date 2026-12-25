@@ -72,14 +72,13 @@ an independent sandbox guarantee beyond the provider CLI.
     (Linux tray, Close to tray, Wayland global shortcuts) is explicitly scoped
     to Post-Cutover.
 - **Tauri retirement (ADR-4):**
-  - `.github/workflows/native-release.yml` becomes the formal Natsu release
-    pipeline in M5, while `release.yml` (Tauri) stays as a temporary fallback
-    until the Tauri code is removed. ADR-4 originally set that for right after
-    M5 cutover sign-off.
+  - `.github/workflows/native-release.yml` is the only release pipeline. The
+    Tauri one (`release.yml`) and the Tauri CI jobs were removed on 2026-12-25,
+    ahead of the M5 cutover sign-off ADR-4 originally waited for.
   - **2026-12-23:** the owner decided to start the removal early, before M5
     sign-off. The M5 acceptance and dogfooding conditions are not yet met and
-    stay open in [verification](verification.md). Nothing has been deleted yet;
-    the removal will be planned in a separate issue.
+    stay open in [verification](verification.md). The steps are tracked in
+    issue #239.
   - Until then the Tauri app takes no work of any kind, bug fixes included. See
     the [desktop policy](../../AGENTS.md#desktop-policy-gpui-only-tauri-pending-removal)
     for the two exceptions.

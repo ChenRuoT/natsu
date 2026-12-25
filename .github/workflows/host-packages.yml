@@ -1,8 +1,7 @@
 name: Host packages
 
 # Builds the six standalone natsu-host archives with the natsu-host-link
-# relay for direct phone access (Natsu Mesh, #190). release.yml (Tauri) and
-# native-release.yml (GPUI) call it and attach the `host-packages` artifact;
+# relay for direct phone access (Natsu Mesh, #190). native-release.yml calls it and attaches the `host-packages` artifact;
 # pull requests that touch the relay or the packaging run it to prove every
 # target still builds.
 

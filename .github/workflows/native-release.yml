@@ -2,8 +2,8 @@ name: Natsu release (GPUI)
 
 # The formal Natsu release pipeline (ADR-2): packages the native app as Natsu
 # (com.chenruot.natsu), replacing the Tauri app's installs, and publishes the
-# signed `stable` update feed. release.yml (Tauri) stays as the fallback until
-# the cutover; afterwards (ADR-4) this workflow takes over its v* tags.
+# signed `stable` update feed. It is the only release
+# workflow; its tags stay native-v* until the M5 checks are signed off.
 #
 # Run it from a tag such as native-v0.2.0 or native-v0.2.0-alpha.1 (Actions >
 # Natsu release (GPUI) > Run workflow, choose the tag). A tag with a suffix
@@ -40,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Like release.yml: AppKit draws its controls (traffic lights, menus)
+          # AppKit draws its controls (traffic lights, menus)
           # for the SDK the app links against, and only the newest Apple
           # silicon images ship a current one, so Intel cross-compiles there.
           - os: macos-latest
@@ -316,7 +316,7 @@ jobs:
           key: native-publication-verifier
           save-if: false
       # The signed update feed needs the updater and R2 secrets. Without them
-      # (like release.yml) only the installers are attached to the GitHub
+      # only the installers are attached to the GitHub
       # release and the builds have automatic updates disabled.
       - name: Choose feed or installers only
         run: |
