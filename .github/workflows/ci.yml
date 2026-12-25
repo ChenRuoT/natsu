@@ -124,7 +124,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
         with:
           components: ${{ runner.os == 'Linux' && 'rustfmt, clippy' || 'clippy' }}
       # Only main writes the cache. Pull requests restore it, which keeps
