@@ -46,10 +46,7 @@ const CI_RULES = {
     /^host\//,
     // The host's bootstrap tests read these scripts.
     /^crates\/natsu-core\/src\/remote\/remote_bootstrap\.(sh|ps1)$/,
-    // host/ imports protocol, session, mobile, and harness catalog modules from src/.
-    /^src\/integrations\/harness\//,
-    /^src\/features\/(connections|mobile|sessions)\/model\//,
-    /^src\/vite-env\.d\.ts$/,
+    // host/tsconfig.json extends it.
     /^tsconfig\.json$/,
     /^package(-lock)?\.json$/,
     /^\.github\/workflows\/ci\.yml$/,
@@ -57,8 +54,8 @@ const CI_RULES = {
   mobile: [
     /^mobile\//,
     /^tests\/mobile\//,
-    // tests/mobile/watchFrames.test.ts imports src/features/mobile/model/*.
-    /^src\/features\/mobile\//,
+    // tests/mobile/watchFrames.test.ts imports the watch protocol from here.
+    /^host\/shared\//,
     /^package(-lock)?\.json$/,
     /^\.github\/workflows\/ci\.yml$/,
   ],

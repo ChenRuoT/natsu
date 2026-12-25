@@ -56,13 +56,26 @@ test("UI-only src change skips rust, host, mobile, and packaging", () => {
   assert.equal(out.rpm, false);
 });
 
-test("src/features/mobile/ triggers web, typecheck, browser, host, and mobile", () => {
+test("src/features/mobile/ no longer triggers host or mobile", () => {
   const out = classifyChanges("ci", ["src/features/mobile/model/mobileWatch.ts"]);
   assert.equal(out.web, true);
   assert.equal(out.typecheck, true);
   assert.equal(out.browser, true);
+  assert.equal(out.host, false);
+  assert.equal(out.mobile, false);
+  assert.equal(out.rust, false);
+});
+
+test("the watch protocol in host/shared triggers host and mobile", () => {
+  const out = classifyChanges("ci", ["host/shared/features/mobile/model/mobileWatch.ts"]);
   assert.equal(out.host, true);
   assert.equal(out.mobile, true);
+  assert.equal(out.web, false);
+});
+
+test("the bootstrap scripts the host tests read trigger host", () => {
+  const out = classifyChanges("ci", ["crates/natsu-core/src/remote/remote_bootstrap.sh"]);
+  assert.equal(out.host, true);
   assert.equal(out.rust, false);
 });
 
