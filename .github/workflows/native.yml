@@ -115,7 +115,7 @@ jobs:
           node-version: 22
       - name: Restore npm cache
         id: npm-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.npm
           key: npm-scripts-${{ runner.os }}-${{ hashFiles('package-lock.json', 'scripts/native-editor/package-lock.json') }}
@@ -125,7 +125,7 @@ jobs:
         working-directory: scripts/native-editor
       - name: Save npm cache
         if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/.npm
           key: npm-scripts-${{ runner.os }}-${{ hashFiles('package-lock.json', 'scripts/native-editor/package-lock.json') }}
