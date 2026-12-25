@@ -1,0 +1,45 @@
+{
+  "$comment": "Temporary waivers for high/critical npm advisories that require breaking major upgrades or lack an upstream fix. Expired waivers fail CI automatically.",
+  "waivers": [
+    {
+      "lockfile": "package-lock.json",
+      "package": "tinypool",
+      "advisory": "GHSA-5gmw-xhrv-c9v3",
+      "severity": "critical",
+      "reason": "Dev-only transitive dependency of vitest@^3.2.4; fixing requires a breaking major upgrade to vitest@5.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "package-lock.json",
+      "package": "tinypool",
+      "advisory": "GHSA-85c8-ppgw-ccpr",
+      "severity": "critical",
+      "reason": "Dev-only transitive dependency of vitest@^3.2.4; fixing requires a breaking major upgrade to vitest@5.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "mobile/package-lock.json",
+      "package": "domutils",
+      "advisory": "GHSA-42h4-gpjh-8xhf",
+      "severity": "high",
+      "reason": "Transitive dependency of react-native-svg -> css-select -> domutils; no upstream fix available.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "mobile/package-lock.json",
+      "package": "domutils",
+      "advisory": "GHSA-67qx-9g9r-35qr",
+      "severity": "high",
+      "reason": "Transitive dependency of react-native-svg -> css-select -> domutils; no upstream fix available.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "mobile/package-lock.json",
+      "package": "decode-uri-component",
+      "advisory": "GHSA-qr28-fpjm-wq7f",
+      "severity": "high",
+      "reason": "Transitive dependency of expo-router@~57.0.28 -> query-string -> decode-uri-component; fixing requires breaking Expo SDK 58 / expo-router@58 upgrade.",
+      "expires": "2027-03-31"
+    }
+  ]
+}
