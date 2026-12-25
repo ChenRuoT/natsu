@@ -311,11 +311,6 @@ jobs:
 
       - run: npm ci
 
-      # macOS 26 draws the app icon from Assets.car; rebuild it from AppIcon.icon.
-      # On failure the committed copy ships and the run shows a warning.
-      - name: Compile the macOS 26 app icon
-        run: bash scripts/compile-macos-icon.sh
-
       # tauri.conf.json sets signingIdentity "-", so the apps are ad-hoc signed.
       - name: Build macOS packages
         run: npx tauri build --target ${{ matrix.target }} --bundles app,dmg --config "$NO_UPDATER_CONFIG"

@@ -94,7 +94,7 @@ test("browser test change runs only browser checks", () => {
 });
 
 test("macOS AppIcon change triggers both rust check and macos_icon compilation", () => {
-  const out = classifyChanges("ci", ["src-tauri/macos/AppIcon.icon/icon.json"]);
+  const out = classifyChanges("ci", ["assets/desktop/AppIcon.icon/icon.json"]);
   assert.equal(out.rust, true);
   assert.equal(out.macos_icon, true);
 });
@@ -114,6 +114,13 @@ test("push to main with Tauri src changes triggers rpm build", () => {
 
 test("native: GPUI-only change skips core and scripts jobs", () => {
   const out = classifyChanges("native", ["crates/natsu-gpui/src/history.rs"]);
+  assert.equal(out.gpui, true);
+  assert.equal(out.core, false);
+  assert.equal(out.scripts, false);
+});
+
+test("native: desktop asset change runs only gpui", () => {
+  const out = classifyChanges("native", ["assets/desktop/icon.ico"]);
   assert.equal(out.gpui, true);
   assert.equal(out.core, false);
   assert.equal(out.scripts, false);

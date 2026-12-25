@@ -69,12 +69,14 @@ const CI_RULES = {
     /^crates\/natsu-core\/src\/mono\/windows_auth\.rs$/,
     /^Cargo\.(toml|lock)$/,
     /^\.config\/nextest\.toml$/,
+    // The macOS `check` job compiles the app icon (see macos_icon).
+    /^assets\/desktop\/AppIcon\.icon\//,
     /^scripts\/compile-macos-icon\.sh$/,
     /^scripts\/install-linux-deps-debian\.sh$/,
     /^\.github\/workflows\/ci\.yml$/,
   ],
   macos_icon: [
-    /^src-tauri\/macos\/AppIcon\.icon\//,
+    /^assets\/desktop\/AppIcon\.icon\//,
     /^scripts\/compile-macos-icon\.sh$/,
   ],
   appimage: [
@@ -117,6 +119,8 @@ const NATIVE_RULES = {
     /^crates\/natsu-core\//,
     /^crates\/mobile-link\//,
     /^vendor\/gpui-pre[^/]*\//,
+    // The Windows icon and the macOS menu-bar image are compiled in.
+    /^assets\/desktop\//,
     /^\.config\/nextest\.toml$/,
     /^\.github\/workflows\/native\.yml$/,
   ],
