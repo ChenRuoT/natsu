@@ -6,6 +6,7 @@ mod edit;
 mod settings;
 #[cfg(test)]
 mod tests;
+mod wal;
 mod window;
 pub use window::{HistoryPage, PAGE_TURNS};
 
@@ -19,7 +20,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
 };
@@ -44,6 +45,8 @@ pub(super) struct Shared {
     account_source: RefCell<Option<crate::accounts::Book>>,
     preferences: std::sync::Arc<crate::desktop_preferences::DesktopPreferences>,
     read_only: bool,
+    /// The WAL size last reported while it keeps growing, in bytes.
+    wal_reported: Cell<u64>,
 }
 
 impl Shared {
@@ -283,17 +286,8 @@ impl Store {
         let conn = sql(Connection::open_with_flags(path, flags))?;
         sql(conn.busy_timeout(std::time::Duration::from_secs(5)))?;
         sql(conn.execute_batch("PRAGMA foreign_keys=ON;"))?;
-        // blocks_json rows reach tens of MB; the 2 MB default page cache
-        // thrashes on every read/rewrite. 64 MB is modest next to the DB.
-        // journal_size_limit bounds the WAL file after checkpoints so it
-        // cannot sit at a multi-GB high-water mark forever (#248).
-        sql(conn.execute_batch("PRAGMA cache_size=-65536; PRAGMA journal_size_limit=67108864;"))?;
-        if !read_only && exists {
-            // Opportunistic startup checkpoint: reclaim a bloated -wal
-            // left by a long previous session. Best-effort — if another
-            // connection holds the WAL, SQLite reports busy and we move on
-            // rather than stalling startup.
-            let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+        if !read_only {
+            wal::bound(&conn)?;
         }
         if !exists && !read_only {
             sql(conn.execute_batch("PRAGMA journal_mode=WAL;"))?;
@@ -352,6 +346,7 @@ impl Store {
                     )
                 }),
                 read_only,
+                wal_reported: Cell::new(0),
             }),
         };
         // Register only identities here. No blocks_json is read at startup.
