@@ -6,13 +6,13 @@ import type { HostKeepAwake } from "./keep-awake";
 import {
   applyHarnessEvent,
   stopStreaming,
-} from "../src/integrations/harness/core/apply";
-import { resolveModel } from "../src/features/sessions/model/models";
-import { isVisionImage } from "../src/features/sessions/model/attachments";
+} from "./shared/integrations/harness/core/apply";
+import { resolveModel } from "./shared/features/sessions/model/models";
+import { isVisionImage } from "./shared/features/sessions/model/attachments";
 import type {
   HarnessEvent,
   HarnessSessionInput,
-} from "../src/integrations/harness/core/types";
+} from "./shared/integrations/harness/core/types";
 import {
   HARNESS_LABEL,
   RUNTIME_MODES,
@@ -20,15 +20,15 @@ import {
   formatSessionTitle,
   titleFromPrompt,
   type Session,
-} from "../src/features/sessions/model/session";
-import { namedWorktreeBranch } from "../src/features/source-control/model/worktrees";
+} from "./shared/features/sessions/model/session";
+import { namedWorktreeBranch } from "./shared/features/source-control/model/worktrees";
 import {
   isRemoteProvider,
   type HostCommand,
   type HostSession,
   type CommandReceipt,
   type RemoteProvider,
-} from "../src/features/connections/model/protocol";
+} from "./shared/features/connections/model/protocol";
 import type { HostProvider } from "./providers";
 import { HostStore } from "./store";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments";

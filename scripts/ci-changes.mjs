@@ -44,6 +44,8 @@ const CI_RULES = {
   ],
   host: [
     /^host\//,
+    // The host's bootstrap tests read these scripts.
+    /^crates\/natsu-core\/src\/remote\/remote_bootstrap\.(sh|ps1)$/,
     // host/ imports protocol, session, mobile, and harness catalog modules from src/.
     /^src\/integrations\/harness\//,
     /^src\/features\/(connections|mobile|sessions)\/model\//,

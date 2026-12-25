@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HostProvider } from "./providers";
-import type { SendTurnInput } from "../src/integrations/harness/core/types";
+import type { SendTurnInput } from "./shared/integrations/harness/core/types";
 import { HostEngine } from "./engine";
 import { HostStore } from "./store";
 import { HostMobile, fingerprint, verifyProof, type LinkIdentity } from "./mobile";
@@ -14,7 +14,7 @@ import { parseAddress } from "./mobile-link";
 import { HostMobileAdmin } from "./mobile-admin";
 import { lanCandidates, readTailscale } from "./mobile-network";
 import { MobilePush, type PushMessage } from "./mobile-push";
-import { approvalRequest } from "../src/integrations/harness/core/approvalRequest";
+import { approvalRequest } from "./shared/integrations/harness/core/approvalRequest";
 import phone from "./fixtures/mobile-phone-identity.json";
 
 const cleanups: Array<() => Promise<void> | void> = [];

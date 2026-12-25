@@ -16,7 +16,7 @@ import { randomBytes } from "node:crypto";
 import {
   configureChildBackend,
   acquireHarnessBridge,
-} from "../src/integrations/harness/core/child";
+} from "./shared/integrations/harness/core/child";
 import { HostChildBackend } from "./child-backend";
 import { HostStore } from "./store";
 import { acquireHostOwner } from "./owner";
@@ -38,7 +38,7 @@ import {
 import {
   REMOTE_PROVIDERS,
   type RemoteProvider,
-} from "../src/features/connections/model/protocol";
+} from "./shared/features/connections/model/protocol";
 import { connectionInfo, installService, uninstallService } from "./service";
 import { version as packageVersion } from "../package.json";
 import { protectWindowsDirectory } from "./windows";

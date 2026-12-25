@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { buildUnifiedFile, type UnifiedLine } from "../src/features/source-control/model/unifiedDiff";
-import { scorePath } from "../src/shared/lib/fuzzy";
+import { buildUnifiedFile, type UnifiedLine } from "./shared/features/source-control/model/unifiedDiff";
+import { scorePath } from "./shared/lib/fuzzy";
 import { hostWorktrees, resolveHostWorktreeAsync } from "./git-worktrees";
 import {
   hostFileDiff,
