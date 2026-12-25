@@ -6,6 +6,7 @@ mod edit;
 mod settings;
 #[cfg(test)]
 mod tests;
+mod wal;
 mod window;
 pub use window::{HistoryPage, PAGE_TURNS};
 
@@ -19,7 +20,7 @@ use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
 };
@@ -44,6 +45,8 @@ pub(super) struct Shared {
     account_source: RefCell<Option<crate::accounts::Book>>,
     preferences: std::sync::Arc<crate::desktop_preferences::DesktopPreferences>,
     read_only: bool,
+    /// The WAL size last reported while it keeps growing, in bytes.
+    wal_reported: Cell<u64>,
 }
 
 impl Shared {
@@ -283,6 +286,9 @@ impl Store {
         let conn = sql(Connection::open_with_flags(path, flags))?;
         sql(conn.busy_timeout(std::time::Duration::from_secs(5)))?;
         sql(conn.execute_batch("PRAGMA foreign_keys=ON;"))?;
+        if !read_only {
+            wal::bound(&conn)?;
+        }
         if !exists && !read_only {
             sql(conn.execute_batch("PRAGMA journal_mode=WAL;"))?;
             let tx = sql(conn.unchecked_transaction())?;
@@ -340,6 +346,7 @@ impl Store {
                     )
                 }),
                 read_only,
+                wal_reported: Cell::new(0),
             }),
         };
         // Register only identities here. No blocks_json is read at startup.
