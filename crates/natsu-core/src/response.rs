@@ -5,6 +5,7 @@ use crate::{
     transcript::Row,
 };
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransferKind {
@@ -303,6 +304,11 @@ pub fn second_opinion(from: &str, rows: &[Row]) -> String {
     limit(&sections.join("\n\n"), 1800)
 }
 pub fn handoff(rows: &[Row]) -> String {
+    handoff_with(rows, &[])
+}
+/// [`handoff`] for a chat of which `rows` are only the newest turns. `edited`
+/// holds every file the whole chat edited, as full paths.
+pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
     let mut users = Vec::new();
     let mut user = String::new();
     for row in rows {
@@ -321,7 +327,20 @@ pub fn handoff(rows: &[Row]) -> String {
         .rposition(|r| r.role == "assistant" && r.first)
         .unwrap_or(rows.len());
     let report = prose(&rows[last..]);
-    let files = edited_files(rows);
+    let mut files = edited_files(rows);
+    let listed: Vec<_> = files.iter().map(|file| file.replace('\\', "/")).collect();
+    files.extend(
+        edited
+            .iter()
+            .filter(|path| {
+                let path = path.replace('\\', "/");
+                !listed
+                    .iter()
+                    .any(|file| Path::new(&path).ends_with(file.trim_start_matches("./")))
+            })
+            .cloned(),
+    );
+    files.truncate(40);
     let mut sections = vec![format!(
         "## Session so far\n{}",
         users
@@ -819,6 +838,20 @@ mod tests {
         assert!(recap.contains("User: Check the footer"));
         assert!(recap.contains("**The footer is ready.**"));
         assert!(!recap.contains("Private reasoning"));
+        let mut edit = ToolCall::new("edit", "Edit");
+        edit.input = serde_json::json!({"file_path":"src/footer.rs"}).to_string();
+        let edited = [Row {
+            role: "tool".into(),
+            text: serde_json::to_string(&edit).unwrap(),
+            first: true,
+            sent_at: None,
+        }];
+        let recap = handoff_with(
+            &edited,
+            &["/work/src/footer.rs".into(), "/work/src/older.rs".into()],
+        );
+        assert_eq!(recap.matches("footer.rs").count(), 1, "{recap}");
+        assert!(recap.contains("- /work/src/older.rs"), "{recap}");
         let review = second_opinion("codex", &rows);
         assert!(review.contains("## User request\nCheck the footer"));
         assert!(review.contains("## What Codex reported"));

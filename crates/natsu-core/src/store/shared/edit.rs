@@ -66,6 +66,7 @@ impl Store {
         if rows != expected {
             return Err("Conversation changed; reopen it before editing".into());
         }
+        let older = self.shared_older(id)?.unwrap_or_default();
         let target = match target_row {
             Some(row_index) => {
                 let mut offset = 0;
@@ -112,16 +113,22 @@ impl Store {
             let exact = provider_turn_id
                 .as_deref()
                 .ok_or("Codex did not expose an exact user turn to edit")?;
+            // The turn may have opened before the loaded window.
+            let mut opens_earlier = older.last_turn.as_deref() == Some(exact);
             for index in (0..target).rev() {
                 let prior = &blocks[index];
                 if prior["role"] == "user" {
                     if prior["providerTurnId"].as_str() != Some(exact) {
+                        opens_earlier = false;
                         break;
                     }
                     if prior["internal"] != true && prior["draft"] != true {
                         first = index;
                     }
                 }
+            }
+            if opens_earlier {
+                return Err("This turn began in older messages; edit a later message".into());
             }
             if block["providerTurnId"].is_null() {
                 if let Some(row_start) =
@@ -146,6 +153,7 @@ impl Store {
                             && block["draft"] != true
                     })
                     .count()
+                    + older.users
                     > 1
                 {
                     return Err(
@@ -162,8 +170,8 @@ impl Store {
                 .count()
         };
         let position = UserPosition {
-            index: users(&blocks[..first]),
-            total: users(&blocks),
+            index: older.users + users(&blocks[..first]),
+            total: older.users + users(&blocks),
         };
         // Receipts live in the blocks here, not in the saved settings.
         let checkpoint_turns =
@@ -219,6 +227,7 @@ impl Store {
             .as_ref()
             .ok_or("Missing source revision for edit")?;
         let next = &blocks[..edit.block_start];
+        let older = self.shared_older(id)?.is_some_and(|older| older.users > 0);
         self.shared_store_blocks(id, next)?;
         self.shared_patch(
             id,
@@ -227,9 +236,12 @@ impl Store {
                 ("updated_at", json!(crate::time::now_ms())),
                 (
                     "has_user_message",
-                    json!(next.iter().any(|b| b["role"] == "user"
-                        && b["internal"] != true
-                        && b["draft"] != true)),
+                    json!(
+                        older
+                            || next.iter().any(|b| b["role"] == "user"
+                                && b["internal"] != true
+                                && b["draft"] != true)
+                    ),
                 ),
             ],
         )?;
