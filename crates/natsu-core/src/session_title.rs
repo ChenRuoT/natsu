@@ -16,12 +16,26 @@ pub fn display_title<'a>(title: &'a str, provider: &str) -> &'a str {
         return title;
     }
     if title == provider
-        || title == Kind::from_id(provider).label()
-        || title == format!("New {} session", Kind::from_id(provider).label())
+        || names(provider).any(|name| name == title)
+        || is_new_session(title, provider)
     {
         return "New session";
     }
     title
+}
+
+/// The provider's name, and the one saved titles may still carry.
+fn names(provider: &str) -> impl Iterator<Item = &'static str> {
+    let former = (provider == Kind::Cursor.id()).then_some("Cursor");
+    std::iter::once(Kind::from_id(provider).label()).chain(former)
+}
+
+/// Whether nobody, neither the person nor a model, has named the session yet.
+pub fn is_new_session(title: &str, provider: &str) -> bool {
+    title
+        .strip_prefix("New ")
+        .and_then(|title| title.strip_suffix(" session"))
+        .is_some_and(|name| names(provider).any(|known| known == name))
 }
 
 const PROMPT: &str = r#"Generate a title that will help the user recognize this coding session weeks later.
@@ -202,6 +216,20 @@ pub fn generate_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn titles_saved_under_the_cursor_name_still_count_as_unnamed() {
+        for title in [
+            "New Cursor session",
+            "New Grok Build (cursor-agent) session",
+        ] {
+            assert!(is_new_session(title, "cursor"), "{title}");
+            assert_eq!(display_title(title, "cursor"), "New session");
+        }
+        assert_eq!(display_title("Cursor", "cursor"), "New session");
+        assert!(!is_new_session("New Cursor session", "codex"));
+        assert!(!is_new_session("Cursor", "cursor"));
+        assert_eq!(display_title("Fix the cursor", "cursor"), "Fix the cursor");
+    }
     #[test]
     fn title_metadata_rejects_invented_numbers_and_accepts_wrapped_json() {
         let raw = "```json\n{\"title\":\"Fix session links\",\"workItem\":{\"kind\":\"pr\",\"number\":42}}\n```";

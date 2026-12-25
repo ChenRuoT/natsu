@@ -405,7 +405,7 @@ impl SettingsView {
                                     ("claude", "Claude Code"),
                                     ("claude_desktop", "Claude Desktop"),
                                     ("codex", "Codex"),
-                                    ("cursor", "Cursor"),
+                                    ("cursor", "Grok Build"),
                                     ("opencode", "OpenCode"),
                                 ]
                                 .into_iter()

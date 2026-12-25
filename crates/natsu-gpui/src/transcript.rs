@@ -167,7 +167,7 @@ enum Body {
     /// A commit pill turn's status line, then its card.
     GitAction(Arc<git_turns::GitCard>),
     Tool {
-        call: Box<ToolCall>,
+        call: Arc<ToolCall>,
         group: Option<usize>,
         tail: bool,
         /// Its phase is still the live end of the turn.
@@ -670,6 +670,16 @@ pub(crate) struct TranscriptView {
     links: links::State,
     work_item_cards: user_links::Cards,
     source: Vec<Row>,
+    /// Parsed tool calls cached by source message start index.
+    parsed_tools: HashMap<usize, Option<phases::CachedTool>>,
+    /// Turns that contain at least one `Panel::Agent` tool row in `self.source`,
+    /// mapped to the source row indices of those tool rows.
+    source_agent_panel_turns: HashMap<usize, HashSet<usize>>,
+    /// Turns that currently have at least one rendered `Panel::Agent` `Body::Tool`
+    /// row in `self.rows`, mapped to the count of such rendered rows.
+    rendered_agent_panel_turns: HashMap<usize, usize>,
+    #[cfg(test)]
+    tool_parse_count: usize,
     /// Incremented on content edits, independent of scrolling and highlighting.
     pub(crate) text_revision: u64,
     source_bytes: usize,
@@ -1794,6 +1804,7 @@ impl TranscriptView {
         let from = self.source.iter().rposition(|r| r.is_prompt()).unwrap_or(0);
         if self.source.is_empty() {
             self.rows.clear();
+            self.rendered_agent_panel_turns.clear();
             self.messages.clear();
             self.push_pending(0);
             self.list.reset(self.rows.len() + 1);
@@ -2543,6 +2554,11 @@ impl TranscriptView {
             links: Default::default(),
             work_item_cards: Default::default(),
             source: Vec::new(),
+            parsed_tools: HashMap::new(),
+            source_agent_panel_turns: HashMap::new(),
+            rendered_agent_panel_turns: HashMap::new(),
+            #[cfg(test)]
+            tool_parse_count: 0,
             text_revision: 0,
             source_bytes: 0,
             attachment_images: HashMap::new(),
@@ -2702,11 +2718,13 @@ impl TranscriptView {
             .iter()
             .rposition(Row::is_prompt)
             .map_or(0, |at| at + 1);
-        for row in self
+        let mut updated_tools = Vec::new();
+        for (ix, row) in self
             .source
             .iter_mut()
+            .enumerate()
             .skip(start)
-            .filter(|row| row.role == "tool")
+            .filter(|(_, row)| row.role == "tool")
         {
             if let Ok(mut tool) = serde_json::from_str::<ToolCall>(&row.text)
                 && tool.state == ToolState::Running
@@ -2721,6 +2739,15 @@ impl TranscriptView {
                     .source_bytes
                     .saturating_sub(previous_bytes)
                     .saturating_add(row.text.len());
+                updated_tools.push((ix, tool));
+            }
+        }
+        for (ix, tool) in updated_tools {
+            let cached = phases::CachedTool::from_call(tool);
+            let is_agent = cached.is_agent_panel;
+            self.parsed_tools.insert(ix, Some(cached));
+            if !self.mono && self.source.get(ix).is_some_and(|r| r.first) {
+                self.set_source_agent_panel(start, ix, is_agent);
             }
         }
         let now = Instant::now();
@@ -2987,11 +3014,19 @@ impl TranscriptView {
         );
         self.text_revision = self.text_revision.wrapping_add(1);
         let known = self.source.len();
-        for (ix, row) in rows.into_iter().enumerate() {
-            let ix = start + ix;
+        let patch_len = rows.len();
+        let mut boundaries_changed = false;
+        let mut unchanged_rows = vec![false; patch_len];
+        for (offset, row) in rows.into_iter().enumerate() {
+            let ix = start + offset;
             let bytes = row.text.capacity().saturating_add(row.role.capacity());
             if ix < self.source.len() {
                 let old = &self.source[ix];
+                if old.is_prompt() != row.is_prompt() || old.first != row.first {
+                    boundaries_changed = true;
+                } else if old.role == row.role && old.text == row.text {
+                    unchanged_rows[offset] = true;
+                }
                 self.source_bytes = self
                     .source_bytes
                     .saturating_sub(old.text.capacity().saturating_add(old.role.capacity()));
@@ -3001,6 +3036,12 @@ impl TranscriptView {
             }
             self.source_bytes = self.source_bytes.saturating_add(bytes);
         }
+        self.sync_source_tools_for_patch(
+            start,
+            start + patch_len,
+            boundaries_changed,
+            &unchanged_rows,
+        );
         self.visuals.retain(|&start, _| {
             self.source
                 .get(start)
@@ -3159,6 +3200,174 @@ impl TranscriptView {
         };
         self.rebuild(start, cx);
     }
+    fn is_agent_panel_row(row: &UiRow) -> bool {
+        matches!(
+            &row.body,
+            Body::Tool { call, .. } if matches!(call.panel(), Some(Panel::Agent(_)))
+        )
+    }
+    fn track_rendered_agent_panel(&mut self, row: &UiRow) {
+        if Self::is_agent_panel_row(row)
+            && let Some(turn) = self.messages.get(row.message).map(|m| m.turn)
+        {
+            *self.rendered_agent_panel_turns.entry(turn).or_insert(0) += 1;
+        }
+    }
+    fn untrack_rendered_agent_panel(&mut self, row: &UiRow) {
+        if Self::is_agent_panel_row(row)
+            && let Some(turn) = self.messages.get(row.message).map(|m| m.turn)
+            && let Some(count) = self.rendered_agent_panel_turns.get_mut(&turn)
+        {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                self.rendered_agent_panel_turns.remove(&turn);
+            }
+        }
+    }
+    fn set_source_agent_panel(&mut self, turn: usize, at: usize, is_agent: bool) {
+        if is_agent {
+            self.source_agent_panel_turns
+                .entry(turn)
+                .or_default()
+                .insert(at);
+        } else if let Some(rows) = self.source_agent_panel_turns.get_mut(&turn) {
+            rows.remove(&at);
+            if rows.is_empty() {
+                self.source_agent_panel_turns.remove(&turn);
+            }
+        }
+    }
+    fn ensure_tool_parsed(&mut self, at: usize) -> Option<&phases::CachedTool> {
+        if !self.parsed_tools.contains_key(&at) {
+            let parsed = if self.source.get(at).is_some_and(|r| r.role == "tool") {
+                #[cfg(test)]
+                {
+                    self.tool_parse_count += 1;
+                }
+                let end = (at + 1..self.source.len())
+                    .find(|&i| self.source[i].first)
+                    .unwrap_or(self.source.len());
+                let call = if end == at + 1 {
+                    serde_json::from_str::<ToolCall>(&self.source[at].text).ok()
+                } else {
+                    let text: String = self.source[at..end]
+                        .iter()
+                        .map(|r| r.text.as_str())
+                        .collect();
+                    serde_json::from_str::<ToolCall>(&text).ok()
+                };
+                call.map(phases::CachedTool::from_call)
+            } else {
+                None
+            };
+            self.parsed_tools.insert(at, parsed);
+        }
+        self.parsed_tools.get(&at).and_then(Option::as_ref)
+    }
+    fn ensure_tools_in_range(&mut self, from: usize, to: usize) {
+        for ix in from..to.min(self.source.len()) {
+            if self.source[ix].role == "tool"
+                && self.source[ix].first
+                && !self.parsed_tools.contains_key(&ix)
+            {
+                self.ensure_tool_parsed(ix);
+            }
+        }
+    }
+    pub(super) fn index_source_tools_range(&mut self, from: usize, to: usize) {
+        let end = to.min(self.source.len());
+        let mut turn = self.source[..from.min(self.source.len())]
+            .iter()
+            .rposition(|r| r.is_prompt())
+            .map_or(0, |i| i + 1);
+        for ix in from..end {
+            if self.source[ix].is_prompt() {
+                turn = ix + 1;
+                continue;
+            }
+            if self.source[ix].role == "tool" && self.source[ix].first {
+                let is_agent = self
+                    .ensure_tool_parsed(ix)
+                    .is_some_and(|cached| cached.is_agent_panel);
+                self.set_source_agent_panel(turn, ix, is_agent);
+            }
+        }
+    }
+    fn sync_source_tools_for_patch(
+        &mut self,
+        start: usize,
+        end: usize,
+        boundaries_changed: bool,
+        unchanged_rows: &[bool],
+    ) {
+        if self.mono {
+            for ix in start..end {
+                if self.source[ix].first {
+                    self.parsed_tools.remove(&ix);
+                } else {
+                    let msg_start = self.source[..ix].iter().rposition(|r| r.first).unwrap_or(0);
+                    self.parsed_tools.remove(&msg_start);
+                }
+            }
+            return;
+        }
+        if boundaries_changed {
+            for ix in start..end {
+                self.parsed_tools.remove(&ix);
+                if !self.source[ix].first {
+                    let msg_start = self.source[..ix].iter().rposition(|r| r.first).unwrap_or(0);
+                    self.parsed_tools.remove(&msg_start);
+                }
+            }
+            let affected_turn = self.source[..start]
+                .iter()
+                .rposition(|r| r.is_prompt())
+                .map_or(0, |i| i + 1);
+            self.source_agent_panel_turns
+                .retain(|&turn, _| turn < affected_turn);
+            self.index_source_tools_range(affected_turn, self.source.len());
+            return;
+        }
+        let mut turn = self.source[..start]
+            .iter()
+            .rposition(|r| r.is_prompt())
+            .map_or(0, |i| i + 1);
+        for ix in start..end {
+            if self.source[ix].is_prompt() {
+                turn = ix + 1;
+                self.parsed_tools.remove(&ix);
+                continue;
+            }
+            if self.source[ix].first {
+                if self.source[ix].role == "tool" {
+                    let single_row = ix + 1 == self.source.len() || self.source[ix + 1].first;
+                    if unchanged_rows[ix - start]
+                        && single_row
+                        && self.parsed_tools.contains_key(&ix)
+                    {
+                        continue;
+                    }
+                    self.parsed_tools.remove(&ix);
+                    let is_agent = self
+                        .ensure_tool_parsed(ix)
+                        .is_some_and(|cached| cached.is_agent_panel);
+                    self.set_source_agent_panel(turn, ix, is_agent);
+                } else if self.parsed_tools.remove(&ix).is_some() {
+                    self.set_source_agent_panel(turn, ix, false);
+                }
+            } else {
+                self.parsed_tools.remove(&ix);
+                let msg_start = self.source[..ix].iter().rposition(|r| r.first).unwrap_or(0);
+                if self.source[msg_start].role == "tool" {
+                    self.parsed_tools.remove(&msg_start);
+                    let is_agent = self
+                        .ensure_tool_parsed(msg_start)
+                        .is_some_and(|cached| cached.is_agent_panel);
+                    self.set_source_agent_panel(turn, msg_start, is_agent);
+                }
+            }
+        }
+    }
     fn rebuild(&mut self, start: usize, cx: &mut Context<Self>) {
         self.rebuild_rows(start, cx);
         cx.notify();
@@ -3217,18 +3426,14 @@ impl TranscriptView {
                 .any(|r| r.role == "tool")
         });
         let layout_changed = self.fold_targets.get(&current_turn).copied().flatten() != target;
-        let known_message = self.messages.iter().any(|m| {
-            m.start <= start
-                && m.role == "assistant"
-                && self
-                    .source
-                    .get(start)
-                    .is_some_and(|r| r.role == "assistant")
-        });
-        let mut message_ix = self
-            .messages
-            .partition_point(|m| m.start <= start)
-            .saturating_sub(1);
+        let prefix_len = self.messages.partition_point(|m| m.start <= start);
+        let mut message_ix = prefix_len.saturating_sub(1);
+        let known_message = prefix_len > 0
+            && self.messages[message_ix].role == "assistant"
+            && self
+                .source
+                .get(start)
+                .is_some_and(|r| r.role == "assistant");
         while message_ix > 0
             && matches!(
                 self.messages[message_ix].role.as_str(),
@@ -3260,20 +3465,8 @@ impl TranscriptView {
             }
         }
         if !self.mono
-            && (self.source[current_turn..current_end].iter().any(|row| {
-                row.role == "tool"
-                    && row.first
-                    && serde_json::from_str::<ToolCall>(&row.text)
-                        .is_ok_and(|call| matches!(call.panel(), Some(Panel::Agent(_))))
-            }) || self.rows.iter().any(|row| {
-                self.messages
-                    .get(row.message)
-                    .is_some_and(|message| message.turn == current_turn)
-                    && matches!(
-                        &row.body,
-                        Body::Tool { call, .. } if matches!(call.panel(), Some(Panel::Agent(_)))
-                    )
-            }))
+            && (self.source_agent_panel_turns.contains_key(&current_turn)
+                || self.rendered_agent_panel_turns.contains_key(&current_turn))
         {
             // Pinned runs sit below the fold's work rather than at their
             // original source offset. Rebuild the whole turn so a suffix
@@ -3327,6 +3520,9 @@ impl TranscriptView {
                 )
             })
             .collect();
+        for row in &old_rows {
+            self.untrack_rendered_agent_panel(row);
+        }
         let mut previous: HashMap<_, _> = self
             .messages
             .split_off(message_ix)
@@ -3337,7 +3533,10 @@ impl TranscriptView {
         let activity = if self.mono {
             phases::Phases::default()
         } else {
-            phases::collect(&self.source, source_start, self.streaming)
+            self.ensure_tools_in_range(source_start, self.source.len());
+            phases::collect_with_cache(&self.source, source_start, self.streaming, |at| {
+                self.parsed_tools.get(&at).and_then(Option::as_ref)
+            })
         };
         let mut at = source_start;
         let mut turn = 0;
@@ -3661,12 +3860,12 @@ impl TranscriptView {
                 }
                 // WorkFoldLine puts earlier commentary and work behind its receipt.
             } else if role == "tool"
-                && let Ok(tool) = serde_json::from_str::<ToolCall>(&text)
+                && let Some(cached) = self.parsed_tools.get(&at).and_then(Option::as_ref)
             {
                 self.rows.push(UiRow {
                     key: (0, 0),
                     body: Body::Tool {
-                        call: Box::new(tool),
+                        call: cached.call.clone(),
                         group: phase.filter(|_| grouped).map(|group| group.start),
                         tail: phase.is_none_or(|group| group.last == at),
                         live: active,
@@ -4065,6 +4264,9 @@ impl TranscriptView {
             target
         };
         self.phase_toggle = None;
+        for row in &merged {
+            self.track_rendered_agent_panel(row);
+        }
         self.rows.extend(merged);
         self.windowed_phases = self
             .rows
@@ -4461,7 +4663,8 @@ impl TranscriptView {
             }
         }
         for ix in removed.into_iter().rev() {
-            self.rows.remove(ix);
+            let row = self.rows.remove(ix);
+            self.untrack_rendered_agent_panel(&row);
             self.list.splice(ix..ix + 1, 0);
         }
         if let Some(key) = anchor
@@ -5245,8 +5448,11 @@ impl TranscriptView {
                                 ),
                             )
                         } else {
-                            let glyph =
-                                crate::activity::summary(std::slice::from_ref(&*call), false).1;
+                            let glyph = crate::activity::summary(
+                                std::slice::from_ref(call.as_ref()),
+                                false,
+                            )
+                            .1;
                             let (face, mark, _) = crate::tab_tile::activity_face(glyph);
                             crate::tab_tile::mark_tile(&tile, face, mark)
                         };
@@ -5264,7 +5470,7 @@ impl TranscriptView {
                         div()
                             .when(tiled, |d| d.min_w_0().flex_1())
                             .opacity(step_opacity)
-                            .child(self.tool(*call, message_start, tiled, cx)),
+                            .child(self.tool(&call, message_start, tiled, cx)),
                     )
                     .into_any_element()
             }

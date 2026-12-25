@@ -88,7 +88,7 @@ jobs:
           } catch {
             Write-Warning "Could not disable Windows Defender real-time monitoring: $_"
           }
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
         with:
           targets: ${{ matrix.target }}
       - uses: ilammy/msvc-dev-cmd@v1
@@ -246,7 +246,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/natsu-gpui
@@ -318,7 +318,7 @@ jobs:
         with:
           name: host-packages
           path: host-packages
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/natsu-gpui

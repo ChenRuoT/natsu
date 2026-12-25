@@ -77,6 +77,7 @@ This repository houses **three** cooperating surfaces across **two separate Carg
 - **GPUI Terminal** (`crates/natsu-gpui/src/terminal.rs`): uses `alacritty_terminal::tty::new`.
 - **CLI Harnesses** (`crates/natsu-core/src/provider.rs`, `host/process.ts`):
   - 12 providers supported: `claude`, `codex`, `cursor`, `opencode`, `omp`, `pi`, `fx`, `grok`, `hermes`, `devin`, `antigravity`, `dsh`.
+  - `cursor` is shown as "Grok Build (cursor-agent)": Cursor's CLI and the Grok CLI merged into Grok Build 2.x, which is `grok`. Keep the ID `cursor` (saved sessions, `host/` and phones use it). Grok Build 2.x also installs a `cursor-agent` link to itself; the resolvers skip it so one program is not listed twice.
   - Antigravity runs the official `agy acp` command. The local desktop reads quota via `agy -p "/usage" --output-format json` and `agy` owns authentication.
   - DeepSeek Harness (`dsh`) runs in the remote `host/` (`host/providers.ts`, `process.ts`), GPUI (`Kind::Dsh`, `crates/natsu-core/src/provider/dsh.rs`) and the mobile app (icon, filter): `dsh --profile acp`, resolved from `PATH`, then Node package-manager global dirs (npm prefix/`.npmrc`, pnpm, Volta, fnm, nvm-windows, bun), then the launcher bundled with DeepSeek Harness Desktop (`resources/runtime/cli/bin/dsh[.cmd]`, found through `HKCU\Software\DeepSeekHarness\Command` or the uninstall entry on Windows). dsh owns its DeepSeek key (`DEEPSEEK_API_KEY` or its credential store). Catalog probes and titles run in `harness_scratch_dir` (`%TEMP%/natsu-harness-scratch`) because dsh edits its workspace without asking; it has no `runTextPrompt`, so no `/btw`. Design and roadmap: [docs/deepseek-harness.md](docs/deepseek-harness.md); `dshReal.test.ts` runs it for real (manual, `DSH_REAL=1`).
   - **Claude token quota (GPUI)**: a `claude setup-token` / `CLAUDE_CODE_OAUTH_TOKEN` login has no usage endpoint; its plan windows come only on a reply's `rate_limit_event`. They arrive from Claude sessions run in Natsu, or from one minimal Haiku message (`query_token_windows` in `crates/natsu-core/src/usage/claude.rs`) that is sent only after the user clicks Refresh and confirms (`crates/natsu-gpui/src/accounts/claude_quota.rs`). Never send it from a timer, a forced refresh or a test. At startup the last saved `quota_samples` stand in until a newer reading.
@@ -100,7 +101,7 @@ This repository houses **three** cooperating surfaces across **two separate Carg
 
 ### Prerequisites (Windows 11)
 - Node.js 22+ (Node.js 24+ for `host/`)
-- Stable Rust toolchain (`stable-x86_64-pc-windows-msvc`) + Visual Studio C++ Build Tools
+- Rust toolchain via `rustup` (`rust-toolchain.toml` pins the exact version and `rustup` selects it automatically; Windows target `x86_64-pc-windows-msvc`) + Visual Studio C++ Build Tools
 - At least one supported CLI agent installed and authenticated in `PATH`
 
 ### Core Commands (Run from Repository Root)
@@ -109,17 +110,22 @@ This repository houses **three** cooperating surfaces across **two separate Carg
 npm run native:dev          # Dev runner with isolated dev DB (type 'r' + Enter to rebuild)
 npm run native:build        # Optimized native build
 npm run native:test         # Core + GPUI tests (parallel nextest if installed; else cargo test, gpui --test-threads=1)
+npm run native:test:dev     # Node tests for scripts/ (dev, packaging, release checksums, backfill)
 npm run native:check        # Script tests + fmt + clippy + native:test
 
 # Remote Host Daemon
 npm install                 # Root dependencies for host/ and tests/mobile/
 npm run host:build          # Typecheck + esbuild bundle
 npm run test:host           # Build + unit tests of host/shared/ + host test suite
+node --test host/runtime-download.test.mjs  # Host runtime download script tests
 
 # Phone link crates (root Cargo workspace)
 npm run links:check         # fmt + clippy + tests of crates/mobile-link and crates/natsu-host-link
+
+# Mobile companion tests (from repository root, after npm install)
+npx vitest run --config mobile/vitest.config.ts
 ```
-> For `mobile/`, always follow [mobile/AGENTS.md](mobile/AGENTS.md) (`npx expo install`, `npx tsc --noEmit`, `npx expo lint`).
+> For `mobile/`, always follow [mobile/AGENTS.md](mobile/AGENTS.md) (`npx expo install`, `npx tsc --noEmit`, `npx expo lint`, and `npx vitest run --config mobile/vitest.config.ts` from the repository root).
 
 ### Faster Rust builds & tests
 - **Parallel tests**: `links:check` and `native:test` run through `node scripts/build-native.mjs test <links|core|gpui>... [-- FILTER]`, which uses `cargo nextest run` when `cargo-nextest` is installed (`cargo install cargo-nextest --locked`) and otherwise the old `cargo test` commands (GPUI still `--test-threads=1`). nextest runs every test in its own process, so GPUI tests run in parallel and natsu-core + natsu-gpui build once; test groups live in `.config/nextest.toml` (the native workspace's root is `crates/natsu-gpui`, so a direct `cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml` needs `--config-file .config/nextest.toml`; the runner passes it). Tests compile natsu-gpui at opt-level 0 (`--config profile.native-dev.package.natsu-gpui.opt-level=0`, ~19 s instead of ~125 s to recompile after an edit, tests ~5% slower); `native:dev`/`native:build` keep opt-level 1 because of Windows' 1 MB main-thread stack. `native-dev` is incremental locally (which grows `crates/natsu-gpui/target`; clear with `cargo clean --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-gpui --profile native-dev`); CI turns incremental off with `CARGO_INCREMENTAL=0`. `NATSU_NEXTEST=0` forces `cargo test`, `NATSU_NEXTEST=1` fails if nextest is missing, `NEXTEST_PROFILE` picks a nextest profile. nextest skips doctests; none of the crates has one (fenced doc blocks are `text`), so add `cargo test --doc` to the runner if that changes.

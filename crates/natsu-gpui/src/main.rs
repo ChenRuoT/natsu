@@ -5,6 +5,7 @@
 
 mod accounts;
 mod activity;
+mod agent_install;
 mod app_log;
 mod app_menu;
 mod arcade;

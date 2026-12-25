@@ -68,7 +68,11 @@ test("native: only icon sources and their script compile the macOS icon", () => 
     ["scripts/compile-macos-icon.sh", true],
     ["assets/desktop/icon.ico", false],
   ]) {
-    assert.equal(classifyChanges("native", [file]).macos_icon, expected, file);
+    const out = classifyChanges("native", [file]);
+    assert.equal(out.macos_icon, expected, file);
+    if (file === "scripts/compile-macos-icon.sh") {
+      assert.equal(out.scripts, false, file);
+    }
   }
 });
 
@@ -94,10 +98,19 @@ test("native: core change runs both core and gpui, skips scripts", () => {
 });
 
 test("native: script-only change runs only scripts job", () => {
-  const out = classifyChanges("native", ["scripts/dev-native.mjs"]);
-  assert.equal(out.scripts, true);
-  assert.equal(out.core, false);
-  assert.equal(out.gpui, false);
+  for (const file of [
+    "scripts/dev-native.mjs",
+    "scripts/release-checksums.mjs",
+    "scripts/release-checksums.test.mjs",
+    "scripts/backfill-usage-models.mjs",
+    "scripts/backfill-usage-models.test.mjs",
+  ]) {
+    const out = classifyChanges("native", [file]);
+    assert.equal(out.scripts, true, file);
+    assert.equal(out.core, false, file);
+    assert.equal(out.gpui, false, file);
+    assert.equal(out.macos_icon, false, file);
+  }
 });
 
 test("native: workflow_dispatch enables all native jobs", () => {
@@ -114,6 +127,7 @@ test("native: windows_release_cache triggers on dependency or native workflow ch
     "crates/natsu-core/Cargo.toml",
     "crates/mobile-link/Cargo.toml",
     "vendor/gpui-pre/src/lib.rs",
+    "rust-toolchain.toml",
     ".github/workflows/native.yml",
     ".github/workflows/native-release.yml",
   ]) {
@@ -126,5 +140,22 @@ test("native: windows_release_cache triggers on dependency or native workflow ch
     "assets/desktop/icon.ico",
   ]) {
     assert.equal(classifyChanges("native", [file]).windows_release_cache, false, file);
+  }
+});
+
+test("rust-toolchain.toml and setup-rust action trigger Rust jobs only", () => {
+  for (const file of ["rust-toolchain.toml", ".github/actions/setup-rust/action.yml"]) {
+    assert.deepEqual(classifyChanges("ci", [file]), only("links"), `ci: ${file}`);
+    assert.deepEqual(
+      classifyChanges("native", [file]),
+      {
+        scripts: true,
+        core: true,
+        gpui: true,
+        macos_icon: false,
+        windows_release_cache: true,
+      },
+      `native: ${file}`,
+    );
   }
 });

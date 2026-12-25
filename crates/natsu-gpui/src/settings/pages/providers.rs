@@ -159,40 +159,47 @@ impl SettingsView {
                             tr("NOT INSTALLED")
                         }),
                 );
-            let mut controls = vec![
-                secondary_button(
-                    SharedString::from(format!("default-provider-{}", kind.id())),
-                    if selected {
+            let mut controls = Vec::new();
+            // A missing CLI offers its installer instead, unless it is the default.
+            if installed.is_some() || selected {
+                controls.push(
+                    secondary_button(
+                        SharedString::from(format!("default-provider-{}", kind.id())),
+                        if selected {
+                            tr("Default")
+                        } else {
+                            tr("Use by default")
+                        },
+                        false,
+                        selected || selected_model.is_none() || installed.is_none(),
+                    )
+                    .child(if selected {
                         tr("Default")
                     } else {
                         tr("Use by default")
-                    },
-                    false,
-                    selected || selected_model.is_none() || installed.is_none(),
-                )
-                .child(if selected {
-                    tr("Default")
-                } else {
-                    tr("Use by default")
-                })
-                .when(
-                    !selected && selected_model.is_some() && installed.is_some(),
-                    |d| {
-                        d.on_click(cx.listener(move |this, _, _, cx| {
-                            let scope = this.provider_scope.clone();
-                            this.update(cx, |p| {
-                                if scope == "global" {
-                                    p.default_provider = Some(kind.id().into());
-                                } else {
-                                    p.project_providers.entry(scope).or_default().provider =
-                                        Some(kind.id().into());
-                                }
-                            })
-                        }))
-                    },
-                )
-                .into_any_element(),
-            ];
+                    })
+                    .when(
+                        !selected && selected_model.is_some() && installed.is_some(),
+                        |d| {
+                            d.on_click(cx.listener(move |this, _, _, cx| {
+                                let scope = this.provider_scope.clone();
+                                this.update(cx, |p| {
+                                    if scope == "global" {
+                                        p.default_provider = Some(kind.id().into());
+                                    } else {
+                                        p.project_providers.entry(scope).or_default().provider =
+                                            Some(kind.id().into());
+                                    }
+                                })
+                            }))
+                        },
+                    )
+                    .into_any_element(),
+                );
+            }
+            if installed.is_none() {
+                controls.extend(crate::agent_install::actions(kind, "providers"));
+            }
             if let Some(model) = &selected_model {
                 controls.insert(
                     0,
@@ -265,14 +272,15 @@ impl SettingsView {
             }
             let description = installed
                 .map(|_| {
-                    if models.len() == 1 {
+                    let text = if models.len() == 1 {
                         tr_fmt("{count} model available.", &[("count", &models.len())])
                     } else {
                         tr_fmt("{count} models available.", &[("count", &models.len())])
-                    }
+                    };
+                    SharedString::from(text)
                 })
-                .unwrap_or_else(|| kind.unavailable_hint());
-            clis.push(self.row(None, index == 0, label, Some(description.into()), controls));
+                .unwrap_or_else(|| crate::agent_install::description(kind));
+            clis.push(self.row(None, index == 0, label, Some(description), controls));
         }
         if self.discovery_loading {
             clis.insert(0, note(tr("Checking installed CLIs…")));

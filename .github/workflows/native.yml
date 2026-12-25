@@ -10,11 +10,14 @@ on:
       - 'vendor/gpui-pre*/**'
       - 'assets/desktop/**'
       - 'scripts/*native*'
+      - 'scripts/*.mjs'
       - 'scripts/native-editor/**'
       - 'scripts/native-settings/**'
       - 'scripts/ci-changes.mjs'
       - 'scripts/compile-macos-icon.sh'
       - '.config/nextest.toml'
+      - 'rust-toolchain.toml'
+      - '.github/actions/setup-rust/**'
       - '.github/workflows/native.yml'
       - '.github/workflows/native-release.yml'
   workflow_dispatch:
@@ -26,11 +29,14 @@ on:
       - 'vendor/gpui-pre*/**'
       - 'assets/desktop/**'
       - 'scripts/*native*'
+      - 'scripts/*.mjs'
       - 'scripts/native-editor/**'
       - 'scripts/native-settings/**'
       - 'scripts/ci-changes.mjs'
       - 'scripts/compile-macos-icon.sh'
       - '.config/nextest.toml'
+      - 'rust-toolchain.toml'
+      - '.github/actions/setup-rust/**'
       - '.github/workflows/native.yml'
       - '.github/workflows/native-release.yml'
 
@@ -97,7 +103,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
       - run: npm run native:test:dev
 
   macos-icon:
@@ -131,7 +137,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
         with:
           components: ${{ runner.os == 'Linux' && 'rustfmt, clippy' || 'clippy' }}
       - uses: Swatinem/rust-cache@v2
@@ -181,7 +187,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
         with:
           components: ${{ matrix.name == 'macOS' && needs.changes.outputs.core != 'true' && 'rustfmt, clippy' || 'clippy' }}
       - uses: Swatinem/rust-cache@v2
@@ -228,7 +234,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
@@ -277,7 +283,7 @@ jobs:
           } catch {
             Write-Warning "Could not disable Windows Defender real-time monitoring: $_"
           }
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
         with:
           targets: x86_64-pc-windows-msvc
       - uses: ilammy/msvc-dev-cmd@v1

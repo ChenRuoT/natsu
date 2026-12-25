@@ -12,7 +12,7 @@
     "set-version": "node scripts/bump-version.mjs",
     "links:check": "cargo fmt -p natsu-mobile-link -p natsu-host-link --check && cargo clippy --locked -p natsu-mobile-link -p natsu-host-link --all-targets -- -D warnings && node scripts/build-native.mjs test links",
     "native:dev": "node scripts/dev-native.mjs",
-    "native:test:dev": "node --test scripts/dev-native.test.mjs scripts/bundle-native-macos.test.mjs scripts/native-dependencies.test.mjs scripts/native-release.test.mjs scripts/package-native.test.mjs scripts/backfill-usage-models.test.mjs",
+    "native:test:dev": "node --test scripts/dev-native.test.mjs scripts/bundle-native-macos.test.mjs scripts/native-dependencies.test.mjs scripts/native-release.test.mjs scripts/package-native.test.mjs scripts/backfill-usage-models.test.mjs scripts/release-checksums.test.mjs",
     "native:build": "node scripts/build-native.mjs",
     "native:test": "node scripts/build-native.mjs test core gpui",
     "native:check": "npm run native:test:dev && cargo fmt --manifest-path crates/natsu-gpui/Cargo.toml --all --check && cargo clippy --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core -p natsu-gpui --all-targets --profile native-dev -- -D warnings && npm run native:test"

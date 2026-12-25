@@ -29,8 +29,8 @@ export const NO_FILTER: SessionFilter = { working: false, harness: null };
 const HARNESS_NAMES: Record<Harness, string> = {
   claude: "Claude",
   codex: "Codex",
-  cursor: "Cursor",
-  grok: "Grok",
+  cursor: "Grok Build (cursor-agent)",
+  grok: "Grok Build",
   opencode: "OpenCode",
   pi: "Pi",
   omp: "OMP",

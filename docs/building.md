@@ -4,7 +4,7 @@ Natsu's parts build separately. Install and sign in to at least one agent CLI fi
 
 ## Desktop app
 
-You need Node.js 22+ and a current stable Rust toolchain, but no `npm install`. Platform prerequisites, data paths, output locations and limitations are in the [native guide](native/README.md#requirements).
+You need Node.js 22+ and Rust installed via `rustup` (`rust-toolchain.toml` pins the toolchain version and `rustup` selects it automatically), but no `npm install`. Platform prerequisites, data paths, output locations and limitations are in the [native guide](native/README.md#requirements).
 
 ```sh
 npm run native:dev     # launch with a separate development database

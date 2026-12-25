@@ -205,7 +205,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Wait for the current reply before changing models", "请等待当前回复结束后再更改模型"),
     ("Read-only", "只读"),
     ("Inspect without changing files.", "只查看，不修改文件。"),
-    ("Confirm commands using Cursor's permission policy; Cursor may accept edits automatically.", "使用 Cursor 的权限策略确认命令；Cursor 可能会自动接受编辑。"),
+    ("Confirm commands using Grok Build's permission policy; Grok Build may accept edits automatically.", "使用 Grok Build 的权限策略确认命令；Grok Build 可能会自动接受编辑。"),
     ("Tool confirmations follow this provider's configured extensions.", "工具确认遵循此提供方配置的扩展。"),
     ("Changes apply to the next turn.", "更改将在下一回合生效。"),
     ("Fast", "快速"),
