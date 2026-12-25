@@ -57,6 +57,7 @@ test("cacheFamily groups active Rust, npm, and host-runtime keys and drops retir
   );
   assert.equal(cacheFamily(`npm-Linux-${HASH64}`), "npm-Linux");
   assert.equal(cacheFamily(`npm-mobile-Linux-${HASH64}`), "npm-mobile-Linux");
+  assert.equal(cacheFamily(`npm-scripts-Linux-${HASH64}`), "npm-scripts-Linux");
   assert.equal(
     cacheFamily(`host-runtime-v1-Linux-X64-native-${HASH64}`),
     "host-runtime-v1-Linux-X64-native",
