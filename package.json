@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@types/node": "26.5.0",
+    "@types/react-dom": "^19.1.6",
     "esbuild": "0.28.2",
     "happy-dom": "20.14.0",
     "playwright": "^1.63.0",
