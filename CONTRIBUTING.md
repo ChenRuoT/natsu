@@ -42,9 +42,10 @@ Run the checks for the part you changed:
 | Changed | Command |
 | --- | --- |
 | `crates/natsu-gpui`, `crates/natsu-core` | `npm run native:check` |
-| `host/` | `npm run test:host` |
+| `scripts/` | `npm run native:test:dev` (and `node --test scripts/ci-changes.test.mjs` if touching `scripts/ci-changes.mjs`) |
+| `host/` | `npm run test:host` and `node --test host/runtime-download.test.mjs` |
 | `crates/mobile-link`, `crates/natsu-host-link` | `npm run links:check` |
-| `mobile/` | `npx tsc --noEmit` and `npx expo lint` in `mobile/` |
+| `mobile/` | `npx tsc --noEmit` and `npx expo lint` in `mobile/`, plus `npx vitest run --config mobile/vitest.config.ts` from the repository root |
 
 ## New providers
 

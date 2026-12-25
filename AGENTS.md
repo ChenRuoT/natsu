@@ -108,17 +108,22 @@ This repository houses **three** cooperating surfaces across **two separate Carg
 npm run native:dev          # Dev runner with isolated dev DB (type 'r' + Enter to rebuild)
 npm run native:build        # Optimized native build
 npm run native:test         # Core + GPUI tests (parallel nextest if installed; else cargo test, gpui --test-threads=1)
+npm run native:test:dev     # Node tests for scripts/ (dev, packaging, release checksums, backfill)
 npm run native:check        # Script tests + fmt + clippy + native:test
 
 # Remote Host Daemon
 npm install                 # Root dependencies for host/ and tests/mobile/
 npm run host:build          # Typecheck + esbuild bundle
 npm run test:host           # Build + unit tests of host/shared/ + host test suite
+node --test host/runtime-download.test.mjs  # Host runtime download script tests
 
 # Phone link crates (root Cargo workspace)
 npm run links:check         # fmt + clippy + tests of crates/mobile-link and crates/natsu-host-link
+
+# Mobile companion tests (from repository root, after npm install)
+npx vitest run --config mobile/vitest.config.ts
 ```
-> For `mobile/`, always follow [mobile/AGENTS.md](mobile/AGENTS.md) (`npx expo install`, `npx tsc --noEmit`, `npx expo lint`).
+> For `mobile/`, always follow [mobile/AGENTS.md](mobile/AGENTS.md) (`npx expo install`, `npx tsc --noEmit`, `npx expo lint`, and `npx vitest run --config mobile/vitest.config.ts` from the repository root).
 
 ### Faster Rust builds & tests
 - **Parallel tests**: `links:check` and `native:test` run through `node scripts/build-native.mjs test <links|core|gpui>... [-- FILTER]`, which uses `cargo nextest run` when `cargo-nextest` is installed (`cargo install cargo-nextest --locked`) and otherwise the old `cargo test` commands (GPUI still `--test-threads=1`). nextest runs every test in its own process, so GPUI tests run in parallel and natsu-core + natsu-gpui build once; test groups live in `.config/nextest.toml` (the native workspace's root is `crates/natsu-gpui`, so a direct `cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml` needs `--config-file .config/nextest.toml`; the runner passes it). Tests compile natsu-gpui at opt-level 0 (`--config profile.native-dev.package.natsu-gpui.opt-level=0`, ~19 s instead of ~125 s to recompile after an edit, tests ~5% slower); `native:dev`/`native:build` keep opt-level 1 because of Windows' 1 MB main-thread stack. `native-dev` is incremental locally (which grows `crates/natsu-gpui/target`; clear with `cargo clean --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-gpui --profile native-dev`); CI turns incremental off with `CARGO_INCREMENTAL=0`. `NATSU_NEXTEST=0` forces `cargo test`, `NATSU_NEXTEST=1` fails if nextest is missing, `NEXTEST_PROFILE` picks a nextest profile. nextest skips doctests; none of the crates has one (fenced doc blocks are `text`), so add `cargo test --doc` to the runner if that changes.
