@@ -1,4 +1,7 @@
-import { buildBranchNamePrompt, parseBranchName } from "../../../../features/source-control/model/gitText";
+import {
+  buildBranchNamePrompt,
+  parseBranchName,
+} from "../../../../features/source-control/model/gitText";
 import { runClaudeTextPrompt } from "./claudeText";
 
 const GIT_TIMEOUT_MS = 90_000;

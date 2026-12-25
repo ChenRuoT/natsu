@@ -1,6 +1,12 @@
-import { promptBlocks, type PromptContentBlock } from "../../../../features/sessions/model/attachments";
+import {
+  type PromptContentBlock,
+  promptBlocks,
+} from "../../../../features/sessions/model/attachments";
 import type { AgentModel } from "../../../../features/sessions/model/models";
-import type { Attachment, RuntimeMode } from "../../../../features/sessions/model/session";
+import type {
+  Attachment,
+  RuntimeMode,
+} from "../../../../features/sessions/model/session";
 import { upstreamProviderName } from "../../core/providerNames";
 
 export type HermesBackgroundDispatch = {
@@ -149,7 +155,9 @@ export function modelsFromHermesSession(result: unknown): AgentModel[] {
     seen.add(nativeId);
     const rawName = String(model.name ?? model.title ?? nativeId).trim();
     const provider = hermesModelProvider(nativeId, rawName, model.description);
-    const name = provider ? stripProviderPrefix(rawName, provider.name) : rawName;
+    const name = provider
+      ? stripProviderPrefix(rawName, provider.name)
+      : rawName;
     models.push({
       id: `hermes:${nativeId}`,
       harness: "hermes",
@@ -180,9 +188,10 @@ function hermesModelProvider(
 ): AgentModel["provider"] {
   const parts = nativeId.split(":");
   if (parts.length < 2) return undefined;
-  const id = parts[0] === "custom" && parts.length > 2
-    ? `${parts[0]}:${parts[1]}`
-    : parts[0];
+  const id =
+    parts[0] === "custom" && parts.length > 2
+      ? `${parts[0]}:${parts[1]}`
+      : parts[0];
   const described =
     typeof description === "string"
       ? /^Provider:\s*([^•]+)/.exec(description)?.[1]?.trim()
@@ -192,7 +201,8 @@ function hermesModelProvider(
     : undefined;
   return {
     id,
-    name: described || prefixed || upstreamProviderName(id.replace(/^custom:/, "")),
+    name:
+      described || prefixed || upstreamProviderName(id.replace(/^custom:/, "")),
   };
 }
 

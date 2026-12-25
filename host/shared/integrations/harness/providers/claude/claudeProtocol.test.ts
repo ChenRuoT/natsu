@@ -13,8 +13,10 @@ import {
   contextUsedFromAssistant,
   extractExitPlanModePlan,
   isClaudeInitMessage,
+  isReplayedTaskNotificationResult,
   isSubagentMessage,
   isTodoTool,
+  isUsageLimitResult,
   listModelsFromControlResponse,
   normalizeClaudeCliEffort,
   parseBackgroundTasks,
@@ -26,21 +28,19 @@ import {
   parseTaskStarted,
   parseTaskUpdated,
   parseToolProgress,
-  taskListFromTodos,
   resolveClaudeApiModelId,
   runtimeModeToPermission,
   sessionIdFromMessage,
   statusTextFromSystem,
   streamDeltaFromEvent,
+  taskListFromTodos,
   toClaudePermissionResult,
   toolKindFromName,
   toolStartFromEvent,
   toolTitle,
-  turnStatusFromResult,
   turnMetricsFromResult,
-  isUsageLimitResult,
+  turnStatusFromResult,
   usageLimitFromRateLimitEvent,
-  isReplayedTaskNotificationResult,
 } from "./claudeProtocol";
 
 describe("runtimeModeToPermission", () => {
@@ -1004,18 +1004,48 @@ describe("applyClaudeTaskTool", () => {
     expect([...tasks.values()]).toEqual([
       { id: "7", text: "One", status: "pending" },
     ]);
-    applyClaudeTaskTool(tasks, "TaskUpdate", { taskId: 7, status: "in_progress" }, "");
-    applyClaudeTaskTool(tasks, "TaskUpdate", { taskId: "7", subject: "Uno" }, "");
-    expect(tasks.get("7")).toEqual({ id: "7", text: "Uno", status: "in_progress" });
-    applyClaudeTaskTool(tasks, "TaskUpdate", { taskId: "7", status: "deleted" }, "");
+    applyClaudeTaskTool(
+      tasks,
+      "TaskUpdate",
+      { taskId: 7, status: "in_progress" },
+      "",
+    );
+    applyClaudeTaskTool(
+      tasks,
+      "TaskUpdate",
+      { taskId: "7", subject: "Uno" },
+      "",
+    );
+    expect(tasks.get("7")).toEqual({
+      id: "7",
+      text: "Uno",
+      status: "in_progress",
+    });
+    applyClaudeTaskTool(
+      tasks,
+      "TaskUpdate",
+      { taskId: "7", status: "deleted" },
+      "",
+    );
     expect(tasks.size).toBe(0);
   });
 
   it("ignores unknown ids, missing result ids and other tools", () => {
     const tasks = new Map();
-    expect(applyClaudeTaskTool(tasks, "TaskCreate", { subject: "One" }, "error")).toBe(false);
-    expect(applyClaudeTaskTool(tasks, "TaskUpdate", { taskId: "9", status: "completed" }, "")).toBe(false);
-    expect(applyClaudeTaskTool(tasks, "TaskList", {}, "#1 [pending] One")).toBe(false);
+    expect(
+      applyClaudeTaskTool(tasks, "TaskCreate", { subject: "One" }, "error"),
+    ).toBe(false);
+    expect(
+      applyClaudeTaskTool(
+        tasks,
+        "TaskUpdate",
+        { taskId: "9", status: "completed" },
+        "",
+      ),
+    ).toBe(false);
+    expect(applyClaudeTaskTool(tasks, "TaskList", {}, "#1 [pending] One")).toBe(
+      false,
+    );
     expect(tasks.size).toBe(0);
   });
 });
@@ -1024,10 +1054,18 @@ describe("isReplayedTaskNotificationResult", () => {
   it("matches only a zero-turn result woken by a task notification", () => {
     const origin = { kind: "task-notification" };
     expect(
-      isReplayedTaskNotificationResult({ type: "result", num_turns: 0, origin }),
+      isReplayedTaskNotificationResult({
+        type: "result",
+        num_turns: 0,
+        origin,
+      }),
     ).toBe(true);
     expect(
-      isReplayedTaskNotificationResult({ type: "result", num_turns: 1, origin }),
+      isReplayedTaskNotificationResult({
+        type: "result",
+        num_turns: 1,
+        origin,
+      }),
     ).toBe(false);
     expect(
       isReplayedTaskNotificationResult({ type: "result", num_turns: 0 }),

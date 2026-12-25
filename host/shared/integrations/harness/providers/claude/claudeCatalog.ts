@@ -1,5 +1,8 @@
+import type {
+  AgentModel,
+  ModelSetting,
+} from "../../../../features/sessions/model/models";
 import { homeDir } from "../../../../platform/homeDir";
-import { type AgentModel, type ModelSetting } from "../../../../features/sessions/model/models";
 import {
   execChild,
   killChild,

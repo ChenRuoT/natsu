@@ -212,7 +212,7 @@ function ensureBridge() {
     ),
   ]).catch((error: unknown) => {
     failed = true;
-    installed.splice(0).forEach((unlisten) => unlisten());
+    for (const unlisten of installed.splice(0)) unlisten();
     if (bridgeAttempt === attempt) {
       bridge = null;
       bridgeAttempt = null;
@@ -238,7 +238,11 @@ function teardownBridge() {
   ownedSse.clear();
   livePid.clear();
   pendingExit.clear();
-  void pending?.then((fns) => fns.forEach((fn) => fn())).catch(() => undefined);
+  void pending
+    ?.then((fns) => {
+      for (const fn of fns) fn();
+    })
+    .catch(() => undefined);
 }
 
 export function startHarnessBridge(): () => void {
@@ -441,7 +445,10 @@ export function writeHarnessAttachment(
   return invoke<string>("write_attachment", { name, data });
 }
 
-export function resolveAntigravityBinary(): Promise<{ path: string; args: string[] }> {
+export function resolveAntigravityBinary(): Promise<{
+  path: string;
+  args: string[];
+}> {
   return resolveHarnessBinary("antigravity") as Promise<{
     path: string;
     args: string[];

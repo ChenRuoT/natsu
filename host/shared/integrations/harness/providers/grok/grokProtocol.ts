@@ -1,11 +1,27 @@
-import { promptBlocks, type PromptContentBlock } from "../../../../features/sessions/model/attachments";
-import type { AgentModel, ModelSetting, ModelSettingChoice } from "../../../../features/sessions/model/models";
-import type { Attachment, RuntimeMode, ToolPreview } from "../../../../features/sessions/model/session";
+import {
+  type PromptContentBlock,
+  promptBlocks,
+} from "../../../../features/sessions/model/attachments";
+import type {
+  AgentModel,
+  ModelSetting,
+  ModelSettingChoice,
+} from "../../../../features/sessions/model/models";
+import type {
+  Attachment,
+  RuntimeMode,
+  ToolPreview,
+} from "../../../../features/sessions/model/session";
 import { normalizeTaskListStatus } from "../../../../features/sessions/model/taskList";
+import type {
+  UserQuestion,
+  UserQuestionReply,
+} from "../../../../features/sessions/model/userQuestion";
+import {
+  questionsFromUnknown,
+  selectedAnswerLabels,
+} from "../../../../features/sessions/model/userQuestion";
 import { acpAgentInfo } from "../../core/acpSubagents";
-import type { ApprovalDecision, HarnessEvent } from "../../core/types";
-import type { UserQuestion, UserQuestionReply } from "../../../../features/sessions/model/userQuestion";
-import { questionsFromUnknown, selectedAnswerLabels } from "../../../../features/sessions/model/userQuestion";
 import {
   composeToolTitle,
   extractSearchQuery,
@@ -13,6 +29,7 @@ import {
   extractSkillName,
   extractToolPreview,
 } from "../../core/preview";
+import type { ApprovalDecision, HarnessEvent } from "../../core/types";
 
 export const AUTH_HELP =
   "Grok Build is not signed in. Run `grok login` in a terminal, or set XAI_API_KEY.";
@@ -467,8 +484,9 @@ export function modelsFromSessionNew(result: unknown): AgentModel[] {
 export function modelsFromGrokModelsOutput(stdout: string): AgentModel[] {
   const models: AgentModel[] = [];
   for (const raw of stdout.split(/\r?\n/)) {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: strips ANSI escape sequences from CLI output
     const line = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").trim();
-    const match = /^[*+\-]\s+(\S+)/.exec(line);
+    const match = /^[*+-]\s+(\S+)/.exec(line);
     if (!match) continue;
     const nativeId = match[1].trim();
     if (!nativeId) continue;

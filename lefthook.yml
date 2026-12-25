@@ -1,0 +1,27 @@
+pre-commit:
+  parallel: true
+  commands:
+    biome:
+      # Hooks are shared by every worktree, and a new worktree has no Biome until
+      # node_modules is linked or installed. CI still checks what is skipped here.
+      skip:
+        - run: test ! -e node_modules/@biomejs/biome
+      glob:
+        - "host/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "host/**/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "scripts/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "scripts/**/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "tests/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "tests/**/*.{js,mjs,cjs,jsx,ts,tsx}"
+      run: npx --no-install biome check --diagnostic-level=error --no-errors-on-unmatched {staged_files}
+    rustfmt-gpui:
+      glob:
+        - "crates/natsu-gpui/*.rs"
+        - "crates/natsu-gpui/**/*.rs"
+      run: rustfmt --edition 2024 --check {staged_files}
+    rustfmt-crates:
+      glob:
+        - "crates/natsu-core/**/*.rs"
+        - "crates/mobile-link/**/*.rs"
+        - "crates/natsu-host-link/**/*.rs"
+      run: rustfmt --edition 2021 --check {staged_files}

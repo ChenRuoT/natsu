@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { Session } from "../../../../features/sessions/model/session";
+import { newSession } from "../../../../testSession";
 import { AcpSubagents } from "../../core/acpSubagents";
 import { applyHarnessEvent } from "../../core/apply";
-import { type Session } from "../../../../features/sessions/model/session";
-import { newSession } from "../../../../testSession";
 import { devinEventsFromUpdate } from "./devinProtocol";
 import { DevinSubagents } from "./devinSubagents";
 
@@ -166,9 +166,7 @@ describe("Devin subagents", () => {
       status: "in_progress",
     });
     expect(list.tool?.preview).toBeUndefined();
-    expect(list.agentRun?.steps.map((step) => step.text)).toEqual([
-      "Find *",
-    ]);
+    expect(list.agentRun?.steps.map((step) => step.text)).toEqual(["Find *"]);
     expect(pkg.tool).toMatchObject({
       kind: "agent",
       title: "Read package name",
@@ -233,7 +231,11 @@ describe("Devin subagents", () => {
     const h = harness();
     h.push(run("call_top", "Plan", "Plan it."));
     h.push(started("top", "Plan", "Plan it."));
-    h.push(run("call_inner", "Dig", "Dig in.", { "cognition.ai/subagent_context": { parentAgentId: "top" } }));
+    h.push(
+      run("call_inner", "Dig", "Dig in.", {
+        "cognition.ai/subagent_context": { parentAgentId: "top" },
+      }),
+    );
     h.push(started("inner", "Dig", "Dig in.", 2));
     h.push(
       child("inner", {

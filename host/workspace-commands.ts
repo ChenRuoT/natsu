@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import {
   cp,
   lstat,
@@ -10,13 +11,29 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { execFile } from "node:child_process";
+import {
+  basename,
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
 import { promisify } from "node:util";
-import type { FileMtime, FsEntry, GitPr, ProjectFile } from "./shared/platform/workspaceTypes";
+import {
+  createHostBranch,
+  hostBranches,
+  switchHostBranch,
+} from "./git-branches";
 import { hostWorktrees } from "./git-worktrees";
-import { createHostBranch, hostBranches, switchHostBranch } from "./git-branches";
+import type {
+  FileMtime,
+  FsEntry,
+  GitPr,
+  ProjectFile,
+} from "./shared/platform/workspaceTypes";
 import type { HostStore } from "./store";
 import {
   createHostPath,
@@ -109,7 +126,10 @@ export class WorkspaceCommands {
 
   constructor(
     private readonly store: HostStore,
-    private readonly withIdleProject: <T>(projectId: string, action: () => Promise<T>) => Promise<T>,
+    private readonly withIdleProject: <T>(
+      projectId: string,
+      action: () => Promise<T>,
+    ) => Promise<T>,
   ) {}
 
   run(command: unknown, args: unknown): Promise<unknown> {
@@ -156,7 +176,13 @@ export class WorkspaceCommands {
       case "git_file_diff":
         return this.gitFileDiff(input.cwd, input.relative, input.staged);
       case "git_stage_contents":
-        return this.gitAction(input.cwd, "stageContents", input.relative, undefined, input.contents);
+        return this.gitAction(
+          input.cwd,
+          "stageContents",
+          input.relative,
+          undefined,
+          input.contents,
+        );
       case "git_stage_file":
         return this.gitAction(input.cwd, "stage", input.relative);
       case "git_unstage_file":
@@ -170,7 +196,12 @@ export class WorkspaceCommands {
       case "git_unstage_all":
         return this.gitAction(input.cwd, "unstageAll");
       case "git_commit":
-        return this.gitCommit(input.cwd, input.message, input.amend, input.paths);
+        return this.gitCommit(
+          input.cwd,
+          input.message,
+          input.amend,
+          input.paths,
+        );
       case "git_locate_files":
         return this.gitLocateFiles(input.paths);
       case "git_head_message":
@@ -178,15 +209,31 @@ export class WorkspaceCommands {
       case "git_push":
         return this.gitAction(input.cwd, "push");
       case "git_pull":
-        return this.gitCommand(input.cwd, ["pull", "--ff-only"]).then(() => undefined);
+        return this.gitCommand(input.cwd, ["pull", "--ff-only"]).then(
+          () => undefined,
+        );
       case "git_sync":
         return this.gitSync(input.cwd);
       case "git_pr_status":
         return this.gitPrStatus(input.cwd);
       case "git_pr_create":
-        return this.gitPrCreate(input.cwd, input.title, input.body, input.base, input.head, false);
+        return this.gitPrCreate(
+          input.cwd,
+          input.title,
+          input.body,
+          input.base,
+          input.head,
+          false,
+        );
       case "git_pr_create_draft":
-        return this.gitPrCreate(input.cwd, input.title, input.body, input.base, input.head, true);
+        return this.gitPrCreate(
+          input.cwd,
+          input.title,
+          input.body,
+          input.base,
+          input.head,
+          true,
+        );
       case "git_history":
         return this.gitHistory(input.cwd, input.limit);
       case "git_commit_files":
@@ -339,15 +386,19 @@ export class WorkspaceCommands {
   }
 
   private async writeText(input: unknown, content: unknown): Promise<void> {
-    if (typeof content !== "string")
-      throw new Error("Invalid file content");
+    if (typeof content !== "string") throw new Error("Invalid file content");
     if (Buffer.byteLength(content, "utf8") > MAX_TEXT_FILE)
       throw new Error(
         `File is too large to save (maximum ${MAX_TEXT_FILE / 1024 / 1024} MB).`,
       );
     const { root, relative: rel } = await this.locate(input);
     const path = workspacePath(root, rel);
-    if (await stat(path).then((info) => info.isDirectory(), () => false))
+    if (
+      await stat(path).then(
+        (info) => info.isDirectory(),
+        () => false,
+      )
+    )
       throw new Error("Cannot save text to a directory.");
     // Replace atomically, as the local command does.
     const temporary = `${path}.natsu-${process.pid}-${Date.now()}`;
@@ -403,7 +454,12 @@ export class WorkspaceCommands {
       throw new Error("Cannot move a file between working copies.");
     const to = workspacePath(root, rel);
     if (to === from) return input as string;
-    if (await lstat(to).then(() => true, () => false))
+    if (
+      await lstat(to).then(
+        () => true,
+        () => false,
+      )
+    )
       throw new Error(alreadyExists(name));
     if (!relative(from, to).startsWith(".."))
       throw new Error("Cannot move a folder into itself.");
@@ -437,9 +493,19 @@ export class WorkspaceCommands {
     const stem = ext ? name.slice(0, -ext.length) : name;
     for (let n = 0; ; n++) {
       const candidate =
-        n === 0 ? name : n === 1 ? `${stem} copy${ext}` : `${stem} copy ${n}${ext}`;
+        n === 0
+          ? name
+          : n === 1
+            ? `${stem} copy${ext}`
+            : `${stem} copy ${n}${ext}`;
       const to = resolve(parent, candidate);
-      if (await lstat(to).then(() => true, () => false)) continue;
+      if (
+        await lstat(to).then(
+          () => true,
+          () => false,
+        )
+      )
+        continue;
       await cp(source, to, { recursive: true, errorOnExist: true });
       return joined(destParent as string, candidate);
     }
@@ -450,7 +516,12 @@ export class WorkspaceCommands {
     const name = basename(source);
     const to = resolve(parent, name);
     if (to === source) return from as string;
-    if (await lstat(to).then(() => true, () => false))
+    if (
+      await lstat(to).then(
+        () => true,
+        () => false,
+      )
+    )
       throw new Error(alreadyExists(name));
     await rename(source, to);
     return joined(destParent as string, name);
@@ -458,7 +529,8 @@ export class WorkspaceCommands {
 
   private async gitRoot(input: unknown): Promise<string> {
     const { path } = await this.existing(input, true);
-    if (!(await stat(path)).isDirectory()) throw new Error("Not a working copy");
+    if (!(await stat(path)).isDirectory())
+      throw new Error("Not a working copy");
     return path;
   }
 
@@ -484,35 +556,84 @@ export class WorkspaceCommands {
     message?: unknown,
     contents?: unknown,
   ) {
-    return hostGitAction(await this.gitRoot(cwd), action, relative, message, contents);
+    return hostGitAction(
+      await this.gitRoot(cwd),
+      action,
+      relative,
+      message,
+      contents,
+    );
   }
 
-  private async gitCommand(cwd: unknown, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
+  private async gitCommand(
+    cwd: unknown,
+    args: string[],
+    env?: NodeJS.ProcessEnv,
+  ): Promise<string> {
     const root = await this.gitRoot(cwd);
-    return (await exec("git", ["-c", "core.pager=cat", ...args], {
-      cwd: root,
-      timeout: 30_000,
-      maxBuffer: 4 * 1024 * 1024,
-      encoding: "utf8",
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
-    })).stdout;
+    return (
+      await exec("git", ["-c", "core.pager=cat", ...args], {
+        cwd: root,
+        timeout: 30_000,
+        maxBuffer: 4 * 1024 * 1024,
+        encoding: "utf8",
+        env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env },
+      })
+    ).stdout;
   }
 
-  private async gitCommit(cwd: unknown, message: unknown, amend: unknown, paths: unknown) {
-    if (typeof message !== "string" || !message.trim() || message.length > 100_000)
+  private async gitCommit(
+    cwd: unknown,
+    message: unknown,
+    amend: unknown,
+    paths: unknown,
+  ) {
+    if (
+      typeof message !== "string" ||
+      !message.trim() ||
+      message.length > 100_000
+    )
       throw new Error("Enter a commit message");
     if (paths != null) {
-      if (amend === true) throw new Error("Selected-file commits cannot amend HEAD");
+      if (amend === true)
+        throw new Error("Selected-file commits cannot amend HEAD");
       const root = await this.gitRoot(cwd);
       const selected = await this.gitSelectedPaths(root, paths);
       const existing: string[] = [];
       for (const path of selected) {
-        if (await lstat(join(root, path)).then(() => true, () => false)) existing.push(path);
+        if (
+          await lstat(join(root, path)).then(
+            () => true,
+            () => false,
+          )
+        )
+          existing.push(path);
       }
-      if (existing.length) await this.gitCommand(root, ["--literal-pathspecs", "add", "-A", "--", ...existing]);
-      await this.gitCommand(root, ["--literal-pathspecs", "commit", "--only", "--cleanup=strip", "-m", message, "--", ...selected]);
+      if (existing.length)
+        await this.gitCommand(root, [
+          "--literal-pathspecs",
+          "add",
+          "-A",
+          "--",
+          ...existing,
+        ]);
+      await this.gitCommand(root, [
+        "--literal-pathspecs",
+        "commit",
+        "--only",
+        "--cleanup=strip",
+        "-m",
+        message,
+        "--",
+        ...selected,
+      ]);
     } else {
-      await this.gitCommand(cwd, ["commit", ...(amend === true ? ["--amend"] : []), "-m", message]);
+      await this.gitCommand(cwd, [
+        "commit",
+        ...(amend === true ? ["--amend"] : []),
+        "-m",
+        message,
+      ]);
     }
   }
 
@@ -530,49 +651,92 @@ export class WorkspaceCommands {
     const parent = await this.locate(dirname(path));
     const actual = resolve(parent.root, parent.relative, basename(path));
     let directory = dirname(actual);
-    while (!(await stat(directory).then((entry) => entry.isDirectory(), () => false))) {
+    while (
+      !(await stat(directory).then(
+        (entry) => entry.isDirectory(),
+        () => false,
+      ))
+    ) {
       const next = dirname(directory);
       if (next === directory) throw new Error("File has no existing parent");
       directory = next;
     }
     let top: string;
     try {
-      top = (await exec("git", ["-C", directory, "rev-parse", "--show-toplevel"], {
-        timeout: 30_000, encoding: "utf8", env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-      })).stdout.replace(/[\r\n]+$/, "");
+      top = (
+        await exec("git", ["-C", directory, "rev-parse", "--show-toplevel"], {
+          timeout: 30_000,
+          encoding: "utf8",
+          env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+        })
+      ).stdout.replace(/[\r\n]+$/, "");
     } catch (error) {
       if (String(error).includes("not a git repository")) return null;
       throw error;
     }
     // Discovery cannot widen the host's registered project boundaries.
     const root = await this.gitRoot(top);
-    return { root: slashed(root), relative: process.platform === "win32" ? slashed(relative(root, actual)) : relative(root, actual) };
+    return {
+      root: slashed(root),
+      relative:
+        process.platform === "win32"
+          ? slashed(relative(root, actual))
+          : relative(root, actual),
+    };
   }
 
-  private async gitSelectedPaths(root: string, paths: unknown): Promise<string[]> {
+  private async gitSelectedPaths(
+    root: string,
+    paths: unknown,
+  ): Promise<string[]> {
     if (!Array.isArray(paths) || paths.length === 0)
       throw new Error("Select at least one file");
     const selected: string[] = [];
     for (const path of paths) {
-      if (typeof path !== "string" || isAbsolute(path) || path.includes("\0") ||
-          (process.platform === "win32" ? slashed(path) : path).split("/").some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git"))
+      if (
+        typeof path !== "string" ||
+        isAbsolute(path) ||
+        path.includes("\0") ||
+        (process.platform === "win32" ? slashed(path) : path)
+          .split("/")
+          .some(
+            (part) =>
+              !part ||
+              part === "." ||
+              part === ".." ||
+              part.toLowerCase() === ".git",
+          )
+      )
         throw new Error("Invalid selected file path");
       const target = workspacePath(root, path);
-      const entry = await lstat(target).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === "ENOENT") return null;
-        throw error;
-      });
+      const entry = await lstat(target).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return null;
+          throw error;
+        },
+      );
       if (entry?.isDirectory())
         throw new Error("Select files rather than directories");
       const location = await this.gitLocateFile(target);
       if (!location || location.root !== slashed(root))
         throw new Error("Selected files must belong to this repository");
       // Even missing folders must not widen a literal selection to their children.
-      const tracked = await this.gitCommand(root, ["--literal-pathspecs", "ls-files", "-z", "--", path]);
+      const tracked = await this.gitCommand(root, [
+        "--literal-pathspecs",
+        "ls-files",
+        "-z",
+        "--",
+        path,
+      ]);
       if (tracked.split("\0").some((entry) => entry && entry !== path))
         throw new Error("Select files rather than directories");
-      const type = await this.gitCommand(root, ["cat-file", "-t", `HEAD:${path}`]).catch(() => "");
-      if (type.trim() === "tree") throw new Error("Select files rather than directories");
+      const type = await this.gitCommand(root, [
+        "cat-file",
+        "-t",
+        `HEAD:${path}`,
+      ]).catch(() => "");
+      if (type.trim() === "tree")
+        throw new Error("Select files rather than directories");
       if (!entry && !tracked && type.trim() !== "blob")
         throw new Error("Selected file does not exist in this repository");
       if (!selected.includes(path)) selected.push(path);
@@ -587,18 +751,28 @@ export class WorkspaceCommands {
 
   private async ghCommand(cwd: unknown, args: string[]): Promise<string> {
     const root = await this.gitRoot(cwd);
-    return (await exec("gh", args, {
-      cwd: root,
-      timeout: 30_000,
-      maxBuffer: 1024 * 1024,
-      encoding: "utf8",
-      env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" },
-    })).stdout.trim();
+    return (
+      await exec("gh", args, {
+        cwd: root,
+        timeout: 30_000,
+        maxBuffer: 1024 * 1024,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GH_PROMPT_DISABLED: "1",
+          GIT_TERMINAL_PROMPT: "0",
+        },
+      })
+    ).stdout.trim();
   }
 
   private async gitPrStatus(cwd: unknown) {
-    const output = await this.ghCommand(cwd, ["pr", "view", "--json", "number,title,url,state"])
-      .catch(() => "");
+    const output = await this.ghCommand(cwd, [
+      "pr",
+      "view",
+      "--json",
+      "number,title,url,state",
+    ]).catch(() => "");
     if (!output) return null;
     const pr = JSON.parse(output) as GitPr;
     return { ...pr, state: pr.state.toLowerCase() };
@@ -612,11 +786,14 @@ export class WorkspaceCommands {
     head: unknown,
     draft: boolean,
   ) {
-    if ([title, body, base, head].some((value) => typeof value !== "string" || value.length > 100_000))
+    if (
+      [title, body, base, head].some(
+        (value) => typeof value !== "string" || value.length > 100_000,
+      )
+    )
       throw new Error("Invalid pull request");
     const trimmedTitle = (title as string).trim();
-    if (!trimmedTitle)
-      throw new Error("Pull request title cannot be empty");
+    if (!trimmedTitle) throw new Error("Pull request title cannot be empty");
     const args = [
       "pr",
       "create",
@@ -641,18 +818,25 @@ export class WorkspaceCommands {
 
   private async gitCommitSha(cwd: unknown, input: unknown): Promise<string> {
     const sha = this.gitSha(input);
-    const resolved = await this.gitCommand(cwd, ["rev-parse", "--verify", `${sha}^{commit}`])
-      .catch(() => "");
+    const resolved = await this.gitCommand(cwd, [
+      "rev-parse",
+      "--verify",
+      `${sha}^{commit}`,
+    ]).catch(() => "");
     if (!/^[0-9a-f]{40,64}$/i.test(resolved.trim()))
       throw new Error("Unknown commit");
     return resolved.trim();
   }
 
   private async gitHistory(cwd: unknown, limit: unknown) {
-    const count = Number.isSafeInteger(limit) ? Math.min(500, Math.max(1, Number(limit))) : 200;
+    const count = Number.isSafeInteger(limit)
+      ? Math.min(500, Math.max(1, Number(limit)))
+      : 200;
     const [head, upstream, index, remoteNames] = await Promise.all([
       this.gitCommand(cwd, ["rev-parse", "--verify", "HEAD"]).catch(() => ""),
-      this.gitCommand(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]).catch(() => ""),
+      this.gitCommand(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]).catch(
+        () => "",
+      ),
       this.gitIndex(cwd),
       this.gitCommand(cwd, ["remote"]).catch(() => ""),
     ]);
@@ -662,28 +846,65 @@ export class WorkspaceCommands {
     if (upstream.trim()) tips.push("@{upstream}");
     if (index.defaultBranch && index.remote) {
       const defaultRef = `refs/remotes/origin/${index.defaultBranch}`;
-      const exists = await this.gitCommand(cwd, ["rev-parse", "--verify", defaultRef])
-        .then(() => true, () => false);
+      const exists = await this.gitCommand(cwd, [
+        "rev-parse",
+        "--verify",
+        defaultRef,
+      ]).then(
+        () => true,
+        () => false,
+      );
       if (exists) tips.push(`origin/${index.defaultBranch}`);
     }
     const output = await this.gitCommand(cwd, [
-      "log", "--topo-order", "--decorate=short", `--max-count=${count}`,
-      "--format=%H%x00%h%x00%P%x00%an%x00%at%x00%D%x00%s%x1e", ...tips,
+      "log",
+      "--topo-order",
+      "--decorate=short",
+      `--max-count=${count}`,
+      "--format=%H%x00%h%x00%P%x00%an%x00%at%x00%D%x00%s%x1e",
+      ...tips,
     ]).catch(() => "");
-    const remotes = remoteNames.split("\n").map((name) => name.trim()).filter(Boolean);
+    const remotes = remoteNames
+      .split("\n")
+      .map((name) => name.trim())
+      .filter(Boolean);
     const commits = output.split("\x1e").flatMap((record) => {
-      const [sha, shortSha, parents, author, timestamp, decorations, subject] = record.trim().split("\0");
+      const [sha, shortSha, parents, author, timestamp, decorations, subject] =
+        record.trim().split("\0");
       if (!sha || !/^[0-9a-f]{40,64}$/i.test(sha)) return [];
-      const refs = (decorations ?? "").split(",").map((raw) => raw.trim()).filter(Boolean)
+      const refs = (decorations ?? "")
+        .split(",")
+        .map((raw) => raw.trim())
+        .filter(Boolean)
         .flatMap((raw) => {
           if (raw === "HEAD" || raw.endsWith("/HEAD")) return [];
-          if (raw.startsWith("HEAD -> ")) return [{ name: raw.slice(8), kind: "local" }];
-          if (raw.startsWith("tag: ")) return [{ name: raw.slice(5), kind: "tag" }];
-          return [{ name: raw, kind: remotes.some((remote) => raw === remote || raw.startsWith(`${remote}/`))
-            ? "remote" : "local" }];
+          if (raw.startsWith("HEAD -> "))
+            return [{ name: raw.slice(8), kind: "local" }];
+          if (raw.startsWith("tag: "))
+            return [{ name: raw.slice(5), kind: "tag" }];
+          return [
+            {
+              name: raw,
+              kind: remotes.some(
+                (remote) => raw === remote || raw.startsWith(`${remote}/`),
+              )
+                ? "remote"
+                : "local",
+            },
+          ];
         });
-      return [{ sha, shortSha: shortSha || sha.slice(0, 7), parents: parents ? parents.split(" ") : [],
-        author, timestamp: Number(timestamp), subject, refs, head: sha === headSha }];
+      return [
+        {
+          sha,
+          shortSha: shortSha || sha.slice(0, 7),
+          parents: parents ? parents.split(" ") : [],
+          author,
+          timestamp: Number(timestamp),
+          subject,
+          refs,
+          head: sha === headSha,
+        },
+      ];
     });
     return { head: headSha, commits };
   }
@@ -691,40 +912,94 @@ export class WorkspaceCommands {
   private async gitCommitFiles(cwd: unknown, shaInput: unknown) {
     const sha = await this.gitCommitSha(cwd, shaInput);
     const [names, stats] = await Promise.all([
-      this.gitCommand(cwd, ["diff-tree", "--root", "--no-commit-id", "--no-renames", "--name-status", "-r", sha]),
-      this.gitCommand(cwd, ["diff-tree", "--root", "--no-commit-id", "--no-renames", "--numstat", "-r", sha]),
+      this.gitCommand(cwd, [
+        "diff-tree",
+        "--root",
+        "--no-commit-id",
+        "--no-renames",
+        "--name-status",
+        "-r",
+        sha,
+      ]),
+      this.gitCommand(cwd, [
+        "diff-tree",
+        "--root",
+        "--no-commit-id",
+        "--no-renames",
+        "--numstat",
+        "-r",
+        sha,
+      ]),
     ]);
-    const counts = new Map(stats.split("\n").filter(Boolean).map((line) => {
-      const [added, removed, path] = line.split("\t");
-      return [path, { additions: Number(added) || 0, deletions: Number(removed) || 0 }] as const;
-    }));
-    return names.split("\n").filter(Boolean).map((line) => {
-      const [code, relativePath] = line.split("\t");
-      return { path: relativePath, relative: relativePath,
-        status: code === "A" ? "added" : code === "D" ? "deleted" : "modified",
-        ...(counts.get(relativePath) ?? { additions: 0, deletions: 0 }),
-        staged: false, unstaged: false };
-    });
+    const counts = new Map(
+      stats
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => {
+          const [added, removed, path] = line.split("\t");
+          return [
+            path,
+            { additions: Number(added) || 0, deletions: Number(removed) || 0 },
+          ] as const;
+        }),
+    );
+    return names
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const [code, relativePath] = line.split("\t");
+        return {
+          path: relativePath,
+          relative: relativePath,
+          status:
+            code === "A" ? "added" : code === "D" ? "deleted" : "modified",
+          ...(counts.get(relativePath) ?? { additions: 0, deletions: 0 }),
+          staged: false,
+          unstaged: false,
+        };
+      });
   }
 
-  private async gitCommitFileDiff(cwd: unknown, shaInput: unknown, input: unknown) {
+  private async gitCommitFileDiff(
+    cwd: unknown,
+    shaInput: unknown,
+    input: unknown,
+  ) {
     const sha = await this.gitCommitSha(cwd, shaInput);
     const root = await this.gitRoot(cwd);
     const path = relative(root, workspacePath(root, input)).replace(/\\/g, "/");
-    const parent = await this.gitCommand(root, ["rev-parse", "--verify", `${sha}^`]).catch(() => "");
+    const parent = await this.gitCommand(root, [
+      "rev-parse",
+      "--verify",
+      `${sha}^`,
+    ]).catch(() => "");
     const [original, current] = await Promise.all([
-      parent ? this.gitBlob(root, `${parent.trim()}:${path}`) : Promise.resolve({ bytes: Buffer.alloc(0), tooLarge: false }),
+      parent
+        ? this.gitBlob(root, `${parent.trim()}:${path}`)
+        : Promise.resolve({ bytes: Buffer.alloc(0), tooLarge: false }),
       this.gitBlob(root, `${sha}:${path}`),
     ]);
     const binary = original.bytes.includes(0) || current.bytes.includes(0);
-    const tooLarge = original.tooLarge || current.tooLarge ||
-      original.bytes.length > MAX_TEXT_FILE || current.bytes.length > MAX_TEXT_FILE;
-    const status = !original.bytes.length && current.bytes.length ? "added"
-      : original.bytes.length && !current.bytes.length ? "deleted" : "modified";
-    return { path, relative: path, status,
+    const tooLarge =
+      original.tooLarge ||
+      current.tooLarge ||
+      original.bytes.length > MAX_TEXT_FILE ||
+      current.bytes.length > MAX_TEXT_FILE;
+    const status =
+      !original.bytes.length && current.bytes.length
+        ? "added"
+        : original.bytes.length && !current.bytes.length
+          ? "deleted"
+          : "modified";
+    return {
+      path,
+      relative: path,
+      status,
       original: binary || tooLarge ? "" : original.bytes.toString("utf8"),
       current: binary || tooLarge ? "" : current.bytes.toString("utf8"),
-      binary, tooLarge };
+      binary,
+      tooLarge,
+    };
   }
 
   private async gitBlob(root: string, spec: string) {
@@ -736,9 +1011,15 @@ export class WorkspaceCommands {
         encoding: "buffer",
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
       });
-      return { bytes: Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout), tooLarge: false };
+      return {
+        bytes: Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout),
+        tooLarge: false,
+      };
     } catch (reason) {
-      return { bytes: Buffer.alloc(0), tooLarge: String(reason).includes("maxBuffer") };
+      return {
+        bytes: Buffer.alloc(0),
+        tooLarge: String(reason).includes("maxBuffer"),
+      };
     }
   }
 
@@ -748,15 +1029,29 @@ export class WorkspaceCommands {
       const selected = await this.gitSelectedPaths(root, paths);
       const directory = await mkdtemp(join(tmpdir(), "natsu-git-selection-"));
       const env = { GIT_INDEX_FILE: join(directory, "index") };
-      const run = (args: string[]) => this.gitCommand(root, ["--literal-pathspecs", ...args], env);
+      const run = (args: string[]) =>
+        this.gitCommand(root, ["--literal-pathspecs", ...args], env);
       try {
-        const hasHead = await this.gitCommand(root, ["rev-parse", "--verify", "HEAD"]).then(() => true, () => false);
+        const hasHead = await this.gitCommand(root, [
+          "rev-parse",
+          "--verify",
+          "HEAD",
+        ]).then(
+          () => true,
+          () => false,
+        );
         await run(["read-tree", hasHead ? "HEAD" : "--empty"]);
         await run(["add", "-A", "--", ...selected]);
         const [index, summary, patch] = await Promise.all([
           this.gitIndex(root),
           run(["diff", "--cached", "--stat", "--no-renames"]),
-          run(["diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames"]),
+          run([
+            "diff",
+            "--cached",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+          ]),
         ]);
         return { branch: index.branch, summary, patch };
       } finally {
@@ -775,7 +1070,11 @@ export class WorkspaceCommands {
     const index = await this.gitIndex(cwd);
     const target = onto ?? index.defaultBranch;
     if (!target) throw new Error("Default branch is unknown");
-    if (typeof target !== "string" || !/^[^-\s][^\s]*$/.test(target) || target.includes(".."))
+    if (
+      typeof target !== "string" ||
+      !/^[^-\s][^\s]*$/.test(target) ||
+      target.includes("..")
+    )
       throw new Error("Invalid base branch");
     const base = `origin/${target}`;
     const head = index.branch ?? "HEAD";
@@ -789,37 +1088,68 @@ export class WorkspaceCommands {
 
   private async gitBranches(cwd: unknown) {
     const state = await hostBranches(await this.gitRoot(cwd));
-    return { current: state.current, detached: state.current === null,
+    return {
+      current: state.current,
+      detached: state.current === null,
       branches: [
-        ...state.branches.map((name) => ({ name, current: name === state.current, remote: null })),
-        ...state.remotes.map((entry) => ({ name: entry.name, current: false, remote: entry.remote })),
-      ] };
+        ...state.branches.map((name) => ({
+          name,
+          current: name === state.current,
+          remote: null,
+        })),
+        ...state.remotes.map((entry) => ({
+          name: entry.name,
+          current: false,
+          remote: entry.remote,
+        })),
+      ],
+    };
   }
 
   private async gitCheckout(cwd: unknown, name: unknown, remote: unknown) {
     const root = await this.gitRoot(cwd);
-    const state = await this.withIdleGitProject(root, () => switchHostBranch(root, name, remote));
+    const state = await this.withIdleGitProject(root, () =>
+      switchHostBranch(root, name, remote),
+    );
     return state.current ?? "HEAD";
   }
 
   private async gitCreateBranch(cwd: unknown, name: unknown) {
     const root = await this.gitRoot(cwd);
-    const state = await this.withIdleGitProject(root, () => createHostBranch(root, name));
+    const state = await this.withIdleGitProject(root, () =>
+      createHostBranch(root, name),
+    );
     return state.current ?? "HEAD";
   }
 
-  private async withIdleGitProject<T>(cwd: string, action: () => Promise<T>): Promise<T> {
+  private async withIdleGitProject<T>(
+    cwd: string,
+    action: () => Promise<T>,
+  ): Promise<T> {
     const { root } = await this.locate(cwd);
-    const project = this.store.projects().find((candidate) =>
-      candidate.cwd === root || this.roots.get(candidate.cwd)?.roots.includes(root));
+    const project = this.store
+      .projects()
+      .find(
+        (candidate) =>
+          candidate.cwd === root ||
+          this.roots.get(candidate.cwd)?.roots.includes(root),
+      );
     if (!project) throw new Error("Project is unavailable");
     return this.withIdleProject(project.id, action);
   }
 
   private async gitStash(cwd: unknown, message: unknown) {
-    if (message != null && (typeof message !== "string" || message.length > 1000))
+    if (
+      message != null &&
+      (typeof message !== "string" || message.length > 1000)
+    )
       throw new Error("Invalid stash message");
-    await this.gitCommand(cwd, ["stash", "push", "-u", ...(message ? ["-m", message] : [])]);
+    await this.gitCommand(cwd, [
+      "stash",
+      "push",
+      "-u",
+      ...(message ? ["-m", message] : []),
+    ]);
   }
 
   private async gitWorktrees(cwd: unknown) {

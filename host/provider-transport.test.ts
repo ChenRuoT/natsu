@@ -1,28 +1,28 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  mkdtempSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
-  writeFileSync,
-  rmSync,
   realpathSync,
+  rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { HostChildBackend } from "./child-backend";
-import { HostStore } from "./store";
 import { HostEngine } from "./engine";
 import { hostProviders } from "./providers";
-import { discoverCodexModels } from "./shared/integrations/harness/providers/codex/codexCatalog";
-import { discoverClaudeModels } from "./shared/integrations/harness/providers/claude/claudeCatalog";
-import {
-  discoverPiModels,
-  discoverOmpModels,
-} from "./shared/integrations/harness/providers/pi/piCatalog";
 import {
   acquireHarnessBridge,
   configureChildBackend,
 } from "./shared/integrations/harness/core/child";
+import { discoverClaudeModels } from "./shared/integrations/harness/providers/claude/claudeCatalog";
+import { discoverCodexModels } from "./shared/integrations/harness/providers/codex/codexCatalog";
+import {
+  discoverOmpModels,
+  discoverPiModels,
+} from "./shared/integrations/harness/providers/pi/piCatalog";
+import { HostStore } from "./store";
 
 const fixtureHome = vi.hoisted(() => ({ path: "" }));
 vi.mock("node:os", async (importOriginal) => {
@@ -263,7 +263,15 @@ describe("existing providers over headless process I/O", () => {
     },
   );
 
-  it.each(["cursor", "grok", "fx", "hermes", "antigravity", "devin", "dsh"] as const)(
+  it.each([
+    "cursor",
+    "grok",
+    "fx",
+    "hermes",
+    "antigravity",
+    "devin",
+    "dsh",
+  ] as const)(
     "completes a %s turn over the headless ACP transport",
     async (harness) => {
       const project = await engine.openProject(directory);

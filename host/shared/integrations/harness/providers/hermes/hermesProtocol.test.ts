@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
-  hermesCurrentModelId,
   hermesBackgroundDispatch,
+  hermesCurrentModelId,
   hermesModeId,
   hermesPromptBlocks,
   hermesSessionId,
-  hermesStderrAuthError,
   hermesStartupError,
+  hermesStderrAuthError,
   modelsFromHermesSession,
 } from "./hermesProtocol";
 

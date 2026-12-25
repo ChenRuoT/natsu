@@ -1,7 +1,7 @@
-import { mkdir, open, stat, type FileHandle } from "node:fs/promises";
+import { type FileHandle, mkdir, open, stat } from "node:fs/promises";
 import { join } from "node:path";
-import type { Attachment } from "./shared/features/sessions/model/session";
 import type { RemoteAttachment } from "./shared/features/connections/model/protocol";
+import type { Attachment } from "./shared/features/sessions/model/session";
 import type { HostStore } from "./store";
 
 export const MAX_REMOTE_ATTACHMENT_BYTES = 20 * 1024 * 1024;

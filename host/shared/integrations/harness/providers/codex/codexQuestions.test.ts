@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { CUSTOM_OPTION_ID } from "../../../../features/sessions/model/userQuestion";
 import {
-  codexAsyncQuestions,
   codexAsyncQuestionResponse,
-  codexQuestions,
+  codexAsyncQuestions,
   codexQuestionResponse,
+  codexQuestions,
 } from "./codexQuestions";
 
 describe("Codex async question messages", () => {

@@ -1,8 +1,12 @@
-import { acpApprovalRequest } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
-import { AcpSubagents } from "../../core/acpSubagents";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
+import {
+  questionPromptTitle,
+  type UserQuestionReply,
+} from "../../../../features/sessions/model/userQuestion";
 import { AcpClient, type AcpHandlers } from "../../core/acp";
+import { AcpSubagents } from "../../core/acpSubagents";
+import { acpApprovalRequest } from "../../core/approvalRequest";
 import {
   killChild,
   resolveGrokBinary,
@@ -10,6 +14,13 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
+import type {
+  ApprovalDecision,
+  CompactContextInput,
+  HarnessEvent,
+  HarnessSessionInput,
+  SendTurnInput,
+} from "../../core/types";
 import {
   AUTH_HELP,
   askQuestionResponse,
@@ -30,14 +41,6 @@ import {
   planFromExitPlan,
   sessionIdFromResult,
 } from "./grokProtocol";
-import type {
-  ApprovalDecision,
-  CompactContextInput,
-  HarnessEvent,
-  HarnessSessionInput,
-  SendTurnInput,
-} from "../../core/types";
-import { questionPromptTitle, type UserQuestionReply } from "../../../../features/sessions/model/userQuestion";
 
 type Live = {
   subagents: AcpSubagents;
@@ -495,7 +498,10 @@ function handleNotification(live: Live, method: string, params: unknown) {
         ? unwrapSessionNotification(params)
         : null;
   if (!updateParams) return;
-  for (const event of live.subagents.route(updateParams, eventsFromAcpUpdate(updateParams))) {
+  for (const event of live.subagents.route(
+    updateParams,
+    eventsFromAcpUpdate(updateParams),
+  )) {
     if (
       event.type === "context" &&
       event.window == null &&

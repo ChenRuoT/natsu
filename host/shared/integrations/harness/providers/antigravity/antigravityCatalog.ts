@@ -34,14 +34,7 @@ export async function discoverAntigravityModels(workingDirectory?: string) {
     () => acp.close(new Error("Antigravity probe exited")),
   );
   try {
-    await spawnChild(
-      probeId,
-      path,
-      args,
-      cwd,
-      undefined,
-      "antigravity",
-    );
+    await spawnChild(probeId, path, args, cwd, undefined, "antigravity");
     await acp.request(
       "initialize",
       {

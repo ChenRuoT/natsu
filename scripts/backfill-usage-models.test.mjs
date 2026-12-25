@@ -74,7 +74,14 @@ const LOG = [
 test("only a name with an explicit version names a model", () => {
   assert.equal(modelFromName("Opus 5.5"), "claude-opus-5-5");
   assert.equal(modelFromName("Claude Fable 5.2"), "claude-fable-5-2");
-  for (const name of ["Opus", "Claude Opus", "Claude Fable 5", "GPT-6.1-Sol", "", undefined])
+  for (const name of [
+    "Opus",
+    "Claude Opus",
+    "Claude Fable 5",
+    "GPT-6.1-Sol",
+    "",
+    undefined,
+  ])
     assert.equal(modelFromName(name), null);
 });
 
@@ -109,7 +116,11 @@ test("usage that is not the end of the turn after a message stays as saved", () 
     usage(2, 30), // the start of the turn
     usage(3, 77), // nothing in the log
   ]) {
-    const { edits, turns } = planBlocks([turn(100_000, "Opus 5.5", saved)], "claude", log);
+    const { edits, turns } = planBlocks(
+      [turn(100_000, "Opus 5.5", saved)],
+      "claude",
+      log,
+    );
     assert.equal(turns[0].usage, "unexplained");
     assert.ok(edits[0].set.every(([path]) => path.startsWith(".turnModel.")));
   }
@@ -120,7 +131,11 @@ test("without a log a model is inferred from its version or left alone", () => {
     turn(1, "Opus 5.6", usage(1, 1)),
     turn(2, "Claude Opus", usage(1, 1)),
     turn(3, "Opus 5.5", null, {
-      turnModel: { harness: "codex", id: "codex:gpt-6.1-sol", name: "Opus 5.5" },
+      turnModel: {
+        harness: "codex",
+        id: "codex:gpt-6.1-sol",
+        name: "Opus 5.5",
+      },
     }),
     turn(4, "Opus 5.5", null, {
       turnModel: {
@@ -149,9 +164,15 @@ test("without a log a model is inferred from its version or left alone", () => {
 
 test("two models in one turn name neither", () => {
   const log = parseLog([
-    [request("a", 1000, 1), request("b", 2000, 1, "claude-opus-5-6")].join("\n"),
+    [request("a", 1000, 1), request("b", 2000, 1, "claude-opus-5-6")].join(
+      "\n",
+    ),
   ]);
-  const { edits, turns } = planBlocks([turn(500, "Opus 5.5", null)], "claude", log);
+  const { edits, turns } = planBlocks(
+    [turn(500, "Opus 5.5", null)],
+    "claude",
+    log,
+  );
   assert.equal(turns[0].source, "mixed");
   assert.deepEqual(edits, []);
 });
@@ -198,7 +219,9 @@ test("subagents count once, by model, on the turn they ran in", () => {
     );
     const logs = [join(directory, "logs")];
     assert.equal(backfill(db, logs, true).subagents, 1);
-    const saved = db.prepare("SELECT blocks_json AS raw FROM sessions").get().raw;
+    const saved = db
+      .prepare("SELECT blocks_json AS raw FROM sessions")
+      .get().raw;
     const [first, second] = JSON.parse(saved);
     const { cacheHitPercent: _, ...one } = usage(1, 7);
     const { cacheHitPercent: __, ...two } = usage(2, 11);
@@ -232,11 +255,23 @@ test("saving changes only the planned fields, once, and a dry run nothing", () =
       CREATE TABLE mono_blocks(session_id TEXT, seq INTEGER, block_json TEXT)`);
     const add = db.prepare("INSERT INTO sessions VALUES(?,?,?,?,7)");
     // More turns than one UPDATE takes.
-    const many = Array.from({ length: 60 }, (_, n) => turn(n + 1, "Opus 5.6", usage(1, 1)));
-    add.run("a", "claude", "provider-1", JSON.stringify([turn(100_000, "Opus 5.5", usage(2, 70))]));
+    const many = Array.from({ length: 60 }, (_, n) =>
+      turn(n + 1, "Opus 5.6", usage(1, 1)),
+    );
+    add.run(
+      "a",
+      "claude",
+      "provider-1",
+      JSON.stringify([turn(100_000, "Opus 5.5", usage(2, 70))]),
+    );
     add.run("b", "claude", null, JSON.stringify(many));
     add.run("mono", "claude", null, "[]");
-    add.run("c", "codex", null, JSON.stringify([{ role: "user", turnModel: { harness: "codex" } }]));
+    add.run(
+      "c",
+      "codex",
+      null,
+      JSON.stringify([{ role: "user", turnModel: { harness: "codex" } }]),
+    );
     db.prepare("INSERT INTO mono_blocks VALUES('mono', 5, ?)").run(
       JSON.stringify(turn(9, "Sonnet 5.5", usage(1, 1))),
     );
@@ -254,7 +289,8 @@ test("saving changes only the planned fields, once, and a dry run nothing", () =
     assert.equal(backfill(db, logs, true).changed, 62);
     const saved = dump();
     const [block] = JSON.parse(
-      db.prepare("SELECT blocks_json AS raw FROM sessions WHERE id='a'").get().raw,
+      db.prepare("SELECT blocks_json AS raw FROM sessions WHERE id='a'").get()
+        .raw,
     );
     assert.deepEqual(block, {
       ...turn(100_000, "Opus 5.5", usage(4, 100)),
@@ -270,14 +306,19 @@ test("saving changes only the planned fields, once, and a dry run nothing", () =
     // Natsu reads token counts as integers.
     assert.match(saved, /outputTokens\\":100[,}]/);
     assert.deepEqual(
-      Object.fromEntries(Object.entries(totals(db)).map(([model, row]) => [model, row.turns])),
+      Object.fromEntries(
+        Object.entries(totals(db)).map(([model, row]) => [model, row.turns]),
+      ),
       {
         "claude:claude-opus-5-5": 1,
         "claude:claude-opus-5-6": 60,
         "claude:claude-sonnet-5-5": 1,
       },
     );
-    assert.equal(db.prepare("SELECT max(updated_at) AS at FROM sessions").get().at, 7);
+    assert.equal(
+      db.prepare("SELECT max(updated_at) AS at FROM sessions").get().at,
+      7,
+    );
 
     assert.equal(backfill(db, logs, true).changed, 0);
     assert.equal(dump(), saved);

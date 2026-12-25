@@ -13,7 +13,7 @@ export const MAX_APPROVAL_DETAIL = 16 * 1024;
  * overrides and zero-width marks. They are spelled out instead.
  */
 const HIDDEN =
-  // eslint-disable-next-line no-control-regex
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally matches control characters to make hidden characters visible
   /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
 
 function visible(text: string): string {
@@ -51,7 +51,8 @@ export function approvalRequest(
 ): ApprovalRequest {
   let detail = "";
   if (typeof input === "string") detail = input;
-  else if (Array.isArray(input)) detail = present(input) ? JSON.stringify(input, null, 2) : "";
+  else if (Array.isArray(input))
+    detail = present(input) ? JSON.stringify(input, null, 2) : "";
   else {
     const rec = asRecord(input) ?? {};
     const parts: string[] = [];
@@ -136,7 +137,10 @@ export function acpApprovalRequest(
     options.some((option) => {
       const kind = String(option?.kind ?? "").replace(/-/g, "_");
       if (kind) return kind === "allow_once";
-      const id = String(option?.optionId ?? option?.option_id ?? "").replace(/-/g, "_");
+      const id = String(option?.optionId ?? option?.option_id ?? "").replace(
+        /-/g,
+        "_",
+      );
       return id === "allow_once" || id === "allow";
     });
   if (present(input)) return approvalRequest(input, { once });

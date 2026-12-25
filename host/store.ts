@@ -1,6 +1,6 @@
-import { DatabaseSync } from "node:sqlite";
-import { randomUUID, createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type {
   CommandReceipt,
   HostProject,
@@ -31,8 +31,7 @@ export class HostStore {
   constructor(path: string) {
     this.attachmentDir = join(dirname(path), "attachments");
     this.db = new DatabaseSync(path);
-    this.db
-      .exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
+    this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, cwd TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), snapshot TEXT NOT NULL);
@@ -134,10 +133,9 @@ export class HostStore {
     const snapshot = this.cache.get(id) ?? this.readSnapshot(id);
     if (!snapshot) throw new Error("Session not found on this machine");
     const fresh = summary(snapshot);
-    this.db.prepare("UPDATE sessions SET summary=? WHERE id=?").run(
-      JSON.stringify(fresh),
-      id,
-    );
+    this.db
+      .prepare("UPDATE sessions SET summary=? WHERE id=?")
+      .run(JSON.stringify(fresh), id);
     return fresh;
   }
 
@@ -197,7 +195,10 @@ export class HostStore {
       // Older snapshots have no creation time. Preserve their last recorded
       // timestamp when they are first written by this version of the host.
       createdAt:
-        input.createdAt ?? previous?.createdAt ?? previous?.updatedAt ?? input.updatedAt,
+        input.createdAt ??
+        previous?.createdAt ??
+        previous?.updatedAt ??
+        input.updatedAt,
       blockRevisions: blockRevisions(previous, input),
     };
     this.db
@@ -223,11 +224,19 @@ export class HostStore {
 
   updateSession(
     id: string,
-    patch: { title?: string; archived?: boolean; pinned?: boolean; linkedWorkItem?: LinkedWorkItem | null },
+    patch: {
+      title?: string;
+      archived?: boolean;
+      pinned?: boolean;
+      linkedWorkItem?: LinkedWorkItem | null;
+    },
   ): HostSessionSummary {
     return this.transaction(() => {
       const current = this.session(id);
-      if (patch.title !== undefined && (!patch.title.trim() || patch.title.length > 200))
+      if (
+        patch.title !== undefined &&
+        (!patch.title.trim() || patch.title.length > 200)
+      )
         throw new Error("Invalid session title");
       const next = this.save(
         {
@@ -343,8 +352,12 @@ export class HostStore {
 
   /** What a command already did, whatever it was; undefined if it never ran here. */
   accepted(id: string): CommandReceipt | undefined {
-    const row = this.db.prepare("SELECT receipt FROM receipts WHERE id=?").get(id);
-    return row ? (JSON.parse(String(row.receipt)) as CommandReceipt) : undefined;
+    const row = this.db
+      .prepare("SELECT receipt FROM receipts WHERE id=?")
+      .get(id);
+    return row
+      ? (JSON.parse(String(row.receipt)) as CommandReceipt)
+      : undefined;
   }
 
   private hash(token: string): string {
@@ -383,7 +396,9 @@ export function summary(value: HostSession): HostSessionSummary {
     linkedWorkItem: value.session.linkedWorkItem,
     needsInput,
     waiting,
-    draft: value.session.blocks.some((block) => block.role === "user" && block.draft),
+    draft: value.session.blocks.some(
+      (block) => block.role === "user" && block.draft,
+    ),
   };
 }
 

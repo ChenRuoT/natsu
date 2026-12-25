@@ -1,9 +1,9 @@
 import { t as tNow } from "../../../i18n/i18n";
 import { monoReactionBlocks } from "../../monos/model/monoReaction";
 import {
+  type LaunchedSessionState,
   launchAnchors,
   monoSpawnedSessions,
-  type LaunchedSessionState,
 } from "../../monos/model/monoSpawnedSessions";
 import { visibleUserPrompt } from "../../orchestration/model/orchestration";
 import { isEmojiOnlyMessage } from "../../sessions/model/emojiMessage";
@@ -14,31 +14,31 @@ import {
   operatorUserPrompt,
 } from "../../sessions/model/operatorCommand";
 import {
-  hasPendingApproval,
   type Block,
   type HarnessId,
+  hasPendingApproval,
   type MonoSpawnedSession,
   type Session,
   type TurnMetrics,
 } from "../../sessions/model/session";
 import {
+  type ActivityPhaseKind,
   activityPhaseTitle,
   buildActivityPhases,
   firstFoldableIndex,
   foldableWork,
   isNoticeBlock,
   isProseBlock,
+  isToolBlock,
   monoTurnLatestStart,
   monoTurnRuns,
   needsApproval,
   opensNewStretch,
+  proseSummary,
   toolCallLabel,
   toolCallState,
-  isToolBlock,
-  proseSummary,
   turnCopyText,
   workSummaryLine,
-  type ActivityPhaseKind,
 } from "../../sessions/model/transcriptActivity";
 import { TranscriptTurnCache } from "../../sessions/model/transcriptTurnCache";
 
@@ -269,7 +269,9 @@ export function mobileTranscript(
           label =
             options.backgroundTasks.length === 1
               ? tNow("mobile.transcript.waitingTask")
-              : tNow("mobile.transcript.waitingTasks", { count: options.backgroundTasks.length });
+              : tNow("mobile.transcript.waitingTasks", {
+                  count: options.backgroundTasks.length,
+                });
         return { ...base, label };
       }
       if (live) return { ...base, waiting };
@@ -313,7 +315,9 @@ export function mobileTranscript(
             out.push({
               type: "notice",
               id: block.id,
-              text: tNow("mobile.transcript.approvalOnDesktop", { label: toolCallLabel(block, session.cwd) }),
+              text: tNow("mobile.transcript.approvalOnDesktop", {
+                label: toolCallLabel(block, session.cwd),
+              }),
             });
           return;
         }
@@ -337,7 +341,8 @@ export function mobileTranscript(
         );
     });
     if (showHeader && headerAt >= items.length) out.push(header());
-    if (settled) out.push(...launches(`${turn[0].id}:launches`, launchCards?.atEnd));
+    if (settled)
+      out.push(...launches(`${turn[0].id}:launches`, launchCards?.atEnd));
     // Messages stacked one after another share the last one's time.
     out.forEach((entry, at) => {
       if (entry.type === "user" && out[at + 1]?.type === "user")
@@ -405,7 +410,12 @@ function blockItem(block: Block, cwd: string): MobileTurnItem | null {
       text: block.text,
       ...(block.streaming ? { streaming: true } : {}),
     };
-  if (block.role === "plan" && !block.orchestration && !block.swarm && block.text.trim())
+  if (
+    block.role === "plan" &&
+    !block.orchestration &&
+    !block.swarm &&
+    block.text.trim()
+  )
     return { type: "text", id: block.id, text: block.text };
   if (block.role === "tasks" && block.taskList?.items.length)
     return {
@@ -423,11 +433,17 @@ function blockItem(block: Block, cwd: string): MobileTurnItem | null {
       type: "notice",
       id: block.id,
       text: needsApproval(block)
-        ? tNow("mobile.transcript.approvalOnDesktop", { label: toolCallLabel(block, cwd) })
+        ? tNow("mobile.transcript.approvalOnDesktop", {
+            label: toolCallLabel(block, cwd),
+          })
         : toolCallLabel(block, cwd),
     };
   if (block.role === "handoff")
-    return { type: "notice", id: block.id, text: block.text || tNow("mobile.transcript.handedOff") };
+    return {
+      type: "notice",
+      id: block.id,
+      text: block.text || tNow("mobile.transcript.handedOff"),
+    };
   if (block.role === "system" && block.text.trim())
     return {
       type: "notice",

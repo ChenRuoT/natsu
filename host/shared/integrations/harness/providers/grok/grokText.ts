@@ -1,3 +1,4 @@
+import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { AcpClient } from "../../core/acp";
 import {
   execChild,
@@ -7,15 +8,14 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
+import { mergeStream } from "../../core/streamText";
+import type { HarnessEvent } from "../../core/types";
 import {
   grokAuthMethodId,
   grokEffort,
   grokTextSpawnArgs,
   TEXT_MODEL,
 } from "./grokProtocol";
-import { abortTextPromptRace } from "../../core/abortTextPrompt";
-import { mergeStream } from "../../core/streamText";
-import type { HarnessEvent } from "../../core/types";
 
 const TEXT_CHILD_ID = "natsu-grok-text";
 const INIT_TIMEOUT_MS = 60_000;
@@ -274,9 +274,7 @@ async function deleteTextSession(session: LiveText): Promise<void> {
     ["--no-auto-update", "sessions", "delete", session.acpSessionId],
     session.cwd,
     "grok",
-  ).catch((error) =>
-    console.debug("[natsu] Grok text session cleanup", error),
-  );
+  ).catch((error) => console.debug("[natsu] Grok text session cleanup", error));
 }
 
 async function handleTextRequest(

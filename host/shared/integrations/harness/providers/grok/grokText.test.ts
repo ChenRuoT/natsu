@@ -12,10 +12,7 @@ vi.mock("../../core/child", () => ({
   spawnChild: async () => undefined,
   killChild,
   unwatchChild: () => undefined,
-  watchChild: (
-    _id: string,
-    line: (value: string) => void,
-  ) => {
+  watchChild: (_id: string, line: (value: string) => void) => {
     onLine = line;
   },
   writeChild: async (_id: string, line: string) => {

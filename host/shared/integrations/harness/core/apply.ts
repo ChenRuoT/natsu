@@ -1,3 +1,4 @@
+import { mergeContextUsage } from "../../../features/sessions/model/contextUsage";
 import type {
   AgentRunMeta,
   AgentStep,
@@ -6,7 +7,9 @@ import type {
   TaskListItem,
   ToolPreview,
 } from "../../../features/sessions/model/session";
-import { mergeContextUsage } from "../../../features/sessions/model/contextUsage";
+import { taskListText } from "../../../features/sessions/model/taskList";
+import { hasReadableText } from "../../../features/sessions/model/transcriptActivity";
+import { usageLimitFromError } from "../../../features/sessions/model/usageLimit";
 import { displayPath } from "../../../lib/paths";
 import {
   composeToolTitle,
@@ -16,10 +19,7 @@ import {
   stubFilePreview,
 } from "./preview";
 import { joinStreamText } from "./streamText";
-import { hasReadableText } from "../../../features/sessions/model/transcriptActivity";
-import { taskListText } from "../../../features/sessions/model/taskList";
 import type { HarnessEvent } from "./types";
-import { usageLimitFromError } from "../../../features/sessions/model/usageLimit";
 
 export function applyHarnessEvent(
   session: Session,
@@ -504,11 +504,13 @@ function failStreaming(session: Session): Session {
           ? { tool: { ...block.tool, status: "failed" } }
           : {}),
         ...(block.approval && !block.approval.decided
-          ? { approval: {
-          ...block.approval,
-          request: undefined,
-          decided: "cancelled" as const,
-        } }
+          ? {
+              approval: {
+                ...block.approval,
+                request: undefined,
+                decided: "cancelled" as const,
+              },
+            }
           : {}),
       };
     }),
@@ -770,9 +772,9 @@ function attachApproval(
       ...(preview ? { preview } : {}),
     },
     approval: {
-        requestId: event.requestId,
-        ...(event.request ? { request: event.request } : {}),
-      },
+      requestId: event.requestId,
+      ...(event.request ? { request: event.request } : {}),
+    },
   });
 }
 

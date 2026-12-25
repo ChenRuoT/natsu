@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { buildUnifiedFile, foldUnifiedLines, type UnifiedLine } from "./unifiedDiff";
+import {
+  buildUnifiedFile,
+  foldUnifiedLines,
+  type UnifiedLine,
+} from "./unifiedDiff";
 
 describe("buildUnifiedFile", () => {
   it("marks a replacement as a delete then an add", () => {
-    const diff = buildUnifiedFile("alpha\nbeta\ngamma\n", "alpha\nBETA\ngamma\n");
+    const diff = buildUnifiedFile(
+      "alpha\nbeta\ngamma\n",
+      "alpha\nBETA\ngamma\n",
+    );
     expect(diff.additions).toBe(1);
     expect(diff.deletions).toBe(1);
     const changed = diff.lines.filter((line) => line.kind !== "context");

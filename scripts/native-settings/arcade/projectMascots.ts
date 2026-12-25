@@ -6,8 +6,6 @@
  * Each mascot has two frames: `rest`, and `talk` swapped in on a loop while the
  * project has a turn in flight — mouths chew, legs shuffle, flames flicker.
  */
-const GRID = 8;
-
 type MascotRows = readonly string[];
 
 export type ProjectMascot = {

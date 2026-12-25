@@ -28,7 +28,10 @@ const reacted = new WeakMap<Block, Map<string, Block>>();
 /** The same copy each time, so unchanged turns keep their identity. */
 function withReaction(block: Block, emoji: string, key: keyof Block): Block {
   let byEmoji = reacted.get(block);
-  if (!byEmoji) reacted.set(block, (byEmoji = new Map()));
+  if (!byEmoji) {
+    byEmoji = new Map();
+    reacted.set(block, byEmoji);
+  }
   const id = `${key}:${emoji}`;
   let copy = byEmoji.get(id);
   if (!copy) {
@@ -74,7 +77,9 @@ export function monoReactionBlocks(blocks: Block[]): Block[] {
       // The reaction is the whole answer: the thinking and steps behind it
       // would only draw an empty reply. Errors still show.
       const after = out.splice(target + 1);
-      out.push(...after.filter((step) => step.role === "system" && step.notice));
+      out.push(
+        ...after.filter((step) => step.role === "system" && step.notice),
+      );
       out[target] = withReaction(out[target], emoji, "monoReaction");
     } else out.push(withReaction(block, emoji, "text"));
   }

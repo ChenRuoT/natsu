@@ -1,3 +1,8 @@
+import type {
+  ApprovalDecision,
+  CompactContextInput,
+  SendTurnInput,
+} from "../../core/types";
 import {
   bindSession,
   cancelTurn,
@@ -7,7 +12,6 @@ import {
   sendTurn,
 } from "./piFamily";
 import { PI_FLAVOR } from "./piFlavor";
-import type { ApprovalDecision, CompactContextInput, SendTurnInput } from "../../core/types";
 
 /**
  * Live Pi adapter. Spawns `pi --mode rpc` with the user's config and extensions

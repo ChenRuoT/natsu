@@ -1,12 +1,12 @@
-import { type ContextUsage } from "./contextUsage";
-import type { UserQuestionPrompt } from "./userQuestion";
-import type { HandoffComposerCard } from "./handoff";
 import type { InboxComposerCard } from "../../inbox/model/githubTasks";
 import type { InboxAskContext } from "../../inbox/model/inboxAsk";
+import type { LinkedWorkItemUpdateCard } from "../../inbox/model/linkedWorkItemActivity";
 import type { NoteCardMeta, NoteComposerCard } from "../../notes/notes";
 import type { OrchestrationProposal } from "../../orchestration/model/orchestrationPlan";
 import type { SwarmProposal } from "../../swarm/model/plan";
-import type { LinkedWorkItemUpdateCard } from "../../inbox/model/linkedWorkItemActivity";
+import type { ContextUsage } from "./contextUsage";
+import type { HandoffComposerCard } from "./handoff";
+import type { UserQuestionPrompt } from "./userQuestion";
 
 export type HarnessId =
   | "claude"

@@ -1,4 +1,3 @@
-import { expect, it } from "vitest";
 import {
   existsSync,
   mkdirSync,
@@ -9,6 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { expect, it } from "vitest";
 import {
   launchAgent,
   startDetached,

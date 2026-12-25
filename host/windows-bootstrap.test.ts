@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -10,16 +11,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { createHash } from "node:crypto";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { version } from "../package.json";
 import {
   powershell,
   powershellArgs,
   powershellEnvironment,
   psQuote,
 } from "./windows";
-import { version } from "../package.json";
 
 const exec = promisify(execFile);
 const windows = process.platform === "win32";
@@ -65,7 +65,10 @@ async function install(badChecksum: boolean) {
     fixtureDirectory,
     badChecksum ? "broken" : "host with spaces ' $ 日本語",
   );
-  const checksum = join(fixtureDirectory, badChecksum ? "bad.sha256" : "good.sha256");
+  const checksum = join(
+    fixtureDirectory,
+    badChecksum ? "bad.sha256" : "good.sha256",
+  );
   writeFileSync(
     checksum,
     `${badChecksum ? "0".repeat(64) : createHash("sha256").update(readFileSync(archive)).digest("hex")}  host.zip\n`,
@@ -91,7 +94,10 @@ function Expand-Archive([string] $LiteralPath, [string] $DestinationPath) {
 }`
 }
 `;
-  const script = readFileSync("crates/natsu-core/src/remote/remote_bootstrap.ps1", "utf8")
+  const script = readFileSync(
+    "crates/natsu-core/src/remote/remote_bootstrap.ps1",
+    "utf8",
+  )
     .replace(
       "$base = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.natsu-host'",
       `$base = ${psQuote(base)}`,
@@ -126,9 +132,7 @@ it.skipIf(!shell)(
     const fixture = await install(false);
     const result = await fixture.run();
     expect(JSON.parse(result.stdout)).toEqual({ port: 3774, pid: 123 });
-    expect(existsSync(join(fixture.base, "bin", "natsu-host.cmd"))).toBe(
-      true,
-    );
+    expect(existsSync(join(fixture.base, "bin", "natsu-host.cmd"))).toBe(true);
     const pointer = readFileSync(join(fixture.base, "runtime-path"), "utf8");
     expect(JSON.parse((await fixture.run()).stdout).port).toBe(3774);
     expect(readFileSync(join(fixture.base, "runtime-path"), "utf8")).toBe(

@@ -97,7 +97,8 @@ export class DevinSubagents {
       this.spawns.delete(oldest);
     }
     return events.map((event) => {
-      if (event.type !== "tool.updated" || event.callId !== callId) return event;
+      if (event.type !== "tool.updated" || event.callId !== callId)
+        return event;
       // A background spawn returns at once; a foreground one returns with its
       // result. Either way the agent's own completion settles the row, unless
       // no agent ever started (an older CLI without subagent metadata).
@@ -113,7 +114,9 @@ export class DevinSubagents {
         kind: "agent",
         ...(title ? { title } : {}),
         ...(status ? { status } : {}),
-        ...(status === "failed" && event.detail ? { detail: event.detail } : {}),
+        ...(status === "failed" && event.detail
+          ? { detail: event.detail }
+          : {}),
       };
     });
   }

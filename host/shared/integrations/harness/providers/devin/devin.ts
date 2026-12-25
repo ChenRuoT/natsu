@@ -1,8 +1,7 @@
-import { acpApprovalRequest, acpToolInput } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpSubagents } from "../../core/acpSubagents";
-import { DevinSubagents } from "./devinSubagents";
+import { acpApprovalRequest, acpToolInput } from "../../core/approvalRequest";
 import {
   killChild,
   resolveDevinBinary,
@@ -25,21 +24,24 @@ import {
   permissionRequestFromAcp,
   readConfigOptions,
   resolveSettingConfigId,
-  sessionIdFromResult,
   type SessionConfigOption,
+  sessionIdFromResult,
 } from "../antigravity/antigravityProtocol";
 import { readDevinApiKey } from "./devinAuth";
 import {
   DEVIN_AUTH_HELP,
+  type DevinModeId,
+  type DevinModelFamily,
+  type DevinToolInfo,
   devinAsksBeforeEdits,
   devinAuthenticateParams,
   devinAuthMethodId,
   devinCommandsFromUpdate,
   devinEventsFromUpdate,
+  devinModeId,
   devinModelChoices,
   devinModelFamilies,
   devinModelValue,
-  devinModeId,
   devinNearestEffort,
   devinPermissionCommand,
   devinPromptBlocks,
@@ -49,10 +51,8 @@ import {
   devinStartupError,
   devinToolInfo,
   devinTurnError,
-  type DevinModeId,
-  type DevinModelFamily,
-  type DevinToolInfo,
 } from "./devinProtocol";
+import { DevinSubagents } from "./devinSubagents";
 
 type Live = {
   threadId: string;
@@ -114,7 +114,9 @@ const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
 const startups = new Map<string, Startup>();
 const commandsByThread = new Map<string, NativeCommand[]>();
-const commandListeners = new Set<(threadId: string, commands: NativeCommand[]) => void>();
+const commandListeners = new Set<
+  (threadId: string, commands: NativeCommand[]) => void
+>();
 const titleWaiters = new Map<string, Set<(title: string) => void>>();
 let approvalSeq = 0;
 
@@ -240,7 +242,10 @@ export function waitForDevinSessionTitle(
 ): Promise<string | null> {
   return new Promise((resolve) => {
     let waiters = titleWaiters.get(threadId);
-    if (!waiters) titleWaiters.set(threadId, (waiters = new Set()));
+    if (!waiters) {
+      waiters = new Set();
+      titleWaiters.set(threadId, waiters);
+    }
     const done = (title: string | null) => {
       clearTimeout(timer);
       waiters.delete(onTitle);
@@ -340,33 +345,49 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live | null> {
     if (startup.stopped) return null;
     throw error;
   } finally {
-    if (startups.get(input.sessionId) === startup) startups.delete(input.sessionId);
+    if (startups.get(input.sessionId) === startup)
+      startups.delete(input.sessionId);
   }
 }
 
-async function startLive(input: HarnessSessionInput, startup: Startup): Promise<Live> {
+async function startLive(
+  input: HarnessSessionInput,
+  startup: Startup,
+): Promise<Live> {
   const resume = resumeByThread.get(input.sessionId);
   const canLoad = resume != null && resume.cwd === input.cwd;
   if (resume && !canLoad) resumeByThread.delete(input.sessionId);
 
   const liveRef: { current: Live | null } = { current: null };
   const muteGate = { current: false };
-  const rpc = new JsonRpcClient(input.sessionId, {
-    onNotification: (method, params) => {
-      if (method !== "session/update") return;
-      handleUpdate(input.sessionId, liveRef.current, params, muteGate.current);
+  const rpc = new JsonRpcClient(
+    input.sessionId,
+    {
+      onNotification: (method, params) => {
+        if (method !== "session/update") return;
+        handleUpdate(
+          input.sessionId,
+          liveRef.current,
+          params,
+          muteGate.current,
+        );
+      },
+      onRequest: (id, method, params) => {
+        const live = liveRef.current;
+        if (live && method === "session/request_permission") {
+          void handlePermission(live, id, params).catch(() => undefined);
+          return;
+        }
+        void rpc
+          .respondError(id, {
+            code: -32601,
+            message: `Method not found: ${method}`,
+          })
+          .catch(() => undefined);
+      },
     },
-    onRequest: (id, method, params) => {
-      const live = liveRef.current;
-      if (live && method === "session/request_permission") {
-        void handlePermission(live, id, params).catch(() => undefined);
-        return;
-      }
-      void rpc
-        .respondError(id, { code: -32601, message: `Method not found: ${method}` })
-        .catch(() => undefined);
-    },
-  }, { includeJsonrpc: true, label: "devin" });
+    { includeJsonrpc: true, label: "devin" },
+  );
   startup.rpc = rpc;
 
   const emit = (event: HarnessEvent) => {
@@ -470,7 +491,10 @@ async function startLive(input: HarnessSessionInput, startup: Startup): Promise<
     liveRef.current = live;
     liveByThread.set(input.sessionId, live);
     resumeByThread.set(input.sessionId, { acpSessionId, cwd: input.cwd });
-    live.onEvent({ type: "session.providerBound", providerSessionId: acpSessionId });
+    live.onEvent({
+      type: "session.providerBound",
+      providerSessionId: acpSessionId,
+    });
     live.onEvent({ type: "session.started" });
     return live;
   } catch (error) {
@@ -660,7 +684,10 @@ function handleUpdate(
     });
   }
   if (muted || live.muteUpdates) return;
-  const routed = live.devinSubagents.translate(params, devinEventsFromUpdate(params));
+  const routed = live.devinSubagents.translate(
+    params,
+    devinEventsFromUpdate(params),
+  );
   for (const event of live.subagents.route(routed.params, routed.events)) {
     live.onEvent(event);
   }
@@ -679,7 +706,7 @@ async function handlePermission(
   const title =
     request.title !== "Permission"
       ? request.title
-      : known?.title ?? (command ? `Run ${command}` : "Permission");
+      : (known?.title ?? (command ? `Run ${command}` : "Permission"));
   const preview = request.preview ?? known?.preview;
 
   let optionId: string | null;
@@ -697,7 +724,11 @@ async function handlePermission(
       request.optionKinds,
     );
   } else if (live.runtimeMode === "full-access") {
-    optionId = permissionOptionId("allow", request.optionIds, request.optionKinds);
+    optionId = permissionOptionId(
+      "allow",
+      request.optionIds,
+      request.optionKinds,
+    );
   } else {
     const requestId = ++approvalSeq;
     const pending = new Promise<ApprovalDecision>((resolve) => {
@@ -710,10 +741,7 @@ async function handlePermission(
       kind,
       callId: request.callId,
       preview,
-      request: acpApprovalRequest(
-        params,
-        command ? { command } : known?.input,
-      ),
+      request: acpApprovalRequest(params, command ? { command } : known?.input),
     });
     const decision = await pending;
     live.approvals.delete(requestId);
@@ -723,7 +751,9 @@ async function handlePermission(
       : oneTimeOptionId(decision, request.optionIds, request.optionKinds);
   }
   await live.rpc.respond(id, {
-    outcome: optionId ? { outcome: "selected", optionId } : { outcome: "cancelled" },
+    outcome: optionId
+      ? { outcome: "selected", optionId }
+      : { outcome: "cancelled" },
   });
 }
 
@@ -737,10 +767,13 @@ function oneTimeOptionId(
   optionIds: string[],
   optionKinds: Record<string, string>,
 ): string | null {
-  if (decision !== "allow") return permissionOptionId(decision, optionIds, optionKinds);
+  if (decision !== "allow")
+    return permissionOptionId(decision, optionIds, optionKinds);
   return (
     optionIds.find((id) => optionKinds[id] === "allow_once") ??
-    optionIds.find((id) => !optionKinds[id] && (id === "allow_once" || id === "allow-once")) ??
+    optionIds.find(
+      (id) => !optionKinds[id] && (id === "allow_once" || id === "allow-once"),
+    ) ??
     null
   );
 }

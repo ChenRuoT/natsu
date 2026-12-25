@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { turnsBefore, watchUpdate, watchWindow } from "./mobileWatch";
 import type { MobileTurn } from "./mobileTranscript";
+import { turnsBefore, watchUpdate, watchWindow } from "./mobileWatch";
 
 const turn = (id: string, text: string): MobileTurn => ({
   id,
@@ -12,9 +12,17 @@ describe("mobile watch frames", () => {
     const base = { older: false, turns: [turn("a", "text")] };
     const first = watchUpdate(null, { ...base, busy: true, runId: "one" })!;
     expect(first.update).toMatchObject({ runId: "one" });
-    const next = watchUpdate(first.baseline, { ...base, busy: true, runId: "two" })!;
+    const next = watchUpdate(first.baseline, {
+      ...base,
+      busy: true,
+      runId: "two",
+    })!;
     expect(next.update).toMatchObject({ runId: "two" });
-    const ended = watchUpdate(next.baseline, { ...base, busy: false, runId: null })!;
+    const ended = watchUpdate(next.baseline, {
+      ...base,
+      busy: false,
+      runId: null,
+    })!;
     expect(ended.update).toMatchObject({ runId: null });
   });
 
@@ -22,11 +30,19 @@ describe("mobile watch frames", () => {
     const base = { busy: true, older: false, turns: [turn("a", "text")] };
     expect(watchUpdate(null, base)!.update).not.toHaveProperty("approvals");
     const approvals = [
-      { instance: "r:1:h", title: "Run", detail: "make", complete: true, allowOnce: true },
+      {
+        instance: "r:1:h",
+        title: "Run",
+        detail: "make",
+        complete: true,
+        allowOnce: true,
+      },
     ];
     const first = watchUpdate(null, { ...base, approvals })!;
     expect(first.update).toMatchObject({ approvals });
-    expect(watchUpdate(first.baseline, { ...base, approvals: [...approvals] })).toBeNull();
+    expect(
+      watchUpdate(first.baseline, { ...base, approvals: [...approvals] }),
+    ).toBeNull();
     const decided = watchUpdate(first.baseline, { ...base, approvals: [] })!;
     expect(decided.update).toMatchObject({ approvals: [], turns: [] });
   });
@@ -84,7 +100,12 @@ describe("mobile watch frames", () => {
       question,
     });
     expect(
-      watchUpdate(asked!.baseline, { busy: true, older: false, turns, question }),
+      watchUpdate(asked!.baseline, {
+        busy: true,
+        older: false,
+        turns,
+        question,
+      }),
     ).toBeNull();
     const answered = watchUpdate(asked!.baseline, {
       busy: true,
@@ -160,13 +181,25 @@ describe("mobile watch frames", () => {
 
 it("propagates reset metadata, automatic preference changes and clearing with unchanged turns", () => {
   const conversation = { busy: false, older: false, turns: [] };
-  const usageLimit = { token: "a", resetsAt: 123456, resumeAtReset: false, canResume: false,
-    canAutoResume: true, resetLabel: "Resets tomorrow", limitation: "Keep desktop open" };
+  const usageLimit = {
+    token: "a",
+    resetsAt: 123456,
+    resumeAtReset: false,
+    canResume: false,
+    canAutoResume: true,
+    resetLabel: "Resets tomorrow",
+    limitation: "Keep desktop open",
+  };
   const initial = watchUpdate(null, { ...conversation, usageLimit })!;
   expect(initial.update).toMatchObject({ usageLimit });
-  expect(watchUpdate(initial.baseline, { ...conversation, usageLimit })).toBeNull();
+  expect(
+    watchUpdate(initial.baseline, { ...conversation, usageLimit }),
+  ).toBeNull();
   const armed = { ...usageLimit, token: "b", resumeAtReset: true };
-  const next = watchUpdate(initial.baseline, { ...conversation, usageLimit: armed })!;
+  const next = watchUpdate(initial.baseline, {
+    ...conversation,
+    usageLimit: armed,
+  })!;
   expect(next.update).toMatchObject({ usageLimit: armed, turns: [] });
   const cleared = watchUpdate(next.baseline, conversation)!;
   expect(cleared.update).toMatchObject({ usageLimit: null });

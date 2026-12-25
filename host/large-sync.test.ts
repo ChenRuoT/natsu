@@ -1,12 +1,10 @@
-import { afterEach, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AddressInfo } from "node:net";
+import { afterEach, expect, it, vi } from "vitest";
 import { HostEngine } from "./engine";
-import { HostStore } from "./store";
 import { createHostServer } from "./server";
-import type { SendTurnInput } from "./shared/integrations/harness/core/types";
 import {
   applySessionSync,
   type HostSession,
@@ -14,6 +12,8 @@ import {
   type SessionSyncChunk,
   type SessionSyncResponse,
 } from "./shared/features/connections/model/protocol";
+import type { SendTurnInput } from "./shared/integrations/harness/core/types";
+import { HostStore } from "./store";
 
 // The desktop's client (crates/natsu-core/src/remote) rejects responses over
 // 16 MiB. This syncs from the real host server with the same cap and the same
@@ -43,7 +43,8 @@ async function request<T>(method: string, params: unknown): Promise<T> {
   });
   const bytes = Buffer.from(await response.arrayBuffer());
   desktop.largest = Math.max(desktop.largest, bytes.length);
-  if (bytes.length > DESKTOP_LIMIT) throw new Error("Host response is too large");
+  if (bytes.length > DESKTOP_LIMIT)
+    throw new Error("Host response is too large");
   const value = JSON.parse(bytes.toString("utf8")) as {
     result?: unknown;
     error?: string;

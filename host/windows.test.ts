@@ -1,22 +1,22 @@
-import { afterEach, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
 import {
-  mkdtempSync,
   mkdirSync,
-  writeFileSync,
-  rmSync,
+  mkdtempSync,
   readFileSync,
+  rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { execFileSync } from "node:child_process";
+import { afterEach, expect, it } from "vitest";
 import { providerLaunch } from "./process";
 import {
   powershell,
   powershellArgs,
   powershellEnvironment,
   powershellErrorText,
-  psQuote,
   protectWindowsDirectory,
+  psQuote,
   runPowerShell,
   windowsTaskScript,
 } from "./windows";
@@ -163,7 +163,10 @@ try {
 it.skipIf(process.platform !== "win32")(
   "parses the Windows bootstrap with Windows PowerShell",
   () => {
-    const script = readFileSync("crates/natsu-core/src/remote/remote_bootstrap.ps1", "utf8")
+    const script = readFileSync(
+      "crates/natsu-core/src/remote/remote_bootstrap.ps1",
+      "utf8",
+    )
       .replace("@@VERSION@@", "'test'")
       .replace("@@RELEASE@@", "'https://example.invalid'")
       .replace("@@ACL@@", readFileSync("host/windows-acl.ps1", "utf8"));

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { buildThreadTitlePrompt, parseGeneratedSessionTitle } from "./sessionTitle";
+import {
+  buildThreadTitlePrompt,
+  parseGeneratedSessionTitle,
+} from "./sessionTitle";
 
 describe("session title metadata", () => {
   it("asks the title pass for one optional work item", () => {

@@ -1,4 +1,4 @@
-import { type AutomationScheduleKind } from "../../automations/model/automations";
+import type { AutomationScheduleKind } from "../../automations/model/automations";
 
 /**
  * What a Mono does on its own, on a schedule. Each run happens in a hidden

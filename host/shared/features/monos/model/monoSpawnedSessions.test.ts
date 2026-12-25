@@ -1,6 +1,9 @@
 import { expect, it } from "vitest";
-import { type Block, type MonoSpawnedSession } from "../../sessions/model/session";
-import { monoSpawnedSessions, sanitizeMonoSpawnedSessions } from "./monoSpawnedSessions";
+import type { Block, MonoSpawnedSession } from "../../sessions/model/session";
+import {
+  monoSpawnedSessions,
+  sanitizeMonoSpawnedSessions,
+} from "./monoSpawnedSessions";
 
 const launch: MonoSpawnedSession = {
   sessionId: "app-mono-review",
@@ -28,9 +31,7 @@ function receipt(command = "natsu app sessions.start", ok = true): Block {
 it("recovers confirmed launches from older chats, including shell wrappers, and deduplicates metadata", () => {
   expect(monoSpawnedSessions([receipt()])).toEqual([launch]);
   expect(
-    monoSpawnedSessions([
-      receipt("/bin/zsh -lc 'natsu app sessions.start'"),
-    ]),
+    monoSpawnedSessions([receipt("/bin/zsh -lc 'natsu app sessions.start'")]),
   ).toEqual([launch]);
   expect(
     monoSpawnedSessions([

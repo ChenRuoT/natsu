@@ -1,11 +1,8 @@
+import { type MessageKey, type TFunction, t as tNow } from "../../../i18n/i18n";
 import { isReadTool } from "../../../integrations/harness/core/preview";
 import type { Block } from "./session";
 import {
-  t as tNow,
-  type MessageKey,
-  type TFunction,
-} from "../../../i18n/i18n";
-import {
+  type ActivityPhaseKind,
   isProseBlock,
   isThinkingBlock,
   isToolBlock,
@@ -14,7 +11,6 @@ import {
   toolCategory,
   workKind,
   workSummaryLine,
-  type ActivityPhaseKind,
 } from "./transcriptActivity";
 
 const THINKING_LABELS: MessageKey[] = [

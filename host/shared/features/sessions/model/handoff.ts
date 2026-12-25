@@ -1,4 +1,4 @@
-import { type HarnessId } from "./session";
+import type { HarnessId } from "./session";
 
 /** Composer chip: recap is injected on send so the user can add context first. */
 export type HandoffComposerCard = {

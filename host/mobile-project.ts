@@ -1,8 +1,11 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { buildUnifiedFile, type UnifiedLine } from "./shared/features/source-control/model/unifiedDiff";
-import { scorePath } from "./shared/lib/fuzzy";
 import { hostWorktrees, resolveHostWorktreeAsync } from "./git-worktrees";
+import {
+  buildUnifiedFile,
+  type UnifiedLine,
+} from "./shared/features/source-control/model/unifiedDiff";
+import { scorePath } from "./shared/lib/fuzzy";
 import {
   hostFileDiff,
   hostGitAction,
@@ -20,21 +23,32 @@ const DIFF_FILES = 30;
 /** Tens of thousands of lines, well inside a reply's limit. */
 const FILE_CHARS = 1024 * 1024;
 
-const basename = (path: string) => path.split(/[/\\]/).filter(Boolean).at(-1) ?? path;
+const basename = (path: string) =>
+  path.split(/[/\\]/).filter(Boolean).at(-1) ?? path;
 
 /** `path` without a trailing `:12`, `:12:3`, `#L12` or `#L12-L20`. */
 const withoutLocation = (path: string) =>
   path.replace(/#L\d+(-L\d+)?$/, "").replace(/^(.+?)(:\d+){1,2}$/, "$1");
 
 /** The file a transcript means by `Composer.tsx` or `app/main.ts:12`. */
-function findFile(files: string[], root: string, reference: string): string | undefined {
+function findFile(
+  files: string[],
+  root: string,
+  reference: string,
+): string | undefined {
   const base = root.replaceAll("\\", "/").replace(/\/$/, "");
-  let hint = withoutLocation(reference.trim().replaceAll("\\", "/").replace(/^file:\/\//, ""));
+  let hint = withoutLocation(
+    reference
+      .trim()
+      .replaceAll("\\", "/")
+      .replace(/^file:\/\//, ""),
+  );
   if (hint.startsWith(`${base}/`)) hint = hint.slice(base.length + 1);
   hint = hint.replace(/^(\.\/)+/, "").replace(/^\/+/, "");
   if (!hint) return undefined;
   if (files.includes(hint)) return hint;
-  const shortest = (matches: string[]) => matches.sort((a, b) => a.length - b.length)[0];
+  const shortest = (matches: string[]) =>
+    matches.sort((a, b) => a.length - b.length)[0];
   return (
     shortest(files.filter((file) => file.endsWith(`/${hint}`))) ??
     shortest(files.filter((file) => basename(file) === basename(hint)))
@@ -52,7 +66,11 @@ async function file(root: string, path: string) {
     found = match;
     text = await readHostFile(root, match);
   }
-  return { path: found, text: text.slice(0, FILE_CHARS), truncated: text.length > FILE_CHARS };
+  return {
+    path: found,
+    text: text.slice(0, FILE_CHARS),
+    truncated: text.length > FILE_CHARS,
+  };
 }
 
 async function changes(root: string, worktreePath: unknown) {
@@ -62,7 +80,12 @@ async function changes(root: string, worktreePath: unknown) {
   for (const entry of index.files) {
     let lines: UnifiedLine[] = [];
     if (budget > 0 && files.length < DIFF_FILES) {
-      const diff = await hostFileDiff(root, entry.relative, !entry.unstaged, entry).catch(() => undefined);
+      const diff = await hostFileDiff(
+        root,
+        entry.relative,
+        !entry.unstaged,
+        entry,
+      ).catch(() => undefined);
       const size = diff ? diff.original.length + diff.current.length : 0;
       if (diff && !diff.binary && !diff.tooLarge && size <= budget) {
         budget -= size;
@@ -70,7 +93,15 @@ async function changes(root: string, worktreePath: unknown) {
       }
     }
     const { relative, status, additions, deletions, staged, unstaged } = entry;
-    files.push({ relative, status, additions, deletions, staged, unstaged, lines });
+    files.push({
+      relative,
+      status,
+      additions,
+      deletions,
+      staged,
+      unstaged,
+      lines,
+    });
   }
   return {
     branch: index.branch ?? "",
@@ -81,15 +112,29 @@ async function changes(root: string, worktreePath: unknown) {
 }
 
 /** The branch's open pull request, when `gh` is here and signed in. */
-async function openPr(root: string): Promise<{ number: number; url: string } | null> {
+async function openPr(
+  root: string,
+): Promise<{ number: number; url: string } | null> {
   try {
-    const { stdout } = await exec("gh", ["pr", "view", "--json", "number,url,state"], {
-      cwd: root,
-      timeout: 8_000,
-      windowsHide: true,
-      env: { ...process.env, GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" },
-    });
-    const pr = JSON.parse(stdout) as { number: number; url: string; state: string };
+    const { stdout } = await exec(
+      "gh",
+      ["pr", "view", "--json", "number,url,state"],
+      {
+        cwd: root,
+        timeout: 8_000,
+        windowsHide: true,
+        env: {
+          ...process.env,
+          GH_PROMPT_DISABLED: "1",
+          GIT_TERMINAL_PROMPT: "0",
+        },
+      },
+    );
+    const pr = JSON.parse(stdout) as {
+      number: number;
+      url: string;
+      state: string;
+    };
     return pr.state === "OPEN" ? { number: pr.number, url: pr.url } : null;
   } catch {
     return null;
@@ -124,7 +169,10 @@ export async function readProject(
     return {
       worktrees: worktrees
         .filter((tree) => !tree.isMain && !tree.missing)
-        .map((tree) => ({ path: tree.path, name: tree.branch ?? basename(tree.path) })),
+        .map((tree) => ({
+          path: tree.path,
+          name: tree.branch ?? basename(tree.path),
+        })),
     };
   }
   const root = await resolveHostWorktreeAsync(cwd, params.worktreePath);
@@ -142,7 +190,9 @@ export async function readProject(
     case "project.file":
       return file(root, String(params.path ?? ""));
     case "project.search": {
-      const query = String(params.query ?? "").trim().slice(0, 200);
+      const query = String(params.query ?? "")
+        .trim()
+        .slice(0, 200);
       if (!query) return { results: [] };
       const scored = (await indexHostFiles(root)).flatMap((path) => {
         const name = basename(path);
@@ -150,7 +200,9 @@ export async function readProject(
         return hit ? [{ path, name, score: hit.score }] : [];
       });
       scored.sort((a, b) => b.score - a.score || a.path.length - b.path.length);
-      return { results: scored.slice(0, 50).map(({ path, name }) => ({ path, name })) };
+      return {
+        results: scored.slice(0, 50).map(({ path, name }) => ({ path, name })),
+      };
     }
     case "project.git":
       return status(root);
@@ -166,7 +218,9 @@ export async function runGitAction(
 ): Promise<{ url?: string }> {
   const root = await resolveHostWorktreeAsync(cwd, params.worktreePath);
   const paths = Array.isArray(params.paths) ? params.paths : [];
-  const pullRequest = async () => ({ url: String(await hostGitAction(root, "createPr")) });
+  const pullRequest = async () => ({
+    url: String(await hostGitAction(root, "createPr")),
+  });
   switch (params.action) {
     case "stage":
     case "unstage":
@@ -185,7 +239,8 @@ export async function runGitAction(
       await hostGitAction(root, "sync");
       return {};
     case "pr":
-      if ((await hostGitIndex(root)).ahead > 0) await hostGitAction(root, "push");
+      if ((await hostGitIndex(root)).ahead > 0)
+        await hostGitAction(root, "push");
       return pullRequest();
     default:
       throw new Error("Unsupported git action");

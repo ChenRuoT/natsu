@@ -1,10 +1,8 @@
-import { approvalRequest } from "../../core/approvalRequest";
+import { normalizeProjectPath } from "../../../../features/projects/model/recents";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import { taskListFromToolInput } from "../../../../features/sessions/model/taskList";
-import { normalizeProjectPath } from "../../../../features/projects/model/recents";
 import type { UserQuestionReply } from "../../../../features/sessions/model/userQuestion";
-import type { CommandContext, NativeCommand } from "../../core/nativeCommands";
-import { ompCommandsFromRpcData } from "./piSkills";
+import { approvalRequest } from "../../core/approvalRequest";
 import {
   killChild,
   spawnChild,
@@ -12,9 +10,16 @@ import {
   watchChild,
   writeChild,
 } from "../../core/child";
-import type { PiFlavor } from "./piFlavor";
+import type { CommandContext, NativeCommand } from "../../core/nativeCommands";
+import type {
+  ApprovalDecision,
+  CompactContextInput,
+  HarnessEvent,
+  HarnessSessionInput,
+  SendTurnInput,
+} from "../../core/types";
 import { PiRpc } from "./piClient";
-import { piSubagentEvents } from "./piSubagents";
+import type { PiFlavor } from "./piFlavor";
 import {
   addPiTurnUsage,
   agentEndWillRetry,
@@ -30,6 +35,8 @@ import {
   isPiThinkingLevel,
   mergeToolInput,
   needsExtensionUiReply,
+  type PiExtensionUiRequest,
+  type PiTurnUsage,
   parseExtensionUiRequest,
   parsePiModelRef,
   piNativeId,
@@ -49,16 +56,9 @@ import {
   toolTitle,
   tryParseJsonRecord,
   turnErrorFromEvent,
-  type PiExtensionUiRequest,
-  type PiTurnUsage,
 } from "./piProtocol";
-import type {
-  ApprovalDecision,
-  CompactContextInput,
-  HarnessEvent,
-  HarnessSessionInput,
-  SendTurnInput,
-} from "../../core/types";
+import { ompCommandsFromRpcData } from "./piSkills";
+import { piSubagentEvents } from "./piSubagents";
 
 type PendingApproval = {
   request: PiExtensionUiRequest;

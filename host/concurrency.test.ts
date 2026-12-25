@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HostStore } from "./store";
-import { HostEngine } from "./engine";
-import { createHostServer } from "./server";
 import { attachmentPath, writeAttachmentChunk } from "./attachments";
+import { HostEngine } from "./engine";
 import * as gitWorktrees from "./git-worktrees";
+import { createHostServer } from "./server";
+import { HostStore } from "./store";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -138,8 +138,11 @@ describe("host async I/O concurrency and event-loop responsiveness", () => {
     await resolveEntered;
 
     // While worktree resolution is in flight, lightweight RPCs and SQLite transactions succeed.
-    const projects = await rpc<Array<{ id: string; name: string }>>("projects.list");
-    expect(projects).toEqual([expect.objectContaining({ id: project.id, name: "Concurrent" })]);
+    const projects =
+      await rpc<Array<{ id: string; name: string }>>("projects.list");
+    expect(projects).toEqual([
+      expect.objectContaining({ id: project.id, name: "Concurrent" }),
+    ]);
     expect(store.transaction(() => "unlocked")).toBe("unlocked");
 
     releaseResolve();
@@ -216,10 +219,15 @@ describe("host async I/O concurrency and event-loop responsiveness", () => {
     let finishSwitch!: () => void;
     const switching = engine.withIdleProject(
       project.id,
-      () => new Promise<void>((r) => { finishSwitch = r; }),
+      () =>
+        new Promise<void>((r) => {
+          finishSwitch = r;
+        }),
     );
     release();
-    await expect(creating).rejects.toThrow("Wait for the branch switch to finish");
+    await expect(creating).rejects.toThrow(
+      "Wait for the branch switch to finish",
+    );
     finishSwitch();
     await switching;
   });
@@ -272,7 +280,9 @@ describe("host async I/O concurrency and event-loop responsiveness", () => {
     for (const list of listResults) {
       expect(list).toEqual([expect.objectContaining({ id: project.id })]);
     }
-    expect(readFileSync(attachmentPath(store, attachmentId)).length).toBe(totalSize);
+    expect(readFileSync(attachmentPath(store, attachmentId)).length).toBe(
+      totalSize,
+    );
   });
 
   it("keeps monitorEventLoopDelay p99 low during worktree creation, 20 MiB uploads, and vision image reads", async () => {

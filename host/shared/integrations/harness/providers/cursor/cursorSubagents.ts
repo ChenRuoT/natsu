@@ -1,11 +1,11 @@
 import { isTaskListToolName } from "../../../../features/sessions/model/taskList";
-import { type StoredCursorSubagentRun } from "./cursorStore";
 import {
   extractToolPreview,
   formatAgentType,
   titleFromToolInput,
 } from "../../core/preview";
 import type { HarnessEvent } from "../../core/types";
+import type { StoredCursorSubagentRun } from "./cursorStore";
 
 export function cursorAgentLabel(value?: string | null): string | undefined {
   const label = value

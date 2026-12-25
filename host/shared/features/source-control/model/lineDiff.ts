@@ -1,4 +1,4 @@
-import { Change, diff, type DiffConfig } from "@codemirror/merge";
+import { Change, type DiffConfig, diff } from "@codemirror/merge";
 
 /** Code units reserved for surrogates; line ids skip over them. */
 const SURROGATE_START = 0xd800;
@@ -58,7 +58,10 @@ function splitKeepingNewlines(text: string): string[] {
 }
 
 /** One code unit per line; null when there are too many distinct lines. */
-function encode(lines: readonly string[], ids: Map<string, number>): string | null {
+function encode(
+  lines: readonly string[],
+  ids: Map<string, number>,
+): string | null {
   const units = new Array<number>(lines.length);
   for (let index = 0; index < lines.length; index += 1) {
     let id = ids.get(lines[index]);

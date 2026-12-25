@@ -1,14 +1,14 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  mkdir,
-  readFile,
-  writeFile,
   chmod,
   copyFile,
+  mkdir,
+  readFile,
   rm,
+  writeFile,
 } from "node:fs/promises";
-import { execFileSync } from "node:child_process";
-import { resolve, join } from "node:path";
+import { join, resolve } from "node:path";
 import { ensureRuntimeArchive } from "./runtime-download.mjs";
 
 // Official Node release checksums, pinned so release builds are reproducible.
@@ -122,8 +122,13 @@ for (const target of targets) {
     await copyFile(built, join(folder, relay));
     if (!windows) await chmod(join(folder, relay), 0o755);
   } catch (error) {
-    if (requireLink || error.code !== "ENOENT") throw new Error(`Missing ${built}: build natsu-host-link for ${target} first`);
-    console.warn(`${target}: no ${relay}; phones cannot connect to this host directly`);
+    if (requireLink || error.code !== "ENOENT")
+      throw new Error(
+        `Missing ${built}: build natsu-host-link for ${target} first`,
+      );
+    console.warn(
+      `${target}: no ${relay}; phones cannot connect to this host directly`,
+    );
   }
   await writeFile(
     join(folder, "version.json"),

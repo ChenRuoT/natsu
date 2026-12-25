@@ -1,15 +1,15 @@
-import type {
-  Attachment,
-  RuntimeMode,
-  ToolPreview,
-  TurnMetrics,
-} from "../../../../features/sessions/model/session";
 import {
   attachmentPath,
   attachmentPathText,
   isVisionImage,
   promptText,
 } from "../../../../features/sessions/model/attachments";
+import type {
+  Attachment,
+  RuntimeMode,
+  ToolPreview,
+  TurnMetrics,
+} from "../../../../features/sessions/model/session";
 import { isTaskListToolName } from "../../../../features/sessions/model/taskList";
 import { extractToolPreview } from "../../core/preview";
 import { titleCaseSlug } from "../../core/providerNames";
@@ -166,12 +166,19 @@ export function rememberBounded<K, V>(
   dropOldest(map, limit);
 }
 
-export function rememberBoundedSet<K>(set: Set<K>, key: K, limit: number): void {
+export function rememberBoundedSet<K>(
+  set: Set<K>,
+  key: K,
+  limit: number,
+): void {
   set.add(key);
   dropOldest(set, limit);
 }
 
-function dropOldest<K>(collection: Map<K, unknown> | Set<K>, limit: number): void {
+function dropOldest<K>(
+  collection: Map<K, unknown> | Set<K>,
+  limit: number,
+): void {
   if (collection.size <= limit) return;
   const oldest = collection.keys().next();
   if (!oldest.done) collection.delete(oldest.value);
@@ -305,7 +312,9 @@ export function mergeOpenCodeAssistantText(
       : nextText;
   return {
     latestText,
-    deltaToEmit: latestText.slice(commonPrefixLength(previousText ?? "", latestText)),
+    deltaToEmit: latestText.slice(
+      commonPrefixLength(previousText ?? "", latestText),
+    ),
   };
 }
 
@@ -318,7 +327,11 @@ export function appendOpenCodeAssistantTextDelta(
 
 function commonPrefixLength(left: string, right: string): number {
   let index = 0;
-  while (index < left.length && index < right.length && left[index] === right[index]) {
+  while (
+    index < left.length &&
+    index < right.length &&
+    left[index] === right[index]
+  ) {
     index += 1;
   }
   return index;
@@ -386,14 +399,22 @@ export function sortOpenCodeVariants(values: string[]): string[] {
   });
 }
 
-export function inferDefaultAgent(agents: Array<{ name: string }>): string | undefined {
-  return agents.find((agent) => agent.name === "build")?.name ?? agents[0]?.name;
+export function inferDefaultAgent(
+  agents: Array<{ name: string }>,
+): string | undefined {
+  return (
+    agents.find((agent) => agent.name === "build")?.name ?? agents[0]?.name
+  );
 }
 
 export function toolKindFromName(toolName: string): string {
   const normalized = toolName.toLowerCase();
   if (isTaskListToolName(toolName)) return "tasks";
-  if (normalized.includes("bash") || normalized.includes("command") || normalized.includes("shell")) {
+  if (
+    normalized.includes("bash") ||
+    normalized.includes("command") ||
+    normalized.includes("shell")
+  ) {
     return "shell";
   }
   if (
@@ -424,7 +445,9 @@ export function toolKindFromName(toolName: string): string {
   return toolName;
 }
 
-export function previewFromToolPart(part: OpenCodePart): ToolPreview | undefined {
+export function previewFromToolPart(
+  part: OpenCodePart,
+): ToolPreview | undefined {
   const tool = part.tool ?? "tool";
   const state = part.state ?? {};
   const kind = toolKindFromName(tool);
@@ -449,7 +472,8 @@ export function previewFromToolPart(part: OpenCodePart): ToolPreview | undefined
 export function detailFromToolPart(part: OpenCodePart): string | undefined {
   const state = part.state ?? {};
   const status = typeof state.status === "string" ? state.status : "";
-  if (status === "completed" && typeof state.output === "string") return state.output;
+  if (status === "completed" && typeof state.output === "string")
+    return state.output;
   if (status === "error") {
     if (typeof state.error === "string") return state.error;
     const error = asRecord(state.error);
@@ -460,11 +484,15 @@ export function detailFromToolPart(part: OpenCodePart): string | undefined {
       stringField(asRecord(error?.error), "message")
     );
   }
-  if (status === "running" && typeof state.title === "string") return state.title;
+  if (status === "running" && typeof state.title === "string")
+    return state.title;
   return undefined;
 }
 
-export function permissionTitle(permission: string, patterns: string[]): string {
+export function permissionTitle(
+  permission: string,
+  patterns: string[],
+): string {
   const detail = patterns.length > 0 ? patterns.join("\n") : permission;
   switch (permission) {
     case "bash":
@@ -532,7 +560,11 @@ export function turnMetricsFromMessageInfo(
   const cacheableInput = inputTokens + cacheReadTokens + cacheWriteTokens;
   if (!inputTokens && !outputTokens && !cacheableInput) return undefined;
   return {
-    ...(typeof info?.cost === "number" && Number.isFinite(info.cost) && info.cost >= 0 ? { costUsd: info.cost } : {}),
+    ...(typeof info?.cost === "number" &&
+    Number.isFinite(info.cost) &&
+    info.cost >= 0
+      ? { costUsd: info.cost }
+      : {}),
     ...(inputTokens ? { inputTokens } : {}),
     ...(outputTokens ? { outputTokens } : {}),
     ...(cacheReadTokens ? { cacheReadTokens } : {}),
@@ -548,9 +580,7 @@ export function turnMetricsFromMessageInfo(
  * subagent runs as its own session, so this is what ties the child's stream
  * back to the row that started it.
  */
-export function openCodeChildSessionId(
-  part: OpenCodePart,
-): string | undefined {
+export function openCodeChildSessionId(part: OpenCodePart): string | undefined {
   const state = part.state ?? {};
   const metadata = asRecord(state.metadata);
   const input = asRecord(state.input);
@@ -566,7 +596,9 @@ export function openCodeChildSessionId(
   return undefined;
 }
 
-export function eventSessionId(event: Record<string, unknown>): string | undefined {
+export function eventSessionId(
+  event: Record<string, unknown>,
+): string | undefined {
   const properties = asRecord(event.properties);
   if (!properties) return undefined;
   const sessionID = stringField(properties, "sessionID");

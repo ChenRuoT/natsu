@@ -1,23 +1,27 @@
 import {
+  type ChildProcessWithoutNullStreams,
   execFile,
   spawn,
-  type ChildProcessWithoutNullStreams,
 } from "node:child_process";
-import { EventEmitter } from "node:events";
-import { promisify } from "node:util";
 import { createHash } from "node:crypto";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { EventEmitter } from "node:events";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ChildBackend } from "./shared/integrations/harness/core/child";
-import { devinAskEditsConfig } from "./shared/integrations/harness/providers/devin/devinProtocol";
+import { promisify } from "node:util";
+import {
+  providerLaunch,
+  requireAntigravityAcp,
+  resolveProvider,
+} from "./process";
 import {
   isRemoteProvider,
   type RemoteProvider,
 } from "./shared/features/connections/model/protocol";
-import { providerLaunch, requireAntigravityAcp, resolveProvider } from "./process";
+import type { ChildBackend } from "./shared/integrations/harness/core/child";
+import { devinAskEditsConfig } from "./shared/integrations/harness/providers/devin/devinProtocol";
 
 const exec = promisify(execFile);
 const ALLOWED_EXEC_ARGS: readonly (readonly string[])[] = [
@@ -59,8 +63,16 @@ function execArgsAllowed(provider: RemoteProvider, args: string[]): boolean {
 /** The user config file Devin itself reads. */
 function devinUserConfigPath(): string {
   if (process.platform === "win32")
-    return join(process.env.APPDATA || join(homedir(), "AppData", "Roaming"), "devin", "config.json");
-  return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "devin", "config.json");
+    return join(
+      process.env.APPDATA || join(homedir(), "AppData", "Roaming"),
+      "devin",
+      "config.json",
+    );
+  return join(
+    process.env.XDG_CONFIG_HOME || join(homedir(), ".config"),
+    "devin",
+    "config.json",
+  );
 }
 
 /**
@@ -128,7 +140,8 @@ export class HostChildBackend implements ChildBackend {
         this.antigravityProbe.size !== size
       ) {
         const ready = requireAntigravityAcp(path).catch((error: unknown) => {
-          if (this.antigravityProbe?.ready === ready) this.antigravityProbe = undefined;
+          if (this.antigravityProbe?.ready === ready)
+            this.antigravityProbe = undefined;
           throw error;
         });
         this.antigravityProbe = { path, mtime, size, ready };
@@ -309,8 +322,8 @@ export class HostChildBackend implements ChildBackend {
         buffer += decoder.decode(next.value, { stream: true });
         if (buffer.length > 8 * 1024 * 1024)
           throw new Error("OpenCode event stream frame is too large");
-        let index: number;
-        while ((index = buffer.indexOf("\n")) >= 0) {
+        let index = buffer.indexOf("\n");
+        while (index >= 0) {
           const line = buffer.slice(0, index).replace(/\r$/, "");
           buffer = buffer.slice(index + 1);
           if (!line) {
@@ -328,6 +341,7 @@ export class HostChildBackend implements ChildBackend {
               throw new Error("OpenCode event stream frame is too large");
             data.push(piece);
           }
+          index = buffer.indexOf("\n");
         }
       }
     } catch (reason) {
@@ -405,8 +419,8 @@ export class HostChildBackend implements ChildBackend {
     child[stream].setEncoding("utf8");
     child[stream].on("data", (data: string) => {
       buffer += data;
-      let index: number;
-      while ((index = buffer.indexOf("\n")) >= 0) {
+      let index = buffer.indexOf("\n");
+      while (index >= 0) {
         const line = buffer.slice(0, index).replace(/\r$/, "");
         buffer = buffer.slice(index + 1);
         if (line.length > 8 * 1024 * 1024) {
@@ -414,6 +428,7 @@ export class HostChildBackend implements ChildBackend {
           return;
         }
         this.emit(`harness-${stream}`, { sessionId: id, line });
+        index = buffer.indexOf("\n");
       }
       if (buffer.length > 8 * 1024 * 1024) {
         buffer = "";

@@ -1,4 +1,3 @@
-import { afterEach, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
@@ -10,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
 import {
   createHostPath,
   hostFileDiff,
@@ -39,7 +39,9 @@ it("reports a broken Git index instead of searching ignored files", async () => 
 });
 
 it("lists host files and rejects paths escaping the project", async () => {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "natsu-workspace-")));
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-workspace-")),
+  );
   roots.push(root);
   mkdirSync(join(root, "src"));
   writeFileSync(join(root, "src", "app.ts"), "source\n");

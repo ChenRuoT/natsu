@@ -1,7 +1,7 @@
 import { nativeModelId } from "../../../../features/sessions/model/models";
-import { AcpSubagents } from "../../core/acpSubagents";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpClient, type AcpHandlers } from "../../core/acp";
+import { AcpSubagents } from "../../core/acpSubagents";
 import {
   killChild,
   resolveFxBinary,
@@ -9,6 +9,11 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
+import type {
+  ApprovalDecision,
+  HarnessEvent,
+  SendTurnInput,
+} from "../../core/types";
 import {
   autoPermissionOption,
   eventsFromAcpUpdate,
@@ -19,10 +24,9 @@ import {
   permissionRequestFromAcp,
   readConfigOptions,
   resolveSettingConfigId,
-  sessionIdFromResult,
   type SessionConfigOption,
+  sessionIdFromResult,
 } from "./fxProtocol";
-import type { ApprovalDecision, HarnessEvent, SendTurnInput } from "../../core/types";
 
 type SessionSetupResult = {
   sessionId?: string;
@@ -472,7 +476,10 @@ function ignoreUnsupportedControl(method: string, error: unknown): void {
 
 function handleNotification(live: Live, method: string, params: unknown) {
   if (method !== "session/update") return;
-  for (const event of live.subagents.route(params, eventsFromAcpUpdate(params))) {
+  for (const event of live.subagents.route(
+    params,
+    eventsFromAcpUpdate(params),
+  )) {
     live.onEvent(event);
   }
 }

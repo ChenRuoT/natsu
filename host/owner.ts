@@ -1,7 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { execFile } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { runPowerShell } from "./windows";
 

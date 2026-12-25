@@ -1,15 +1,15 @@
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { HostChildBackend } from "./child-backend";
-import { HostStore } from "./store";
 import { HostEngine } from "./engine";
 import { hostProviders } from "./providers";
 import {
   acquireHarnessBridge,
   configureChildBackend,
 } from "./shared/integrations/harness/core/child";
+import { HostStore } from "./store";
 
 const fixture = `const http = require('node:http');
 const args = process.argv.slice(2);

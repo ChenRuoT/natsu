@@ -1,3 +1,4 @@
+import { type TFunction, t as tNow } from "../../../i18n/i18n";
 import {
   composeToolTitle,
   isAgentTool,
@@ -7,12 +8,11 @@ import {
   isSearchTool,
   isWeakToolTitle,
 } from "../../../integrations/harness/core/preview";
-import { leafName } from "../../files/model/fileName";
 import { displayPath } from "../../../lib/paths";
+import { leafName } from "../../files/model/fileName";
 import { INTERRUPT_MESSAGE } from "./inFlight";
-import type { Block } from "./session";
 import { natsuWorkSummary } from "./natsuToolCall";
-import { t as tNow, type TFunction } from "../../../i18n/i18n";
+import type { Block } from "./session";
 
 export type ToolCallState = "pending" | "accepted" | "rejected";
 

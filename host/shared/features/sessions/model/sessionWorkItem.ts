@@ -1,4 +1,4 @@
-import { type GithubTaskKind } from "../../inbox/model/githubTasks";
+import type { GithubTaskKind } from "../../inbox/model/githubTasks";
 import type { LinkedWorkItem } from "./session";
 
 const GITHUB_URL_RE =
