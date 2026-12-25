@@ -17,7 +17,7 @@ behavioral reference (**ADR-4**).
 | `scripts/dev-native.mjs` | Development build and manual restart runner |
 | `scripts/build-native.mjs` | Optimized build, parallel nextest/cargo test runner, and macOS bundling |
 | `scripts/package-native.mjs`, `scripts/native-installer.nsi` | Cross-platform native packaging (NSIS, DMG, AppImage, `.deb`, `.rpm`) |
-| `scripts/native-editor/`, `scripts/native-settings/` | Generators for embedded JavaScript assets |
+| `scripts/native-editor/`, `scripts/native-settings/` | Sources and generators for embedded JavaScript assets |
 | `vendor/gpui-pre*/` | Pinned `gpui-pre 0.3.9` framework and minimal platform patches |
 
 `natsu-core` has no Tauri or GPUI dependency. Keep provider, storage,
@@ -69,9 +69,12 @@ identities, bounded blocks and virtualized layout; streaming updates should
 preserve the reader's position. Cancellation must remain responsive under load.
 
 The editor embeds generated analysis and formatting bundles. After changing their
-source services or dependencies, run `npm ci` and `npm run build` inside
-`scripts/native-editor/`. Generated bundles and their license notices belong
-in the repository.
+sources or dependencies, run `npm ci` and `npm run build` inside
+`scripts/native-editor/`. The arcade games and composer runner come from
+`scripts/native-settings/arcade/`; rebuild them from the repository root with
+`node scripts/native-settings/build-arcade.mjs`. Generated bundles and their license
+notices belong in the repository. Edit syntax colours directly in
+`crates/natsu-gpui/assets/editor-palettes.json`.
 
 ## Framework patches
 
