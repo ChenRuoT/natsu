@@ -293,7 +293,7 @@ test("enforces 30-minute MIN_AGE_MS guard for retired, superseded, and closed PR
   assert.equal(plan.stats.skippedRecent, 3);
 });
 
-test("preserves open PR caches and prunes closed PR caches past MIN_AGE_MS", () => {
+test("preserves open PR caches and prunes closed PR and tag caches past MIN_AGE_MS", () => {
   const caches = [
     makeCache({
       id: 401,
@@ -316,13 +316,33 @@ test("preserves open PR caches and prunes closed PR caches past MIN_AGE_MS", () 
       created_at: isoAgo(10 * MS_PER_DAY),
       last_accessed_at: isoAgo(10 * MS_PER_DAY),
     }),
+    // A release that may still be running -> skip.
+    makeCache({
+      id: 404,
+      ref: "refs/tags/native-v0.2.0",
+      key: "v0-rust-native-release-x86_64-pc-windows-msvc-11223344-55667788",
+      created_at: isoAgo(10 * 60 * 1000),
+      last_accessed_at: isoAgo(10 * 60 * 1000),
+    }),
+    makeCache({
+      id: 405,
+      ref: "refs/heads/feature",
+      key: "v0-rust-native-desktop-linux-11223344-55667788",
+      created_at: isoAgo(10 * MS_PER_DAY),
+      last_accessed_at: isoAgo(10 * MS_PER_DAY),
+    }),
   ];
 
   const plan = planCacheCleanup(caches, new Set([10]), { now: NOW });
   assert.deepEqual(
     plan.toDelete.map((item) => ({ id: item.entry.id, reason: item.reason })),
-    [{ id: 402, reason: "closed_pr" }],
+    [
+      { id: 402, reason: "closed_pr" },
+      { id: 403, reason: "tag" },
+    ],
   );
+  assert.equal(plan.stats.tag, 1);
+  assert.equal(plan.stats.skippedRecent, 1);
   assert.equal(plan.stats.openPrKept, 1);
   assert.equal(plan.stats.closedPr, 1);
   assert.equal(plan.otherRefCaches, 1);
@@ -403,11 +423,12 @@ test("executeCleanup respects dryRun and logs separate category counts in summar
     stale: 1,
     superseded: 1,
     closed_pr: 1,
+    tag: 0,
   });
   assert.deepEqual(deletedIds.sort((a, b) => a - b), [501, 502, 504, 505]);
   assert.match(
     liveResult.summary,
-    /deleted=4 \(retired=1, stale=1, superseded=1, closed_pr=1\)/,
+    /deleted=4 \(retired=1, stale=1, superseded=1, closed_pr=1, tag=0\)/,
   );
   assert.match(liveResult.summary, /reclaimed=100\.0 MiB/);
 });
