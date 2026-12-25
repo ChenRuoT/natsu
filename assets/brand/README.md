@@ -27,8 +27,9 @@ Run from the repository root:
 python assets/brand/tools/build_assets.py
 ```
 
-You need Python 3 with Pillow, plus the repo's `node_modules`: images are rasterised with
-`npx tauri icon`, which uses resvg, the same renderer GPUI uses.
+You need Python 3 with `pip install pillow resvg-py`. resvg is the same renderer GPUI uses.
+Another resvg version can change anti-aliased edges by a few colour levels, so commit regenerated images
+only when the design changed.
 
 The Tauri app's own copies in `src-tauri/` and `public/` are frozen until that app is removed; nothing regenerates
 them.

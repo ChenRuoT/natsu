@@ -2,8 +2,7 @@ use super::*;
 use crate::orchestration::{Summary, SummaryTask};
 use std::collections::HashSet;
 
-const TAURI_STORE: &str = include_str!("../../../../../src-tauri/src/session_store.rs");
-const TAURI_SWARM: &str = include_str!("../../../../../src-tauri/src/swarm.rs");
+const DESKTOP_TEAM_SCHEMA: &str = include_str!("../fixtures/desktop_teams.sql");
 
 fn squash(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
@@ -60,7 +59,7 @@ fn tauri_v19_without_teams(path: &std::path::Path) -> Connection {
 
 #[test]
 fn team_ddl_is_exactly_the_desktop_apps() {
-    let tauri = squash(TAURI_STORE) + &squash(TAURI_SWARM);
+    let tauri = squash(DESKTOP_TEAM_SCHEMA);
     for statement in [TEAM_TABLES, LEGACY_INBOX_INDEX, COVER_INDEX]
         .iter()
         .flat_map(|batch| batch.split(';'))
