@@ -140,9 +140,13 @@ impl Shell {
             .bg(shell_fill())
             .text_color(content(1.))
             .font_family(crate::fonts::UI)
+            .on_action(
+                cx.listener(|this, _: &crate::Quit, window, cx| this.request_quit(window, cx)),
+            )
             .child(view)
             // Sign in… opens the accounts dialog above the setup.
-            .children(crate::accounts::get(cx));
+            .children(crate::accounts::get(cx))
+            .children(crate::command_run::get(cx));
         #[cfg(target_os = "linux")]
         let caption = self.client_decorations;
         #[cfg(target_os = "windows")]
@@ -198,6 +202,42 @@ mod tests {
         assert!(natsu_core::onboarding::completed(&store));
         assert!(!natsu_core::onboarding::needed(&store));
         id
+    }
+
+    #[gpui::test]
+    fn quitting_during_setup_asks_about_a_running_install(cx: &mut TestAppContext) {
+        let store = Store::open_natsu(std::path::Path::new(":memory:")).unwrap();
+        let window = shell_for(store, cx);
+        window
+            .update(cx, |shell, window, cx| {
+                shell.start_onboarding(window, cx);
+                crate::command_run::open(
+                    crate::command_run::Request {
+                        title: "Install Example".into(),
+                        subject: "Example".into(),
+                        command: "example --install",
+                        page: "https://example.com",
+                        program: Arc::new(|| Ok(("example".into(), Vec::new()))),
+                        check: Arc::new(|| false),
+                        succeeded: std::rc::Rc::new(|_| {}),
+                        next: None,
+                    },
+                    window,
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let cx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        let run = cx.debug_bounds("command-run-start").unwrap().center();
+        cx.simulate_click(run, gpui::Modifiers::default());
+        cx.run_until_parked();
+        cx.dispatch_action(crate::Quit);
+        cx.run_until_parked();
+        let (_, detail) = cx.pending_prompt().expect("quitting asks first");
+        assert!(detail.contains("Install Example"), "{detail}");
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
     }
 
     #[gpui::test]

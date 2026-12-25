@@ -356,6 +356,11 @@ impl SettingsView {
         if let Some(center) = crate::accounts::get(cx) {
             subscriptions.push(cx.observe(&center, |_, _, cx| cx.notify()));
         }
+        let installs = crate::agent_install::events(cx);
+        subscriptions.push(cx.subscribe(
+            &installs,
+            |this, _, _: &crate::agent_install::Installed, cx| this.refresh(cx),
+        ));
         let recorder = cx.weak_entity();
         subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
             let _ = recorder.update(cx, |this, cx| {

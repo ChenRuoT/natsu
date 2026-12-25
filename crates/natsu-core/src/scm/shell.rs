@@ -121,6 +121,13 @@ pub(crate) fn resolve_gui_binary(name: &str) -> Option<PathBuf> {
     which_in_path(&gui_search_path(), name)
 }
 
+pub(crate) fn forget_login_path() {
+    #[cfg(not(windows))]
+    if let Ok(mut cache) = LOGIN_SHELL_ENV.lock() {
+        *cache = None;
+    }
+}
+
 pub(crate) fn gui_search_path() -> String {
     // On Windows our inherited PATH leads: it is what the launching terminal
     // or Explorer really runs (an fnm or nvm shell's node included). The

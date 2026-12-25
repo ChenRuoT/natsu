@@ -124,6 +124,8 @@ pub(crate) struct Terminal {
     /// A command other than the shell holds the terminal.
     pub foreground: Option<String>,
     pub exited: bool,
+    /// Set once the program behind the terminal ended by itself.
+    pub(crate) exit_code: Option<i32>,
     size: GridSize,
     geometry: Rc<Cell<Option<Geometry>>>,
     master_fd: i32,
@@ -165,9 +167,16 @@ struct Spawned {
     shell_pid: u32,
     events: async_channel::Receiver<TermEvent>,
 }
-/// Start the login shell on a PTY with TerminalView's environment. A failure
-/// is written into the grid, as TerminalView prints it.
-fn spawn(cwd: &str, shell: Option<&str>, size: GridSize, id: u64) -> Spawned {
+/// What a terminal runs.
+enum Launch {
+    /// The login shell, or the dock `+` menu's pick.
+    Shell(Option<String>),
+    /// One program, whose exit ends the terminal.
+    Program(String, Vec<String>),
+}
+/// Start the login shell, or one program, on a PTY with TerminalView's
+/// environment. A failure is written into the grid, as TerminalView prints it.
+fn spawn(cwd: &str, launch: Launch, size: GridSize, id: u64) -> Spawned {
     let (tx, rx) = async_channel::unbounded();
     let listener = Listener(tx);
     let config = Config {
@@ -181,7 +190,12 @@ fn spawn(cwd: &str, shell: Option<&str>, size: GridSize, id: u64) -> Spawned {
     let term = Arc::new(FairMutex::new(Term::new(config, &size, listener.clone())));
     let workdir = working_dir(cwd);
     let search_path = natsu_core::scm::terminal_search_path();
-    let (program, args) = default_shell(&search_path, shell);
+    // An installer's last lines say why it failed: read them all.
+    let drain = matches!(launch, Launch::Program(..));
+    let (program, args) = match launch {
+        Launch::Shell(shell) => default_shell(&search_path, shell.as_deref()),
+        Launch::Program(program, args) => (program, args),
+    };
     let mut env = HashMap::new();
     for (key, value) in [
         ("TERM", "xterm-256color".to_owned()),
@@ -199,7 +213,7 @@ fn spawn(cwd: &str, shell: Option<&str>, size: GridSize, id: u64) -> Spawned {
     let options = tty::Options {
         shell: Some(tty::Shell::new(shell::pty_program(&program), args)),
         working_directory: Some(workdir),
-        drain_on_exit: false,
+        drain_on_exit: drain,
         env,
         #[cfg(target_os = "windows")]
         escape_args: true,
@@ -234,7 +248,7 @@ fn spawn(cwd: &str, shell: Option<&str>, size: GridSize, id: u64) -> Spawned {
                 // A killed or crashed app takes its terminals down with it.
                 natsu_core::process::enroll(shell_pid);
             }
-            match EventLoop::new(term.clone(), listener, pty, false, false) {
+            match EventLoop::new(term.clone(), listener, pty, drain, false) {
                 Ok(event_loop) => {
                     let sender = event_loop.channel();
                     event_loop.spawn();
@@ -283,6 +297,23 @@ impl Terminal {
     }
     /// `shell` is the dock `+` menu's pick (`cmd` or `pwsh`, Windows only).
     pub(crate) fn with_shell(cwd: String, shell: Option<String>, cx: &mut Context<Self>) -> Self {
+        Self::launch(cwd, Launch::Shell(shell), cx)
+    }
+    /// Runs one program instead of a shell; `exit_code` tells how it ended.
+    pub(crate) fn for_command(
+        cwd: String,
+        program: String,
+        args: Vec<String>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::launch(cwd, Launch::Program(program, args), cx)
+    }
+    #[cfg(test)]
+    pub(crate) fn exit_for_test(&mut self, code: i32, cx: &mut Context<Self>) {
+        self.exit_code = Some(code);
+        self.finish(cx);
+    }
+    fn launch(cwd: String, launch: Launch, cx: &mut Context<Self>) -> Self {
         let size = GridSize {
             columns: 80,
             lines: 24,
@@ -298,7 +329,7 @@ impl Terminal {
             // PTY thread; UI tests run the dock without a shell behind it.
             detached(size)
         } else {
-            spawn(&cwd, shell.as_deref(), size, cx.entity_id().as_u64())
+            spawn(&cwd, launch, size, cx.entity_id().as_u64())
         };
         let events = cx.spawn(async move |this, cx| {
             #[cfg(windows)]
@@ -370,6 +401,7 @@ impl Terminal {
             cwd,
             foreground: None,
             exited: false,
+            exit_code: None,
             size,
             geometry: Rc::default(),
             master_fd,
@@ -425,6 +457,7 @@ impl Terminal {
                 self.write(format(&text).into_bytes());
             }
             TermEvent::ChildExit(status) => {
+                self.exit_code = status.code();
                 let code = status.code().map(|c| format!(" ({c})")).unwrap_or_default();
                 write_note(&self.term, &format!("\r\n[process exited{code}]"));
                 self.finish(cx);
@@ -2014,13 +2047,62 @@ mod tests {
     }
 
     #[test]
+    fn a_program_reports_its_exit_code_after_its_last_output() {
+        let dir = std::env::temp_dir().to_string_lossy().into_owned();
+        let size = GridSize {
+            columns: 60,
+            lines: 10,
+        };
+        // The shapes installers have: a pipe, in the shell it is written for.
+        let (program, args): (_, &[&str]) = if cfg!(windows) {
+            (
+                "powershell.exe",
+                &["-NoProfile", "-Command", "'last-words' | Out-Host; exit 3"],
+            )
+        } else {
+            let script = "(echo last-words; exit 3) | cat";
+            ("/bin/bash", &["-o", "pipefail", "-c", script])
+        };
+        let args = args.iter().map(|arg| arg.to_string()).collect();
+        let spawned = spawn(&dir, Launch::Program(program.into(), args), size, 2);
+        let sender = spawned.sender.expect("the program started");
+        let mut code = None;
+        for _ in 0..1500 {
+            while let Ok(event) = spawned.events.try_recv() {
+                match event {
+                    TermEvent::PtyWrite(text) => {
+                        let _ = sender.send(Msg::Input(Cow::Owned(text.into_bytes())));
+                    }
+                    TermEvent::ChildExit(status) => code = status.code(),
+                    TermEvent::Exit => {
+                        assert_eq!(code, Some(3));
+                        let term = spawned.term.lock();
+                        let grid = term.grid();
+                        let text: String = (0..grid.screen_lines())
+                            .flat_map(|line| {
+                                (0..grid.columns())
+                                    .map(move |c| grid[Line(line as i32)][Column(c)].c)
+                            })
+                            .collect();
+                        assert!(text.contains("last-words"), "{text}");
+                        return;
+                    }
+                    _ => {}
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("the program did not end");
+    }
+
+    #[test]
     fn a_login_shell_runs_and_its_output_reaches_the_grid() {
         let dir = std::env::temp_dir().to_string_lossy().into_owned();
         let size = GridSize {
             columns: 60,
             lines: 10,
         };
-        let spawned = spawn(&dir, None, size, 1);
+        let spawned = spawn(&dir, Launch::Shell(None), size, 1);
         let sender = spawned.sender.expect("the shell started");
         assert!(spawned.shell_pid > 1);
         // The typed command must not contain the text it prints, or the echo

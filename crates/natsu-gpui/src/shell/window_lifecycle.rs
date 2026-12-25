@@ -237,7 +237,8 @@ impl Shell {
     }
 
     pub(super) fn terminal_programs(&self, cx: &App) -> Vec<String> {
-        let mut names = Vec::new();
+        // An installer runs in its dialog's terminal.
+        let mut names: Vec<String> = crate::command_run::running(cx).into_iter().collect();
         let mut seen = HashSet::new();
         for terminal in self
             .terminals

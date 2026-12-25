@@ -852,6 +852,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Self {
         crate::accounts::install(store.clone(), cx);
+        crate::command_run::install(cx);
         let remote_dir = locked(&store)
             .ok()
             .and_then(|store| store.data_dir().map(std::path::Path::to_path_buf))
@@ -9412,6 +9413,7 @@ impl Render for Shell {
             .children(self.notice_modals(window, cx))
             .children(self.folder_picker_popover(window, cx))
             .children(crate::accounts::get(cx))
+            .children(crate::command_run::get(cx))
             .children(
                 self.settings
                     .clone()
