@@ -14,7 +14,7 @@ Before starting a larger change, open an issue so we can agree on the scope and 
 
 ## Get it running
 
-You need Node.js 22+, a current stable Rust toolchain, and at least one provider CLI installed and logged in. See [provider setup](docs/providers.md) for installation and login instructions.
+You need Node.js 22+, Rust installed via `rustup` (`rust-toolchain.toml` pins the toolchain version and `rustup` selects it automatically), and at least one provider CLI installed and logged in. See [provider setup](docs/providers.md) for installation and login instructions.
 
 macOS, Linux, and Windows are supported targets. See [the native guide](docs/native/README.md#requirements) for platform prerequisites and build commands.
 
@@ -42,9 +42,10 @@ Run the checks for the part you changed:
 | Changed | Command |
 | --- | --- |
 | `crates/natsu-gpui`, `crates/natsu-core` | `npm run native:check` |
-| `host/` | `npm run test:host` |
+| `scripts/` | `npm run native:test:dev` (and `node --test scripts/ci-changes.test.mjs` if touching `scripts/ci-changes.mjs`) |
+| `host/` | `npm run test:host` and `node --test host/runtime-download.test.mjs` |
 | `crates/mobile-link`, `crates/natsu-host-link` | `npm run links:check` |
-| `mobile/` | `npx tsc --noEmit` and `npx expo lint` in `mobile/` |
+| `mobile/` | `npx tsc --noEmit` and `npx expo lint` in `mobile/`, plus `npx vitest run --config mobile/vitest.config.ts` from the repository root |
 
 ## New providers
 

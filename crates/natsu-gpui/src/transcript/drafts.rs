@@ -35,6 +35,7 @@ impl TranscriptView {
         }
         if self.source.is_empty() {
             self.rows.clear();
+            self.rendered_agent_panel_turns.clear();
             self.push_saved_draft();
             self.list.reset(self.rows.len() + 1);
             self.list.scroll_to_end();

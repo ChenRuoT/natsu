@@ -548,7 +548,8 @@ export const HARNESS_LABEL: Record<HarnessId, string> = {
 export const HARNESS_TITLE: Record<HarnessId, string> = {
   claude: "Claude Code",
   codex: "Codex",
-  cursor: "Cursor",
+  // The CLI that Grok Build 2.x (`grok`) replaced; still shipped as cursor-agent.
+  cursor: "Grok Build (cursor-agent)",
   grok: "Grok Build",
   opencode: "OpenCode",
   pi: "Pi",

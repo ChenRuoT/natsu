@@ -26,7 +26,7 @@ the installed desktop database (`com.chenruot.natsu/natsu.db`). See the
 [native guide](README.md#data-and-configuration) for paths and commands.
 
 All twelve providers are supported natively: Codex app-server, Claude
-stream-json, OpenCode HTTP/SSE, ACP for Cursor / Grok / Antigravity / DeepSeek
+stream-json, OpenCode HTTP/SSE, ACP for Grok Build (`grok` and `cursor-agent`) / Antigravity / DeepSeek
 Harness (`dsh`) / fx / Hermes / Devin, and Pi / omp RPC. They reuse each
 provider's existing CLI authentication and conversation IDs.
 

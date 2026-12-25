@@ -124,7 +124,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-rust
         with:
           components: ${{ runner.os == 'Linux' && 'rustfmt, clippy' || 'clippy' }}
       # Only main writes the cache. Pull requests restore it, which keeps
@@ -160,6 +160,9 @@ jobs:
 
       - name: Verify CI change classifier
         run: node --test scripts/ci-changes.test.mjs
+
+      - name: Verify cache cleanup planner
+        run: node --test scripts/cache-cleanup.test.mjs
 
       # Scope every surface to its actual inputs so docs-only, GPUI-only, or
       # single-surface changes skip unrelated test suites.

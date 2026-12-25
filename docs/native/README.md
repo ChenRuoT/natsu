@@ -12,7 +12,7 @@ in December 2026; see [ADR-4](parity.md#platform-and-distribution).
 
 ## Requirements
 
-- Node.js 22+ and a current stable Rust toolchain.
+- Node.js 22+ and Rust installed via `rustup` (`rust-toolchain.toml` pins the toolchain version and `rustup` selects it automatically).
 - On Windows 11, Visual Studio C++ Build Tools (`x86_64-pc-windows-msvc`).
 - On macOS, Xcode with macOS components.
 - On Linux, D-Bus headers and `pkg-config` (`libdbus-1-dev` and `pkg-config` on

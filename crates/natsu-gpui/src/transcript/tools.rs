@@ -50,7 +50,7 @@ impl TranscriptView {
     /// inline logo a Natsu tool would otherwise carry.
     pub(super) fn tool(
         &mut self,
-        tool: ToolCall,
+        tool: &ToolCall,
         start: usize,
         tiled: bool,
         cx: &mut Context<Self>,
@@ -60,7 +60,7 @@ impl TranscriptView {
 
     pub(super) fn tool_in(
         &mut self,
-        tool: ToolCall,
+        tool: &ToolCall,
         start: usize,
         scope: Option<&str>,
         width: Option<gpui::Pixels>,
@@ -71,14 +71,14 @@ impl TranscriptView {
 
     fn tool_line(
         &mut self,
-        tool: ToolCall,
+        tool: &ToolCall,
         start: usize,
         scope: Option<&str>,
         width: Option<gpui::Pixels>,
         tiled: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if let Some(panel) = tasks::render(self, &tool, start, width, cx) {
+        if let Some(panel) = tasks::render(self, tool, start, width, cx) {
             return panel;
         }
         let identity = scope.map_or_else(|| start.to_string(), |scope| format!("{start}:{scope}"));
@@ -924,6 +924,181 @@ mod tests {
             view.work_folds.insert(1, false);
             view.rebuild(1, cx);
             assert_eq!(header(view), None, "collapsed work hides the header too");
+        });
+    }
+
+    #[gpui::test]
+    fn streaming_patches_and_reveal_frames_reuse_cached_tool_parses_and_track_agent_panels(
+        cx: &mut TestAppContext,
+    ) {
+        use natsu_core::tool::tasks::{AgentRun, AgentStep, Panel};
+
+        let row = |role: &str, text: String| Row {
+            role: role.into(),
+            text,
+            first: true,
+            sent_at: None,
+        };
+        let tool_row = |id: &str, output: &str| {
+            let mut call = ToolCall::new(id, "Bash");
+            call.input = r#"{"command":"ls"}"#.into();
+            call.output = output.into();
+            call.state = ToolState::Completed;
+            row("tool", serde_json::to_string(&call).unwrap())
+        };
+        let agent_row = |id: &str, state: ToolState| {
+            let mut call = ToolCall::new(id, "Agent");
+            call.state = state;
+            call.output = "x".repeat(4096);
+            call.panel = Some(Panel::Agent(AgentRun {
+                name: Some("Explorer".into()),
+                brief: "Inspect transcript".into(),
+                steps: vec![AgentStep {
+                    id: "s1".into(),
+                    kind: "tool".into(),
+                    text: "Read file".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }));
+            row("tool", serde_json::to_string(&call).unwrap())
+        };
+        let row_signature = |view: &TranscriptView| -> Vec<((usize, usize), &'static str)> {
+            view.rows
+                .iter()
+                .map(|r| {
+                    let kind = match &r.body {
+                        Body::WorkLine { .. } => "work_line",
+                        Body::Phase { .. } => "phase",
+                        Body::Tool { .. } => "tool",
+                        Body::Markdown(_) => "markdown",
+                        Body::Plain(_) => "plain",
+                        Body::Actions { .. } => "actions",
+                        _ => "other",
+                    };
+                    (r.key, kind)
+                })
+                .collect()
+        };
+
+        let view = cx.new(|_| TranscriptView::new());
+        view.update(cx, |view, cx| {
+            cx.set_reduce_motion(true);
+            view.smooth_reveal = false;
+            view.streaming(true, cx);
+
+            // 1. Normal turn with two tool calls and streaming prose + reveal rebuilds.
+            let big_output = "o".repeat(16 * 1024);
+            view.patch(
+                0,
+                vec![
+                    row("user", "Inspect files".into()),
+                    tool_row("t1", &big_output),
+                    tool_row("t2", &big_output),
+                ],
+                cx,
+            );
+            assert_eq!(view.tool_parse_count, 2);
+            assert!(view.source_agent_panel_turns.is_empty());
+            assert!(view.rendered_agent_panel_turns.is_empty());
+            // Summary copies must strip large outputs.
+            assert!(
+                view.parsed_tools[&1]
+                    .as_ref()
+                    .unwrap()
+                    .summary
+                    .output
+                    .is_empty()
+            );
+
+            // Stream multiple assistant prose patches and simulate 30 Hz reveal rebuilds.
+            for step in 1..=5 {
+                view.patch(
+                    3,
+                    vec![row("assistant", format!("Streaming prose step {step}"))],
+                    cx,
+                );
+                view.rebuild_rows(3, cx);
+            }
+            // Overlapping patch with unchanged tool row must also not re-parse.
+            let unchanged_t2 = view.source[2].clone();
+            view.patch(
+                2,
+                vec![unchanged_t2, row("assistant", "Final prose".into())],
+                cx,
+            );
+            assert_eq!(
+                view.tool_parse_count, 2,
+                "unchanged tool rows must not be re-parsed across streaming patches or reveal frames"
+            );
+
+            // 2. Agent-panel turn: pinned agent panel + regular tools.
+            let turn2_prompt = view.source.len();
+            let turn2 = turn2_prompt + 1;
+            view.patch(
+                turn2_prompt,
+                vec![
+                    row("user", "Run subagent".into()),
+                    tool_row("t3", &big_output),
+                    agent_row("a1", ToolState::Running),
+                    tool_row("t4", &big_output),
+                ],
+                cx,
+            );
+            assert_eq!(view.tool_parse_count, 5);
+            assert!(view.source_agent_panel_turns.contains_key(&turn2));
+            assert!(view.rendered_agent_panel_turns.contains_key(&turn2));
+            let agent_ix = turn2 + 1;
+            let cached_agent = view.parsed_tools[&agent_ix].as_ref().unwrap();
+            assert!(cached_agent.is_agent_panel);
+            assert!(cached_agent.summary.output.is_empty());
+            assert!(matches!(
+                cached_agent.summary.panel(),
+                Some(Panel::Agent(run)) if run.steps.is_empty()
+            ));
+
+            // Stream prose in the agent-panel turn + reveal frames: whole turn rebuilds
+            // to preserve pinned ordering, yet zero tool rows are re-parsed.
+            let prose_ix = view.source.len();
+            for step in 1..=5 {
+                view.patch(
+                    prose_ix,
+                    vec![row("assistant", format!("Agent turn reply {step}"))],
+                    cx,
+                );
+                view.rebuild_rows(prose_ix, cx);
+            }
+            assert_eq!(
+                view.tool_parse_count, 5,
+                "agent-panel turn rebuilds must reuse cached tool parses"
+            );
+            // Verify pinned agent panel sits before the final answer and matches a fresh build.
+            let snapshot_with_agent = row_signature(view);
+            let source_with_agent = view.source.clone();
+
+            // 3. Agent-panel removal patch: overwrite the agent-panel tool row with a normal tool.
+            view.patch(agent_ix, vec![tool_row("t3b", &big_output)], cx);
+            assert_eq!(view.tool_parse_count, 6);
+            assert!(!view.source_agent_panel_turns.contains_key(&turn2));
+            assert!(!view.rendered_agent_panel_turns.contains_key(&turn2));
+            let snapshot_after_removal = row_signature(view);
+            let source_after_removal = view.source.clone();
+
+            // 4. Compare both snapshots against fresh TranscriptView builds from scratch.
+            let fresh_with_agent = cx.new(|_| TranscriptView::new());
+            fresh_with_agent.update(cx, |fresh, cx| {
+                fresh.smooth_reveal = false;
+                fresh.streaming(true, cx);
+                fresh.patch(0, source_with_agent, cx);
+                assert_eq!(row_signature(fresh), snapshot_with_agent);
+            });
+            let fresh_after_removal = cx.new(|_| TranscriptView::new());
+            fresh_after_removal.update(cx, |fresh, cx| {
+                fresh.smooth_reveal = false;
+                fresh.streaming(true, cx);
+                fresh.patch(0, source_after_removal, cx);
+                assert_eq!(row_signature(fresh), snapshot_after_removal);
+            });
         });
     }
 }
