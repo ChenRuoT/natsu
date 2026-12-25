@@ -6,17 +6,21 @@ use crate::{
     theme::*,
 };
 use gpui::{AnyElement, Context, FontWeight, Role, SharedString, div, prelude::*, px, relative};
-use natsu_core::i18n::{tr, tr_fmt};
+use natsu_core::{
+    i18n::{tr, tr_fmt},
+    usage::statistics::RateField,
+};
 
 /// Column widths; the model column takes the rest.
 const NUMBER: f32 = 64.;
 const SHARE: f32 = 120.;
 const SPEED: f32 = 64.;
-const COST: f32 = 72.;
+const COST: f32 = 80.;
 
 impl UsageStats {
     pub(super) fn model_usage(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let format = self.format();
+        let actual = self.cost_as_actual;
         let summary = &self.figures.summary;
         let total = summary.total;
         let ranked = summary.ranked();
@@ -24,13 +28,20 @@ impl UsageStats {
         let narrow = self.narrow();
         let description = (!ranked.is_empty()).then(|| {
             let mut text = tr("Select a model to pick it out in the chart above.").to_owned();
-            if total.priced > 0 {
+            if total.subagents > 0. {
+                text.push(' ');
+                text.push_str(&tr_fmt(
+                    "Includes {tokens} tokens used by subagents.",
+                    &[("tokens", &format.compact(total.subagents))],
+                ));
+            }
+            if total.cost().is_some() {
                 text.push(' ');
                 text.push_str(&tr_fmt(
                     "Reported {reported} · Estimated {estimated}",
                     &[
                         ("reported", &format.money(total.reported)),
-                        ("estimated", &format.money(total.estimated)),
+                        ("estimated", &format.money(total.estimated_for(actual))),
                     ],
                 ));
             }
@@ -66,7 +77,15 @@ impl UsageStats {
             .when(!narrow, |d| {
                 d.child(heading(tr("tokens/s"), Some(SPEED), false))
             })
-            .child(heading(tr("Cost"), Some(COST), false));
+            .child(heading(
+                if actual {
+                    tr("Actual cost")
+                } else {
+                    tr("Cost")
+                },
+                Some(COST),
+                false,
+            ));
         let rows: Vec<AnyElement> = ranked
             .iter()
             .enumerate()
@@ -171,7 +190,12 @@ impl UsageStats {
                                     ),
                             ),
                     )
-                    .child(number("turns", m.turns.to_string(), None))
+                    .child(if m.turns > 0 {
+                        number("turns", m.turns.to_string(), None)
+                    } else {
+                        let tip = tr("Used only by subagents").to_owned();
+                        number("turns", "—".into(), Some(tip))
+                    })
                     .child(number(
                         "input",
                         format.compact(m.input),
@@ -243,7 +267,7 @@ impl UsageStats {
                             .justify_end()
                             .whitespace_nowrap()
                             .child(
-                                m.cost()
+                                m.cost_for(actual)
                                     .map(|c| format.money(c))
                                     .unwrap_or_else(|| "—".into()),
                             ),
@@ -311,17 +335,22 @@ impl UsageStats {
                         .map(|model| (m.key.clone(), m.provider.clone(), model))
                 })
                 .collect();
-            let field = |this: &Self, key: &str, input: bool| {
-                let label = if input { tr("input") } else { tr("output") };
+            let field = |this: &Self, key: &str, field_kind: RateField| {
+                let label = match field_kind {
+                    RateField::Input => tr("input"),
+                    RateField::Output => tr("output"),
+                    RateField::CacheRead => tr("cache read"),
+                    RateField::CacheWrite => tr("cache write"),
+                };
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
                     .text_color(content(0.45))
                     .child(label)
-                    .children(this.fields.get(&(key.to_owned(), input)).map(|field| {
+                    .children(this.fields.get(&(key.to_owned(), field_kind)).map(|field| {
                         div()
-                            .w(px(80.))
+                            .w(px(72.))
                             .h(px(26.))
                             .px_2()
                             .flex()
@@ -344,7 +373,7 @@ impl UsageStats {
                         .line_height(px(RELAXED_12))
                         .text_color(content(0.45))
                         .child(tr(
-                            "Enter blended USD rates per million tokens. The input rate includes cached tokens. Estimates apply to turns without a reported cost.",
+                            "Enter USD rates per million tokens. Cache read and write default to provider discounts when left blank. Estimates apply to turns without a reported cost.",
                         )),
                 )
                 .child(div().flex().flex_col().gap_2().children(models.iter().map(
@@ -367,8 +396,7 @@ impl UsageStats {
                                     .child(provider_icon(provider, 14.))
                                     .child(model.clone()),
                             )
-                            .child(field(self, key, true))
-                            .child(field(self, key, false))
+                            .children(RateField::ALL.map(|rate| field(self, key, rate)))
                     },
                 )))
                 .when(self.storage_error, |d| {

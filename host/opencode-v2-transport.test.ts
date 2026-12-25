@@ -10,7 +10,7 @@ import { hostProviders } from "./providers";
 import {
   acquireHarnessBridge,
   configureChildBackend,
-} from "../src/integrations/harness/core/child";
+} from "./shared/integrations/harness/core/child";
 
 const PASSWORD = "fixture-secret";
 
@@ -118,7 +118,7 @@ afterAll(async () => {
 
 it("runs an OpenCode 2.x session through the host service commands and bridge", async () => {
   const project = await engine.openProject(directory);
-  const { sessionId } = engine.command({
+  const { sessionId } = await engine.command({
     type: "create",
     commandId: "create-opencode-v2",
     projectId: project.id,
@@ -126,7 +126,7 @@ it("runs an OpenCode 2.x session through the host service commands and bridge", 
     model: "opencode:openai/fixture-model",
     runtimeMode: "supervised",
   });
-  engine.command({
+  await engine.command({
     type: "send",
     commandId: "send-opencode-v2",
     sessionId,

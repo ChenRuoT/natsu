@@ -53,8 +53,16 @@ impl DesktopPreferences {
                     Some(Value::String(text)) => Some(text.clone()),
                     Some(_) => None,
                 };
-                let rate = json!({"input": field("input")?, "output": field("output")?});
-                Some((key, rate))
+                let mut parsed = Map::new();
+                parsed.insert("input".into(), Value::String(field("input")?));
+                parsed.insert("output".into(), Value::String(field("output")?));
+                for optional in ["cacheRead", "cacheWrite"] {
+                    let value = field(optional)?;
+                    if !value.is_empty() {
+                        parsed.insert(optional.into(), Value::String(value));
+                    }
+                }
+                Some((key, Value::Object(parsed)))
             })
             .collect();
         (!rates.is_empty()).then_some(rates)
@@ -242,7 +250,7 @@ mod tests {
         let source = preferences(&[(
             "natsu.statistics.modelRates",
             json!({
-                r#"["claude","claude-opus-4-8"]"#: {"input":"15", "output":"75"},
+                r#"["claude","claude-opus-4-8"]"#: {"input":"15", "output":"75", "cacheRead":"1.5", "cacheWrite":"18.75"},
                 r#"["codex",null]"#: {"input":"1.25"},
                 r#"["dsh","chat"]"#: {"input":2, "output":"3"},
                 "claude-opus-4-8": {"input":"1", "output":"2"},
@@ -253,7 +261,7 @@ mod tests {
         assert_eq!(
             Value::Object(rates),
             json!({
-                r#"["claude","claude-opus-4-8"]"#: {"input":"15", "output":"75"},
+                r#"["claude","claude-opus-4-8"]"#: {"input":"15", "output":"75", "cacheRead":"1.5", "cacheWrite":"18.75"},
                 r#"["codex",null]"#: {"input":"1.25", "output":""}
             })
         );

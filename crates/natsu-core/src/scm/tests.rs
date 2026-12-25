@@ -913,8 +913,83 @@ fn split_github_repo_reads_owner_and_name() {
 fn pr_create_rejects_empty_title() {
     let dir = tmp();
     assert_eq!(
-        pr_create(dir.path(), "  ", "", "main", "feature").unwrap_err(),
+        pr_create(dir.path(), "  ", "", "main", "feature", false).unwrap_err(),
         "Pull request title cannot be empty"
+    );
+    assert_eq!(
+        pr_create(dir.path(), "", "body", "main", "feature", true).unwrap_err(),
+        "Pull request title cannot be empty"
+    );
+}
+
+#[test]
+fn pr_create_args_includes_draft_only_when_enabled() {
+    let standard = pr_create_args("Add modal", "/tmp/body.md", "develop", "feat/pr", false);
+    assert_eq!(
+        standard,
+        vec![
+            "pr",
+            "create",
+            "--title",
+            "Add modal",
+            "--body-file",
+            "/tmp/body.md",
+            "--base",
+            "develop",
+            "--head",
+            "feat/pr",
+        ]
+    );
+    assert!(!standard.contains(&"--draft"));
+
+    let draft = pr_create_args("Add modal", "/tmp/body.md", "develop", "feat/pr", true);
+    assert_eq!(
+        draft,
+        vec![
+            "pr",
+            "create",
+            "--title",
+            "Add modal",
+            "--body-file",
+            "/tmp/body.md",
+            "--base",
+            "develop",
+            "--head",
+            "feat/pr",
+            "--draft",
+        ]
+    );
+}
+
+#[test]
+fn fallback_pr_content_lists_the_commits_and_diff_summary() {
+    let range = |commits: &str, diff: &str| RangeContext {
+        base: "main".into(),
+        head: "feat/modal".into(),
+        commit_summary: commits.into(),
+        diff_summary: diff.into(),
+        diff_patch: String::new(),
+    };
+    let (title, body) = fallback_pr_content(&range(
+        "Add PR modal\nFade the card in\n",
+        " a.rs | 2 +-\n 1 file changed\n",
+    ));
+    // "Add" and "Fade" are hexadecimal digits but not commit ids.
+    assert_eq!(title, "Add PR modal");
+    assert_eq!(
+        body,
+        "## Commits\n\n- Add PR modal\n- Fade the card in\n\n## Changes\n\n```\n a.rs | 2 +-\n 1 file changed\n```"
+    );
+    // A remote host puts short ids in front.
+    let (title, body) = fallback_pr_content(&range("ab12cd3 Add PR modal", ""));
+    assert_eq!(title, "Add PR modal");
+    assert_eq!(body, "## Commits\n\n- Add PR modal");
+    assert_eq!(
+        fallback_pr_content(&range("", "")),
+        (
+            "Changes on feat/modal".to_owned(),
+            "Changes on feat/modal".to_owned()
+        )
     );
 }
 

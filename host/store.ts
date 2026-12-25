@@ -8,9 +8,12 @@ import type {
   HostSessionSummary,
   RemoteProvider,
   SessionSync,
-} from "../src/features/connections/model/protocol";
-import type { LinkedWorkItem } from "../src/features/sessions/model/session";
-import { sessionNeedsInput } from "../src/features/sessions/model/session";
+} from "./shared/features/connections/model/protocol";
+import type { LinkedWorkItem } from "./shared/features/sessions/model/session";
+import {
+  hasPendingApproval,
+  sessionNeedsInput,
+} from "./shared/features/sessions/model/session";
 
 const CACHED_SESSIONS = 32;
 
@@ -33,6 +36,7 @@ export class HostStore {
       CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, cwd TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), snapshot TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS idx_sessions_project_id ON sessions(project_id);
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, signature TEXT NOT NULL, receipt TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS events (session_id TEXT NOT NULL REFERENCES sessions(id), revision INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(session_id, revision));
       CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE);`);
@@ -95,15 +99,18 @@ export class HostStore {
     return value;
   }
 
-  private find(id: string): HostSession | undefined {
-    const cached = this.cache.get(id);
-    if (cached) return this.remember(cached);
+  private readSnapshot(id: string): HostSession | undefined {
     const row = this.db
       .prepare("SELECT snapshot FROM sessions WHERE id=?")
       .get(id);
-    return row
-      ? this.remember(JSON.parse(String(row.snapshot)) as HostSession)
-      : undefined;
+    return row ? (JSON.parse(String(row.snapshot)) as HostSession) : undefined;
+  }
+
+  private find(id: string): HostSession | undefined {
+    const cached = this.cache.get(id);
+    if (cached) return this.remember(cached);
+    const loaded = this.readSnapshot(id);
+    return loaded ? this.remember(loaded) : undefined;
   }
 
   session(id: string): HostSession {
@@ -112,27 +119,41 @@ export class HostStore {
     return value;
   }
 
+  private hydrateSummary(row: Record<string, unknown>): HostSessionSummary {
+    const cached = row.summary
+      ? (JSON.parse(String(row.summary)) as HostSessionSummary)
+      : undefined;
+    if (
+      cached?.model &&
+      cached.needsInput !== undefined &&
+      cached.providerSessionId !== undefined &&
+      cached.waiting !== undefined
+    )
+      return cached;
+    const id = String(row.id);
+    const snapshot = this.cache.get(id) ?? this.readSnapshot(id);
+    if (!snapshot) throw new Error("Session not found on this machine");
+    const fresh = summary(snapshot);
+    this.db.prepare("UPDATE sessions SET summary=? WHERE id=?").run(
+      JSON.stringify(fresh),
+      id,
+    );
+    return fresh;
+  }
+
   summaries(projectId: string): HostSessionSummary[] {
     return this.db
       .prepare("SELECT id, summary FROM sessions WHERE project_id=?")
       .all(projectId)
-      .map((row) => {
-        const cached = row.summary
-          ? (JSON.parse(String(row.summary)) as HostSessionSummary)
-          : undefined;
-        if (
-          cached?.model &&
-          cached.needsInput !== undefined &&
-          cached.providerSessionId !== undefined
-        )
-          return cached;
-        const fresh = summary(this.session(String(row.id)));
-        this.db.prepare("UPDATE sessions SET summary=? WHERE id=?").run(
-          JSON.stringify(fresh),
-          String(row.id),
-        );
-        return fresh;
-      })
+      .map((row) => this.hydrateSummary(row))
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  allSummaries(): HostSessionSummary[] {
+    return this.db
+      .prepare("SELECT id, summary FROM sessions")
+      .all()
+      .map((row) => this.hydrateSummary(row))
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
@@ -335,6 +356,14 @@ export class HostStore {
 }
 
 export function summary(value: HostSession): HostSessionSummary {
+  const needsInput = sessionNeedsInput(value.session);
+  const waiting: "approval" | "question" | null = !needsInput
+    ? null
+    : hasPendingApproval(value.session.blocks)
+      ? "approval"
+      : value.session.pendingQuestion != null
+        ? "question"
+        : null;
   return {
     projectId: value.projectId,
     revision: value.revision,
@@ -352,7 +381,8 @@ export function summary(value: HostSession): HostSessionSummary {
     archived: value.archived,
     pinned: value.pinned,
     linkedWorkItem: value.session.linkedWorkItem,
-    needsInput: sessionNeedsInput(value.session),
+    needsInput,
+    waiting,
     draft: value.session.blocks.some((block) => block.role === "user" && block.draft),
   };
 }

@@ -7,9 +7,8 @@ under `crates/natsu-gpui/Cargo.toml`.
 Following completion of milestones M0–M4 (see the
 [GPUI migration roadmap](gpui-migration-roadmap.md)), the GPUI desktop app is
 Natsu's only desktop app, on **Windows 11 and macOS** (with Linux secondary).
-Its M5 acceptance checks are still open. The legacy React/Tauri app is pending
-removal and takes no further work; see
-[ADR-4](parity.md#platform-and-distribution).
+Its M5 acceptance checks are still open. The former React/Tauri app was removed
+in December 2026; see [ADR-4](parity.md#platform-and-distribution).
 
 ## Requirements
 
@@ -119,6 +118,9 @@ Release builds open `com.chenruot.natsu/natsu.db` under macOS Application
 Support, Linux's XDG data directory, or Windows' `%APPDATA%`. The app shares the
 desktop schema and session IDs. GPUI preferences are saved beside the database
 in `natsu.db.gpui.sqlite3`.
+
+[Models, usage and cost of saved turns](usage-backfill.md) covers what
+Statistics reads from a turn and how to correct turns saved by earlier builds.
 
 Supported desktop preferences and workspace state (theme, language, projects,
 model defaults, terminal shell, and Swarm model preferences) are automatically

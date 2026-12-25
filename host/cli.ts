@@ -16,11 +16,12 @@ import { randomBytes } from "node:crypto";
 import {
   configureChildBackend,
   acquireHarnessBridge,
-} from "../src/integrations/harness/core/child";
+} from "./shared/integrations/harness/core/child";
 import { HostChildBackend } from "./child-backend";
 import { HostStore } from "./store";
 import { acquireHostOwner } from "./owner";
 import { HostEngine } from "./engine";
+import { KeepAwakeGuard } from "./keep-awake";
 import { hostProviders } from "./providers";
 import { createHostServer } from "./server";
 import { HostMobile, fingerprint, type LinkAddress } from "./mobile";
@@ -37,7 +38,7 @@ import {
 import {
   REMOTE_PROVIDERS,
   type RemoteProvider,
-} from "../src/features/connections/model/protocol";
+} from "./shared/features/connections/model/protocol";
 import { connectionInfo, installService, uninstallService } from "./service";
 import { version as packageVersion } from "../package.json";
 import { protectWindowsDirectory } from "./windows";
@@ -267,7 +268,7 @@ Connect another computer using an SSH forward to the loopback port.`);
         /* report via descriptor */
       }
     }
-    const engine = new HostEngine(store, hostProviders);
+    const engine = new HostEngine(store, hostProviders, new KeepAwakeGuard());
     const secret = randomBytes(32).toString("base64url");
     const mobileSecret = randomBytes(32).toString("base64url");
     const mobileRelay = new MobileRelay(mobile, relay, port, mobileSecret);

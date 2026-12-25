@@ -1,17 +1,10 @@
+# The phone link: the QUIC transport the mobile app embeds and the relay that
+# lets phones reach a host. The desktop app has its own workspace, rooted at
+# crates/natsu-gpui.
 [workspace]
 resolver = "2"
-members = ["src-tauri", "crates/mobile-link", "crates/natsu-host-link"]
-exclude = ["vendor/portable-pty", "vendor/gpui-pre", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "crates/natsu-core", "crates/natsu-gpui"]
-
-[workspace.package]
-version = "0.1.0-alpha.4"
-edition = "2021"
-license = "MIT"
-
-[workspace.dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
+members = ["crates/mobile-link", "crates/natsu-host-link"]
+exclude = ["vendor/gpui-pre", "vendor/gpui-pre-apple", "vendor/gpui-pre-linux", "vendor/gpui-pre-macos", "vendor/gpui-pre-windows", "crates/natsu-core", "crates/natsu-gpui"]
 
 # Local builds keep file:line in panics and backtraces for our own crates but
 # skip the full debuginfo that makes Windows links slow. Dependencies carry

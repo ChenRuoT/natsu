@@ -9,7 +9,7 @@ import {
   createHostWorktree,
   hostWorktrees,
   renameHostWorktreeBranch,
-  resolveHostWorktree,
+  resolveHostWorktreeAsync,
 } from "./git-worktrees";
 
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -62,7 +62,7 @@ it.each([false, true])("applies generated worktree names only to retained sessio
     rmSync(cwd, { recursive: true, force: true });
   });
   const tree = await createHostWorktree(cwd, "natsu/12345678", "HEAD", false);
-  const { sessionId } = engine.command({
+  const { sessionId } = await engine.command({
     type: "create",
     commandId: "create-named",
     projectId: project.id,
@@ -72,7 +72,7 @@ it.each([false, true])("applies generated worktree names only to retained sessio
     model: "codex:test",
     runtimeMode: "supervised",
   });
-  engine.command({
+  await engine.command({
     type: "send",
     commandId: "first",
     sessionId,
@@ -104,7 +104,7 @@ it.each([false, true])("applies generated worktree names only to retained sessio
   ).toBe("natsu/remote-naming");
   expect(title).toHaveBeenCalledTimes(1);
   expect(branch).toHaveBeenCalledTimes(1);
-  engine.command({
+  await engine.command({
     type: "send",
     commandId: "second",
     sessionId,
@@ -162,13 +162,13 @@ it("creates registered host worktrees and binds new sessions to the selected che
     isMain: false,
     missing: false,
   });
-  expect(resolveHostWorktree(cwd, tree.path)).toBe(tree.path);
+  expect(await resolveHostWorktreeAsync(cwd, tree.path)).toBe(tree.path);
   const listed = await hostWorktrees(cwd);
   expect(listed.worktrees.map((item) => item.branch)).toEqual([
     "main",
     "feature/task",
   ]);
-  const receipt = engine.command({
+  const receipt = await engine.command({
     type: "create",
     commandId: "worktree-session",
     projectId: project.id,
@@ -178,7 +178,7 @@ it("creates registered host worktrees and binds new sessions to the selected che
     runtimeMode: "supervised",
   });
   expect(store.session(receipt.sessionId).session.cwd).toBe(tree.path);
-  expect(() =>
+  await expect(
     engine.command({
       type: "create",
       commandId: "outside",
@@ -188,7 +188,7 @@ it("creates registered host worktrees and binds new sessions to the selected che
       model: "codex:test",
       runtimeMode: "supervised",
     }),
-  ).toThrow("Choose an available worktree");
+  ).rejects.toThrow("Choose an available worktree");
   await expect(
     createHostWorktree(cwd, "feature/task", "HEAD", false),
   ).rejects.toThrow("already has a working copy");

@@ -1,5 +1,7 @@
 # DeepSeek Harness（dsh）接入设计与路线图
 
+> Tauri 桌面版已于 2026 年 12 月移除（最后一版见标签 `tauri-final`）。本文中的 `src/`、`src-tauri/` 路径和相关命令是历史记录；现行实现在 `host/shared/integrations/harness/providers/dsh/` 与 `crates/natsu-core/src/provider/dsh.rs`。
+
 状态：M1、M2 已在 `feat/dsh-harness` 分支实现（2026-12-08），只做 Tauri 桌面版。设计依据是对本机 dsh 0.2.2-rc.2 做的 ACP 探测（见附录 A），以及现有 Antigravity、Devin 两个 ACP 适配器的实现。实现与原设计的出入记在第 9 节。
 
 ## 1. 结论

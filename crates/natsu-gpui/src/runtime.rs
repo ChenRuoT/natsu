@@ -140,6 +140,7 @@ fn run_turn_using(
             .and_then(|s| s.data_dir().map(std::path::Path::to_path_buf));
     }
     let source_account = settings.account.id.clone();
+    let account = settings.account.clone();
     let user_request = prompt.clone();
     let mut transcript = Transcript::default();
     let mut history_loaded = false;
@@ -553,16 +554,20 @@ fn run_turn_using(
         let cwd = settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd);
         if settings.mono.is_none()
             && cwd != "~"
-            && let Some(store) = natsu_core::checkpoint::store()
+            && let Some(cp_store) = natsu_core::checkpoint::store()
         {
             let id = natsu_core::checkpoint::new_turn_id();
             let session = summary.id.to_string();
             // Capture errors are persisted and shown in the review.
-            let _ = store.exclusive(|store| {
+            let _ = cp_store.exclusive(|cp_store| {
                 // An interrupted turn continues with this session's edit evidence.
-                store.capture(&session, cwd, &edited_paths(&transcript.rows[..turn_start]))?;
-                store.begin_turn(&session, cwd, &id)
+                cp_store.capture(&session, cwd, &edited_paths(&transcript.rows[..turn_start]))?;
+                cp_store.begin_turn(&session, cwd, &id)
             });
+            if let Some((turn, info)) = &mut turn_receipt {
+                info.checkpoint_turn_id = Some(id.clone());
+                let _ = persistence::save_turn_receipt(&store, summary.id, *turn, info.clone());
+            }
             checkpoint = Some((cwd.to_owned(), id));
         }
         let mut prompt = provider::prepare_prompt(kind, &prompt, cwd, &settings.attachments)?;
@@ -805,7 +810,12 @@ fn run_turn_using(
                                 changed_id = Some(id);
                             }
                         }
-                        Event::Model(id) => model = Some(id),
+                        Event::Model(id) => {
+                            if let Some((_, info)) = &mut turn_receipt {
+                                info.report_model(&id);
+                            }
+                            model = Some(id);
+                        }
                         Event::ConfigChanged {
                             model: changed_model,
                             model_settings,
@@ -862,6 +872,11 @@ fn run_turn_using(
                                 info.metrics = Some(reading);
                             }
                             metrics = Some(reading);
+                        }
+                        Event::Subagents(used) => {
+                            if let Some((_, info)) = &mut turn_receipt {
+                                info.subagents = used;
+                            }
                         }
                         Event::Context { used, window } => {
                             context.merge(used, window);
@@ -1099,6 +1114,13 @@ fn run_turn_using(
         info.duration_known = true;
         info.completed_at = info.started_at.map(|_| completed);
         info.stopped = cancelled;
+        // Claude's stream leaves its subagents out; their logs are complete by now.
+        if info.provider == Kind::Claude.id()
+            && let (Some(at), Some(session)) = (info.started_at, &provider_id)
+            && let Ok(home) = account.home(Kind::Claude)
+        {
+            info.subagents = natsu_core::usage::subagents::claude(&home, session, at);
+        }
         if let Err(error) = persistence::save_turn_receipt(&store, summary.id, turn, info) {
             status = tr_fmt(
                 "{status} · Saving turn metadata failed: {error}",

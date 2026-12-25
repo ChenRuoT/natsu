@@ -25,8 +25,8 @@
 
 花球由大小相同的四瓣小花聚成，下面垫着一层暗色的花心。小花依次舒展和收拢，花球转向时露出深处的小花。阵风从左下吹向右上，经过的格子先亮一下，花球随后朝同一方向倾斜，小花张得更开。零星的花瓣顺风飘过空格，每片只占一格，沿途换成当地的花色。指针所在的那一格自己发光，周围三四格以内的格子越远越暗，附近的小花张得更开；指针移走后光沿着格子的余晖熄灭，移出窗口时整盏灯渐暗。标题栏的几行不亮灯。格子亮起快、熄灭慢，花移开后留下一小段余晖。
 
-画面在页面里实时计算，每秒 24 帧，每帧只改写各格的颜色和亮度，格子和格缝不动。隐藏窗口会暂停，恢复后从原处继续。改变窗口大小时花球重新排位，不会再开一遍。[光场计算](../src/app/ui/hydrangeaField.ts) · [网格渲染](../src/app/ui/HydrangeaGarden.tsx)
+画面在页面里实时计算，每秒 24 帧，每帧只改写各格的颜色和亮度，格子和格缝不动。隐藏窗口会暂停，恢复后从原处继续。改变窗口大小时花球重新排位，不会再开一遍。[光场计算](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/app/ui/hydrangeaField.ts) · [网格渲染](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/app/ui/HydrangeaGarden.tsx)
 
 标题栏的暂停键会停在当前帧。系统开启「减少动态效果」时直接显示已经开好的静止花境和面板，「减少透明度」使用实色底板，强制颜色模式隐藏装饰画。结束或跳过引导时，花景随页面卸载。
 
-实现见 [首次启动组件](../src/app/ui/FirstLaunch.tsx) 和 [布局样式](../src/app/ui/FirstLaunch.css)。[浏览器用例](../tests/browser/first-launch.spec.ts) 使用模拟桌面 IPC，覆盖步骤往返、恢复选择、导入失败及跳过，并核对格缝固定、对角渐变和暂停。[光场单元测试](../src/app/ui/hydrangeaField.test.ts) 核对开花、色彩走向和可重复性。
+实现见 [首次启动组件](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/app/ui/FirstLaunch.tsx) 和 [布局样式](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/app/ui/FirstLaunch.css)。[浏览器用例](https://github.com/ChenRuoT/natsu/blob/tauri-final/tests/browser/first-launch.spec.ts) 使用模拟桌面 IPC，覆盖步骤往返、恢复选择、导入失败及跳过，并核对格缝固定、对角渐变和暂停。[光场单元测试](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/app/ui/hydrangeaField.test.ts) 核对开花、色彩走向和可重复性。

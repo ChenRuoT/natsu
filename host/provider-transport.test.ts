@@ -13,16 +13,16 @@ import { HostChildBackend } from "./child-backend";
 import { HostStore } from "./store";
 import { HostEngine } from "./engine";
 import { hostProviders } from "./providers";
-import { discoverCodexModels } from "../src/integrations/harness/providers/codex/codexCatalog";
-import { discoverClaudeModels } from "../src/integrations/harness/providers/claude/claudeCatalog";
+import { discoverCodexModels } from "./shared/integrations/harness/providers/codex/codexCatalog";
+import { discoverClaudeModels } from "./shared/integrations/harness/providers/claude/claudeCatalog";
 import {
   discoverPiModels,
   discoverOmpModels,
-} from "../src/integrations/harness/providers/pi/piCatalog";
+} from "./shared/integrations/harness/providers/pi/piCatalog";
 import {
   acquireHarnessBridge,
   configureChildBackend,
-} from "../src/integrations/harness/core/child";
+} from "./shared/integrations/harness/core/child";
 
 const fixtureHome = vi.hoisted(() => ({ path: "" }));
 vi.mock("node:os", async (importOriginal) => {
@@ -201,7 +201,7 @@ describe("existing providers over headless process I/O", () => {
     "completes and resumes %s with no React or Tauri process",
     async (harness) => {
       const project = await engine.openProject(directory);
-      const { sessionId } = engine.command({
+      const { sessionId } = await engine.command({
         type: "create",
         commandId: `create-${harness}`,
         projectId: project.id,
@@ -210,7 +210,7 @@ describe("existing providers over headless process I/O", () => {
         runtimeMode: "supervised",
       });
       for (let turn = 0; turn < 2; turn++) {
-        engine.command({
+        await engine.command({
           type: "send",
           commandId: `${harness}-${turn}`,
           sessionId,
@@ -234,7 +234,7 @@ describe("existing providers over headless process I/O", () => {
     "completes and resumes %s over the host RPC transport",
     async (harness) => {
       const project = await engine.openProject(directory);
-      const { sessionId } = engine.command({
+      const { sessionId } = await engine.command({
         type: "create",
         commandId: `create-${harness}`,
         projectId: project.id,
@@ -243,7 +243,7 @@ describe("existing providers over headless process I/O", () => {
         runtimeMode: "supervised",
       });
       for (let turn = 0; turn < 2; turn++) {
-        engine.command({
+        await engine.command({
           type: "send",
           commandId: `${harness}-send-${turn}`,
           sessionId,
@@ -267,7 +267,7 @@ describe("existing providers over headless process I/O", () => {
     "completes a %s turn over the headless ACP transport",
     async (harness) => {
       const project = await engine.openProject(directory);
-      const { sessionId } = engine.command({
+      const { sessionId } = await engine.command({
         type: "create",
         commandId: `create-${harness}`,
         projectId: project.id,
@@ -275,7 +275,7 @@ describe("existing providers over headless process I/O", () => {
         model: `${harness}:default`,
         runtimeMode: "supervised",
       });
-      engine.command({
+      await engine.command({
         type: "send",
         commandId: `${harness}-send`,
         sessionId,
@@ -344,7 +344,7 @@ describe("existing providers over headless process I/O", () => {
       try {
         const commandPrefix = `effort-${scenario}`;
         const project = await engine.openProject(directory);
-        const { sessionId } = engine.command({
+        const { sessionId } = await engine.command({
           type: "create",
           commandId: `${commandPrefix}-create`,
           projectId: project.id,
@@ -356,7 +356,7 @@ describe("existing providers over headless process I/O", () => {
         const efforts: Array<string | null> = [];
         for (const [turn, effort] of ["low", "high"].entries()) {
           if (turn)
-            engine.command({
+            await engine.command({
               type: "configure",
               commandId: `${commandPrefix}-configure`,
               sessionId,
@@ -381,7 +381,7 @@ describe("existing providers over headless process I/O", () => {
             expect(titleArgs).not.toContain("--effort");
           }
           const text = `${commandPrefix}-${turn}`;
-          engine.command({
+          await engine.command({
             type: "send",
             commandId: `${commandPrefix}-${turn}`,
             sessionId,

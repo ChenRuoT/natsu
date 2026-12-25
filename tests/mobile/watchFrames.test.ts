@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { watchUpdate } from "../../src/features/mobile/model/mobileWatch";
-import type { MobileTurn } from "../../src/features/mobile/model/mobileTranscript";
+import { watchUpdate } from "../../host/shared/features/mobile/model/mobileWatch";
+import type { MobileTurn } from "../../host/shared/features/mobile/model/mobileTranscript";
 import {
   applyFrames,
   type WatchFrame,

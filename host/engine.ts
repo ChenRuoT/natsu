@@ -1,18 +1,18 @@
 import { createHash, randomUUID } from "node:crypto";
-import { realpath, stat } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute } from "node:path";
-import { renameHostWorktreeBranch, resolveHostWorktree } from "./git-worktrees";
+import { renameHostWorktreeBranch, resolveHostWorktreeAsync } from "./git-worktrees";
+import type { HostKeepAwake } from "./keep-awake";
 import {
   applyHarnessEvent,
   stopStreaming,
-} from "../src/integrations/harness/core/apply";
-import { resolveModel } from "../src/features/sessions/model/models";
-import { isVisionImage } from "../src/features/sessions/model/attachments";
+} from "./shared/integrations/harness/core/apply";
+import { resolveModel } from "./shared/features/sessions/model/models";
+import { isVisionImage } from "./shared/features/sessions/model/attachments";
 import type {
   HarnessEvent,
   HarnessSessionInput,
-} from "../src/integrations/harness/core/types";
+} from "./shared/integrations/harness/core/types";
 import {
   HARNESS_LABEL,
   RUNTIME_MODES,
@@ -20,15 +20,15 @@ import {
   formatSessionTitle,
   titleFromPrompt,
   type Session,
-} from "../src/features/sessions/model/session";
-import { namedWorktreeBranch } from "../src/features/source-control/model/worktrees";
+} from "./shared/features/sessions/model/session";
+import { namedWorktreeBranch } from "./shared/features/source-control/model/worktrees";
 import {
   isRemoteProvider,
   type HostCommand,
   type HostSession,
   type CommandReceipt,
   type RemoteProvider,
-} from "../src/features/connections/model/protocol";
+} from "./shared/features/connections/model/protocol";
 import type { HostProvider } from "./providers";
 import { HostStore } from "./store";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments";
@@ -279,6 +279,7 @@ export class HostEngine {
   constructor(
     readonly store: HostStore,
     private readonly providers: Partial<Record<RemoteProvider, HostProvider>>,
+    private readonly keepAwake?: HostKeepAwake,
   ) {
     // Provider dispatch is not transactional with SQLite. Never replay a send
     // automatically after a crash; its external effects may already exist.
@@ -406,7 +407,9 @@ export class HostEngine {
               { type: "interrupted", reason: "persistence failure" },
             );
           this.live.delete(id);
-          this.running.delete(id);
+          if (this.running.delete(id)) {
+            this.keepAwake?.release();
+          }
           if (latest.session.providerSessionId)
             provider.bind(
               id,
@@ -427,7 +430,10 @@ export class HostEngine {
   }
 
   /** `origin` is the device that sent it, recorded with an approval it decides. */
-  command(raw: unknown, origin?: { device: string }): CommandReceipt {
+  async command(
+    raw: unknown,
+    origin?: { device: string },
+  ): Promise<CommandReceipt> {
     if (this.closing) throw new Error("Host is stopping");
     const command = parseCommand(raw);
     const signature = createHash("sha256")
@@ -435,17 +441,75 @@ export class HostEngine {
       .digest("hex");
     const previous = this.store.receipt(command.commandId, signature);
     if (previous) return previous;
+
+    let resolvedWorktreeCwd: string | undefined;
+    let resolvedAttachments: Session["blocks"][number]["attachments"] | undefined;
+    if (command.type === "create") {
+      const project = this.store.project(command.projectId);
+      if (this.switchingProjects.has(project.id))
+        throw new Error("Wait for the branch switch to finish");
+      this.provider(command.harness);
+      resolvedWorktreeCwd = await resolveHostWorktreeAsync(
+        project.cwd,
+        command.worktreeCwd,
+      );
+    } else if (command.type === "draft" && command.attachments?.length) {
+      const current = this.store.session(command.sessionId);
+      this.provider(current.session.harness);
+      if (
+        current.status === "running" ||
+        current.session.blocks.some((block) => block.draft)
+      )
+        throw new Error("This session cannot save another draft right now");
+      resolvedAttachments = await resolveAttachments(
+        this.store,
+        command.attachments,
+      );
+    } else if (
+      command.type === "send" &&
+      !command.draftBlockId &&
+      command.attachments?.length
+    ) {
+      const current = this.store.session(command.sessionId);
+      if (this.switchingProjects.has(current.projectId))
+        throw new Error("Wait for the branch switch to finish");
+      this.provider(current.session.harness);
+      if (current.status === "running")
+        throw new Error("This session is already running");
+      if (command.planBlockId) {
+        const plan = current.session.blocks.find(
+          (block) =>
+            block.id === command.planBlockId && block.role === "plan",
+        );
+        if (
+          !plan ||
+          !plan.text.trim() ||
+          plan.streaming ||
+          plan.plan?.status === "building" ||
+          plan.plan?.status === "built"
+        )
+          throw new Error("Plan is not ready to build");
+      }
+      resolvedAttachments = await resolveAttachments(
+        this.store,
+        command.attachments,
+      );
+    }
+
     // Commands apply to the latest state, including batched stream output.
     if (command.type !== "create") this.flush(command.sessionId);
     let effect: ((saved: HostSession) => void) | undefined;
     const { receipt, saved } = this.store.transaction(() => {
+      if (this.closing) throw new Error("Host is stopping");
+      const existingReceipt = this.store.receipt(command.commandId, signature);
+      if (existingReceipt) return { receipt: existingReceipt, saved: undefined };
       let value: HostSession;
       if (command.type === "create") {
         const project = this.store.project(command.projectId);
         if (this.switchingProjects.has(project.id))
           throw new Error("Wait for the branch switch to finish");
         this.provider(command.harness);
-        const cwd = resolveHostWorktree(project.cwd, command.worktreeCwd);
+        const cwd = resolvedWorktreeCwd ?? project.cwd;
         const now = Date.now();
         value = {
           projectId: project.id,
@@ -496,10 +560,7 @@ export class HostEngine {
             value.session.blocks.some((block) => block.draft)
           )
             throw new Error("This session cannot save another draft right now");
-          const attachments = resolveAttachments(
-            this.store,
-            command.attachments ?? [],
-          );
+          const attachments = resolvedAttachments ?? [];
           value = {
             ...value,
             session: {
@@ -571,8 +632,7 @@ export class HostEngine {
             throw new Error("Plan is not ready to build");
           const attachments =
             command.type === "send"
-              ? (draft?.attachments ??
-                resolveAttachments(this.store, command.attachments ?? []))
+              ? (draft?.attachments ?? resolvedAttachments ?? [])
               : [];
           const runId = randomUUID();
           const firstTurn =
@@ -737,10 +797,12 @@ export class HostEngine {
       this.store.recordReceipt(signature, result);
       return { receipt: result, saved };
     });
-    const live = this.live.get(saved.session.id);
-    if (live) live.value = saved;
-    // A receipt means durable host acceptance, not provider completion.
-    effect?.(saved);
+    if (saved) {
+      const live = this.live.get(saved.session.id);
+      if (live) live.value = saved;
+      // A receipt means durable host acceptance, not provider completion.
+      effect?.(saved);
+    }
     return receipt;
   }
 
@@ -818,6 +880,7 @@ export class HostEngine {
     const provider = this.provider(session.harness);
     const active = { runId: runId!, done: Promise.resolve(), cancelled: false, persistenceFailed: false };
     this.running.set(session.id, active);
+    this.keepAwake?.acquire();
     this.live.set(session.id, { value, events: [] });
     active.done = Promise.resolve()
       .then(async () => {
@@ -834,21 +897,29 @@ export class HostEngine {
               onEvent: (event) => this.event(session.id, runId!, event),
             };
             if (prompt === null) await provider.compact!(input);
-            else
-              await provider.send({
-                ...input,
-                text: prompt,
-                attachments: attachments?.map((file) =>
-                  isVisionImage(file.mimeType) &&
-                  file.path &&
-                  file.size <= 20 * 1024 * 1024
-                    ? {
-                        ...file,
-                        data: readFileSync(file.path).toString("base64"),
-                      }
-                    : file,
-                ),
-              });
+            else {
+              const resolvedAttachments = attachments
+                ? await Promise.all(
+                    attachments.map(async (file) =>
+                      isVisionImage(file.mimeType) &&
+                      file.path &&
+                      file.size <= 20 * 1024 * 1024
+                        ? {
+                            ...file,
+                            data: (await readFile(file.path)).toString("base64"),
+                          }
+                        : file,
+                    ),
+                  )
+                : undefined;
+              if (!this.closing && !active.cancelled) {
+                await provider.send({
+                  ...input,
+                  text: prompt,
+                  attachments: resolvedAttachments,
+                });
+              }
+            }
           }
         } catch (reason) {
           error = reason instanceof Error ? reason.message : String(reason);
@@ -879,7 +950,9 @@ export class HostEngine {
             for (const listener of this.settledTurns)
               listener(session.id, { error: message, cancelled: active.cancelled });
         }
-        this.running.delete(session.id);
+        if (this.running.delete(session.id)) {
+          this.keepAwake?.release();
+        }
         // stop/forget releases callbacks and native resources; bind only retained
         // provider conversation identity for an explicit future follow-up.
         const persisted = this.store.session(session.id).session;
@@ -958,5 +1031,6 @@ export class HostEngine {
       ),
     );
     await Promise.all([...this.running.values()].map((active) => active.done));
+    this.keepAwake?.dispose();
   }
 }

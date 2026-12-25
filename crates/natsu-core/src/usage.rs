@@ -1,6 +1,7 @@
 //! Subscription usage, ported from rateLimits.ts and src-tauri/rate_limits.rs.
 //! Blocking probes belong on a worker. Credentials are read only, never rotated.
 pub mod antigravity;
+pub mod attribution;
 pub(crate) mod claude;
 pub use claude::{
     clear_token_windows as clear_claude_token_windows, query as claude_query,
@@ -13,7 +14,9 @@ mod devin;
 pub mod forecast;
 mod opencode;
 mod pi;
+pub mod quota_estimate;
 pub mod statistics;
+pub mod subagents;
 
 use crate::{catalog, provider::Kind};
 use serde_json::Value;

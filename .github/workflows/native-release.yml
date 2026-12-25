@@ -2,12 +2,17 @@ name: Natsu release (GPUI)
 
 # The formal Natsu release pipeline (ADR-2): packages the native app as Natsu
 # (com.chenruot.natsu), replacing the Tauri app's installs, and publishes the
-# signed `stable` update feed. release.yml (Tauri) stays as the fallback until
-# the cutover; afterwards (ADR-4) this workflow takes over its v* tags.
+# signed `stable` update feed. It is the only release
+# workflow; its tags stay native-v* until the M5 checks are signed off.
 #
 # Run it from a tag such as native-v0.2.0 or native-v0.2.0-alpha.1 (Actions >
 # Natsu release (GPUI) > Run workflow, choose the tag). A tag with a suffix
 # publishes a GitHub prerelease.
+#
+# The update feed needs the NATSU_UPDATER_PRIVATE_KEY, NATSU_UPDATER_PUBKEY and R2
+# secrets. Create a key pair, encrypted with NATSU_UPDATER_PRIVATE_KEY_PASSWORD, with:
+#   cargo run --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core \
+#     --example sign_native_update -- --generate DIRECTORY
 
 on:
   workflow_dispatch:
@@ -35,7 +40,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Like release.yml: AppKit draws its controls (traffic lights, menus)
+          # AppKit draws its controls (traffic lights, menus)
           # for the SDK the app links against, and only the newest Apple
           # silicon images ship a current one, so Intel cross-compiles there.
           - os: macos-latest
@@ -57,7 +62,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       CARGO_BUILD_JOBS: 2
-      TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+      NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
       R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
       # Unset: the macOS app is ad-hoc signed and not notarized.
       APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -92,9 +97,9 @@ jobs:
           echo "NATSU_NATIVE_VERSION=$VERSION" >> "$GITHUB_ENV"
           # With the update secrets the app checks the signed feed; without
           # them it is built with automatic updates disabled.
-          if [ -n "$TAURI_UPDATER_PUBKEY" ] && [ -n "$R2_PUBLIC_BASE_URL" ]; then
+          if [ -n "$NATSU_UPDATER_PUBKEY" ] && [ -n "$R2_PUBLIC_BASE_URL" ]; then
             echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/stable/latest.json" >> "$GITHUB_ENV"
-            echo "NATSU_NATIVE_UPDATER_PUBKEY=$TAURI_UPDATER_PUBKEY" >> "$GITHUB_ENV"
+            echo "NATSU_NATIVE_UPDATER_PUBKEY=$NATSU_UPDATER_PUBKEY" >> "$GITHUB_ENV"
           fi
       - name: Install native Linux build dependencies
         if: runner.os == 'Linux'
@@ -179,7 +184,7 @@ jobs:
           # https://github.com/actions/runner-images/issues/14924
           echo 'block return out quick proto udp from any to any port 443' | sudo pfctl -f -
           sudo pfctl -E
-      # bundle-native-macos.sh ships src-tauri/macos/Assets.car; rebuild it from
+      # bundle-native-macos.sh ships assets/desktop/Assets.car; rebuild it from
       # AppIcon.icon. On failure the committed copy ships and the run shows a warning.
       - name: Compile the macOS 26 app icon
         if: runner.os == 'macOS'
@@ -218,7 +223,7 @@ jobs:
     container: almalinux:10
     env:
       CARGO_BUILD_JOBS: 2
-      TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+      NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
       R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
     steps:
       - run: dnf install -y git
@@ -248,9 +253,9 @@ jobs:
           echo "NATSU_NATIVE_VERSION=$VERSION" >> "$GITHUB_ENV"
           # With the update secrets the app checks the signed feed; without
           # them it is built with automatic updates disabled.
-          if [ -n "$TAURI_UPDATER_PUBKEY" ] && [ -n "$R2_PUBLIC_BASE_URL" ]; then
+          if [ -n "$NATSU_UPDATER_PUBKEY" ] && [ -n "$R2_PUBLIC_BASE_URL" ]; then
             echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/stable/latest.json" >> "$GITHUB_ENV"
-            echo "NATSU_NATIVE_UPDATER_PUBKEY=$TAURI_UPDATER_PUBKEY" >> "$GITHUB_ENV"
+            echo "NATSU_NATIVE_UPDATER_PUBKEY=$NATSU_UPDATER_PUBKEY" >> "$GITHUB_ENV"
           fi
       - run: cargo test --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --profile native-dev app_update
       - run: cargo build --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-gpui --release
@@ -279,9 +284,9 @@ jobs:
       attestations: write
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-      TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
+      NATSU_UPDATER_PRIVATE_KEY: ${{ secrets.NATSU_UPDATER_PRIVATE_KEY }}
+      NATSU_UPDATER_PRIVATE_KEY_PASSWORD: ${{ secrets.NATSU_UPDATER_PRIVATE_KEY_PASSWORD }}
+      NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
       R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
       AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -295,13 +300,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Restore npm cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.npm
-          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: npm-${{ runner.os }}-
-      - run: npm ci
       - uses: actions/download-artifact@v4
         with:
           pattern: native-*
@@ -318,12 +316,12 @@ jobs:
           key: native-publication-verifier
           save-if: false
       # The signed update feed needs the updater and R2 secrets. Without them
-      # (like release.yml) only the installers are attached to the GitHub
+      # only the installers are attached to the GitHub
       # release and the builds have automatic updates disabled.
       - name: Choose feed or installers only
         run: |
           echo "NATSU_NATIVE_VERSION=${GITHUB_REF_NAME#native-v}" >> "$GITHUB_ENV"
-          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$TAURI_UPDATER_PUBKEY" ] && [ -n "$R2_PUBLIC_BASE_URL" ] && [ -n "$R2_ACCOUNT_ID" ] && [ -n "$R2_BUCKET_NAME" ]; then
+          if [ -n "$NATSU_UPDATER_PRIVATE_KEY" ] && [ -n "$NATSU_UPDATER_PUBKEY" ] && [ -n "$R2_PUBLIC_BASE_URL" ] && [ -n "$R2_ACCOUNT_ID" ] && [ -n "$R2_BUCKET_NAME" ]; then
             echo "FEED=true" >> "$GITHUB_ENV"
           else
             echo "FEED=false" >> "$GITHUB_ENV"

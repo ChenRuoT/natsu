@@ -62,27 +62,36 @@ export function nativeManifest({ version, baseUrl, artifacts, notes = "" }) {
 export async function prepareNativeRelease(directory, env = process.env) {
   const version = env.NATSU_NATIVE_VERSION;
   releaseVersion(version);
-  if (!env.TAURI_SIGNING_PRIVATE_KEY || !env.TAURI_UPDATER_PUBKEY)
-    throw new Error(
-      "The existing Tauri signing key and public key are required",
-    );
+  if (!env.NATSU_UPDATER_PRIVATE_KEY || !env.NATSU_UPDATER_PUBKEY)
+    throw new Error("The update signing key and public key are required");
   directory = resolve(directory);
   const records = [];
   const files = [];
-  const sign = async (filename) => {
+  // crates/natsu-core/examples/sign_native_update.rs writes `<file>.sig`.
+  const sign = (filenames) => {
     const result = spawnSync(
-      process.execPath,
-      ["node_modules/@tauri-apps/cli/tauri.js", "signer", "sign", filename],
-      {
-        env: { ...env, CI: "true" },
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      },
+      "cargo",
+      [
+        "run",
+        "--locked",
+        "--manifest-path",
+        "crates/natsu-gpui/Cargo.toml",
+        "-p",
+        "natsu-core",
+        "--example",
+        "sign_native_update",
+        "--profile",
+        "native-dev",
+        "--",
+        ...filenames,
+      ],
+      { env, stdio: ["ignore", "inherit", "inherit"] },
     );
     if (result.error || result.status !== 0)
-      throw new Error(`Could not sign ${basename(filename)}`);
-    return (await readFile(`${filename}.sig`, "utf8")).trim();
+      throw new Error("Could not sign the update packages");
   };
+  const signatureOf = async (filename) =>
+    (await readFile(`${filename}.sig`, "utf8")).trim();
   for (const metadata of (await readdir(directory)).filter((name) =>
     /^artifacts-.*\.json$/.test(name),
   )) {
@@ -96,15 +105,16 @@ export async function prepareNativeRelease(directory, env = process.env) {
         throw new Error("Invalid artifact filename");
       if (files.includes(record.filename))
         throw new Error(`Duplicate native artifact: ${record.filename}`);
-      const path = join(directory, record.filename);
       files.push(record.filename);
-      if (record.target) {
-        record.signature = await sign(path);
-        files.push(`${record.filename}.sig`);
-      }
+      if (record.target) files.push(`${record.filename}.sig`);
       records.push(record);
     }
   }
+  const packages = records.filter((record) => record.target);
+  if (!packages.length) throw new Error("No native update packages to sign");
+  sign(packages.map((record) => join(directory, record.filename)));
+  for (const record of packages)
+    record.signature = await signatureOf(join(directory, record.filename));
   const manifest = nativeManifest({
     version,
     baseUrl: env.R2_PUBLIC_BASE_URL,
@@ -116,7 +126,8 @@ export async function prepareNativeRelease(directory, env = process.env) {
   const payload = Buffer.from(JSON.stringify(manifest));
   const payloadPath = join(directory, "native-manifest.payload");
   await writeFile(payloadPath, payload);
-  const signature = await sign(payloadPath);
+  sign([payloadPath]);
+  const signature = await signatureOf(payloadPath);
   await writeFile(
     join(directory, "latest.json"),
     JSON.stringify({ payload: payload.toString("base64"), signature }),

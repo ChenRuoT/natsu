@@ -1,5 +1,8 @@
 use super::*;
 
+/// Tables the Tauri desktop app adds for indexed Mono transcripts.
+const DESKTOP_MONO_SCHEMA: &str = include_str!("../fixtures/desktop_mono.sql");
+
 #[test]
 fn desktop_operator_access_restores_only_from_submitted_user_messages() {
     for (block, enabled) in [
@@ -70,20 +73,7 @@ fn saved_turn_metrics_reload_with_the_same_revision() {
 #[test]
 fn streamed_indexed_mono_load_preserves_projection_and_revision_guards() {
     let mut store = Store::open_natsu(Path::new(":memory:")).unwrap();
-    let legacy = include_str!("../../../../../src-tauri/src/mono_transcript.rs");
-    let schema = legacy
-        .split("CREATE TABLE IF NOT EXISTS mono_transcripts (")
-        .nth(1)
-        .unwrap()
-        .split("\",")
-        .next()
-        .unwrap();
-    store
-        .conn
-        .execute_batch(&format!(
-            "CREATE TABLE IF NOT EXISTS mono_transcripts ({schema}"
-        ))
-        .unwrap();
+    store.conn.execute_batch(DESKTOP_MONO_SCHEMA).unwrap();
     let blocks = (0..1_000)
         .map(|i| {
             json!({
@@ -120,20 +110,7 @@ fn streamed_indexed_mono_load_preserves_projection_and_revision_guards() {
 }
 
 fn indexed_mono(store: &mut Store, turns: usize) -> (i64, String, Vec<Value>) {
-    let legacy = include_str!("../../../../../src-tauri/src/mono_transcript.rs");
-    let schema = legacy
-        .split("CREATE TABLE IF NOT EXISTS mono_transcripts (")
-        .nth(1)
-        .unwrap()
-        .split("\",")
-        .next()
-        .unwrap();
-    store
-        .conn
-        .execute_batch(&format!(
-            "CREATE TABLE IF NOT EXISTS mono_transcripts ({schema}"
-        ))
-        .unwrap();
+    store.conn.execute_batch(DESKTOP_MONO_SCHEMA).unwrap();
     let blocks = (0..turns)
         .flat_map(|turn| {
             [
@@ -385,16 +362,9 @@ fn search_connections_share_the_same_read_only_preference_snapshot() {
 fn original_desktop_schema_opens_without_schema_or_history_migration() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("natsu.db");
-    let source = include_str!("../../../../../src-tauri/src/session_store.rs");
-    let schema = source
-        .split("const MIGRATION_V1: &str = r#\"")
-        .nth(1)
-        .unwrap()
-        .split("\"#;")
-        .next()
-        .unwrap();
     let conn = Connection::open(&path).unwrap();
-    conn.execute_batch(schema).unwrap();
+    conn.execute_batch(include_str!("../fixtures/desktop_v1.sql"))
+        .unwrap();
     conn.execute("INSERT INTO sessions VALUES('old-string-id','/project','codex','codex:old','{}','supervised','Old title','thread','[{\"id\":\"u\",\"role\":\"user\",\"text\":\"Old history\"}]',1,2)",[]).unwrap();
     let version: i64 = conn
         .query_row("PRAGMA schema_version", [], |r| r.get(0))
@@ -420,20 +390,7 @@ fn original_desktop_schema_opens_without_schema_or_history_migration() {
 fn indexed_mono_history_stays_in_its_desktop_tables_with_block_ids_intact() {
     let store = Store::open_natsu(Path::new(":memory:")).unwrap();
     let (id, source) = saved(&store, json!([]));
-    let legacy = include_str!("../../../../../src-tauri/src/mono_transcript.rs");
-    let schema = legacy
-        .split("CREATE TABLE IF NOT EXISTS mono_transcripts (")
-        .nth(1)
-        .unwrap()
-        .split("\",")
-        .next()
-        .unwrap();
-    store
-        .conn
-        .execute_batch(&format!(
-            "CREATE TABLE IF NOT EXISTS mono_transcripts ({schema}"
-        ))
-        .unwrap();
+    store.conn.execute_batch(DESKTOP_MONO_SCHEMA).unwrap();
     store
         .conn
         .execute("INSERT INTO mono_transcripts VALUES(?1)", [&source])
@@ -1095,6 +1052,7 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
     );
     let receipt = settings.turns.get_mut(&turn).unwrap();
     receipt.model_id = Some("actual-model".into());
+    receipt.resolved_model = Some("actual-model-2".into());
     receipt.provider_turn_id = Some("provider-turn".into());
     receipt.duration_ms = 5000;
     receipt.duration_known = true;
@@ -1104,17 +1062,49 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
         output_tokens: 10,
         ..Default::default()
     });
+    let used = |model: Option<&str>| crate::agent::SubagentUsage {
+        model: model.map(str::to_owned),
+        metrics: crate::agent::TurnMetrics {
+            output_tokens: 3,
+            ..Default::default()
+        },
+    };
+    receipt.subagents = vec![used(Some("small-model")), used(None)];
+    // Arrives after the turn's first receipt is saved.
+    receipt.checkpoint_turn_id = Some("checkpoint".into());
     store.save_agent_settings(session.id, &settings).unwrap();
     let source = store.shared_blocks(session.id).unwrap();
+    // Usage without a model of its own ran on the turn's.
+    assert_eq!(
+        source[0]["subagentMetrics"][0]["model"],
+        "codex:small-model"
+    );
+    assert_eq!(source[0]["subagentMetrics"][0]["outputTokens"], 3);
+    assert_eq!(
+        source[0]["subagentMetrics"][1]["model"],
+        "codex:actual-model-2"
+    );
     assert_eq!(
         source[0]["turnModel"],
-        json!({"harness":"codex","id":"codex:actual-model","name":"Chosen Model"})
+        json!({"harness":"codex","id":"codex:actual-model","name":"Chosen Model","resolvedId":"codex:actual-model-2"})
     );
+    assert_eq!(source[0]["checkpointTurnId"], "checkpoint");
     assert_eq!(source[0]["providerTurnId"], "provider-turn");
     assert_eq!(source[0]["durationMs"], 5000);
     assert_eq!(source[0]["turnMetrics"]["outputTokens"], 10);
     let restored = store.agent_settings(session.id).unwrap().unwrap();
     assert_eq!(restored.turns[&turn].completed_at, Some(5100));
+    assert_eq!(
+        restored.turns[&turn].subagents,
+        [
+            used(Some("codex:small-model")),
+            used(Some("codex:actual-model-2"))
+        ]
+    );
+    assert_eq!(
+        restored.turns[&turn].resolved_model.as_deref(),
+        Some("codex:actual-model-2")
+    );
     assert_eq!(store.load(session.id).unwrap().rows, transcript.rows);
     settings.model = Some("new-picker-value".into());
     settings.turns.get_mut(&turn).unwrap().model = "Wrong later picker".into();
@@ -1134,20 +1124,7 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
 fn indexed_mono_turn_receipts_restore_and_save_in_the_original_block_table() {
     let mut store = Store::open_natsu(Path::new(":memory:")).unwrap();
     let (id, original) = saved(&store, json!([]));
-    let legacy = include_str!("../../../../../src-tauri/src/mono_transcript.rs");
-    let schema = legacy
-        .split("CREATE TABLE IF NOT EXISTS mono_transcripts (")
-        .nth(1)
-        .unwrap()
-        .split("\",")
-        .next()
-        .unwrap();
-    store
-        .conn
-        .execute_batch(&format!(
-            "CREATE TABLE IF NOT EXISTS mono_transcripts ({schema}"
-        ))
-        .unwrap();
+    store.conn.execute_batch(DESKTOP_MONO_SCHEMA).unwrap();
     store
         .conn
         .execute("INSERT INTO mono_transcripts VALUES(?1)", [&original])

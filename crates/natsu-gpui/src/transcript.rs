@@ -1439,15 +1439,15 @@ impl TranscriptView {
                     && start >= base
                     && self
                         .source
-                        .iter()
-                        .rposition(|row| row.first && row.role == "user")
-                        == Some(start),
+                        .get(start)
+                        .is_some_and(|row| row.first && row.role == "user")
+                    && !self.source.iter().any(|row| row.role == "handoff"),
                 |d| {
                     d.child(
                         response_actions::button(
                             start,
                             "edit-last-message",
-                            tr("Edit last message"),
+                            tr("Edit message"),
                             "pencil",
                             false,
                         )
@@ -2898,6 +2898,10 @@ impl TranscriptView {
             info.model = model.into();
         }
     }
+    pub(crate) fn turn_failed(&self) -> bool {
+        latest_turn_failed(&self.source)
+    }
+
     /// Latest assistant message, including its virtualized continuation rows.
     pub(crate) fn notification_reply_body(&self) -> String {
         let Some(end) = self
@@ -6206,9 +6210,32 @@ fn paint_edge_fade(bounds: Bounds<Pixels>, begin: bool, window: &mut Window) {
     let _ = (bounds, begin, window);
 }
 
+/// Whether the latest turn reported an error. A stop is written as one too.
+fn latest_turn_failed(rows: &[Row]) -> bool {
+    rows.iter()
+        .rev()
+        .take_while(|row| row.role != "user")
+        .any(|row| row.role == "error" && row.text.trim() != "Stopped")
+}
+
 #[cfg(test)]
 mod mono_status_tests {
     use super::*;
+
+    #[test]
+    fn only_an_error_in_the_latest_turn_fails_it() {
+        let turn = |role: &str, text: &str| {
+            [
+                row("user", "a"),
+                row("error", "Old"),
+                row("user", "b"),
+                row(role, text),
+            ]
+        };
+        assert!(latest_turn_failed(&turn("error", "Rate limited")));
+        assert!(!latest_turn_failed(&turn("error", "Stopped")));
+        assert!(!latest_turn_failed(&turn("assistant", "Done")));
+    }
 
     fn row(role: &str, text: &str) -> Row {
         Row {

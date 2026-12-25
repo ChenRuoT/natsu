@@ -36,6 +36,10 @@ impl Conversation {
         self.transcript.read(cx).notification_reply_body()
     }
 
+    pub(crate) fn notification_turn_failed(&self, cx: &gpui::App) -> bool {
+        self.transcript.read(cx).turn_failed()
+    }
+
     /// Resolve the exact approval represented by the card, even if a newer
     /// request arrived or an older one was resolved while the card was visible.
     /// Questions must open their answer form; they cannot be approved generically.

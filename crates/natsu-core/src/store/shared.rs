@@ -192,11 +192,24 @@ pub(super) fn project_turns(
                 .get("turnMetrics")
                 .filter(|value| value.is_object())
                 .and_then(|value| serde_json::from_value(value.clone()).ok());
+            let subagents: Vec<_> = block["subagentMetrics"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|used| {
+                    Some(crate::agent::SubagentUsage {
+                        model: used["model"].as_str().map(str::to_owned),
+                        metrics: serde_json::from_value(used.clone()).ok()?,
+                    })
+                })
+                .collect();
             if model.is_object()
                 || duration.is_some()
                 || started_at.is_some()
                 || metrics.is_some()
+                || !subagents.is_empty()
                 || block["providerTurnId"].is_string()
+                || block["checkpointTurnId"].is_string()
                 || joined_turn.is_some()
             {
                 turns.insert(
@@ -204,15 +217,18 @@ pub(super) fn project_turns(
                     crate::agent::TurnInfo {
                         joined_turn,
                         provider_turn_id: block["providerTurnId"].as_str().map(str::to_owned),
+                        checkpoint_turn_id: block["checkpointTurnId"].as_str().map(str::to_owned),
                         provider: model["harness"].as_str().unwrap_or("").into(),
                         model: model["name"].as_str().unwrap_or("").into(),
                         model_id: model["id"].as_str().map(str::to_owned),
+                        resolved_model: model["resolvedId"].as_str().map(str::to_owned),
                         duration_ms: duration.unwrap_or(0),
                         duration_known: duration.is_some(),
                         started_at,
                         completed_at: started_at
                             .and_then(|at| at.checked_add(duration.unwrap_or(0))),
                         metrics,
+                        subagents,
                         stopped: block["nativeStopped"] == true,
                     },
                 );
@@ -919,6 +935,9 @@ impl Store {
             if source.model_id.is_some() {
                 info.model_id = source.model_id;
             }
+            if source.resolved_model.is_some() {
+                info.resolved_model = source.resolved_model;
+            }
             if source.provider_turn_id.is_some() {
                 info.provider_turn_id = source.provider_turn_id;
             }
@@ -935,6 +954,9 @@ impl Store {
             }
             if source.metrics.is_some() {
                 info.metrics = source.metrics;
+            }
+            if !source.subagents.is_empty() {
+                info.subagents = source.subagents;
             }
         }
         Ok(Some(settings))
@@ -1060,6 +1082,11 @@ impl Store {
                         format!("{}:{id}", info.provider)
                     });
                 }
+                if let Some(id) = &info.resolved_model {
+                    let prefix = format!("{}:", info.provider);
+                    let id = id.strip_prefix(&prefix).unwrap_or(id);
+                    model["resolvedId"] = json!(format!("{prefix}{id}"));
+                }
                 fields.push(("turnModel", model));
             }
             if info.has_duration() {
@@ -1067,6 +1094,9 @@ impl Store {
             }
             if let Some(id) = &info.provider_turn_id {
                 fields.push(("providerTurnId", json!(id)));
+            }
+            if let Some(id) = &info.checkpoint_turn_id {
+                fields.push(("checkpointTurnId", json!(id)));
             }
             // Native stops leave no transcript block, unlike Tauri's "Stopped"
             // notice, so the receipt carries them for completion reports.
@@ -1096,6 +1126,26 @@ impl Store {
                 fields.push(("turnMetrics", json!({"inputTokens":metrics.input_tokens,
                     "outputTokens":metrics.output_tokens,"cacheReadTokens":metrics.cache_read_tokens,
                     "cacheWriteTokens":metrics.cache_write_tokens,"cacheHitPercent":metrics.cache_hit_percent})));
+            }
+            let subagents: Vec<Value> = info
+                .subagents
+                .iter()
+                .filter(|used| used.metrics.reported())
+                .map(|used| {
+                    let own = info.resolved_model.as_ref().or(info.model_id.as_ref());
+                    let prefix = format!("{}:", info.provider);
+                    let model = used.model.as_ref().or(own).map(|id| {
+                        let id = id.strip_prefix(&prefix).unwrap_or(id);
+                        format!("{prefix}{id}")
+                    });
+                    json!({"model":model,"inputTokens":used.metrics.input_tokens,
+                        "outputTokens":used.metrics.output_tokens,
+                        "cacheReadTokens":used.metrics.cache_read_tokens,
+                        "cacheWriteTokens":used.metrics.cache_write_tokens})
+                })
+                .collect();
+            if !subagents.is_empty() {
+                fields.push(("subagentMetrics", json!(subagents)));
             }
             for (key, value) in fields {
                 if block[key].is_null() {

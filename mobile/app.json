@@ -39,7 +39,8 @@
         "android.permission.CAMERA",
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS"
-      ]
+      ],
+      "package": "com.chenruot.natsumobile"
     },
     "web": {
       "output": "static",
@@ -102,6 +103,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "7b01fb31-c05c-4625-9f9b-7fbf3cbe8d7c"
+      }
     }
   }
 }

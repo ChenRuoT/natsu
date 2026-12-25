@@ -2,12 +2,12 @@
 
     python assets/brand/tools/build_assets.py            # from the repository root
 
-Needs Python 3 with Pillow, and the repo's node_modules (rasterising goes through
-`npx tauri icon`, i.e. resvg - the same renderer Tauri and GPUI use).
+Needs Python 3 with `pip install pillow resvg-py` (resvg is the renderer GPUI uses).
 
-What it writes is listed in assets/brand/README.md. src-tauri/macos/Assets.car is
+What it writes is listed in assets/brand/README.md. assets/desktop/Assets.car is
 compiled from AppIcon.icon on macOS by scripts/compile-macos-icon.sh (run in CI).
 """
+import io
 import json
 import os
 import shutil
@@ -15,7 +15,8 @@ import subprocess
 import sys
 import tempfile
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image
+from resvg_py import svg_to_bytes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BRAND = os.path.dirname(HERE)
@@ -38,13 +39,9 @@ def tmp_svg(name, variant, **kv):
 
 
 def render(svg, *sizes):
-    """Rasterise an SVG at square sizes with resvg (via `tauri icon -p`); returns {size: Image}."""
-    out = os.path.join(TMP, 'r-' + os.path.splitext(os.path.basename(svg))[0])
-    shutil.rmtree(out, ignore_errors=True)
-    cmd = ['npx', 'tauri', 'icon', svg, '-o', out, '-p', ','.join(str(s) for s in sizes)]
-    subprocess.run(cmd, cwd=ROOT, check=True, shell=(os.name == 'nt'),
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return {s: Image.open(os.path.join(out, f'{s}x{s}.png')).convert('RGBA') for s in sizes}
+    """Rasterise an SVG at square sizes with resvg; returns {size: Image}."""
+    return {s: Image.open(io.BytesIO(svg_to_bytes(svg_path=svg, width=s, height=s))).convert('RGBA')
+            for s in sizes}
 
 
 def save(img, *path):
@@ -78,15 +75,6 @@ def write_icon_json(path, layer):
     print('  wrote', '/'.join(path))
 
 
-def font(size):
-    for name in ('seguisb.ttf', 'segoeuib.ttf', 'DejaVuSans-Bold.ttf', 'Arial Bold.ttf', 'Helvetica.ttc'):
-        for base in ('C:/Windows/Fonts', '/usr/share/fonts/truetype/dejavu', '/Library/Fonts', '/System/Library/Fonts'):
-            p = os.path.join(base, name)
-            if os.path.exists(p):
-                return ImageFont.truetype(p, size)
-    return ImageFont.load_default(size)
-
-
 def main():
     print('SVG sources -> assets/brand/')
     master = generate('color', os.path.join(BRAND, 'natsu-mark.svg'))
@@ -99,8 +87,8 @@ def main():
     square = generate('square', os.path.join(BRAND, 'natsu-app-icon-square.svg'))
 
     print('rasterising (resvg)')
-    big = render(master, 64, 71, 89, 107, 128, 142, 150, 256, 284, 310, 456, 1024)
-    r32 = render(s32, 30, 32, 44, 48, 50)
+    big = render(master, 64, 256, 456, 1024)
+    r32 = render(s32, 32, 48)
     r24 = render(s24, 24)
     r16 = render(s16, 16)
     layer = render(tmp_svg('layer', 'color', scale=0.8), 1024)[1024]               # Icon Composer layer
@@ -111,50 +99,22 @@ def main():
     template = render(tmp_svg('template', 'mono', preset='small24', fill='#FFFFFF', scale=0.92), 1024)[1024]
     sq = render(square, 1024)[1024]
 
-    print('Tauri desktop -> src-tauri/icons/')
-    save(r32[32], 'src-tauri', 'icons', '32x32.png')
-    save(big[128], 'src-tauri', 'icons', '128x128.png')
-    save(big[256], 'src-tauri', 'icons', '128x128@2x.png')
-    save(big[256], 'src-tauri', 'icons', 'icon.png')
-    for s in (30, 44):
-        save(r32[s], 'src-tauri', 'icons', f'Square{s}x{s}Logo.png')
-    for s in (71, 89, 107, 142, 150, 284, 310):
-        save(big[s], 'src-tauri', 'icons', f'Square{s}x{s}Logo.png')
-    save(r32[50], 'src-tauri', 'icons', 'StoreLogo.png')
+    print('desktop -> assets/desktop/')
     # .ico: hand-tuned small presets for the small slots, the master above 48 px
     frames = [r16[16], r24[24], r32[32], r32[48], big[64], big[256]]
-    frames[-1].save(rel('src-tauri', 'icons', 'icon.ico'), format='ICO', sizes=[f.size for f in frames],
+    frames[-1].save(rel('assets', 'desktop', 'icon.ico'), format='ICO', sizes=[f.size for f in frames],
                     append_images=frames[:-1])
-    print('  wrote src-tauri/icons/icon.ico', [f.size[0] for f in frames])
-    out = os.path.join(TMP, 'icns')
-    subprocess.run(['npx', 'tauri', 'icon', macos, '-o', out], cwd=ROOT, check=True, shell=(os.name == 'nt'),
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    shutil.copyfile(os.path.join(out, 'icon.icns'), rel('src-tauri', 'icons', 'icon.icns'))
-    print('  wrote src-tauri/icons/icon.icns (from natsu-app-icon-macos.svg)')
-    # NSIS welcome/finish sidebar, 164 x 314, 24-bit BMP
-    side = Image.new('RGB', (164, 314))
-    top, bottom = (238, 243, 255), (252, 239, 246)
-    for y in range(314):
-        k = y / 313
-        ImageDraw.Draw(side).line([(0, y), (163, y)], fill=tuple(round(a + (b - a) * k) for a, b in zip(top, bottom)))
-    mark = render(master, 132)[132]
-    side.paste(mark, ((164 - 132) // 2, 78), mark)
-    d = ImageDraw.Draw(side)
-    f = font(24)
-    w = d.textlength('Natsu', font=f)
-    d.text(((164 - w) / 2, 222), 'Natsu', font=f, fill=(58, 50, 112))
-    side.save(rel('src-tauri', 'icons', 'installer-sidebar.bmp'))
-    print('  wrote src-tauri/icons/installer-sidebar.bmp', side.size)
-
-    print('macOS Icon Composer bundle -> src-tauri/macos/AppIcon.icon/')
-    save(layer, 'src-tauri', 'macos', 'AppIcon.icon', 'Assets', 'natsu-mark.png')
-    # icon.png stays a white single-colour mark: the menu-bar code (mono_chat.rs, monos/status.rs)
+    print('  wrote assets/desktop/icon.ico', [f.size[0] for f in frames])
+    frames = list(render(macos, 32, 64, 128, 256, 512, 1024).values())
+    frames[-1].save(rel('assets', 'desktop', 'icon.icns'), format='ICNS', append_images=frames[:-1])
+    print('  wrote assets/desktop/icon.icns (from natsu-app-icon-macos.svg)')
+    save(layer, 'assets', 'desktop', 'AppIcon.icon', 'Assets', 'natsu-mark.png')
+    # icon.png stays a white single-colour mark: the menu-bar code (monos/status.rs)
     # reads it as a template image. It is not referenced by icon.json.
-    save(template, 'src-tauri', 'macos', 'AppIcon.icon', 'Assets', 'icon.png')
-    write_icon_json(('src-tauri', 'macos', 'AppIcon.icon', 'icon.json'), 'natsu-mark.png')
+    save(template, 'assets', 'desktop', 'AppIcon.icon', 'Assets', 'icon.png')
+    write_icon_json(('assets', 'desktop', 'AppIcon.icon', 'icon.json'), 'natsu-mark.png')
 
-    print('web + native app logo')
-    save(big[1024], 'public', 'natsu.png')
+    print('native app logo')
     save(big[1024], 'crates', 'natsu-gpui', 'assets', 'natsu.png')
 
     print('mobile -> mobile/assets/')
@@ -173,7 +133,7 @@ def main():
     write_icon_json(('mobile', 'assets', 'app.icon', 'icon.json'), 'icon.png')
 
     shutil.rmtree(TMP, ignore_errors=True)
-    print('done. src-tauri/macos/Assets.car is compiled in CI by scripts/compile-macos-icon.sh;')
+    print('done. assets/desktop/Assets.car is compiled in CI by scripts/compile-macos-icon.sh;')
     print('refresh the committed fallback from the macos-assets-car artifact (see assets/brand/README.md)')
 
 

@@ -11,13 +11,13 @@ import {
   HOST_PROTOCOL_VERSION,
   type HostModelCatalog,
   type RemoteProvider,
-} from "../src/features/connections/model/protocol";
+} from "./shared/features/connections/model/protocol";
 import { HostEngine } from "./engine";
 import type { HostMobile } from "./mobile";
 import type { HostMobileAdmin } from "./mobile-admin";
 import { writeAttachmentChunk, readAttachmentChunk } from "./attachments";
-import type { LinkedWorkItem } from "../src/features/sessions/model/session";
-import { parseGithubWorkItemUrl } from "../src/features/sessions/model/sessionWorkItem";
+import type { LinkedWorkItem } from "./shared/features/sessions/model/session";
+import { parseGithubWorkItemUrl } from "./shared/features/sessions/model/sessionWorkItem";
 import { SyncTransfers } from "./sync-transfer";
 import { browseHostDirectories } from "./browse";
 import {
@@ -43,18 +43,18 @@ import {
   writeHostFile,
 } from "./workspace";
 import { WorkspaceCommands } from "./workspace-commands";
-import { discoverCodexModels } from "../src/integrations/harness/providers/codex/codexCatalog";
-import { discoverClaudeModels } from "../src/integrations/harness/providers/claude/claudeCatalog";
-import { discoverCursorModels } from "../src/integrations/harness/providers/cursor/cursorCatalog";
-import { discoverGrokModels } from "../src/integrations/harness/providers/grok/grokCatalog";
-import { discoverOpenCodeModels } from "../src/integrations/harness/providers/opencode/opencodeCatalog";
-import { discoverPiModels, discoverOmpModels } from "../src/integrations/harness/providers/pi/piCatalog";
-import { discoverFxModels } from "../src/integrations/harness/providers/fx/fxCatalog";
-import { discoverHermesModels } from "../src/integrations/harness/providers/hermes/hermesCatalog";
-import { discoverAntigravityModels } from "../src/integrations/harness/providers/antigravity/antigravityCatalog";
-import { discoverDevinModels } from "../src/integrations/harness/providers/devin/devinCatalog";
-import { discoverDshModels } from "../src/integrations/harness/providers/dsh/dshCatalog";
-import { setHarnessModels, type AgentModel } from "../src/features/sessions/model/models";
+import { discoverCodexModels } from "./shared/integrations/harness/providers/codex/codexCatalog";
+import { discoverClaudeModels } from "./shared/integrations/harness/providers/claude/claudeCatalog";
+import { discoverCursorModels } from "./shared/integrations/harness/providers/cursor/cursorCatalog";
+import { discoverGrokModels } from "./shared/integrations/harness/providers/grok/grokCatalog";
+import { discoverOpenCodeModels } from "./shared/integrations/harness/providers/opencode/opencodeCatalog";
+import { discoverPiModels, discoverOmpModels } from "./shared/integrations/harness/providers/pi/piCatalog";
+import { discoverFxModels } from "./shared/integrations/harness/providers/fx/fxCatalog";
+import { discoverHermesModels } from "./shared/integrations/harness/providers/hermes/hermesCatalog";
+import { discoverAntigravityModels } from "./shared/integrations/harness/providers/antigravity/antigravityCatalog";
+import { discoverDevinModels } from "./shared/integrations/harness/providers/devin/devinCatalog";
+import { discoverDshModels } from "./shared/integrations/harness/providers/dsh/dshCatalog";
+import { setHarnessModels, type AgentModel } from "./shared/features/sessions/model/models";
 import {
   resolveAntigravityBinary,
   resolveClaudeBinary,
@@ -68,7 +68,7 @@ import {
   resolveOmpBinary,
   resolveOpenCodeBinary,
   resolvePiBinary,
-} from "../src/integrations/harness/core/child";
+} from "./shared/integrations/harness/core/child";
 
 const exec = promisify(execFile);
 // Providers also add models server-side, without a CLI update.
@@ -423,15 +423,15 @@ export function createHostServer(
             break;
           }
           case "commands.dispatch":
-            result = engine.command(params, {
+            result = await engine.command(params, {
               device: engine.store.deviceName(token) ?? "Desktop",
             });
             break;
           case "attachments.upload":
-            result = writeAttachmentChunk(engine.store, params);
+            result = await writeAttachmentChunk(engine.store, params);
             break;
           case "attachments.read":
-            result = readAttachmentChunk(engine.store, params);
+            result = await readAttachmentChunk(engine.store, params);
             break;
           case "devices.revokeSelf":
             // Only the caller's own credential. Sessions and other devices

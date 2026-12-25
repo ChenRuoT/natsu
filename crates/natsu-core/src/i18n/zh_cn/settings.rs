@@ -737,6 +737,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Get the iPhone app on TestFlight", "在 TestFlight 上获取 iPhone 应用"),
     ("Get the iPhone app", "获取 iPhone 应用"),
     ("Pair phone", "配对手机"),
+    ("Show details in notifications", "在通知中显示详情"),
+    ("Phone notifications include the session title, project name and a reply excerpt. These pass through Expo’s push service and can appear on the lock screen.", "手机通知会包含会话标题、项目名称和回复摘要。这些内容会经过 Expo 推送服务，并可能显示在锁屏上。"),
     ("Your phones can reach this desktop.", "你的手机可以连接到此桌面端。"),
     ("Your phones can’t connect because this desktop isn’t accepting connections right now.", "此桌面端目前不接受连接，你的手机无法连接。"),
     ("Accept connections", "接受连接"),
@@ -812,4 +814,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Scan this in Natsu on your phone, or copy the link and open it there. The code works once.", "在手机上的 Natsu 中扫描此二维码，或复制链接并在手机上打开。配对码仅可使用一次。"),
     ("Phones paired with this machine", "与此机器配对的手机"),
     ("It disconnects right away and can’t reach this machine again until you pair it with a new code.", "它会立即断开连接，在你使用新配对码重新配对之前无法再连接到此机器。"),
+    ("Keep awake", "保持唤醒"),
+    ("Prevent the computer from sleeping while agents work. Agent keeps awake during active turns; On stays awake while Natsu is open.", "防止电脑在 Agent 工作时休眠。Agent 模式在活跃回合期间保持唤醒；开启模式在 Natsu 运行期间保持唤醒。"),
+    ("Agent", "Agent"),
 ];

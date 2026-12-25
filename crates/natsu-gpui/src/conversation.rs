@@ -1297,6 +1297,8 @@ impl Conversation {
             .as_ref()
             .and_then(|turn| turn.model_id.clone())
             .or_else(|| settings.model.clone());
+        // Only what the CLI reported, never the picked model.
+        let mut reported_model: Option<String> = None;
         let remote_client = self
             .is_remote()
             .then(|| self.remote_state.client.clone())
@@ -1427,6 +1429,7 @@ impl Conversation {
                         }
                         if let Some(model) = update.model {
                             turn_model_id = Some(model.clone());
+                            reported_model = Some(model.clone());
                             let name: SharedString = this
                                 .catalog
                                 .iter()
@@ -1639,7 +1642,10 @@ impl Conversation {
                                 if let Some(turn) = view.active_turn()
                                     && let Some(info) = view.turns.get_mut(&turn)
                                 {
-                                    info.model_id = model_id;
+                                    match &reported_model {
+                                        Some(id) => info.report_model(id),
+                                        None => info.model_id = model_id,
+                                    }
                                     info.stopped = stopped;
                                 }
                             });
@@ -3377,6 +3383,52 @@ impl Conversation {
                     .flex()
                     .items_center()
                     .gap(px(8.))
+                    .when_some(
+                        self.editing_last_turn.files_kept().map(str::to_owned),
+                        |d, notice| {
+                            d.child(
+                                div()
+                                    .id("edit-files-kept")
+                                    .role(Role::Button)
+                                    .aria_label(notice.clone())
+                                    .aria_description(tr("Dismiss"))
+                                    .max_w(px(420.))
+                                    .truncate()
+                                    .text_size(px(11.))
+                                    .text_color(content(0.6))
+                                    .child(notice)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.dismiss_files_kept(cx);
+                                    })),
+                            )
+                        },
+                    )
+                    .when(self.editing_last_turn.confirming(), |d| {
+                        d.child(
+                            div()
+                                .id("confirm-edit-turn")
+                                .role(Role::Button)
+                                .aria_label(tr("Replace & edit"))
+                                .text_size(px(11.))
+                                .text_color(gpui::rgb(ACCENT))
+                                .child(tr("Replace & edit"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.confirm_edit_turn(window, cx);
+                                })),
+                        )
+                        .child(
+                            div()
+                                .id("dismiss-edit-confirm")
+                                .role(Role::Button)
+                                .aria_label(tr("Cancel"))
+                                .text_size(px(11.))
+                                .text_color(content(0.6))
+                                .child(tr("Cancel"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.dismiss_edit_confirm(cx);
+                                })),
+                        )
+                    })
                     .when(self.editing_last_turn.pending(), |d| {
                         d.child(
                             div()

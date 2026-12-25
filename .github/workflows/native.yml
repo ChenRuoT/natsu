@@ -8,10 +8,12 @@ on:
       - 'crates/natsu-gpui/**'
       - 'crates/mobile-link/**'
       - 'vendor/gpui-pre*/**'
+      - 'assets/desktop/**'
       - 'scripts/*native*'
       - 'scripts/native-editor/**'
       - 'scripts/native-settings/**'
       - 'scripts/ci-changes.mjs'
+      - 'scripts/compile-macos-icon.sh'
       - '.config/nextest.toml'
       - '.github/workflows/native.yml'
       - '.github/workflows/native-release.yml'
@@ -22,10 +24,12 @@ on:
       - 'crates/natsu-gpui/**'
       - 'crates/mobile-link/**'
       - 'vendor/gpui-pre*/**'
+      - 'assets/desktop/**'
       - 'scripts/*native*'
       - 'scripts/native-editor/**'
       - 'scripts/native-settings/**'
       - 'scripts/ci-changes.mjs'
+      - 'scripts/compile-macos-icon.sh'
       - '.config/nextest.toml'
       - '.github/workflows/native.yml'
       - '.github/workflows/native-release.yml'
@@ -62,6 +66,7 @@ jobs:
       scripts: ${{ steps.diff.outputs.scripts }}
       core: ${{ steps.diff.outputs.core }}
       gpui: ${{ steps.diff.outputs.gpui }}
+      macos_icon: ${{ steps.diff.outputs.macos_icon }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,6 +99,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm run native:test:dev
 
+  macos-icon:
+    name: macOS app icon
+    needs: changes
+    if: needs.changes.outputs.macos_icon == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # Fails the check if AppIcon.icon stops compiling. The artifact is the
+      # Assets.car to commit as the release fallback when the icon changes.
+      - run: bash scripts/compile-macos-icon.sh --strict
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-assets-car
+          path: assets/desktop/Assets.car
+          if-no-files-found: error
+
   core:
     name: Core (${{ matrix.os }})
     needs: changes
@@ -113,9 +136,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/natsu-gpui
-          key: native-core
+          key: native-core-v2
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
@@ -164,9 +186,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/natsu-gpui
-          key: native-desktop-${{ matrix.name }}
+          key: native-desktop-${{ matrix.name }}-v2
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
@@ -214,7 +235,6 @@ jobs:
           workspaces: crates/natsu-gpui
           key: native-desktop-linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: true
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest

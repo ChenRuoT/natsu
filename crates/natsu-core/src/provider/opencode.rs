@@ -734,7 +734,7 @@ fn catalog_row(id: &str, row: &Value, provider: Option<&str>, agents: &[Value]) 
 }
 pub(super) fn rewind(
     request: &Request,
-    _before_turn: Option<&str>,
+    target: rewind::RewindTarget<'_>,
 ) -> Result<String, rewind::RewindError> {
     let cancel = AtomicBool::new(false);
     let session = request
@@ -752,6 +752,21 @@ pub(super) fn rewind(
         &client.path(&format!("/session/{}/message", client::encode(session))),
         None,
     )?;
+    let message = select_rewind_message(&messages, target)?;
+    let result = client.revert(session, &message);
+    result.map_err(|message| rewind::RewindError {
+        message,
+        provider_may_have_changed: true,
+    })?;
+    // A reverted history must never be resumed by the old warm generation.
+    drop(server);
+    Ok(session.into())
+}
+
+fn select_rewind_message(
+    messages: &Value,
+    target: rewind::RewindTarget<'_>,
+) -> Result<String, String> {
     let mut candidates: Vec<_> = messages
         .as_array()
         .into_iter()
@@ -761,6 +776,7 @@ pub(super) fn rewind(
             if info["role"] == "user" || info["type"] == "user" {
                 info["id"]
                     .as_str()
+                    .filter(|id| !id.trim().is_empty())
                     .map(|id| (id.to_owned(), info["time"]["created"].as_f64()))
             } else {
                 None
@@ -770,18 +786,13 @@ pub(super) fn rewind(
     if candidates.iter().all(|(_, time)| time.is_some()) {
         candidates.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
     }
-    let message = candidates
-        .last()
-        .map(|(id, _)| id)
-        .ok_or("OpenCode did not expose the last user message")?;
-    let result = client.revert(session, message);
-    result.map_err(|message| rewind::RewindError {
-        message,
-        provider_may_have_changed: true,
-    })?;
-    // A reverted history must never be resumed by the old warm generation.
-    drop(server);
-    Ok(session.into())
+    if let Some(exact) = target.before_turn.filter(|id| !id.trim().is_empty()) {
+        if candidates.iter().any(|(id, _)| id == exact) {
+            return Ok(exact.to_owned());
+        }
+    }
+    let ids: Vec<_> = candidates.into_iter().map(|(id, _)| id).collect();
+    target.pick(&ids).map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -890,5 +901,34 @@ mod tests {
             .find(|(key, _)| *key == "OPENCODE_PASSWORD")
             .and_then(|(_, value)| value);
         assert_eq!(sent, Some(std::ffi::OsStr::new("inherited")));
+    }
+
+    #[test]
+    fn rewind_message_is_picked_by_exact_id_or_by_age() {
+        let messages = json!([
+            {"info": {"id": "m2", "role": "user", "time": {"created": 200.0}}},
+            {"info": {"id": "a1", "role": "assistant", "time": {"created": 150.0}}},
+            {"info": {"id": "m1", "role": "user", "time": {"created": 100.0}}},
+            {"info": {"id": "m3", "role": "user", "time": {"created": 300.0}}}
+        ]);
+        let pick = |before_turn, index| {
+            let position = Some(rewind::UserPosition { index, total: 3 });
+            select_rewind_message(
+                &messages,
+                rewind::RewindTarget {
+                    before_turn,
+                    position,
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(pick(None, 0), "m1");
+        assert_eq!(pick(None, 1), "m2");
+        assert_eq!(pick(None, 2), "m3");
+        assert_eq!(pick(Some("m1"), 2), "m1");
+        assert_eq!(
+            select_rewind_message(&messages, rewind::RewindTarget::default()).unwrap(),
+            "m3"
+        );
     }
 }

@@ -9,7 +9,10 @@ use gpui::{
     AnyElement, App, Bounds, Hsla, PathBuilder, Pixels, Point, Window, div, fill, point,
     prelude::*, px, size,
 };
-use natsu_core::{i18n::locale, usage::statistics::Format};
+use natsu_core::{
+    i18n::locale,
+    usage::{forecast::BurndownPoint, statistics::Format},
+};
 
 /// The plot's side edges; the left one matches Statistics' trend.
 pub(super) const LEFT: f32 = 44.;
@@ -174,6 +177,36 @@ pub(super) fn line(
     trace(&mut path, origin, points);
     if let Ok(path) = path.build() {
         window.paint_path(path, color);
+    }
+}
+
+/// How a line looks where nothing was recorded.
+pub(super) fn unrecorded(color: Hsla) -> Hsla {
+    color.opacity(0.4)
+}
+
+/// The stretches of `points` recorded without a gap, in order.
+pub(super) fn stretches(points: &[BurndownPoint]) -> impl Iterator<Item = &[BurndownPoint]> {
+    points.chunk_by(|a, b| !a.unrecorded_until(b))
+}
+
+/// A line through a cycle's readings: solid where they follow each other, thin
+/// and faint from the last one before a gap to the first one after it.
+pub(super) fn measured_line(
+    origin: Point<Pixels>,
+    points: &[BurndownPoint],
+    spot: impl Fn(&BurndownPoint) -> (f32, f32),
+    color: Hsla,
+    window: &mut Window,
+) {
+    let mut before: Option<(f32, f32)> = None;
+    for stretch in stretches(points) {
+        let spots: Vec<_> = stretch.iter().map(&spot).collect();
+        if let Some(from) = before {
+            line(origin, &[from, spots[0]], 1., unrecorded(color), window);
+        }
+        line(origin, &spots, 2., color, window);
+        before = spots.last().copied();
     }
 }
 

@@ -73,14 +73,16 @@ Swarm 是与 Orchestrator 并列的独立功能：一组 CLI Agent 围绕一个�
 | `respond` / `answer` | 代成员处理审批和提问；成员从不直接询问用户 |
 | `finish` | 结束 Swarm |
 
-## 源码与验证
+## 源码与验证（已移除的 Tauri 版）
 
-- 核心是纯函数：[core.ts](../src/features/swarm/model/core.ts)（投递、唤醒、调度、计量表、提示词、看板文件）、[plan.ts](../src/features/swarm/model/plan.ts)（方案校验与提示词）、[preferences.ts](../src/features/swarm/model/preferences.ts)（角色偏好模型存储与快照解析）、[types.ts](../src/features/swarm/model/types.ts)。
-- 引擎 [engine.ts](../src/features/swarm/model/engine.ts)：回合循环、边界检查、主会话唤醒、控制动作、持久化；[team.ts](../src/features/swarm/model/team.ts) 把 Swarm 投影成侧栏和标签页共用的 `AgentTeam`。
-- 界面：[SwarmCard.tsx](../src/features/swarm/ui/SwarmCard.tsx)（方案编辑与运行卡）和 [SwarmBoard.tsx](../src/features/swarm/ui/SwarmBoard.tsx)（看板）。
-- Rust：[swarm.rs](../src-tauri/src/swarm.rs)（`swarm_runs` 表、侧栏索引、看板文件；删除主会话时一并删除，删除成员会话时将其退役）、[control_cli.rs](../src-tauri/src/control_cli.rs)（`swarm` 模式）、[swarm_stdio.rs](../src-tauri/src/control_cli/swarm_stdio.rs)（MCP）。`swarm` 命名空间复用主会话的控制授权。
-- 测试：core/plan/engine 单元测试（模拟宿主与存储，覆盖投递、调度、越界停止、回合结束时的检出检查、合并守卫、请求幂等和保存失败暂停）；Rust 的 [checkpoint/worker.rs](../src-tauri/src/checkpoint/worker.rs) 测试覆盖检出比较与合并；[浏览器测试](../tests/browser/swarm-board.spec.ts) 覆盖窄屏发帖、筛选、折叠、追加回合、宽窄布局和方案编辑。
-- [真实模型测试](../scripts/swarm-live/swarm.live.ts) 用生产 `SwarmEngine`、真实 CLI 成员、脚本化主会话和临时 Git 项目跑一轮：两位作者按[规格](../scripts/swarm-live/fixture.ts)并行实现，一位只读 verifier 关注两者并对照规格检查，通过后主会话合并并结束，最后用成员看不到的检查项评估结果。它不在常规测试中运行，见该目录的 README。
+Tauri 桌面版已于 2026 年 12 月移除，以下链接指向标签 `tauri-final`，供对照行为。现行实现见 [GPUI 原生实现](#gpui-原生实现)。
+
+- 核心是纯函数：[core.ts](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/features/swarm/model/core.ts)（投递、唤醒、调度、计量表、提示词、看板文件）、[plan.ts](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/features/swarm/model/plan.ts)（方案校验与提示词）、[preferences.ts](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/features/swarm/model/preferences.ts)（角色偏好模型存储与快照解析）、[types.ts](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/features/swarm/model/types.ts)。
+- 引擎 [engine.ts](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/features/swarm/model/engine.ts)：回合循环、边界检查、主会话唤醒、控制动作、持久化；[team.ts](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/features/swarm/model/team.ts) 把 Swarm 投影成侧栏和标签页共用的 `AgentTeam`。
+- 界面：[SwarmCard.tsx](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/features/swarm/ui/SwarmCard.tsx)（方案编辑与运行卡）和 [SwarmBoard.tsx](https://github.com/ChenRuoT/natsu/blob/tauri-final/src/features/swarm/ui/SwarmBoard.tsx)（看板）。
+- Rust：[swarm.rs](https://github.com/ChenRuoT/natsu/blob/tauri-final/src-tauri/src/swarm.rs)（`swarm_runs` 表、侧栏索引、看板文件；删除主会话时一并删除，删除成员会话时将其退役）、[control_cli.rs](https://github.com/ChenRuoT/natsu/blob/tauri-final/src-tauri/src/control_cli.rs)（`swarm` 模式）、[swarm_stdio.rs](https://github.com/ChenRuoT/natsu/blob/tauri-final/src-tauri/src/control_cli/swarm_stdio.rs)（MCP）。`swarm` 命名空间复用主会话的控制授权。
+- 测试：core/plan/engine 单元测试（模拟宿主与存储，覆盖投递、调度、越界停止、回合结束时的检出检查、合并守卫、请求幂等和保存失败暂停）；Rust 的 [checkpoint/worker.rs](https://github.com/ChenRuoT/natsu/blob/tauri-final/src-tauri/src/checkpoint/worker.rs) 测试覆盖检出比较与合并；[浏览器测试](https://github.com/ChenRuoT/natsu/blob/tauri-final/tests/browser/swarm-board.spec.ts) 覆盖窄屏发帖、筛选、折叠、追加回合、宽窄布局和方案编辑。
+- [真实模型测试](https://github.com/ChenRuoT/natsu/blob/tauri-final/scripts/swarm-live/swarm.live.ts) 用生产 `SwarmEngine`、真实 CLI 成员、脚本化主会话和临时 Git 项目跑一轮：两位作者按[规格](https://github.com/ChenRuoT/natsu/blob/tauri-final/scripts/swarm-live/fixture.ts)并行实现，一位只读 verifier 关注两者并对照规格检查，通过后主会话合并并结束，最后用成员看不到的检查项评估结果。它不在常规测试中运行，见该目录的 README。
 
 界面说明见 [Swarm 界面设计](swarm-design.md)。
 

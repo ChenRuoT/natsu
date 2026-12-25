@@ -38,18 +38,58 @@ pub fn supports_rewind(kind: Kind) -> bool {
     matches!(kind, Kind::Codex | Kind::Pi | Kind::Omp | Kind::OpenCode)
 }
 
+/// A user message's place among the user messages of a chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UserPosition {
+    pub index: usize,
+    pub total: usize,
+}
+
+/// The user message to rewind to: the provider's own turn id where it has one,
+/// else its position. The default is the provider's last user message.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RewindTarget<'a> {
+    pub before_turn: Option<&'a str>,
+    pub position: Option<UserPosition>,
+}
+
+impl RewindTarget<'_> {
+    fn is_last(&self) -> bool {
+        self.position.is_none_or(|at| at.index + 1 >= at.total)
+    }
+
+    /// Match the position with the provider's own user messages. Steers, failed
+    /// sends and compaction can make the two lists differ; then a position
+    /// could name another message, so only the last one is accepted.
+    pub(super) fn pick<'e>(&self, entries: &'e [String]) -> Result<&'e str, String> {
+        let entry = match self.position {
+            Some(at) if !self.is_last() => {
+                if entries.len() != at.total {
+                    return Err(format!(
+                        "The provider's history has {} user messages and this chat has {}, so an earlier one cannot be matched safely. You can still edit the last message.",
+                        entries.len(),
+                        at.total
+                    ));
+                }
+                entries.get(at.index)
+            }
+            _ => entries.last(),
+        };
+        entry
+            .map(String::as_str)
+            .ok_or_else(|| "No user message to edit".into())
+    }
+}
+
 /// Runs on a worker, after the caller has reserved its conversation. Returns the
 /// provider binding to persist with the confirmed local truncation. Pi forks to
 /// a new session; Codex keeps the current thread. No prompt is sent here.
-pub fn rewind_last_turn(
-    request: Request,
-    before_turn: Option<&str>,
-) -> Result<String, RewindError> {
+pub fn rewind_turn(request: Request, target: RewindTarget<'_>) -> Result<String, RewindError> {
     if !supports_rewind(request.kind) || request.settings.text_only {
-        return Err("This provider does not support editing the last turn".into());
+        return Err("This provider does not support editing messages".into());
     }
     if request.kind == Kind::OpenCode {
-        return super::opencode::rewind(&request, before_turn);
+        return super::opencode::rewind(&request, target);
     }
     let session = request
         .provider_id
@@ -88,7 +128,8 @@ pub fn rewind_last_turn(
             return Err("Stop the current turn before editing the last message".into());
         }
         let messages = rpc.call("get_fork_messages", json!({}))?;
-        let entry = last_fork_entry(&messages)?;
+        let entries = fork_entries(&messages);
+        let entry = target.pick(&entries)?;
         let fork = rpc.call("fork", json!({"entryId":entry}))?;
         if fork["cancelled"] == true {
             return Err("Edit cancelled".into());
@@ -113,8 +154,10 @@ pub fn rewind_last_turn(
     {
         return Err("Stop the current turn before editing the last message".into());
     }
-    let before_turn = if let Some(id) = before_turn.filter(|id| !id.trim().is_empty()) {
+    let before_turn = if let Some(id) = target.before_turn.filter(|id| !id.trim().is_empty()) {
         id.to_owned()
+    } else if !target.is_last() {
+        return Err("Codex did not expose an exact user turn to edit".into());
     } else {
         let page = rpc.call(
             "thread/turns/list",
@@ -140,15 +183,15 @@ pub fn rewind_last_turn(
     Ok(session.into())
 }
 
-fn last_fork_entry(data: &Value) -> Result<String, String> {
+fn fork_entries(data: &Value) -> Vec<String> {
     data["messages"]
         .as_array()
         .into_iter()
         .flatten()
-        .rev()
-        .find_map(|item| item["entryId"].as_str().filter(|id| !id.trim().is_empty()))
+        .filter_map(|item| item["entryId"].as_str())
+        .filter(|id| !id.trim().is_empty())
         .map(str::to_owned)
-        .ok_or_else(|| "No user message to edit".into())
+        .collect()
 }
 fn pi_binding(state: &Value) -> Option<String> {
     let id = state["sessionId"]
@@ -270,14 +313,28 @@ mod tests {
         }
     }
     #[test]
-    fn pi_fork_uses_the_last_valid_user_entry_and_rejects_missing_entries() {
-        assert_eq!(
-            last_fork_entry(&json!({"messages":[{"entryId":"first"},{"entryId":"last"},{}]}))
-                .unwrap(),
-            "last"
+    fn position_is_trusted_only_when_both_histories_have_the_same_messages() {
+        let entries = fork_entries(
+            &json!({"messages":[{"entryId":"first"},{"entryId":"second"},{"entryId":"last"},{}]}),
         );
-        assert!(last_fork_entry(&json!({"messages":[]})).is_err());
-        assert!(last_fork_entry(&json!([])).is_err());
+        let pick = |index, total| {
+            RewindTarget {
+                before_turn: None,
+                position: Some(UserPosition { index, total }),
+            }
+            .pick(&entries)
+            .map(str::to_owned)
+        };
+        assert_eq!(pick(0, 3).unwrap(), "first");
+        assert_eq!(pick(1, 3).unwrap(), "second");
+        assert_eq!(pick(2, 3).unwrap(), "last");
+        // The chat holds a message the provider never got, or the reverse.
+        assert!(pick(1, 4).is_err());
+        assert!(pick(0, 2).is_err());
+        assert_eq!(pick(3, 4).unwrap(), "last");
+        assert_eq!(RewindTarget::default().pick(&entries).unwrap(), "last");
+        assert!(RewindTarget::default().pick(&[]).is_err());
+        assert!(fork_entries(&json!([])).is_empty());
     }
     #[test]
     fn pi_binding_never_persists_a_session_file_as_an_id() {

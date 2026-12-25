@@ -1011,12 +1011,12 @@ impl Inbox {
                                     },
                                     "external-link",
                                 )
-                                .when(item.url.is_empty(), |d| d.opacity(0.4))
+                                .when(!super::is_http_url(&item.url), |d| d.opacity(0.4))
                                 .on_click({
                                     let url = item.url.clone();
                                     move |_, _, cx| {
-                                        if !url.is_empty() {
-                                            cx.open_url(&url);
+                                        if super::is_http_url(&url) {
+                                            cx.open_url(url.trim());
                                         }
                                     }
                                 }),
@@ -1363,8 +1363,8 @@ impl Inbox {
                     .on_click({
                         let url = comment.url.clone();
                         move |_, _, cx| {
-                            if !url.is_empty() {
-                                cx.open_url(&url);
+                            if super::is_http_url(&url) {
+                                cx.open_url(url.trim());
                             }
                         }
                     }),
@@ -1740,8 +1740,8 @@ impl Inbox {
                                                     ),
                                             )
                                             .on_click(move |_, _, cx| {
-                                                if !url.is_empty() {
-                                                    cx.open_url(&url);
+                                                if super::is_http_url(&url) {
+                                                    cx.open_url(url.trim());
                                                 }
                                             }),
                                     ),
@@ -2110,13 +2110,13 @@ impl Inbox {
                         let color: Hsla = if matches!(state.as_str(), "success" | "neutral" | "skipped") { rgb(0x4ade80).into() }
                             else if matches!(state.as_str(), "failure" | "failed" | "error" | "timed_out" | "cancelled" | "action_required") { rgb(0xf87171).into() }
                             else { rgb(0xfbbf24).into() };
-                        let url = check.url.clone();
+                        let url = check.url.clone().filter(|url| super::is_http_url(url));
                         div().id(("inbox-check", ix)).py(px(12.)).border_b_1().border_color(content(0.07)).flex().items_center().gap(px(10.))
                             .child(icon(if state == "success" { "check-circle" } else { "circle-dot" }, 15.).text_color(color))
                             .child(div().flex_1().min_w_0().child(div().text_size(px(12.)).text_color(content(0.85)).child(check.name.clone()))
                                 .child(div().text_size(px(11.)).text_color(content(0.4)).child(check.workflow.clone())))
                             .child(div().text_size(px(11.)).text_color(color).child(check.state.replace('_', " ").to_lowercase()))
-                            .when(url.is_some(), |d| d.child(action(format!("inbox-check-link-{ix}"), tr("Details ↗")).on_click(move |_, _, cx| { if let Some(url) = &url { cx.open_url(url); } })))
+                            .when_some(url, |d, url| d.child(action(format!("inbox-check-link-{ix}"), tr("Details ↗")).on_click(move |_, _, cx| cx.open_url(url.trim()))))
                     }))
             }).into_any_element()
     }

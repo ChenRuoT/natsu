@@ -3,9 +3,8 @@
 `crates/natsu-core` and `crates/natsu-gpui` implement Natsu's Rust + GPUI
 desktop application, Natsu's only desktop app on Windows 11 and macOS (Linux
 secondary). Milestones M0–M4 are complete and the M5 acceptance checks are still
-open. The legacy Tauri implementation in `src/` and `src-tauri/` is pending
-removal and takes no further work. Until it is removed, use it only as a
-behavioral reference (**ADR-4**).
+open. The former Tauri implementation was removed in December 2026 (**ADR-4**); its
+last version is at the tag `tauri-final`.
 
 ## Code layout
 
@@ -17,7 +16,7 @@ behavioral reference (**ADR-4**).
 | `scripts/dev-native.mjs` | Development build and manual restart runner |
 | `scripts/build-native.mjs` | Optimized build, parallel nextest/cargo test runner, and macOS bundling |
 | `scripts/package-native.mjs`, `scripts/native-installer.nsi` | Cross-platform native packaging (NSIS, DMG, AppImage, `.deb`, `.rpm`) |
-| `scripts/native-editor/`, `scripts/native-settings/` | Generators for embedded JavaScript assets |
+| `scripts/native-editor/`, `scripts/native-settings/` | Sources and generators for embedded JavaScript assets |
 | `vendor/gpui-pre*/` | Pinned `gpui-pre 0.3.9` framework and minimal platform patches |
 
 `natsu-core` has no Tauri or GPUI dependency. Keep provider, storage,
@@ -54,12 +53,8 @@ cutover (full details in Section 5 of
   retaining `host/`, `mobile/`, `crates/mobile-link/`, MIT dual copyright, and
   all third-party notices in [NOTICE](../../NOTICE)).
   **Update, 2026-12-23:** the owner decided to start the removal early, before
-  M5 sign-off. The M5 acceptance and dogfooding conditions are not yet met and
-  stay open. Nothing has been deleted yet; the removal will be planned in a
-  separate issue. It must first deal with what other surfaces still use: the `src/`
-  modules imported by `host/`, `scripts/` and `tests/mobile/`, the icons under
-  `src-tauri/` used by the GPUI build, and the `src/` and `src-tauri/` sources
-  that native tests read with `include_str!`.
+  M5 sign-off, and it was completed the same month (issue #239). The M5
+  acceptance and dogfooding conditions are not yet met and stay open.
 
 ## Rendering and responsiveness
 
@@ -69,9 +64,12 @@ identities, bounded blocks and virtualized layout; streaming updates should
 preserve the reader's position. Cancellation must remain responsive under load.
 
 The editor embeds generated analysis and formatting bundles. After changing their
-source services or dependencies, run `npm ci` and `npm run build` inside
-`scripts/native-editor/`. Generated bundles and their license notices belong
-in the repository.
+sources or dependencies, run `npm ci` and `npm run build` inside
+`scripts/native-editor/`. The arcade games and composer runner come from
+`scripts/native-settings/arcade/`; rebuild them from the repository root with
+`node scripts/native-settings/build-arcade.mjs`. Generated bundles and their license
+notices belong in the repository. Edit syntax colours directly in
+`crates/natsu-gpui/assets/editor-palettes.json`.
 
 ## Framework patches
 

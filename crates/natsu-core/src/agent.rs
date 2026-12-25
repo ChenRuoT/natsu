@@ -169,15 +169,25 @@ pub struct TurnInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joined_turn: Option<usize>,
     pub provider_turn_id: Option<String>,
+    /// The recording of this turn's file changes in `checkpoint::Store`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkpoint_turn_id: Option<String>,
     pub provider: String,
     pub model: String,
+    /// The id picked for the turn, which can be an alias such as `opus`.
     pub model_id: Option<String>,
+    /// The concrete model the CLI reported running for an alias.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolved_model: Option<String>,
     pub duration_ms: u64,
     /// Distinguishes a measured zero from a legacy turn without timing.
     pub duration_known: bool,
     pub started_at: Option<u64>,
     pub completed_at: Option<u64>,
     pub metrics: Option<TurnMetrics>,
+    /// What its subagents used, by model. `metrics` leaves them out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub subagents: Vec<SubagentUsage>,
     /// The user or a Mono stopped this turn. Native stops leave no transcript
     /// row, so completion reports read this after a reload or restart.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -186,6 +196,18 @@ pub struct TurnInfo {
 impl TurnInfo {
     pub fn has_duration(&self) -> bool {
         self.duration_known || self.duration_ms > 0
+    }
+    /// Record the model the CLI says it runs. Claude names the concrete model
+    /// behind a picked alias, so both are kept; the others report the id in
+    /// the terms it was picked by.
+    pub fn report_model(&mut self, id: &str) {
+        if self.provider == "claude" && self.model_id.is_some() {
+            // `claude-opus-5-5[1m]` is the same model with a larger window.
+            let id = id.split('[').next().unwrap_or(id);
+            self.resolved_model = Some(id.into());
+        } else {
+            self.model_id = Some(id.into());
+        }
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -214,6 +236,34 @@ impl TurnMetrics {
             || self.cache_read_tokens > 0
             || self.cache_write_tokens > 0
             || self.cache_hit_percent.is_some()
+    }
+}
+/// What one model used in a turn's subagents.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SubagentUsage {
+    /// `None` for the model of the turn itself.
+    pub model: Option<String>,
+    pub metrics: TurnMetrics,
+}
+impl SubagentUsage {
+    /// Add `used` to the entry of its model.
+    pub fn add(list: &mut Vec<Self>, model: Option<&str>, used: TurnMetrics) {
+        let at = list
+            .iter()
+            .position(|entry| entry.model.as_deref() == model)
+            .unwrap_or_else(|| {
+                list.push(Self {
+                    model: model.map(str::to_owned),
+                    ..Default::default()
+                });
+                list.len() - 1
+            });
+        let metrics = &mut list[at].metrics;
+        metrics.input_tokens += used.input_tokens;
+        metrics.output_tokens += used.output_tokens;
+        metrics.cache_read_tokens += used.cache_read_tokens;
+        metrics.cache_write_tokens += used.cache_write_tokens;
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -274,4 +324,29 @@ pub struct Question {
 pub struct Control {
     pub id: String,
     pub decision: Decision,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reported_claude_model_keeps_the_picked_alias() {
+        let turn = |provider: &str, id: Option<&str>| TurnInfo {
+            provider: provider.into(),
+            model_id: id.map(str::to_owned),
+            ..Default::default()
+        };
+        let mut claude = turn("claude", Some("opus"));
+        claude.report_model("claude-opus-5-5[1m]");
+        assert_eq!(claude.model_id.as_deref(), Some("opus"));
+        assert_eq!(claude.resolved_model.as_deref(), Some("claude-opus-5-5"));
+        // With no pick there is no alias to keep.
+        for provider in ["claude", "codex"] {
+            let mut default = turn(provider, None);
+            default.report_model("model-a");
+            assert_eq!(default.model_id.as_deref(), Some("model-a"));
+            assert_eq!(default.resolved_model, None);
+        }
+    }
 }

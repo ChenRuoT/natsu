@@ -9,7 +9,7 @@ import { hostProviders } from "./providers";
 import {
   acquireHarnessBridge,
   configureChildBackend,
-} from "../src/integrations/harness/core/child";
+} from "./shared/integrations/harness/core/child";
 
 const fixture = `const http = require('node:http');
 const args = process.argv.slice(2);
@@ -81,7 +81,7 @@ afterAll(async () => {
 
 it("runs an OpenCode session through the host HTTP and SSE bridge", async () => {
   const project = await engine.openProject(directory);
-  const { sessionId } = engine.command({
+  const { sessionId } = await engine.command({
     type: "create",
     commandId: "create-opencode",
     projectId: project.id,
@@ -89,7 +89,7 @@ it("runs an OpenCode session through the host HTTP and SSE bridge", async () => 
     model: "opencode:openai/fixture-model",
     runtimeMode: "supervised",
   });
-  engine.command({
+  await engine.command({
     type: "send",
     commandId: "send-opencode",
     sessionId,

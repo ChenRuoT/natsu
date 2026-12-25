@@ -1,4 +1,5 @@
 use super::*;
+use crate::provider::UserPosition;
 use crate::store::EditSnapshot;
 
 impl Store {
@@ -40,6 +41,7 @@ impl Store {
         &self,
         id: i64,
         expected: &[Row],
+        target_row: Option<usize>,
         turn_id: Option<&str>,
     ) -> Result<EditSnapshot, String> {
         self.shared_writable()?;
@@ -50,7 +52,7 @@ impl Store {
             .find(|s| s.id == id)
             .ok_or("Conversation no longer exists")?;
         if !crate::provider::supports_rewind(crate::provider::Kind::from_id(&session.provider)) {
-            return Err("This provider does not support editing the last turn".into());
+            return Err("This provider does not support editing messages".into());
         }
         let blocks = self.shared_blocks(id)?;
         if self
@@ -64,29 +66,53 @@ impl Store {
         if rows != expected {
             return Err("Conversation changed; reopen it before editing".into());
         }
-        let latest = blocks
-            .iter()
-            .rposition(|b| b["role"] == "user" && b["internal"] != true && b["draft"] != true)
-            .ok_or("No user message to edit")?;
-        let block = &blocks[latest];
+        let target = match target_row {
+            Some(row_index) => {
+                let mut offset = 0;
+                let mut found = None;
+                for (index, candidate) in blocks.iter().enumerate() {
+                    let count = blocks::project(std::slice::from_ref(candidate))?.len();
+                    if offset == row_index
+                        && candidate["role"] == "user"
+                        && candidate["internal"] != true
+                        && candidate["draft"] != true
+                    {
+                        found = Some(index);
+                        break;
+                    }
+                    offset += count;
+                }
+                found.ok_or("Selected message is not an editable user turn")?
+            }
+            None => blocks
+                .iter()
+                .rposition(|b| b["role"] == "user" && b["internal"] != true && b["draft"] != true)
+                .ok_or("No user message to edit")?,
+        };
+        let block = &blocks[target];
         if ["secondOpinion", "noteCard", "ciContext"]
             .iter()
             .any(|field| !block[*field].is_null())
         {
             return Err("This contextual user message cannot be edited".into());
         }
+        let settings = self.agent_settings(id)?.unwrap_or_default();
+        let target_row_start = blocks::project(&blocks[..target])?.len();
+        let resolved_turn_id =
+            super::super::edit::turn_info(&rows, &settings.turns, target_row_start)
+                .and_then(|info| info.provider_turn_id.as_deref());
         let provider_turn_id = block["providerTurnId"]
             .as_str()
             .or(turn_id)
+            .or(resolved_turn_id)
             .filter(|id| !id.trim().is_empty())
             .map(str::to_owned);
-        let settings = self.agent_settings(id)?.unwrap_or_default();
-        let mut first = latest;
+        let mut first = target;
         if session.provider == "codex" {
             let exact = provider_turn_id
                 .as_deref()
                 .ok_or("Codex did not expose an exact user turn to edit")?;
-            for index in (0..latest).rev() {
+            for index in (0..target).rev() {
                 let prior = &blocks[index];
                 if prior["role"] == "user" {
                     if prior["providerTurnId"].as_str() != Some(exact) {
@@ -102,7 +128,7 @@ impl Store {
                     super::super::edit::codex_turn_start(&rows, &settings, exact)
                 {
                     let mut offset = 0;
-                    for (index, candidate) in blocks.iter().enumerate().take(latest + 1) {
+                    for (index, candidate) in blocks.iter().enumerate().take(target + 1) {
                         if offset == row_start
                             && candidate["role"] == "user"
                             && candidate["internal"] != true
@@ -129,6 +155,19 @@ impl Store {
             }
         }
         let start = blocks::project(&blocks[..first])?.len();
+        let users = |blocks: &[Value]| {
+            blocks
+                .iter()
+                .filter(|b| b["role"] == "user" && b["internal"] != true && b["draft"] != true)
+                .count()
+        };
+        let position = UserPosition {
+            index: users(&blocks[..first]),
+            total: users(&blocks),
+        };
+        // Receipts live in the blocks here, not in the saved settings.
+        let checkpoint_turns =
+            super::super::edit::replaced_checkpoints(&rows, &project_turns(&blocks)?, start);
         let mut prompt = block["text"].as_str().unwrap_or("").to_owned();
         if block["natsu"] == true || block["monocode"] == true {
             prompt = format!("/operator {prompt}");
@@ -152,9 +191,11 @@ impl Store {
         }
         Ok(EditSnapshot {
             start,
+            position,
             prompt,
             attachments,
             provider_turn_id,
+            checkpoint_turns,
             provider_id: session.provider_id.ok_or("No provider session to edit")?,
             account_id: settings.account.id,
             cwd: settings.worktree_cwd.unwrap_or(session.cwd),
@@ -312,6 +353,33 @@ mod tests {
         assert_eq!(
             store.follow_ups(id).unwrap().messages[0].text,
             "New queued prompt"
+        );
+    }
+    #[test]
+    fn shared_store_prepares_and_truncates_an_earlier_user_turn() {
+        let blocks = json!([
+            {"id":"u1","role":"user","text":"First","providerTurnId":"t1","checkpointTurnId":"cp1"},
+            {"id":"a1","role":"assistant","text":"Answer 1"},
+            {"id":"u2","role":"user","text":"Second","providerTurnId":"t2","checkpointTurnId":"cp2"},
+            {"id":"a2","role":"assistant","text":"Answer 2"},
+            {"id":"u3","role":"user","text":"Third","providerTurnId":"t3","checkpointTurnId":"cp3"},
+            {"id":"a3","role":"assistant","text":"Answer 3"}
+        ]);
+        let (mut store, id) = fixture(blocks.clone());
+        let rows = store.load(id).unwrap().rows;
+        let edit = store.prepare_edit_turn(id, &rows, Some(2), None).unwrap();
+        assert_eq!(edit.start, 2);
+        assert_eq!(edit.position, UserPosition { index: 1, total: 3 });
+        assert_eq!(edit.prompt, "Second");
+        assert_eq!(edit.provider_turn_id.as_deref(), Some("t2"));
+        assert_eq!(
+            edit.checkpoint_turns,
+            Some(vec!["cp2".to_owned(), "cp3".to_owned()])
+        );
+        store.finish_edit_last_turn(id, &edit, "thread").unwrap();
+        assert_eq!(
+            store.shared_blocks(id).unwrap(),
+            blocks.as_array().unwrap()[..2]
         );
     }
 }

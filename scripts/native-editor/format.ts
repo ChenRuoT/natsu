@@ -1,4 +1,4 @@
-// Bundle the same Prettier version, parsers and defaults as shared/lib/format.ts.
+// Prettier with its default options.
 import { formatWithCursor } from "prettier/standalone";
 import * as estree from "prettier/plugins/estree";
 import * as babel from "prettier/plugins/babel";

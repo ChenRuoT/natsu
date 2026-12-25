@@ -1,4 +1,5 @@
 {
+  // Shared base; host/tsconfig.json extends it.
   "compilerOptions": {
     "target": "ES2020",
     "useDefineForClassFields": true,
@@ -12,7 +13,6 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
-    "jsx": "react-jsx",
 
     /* Linting */
     "strict": true,
@@ -20,7 +20,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"],
-  "exclude": ["src/**/*.test.ts"],
-  "references": [{ "path": "./tsconfig.node.json" }]
+  "files": []
 }

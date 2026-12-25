@@ -167,6 +167,23 @@ impl Store {
             .unwrap_or_default())
     }
 
+    /// Put the files changed by these turns, given oldest first, back as they
+    /// were when the first one began. Work from earlier turns and the user's
+    /// own edits stay. It refuses, touching nothing, when the turns were not
+    /// all recorded or a file they changed was also edited outside them.
+    pub fn restore_before_turns(
+        &self,
+        session_id: &str,
+        cwd: &str,
+        turn_ids: &[String],
+    ) -> Result<(), String> {
+        validate_id(session_id, "session")?;
+        for id in turn_ids {
+            validate_id(id, "turn")?;
+        }
+        self.restore_turns(session_id, cwd, turn_ids)
+    }
+
     pub fn keep(
         &self,
         session_id: &str,
@@ -232,6 +249,12 @@ impl Store {
         let mut turn = RecordedTurn {
             id: id.into(),
             before: pending.as_ref().and_then(|turn| turn.before.clone()),
+            // Finishing the interrupted turn above captured the files as they
+            // are now.
+            start: pending
+                .as_ref()
+                .and(review.latest.as_ref())
+                .and_then(|turn| turn.after.clone()),
             after: None,
             head: if let Some(pending) = &pending {
                 pending.head.clone()
@@ -273,6 +296,11 @@ impl Store {
                 Ok(before.clone())
             } else {
                 let fresh = self.capture_workspace(&root, &reference)?;
+                run_git(
+                    &root,
+                    &["update-ref", &turn_ref(session_id, id, "start"), &fresh],
+                )?;
+                turn.start = Some(fresh.clone());
                 if carried.files.is_empty() {
                     Ok(fresh)
                 } else {
@@ -706,6 +734,100 @@ impl Store {
         self.keep_turn(session_id, cwd, relative.as_deref())
     }
 
+    fn restore_turns(
+        &self,
+        session_id: &str,
+        cwd: &str,
+        turn_ids: &[String],
+    ) -> Result<(), String> {
+        let dir = self.session_dir(session_id);
+        let mut review = self
+            .matching_turn_review(session_id, cwd)?
+            .ok_or("No file changes were recorded for this chat")?;
+        if turn_ids.is_empty() || turn_ids.last() != Some(&completed_turn(&review)?.id) {
+            return Err("The file changes of a later turn were not recorded".into());
+        }
+        let root = PathBuf::from(&review.cwd);
+        let head = run_git(&root, &["rev-parse", "--verify", "HEAD"])
+            .ok()
+            .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string());
+        let mut turns = Vec::new();
+        for id in turn_ids {
+            let path = dir.join("turns").join(format!("{id}.json"));
+            let saved: SavedTurn = std::fs::read(path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .ok_or("The file changes of a turn were not recorded")?;
+            let turn = saved.turn;
+            if saved.cwd != review.cwd || turn.error.is_some() {
+                return Err("The file changes of a turn were not recorded".into());
+            }
+            if turn.shared {
+                return Err("Another session worked in this folder at the same time".into());
+            }
+            if turn.head != head {
+                return Err("The branch moved since that turn".into());
+            }
+            let (Some(start), Some(after)) = (turn.start.clone(), turn.after.clone()) else {
+                return Err("The file changes of a turn were not recorded".into());
+            };
+            turns.push((turn, start, after));
+        }
+        if !self.active_turns(&root, session_id)?.is_empty() {
+            return Err("Another session is working in this folder".into());
+        }
+        // Follow each file from its first change to its last. A gap between
+        // two turns is someone else's edit.
+        let mut files: BTreeMap<String, Change> = BTreeMap::new();
+        for (_, start, after) in &turns {
+            for change in changes_between(&root, start, after)? {
+                match files.get_mut(&change.relative) {
+                    Some(known) if known.after == change.before => known.after = change.after,
+                    Some(_) => {
+                        return Err(format!(
+                            "{} was also edited outside these turns",
+                            change.relative
+                        ))
+                    }
+                    None => {
+                        files.insert(change.relative.clone(), change);
+                    }
+                }
+            }
+        }
+        if let Some(change) = files.values().find(|change| !restorable(&root, change)) {
+            return Err(format!(
+                "{} was also edited outside these turns",
+                change.relative
+            ));
+        }
+        let (first, start, _) = turns.swap_remove(0);
+        for change in files.values().filter(|c| c.before != c.after) {
+            if change.before.is_some() {
+                run_git(
+                    &root,
+                    &[
+                        "restore",
+                        "--source",
+                        &start,
+                        "--worktree",
+                        "--",
+                        &change.relative,
+                    ],
+                )?;
+            } else {
+                std::fs::remove_file(root.join(&change.relative)).map_err(|e| e.to_string())?;
+            }
+        }
+        // What is left to review is what was pending when the first turn began.
+        review.latest = Some(RecordedTurn {
+            after: Some(start),
+            dismissed: BTreeSet::new(),
+            ..first
+        });
+        write_review(&dir, &review)
+    }
+
     fn forget_turns(&self, session_id: &str) -> Result<(), String> {
         let dir = self.session_dir(session_id);
         let mut repos = BTreeSet::new();
@@ -776,6 +898,10 @@ fn completed_turn(review: &TurnReview) -> Result<&RecordedTurn, String> {
 struct RecordedTurn {
     id: String,
     before: Option<String>,
+    /// The files as they were when this turn began. `before` differs from it
+    /// for files whose changes were still pending from earlier turns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    start: Option<String>,
     after: Option<String>,
     head: Option<String>,
     shared: bool,
@@ -1191,6 +1317,10 @@ fn overlay_baseline(
 fn changes(root: &Path, turn: &RecordedTurn) -> Result<Vec<Change>, String> {
     let before = turn.before.as_deref().ok_or("Missing turn baseline")?;
     let after = turn.after.as_deref().ok_or("Missing turn result")?;
+    changes_between(root, before, after)
+}
+
+fn changes_between(root: &Path, before: &str, after: &str) -> Result<Vec<Change>, String> {
     let args = [
         "diff",
         "--relative",

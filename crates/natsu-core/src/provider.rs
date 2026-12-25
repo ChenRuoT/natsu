@@ -62,7 +62,7 @@ pub fn forget_session(kind: Kind, provider_id: &str, account_id: &str, cwd: &Pat
 mod questions;
 mod rewind;
 mod tasks;
-pub use rewind::{rewind_last_turn, supports_rewind, RewindError};
+pub use rewind::{rewind_turn, supports_rewind, RewindError, RewindTarget, UserPosition};
 #[cfg(all(test, unix))]
 mod text_tests;
 pub use kind::Kind;
@@ -98,6 +98,8 @@ pub enum Event {
         window: Option<u64>,
     },
     Metrics(TurnMetrics),
+    /// What the turn's subagents have used so far, which `Metrics` leaves out.
+    Subagents(Vec<crate::agent::SubagentUsage>),
     Approval(Approval),
     ApprovalResolved(String),
     Question(crate::agent::Question),
@@ -337,6 +339,21 @@ struct Protocol {
     async_question_items: std::collections::HashSet<String>,
     async_answers: HashMap<String, (Value, String, Value, crate::agent::Question)>,
 }
+/// Add one Codex model call. Its input includes the cached tokens.
+fn add_codex_call(metrics: &mut TurnMetrics, call: &Value) {
+    let count = |key: &str| call[key].as_u64().unwrap_or(0);
+    metrics.input_tokens += count("inputTokens");
+    metrics.output_tokens += count("outputTokens");
+    metrics.cache_read_tokens += count("cachedInputTokens");
+    metrics.cache_write_tokens += count("cacheWriteInputTokens");
+    let cached =
+        call.get("cachedInputTokens").is_some() || call.get("cacheWriteInputTokens").is_some();
+    if cached && metrics.input_tokens > 0 {
+        let input = metrics.input_tokens + metrics.cache_write_tokens;
+        metrics.cache_hit_percent = Some(metrics.cache_read_tokens as f64 / input as f64 * 100.);
+    }
+}
+
 impl Protocol {
     fn new(request: Request) -> Self {
         Self {
@@ -688,28 +705,15 @@ impl Protocol {
                             window: usage["modelContextWindow"].as_u64().filter(|w| *w > 0),
                         });
                         let total = usage["total"]["totalTokens"].as_u64().unwrap_or(0);
-                        if usage["last"].is_object() && (total == 0 || total != self.usage_total) {
-                            self.usage_total = total;
-                            let last = &usage["last"];
-                            self.metrics.input_tokens += last["inputTokens"].as_u64().unwrap_or(0);
-                            self.metrics.output_tokens +=
-                                last["outputTokens"].as_u64().unwrap_or(0);
-                            self.metrics.cache_read_tokens +=
-                                last["cachedInputTokens"].as_u64().unwrap_or(0);
-                            self.metrics.cache_write_tokens +=
-                                last["cacheWriteInputTokens"].as_u64().unwrap_or(0);
-                            if (last.get("cachedInputTokens").is_some()
-                                || last.get("cacheWriteInputTokens").is_some())
-                                && self.metrics.input_tokens > 0
-                            {
-                                self.metrics.cache_hit_percent = Some(
-                                    self.metrics.cache_read_tokens as f64
-                                        / (self.metrics.input_tokens
-                                            + self.metrics.cache_write_tokens)
-                                            as f64
-                                        * 100.,
-                                );
-                            }
+                        let repeated = total > 0 && total == self.usage_total;
+                        self.usage_total = total;
+                        // Resuming a thread repeats the usage of its last call,
+                        // under the turn that made it.
+                        let current = self.active_turn.as_deref().is_some_and(|active| {
+                            p["turnId"].as_str().is_none_or(|turn| turn == active)
+                        });
+                        if usage["last"].is_object() && current && !repeated {
+                            add_codex_call(&mut self.metrics, &usage["last"]);
                             if self.metrics.reported() {
                                 events.push(Event::Metrics(self.metrics));
                             }
@@ -989,20 +993,25 @@ impl Protocol {
                             return Err("Claude Code did not confirm context compaction".into());
                         }
                         let usage = &v["usage"];
-                        let input = usage["input_tokens"].as_u64().unwrap_or(0);
-                        let output = usage["output_tokens"].as_u64().unwrap_or(0);
-                        let read = usage["cache_read_input_tokens"].as_u64().unwrap_or(0);
-                        let write = usage["cache_creation_input_tokens"].as_u64().unwrap_or(0);
-                        let metrics = TurnMetrics {
-                            input_tokens: input,
-                            output_tokens: output,
-                            cache_read_tokens: read,
-                            cache_write_tokens: write,
-                            cache_hit_percent: ((usage.get("cache_read_input_tokens").is_some()
-                                || usage.get("cache_creation_input_tokens").is_some())
-                                && input + read + write > 0)
-                                .then(|| read as f64 / (input + read + write) as f64 * 100.),
-                        };
+                        // A turn has one result per steered message and per
+                        // finished background task. Each `usage` covers only
+                        // the calls since the last one, so they add up;
+                        // `modelUsage` and `total_cost_usd` are running totals.
+                        let count = |key: &str| usage[key].as_u64().unwrap_or(0);
+                        let mut metrics = self.metrics;
+                        metrics.input_tokens += count("input_tokens");
+                        metrics.output_tokens += count("output_tokens");
+                        metrics.cache_read_tokens += count("cache_read_input_tokens");
+                        metrics.cache_write_tokens += count("cache_creation_input_tokens");
+                        let input = metrics.input_tokens
+                            + metrics.cache_read_tokens
+                            + metrics.cache_write_tokens;
+                        let cached = metrics.cache_hit_percent.is_some()
+                            || usage.get("cache_read_input_tokens").is_some()
+                            || usage.get("cache_creation_input_tokens").is_some();
+                        metrics.cache_hit_percent = (cached && input > 0)
+                            .then_some(metrics.cache_read_tokens as f64 / input as f64 * 100.);
+                        self.metrics = metrics;
                         if metrics.reported() {
                             events.push(Event::Metrics(metrics));
                         }
@@ -2137,6 +2146,34 @@ mod tests {
         }));
     }
     #[test]
+    fn a_resumed_codex_thread_does_not_count_its_last_call_again() {
+        let mut p = protocol(Kind::Codex);
+        let usage = |p: &mut Protocol, turn: &str, total: u64, input: u64| {
+            let frame = json!({"method":"thread/tokenUsage/updated","params":{"threadId":"main","turnId":turn,
+                "tokenUsage":{"last":{"totalTokens":input + 1,"inputTokens":input,"outputTokens":1},
+                    "total":{"totalTokens":total}}}});
+            let events = p.frame(frame, &mut Vec::new()).unwrap();
+            // The context meter follows every report.
+            assert!(
+                matches!(events[0], Event::Context { used: Some(used), .. } if used == input + 1)
+            );
+            events.iter().find_map(|event| match event {
+                Event::Metrics(metrics) => Some((metrics.input_tokens, metrics.output_tokens)),
+                _ => None,
+            })
+        };
+        assert_eq!(usage(&mut p, "old", 101, 100), None);
+        p.frame(
+            json!({"method":"turn/started","params":{"threadId":"main","turn":{"id":"new"}}}),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(usage(&mut p, "old", 101, 100), None);
+        assert_eq!(usage(&mut p, "new", 122, 20), Some((20, 1)));
+        assert_eq!(usage(&mut p, "new", 122, 20), None);
+        assert_eq!(usage(&mut p, "new", 153, 30), Some((50, 2)));
+    }
+    #[test]
     fn claude_compaction_keeps_post_tokens_through_summary() {
         for manual in [false, true] {
             let mut p = protocol(Kind::Claude);
@@ -2233,6 +2270,47 @@ mod tests {
             .frame(woken, &mut Vec::new())
             .unwrap()
             .contains(&Event::Done));
+    }
+    #[test]
+    fn claude_adds_up_the_usage_of_every_result_in_a_turn() {
+        let mut claude = protocol(Kind::Claude);
+        let mut last = |frame: Value| {
+            claude
+                .frame(frame, &mut Vec::new())
+                .unwrap()
+                .into_iter()
+                .find_map(|event| match event {
+                    Event::Metrics(metrics) => Some(metrics),
+                    _ => None,
+                })
+        };
+        // `total_cost_usd` and `modelUsage` are running totals; `usage` is not.
+        let result = |input: u64, output: u64, read: u64, write: u64, total: u64| {
+            json!({"type":"result","num_turns":1,"result":"ok","total_cost_usd":total as f64,
+                "modelUsage":{"claude-opus-5-5":{"outputTokens":total}},
+                "usage":{"input_tokens":input,"output_tokens":output,
+                    "cache_read_input_tokens":read,"cache_creation_input_tokens":write}})
+        };
+        let first = last(result(10, 100, 600, 390, 100)).unwrap();
+        assert_eq!((first.input_tokens, first.output_tokens), (10, 100));
+        assert_eq!(first.cache_hit_percent, Some(60.));
+        let second = last(result(5, 20, 995, 0, 120)).unwrap();
+        assert_eq!(
+            second,
+            TurnMetrics {
+                input_tokens: 15,
+                output_tokens: 120,
+                cache_read_tokens: 1595,
+                cache_write_tokens: 390,
+                cache_hit_percent: Some(79.75),
+            }
+        );
+        // The replay of an old notification bills nothing.
+        assert_eq!(
+            last(json!({"type":"result","num_turns":0,"result":"",
+                "origin":{"kind":"task-notification"},"usage":{"input_tokens":7}})),
+            None
+        );
     }
     #[test]
     fn claude_replayed_task_notification_result_drops_its_usage_limit() {

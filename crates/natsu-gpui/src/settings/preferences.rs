@@ -22,6 +22,8 @@ pub(crate) struct Preferences {
     /// Global search floats as a command panel instead of opening a page.
     pub search_panel: bool,
     pub working_agents: bool,
+    /// `agent`, `on`, or `off`; defaults to `agent`.
+    pub keep_awake: String,
     pub close_to_tray: bool,
     /// Running an action shows the terminal it runs in.
     pub action_opens_terminal: bool,
@@ -156,6 +158,7 @@ impl Default for Preferences {
             quick_composer: true,
             search_panel: false,
             working_agents: true,
+            keep_awake: natsu_core::keep_awake::KeepAwakeMode::Agent.as_str().into(),
             close_to_tray: true,
             action_opens_terminal: true,
             terminal_in_panel: false,
@@ -248,6 +251,14 @@ impl Preferences {
     pub(crate) fn set_terminal_placement(&mut self, placement: &str) {
         self.terminal_placement = placement.to_owned();
         self.terminal_in_panel = placement == "panel";
+    }
+
+    pub(crate) fn keep_awake_mode(&self) -> natsu_core::keep_awake::KeepAwakeMode {
+        natsu_core::keep_awake::KeepAwakeMode::parse(&self.keep_awake)
+    }
+
+    pub(crate) fn set_keep_awake_mode(&mut self, mode: natsu_core::keep_awake::KeepAwakeMode) {
+        self.keep_awake = mode.as_str().to_owned();
     }
 
     pub(crate) fn apply_workspace_theme(&mut self, id: String) {

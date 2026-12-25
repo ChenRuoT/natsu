@@ -3,9 +3,11 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    App, Context, FocusHandle, FontWeight, KeyBinding, Role, Window, actions, div, prelude::*, px,
+    AnyElement, App, Context, FocusHandle, FontWeight, KeyBinding, Role, Window, actions, div,
+    prelude::*, px,
 };
 use natsu_core::i18n::{tr, tr_fmt};
+use natsu_core::keep_awake::KeepAwakeMode;
 #[cfg(test)]
 use natsu_core::usage::{FetchError, Snapshot};
 use natsu_core::{provider::Kind, usage};
@@ -57,6 +59,10 @@ fn index(kind: Kind) -> usize {
     }
 }
 
+pub(crate) enum UsageFooterEvent {
+    CycleKeepAwake,
+}
+
 /// Its own cached surface: clock ticks and probe completions don't rebuild chat.
 pub(crate) struct UsageFooter {
     kind: Kind,
@@ -78,8 +84,12 @@ pub(crate) struct UsageFooter {
     /// UsageFooter's `footer` variant: the classic layout's bordered strip.
     classic: bool,
     show_remaining: bool,
+    keep_awake_mode: KeepAwakeMode,
+    keep_awake_active: bool,
+    keep_awake_failed: bool,
     _clock: gpui::Task<()>,
 }
+impl gpui::EventEmitter<UsageFooterEvent> for UsageFooter {}
 impl UsageFooter {
     pub(crate) fn context(
         &mut self,
@@ -172,10 +182,30 @@ impl UsageFooter {
             open: false,
             classic: false,
             show_remaining: false,
+            keep_awake_mode: KeepAwakeMode::Agent,
+            keep_awake_active: false,
+            keep_awake_failed: false,
             _clock: clock,
         };
         this.refresh(false, cx);
         this
+    }
+    pub(crate) fn set_keep_awake(
+        &mut self,
+        mode: KeepAwakeMode,
+        active: bool,
+        failed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.keep_awake_mode != mode
+            || self.keep_awake_active != active
+            || self.keep_awake_failed != failed
+        {
+            self.keep_awake_mode = mode;
+            self.keep_awake_active = active;
+            self.keep_awake_failed = failed;
+            cx.notify();
+        }
     }
     pub(crate) fn set_remaining(&mut self, remaining: bool, cx: &mut Context<Self>) {
         if self.show_remaining != remaining {
@@ -1098,6 +1128,7 @@ impl Render for UsageFooter {
                         this.refresh_now(window, cx)
                     })),
             )
+            .child(self.keep_awake_chip(cx))
             .when(self.open, |d| {
                 d.child(
                     popover("usage-details", Anchor::Slot(self.anchor.clone()))
@@ -1116,6 +1147,65 @@ impl Render for UsageFooter {
                         .child(self.details(cx)),
                 )
             })
+    }
+}
+
+impl UsageFooter {
+    fn keep_awake_chip(&self, cx: &mut Context<Self>) -> AnyElement {
+        let mode_label = match self.keep_awake_mode {
+            KeepAwakeMode::Agent => tr("Agent"),
+            KeepAwakeMode::On => tr("On"),
+            KeepAwakeMode::Off => tr("Off"),
+        };
+        let status_label = if self.keep_awake_failed {
+            tr("Unavailable")
+        } else if self.keep_awake_active {
+            tr("Active")
+        } else {
+            tr("Idle")
+        };
+        let aria = tr_fmt(
+            "Keep awake: {mode} ({status})",
+            &[("mode", &mode_label), ("status", &status_label)],
+        );
+        let active = self.keep_awake_active && !self.keep_awake_failed;
+        let classic = self.classic;
+        div()
+            .id("keep-awake-chip")
+            .role(Role::Button)
+            .aria_label(aria)
+            .aria_toggled(if active {
+                gpui::Toggled::True
+            } else {
+                gpui::Toggled::False
+            })
+            .ml_auto()
+            .mr(px(4.))
+            .h(px(20.))
+            .map(|d| {
+                if classic {
+                    d.px(px(6.)).rounded_md()
+                } else {
+                    d.px(px(8.)).rounded_full()
+                }
+            })
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .cursor_pointer()
+            .text_color(if active {
+                accent_color()
+            } else {
+                content(0.45)
+            })
+            .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
+            .child(icon("zap", 11.))
+            .child(if active { tr("Awake") } else { mode_label })
+            .on_click(cx.listener(|_, _, _, cx| {
+                cx.emit(UsageFooterEvent::CycleKeepAwake);
+            }))
+            .into_any_element()
     }
 }
 
