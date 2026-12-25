@@ -7,9 +7,11 @@ use std::path::PathBuf;
 #[derive(Clone, Debug)]
 pub struct EditSnapshot {
     pub start: usize,
+    pub user_turn_index: usize,
     pub prompt: String,
     pub attachments: Vec<PathBuf>,
     pub provider_turn_id: Option<String>,
+    pub checkpoint_turn_id: Option<String>,
     pub provider_id: String,
     pub account_id: String,
     pub cwd: String,
@@ -87,11 +89,22 @@ impl Store {
         expected: &[Row],
         turn_id: Option<&str>,
     ) -> Result<EditSnapshot, String> {
+        self.prepare_edit_turn(id, expected, None, turn_id)
+    }
+
+    /// Prepare an edit snapshot for a specific user turn row, or the latest user turn when `target_row` is `None`.
+    pub fn prepare_edit_turn(
+        &self,
+        id: i64,
+        expected: &[Row],
+        target_row: Option<usize>,
+        turn_id: Option<&str>,
+    ) -> Result<EditSnapshot, String> {
         if let Some(reason) = self.edit_recovery_reason(id)? {
             return Err(reason);
         }
         if self.shared.is_some() {
-            return self.shared_prepare_edit(id, expected, turn_id);
+            return self.shared_prepare_edit(id, expected, target_row, turn_id);
         }
         let session = self
             .sessions()?
@@ -99,27 +112,46 @@ impl Store {
             .find(|s| s.id == id)
             .ok_or("Conversation no longer exists")?;
         if !crate::provider::supports_rewind(Kind::from_id(&session.provider)) {
-            return Err("This provider does not support editing the last turn".into());
+            return Err("This provider does not support editing messages".into());
         }
         let rows = self.load(id)?.rows;
         if rows != expected {
             return Err("Conversation changed; reopen it before editing".into());
         }
         self.edit_queue_empty(id)?;
-        let latest = rows
-            .iter()
-            .rposition(|r| r.role == "user" && r.first)
-            .ok_or("No user message to edit")?;
-        let end = (latest + 1..rows.len())
+        let target = match target_row {
+            Some(row) => {
+                if rows.get(row).is_some_and(|r| r.role == "user" && r.first) {
+                    row
+                } else {
+                    return Err("Selected message is not an editable user turn".into());
+                }
+            }
+            None => rows
+                .iter()
+                .rposition(|r| r.role == "user" && r.first)
+                .ok_or("No user message to edit")?,
+        };
+        let end = (target + 1..rows.len())
             .find(|&i| rows[i].first)
             .unwrap_or(rows.len());
+        let next_user = (target + 1..rows.len())
+            .find(|&i| rows[i].first && rows[i].role == "user")
+            .unwrap_or(rows.len());
+        let settings = self.agent_settings(id)?.unwrap_or_default();
+        let resolved_turn_id = settings
+            .turns
+            .iter()
+            .filter(|&(&row, _)| row >= target && row < next_user)
+            .min_by_key(|(&row, _)| row)
+            .and_then(|(_, info)| info.provider_turn_id.as_deref());
         let provider_turn_id = turn_id
+            .or(resolved_turn_id)
             .filter(|id| !id.trim().is_empty())
             .map(str::to_owned);
         if session.provider == "codex" && provider_turn_id.is_none() {
             return Err("Codex did not expose an exact user turn to edit".into());
         }
-        let settings = self.agent_settings(id)?.unwrap_or_default();
         let start = if session.provider == "codex" {
             codex_turn_start(&rows, &settings, provider_turn_id.as_deref().unwrap())
                 .or_else(|| {
@@ -128,13 +160,23 @@ impl Store {
                         .filter(|row| row.role == "user" && row.first)
                         .count()
                         == 1)
-                        .then_some(latest)
+                        .then_some(target)
                 })
                 .ok_or("Codex user-turn boundaries are unavailable; history was preserved")?
         } else {
-            latest
+            target
         };
-        let prompt: String = rows[latest..end].iter().map(|r| r.text.as_str()).collect();
+        let checkpoint_turn_id = settings
+            .turns
+            .iter()
+            .filter(|&(&row, _)| row >= start && row < next_user)
+            .min_by_key(|(&row, _)| row)
+            .and_then(|(_, info)| info.checkpoint_turn_id.clone());
+        let user_turn_index = rows[..start]
+            .iter()
+            .filter(|row| row.role == "user" && row.first)
+            .count();
+        let prompt: String = rows[target..end].iter().map(|r| r.text.as_str()).collect();
         let attachments = rows
             .get(end)
             .map(crate::transcript::attachments::paths)
@@ -145,9 +187,11 @@ impl Store {
         }
         Ok(EditSnapshot {
             start,
+            user_turn_index,
             prompt,
             attachments,
             provider_turn_id,
+            checkpoint_turn_id,
             provider_id: session.provider_id.ok_or("No provider session to edit")?,
             account_id: settings.account.id,
             cwd: settings.worktree_cwd.unwrap_or(session.cwd),
@@ -393,5 +437,36 @@ mod tests {
             .prepare_edit_last_turn(session.id, &transcript.rows, None)
             .is_err());
         assert_eq!(reopened.load(session.id).unwrap().rows, transcript.rows);
+    }
+    #[test]
+    fn earlier_turn_prepare_and_finish_truncates_from_selected_turn_and_tracks_metadata() {
+        let (mut store, id, rows) = fixture();
+        let mut settings = store.agent_settings(id).unwrap().unwrap();
+        settings.turns.insert(
+            1,
+            crate::agent::TurnInfo {
+                provider_turn_id: Some("turn-1".into()),
+                checkpoint_turn_id: Some("cp-1".into()),
+                ..Default::default()
+            },
+        );
+        store.save_agent_settings(id, &settings).unwrap();
+
+        let edit = store.prepare_edit_turn(id, &rows, Some(0), None).unwrap();
+        assert_eq!(edit.start, 0);
+        assert_eq!(edit.user_turn_index, 0);
+        assert_eq!(edit.prompt, "Earlier");
+        assert_eq!(edit.provider_turn_id.as_deref(), Some("turn-1"));
+        assert_eq!(edit.checkpoint_turn_id.as_deref(), Some("cp-1"));
+
+        store.finish_edit_last_turn(id, &edit, "thread").unwrap();
+        assert!(store.load(id).unwrap().rows.is_empty());
+        assert!(store.agent_settings(id).unwrap().unwrap().turns.is_empty());
+    }
+    #[test]
+    fn targeting_non_user_row_is_rejected() {
+        let (store, id, rows) = fixture();
+        assert!(store.prepare_edit_turn(id, &rows, Some(1), None).is_err());
+        assert!(store.prepare_edit_turn(id, &rows, Some(99), None).is_err());
     }
 }

@@ -209,6 +209,7 @@ pub(super) fn project_turns(
                 || metrics.is_some()
                 || !subagents.is_empty()
                 || block["providerTurnId"].is_string()
+                || block["checkpointTurnId"].is_string()
                 || joined_turn.is_some()
             {
                 turns.insert(
@@ -216,6 +217,7 @@ pub(super) fn project_turns(
                     crate::agent::TurnInfo {
                         joined_turn,
                         provider_turn_id: block["providerTurnId"].as_str().map(str::to_owned),
+                        checkpoint_turn_id: block["checkpointTurnId"].as_str().map(str::to_owned),
                         provider: model["harness"].as_str().unwrap_or("").into(),
                         model: model["name"].as_str().unwrap_or("").into(),
                         model_id: model["id"].as_str().map(str::to_owned),

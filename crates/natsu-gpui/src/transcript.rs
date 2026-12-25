@@ -1439,15 +1439,15 @@ impl TranscriptView {
                     && start >= base
                     && self
                         .source
-                        .iter()
-                        .rposition(|row| row.first && row.role == "user")
-                        == Some(start),
+                        .get(start)
+                        .is_some_and(|row| row.first && row.role == "user")
+                    && !self.source.iter().any(|row| row.role == "handoff"),
                 |d| {
                     d.child(
                         response_actions::button(
                             start,
                             "edit-last-message",
-                            tr("Edit last message"),
+                            tr("Edit message"),
                             "pencil",
                             false,
                         )

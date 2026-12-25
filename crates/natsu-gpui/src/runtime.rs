@@ -554,16 +554,20 @@ fn run_turn_using(
         let cwd = settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd);
         if settings.mono.is_none()
             && cwd != "~"
-            && let Some(store) = natsu_core::checkpoint::store()
+            && let Some(cp_store) = natsu_core::checkpoint::store()
         {
             let id = natsu_core::checkpoint::new_turn_id();
             let session = summary.id.to_string();
             // Capture errors are persisted and shown in the review.
-            let _ = store.exclusive(|store| {
+            let _ = cp_store.exclusive(|cp_store| {
                 // An interrupted turn continues with this session's edit evidence.
-                store.capture(&session, cwd, &edited_paths(&transcript.rows[..turn_start]))?;
-                store.begin_turn(&session, cwd, &id)
+                cp_store.capture(&session, cwd, &edited_paths(&transcript.rows[..turn_start]))?;
+                cp_store.begin_turn(&session, cwd, &id)
             });
+            if let Some((turn, info)) = &mut turn_receipt {
+                info.checkpoint_turn_id = Some(id.clone());
+                let _ = persistence::save_turn_receipt(&store, summary.id, *turn, info.clone());
+            }
             checkpoint = Some((cwd.to_owned(), id));
         }
         let mut prompt = provider::prepare_prompt(kind, &prompt, cwd, &settings.attachments)?;
