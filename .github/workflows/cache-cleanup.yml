@@ -6,8 +6,9 @@ name: Cache cleanup
 #   per-PR concurrency group so concurrent closures do not cancel each other.
 # - Daily (or on manual dispatch), prunes retired cache families, stale active
 #   families idle past max_idle_days, and superseded cache generations on
-#   refs/heads/main, and sweeps orphaned refs/pull/*/merge caches for closed or
-#   merged pull requests, skipping caches created within the last 30 minutes.
+#   refs/heads/main, sweeps orphaned refs/pull/*/merge caches for closed or
+#   merged pull requests, and prunes refs/tags/* release caches (no other ref
+#   can restore them), skipping caches created within the last 30 minutes.
 
 on:
   pull_request:
@@ -117,7 +118,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Prune retired, stale, superseded main caches and orphaned PR caches
+      - name: Prune retired, stale, superseded main caches and orphaned PR and tag caches
         if: github.event_name != 'pull_request'
         env:
           DRY_RUN: ${{ inputs.dry_run || false }}

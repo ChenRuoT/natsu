@@ -126,6 +126,14 @@ npm run links:check         # fmt + clippy + tests of crates/mobile-link and cra
 
 # Mobile companion tests (from repository root, after npm install)
 npx vitest run --config mobile/vitest.config.ts
+
+# Dependency security audits (matches .github/workflows/security-audit.yml)
+cargo audit --file Cargo.lock
+cargo audit --file crates/natsu-gpui/Cargo.lock --ignore RUSTSEC-2026-0459 --ignore RUSTSEC-2026-0709
+npm audit --package-lock-only --audit-level=high
+npm --prefix mobile audit --package-lock-only --audit-level=high
+npm --prefix scripts/native-editor audit --package-lock-only --audit-level=high
+node scripts/security-audit-npm.mjs  # Runs all 3 npm lockfile audits with .github/security-audit-waivers.json
 ```
 > For `mobile/`, always follow [mobile/AGENTS.md](mobile/AGENTS.md) (`npx expo install`, `npx tsc --noEmit`, `npx expo lint`, and `npx vitest run --config mobile/vitest.config.ts` from the repository root).
 
