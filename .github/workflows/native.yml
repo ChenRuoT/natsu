@@ -118,7 +118,7 @@ jobs:
       # Fails the check if AppIcon.icon stops compiling. The artifact is the
       # Assets.car to commit as the release fallback when the icon changes.
       - run: bash scripts/compile-macos-icon.sh --strict
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos-assets-car
           path: assets/desktop/Assets.car
