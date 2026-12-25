@@ -8,12 +8,12 @@ import type {
   HostSessionSummary,
   RemoteProvider,
   SessionSync,
-} from "../src/features/connections/model/protocol";
-import type { LinkedWorkItem } from "../src/features/sessions/model/session";
+} from "./shared/features/connections/model/protocol";
+import type { LinkedWorkItem } from "./shared/features/sessions/model/session";
 import {
   hasPendingApproval,
   sessionNeedsInput,
-} from "../src/features/sessions/model/session";
+} from "./shared/features/sessions/model/session";
 
 const CACHED_SESSIONS = 32;
 

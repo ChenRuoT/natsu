@@ -1,5 +1,5 @@
-import { hasPendingApproval } from "../src/features/sessions/model/session";
-import type { HostSession } from "../src/features/connections/model/protocol";
+import { hasPendingApproval } from "./shared/features/sessions/model/session";
+import type { HostSession } from "./shared/features/connections/model/protocol";
 import type { HostEngine } from "./engine";
 import type { HostMobile, PushSubscription } from "./mobile";
 

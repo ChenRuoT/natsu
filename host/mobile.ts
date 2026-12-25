@@ -11,17 +11,17 @@ import type {
   HostSession,
   HostSessionSummary,
   RemoteProvider,
-} from "../src/features/connections/model/protocol";
-import type { ApprovalPrompt } from "../src/features/mobile/model/mobileApproval";
-import { mobileTranscript } from "../src/features/mobile/model/mobileTranscript";
-import { needsApproval, toolCallLabel } from "../src/features/sessions/model/transcriptActivity";
+} from "./shared/features/connections/model/protocol";
+import type { ApprovalPrompt } from "./shared/features/mobile/model/mobileApproval";
+import { mobileTranscript } from "./shared/features/mobile/model/mobileTranscript";
+import { needsApproval, toolCallLabel } from "./shared/features/sessions/model/transcriptActivity";
 import {
   turnsBefore,
   watchUpdate,
   watchWindow,
   type WatchBaseline,
-} from "../src/features/mobile/model/mobileWatch";
-import { resolveModel } from "../src/features/sessions/model/models";
+} from "./shared/features/mobile/model/mobileWatch";
+import { resolveModel } from "./shared/features/sessions/model/models";
 import {
   HARNESS_TITLE,
   RUNTIME_MODES,
@@ -30,8 +30,8 @@ import {
   sessionDisplayTitle,
   type HarnessId,
   type RuntimeMode,
-} from "../src/features/sessions/model/session";
-import { mobileUsageLimit } from "../src/features/sessions/model/usageLimit";
+} from "./shared/features/sessions/model/session";
+import { mobileUsageLimit } from "./shared/features/sessions/model/usageLimit";
 import type { HostStore } from "./store";
 import { settledApproval, type HostEngine } from "./engine";
 import { readProject, runGitAction } from "./mobile-project";

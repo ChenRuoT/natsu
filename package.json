@@ -15,7 +15,7 @@
     "host:package": "npm run host:build && node host/package.mjs",
     "host": "node build/host/natsu-host.mjs",
     "pretest:host": "npm run host:build",
-    "test:host": "vitest run --config host/vitest.config.ts",
+    "test:host": "tsc --noEmit -p host/shared/tsconfig.json && vitest run --config host/shared/vitest.config.ts && vitest run --config host/vitest.config.ts",
     "check": "npm run check:web && npm run check:rust",
     "check:web": "vitest run && tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "check:rust": "cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && node scripts/build-native.mjs test tauri",
