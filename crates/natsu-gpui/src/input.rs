@@ -128,6 +128,8 @@ pub fn bind(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new(&format!("{modifier}-z"), Undo, Some("CodeEditor")),
         KeyBinding::new(&format!("{modifier}-shift-z"), Redo, Some("CodeEditor")),
+        KeyBinding::new(&format!("{modifier}-z"), Undo, Some("ChatDraft")),
+        KeyBinding::new(&format!("{modifier}-shift-z"), Redo, Some("ChatDraft")),
         KeyBinding::new("ctrl-space", Complete, Some("CodeEditor")),
         KeyBinding::new("cmd-alt-[", FoldCode, Some("CodeEditor")),
         KeyBinding::new("cmd-alt-]", UnfoldCode, Some("CodeEditor")),
@@ -232,6 +234,8 @@ pub struct Input {
     reversed: bool,
     marked: Option<Range<usize>>,
     composer_tokens: Vec<Range<usize>>,
+    undo: Vec<(SharedString, Range<usize>)>,
+    redo: Vec<(SharedString, Range<usize>)>,
     inline_commands: bool,
     selected_command: Option<Command>,
     lines: Vec<WrappedLine>,
@@ -288,6 +292,8 @@ impl Input {
             reversed: false,
             marked: None,
             composer_tokens: Vec::new(),
+            undo: Vec::new(),
+            redo: Vec::new(),
             inline_commands: false,
             selected_command: None,
             lines: Vec::new(),
@@ -551,6 +557,26 @@ impl Input {
         yields
     }
     pub(crate) fn set_text(&mut self, text: String, cx: &mut Context<Self>) {
+        if self.inline_commands && self.content.as_ref() != text.as_str() {
+            // A send, session switch or external draft replacement ends this edit history.
+            self.undo.clear();
+            self.redo.clear();
+        }
+        self.assign_text(text, cx);
+    }
+
+    pub(crate) fn append_quote(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.read_only || self.is_composing() || text.trim().is_empty() {
+            return;
+        }
+        self.record_undo();
+        self.assign_text(
+            natsu_core::composer::append_selection_quote(&self.content, text),
+            cx,
+        );
+    }
+
+    fn assign_text(&mut self, text: String, cx: &mut Context<Self>) {
         self.manual_scroll = false;
         self.reveal_pending = self.reveal_in_parent;
         self.clear_folds();
@@ -1486,7 +1512,22 @@ fn bounded(text: &str, max: usize) -> &str {
 struct InputElement {
     input: Entity<Input>,
 }
+/// Markdown is the single source of truth for edits, clipboard and submission.
+/// Only hide the marker in the shaped run. Its width remains the quote gutter.
+fn quote_markers(text: &str) -> Vec<usize> {
+    let mut at = 0;
+    let mut markers = Vec::new();
+    for line in text.split('\n') {
+        if line == ">" || line.starts_with("> ") {
+            markers.push(at);
+        }
+        at += line.len() + 1;
+    }
+    markers
+}
+
 struct PaintState {
+    quotes: Vec<usize>,
     lines: Vec<WrappedLine>,
     scroll: Point<Pixels>,
     layout: DisplayLayout,
@@ -1606,7 +1647,18 @@ impl Element for InputElement {
             .marked
             .as_ref()
             .map(|range| to_display(range.start)..to_display(range.end));
+        let quotes = if i.inline_commands && !i.secret && !placeholder && i.code.is_none() {
+            quote_markers(&i.content)
+                .into_iter()
+                .map(to_display)
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let mut boundaries = vec![0, text.len()];
+        for &at in &quotes {
+            boundaries.extend([at, at + 1]);
+        }
         for range in highlights
             .iter()
             .map(|(range, _)| range)
@@ -1624,7 +1676,9 @@ impl Element for InputElement {
             .filter(|pair| pair[0] < pair[1])
             .map(|pair| {
                 let at = pair[0];
-                let color = if command.is_some_and(|c| c.icon_range().contains(&at)) {
+                let color = if quotes.binary_search(&at).is_ok()
+                    || command.is_some_and(|c| c.icon_range().contains(&at))
+                {
                     crate::theme::content(0.)
                 } else if let Some(command) = command.filter(|c| c.name_range().contains(&at)) {
                     command.mode.color()
@@ -1717,6 +1771,7 @@ impl Element for InputElement {
                 .update(cx, |input, _| input.reveal_pending = false);
         }
         PaintState {
+            quotes,
             lines,
             scroll: point(scroll_x, scroll_y),
             layout,
@@ -1763,6 +1818,31 @@ impl Element for InputElement {
             for line in &state.lines {
                 let height = line.size(line_height).height;
                 if y + height >= bounds.top() && y < bounds.bottom() {
+                    let marker = state.quotes.partition_point(|at| *at < base);
+                    if let Some(&at) = state
+                        .quotes
+                        .get(marker)
+                        .filter(|&&at| at < base + line.len())
+                    {
+                        let gutter = line
+                            .position_for_index(at - base, line_height)
+                            .unwrap_or_default()
+                            .x;
+                        let mut tint = crate::theme::accent_color();
+                        tint.a = 0.09;
+                        w.paint_quad(fill(
+                            Bounds::new(
+                                point(x + gutter, y),
+                                size((bounds.size.width - gutter).max(px(0.)), height),
+                            ),
+                            tint,
+                        ));
+                        tint.a = 0.72;
+                        w.paint_quad(fill(
+                            Bounds::new(point(x + gutter, y), size(px(2.), line_height)),
+                            tint,
+                        ));
+                    }
                     let start = selection.start.saturating_sub(base).min(line.len());
                     let end = selection.end.saturating_sub(base).min(line.len());
                     if start < end {
@@ -1907,6 +1987,8 @@ impl Render for Input {
             .min_w_0()
             .key_context(if self.code.is_some() {
                 "Composer CodeEditor"
+            } else if self.inline_commands {
+                "Composer ChatDraft"
             } else {
                 "Composer"
             })
@@ -2237,6 +2319,33 @@ mod native_input_tests {
     }
     fn selected(input: &Entity<Input>, cx: &TestAppContext) -> String {
         input.read_with(cx, |i, _| i.content[i.selection.clone()].to_string())
+    }
+
+    #[gpui::test]
+    fn chat_quotes_preserve_markdown_and_undo_without_restoring_sent_drafts(
+        cx: &mut TestAppContext,
+    ) {
+        let window = field(cx, false);
+        window
+            .update(cx, |i, w, cx| {
+                i.enable_inline_commands(cx);
+                i.set_text("draft".into(), cx);
+                i.append_quote("中文\n\n🙂", cx);
+                let one = i.content.clone();
+                assert_eq!(one.as_ref(), "draft\n\n> 中文\n>\n> 🙂\n\n");
+                i.append_quote("second", cx);
+                assert_eq!(quote_markers(&i.content).len(), 4);
+                i.undo(&Undo, w, cx);
+                assert_eq!(i.content, one);
+                i.redo(&Redo, w, cx);
+                i.replace_text_in_range(None, "follow up", w, cx);
+                assert!(i.content.ends_with("> second\n\nfollow up"));
+                i.set_text(String::new(), cx);
+                assert!(!i.history_available(false));
+                assert!(!i.history_available(true));
+            })
+            .unwrap();
+        assert_eq!(quote_markers("> comparison\n>5\na > b"), vec![0]);
     }
 
     #[gpui::test]
