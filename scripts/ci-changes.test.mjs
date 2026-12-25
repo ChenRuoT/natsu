@@ -13,116 +13,65 @@ test("docs-only changes skip all CI jobs", () => {
   assert.equal(Object.values(out).some(Boolean), false);
 });
 
-test("docs-only push to main also skips all CI jobs including rpm", () => {
+test("docs-only push to main also skips all CI jobs", () => {
   const out = classifyChanges("ci", ["README.md", "docs/swarm.md"], { event: "push" });
   assert.equal(Object.values(out).some(Boolean), false);
 });
 
-test("GPUI-only changes skip all ci.yml jobs on PR and push", () => {
+const only = (...names) => ({
+  host: names.includes("host"),
+  links: names.includes("links"),
+  mobile: names.includes("mobile"),
+});
+
+test("GPUI-only and Tauri-only changes skip all ci.yml jobs on PR and push", () => {
   const files = [
     "crates/natsu-gpui/src/history.rs",
     "crates/natsu-core/src/scm.rs",
+    "src/features/mobile/model/mobileWatch.ts",
+    "src-tauri/src/pty.rs",
   ];
-  assert.equal(Object.values(classifyChanges("ci", files)).some(Boolean), false);
-  assert.equal(Object.values(classifyChanges("ci", files, { event: "push" })).some(Boolean), false);
+  assert.deepEqual(classifyChanges("ci", files), only());
+  assert.deepEqual(classifyChanges("ci", files, { event: "push" }), only());
 });
 
-test("shared windows_auth.rs triggers Tauri Rust check", () => {
-  const out = classifyChanges("ci", ["crates/natsu-core/src/mono/windows_auth.rs"]);
-  assert.equal(out.rust, true);
-  assert.equal(out.web, false);
-  assert.equal(out.host, false);
-  assert.equal(out.mobile, false);
-});
-
-test("src-tauri remote.rs triggers both Rust check and web tests (setupMessages.test.ts)", () => {
-  const out = classifyChanges("ci", ["src-tauri/src/remote.rs"]);
-  assert.equal(out.rust, true);
-  assert.equal(out.web, true);
-  assert.equal(out.browser, false);
-  assert.equal(out.host, false);
-  assert.equal(out.mobile, false);
-});
-
-test("UI-only src change skips rust, host, mobile, and packaging", () => {
-  const out = classifyChanges("ci", ["src/features/settings/ui/AppearanceTab.tsx"]);
-  assert.equal(out.web, true);
-  assert.equal(out.typecheck, true);
-  assert.equal(out.browser, true);
-  assert.equal(out.rust, false);
-  assert.equal(out.host, false);
-  assert.equal(out.mobile, false);
-  assert.equal(out.appimage, false);
-  assert.equal(out.rpm, false);
-});
-
-test("src/features/mobile/ no longer triggers host or mobile", () => {
-  const out = classifyChanges("ci", ["src/features/mobile/model/mobileWatch.ts"]);
-  assert.equal(out.web, true);
-  assert.equal(out.typecheck, true);
-  assert.equal(out.browser, true);
-  assert.equal(out.host, false);
-  assert.equal(out.mobile, false);
-  assert.equal(out.rust, false);
+test("host-only change runs only host checks", () => {
+  assert.deepEqual(classifyChanges("ci", ["host/server.ts"]), only("host"));
 });
 
 test("the watch protocol in host/shared triggers host and mobile", () => {
   const out = classifyChanges("ci", ["host/shared/features/mobile/model/mobileWatch.ts"]);
-  assert.equal(out.host, true);
-  assert.equal(out.mobile, true);
-  assert.equal(out.web, false);
+  assert.deepEqual(out, only("host", "mobile"));
 });
 
-test("the bootstrap scripts the host tests read trigger host", () => {
-  const out = classifyChanges("ci", ["crates/natsu-core/src/remote/remote_bootstrap.sh"]);
-  assert.equal(out.host, true);
-  assert.equal(out.rust, false);
-});
-
-test("host-only change runs only host checks", () => {
-  const out = classifyChanges("ci", ["host/server.ts"]);
-  assert.equal(out.host, true);
-  assert.equal(out.web, false);
-  assert.equal(out.typecheck, false);
-  assert.equal(out.browser, false);
-  assert.equal(out.mobile, false);
-  assert.equal(out.rust, false);
+test("files outside host/ that its checks read trigger host", () => {
+  for (const file of [
+    "crates/natsu-core/src/remote/remote_bootstrap.sh",
+    "crates/natsu-core/src/remote/remote_bootstrap.ps1",
+    "tsconfig.json",
+  ]) {
+    assert.deepEqual(classifyChanges("ci", [file]), only("host"), file);
+  }
 });
 
 test("mobile-only change runs only mobile checks", () => {
-  const out = classifyChanges("ci", ["mobile/src/app/index.tsx"]);
-  assert.equal(out.mobile, true);
-  assert.equal(out.web, false);
-  assert.equal(out.browser, false);
-  assert.equal(out.host, false);
-  assert.equal(out.rust, false);
+  assert.deepEqual(classifyChanges("ci", ["mobile/src/app/index.tsx"]), only("mobile"));
 });
 
-test("browser test change runs only browser checks", () => {
-  const out = classifyChanges("ci", ["tests/browser/transcript-scroll.spec.ts"]);
-  assert.equal(out.browser, true);
-  assert.equal(out.web, false);
-  assert.equal(out.typecheck, false);
-  assert.equal(out.rust, false);
+test("the phone link crates and their lockfile run the links job", () => {
+  for (const file of ["crates/mobile-link/src/lib.rs", "crates/natsu-host-link/src/main.rs", "Cargo.lock"]) {
+    assert.deepEqual(classifyChanges("ci", [file]), only("links"), file);
+  }
 });
 
-test("macOS AppIcon change triggers both rust check and macos_icon compilation", () => {
-  const out = classifyChanges("ci", ["assets/desktop/AppIcon.icon/icon.json"]);
-  assert.equal(out.rust, true);
-  assert.equal(out.macos_icon, true);
-});
-
-test("regular Rust change skips macos_icon compilation", () => {
-  const out = classifyChanges("ci", ["src-tauri/src/pty.rs"]);
-  assert.equal(out.rust, true);
-  assert.equal(out.macos_icon, false);
-});
-
-test("push to main with Tauri src changes triggers rpm build", () => {
-  const out = classifyChanges("ci", ["src-tauri/src/pty.rs"], { event: "push" });
-  assert.equal(out.rust, true);
-  assert.equal(out.rpm, true);
-  assert.equal(out.appimage, false);
+test("native: only icon sources and their script compile the macOS icon", () => {
+  for (const [file, expected] of [
+    ["assets/desktop/AppIcon.icon/icon.json", true],
+    ["scripts/compile-macos-icon.sh", true],
+    ["assets/desktop/icon.ico", false],
+  ]) {
+    assert.equal(classifyChanges("native", [file]).macos_icon, expected, file);
+  }
 });
 
 test("native: GPUI-only change skips core and scripts jobs", () => {

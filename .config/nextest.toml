@@ -1,6 +1,7 @@
 # cargo-nextest configuration for both Cargo workspaces.
 #
-# The root workspace (src-tauri, crates/mobile-link) finds this file on its
+# The root workspace (crates/mobile-link, crates/natsu-host-link and, until it
+# is removed, src-tauri) finds this file on its
 # own. The native workspace's root is crates/natsu-gpui, so pass it there:
 #
 #   cargo nextest run --config-file .config/nextest.toml \

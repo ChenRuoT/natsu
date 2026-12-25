@@ -60,7 +60,7 @@ them.
   catalogue. [`scripts/compile-macos-icon.sh`](../../scripts/compile-macos-icon.sh) compiles it from
   `AppIcon.icon` with Xcode 26's `actool`, so no local Mac is needed:
   - The macOS release jobs (`native-release.yml`) run the script before packaging.
-  - The macOS `check` job in `ci.yml` runs it with `--strict` and uploads the result as the
+  - The `macOS app icon` job in `native.yml` runs it with `--strict` and uploads the result as the
     `macos-assets-car` artifact.
   - The committed copy is the fallback a release ships if `actool` fails; the run then shows a warning.
     When `AppIcon.icon` changes, refresh it from that artifact
