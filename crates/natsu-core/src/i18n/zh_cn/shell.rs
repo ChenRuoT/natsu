@@ -542,4 +542,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Open folders", "打开所选目录"),
     ("Open Natsu", "进入 Natsu"),
     ("Skip setup", "跳过设置"),
+    ("Keep awake: {mode} ({status})", "保持唤醒：{mode}（{status}）"),
+    ("Awake", "唤醒"),
 ];

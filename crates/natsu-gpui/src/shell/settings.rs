@@ -394,6 +394,15 @@ impl Shell {
         self.usage_footer.update(cx, |footer, cx| {
             footer.set_remaining(self.workspace.preferences.show_remaining_usage, cx)
         });
+        self.sync_keep_awake(cx);
+    }
+    pub(super) fn sync_keep_awake(&mut self, cx: &mut Context<Self>) {
+        let mode = self.workspace.preferences.keep_awake_mode();
+        let active_runs = usize::from(self.has_background_work(cx));
+        let status = self.keep_awake.sync(mode, active_runs);
+        self.usage_footer.update(cx, |footer, cx| {
+            footer.set_keep_awake(status.mode, status.active, status.failed, cx);
+        });
     }
     fn choose_chat_background(&mut self, cx: &mut Context<Self>) {
         let prompt = cx.prompt_for_paths(PathPromptOptions {

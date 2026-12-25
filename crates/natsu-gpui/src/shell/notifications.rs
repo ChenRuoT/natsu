@@ -143,6 +143,7 @@ impl Shell {
     /// frames still produces exactly one completion. Render sync shares the set.
     pub(super) fn notification_session_changed(&mut self, id: i64, cx: &mut Context<Self>) {
         self.process_notification_inputs(cx);
+        self.sync_keep_awake(cx);
         let Some(view) = self.sessions.get(&id) else {
             return;
         };

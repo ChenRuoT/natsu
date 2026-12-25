@@ -274,6 +274,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "notify alert toast permission reminder background",
     ),
     (
+        "keep-awake",
+        Section::General,
+        "Keep awake",
+        "sleep idle caffeinate power prevent awake agent",
+    ),
+    (
         "notes",
         Section::General,
         "Notes",

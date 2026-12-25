@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute } from "node:path";
 import { renameHostWorktreeBranch, resolveHostWorktreeAsync } from "./git-worktrees";
+import { KeepAwakeGuard, type HostKeepAwake } from "./keep-awake";
 import {
   applyHarnessEvent,
   stopStreaming,
@@ -274,11 +275,14 @@ export class HostEngine {
   >();
   private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private closing = false;
+  private readonly keepAwake: HostKeepAwake;
 
   constructor(
     readonly store: HostStore,
     private readonly providers: Partial<Record<RemoteProvider, HostProvider>>,
+    keepAwake: HostKeepAwake = new KeepAwakeGuard(),
   ) {
+    this.keepAwake = keepAwake;
     // Provider dispatch is not transactional with SQLite. Never replay a send
     // automatically after a crash; its external effects may already exist.
     for (const value of store.sessions()) {
@@ -405,7 +409,9 @@ export class HostEngine {
               { type: "interrupted", reason: "persistence failure" },
             );
           this.live.delete(id);
-          this.running.delete(id);
+          if (this.running.delete(id)) {
+            this.keepAwake.release();
+          }
           if (latest.session.providerSessionId)
             provider.bind(
               id,
@@ -876,6 +882,7 @@ export class HostEngine {
     const provider = this.provider(session.harness);
     const active = { runId: runId!, done: Promise.resolve(), cancelled: false, persistenceFailed: false };
     this.running.set(session.id, active);
+    this.keepAwake.acquire();
     this.live.set(session.id, { value, events: [] });
     active.done = Promise.resolve()
       .then(async () => {
@@ -945,7 +952,9 @@ export class HostEngine {
             for (const listener of this.settledTurns)
               listener(session.id, { error: message, cancelled: active.cancelled });
         }
-        this.running.delete(session.id);
+        if (this.running.delete(session.id)) {
+          this.keepAwake.release();
+        }
         // stop/forget releases callbacks and native resources; bind only retained
         // provider conversation identity for an explicit future follow-up.
         const persisted = this.store.session(session.id).session;
@@ -1024,5 +1033,6 @@ export class HostEngine {
       ),
     );
     await Promise.all([...this.running.values()].map((active) => active.done));
+    this.keepAwake.dispose();
   }
 }
