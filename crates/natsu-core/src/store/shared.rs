@@ -1083,6 +1083,9 @@ impl Store {
             if let Some(id) = &info.provider_turn_id {
                 fields.push(("providerTurnId", json!(id)));
             }
+            if let Some(id) = &info.checkpoint_turn_id {
+                fields.push(("checkpointTurnId", json!(id)));
+            }
             // Native stops leave no transcript block, unlike Tauri's "Stopped"
             // notice, so the receipt carries them for completion reports.
             if info.stopped {

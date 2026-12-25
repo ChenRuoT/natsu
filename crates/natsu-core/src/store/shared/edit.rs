@@ -1,4 +1,5 @@
 use super::*;
+use crate::provider::UserPosition;
 use crate::store::EditSnapshot;
 
 impl Store {
@@ -97,15 +98,9 @@ impl Store {
         }
         let settings = self.agent_settings(id)?.unwrap_or_default();
         let target_row_start = blocks::project(&blocks[..target])?.len();
-        let next_user_row = (target_row_start + 1..rows.len())
-            .find(|&i| rows[i].first && rows[i].role == "user")
-            .unwrap_or(rows.len());
-        let resolved_turn_id = settings
-            .turns
-            .iter()
-            .filter(|&(&row, _)| row >= target_row_start && row < next_user_row)
-            .min_by_key(|(&row, _)| row)
-            .and_then(|(_, info)| info.provider_turn_id.as_deref());
+        let resolved_turn_id =
+            super::super::edit::turn_info(&rows, &settings.turns, target_row_start)
+                .and_then(|info| info.provider_turn_id.as_deref());
         let provider_turn_id = block["providerTurnId"]
             .as_str()
             .or(turn_id)
@@ -160,23 +155,18 @@ impl Store {
             }
         }
         let start = blocks::project(&blocks[..first])?.len();
-        let user_turn_index = blocks[..first]
-            .iter()
-            .filter(|b| b["role"] == "user" && b["internal"] != true && b["draft"] != true)
-            .count();
-        let checkpoint_turn_id = blocks[first]["checkpointTurnId"]
-            .as_str()
-            .or_else(|| block["checkpointTurnId"].as_str())
-            .filter(|id| !id.trim().is_empty())
-            .map(str::to_owned)
-            .or_else(|| {
-                settings
-                    .turns
-                    .iter()
-                    .filter(|&(&row, _)| row >= start && row < next_user_row)
-                    .min_by_key(|(&row, _)| row)
-                    .and_then(|(_, info)| info.checkpoint_turn_id.clone())
-            });
+        let users = |blocks: &[Value]| {
+            blocks
+                .iter()
+                .filter(|b| b["role"] == "user" && b["internal"] != true && b["draft"] != true)
+                .count()
+        };
+        let position = UserPosition {
+            index: users(&blocks[..first]),
+            total: users(&blocks),
+        };
+        let checkpoint_turns =
+            super::super::edit::replaced_checkpoints(&rows, &settings.turns, start);
         let mut prompt = block["text"].as_str().unwrap_or("").to_owned();
         if block["natsu"] == true || block["monocode"] == true {
             prompt = format!("/operator {prompt}");
@@ -200,11 +190,11 @@ impl Store {
         }
         Ok(EditSnapshot {
             start,
-            user_turn_index,
+            position,
             prompt,
             attachments,
             provider_turn_id,
-            checkpoint_turn_id,
+            checkpoint_turns,
             provider_id: session.provider_id.ok_or("No provider session to edit")?,
             account_id: settings.account.id,
             cwd: settings.worktree_cwd.unwrap_or(session.cwd),
@@ -371,17 +361,20 @@ mod tests {
             {"id":"a1","role":"assistant","text":"Answer 1"},
             {"id":"u2","role":"user","text":"Second","providerTurnId":"t2","checkpointTurnId":"cp2"},
             {"id":"a2","role":"assistant","text":"Answer 2"},
-            {"id":"u3","role":"user","text":"Third","providerTurnId":"t3"},
+            {"id":"u3","role":"user","text":"Third","providerTurnId":"t3","checkpointTurnId":"cp3"},
             {"id":"a3","role":"assistant","text":"Answer 3"}
         ]);
         let (mut store, id) = fixture(blocks.clone());
         let rows = store.load(id).unwrap().rows;
         let edit = store.prepare_edit_turn(id, &rows, Some(2), None).unwrap();
         assert_eq!(edit.start, 2);
-        assert_eq!(edit.user_turn_index, 1);
+        assert_eq!(edit.position, UserPosition { index: 1, total: 3 });
         assert_eq!(edit.prompt, "Second");
         assert_eq!(edit.provider_turn_id.as_deref(), Some("t2"));
-        assert_eq!(edit.checkpoint_turn_id.as_deref(), Some("cp2"));
+        assert_eq!(
+            edit.checkpoint_turns,
+            Some(vec!["cp2".to_owned(), "cp3".to_owned()])
+        );
         store.finish_edit_last_turn(id, &edit, "thread").unwrap();
         assert_eq!(
             store.shared_blocks(id).unwrap(),

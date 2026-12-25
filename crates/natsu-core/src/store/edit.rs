@@ -1,17 +1,22 @@
 //! Two-phase edit: capture a revision, then trim only after provider confirmation.
 use super::*;
-use crate::provider::Kind;
+use crate::agent::TurnInfo;
+use crate::provider::{Kind, UserPosition};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Clone, Debug)]
 pub struct EditSnapshot {
     pub start: usize,
-    pub user_turn_index: usize,
+    /// Where the first replaced user message is among all of the chat's.
+    pub position: UserPosition,
     pub prompt: String,
     pub attachments: Vec<PathBuf>,
     pub provider_turn_id: Option<String>,
-    pub checkpoint_turn_id: Option<String>,
+    /// The file checkpoints of the replaced turns, oldest first. None when a
+    /// turn has none, as in chats from before they were linked.
+    pub checkpoint_turns: Option<Vec<String>>,
     pub provider_id: String,
     pub account_id: String,
     pub cwd: String,
@@ -67,6 +72,36 @@ pub(super) fn untracked_attachment_tail(prompt: &str) -> bool {
         || path.starts_with('/')
         || path.starts_with("\\\\")
         || path.as_bytes().get(1) == Some(&b':')
+}
+
+/// The receipt of the turn that the user message at `row` started or joined.
+/// Receipts are keyed by the row after their prompt.
+pub fn turn_info<'a>(
+    rows: &[Row],
+    turns: &'a HashMap<usize, TurnInfo>,
+    row: usize,
+) -> Option<&'a TurnInfo> {
+    let next_user = (row + 1..rows.len())
+        .find(|&i| rows[i].first && rows[i].role == "user")
+        .unwrap_or(rows.len());
+    (row + 1..=next_user).find_map(|key| turns.get(&key))
+}
+
+/// The checkpoints of every turn from row `start` on, or None if one is
+/// unknown. A message sent into a running turn shares that turn's.
+pub(super) fn replaced_checkpoints(
+    rows: &[Row],
+    turns: &HashMap<usize, TurnInfo>,
+    start: usize,
+) -> Option<Vec<String>> {
+    let mut ids = Vec::new();
+    for row in (start..rows.len()).filter(|&i| rows[i].first && rows[i].role == "user") {
+        let info = turn_info(rows, turns, row)?;
+        if info.joined_turn.is_none() {
+            ids.push(info.checkpoint_turn_id.clone()?);
+        }
+    }
+    (!ids.is_empty()).then_some(ids)
 }
 
 impl Store {
@@ -135,16 +170,9 @@ impl Store {
         let end = (target + 1..rows.len())
             .find(|&i| rows[i].first)
             .unwrap_or(rows.len());
-        let next_user = (target + 1..rows.len())
-            .find(|&i| rows[i].first && rows[i].role == "user")
-            .unwrap_or(rows.len());
         let settings = self.agent_settings(id)?.unwrap_or_default();
-        let resolved_turn_id = settings
-            .turns
-            .iter()
-            .filter(|&(&row, _)| row >= target && row < next_user)
-            .min_by_key(|(&row, _)| row)
-            .and_then(|(_, info)| info.provider_turn_id.as_deref());
+        let resolved_turn_id = turn_info(&rows, &settings.turns, target)
+            .and_then(|info| info.provider_turn_id.as_deref());
         let provider_turn_id = turn_id
             .or(resolved_turn_id)
             .filter(|id| !id.trim().is_empty())
@@ -166,16 +194,12 @@ impl Store {
         } else {
             target
         };
-        let checkpoint_turn_id = settings
-            .turns
-            .iter()
-            .filter(|&(&row, _)| row >= start && row < next_user)
-            .min_by_key(|(&row, _)| row)
-            .and_then(|(_, info)| info.checkpoint_turn_id.clone());
-        let user_turn_index = rows[..start]
-            .iter()
-            .filter(|row| row.role == "user" && row.first)
-            .count();
+        let checkpoint_turns = replaced_checkpoints(&rows, &settings.turns, start);
+        let users = |rows: &[Row]| rows.iter().filter(|r| r.role == "user" && r.first).count();
+        let position = UserPosition {
+            index: users(&rows[..start]),
+            total: users(&rows),
+        };
         let prompt: String = rows[target..end].iter().map(|r| r.text.as_str()).collect();
         let attachments = rows
             .get(end)
@@ -187,11 +211,11 @@ impl Store {
         }
         Ok(EditSnapshot {
             start,
-            user_turn_index,
+            position,
             prompt,
             attachments,
             provider_turn_id,
-            checkpoint_turn_id,
+            checkpoint_turns,
             provider_id: session.provider_id.ok_or("No provider session to edit")?,
             account_id: settings.account.id,
             cwd: settings.worktree_cwd.unwrap_or(session.cwd),
@@ -245,7 +269,7 @@ impl Store {
         self.edit_queue_empty(id)?;
         Ok(())
     }
-    /// Call only after `rewind_last_turn` confirms. This is a compare-and-swap,
+    /// Call only after `rewind_turn` confirms. This is a compare-and-swap,
     /// preserving an independently changed conversation instead of deleting it.
     pub fn finish_edit_last_turn(
         &mut self,
@@ -454,10 +478,11 @@ mod tests {
 
         let edit = store.prepare_edit_turn(id, &rows, Some(0), None).unwrap();
         assert_eq!(edit.start, 0);
-        assert_eq!(edit.user_turn_index, 0);
+        assert_eq!(edit.position, UserPosition { index: 0, total: 2 });
         assert_eq!(edit.prompt, "Earlier");
         assert_eq!(edit.provider_turn_id.as_deref(), Some("turn-1"));
-        assert_eq!(edit.checkpoint_turn_id.as_deref(), Some("cp-1"));
+        // The later turn has no checkpoint, so files cannot go back safely.
+        assert_eq!(edit.checkpoint_turns, None);
 
         store.finish_edit_last_turn(id, &edit, "thread").unwrap();
         assert!(store.load(id).unwrap().rows.is_empty());

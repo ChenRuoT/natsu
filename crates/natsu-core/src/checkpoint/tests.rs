@@ -970,44 +970,91 @@ fn checkpoints_scope_nested_workspaces_and_repositories_without_head() {
     assert!(!unborn.join("new.txt").exists());
 }
 
+fn ids(turns: &[&str]) -> Vec<String> {
+    turns.iter().map(|id| id.to_string()).collect()
+}
+
 #[test]
-fn restore_turn_before_reverts_multi_turn_edits_and_refuses_external_changes() {
+fn restoring_turns_keeps_earlier_turns_and_the_users_own_edits() {
     let f = Fixture::new();
+    let read = |path: &str| std::fs::read_to_string(f.repo.join(path)).unwrap();
     f.store.begin_turn("session", f.cwd(), "turn-1").unwrap();
     f.write("a.txt", "turn 1\n");
     f.write("created.txt", "by turn 1\n");
     f.store.finish_turn("session", f.cwd(), "turn-1").unwrap();
-
+    // The user's own work between two turns.
+    f.write("mine.txt", "user\n");
     f.store.begin_turn("session", f.cwd(), "turn-2").unwrap();
     f.write("a.txt", "turn 2\n");
     f.write("second.txt", "by turn 2\n");
     f.store.finish_turn("session", f.cwd(), "turn-2").unwrap();
+    f.store.begin_turn("session", f.cwd(), "turn-3").unwrap();
+    f.write("a.txt", "turn 3\n");
+    f.store.finish_turn("session", f.cwd(), "turn-3").unwrap();
 
-    // External modification blocks unsafe restore without overwriting any file.
-    f.write("second.txt", "edited by user externally\n");
-    assert!(f
-        .store
-        .restore_turn_before("session", f.cwd(), "turn-1")
-        .is_err());
-    assert_eq!(
-        std::fs::read_to_string(f.repo.join("a.txt")).unwrap(),
-        "turn 2\n"
-    );
-    assert_eq!(
-        std::fs::read_to_string(f.repo.join("second.txt")).unwrap(),
-        "edited by user externally\n"
-    );
-
-    // Once external change matches recorded state, restoring to before turn-1
-    // reverts both turns cleanly.
-    f.write("second.txt", "by turn 2\n");
+    // `turn-1` is still pending, so the baseline of `turn-2` holds the
+    // contents from before it. Going back to `turn-2` must keep its work.
     f.store
-        .restore_turn_before("session", f.cwd(), "turn-1")
+        .restore_before_turns("session", f.cwd(), &ids(&["turn-2", "turn-3"]))
         .unwrap();
-    assert_eq!(
-        std::fs::read_to_string(f.repo.join("a.txt")).unwrap(),
-        "original\n"
-    );
-    assert!(!f.repo.join("created.txt").exists());
+    assert_eq!(read("a.txt"), "turn 1\n");
+    assert_eq!(read("created.txt"), "by turn 1\n");
+    assert_eq!(read("mine.txt"), "user\n");
     assert!(!f.repo.join("second.txt").exists());
+    // The review is back to what was pending then, and can still be undone.
+    let status = f.store.status("session", f.cwd()).unwrap();
+    let pending: Vec<_> = status.files.iter().map(|f| f.relative.as_str()).collect();
+    assert_eq!(pending, ["a.txt", "created.txt"]);
+    assert!(status.files.iter().all(|file| file.undoable));
+
+    // The replacement turn continues from there and can be replaced as well.
+    f.store.begin_turn("session", f.cwd(), "turn-4").unwrap();
+    f.write("a.txt", "turn 4\n");
+    f.store.finish_turn("session", f.cwd(), "turn-4").unwrap();
+    f.store
+        .restore_before_turns("session", f.cwd(), &ids(&["turn-1", "turn-4"]))
+        .unwrap();
+    assert_eq!(read("a.txt"), "original\n");
+    assert_eq!(read("mine.txt"), "user\n");
+    assert!(!f.repo.join("created.txt").exists());
+}
+
+#[test]
+fn restoring_turns_refuses_files_edited_outside_them_without_touching_any() {
+    let f = Fixture::new();
+    let read = |path: &str| std::fs::read_to_string(f.repo.join(path)).unwrap();
+    f.store.begin_turn("session", f.cwd(), "turn-1").unwrap();
+    f.write("a.txt", "turn 1\n");
+    f.write("created.txt", "by turn 1\n");
+    f.store.finish_turn("session", f.cwd(), "turn-1").unwrap();
+    let restore = |turns: &[&str]| {
+        f.store
+            .restore_before_turns("session", f.cwd(), &ids(turns))
+    };
+
+    // Edited after the last turn.
+    f.write("created.txt", "user\n");
+    assert!(restore(&["turn-1"]).unwrap_err().contains("created.txt"));
+    assert_eq!(read("a.txt"), "turn 1\n");
+
+    // Edited between two turns, then changed again by the later one: the
+    // current contents match the last recording, so only the gap shows it.
+    f.write("created.txt", "by turn 1\n");
+    f.write("a.txt", "user\n");
+    f.store.begin_turn("session", f.cwd(), "turn-2").unwrap();
+    f.write("a.txt", "turn 2\n");
+    f.store.finish_turn("session", f.cwd(), "turn-2").unwrap();
+    assert!(restore(&["turn-1", "turn-2"])
+        .unwrap_err()
+        .contains("a.txt"));
+    assert_eq!(read("a.txt"), "turn 2\n");
+    assert_eq!(read("created.txt"), "by turn 1\n");
+
+    // A list that misses the latest turn, or names an unknown one.
+    assert!(restore(&["turn-1"]).is_err());
+    assert!(restore(&["unknown", "turn-2"]).is_err());
+    assert!(restore(&[]).is_err());
+    // Going back only over the later turn returns to the user's edit.
+    restore(&["turn-2"]).unwrap();
+    assert_eq!(read("a.txt"), "user\n");
 }

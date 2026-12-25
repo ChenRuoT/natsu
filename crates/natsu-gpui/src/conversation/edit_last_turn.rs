@@ -1,7 +1,8 @@
-//! Last-turn editing recalls first, and rewinds only when the user resubmits.
+//! Editing a sent message recalls it first, and rewinds only when the user
+//! resubmits.
 use super::*;
 use natsu_core::i18n::{tr, tr_fmt};
-use natsu_core::{provider, store::EditSnapshot, transcript::Row};
+use natsu_core::{provider, store::EditSnapshot};
 use std::path::PathBuf;
 
 #[derive(Default)]
@@ -13,6 +14,17 @@ pub(super) struct State {
     /// A confirmed provider mutation followed by a storage conflict requires a
     /// history reload, rather than silently appending to inconsistent context.
     blocked: bool,
+    /// Why the files stayed as they are after a rewind. The new turn owns the
+    /// status line at once, so this has a line of its own until dismissed.
+    files_kept: Option<String>,
+}
+/// What recalling a message took out of the composer, to put back if the
+/// message turns out not to be editable.
+struct Replaced {
+    text: String,
+    attachments: Vec<PathBuf>,
+    queue: natsu_core::follow_up::State,
+    queue_edit: Option<follow_up::QueueEdit>,
 }
 impl State {
     pub(super) fn pending(&self) -> bool {
@@ -21,22 +33,11 @@ impl State {
     pub(super) fn confirming(&self) -> bool {
         self.pending_confirm_turn.is_some()
     }
+    pub(super) fn files_kept(&self) -> Option<&str> {
+        self.files_kept.as_deref()
+    }
 }
 
-fn provider_turn_id_for_row(
-    rows: &[Row],
-    turns: &std::collections::HashMap<usize, natsu_core::agent::TurnInfo>,
-    turn: usize,
-) -> Option<String> {
-    let next_user = (turn + 1..rows.len())
-        .find(|&i| rows[i].first && rows[i].role == "user")
-        .unwrap_or(rows.len());
-    turns
-        .iter()
-        .filter(|&(&row, _)| row >= turn && row < next_user)
-        .min_by_key(|(row, _)| **row)
-        .and_then(|(_, info)| info.provider_turn_id.clone())
-}
 impl Conversation {
     pub(super) fn cancel_edit_last_turn(&mut self, cx: &mut Context<Self>) -> bool {
         if self.editing_last_turn.active || self.editing_last_turn.blocked {
@@ -67,25 +68,57 @@ impl Conversation {
             cx.notify();
             return;
         }
+        let replaced = Replaced {
+            text: self.input.read(cx).content.to_string(),
+            attachments: std::mem::take(&mut self.attachments),
+            queue: self.follow_ups.state.clone(),
+            queue_edit: self.follow_ups.edit.take(),
+        };
         self.input
             .update(cx, |input, cx| input.set_text(String::new(), cx));
-        self.attachments.clear();
-        self.follow_ups.edit = None;
-        let cleared_follow_ups =
-            !self.follow_ups.state.messages.is_empty() || self.follow_ups.state.draft.is_some();
-        let cleared_state = if cleared_follow_ups {
-            self.follow_ups.state.messages.clear();
-            self.follow_ups.state.draft = None;
-            self.follow_ups.state.paused = false;
-            self.follow_ups.state.revision += 1;
-            self.follow_ups.persisted = self.follow_ups.state.revision;
+        if !replaced.queue.messages.is_empty() || replaced.queue.draft.is_some() {
+            let state = &mut self.follow_ups.state;
+            state.messages.clear();
+            state.draft = None;
+            state.paused = false;
+            state.revision += 1;
+            self.follow_ups.persisted = state.revision;
             self.transcript
                 .update(cx, |view, cx| view.set_saved_draft(None, cx));
-            Some(self.follow_ups.state.clone())
-        } else {
-            None
-        };
-        self.start_prepare_edit_turn(turn, cleared_state, window, cx);
+        }
+        self.start_prepare_edit_turn(turn, Some(replaced), window, cx);
+    }
+    /// Anything typed since then follows what was there before.
+    fn restore_replaced(&mut self, replaced: Replaced, cx: &mut Context<Self>) {
+        let typed = self.input.read(cx).content.to_string();
+        if !replaced.text.is_empty() {
+            let text = if typed.is_empty() {
+                replaced.text
+            } else {
+                format!("{}\n\n{typed}", replaced.text)
+            };
+            self.input.update(cx, |input, cx| input.set_text(text, cx));
+        }
+        self.attachments.splice(0..0, replaced.attachments);
+        if self.follow_ups.edit.is_none() {
+            self.follow_ups.edit = replaced.queue_edit;
+        }
+        if !replaced.queue.messages.is_empty() || replaced.queue.draft.is_some() {
+            let state = &mut self.follow_ups.state;
+            let added = std::mem::take(&mut state.messages);
+            state.messages = replaced.queue.messages;
+            state.messages.extend(added);
+            state.draft = replaced.queue.draft.or(state.draft.take());
+            state.paused = replaced.queue.paused;
+            let draft = state.draft.clone();
+            self.transcript
+                .update(cx, |view, cx| view.set_saved_draft(draft, cx));
+            self.save_follow_ups(cx);
+        }
+    }
+    pub(super) fn dismiss_files_kept(&mut self, cx: &mut Context<Self>) {
+        self.editing_last_turn.files_kept = None;
+        cx.notify();
     }
     pub(super) fn defer_edit_transfer(
         &mut self,
@@ -197,22 +230,26 @@ impl Conversation {
     fn start_prepare_edit_turn(
         &mut self,
         turn: usize,
-        cleared_follow_ups: Option<natsu_core::follow_up::State>,
+        replaced: Option<Replaced>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let rows = self.transcript.read(cx).source_rows().to_vec();
-        let exact = provider_turn_id_for_row(&rows, &self.settings.turns, turn);
+        let exact = natsu_core::store::turn_info(&rows, &self.settings.turns, turn)
+            .and_then(|info| info.provider_turn_id.clone());
         self.editing_last_turn.active = true;
         self.status = tr("Preparing edit…").into();
         self.response_menu = None;
         let store = self.store.clone();
         let id = self.summary.id;
         let binding = self.summary.provider_id.clone();
+        self.editing_last_turn.files_kept = None;
+        let cleared = replaced
+            .as_ref()
+            .filter(|was| was.queue.revision != self.follow_ups.state.revision)
+            .map(|_| self.follow_ups.state.clone());
         let work = cx.background_executor().spawn(async move {
-            if let Some(mut state) = cleared_follow_ups {
-                let directory = locked(&store)?.data_dir().map(Path::to_path_buf);
-                state.retain_attachments(id, directory.as_deref())?;
+            if let Some(state) = cleared {
                 locked(&store)?.save_follow_ups(id, &state)?;
             }
             locked(&store)?.prepare_edit_turn(id, &rows, Some(turn), exact.as_deref())
@@ -234,14 +271,24 @@ impl Conversation {
                         this.input
                             .update(cx, |input, cx| input.set_text(edit.prompt.clone(), cx));
                         this.attachments = edit.attachments.clone();
+                        this.status = if edit.checkpoint_turns.is_some() {
+                            tr("Editing message — sending rewinds the chat and its file changes to before it")
+                        } else {
+                            tr("Editing message — sending rewinds the chat; files stay as they are")
+                        }
+                        .into();
                         this.editing_last_turn.prepared = Some(edit);
-                        this.status =
-                            tr("Editing message — send to rewind and replay from this turn").into();
                     }
                     Ok(_) => {
+                        if let Some(replaced) = replaced {
+                            this.restore_replaced(replaced, cx);
+                        }
                         this.status = tr("Composer or conversation changed; edit cancelled").into()
                     }
                     Err(error) => {
+                        if let Some(replaced) = replaced {
+                            this.restore_replaced(replaced, cx);
+                        }
                         this.status =
                             tr_fmt("Could not edit message: {error}", &[("error", &error)])
                     }
@@ -359,7 +406,7 @@ impl Conversation {
         // Keep the visible draft in place until confirmation, including on a
         // rejected RPC. IME composition was checked before making it read-only.
         self.input.update(cx, |input, _| input.set_read_only(true));
-        self.status = tr("Rewinding last turn…").into();
+        self.status = tr("Rewinding…").into();
         let store = self.store.clone();
         let id = self.summary.id;
         let work = cx.background_executor().spawn(async move {
@@ -367,7 +414,7 @@ impl Conversation {
             locked(&store)?.validate_edit_last_turn(id, &edit)?;
             let target = provider::RewindTarget {
                 before_turn: edit.provider_turn_id.as_deref(),
-                user_turn_index: Some(edit.user_turn_index),
+                position: Some(edit.position),
             };
             let binding = match provider::rewind_turn(request, target) {
                 Ok(binding) => binding,
@@ -382,19 +429,19 @@ impl Conversation {
             // Provider confirmation is the only path to the destructive write.
             match locked(&store)?.finish_edit_last_turn(id, &edit, &binding) {
                 Ok(()) => {
-                    let mut checkpoint_warning = None;
-                    if let (Some(cp_turn_id), Some(cp_store)) = (
-                        edit.checkpoint_turn_id.as_deref(),
+                    let files_kept = match (
+                        edit.checkpoint_turns.as_deref(),
                         natsu_core::checkpoint::store(),
                     ) {
-                        let session_key = id.to_string();
-                        if let Err(err) = cp_store.exclusive(|cp| {
-                            cp.restore_turn_before(&session_key, &edit.cwd, cp_turn_id)
-                        }) {
-                            checkpoint_warning = Some(err);
-                        }
-                    }
-                    Ok((edit, binding, checkpoint_warning))
+                        (Some(turns), Some(checkpoints)) => checkpoints
+                            .exclusive(|store| {
+                                store.restore_before_turns(&id.to_string(), &edit.cwd, turns)
+                            })
+                            .err(),
+                        // The composer said so before the message was sent.
+                        _ => None,
+                    };
+                    Ok((edit, binding, files_kept))
                 }
                 Err(error) => Err(format!(
                     "Provider recovery required: Provider rewound, but local history changed: {error}"
@@ -407,19 +454,19 @@ impl Conversation {
                 this.editing_last_turn.active = false;
                 this.input.update(cx,|input,_| input.set_read_only(false));
                 match result {
-                    Ok((edit,binding,checkpoint_warning)) => {
+                    Ok((edit,binding,files_kept)) => {
                         this.editing_last_turn.prepared = None;
                         this.summary.provider_id = Some(binding);
                         this.settings.turns.retain(|&row,_| row < edit.start);
                         this.transcript.update(cx,|view,cx| view.replace_history(edit.rows[..edit.start].to_vec(),cx));
                         this.summary.has_messages = edit.start > 0;
                         this.context = None;
-                        if let Some(warning) = checkpoint_warning {
-                            this.status = tr_fmt(
-                                "Rewound conversation; kept current workspace files ({warning})",
-                                &[("warning", &warning)],
-                            );
-                        }
+                        this.editing_last_turn.files_kept = files_kept.map(|reason| {
+                            tr_fmt(
+                                "Chat rewound, but files stayed as they are: {reason}",
+                                &[("reason", &reason)],
+                            )
+                        });
                         if this.input.read(cx).content.as_str() == prompt && this.attachments == attachments {
                             // Normal submit still owns mode commands, attachments,
                             // account checks, durable acceptance and failure recovery.
@@ -437,7 +484,7 @@ impl Conversation {
                             this.editing_last_turn.prepared = None;
                             this.status = format!("{error}. Start a new conversation; your edited draft is preserved here.");
                         } else {
-                            this.status = tr_fmt("Could not rewind last turn: {error}. Your edited prompt is preserved.", &[("error", &error)]);
+                            this.status = tr_fmt("Could not rewind: {error}. Your edited prompt is preserved.", &[("error", &error)]);
                         }
                     }
                 }
@@ -468,7 +515,9 @@ impl Conversation {
             self.follow_ups.state.messages.push(message);
         }
         self.save_follow_ups(cx);
-        self.status = tr("Last turn rewound; the edited prompt was saved as a draft because the composer changed").into();
+        self.status =
+            tr("Chat rewound; the edited prompt was saved as a draft because the composer changed")
+                .into();
     }
 }
 
@@ -642,30 +691,44 @@ mod tests {
             chat.input
                 .update(cx, |input, cx| input.set_text("Unsent draft".into(), cx));
             assert!(chat.has_edit_confirmation_conflicts(cx));
-
-            // Provider turn id lookup resolves per-turn rather than only the last turn.
-            chat.settings.turns.insert(
-                1,
-                natsu_core::agent::TurnInfo {
-                    provider_turn_id: Some("turn-1".into()),
-                    ..Default::default()
+        });
+    }
+    #[gpui::test]
+    fn a_message_that_cannot_be_edited_gives_the_composer_and_queue_back(cx: &mut TestAppContext) {
+        let mut store = Store::open(Path::new(":memory:")).unwrap();
+        let session = store.create("codex", "/project").unwrap();
+        let mut transcript = Transcript::default();
+        transcript.begin("user");
+        transcript.append("First");
+        store.write_rows(session.id, 0, &transcript.rows).unwrap();
+        let chat = cx.new(|cx| Conversation::new(session, Arc::new(Mutex::new(store)), cx));
+        let message = |id: &str| natsu_core::follow_up::Message {
+            id: id.into(),
+            text: id.into(),
+            ..Default::default()
+        };
+        chat.update(cx, |chat, cx| {
+            chat.loaded = true;
+            let replaced = Replaced {
+                text: "Unsent".into(),
+                attachments: vec!["/tmp/a.png".into()],
+                queue: natsu_core::follow_up::State {
+                    revision: 3,
+                    messages: vec![message("queued")],
+                    paused: true,
+                    draft: Some(message("draft")),
                 },
-            );
-            chat.settings.turns.insert(
-                3,
-                natsu_core::agent::TurnInfo {
-                    provider_turn_id: Some("turn-2".into()),
-                    ..Default::default()
-                },
-            );
-            assert_eq!(
-                provider_turn_id_for_row(&transcript.rows, &chat.settings.turns, 0).as_deref(),
-                Some("turn-1")
-            );
-            assert_eq!(
-                provider_turn_id_for_row(&transcript.rows, &chat.settings.turns, 2).as_deref(),
-                Some("turn-2")
-            );
+                queue_edit: None,
+            };
+            // Typed while the message was being looked up.
+            chat.input
+                .update(cx, |input, cx| input.set_text("typed".into(), cx));
+            chat.restore_replaced(replaced, cx);
+            assert_eq!(chat.input.read(cx).content, "Unsent\n\ntyped");
+            assert_eq!(chat.attachments, vec![PathBuf::from("/tmp/a.png")]);
+            assert_eq!(chat.follow_ups.state.messages, vec![message("queued")]);
+            assert_eq!(chat.follow_ups.state.draft, Some(message("draft")));
+            assert!(chat.follow_ups.state.paused);
         });
     }
 }

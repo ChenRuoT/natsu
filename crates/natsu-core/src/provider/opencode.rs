@@ -791,13 +791,8 @@ fn select_rewind_message(
             return Ok(exact.to_owned());
         }
     }
-    let selected = match target.user_turn_index {
-        Some(index) => candidates.get(index),
-        None => candidates.last(),
-    };
-    selected
-        .map(|(id, _)| id.clone())
-        .ok_or_else(|| "OpenCode did not expose the target user message".into())
+    let ids: Vec<_> = candidates.into_iter().map(|(id, _)| id).collect();
+    target.pick(&ids).map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -909,57 +904,31 @@ mod tests {
     }
 
     #[test]
-    fn select_rewind_message_supports_earlier_user_turn_index_and_exact_id() {
+    fn rewind_message_is_picked_by_exact_id_or_by_age() {
         let messages = json!([
             {"info": {"id": "m2", "role": "user", "time": {"created": 200.0}}},
             {"info": {"id": "a1", "role": "assistant", "time": {"created": 150.0}}},
             {"info": {"id": "m1", "role": "user", "time": {"created": 100.0}}},
             {"info": {"id": "m3", "role": "user", "time": {"created": 300.0}}}
         ]);
+        let pick = |before_turn, index| {
+            let position = Some(rewind::UserPosition { index, total: 3 });
+            select_rewind_message(
+                &messages,
+                rewind::RewindTarget {
+                    before_turn,
+                    position,
+                },
+            )
+            .unwrap()
+        };
+        assert_eq!(pick(None, 0), "m1");
+        assert_eq!(pick(None, 1), "m2");
+        assert_eq!(pick(None, 2), "m3");
+        assert_eq!(pick(Some("m1"), 2), "m1");
         assert_eq!(
             select_rewind_message(&messages, rewind::RewindTarget::default()).unwrap(),
             "m3"
         );
-        assert_eq!(
-            select_rewind_message(
-                &messages,
-                rewind::RewindTarget {
-                    before_turn: None,
-                    user_turn_index: Some(0),
-                },
-            )
-            .unwrap(),
-            "m1"
-        );
-        assert_eq!(
-            select_rewind_message(
-                &messages,
-                rewind::RewindTarget {
-                    before_turn: None,
-                    user_turn_index: Some(1),
-                },
-            )
-            .unwrap(),
-            "m2"
-        );
-        assert_eq!(
-            select_rewind_message(
-                &messages,
-                rewind::RewindTarget {
-                    before_turn: Some("m1"),
-                    user_turn_index: Some(2),
-                },
-            )
-            .unwrap(),
-            "m1"
-        );
-        assert!(select_rewind_message(
-            &messages,
-            rewind::RewindTarget {
-                before_turn: None,
-                user_turn_index: Some(5),
-            },
-        )
-        .is_err());
     }
 }

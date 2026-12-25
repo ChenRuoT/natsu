@@ -3383,6 +3383,26 @@ impl Conversation {
                     .flex()
                     .items_center()
                     .gap(px(8.))
+                    .when_some(
+                        self.editing_last_turn.files_kept().map(str::to_owned),
+                        |d, notice| {
+                            d.child(
+                                div()
+                                    .id("edit-files-kept")
+                                    .role(Role::Button)
+                                    .aria_label(notice.clone())
+                                    .aria_description(tr("Dismiss"))
+                                    .max_w(px(420.))
+                                    .truncate()
+                                    .text_size(px(11.))
+                                    .text_color(content(0.6))
+                                    .child(notice)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.dismiss_files_kept(cx);
+                                    })),
+                            )
+                        },
+                    )
                     .when(self.editing_last_turn.confirming(), |d| {
                         d.child(
                             div()
