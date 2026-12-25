@@ -204,15 +204,19 @@ impl Shell {
     }
 
     fn running_work(&self, cx: &App) -> Vec<String> {
-        let mut names: Vec<_> = self
-            .notification_chats(cx)
+        let mut names = self.responding_chats(cx);
+        names.extend(self.terminal_programs(cx));
+        names
+    }
+
+    /// Titles of the chats with a turn running on this machine.
+    pub(super) fn responding_chats(&self, cx: &App) -> Vec<String> {
+        self.notification_chats(cx)
             .iter()
             .map(|view| view.read(cx))
             .filter(|chat| chat.responding() && !chat.summary.cwd.starts_with("remote://"))
             .map(|chat| chat.display_title())
-            .collect();
-        names.extend(self.terminal_programs(cx));
-        names
+            .collect()
     }
 
     pub(super) fn terminal_programs(&self, cx: &App) -> Vec<String> {

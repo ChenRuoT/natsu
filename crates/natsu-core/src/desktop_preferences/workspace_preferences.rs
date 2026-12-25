@@ -181,13 +181,6 @@ impl DesktopPreferences {
                     .unwrap_or("system"),
                 "system",
             ),
-            (
-                "keep_awake",
-                self.get("natsu.keepAwakeMode")
-                    .filter(|value| ["agent", "on", "off"].contains(value))
-                    .unwrap_or("agent"),
-                "agent",
-            ),
         ] {
             let imported_without_field = baseline.is_object() && baseline.get(field).is_none();
             if imported_without_field
@@ -729,34 +722,22 @@ mod tests {
 
     #[test]
     fn language_and_terminal_shell_import_and_keep_earlier_native_choices() {
-        let desktop = source(&[
-            ("natsu.language", "zh-CN"),
-            ("natsu.terminalShell", "cmd"),
-            ("natsu.keepAwakeMode", "on"),
-        ]);
+        let desktop = source(&[("natsu.language", "zh-CN"), ("natsu.terminalShell", "cmd")]);
         let mut workspace = json!({});
         desktop.apply_workspace(&mut workspace);
         assert_eq!(workspace["preferences"]["language"], "zh-CN");
         assert_eq!(workspace["preferences"]["terminal_shell"], "cmd");
-        assert_eq!(workspace["preferences"]["keep_awake"], "on");
         // A native edit survives until the desktop value changes.
         workspace["preferences"]["terminal_shell"] = json!("pwsh");
-        workspace["preferences"]["keep_awake"] = json!("off");
         desktop.apply_workspace(&mut workspace);
         assert_eq!(workspace["preferences"]["terminal_shell"], "pwsh");
-        assert_eq!(workspace["preferences"]["keep_awake"], "off");
 
         // Unknown values fall back to the native defaults.
         let mut fresh = json!({});
-        source(&[
-            ("natsu.language", "fr"),
-            ("natsu.terminalShell", "bash"),
-            ("natsu.keepAwakeMode", "always"),
-        ])
-        .apply_workspace(&mut fresh);
+        source(&[("natsu.language", "fr"), ("natsu.terminalShell", "bash")])
+            .apply_workspace(&mut fresh);
         assert_eq!(fresh["preferences"]["language"], "system");
         assert_eq!(fresh["preferences"]["terminal_shell"], "");
-        assert_eq!(fresh["preferences"]["keep_awake"], "agent");
 
         // A workspace imported before these fields existed: an explicit
         // native choice stays, an untouched default takes the desktop value.

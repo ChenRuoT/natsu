@@ -46,6 +46,8 @@ function inhibitorCommand(
     };
   }
   if (platform === "linux") {
+    // `cat` ends when its stdin closes, so the lock goes away with the host
+    // even if the host is killed.
     return {
       command: "systemd-inhibit",
       args: [
@@ -53,10 +55,9 @@ function inhibitorCommand(
         "--who=Natsu Host",
         "--why=Agent turn running",
         "--mode=block",
-        "sleep",
-        "infinity",
+        "cat",
       ],
-      options: { stdio: "ignore" },
+      options: { stdio: ["pipe", "ignore", "ignore"] },
     };
   }
   if (platform === "win32") {

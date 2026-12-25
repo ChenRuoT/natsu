@@ -585,6 +585,7 @@ pub(crate) struct Shell {
     rails: rails::Rails,
     usage_footer: Entity<UsageFooter>,
     keep_awake: natsu_core::keep_awake::KeepAwakeGuard,
+    keep_awake_check: Option<gpui::Task<()>>,
     /// The footer's high-usage chip and its running-work dialog.
     resources: Entity<ResourceMonitor>,
     sidebar_frame: Entity<Chrome>,
@@ -1055,6 +1056,7 @@ impl Shell {
             rails: Default::default(),
             usage_footer,
             keep_awake,
+            keep_awake_check: None,
             resources,
             sidebar_frame,
             projects_frame,

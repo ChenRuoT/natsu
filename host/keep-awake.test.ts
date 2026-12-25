@@ -65,8 +65,8 @@ describe("KeepAwakeGuard", () => {
     linux.acquire();
     expect(linuxSpawn).toHaveBeenCalledWith(
       "systemd-inhibit",
-      expect.arrayContaining(["--what=idle", "sleep", "infinity"]),
-      { stdio: "ignore" },
+      expect.arrayContaining(["--what=idle", "cat"]),
+      { stdio: ["pipe", "ignore", "ignore"] },
     );
     linux.dispose();
 
