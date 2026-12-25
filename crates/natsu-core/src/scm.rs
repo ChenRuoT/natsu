@@ -370,6 +370,76 @@ pub fn github_repo(cwd: &Path) -> Result<String, String> {
     github_repo_for(&expand_home(cwd))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrCreateInput {
+    pub title: String,
+    pub body: String,
+    pub base: String,
+    pub head: String,
+    #[serde(default)]
+    pub draft: bool,
+}
+
+/// Build deterministic fallback pull request title and body from a branch range.
+pub fn fallback_pr_content(range: &RangeContext) -> (String, String) {
+    let commits = range.commit_summary.trim();
+    let first_commit = commits
+        .lines()
+        .next()
+        .map(|line| {
+            let trimmed = line.trim();
+            if let Some((prefix, rest)) = trimmed.split_once(char::is_whitespace) {
+                if !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_hexdigit()) {
+                    return rest.trim();
+                }
+            }
+            trimmed
+        })
+        .filter(|line| !line.is_empty());
+    let title = first_commit
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("Changes on {}", range.head));
+    let mut sections = Vec::new();
+    if !commits.is_empty() {
+        sections.push(format!("## Commits\n\n{commits}"));
+    }
+    let diff_summary = range.diff_summary.trim();
+    if !diff_summary.is_empty() {
+        sections.push(format!("## Changes\n\n{diff_summary}"));
+    }
+    let body = if sections.is_empty() {
+        title.clone()
+    } else {
+        sections.join("\n\n")
+    };
+    (title, body)
+}
+
+pub(crate) fn pr_create_args<'a>(
+    title: &'a str,
+    body_path: &'a str,
+    base: &'a str,
+    head: &'a str,
+    draft: bool,
+) -> Vec<&'a str> {
+    let mut args = vec![
+        "pr",
+        "create",
+        "--title",
+        title,
+        "--body-file",
+        body_path,
+        "--base",
+        base,
+        "--head",
+        head,
+    ];
+    if draft {
+        args.push("--draft");
+    }
+    args
+}
+
 /// Create a GitHub pull request with `gh` and return its URL.
 pub fn pr_create(
     cwd: &Path,
@@ -377,39 +447,35 @@ pub fn pr_create(
     body: &str,
     base: &str,
     head: &str,
+    draft: bool,
 ) -> Result<String, String> {
-    if remote_workspace::is_remote(cwd) {
-        return remote_workspace::command(
-            "git_pr_create",
-            json!({"cwd":cwd,"title":title,"body":body,"base":base,"head":head}),
-        );
-    }
-    let root = expand_home(cwd);
     let title = title.trim();
     if title.is_empty() {
         return Err("Pull request title cannot be empty".into());
     }
+    if remote_workspace::is_remote(cwd) {
+        return remote_workspace::command(
+            "git_pr_create",
+            json!({
+                "cwd": cwd,
+                "title": title,
+                "body": body,
+                "base": base.trim(),
+                "head": head.trim(),
+                "draft": draft,
+            }),
+        );
+    }
+    let root = expand_home(cwd);
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let body_path = std::env::temp_dir().join(format!("natsu-pr-{stamp}.md"));
     std::fs::write(&body_path, body.trim()).map_err(|e| e.to_string())?;
-    let result = gh_run(
-        &root,
-        &[
-            "pr",
-            "create",
-            "--title",
-            title,
-            "--body-file",
-            &body_path.to_string_lossy(),
-            "--base",
-            base.trim(),
-            "--head",
-            head.trim(),
-        ],
-    );
+    let body_path_str = body_path.to_string_lossy();
+    let args = pr_create_args(title, &body_path_str, base.trim(), head.trim(), draft);
+    let result = gh_run(&root, &args);
     let _ = std::fs::remove_file(&body_path);
     result.and_then(|output| {
         output

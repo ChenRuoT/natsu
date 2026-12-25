@@ -183,7 +183,7 @@ export class WorkspaceCommands {
       case "git_pr_status":
         return this.gitPrStatus(input.cwd);
       case "git_pr_create":
-        return this.gitPrCreate(input.cwd, input.title, input.body, input.base, input.head);
+        return this.gitPrCreate(input.cwd, input.title, input.body, input.base, input.head, input.draft);
       case "git_history":
         return this.gitHistory(input.cwd, input.limit);
       case "git_commit_files":
@@ -601,10 +601,35 @@ export class WorkspaceCommands {
     return { ...pr, state: pr.state.toLowerCase() };
   }
 
-  private async gitPrCreate(cwd: unknown, title: unknown, body: unknown, base: unknown, head: unknown) {
+  private async gitPrCreate(
+    cwd: unknown,
+    title: unknown,
+    body: unknown,
+    base: unknown,
+    head: unknown,
+    draft?: unknown,
+  ) {
     if ([title, body, base, head].some((value) => typeof value !== "string" || value.length > 100_000))
       throw new Error("Invalid pull request");
-    return this.ghCommand(cwd, ["pr", "create", "--title", title as string, "--body", body as string, "--base", base as string, "--head", head as string]);
+    if (draft !== undefined && typeof draft !== "boolean")
+      throw new Error("Invalid pull request");
+    const trimmedTitle = (title as string).trim();
+    if (!trimmedTitle)
+      throw new Error("Pull request title cannot be empty");
+    const args = [
+      "pr",
+      "create",
+      "--title",
+      trimmedTitle,
+      "--body",
+      (body as string).trim(),
+      "--base",
+      (base as string).trim(),
+      "--head",
+      (head as string).trim(),
+    ];
+    if (draft === true) args.push("--draft");
+    return this.ghCommand(cwd, args);
   }
 
   private gitSha(value: unknown): string {
