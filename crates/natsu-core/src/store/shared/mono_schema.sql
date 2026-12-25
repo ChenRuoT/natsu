@@ -1,4 +1,6 @@
--- Frozen copy of the indexed Mono transcript tables in the Tauri desktop app, whose databases Natsu still opens.
+-- One row per transcript block. The Tauri app made these tables for its Monos;
+-- Natsu also uses them for long chats (index.rs). Keep them as they are: databases
+-- from either app have them. search_text is no longer filled in.
 CREATE TABLE IF NOT EXISTS mono_transcripts (
   session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE
 );

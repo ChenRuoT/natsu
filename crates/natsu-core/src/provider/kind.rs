@@ -49,7 +49,9 @@ impl Kind {
         match self {
             Self::Codex => "Codex",
             Self::Claude => "Claude Code",
-            Self::Cursor => "Cursor",
+            // Cursor's CLI and the Grok CLI became Grok Build 2.x (`grok`). This is
+            // the older of the two, which its vendor still ships as `cursor-agent`.
+            Self::Cursor => "Grok Build (cursor-agent)",
             Self::Grok => "Grok Build",
             Self::OpenCode => "OpenCode",
             Self::Antigravity => "Antigravity",
@@ -112,7 +114,7 @@ impl Kind {
         match self {
             Self::Codex => "Codex CLI",
             Self::Claude => "Claude Code CLI",
-            Self::Cursor => "Cursor CLI",
+            Self::Cursor => "Grok Build CLI (cursor-agent)",
             Self::Grok => "Grok Build CLI",
             Self::OpenCode => "OpenCode CLI",
             Self::Antigravity => "Antigravity CLI (agy)",
@@ -124,29 +126,16 @@ impl Kind {
             Self::Dsh => "DeepSeek Harness CLI (dsh)",
         }
     }
-    /// The install command React shows in its hint, when it has one.
-    fn install_command(self) -> Option<&'static str> {
-        match self {
-            Self::Grok => Some("curl -fsSL https://x.ai/cli/install.sh | bash"),
-            Self::Pi => Some("npm i -g @earendil-works/pi-coding-agent"),
-            Self::Omp => Some("curl -fsSL https://omp.sh/install | sh"),
-            Self::Fx => Some("curl -fsSL https://fx.sh/setup.sh | bash"),
-            Self::Hermes => {
-                Some("Install from hermes-agent.nousresearch.com, then run hermes model")
-            }
-            Self::Dsh => Some("npm i -g @deepseek-ai/dsh"),
-            #[cfg(windows)]
-            Self::Devin => Some("irm https://static.devin.ai/cli/setup.ps1 | iex"),
-            #[cfg(not(windows))]
-            Self::Devin => Some("curl -fsSL https://cli.devin.ai/install.sh | bash"),
-            Self::Codex | Self::Claude | Self::Cursor | Self::OpenCode | Self::Antigravity => None,
-        }
-    }
     /// The same "not found" copy React uses. React only checks that a binary
     /// exists, so the hint never mentions signing in.
     pub fn unavailable_hint(self) -> String {
         let name = self.install_name();
-        match self.install_command() {
+        if self == Self::Cursor {
+            return format!(
+                "{name} not found. Use Grok Build instead, or restart Natsu if cursor-agent is already installed."
+            );
+        }
+        match self.install().and_then(|install| install.command) {
             Some(install) => format!(
                 "{name} not found (`{install}`). Install it, or restart Natsu if it is already installed."
             ),
@@ -163,59 +152,26 @@ mod tests {
     /// Saved sessions store these IDs, and `host/` and the mobile app use the
     /// same ones.
     #[test]
-    fn provider_ids_and_install_hints_are_stable() {
+    fn provider_ids_and_install_names_are_stable() {
         let expected = [
-            ("claude", "Claude Code CLI", None),
-            ("codex", "Codex CLI", None),
-            ("cursor", "Cursor CLI", None),
-            (
-                "grok",
-                "Grok Build CLI",
-                Some("curl -fsSL https://x.ai/cli/install.sh | bash"),
-            ),
-            ("opencode", "OpenCode CLI", None),
-            (
-                "pi",
-                "Pi CLI",
-                Some("npm i -g @earendil-works/pi-coding-agent"),
-            ),
-            (
-                "omp",
-                "omp CLI",
-                Some("curl -fsSL https://omp.sh/install | sh"),
-            ),
-            (
-                "fx",
-                "fx CLI",
-                Some("curl -fsSL https://fx.sh/setup.sh | bash"),
-            ),
-            (
-                "hermes",
-                "Hermes Agent CLI",
-                Some("Install from hermes-agent.nousresearch.com, then run hermes model"),
-            ),
-            ("antigravity", "Antigravity CLI (agy)", None),
-            (
-                "devin",
-                "Devin CLI",
-                Some(if cfg!(windows) {
-                    "irm https://static.devin.ai/cli/setup.ps1 | iex"
-                } else {
-                    "curl -fsSL https://cli.devin.ai/install.sh | bash"
-                }),
-            ),
-            (
-                "dsh",
-                "DeepSeek Harness CLI (dsh)",
-                Some("npm i -g @deepseek-ai/dsh"),
-            ),
+            ("claude", "Claude Code CLI"),
+            ("codex", "Codex CLI"),
+            ("cursor", "Grok Build CLI (cursor-agent)"),
+            ("grok", "Grok Build CLI"),
+            ("opencode", "OpenCode CLI"),
+            ("pi", "Pi CLI"),
+            ("omp", "omp CLI"),
+            ("fx", "fx CLI"),
+            ("hermes", "Hermes Agent CLI"),
+            ("antigravity", "Antigravity CLI (agy)"),
+            ("devin", "Devin CLI"),
+            ("dsh", "DeepSeek Harness CLI (dsh)"),
         ];
         assert_eq!(Kind::ALL.len(), expected.len());
-        for (id, name, install) in expected {
+        for (id, name) in expected {
             let kind = Kind::parse(id).unwrap();
             assert_eq!(kind.id(), id);
             assert_eq!(kind.install_name(), name);
-            assert_eq!(kind.install_command(), install);
         }
         assert_eq!(Kind::parse("unknown"), None);
         assert_eq!(Kind::Cursor.binary_name(), "cursor-agent");
@@ -223,16 +179,17 @@ mod tests {
     #[test]
     fn unavailable_hint_names_the_cli_and_its_install_command() {
         assert_eq!(
-            Kind::Antigravity.unavailable_hint(),
-            "Antigravity CLI (agy) not found. Install it, or restart Natsu if it is already installed."
+            Kind::Cursor.unavailable_hint(),
+            "Grok Build CLI (cursor-agent) not found. Use Grok Build instead, or restart Natsu if cursor-agent is already installed."
         );
         assert_eq!(
             Kind::Pi.unavailable_hint(),
-            "Pi CLI not found (`npm i -g @earendil-works/pi-coding-agent`). Install it, or restart Natsu if it is already installed."
+            "Pi CLI not found (`npm install -g --ignore-scripts @earendil-works/pi-coding-agent`). Install it, or restart Natsu if it is already installed."
         );
+        #[cfg(windows)]
         assert_eq!(
-            Kind::Codex.unavailable_hint(),
-            "Codex CLI not found. Install it, or restart Natsu if it is already installed."
+            Kind::OpenCode.unavailable_hint(),
+            "OpenCode CLI not found. Install it, or restart Natsu if it is already installed."
         );
     }
 }

@@ -45,11 +45,10 @@ impl Conversation {
     pub(super) fn generate_title(&mut self, message: &str, cx: &mut Context<Self>) {
         if self.summary.has_messages
             || self.settings.mono.is_some()
-            || self.summary.title
-                != format!(
-                    "New {} session",
-                    Kind::from_id(&self.summary.provider).label()
-                )
+            || !natsu_core::session_title::is_new_session(
+                &self.summary.title,
+                &self.summary.provider,
+            )
         {
             return;
         }

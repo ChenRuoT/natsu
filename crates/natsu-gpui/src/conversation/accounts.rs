@@ -318,8 +318,9 @@ impl Conversation {
                         .detach();
                     this.settings.handoff = Some(natsu_core::agent::Handoff {
                         from: this.summary.provider.clone(),
-                        brief: natsu_core::response::handoff(
+                        brief: natsu_core::response::handoff_with(
                             this.transcript.read(cx).source_rows(),
+                            &this.session_edits,
                         ),
                     });
                 } else if let Some(id) = &this.summary.provider_id {
