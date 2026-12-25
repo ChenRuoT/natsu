@@ -13,12 +13,13 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, FontWeight, Hsla, PromptLevel, Role,
+    AnyElement, App, Context, Entity, EventEmitter, Focusable, FontWeight, Hsla, PromptLevel, Role,
     SharedString, Subscription, Task, Window, div, prelude::*, px, rgb, uniform_list,
 };
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::{
     agent::{AccessMode, Settings},
+    git as core_git,
     provider::{self, Event, Kind, Request},
     scm::{self, ChangedFile, DiffIndex, Pr},
 };
@@ -226,6 +227,37 @@ struct OpenMenu {
     _events: Subscription,
 }
 
+struct OpenBaseMenu {
+    menu: Entity<Menu>,
+    _events: Subscription,
+}
+
+struct CreatePrModal {
+    /// Tells this dialog from one opened later, in results that arrive late.
+    id: u64,
+    cwd: PathBuf,
+    head: String,
+    base: String,
+    branches: Vec<String>,
+    needs_push: bool,
+    draft: bool,
+    title: Entity<Input>,
+    description: Entity<Input>,
+    last_programmatic_title: String,
+    last_programmatic_description: String,
+    title_version: u64,
+    description_version: u64,
+    generating: bool,
+    generate_run_id: u64,
+    generate_cancel: Option<Arc<AtomicBool>>,
+    ai_error: Option<String>,
+    submitting: bool,
+    submit_error: Option<String>,
+    base_menu: Option<OpenBaseMenu>,
+    base_anchor: AnchorSlot,
+    _subscriptions: Vec<Subscription>,
+}
+
 pub(crate) struct Changes {
     git: Entity<ProjectGit>,
     cwd: String,
@@ -239,6 +271,8 @@ pub(crate) struct Changes {
     pr: Option<Pr>,
     pr_branch: Option<String>,
     pr_request: u64,
+    pr_modal: Option<CreatePrModal>,
+    pr_modals: u64,
     generate_cancel: Option<Arc<AtomicBool>>,
     staged_open: bool,
     changes_open: bool,
@@ -279,6 +313,8 @@ impl Changes {
             pr: None,
             pr_branch: None,
             pr_request: 0,
+            pr_modal: None,
+            pr_modals: 0,
             generate_cancel: None,
             staged_open: true,
             changes_open: true,
@@ -337,6 +373,7 @@ impl Changes {
             // Checkouts don't share drafts or in-flight generation.
             self.cwd = project;
             self.cancel_generate();
+            self.close_pr_modal();
             self.amend = None;
             self.pr = None;
             self.pr_branch = None;
@@ -846,7 +883,6 @@ impl Changes {
     ) {
         let message = self.message.read(cx).content.to_string();
         let amend = self.amend.is_some();
-        let pr = create_pr.then(|| self.text_harness(cx));
         self.run_git(
             if create_pr { "pr" } else { "commit" }.into(),
             move |path| {
@@ -860,36 +896,344 @@ impl Changes {
                 this.amend = None;
                 this.message
                     .update(cx, |m, cx| m.set_text(String::new(), cx));
-                if let Some(harness) = pr {
-                    this.open_created_pr(harness, window, cx);
+                if create_pr {
+                    this.open_pr_modal(false, window, cx);
                 }
             },
             window,
             cx,
         );
     }
-    /// generatePrContent, `gh pr create`, then the browser.
-    fn open_created_pr(
-        &mut self,
-        harness: Option<TextHarness>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.busy = Some("pr".into());
-        cx.notify();
+    fn close_pr_modal(&mut self) {
+        if let Some(modal) = self.pr_modal.take()
+            && let Some(cancel) = modal.generate_cancel
+        {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+    fn open_pr_modal(&mut self, needs_push: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(index) = self.index(cx) else {
+            return;
+        };
+        let (Some(head), Some(default_base)) = (index.branch, index.default_branch) else {
+            return;
+        };
+        self.close_pr_modal();
         let cwd = PathBuf::from(&self.cwd);
+        let title =
+            cx.new(|cx| Input::field(tr("Title"), tr("Pull request title"), content(0.35), cx));
+        let description = cx
+            .new(|cx| Input::multiline_field(tr("Description"), tr("Describe your changes…"), cx));
+        let title_sub = cx.subscribe(&title, |this, input, _: &input::Changed, cx| {
+            if let Some(modal) = &mut this.pr_modal {
+                if input.read(cx).content.as_ref() != modal.last_programmatic_title {
+                    modal.title_version += 1;
+                }
+                cx.notify();
+            }
+        });
+        let desc_sub = cx.subscribe(&description, |this, input, _: &input::Changed, cx| {
+            if let Some(modal) = &mut this.pr_modal {
+                if input.read(cx).content.as_ref() != modal.last_programmatic_description {
+                    modal.description_version += 1;
+                }
+                cx.notify();
+            }
+        });
+        window.focus(&title.focus_handle(cx), cx);
+        let initial_branches = if default_base != head {
+            vec![default_base.clone()]
+        } else {
+            Vec::new()
+        };
+        self.pr_modals += 1;
+        let modal_id = self.pr_modals;
+        self.pr_modal = Some(CreatePrModal {
+            id: modal_id,
+            cwd: cwd.clone(),
+            head: head.clone(),
+            base: default_base.clone(),
+            branches: initial_branches,
+            needs_push,
+            draft: false,
+            title,
+            description,
+            last_programmatic_title: String::new(),
+            last_programmatic_description: String::new(),
+            title_version: 0,
+            description_version: 0,
+            generating: false,
+            generate_run_id: 0,
+            generate_cancel: None,
+            ai_error: None,
+            submitting: false,
+            submit_error: None,
+            base_menu: None,
+            base_anchor: AnchorSlot::default(),
+            _subscriptions: vec![title_sub, desc_sub],
+        });
+        cx.notify();
+
+        self.fill_pr_modal(cx);
+
+        let branch_cwd = PathBuf::from(&self.cwd);
+        let branch_head = head;
+        let branch_default = default_base;
+        let branch_work = cx
+            .background_executor()
+            .spawn(async move { core_git::snapshot(&branch_cwd) });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(snapshot) = branch_work.await else {
+                return;
+            };
+            let _ = this.update_in(cx, |this, _, cx| {
+                let Some(modal) = &mut this.pr_modal else {
+                    return;
+                };
+                if modal.id != modal_id {
+                    return;
+                }
+                let mut seen = HashSet::new();
+                let mut ordered = Vec::new();
+                let mut add = |name: &str| {
+                    let trimmed = name.trim();
+                    if trimmed.is_empty() || trimmed == branch_head {
+                        return;
+                    }
+                    if seen.insert(trimmed.to_owned()) {
+                        ordered.push(trimmed.to_owned());
+                    }
+                };
+                add(&branch_default);
+                for branch in &snapshot.branches {
+                    add(&branch.name);
+                }
+                modal.branches = ordered;
+                if (modal.base.is_empty() || modal.base == modal.head)
+                    && let Some(first) = modal.branches.first()
+                {
+                    modal.base = first.clone();
+                    this.fill_pr_modal(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    /// Suggest a title and description from the commits the chosen base would
+    /// get. A field the user has edited is left alone.
+    fn fill_pr_modal(&mut self, cx: &mut Context<Self>) {
+        let Some(modal) = &self.pr_modal else {
+            return;
+        };
+        let (id, cwd, base) = (modal.id, modal.cwd.clone(), modal.base.clone());
+        let range_base = base.clone();
         let work = cx
             .background_executor()
-            .spawn(async move { create_pr_blocking(harness, &cwd) });
+            .spawn(async move { scm::range_context_onto(&cwd, Some(&range_base)) });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(modal) = this
+                    .pr_modal
+                    .as_mut()
+                    .filter(|modal| modal.id == id && modal.base == base)
+                else {
+                    return;
+                };
+                let (title, body) = match result {
+                    Ok(range) => scm::fallback_pr_content(&range),
+                    Err(_) => (format!("Changes on {}", modal.head), String::new()),
+                };
+                if modal.title_version == 0 {
+                    modal.last_programmatic_title = title.clone();
+                    modal.title.update(cx, |m, cx| m.set_text(title, cx));
+                }
+                if modal.description_version == 0 {
+                    modal.last_programmatic_description = body.clone();
+                    modal.description.update(cx, |m, cx| m.set_text(body, cx));
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn open_pr_base_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(modal) = &mut self.pr_modal else {
+            return;
+        };
+        if modal.base_menu.is_some() {
+            modal.base_menu = None;
+            cx.notify();
+            return;
+        }
+        let items: Vec<MenuItem> = modal
+            .branches
+            .iter()
+            .map(|branch| {
+                let mut action = MenuAction::new(branch.clone(), branch.clone());
+                if branch == &modal.base {
+                    action = action.icon("check-2");
+                }
+                action.into()
+            })
+            .collect();
+        let menu = cx.new(|cx| {
+            Menu::new(tr("Base branch"), items, window, cx)
+                .width(240.)
+                .style(MenuStyle::Git)
+        });
+        let events = cx.subscribe_in(&menu, window, move |this, _, event: &MenuEvent, _, cx| {
+            if let Some(modal) = &mut this.pr_modal {
+                modal.base_menu = None;
+                if let MenuEvent::Picked(id, _) = event {
+                    modal.base = id.to_string();
+                    this.cancel_pr_modal_ai();
+                    this.fill_pr_modal(cx);
+                }
+                cx.notify();
+            }
+        });
+        modal.base_menu = Some(OpenBaseMenu {
+            menu,
+            _events: events,
+        });
+        cx.notify();
+    }
+    fn cancel_pr_modal_ai(&mut self) {
+        if let Some(modal) = &mut self.pr_modal {
+            modal.generate_run_id += 1;
+            modal.generating = false;
+            if let Some(cancel) = modal.generate_cancel.take() {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        }
+    }
+    fn generate_pr_modal_ai(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.pr_modal.as_ref().is_some_and(|m| m.generating) {
+            self.cancel_pr_modal_ai();
+            cx.notify();
+            return;
+        }
+        let harness = self.text_harness(cx);
+        let Some(modal) = &mut self.pr_modal else {
+            return;
+        };
+        if modal.submitting {
+            return;
+        }
+        let Some(harness) = harness else {
+            modal.ai_error =
+                Some(tr("No provider CLI is installed to write pull request content.").to_owned());
+            cx.notify();
+            return;
+        };
+        modal.generate_run_id += 1;
+        let run_id = modal.generate_run_id;
+        let start_title_version = modal.title_version;
+        let start_description_version = modal.description_version;
+        let cancel = Arc::new(AtomicBool::new(false));
+        modal.generate_cancel = Some(cancel.clone());
+        modal.generating = true;
+        modal.ai_error = None;
+        let modal_id = modal.id;
+        let cwd = modal.cwd.clone();
+        let base = modal.base.clone();
+        cx.notify();
+
+        let work = cx.background_executor().spawn(async move {
+            let range = scm::range_context_onto(&cwd, Some(&base))?;
+            let output = text_prompt(harness, cwd, scm::pr_content_prompt(&range), cancel)?;
+            scm::parse_pr_content(&output).ok_or_else(|| {
+                tr("Could not generate pull request content. You can edit the fields manually.")
+                    .to_owned()
+            })
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, _, cx| {
+                let Some(modal) = &mut this.pr_modal else {
+                    return;
+                };
+                if modal.id != modal_id || modal.generate_run_id != run_id {
+                    return;
+                }
+                modal.generating = false;
+                modal.generate_cancel = None;
+                match result {
+                    Ok((ai_title, ai_body)) => {
+                        let ai_title = ai_title.trim().to_owned();
+                        let ai_body = ai_body.trim().to_owned();
+                        if modal.title_version == start_title_version && !ai_title.is_empty() {
+                            modal.last_programmatic_title = ai_title.clone();
+                            modal.title.update(cx, |m, cx| m.set_text(ai_title, cx));
+                        }
+                        if modal.description_version == start_description_version
+                            && !ai_body.is_empty()
+                        {
+                            modal.last_programmatic_description = ai_body.clone();
+                            modal
+                                .description
+                                .update(cx, |m, cx| m.set_text(ai_body, cx));
+                        }
+                    }
+                    Err(error) => {
+                        modal.ai_error = Some(error);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    fn submit_pr_modal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_pr_modal_ai();
+        let Some(modal) = &mut self.pr_modal else {
+            return;
+        };
+        if modal.submitting {
+            return;
+        }
+        let title = modal.title.read(cx).content.trim().to_owned();
+        let body = modal.description.read(cx).content.trim().to_owned();
+        let base = modal.base.trim().to_owned();
+        let head = modal.head.clone();
+        let draft = modal.draft;
+        let needs_push = modal.needs_push;
+        let cwd = modal.cwd.clone();
+        if title.is_empty() || base.is_empty() {
+            return;
+        }
+        let modal_id = modal.id;
+        modal.submitting = true;
+        modal.submit_error = None;
+        cx.notify();
+
+        let work = cx.background_executor().spawn(async move {
+            if needs_push {
+                scm::push(&cwd)?;
+            }
+            scm::pr_create(&cwd, &title, &body, &base, &head, draft)
+        });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.busy = None;
-                this.mutated(cx);
-                this.load_pr(cx);
-                match result {
-                    Ok(url) => cx.open_url(url.trim()),
-                    Err(error) => Self::fail(error, window, cx),
+                // Switching projects closes the dialog but not the request.
+                let open = this.pr_modal.as_mut().filter(|modal| modal.id == modal_id);
+                match (result, open) {
+                    (Ok(url), open) => {
+                        if open.is_some() {
+                            this.close_pr_modal();
+                            this.mutated(cx);
+                            this.load_pr(cx);
+                        }
+                        cx.open_url(url.trim());
+                    }
+                    (Err(error), Some(modal)) => {
+                        modal.submitting = false;
+                        modal.submit_error = Some(error);
+                    }
+                    (Err(error), None) => Self::fail(error, window, cx),
                 }
                 cx.notify();
             });
@@ -907,7 +1251,9 @@ impl Changes {
     }
     fn create_pr(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let index = self.index(cx);
-        let ahead = index.as_ref().is_some_and(|i| i.ahead > 0);
+        let needs_push = index
+            .as_ref()
+            .is_some_and(|i| i.ahead > 0 || i.upstream.is_none());
         let question = Self::on_default(index.as_ref()).then(|| {
             tr_fmt(
                 "Create a pull request from default branch \"{branch}\"?",
@@ -920,7 +1266,6 @@ impl Changes {
                 )],
             )
         });
-        let harness = self.text_harness(cx);
         cx.spawn_in(window, async move |this, cx| {
             if let Some(question) = question {
                 let Ok(ask) = this.update_in(cx, |_, window, cx| {
@@ -933,17 +1278,7 @@ impl Changes {
                 }
             }
             let _ = this.update_in(cx, |this, window, cx| {
-                if ahead {
-                    this.run_git(
-                        "pr".into(),
-                        |path| scm::push(&path),
-                        move |this, window, cx| this.open_created_pr(harness, window, cx),
-                        window,
-                        cx,
-                    );
-                } else {
-                    this.open_created_pr(harness, window, cx);
-                }
+                this.open_pr_modal(needs_push, window, cx);
             });
         })
         .detach();
@@ -1996,18 +2331,17 @@ pub(crate) fn create_pr_blocking(
         .ok()?;
         scm::parse_pr_content(&output)
     });
-    let first = range.commit_summary.lines().next().unwrap_or("").trim();
+    let (fallback_title, fallback_body) = scm::fallback_pr_content(&range);
     let title = parsed
         .as_ref()
         .map(|(t, _)| t.clone())
         .filter(|t| !t.is_empty())
-        .or_else(|| (!first.is_empty()).then(|| first.to_owned()))
-        .unwrap_or_else(|| format!("Update {}", range.head));
+        .unwrap_or(fallback_title);
     let body = parsed
         .map(|(_, b)| b)
         .filter(|b| !b.is_empty())
-        .unwrap_or_else(|| range.commit_summary.trim().to_owned());
-    scm::pr_create(cwd, &title, &body, &range.base, &range.head)
+        .unwrap_or(fallback_body);
+    scm::pr_create(cwd, &title, &body, &range.base, &range.head, false)
 }
 
 /// A read-only one-shot turn, as the React text harness runs: the final
@@ -2047,8 +2381,314 @@ fn text_prompt(
     Ok(text)
 }
 
+impl Changes {
+    fn render_pr_modal(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let modal = self.pr_modal.as_ref()?;
+        let can_submit = !modal.submitting
+            && !modal.title.read(cx).content.trim().is_empty()
+            && !modal.base.trim().is_empty();
+        let submitting = modal.submitting;
+        let generating = modal.generating;
+        let draft = modal.draft;
+        let base_label = modal.base.clone();
+        let branch_summary = format!("{} → {}", modal.head, modal.base);
+        let is_remote = natsu_core::files::remote::is_remote(&modal.cwd);
+        let base_menu = modal.base_menu.as_ref().map(|open| {
+            menu_popover(&open.menu, Anchor::Slot(modal.base_anchor.clone()), cx)
+                .align(Align::Start)
+        });
+        let entity = cx.entity();
+        let dismiss_entity = entity.clone();
+        let card = crate::modal::card().w(px(520.)).child(
+            crate::modal::card_body()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(crate::modal::title(tr("Create pull request")))
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(content(0.5))
+                                .child(branch_summary),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_end()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(content(0.7))
+                                        .child(tr("Base branch")),
+                                )
+                                .child(
+                                    div()
+                                        .id("pr-base-branch")
+                                        .role(Role::Button)
+                                        .aria_label(tr("Base branch"))
+                                        .relative()
+                                        .h(px(34.))
+                                        .px(px(10.))
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .gap(px(8.))
+                                        .rounded_md()
+                                        .border_1()
+                                        .border_color(content(0.1))
+                                        .bg(content(0.05))
+                                        .text_size(px(13.))
+                                        .text_color(content(0.9))
+                                        .child(modal.base_anchor.probe())
+                                        .child(div().min_w_0().truncate().child(base_label))
+                                        .child(icon("chevron-down-2", 14.).text_color(content(0.5)))
+                                        .when(!submitting, |d| {
+                                            d.cursor_pointer()
+                                                .hover(|s| s.bg(content(0.08)))
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.open_pr_base_menu(window, cx)
+                                                }))
+                                        }),
+                                ),
+                        )
+                        .when(!is_remote, |d| {
+                            d.child(
+                                div()
+                                    .id("pr-generate-ai")
+                                    .role(Role::Button)
+                                    .aria_label(if generating {
+                                        tr("Cancel generation")
+                                    } else {
+                                        tr("Generate with AI")
+                                    })
+                                    .h(px(34.))
+                                    .px(px(12.))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(content(0.1))
+                                    .bg(content(0.06))
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(content(0.85))
+                                    .when(submitting, |d| d.opacity(0.4))
+                                    .when(!submitting, |d| {
+                                        d.cursor_pointer().hover(|s| s.bg(content(0.12))).on_click(
+                                            cx.listener(|this, _, window, cx| {
+                                                this.generate_pr_modal_ai(window, cx)
+                                            }),
+                                        )
+                                    })
+                                    .child(if generating {
+                                        spinner("pr-ai-spin", "loader", 13.)
+                                    } else {
+                                        icon("wand", 13.)
+                                            .text_color(content(0.85))
+                                            .into_any_element()
+                                    })
+                                    .child(if generating {
+                                        tr("Cancel generation")
+                                    } else {
+                                        tr("Generate with AI")
+                                    }),
+                            )
+                        }),
+                )
+                .when_some(modal.ai_error.clone(), |d, err| {
+                    d.child(
+                        div()
+                            .px(px(10.))
+                            .py(px(6.))
+                            .rounded_md()
+                            .border_1()
+                            .border_color(rgb(AMBER_400).opacity(0.3))
+                            .bg(rgb(AMBER_400).opacity(0.1))
+                            .text_size(px(11.))
+                            .text_color(rgb(AMBER_400))
+                            .child(err),
+                    )
+                })
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(content(0.7))
+                                .child(tr("Title")),
+                        )
+                        .child(
+                            div()
+                                .h(px(34.))
+                                .px(px(10.))
+                                .flex()
+                                .items_center()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(content(0.1))
+                                .bg(content(0.05))
+                                .child(modal.title.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(content(0.7))
+                                .child(tr("Description")),
+                        )
+                        .child(
+                            div()
+                                .px(px(10.))
+                                .py(px(8.))
+                                .rounded_md()
+                                .border_1()
+                                .border_color(content(0.1))
+                                .bg(content(0.05))
+                                .child(modal.description.clone()),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("pr-draft-toggle")
+                        .role(Role::CheckBox)
+                        .aria_label(tr("Create as draft"))
+                        .aria_toggled(if draft {
+                            gpui::Toggled::True
+                        } else {
+                            gpui::Toggled::False
+                        })
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .when(!submitting, |d| {
+                            d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(modal) = &mut this.pr_modal {
+                                    modal.draft = !modal.draft;
+                                    cx.notify();
+                                }
+                            }))
+                        })
+                        .child(
+                            div()
+                                .size(px(15.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(4.))
+                                .border_1()
+                                .border_color(if draft { accent_color() } else { content(0.25) })
+                                .when(draft, |d| {
+                                    d.bg(accent_color())
+                                        .child(icon("check-2", 11.).text_color(white(1.)))
+                                }),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(content(0.85))
+                                .child(tr("Create as draft")),
+                        ),
+                )
+                .when_some(modal.submit_error.clone(), |d, err| {
+                    d.child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgb(DIFF_DEL))
+                            .child(err),
+                    )
+                })
+                .child(
+                    crate::modal::actions()
+                        .mt(px(4.))
+                        .child(
+                            crate::modal::disabled(
+                                crate::modal::ghost_button("pr-cancel", tr("Cancel")),
+                                submitting,
+                            )
+                            .when(!submitting, |d| {
+                                d.on_click(cx.listener(|this, _, _, cx| {
+                                    this.close_pr_modal();
+                                    cx.notify();
+                                }))
+                            }),
+                        )
+                        .child(
+                            crate::modal::disabled(
+                                crate::modal::primary_button(
+                                    "pr-submit",
+                                    if draft {
+                                        tr("Create Draft Pull Request")
+                                    } else {
+                                        tr("Create Pull Request")
+                                    },
+                                ),
+                                !can_submit,
+                            )
+                            .when(can_submit, |d| {
+                                d.on_click(cx.listener(|this, _, window, cx| {
+                                    this.submit_pr_modal(window, cx)
+                                }))
+                            }),
+                        ),
+                ),
+        );
+        Some(
+            div()
+                .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                    let idle = this
+                        .pr_modal
+                        .as_ref()
+                        .is_some_and(|m| !m.submitting && m.base_menu.is_none());
+                    if event.keystroke.key == "escape" && idle {
+                        this.close_pr_modal();
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }))
+                .child(crate::modal::window_overlay(
+                    window,
+                    crate::modal::overlay("create-pr", card, move |_, cx| {
+                        dismiss_entity.update(cx, |this, cx| {
+                            if this.pr_modal.as_ref().is_some_and(|m| !m.submitting) {
+                                this.close_pr_modal();
+                                cx.notify();
+                            }
+                        });
+                    }),
+                ))
+                .children(base_menu)
+                .into_any_element(),
+        )
+    }
+}
+
 impl Render for Changes {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let available = !self.cwd.is_empty() && self.cwd != "~";
         if !available {
             return div()
@@ -2112,6 +2752,7 @@ impl Render for Changes {
                 ),
             })
             .children(menu)
+            .children(self.render_pr_modal(window, cx))
             .into_any_element()
     }
 }
