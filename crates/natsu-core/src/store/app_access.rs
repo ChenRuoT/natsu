@@ -85,7 +85,7 @@ impl Store {
         has_draft: bool,
     ) -> Result<Value, String> {
         let blocks = if self.shared.is_some() {
-            self.shared_blocks(id)?
+            self.shared_all_blocks(id)?
         } else {
             let mut blocks: Vec<Value> = Vec::new();
             for (i, row) in self.load(id)?.rows.into_iter().enumerate() {
