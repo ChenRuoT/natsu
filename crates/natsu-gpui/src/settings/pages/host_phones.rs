@@ -17,6 +17,7 @@ use gpui::{
     Task, div, prelude::*, px, rgb,
 };
 use natsu_core::i18n::{tr, tr_fmt};
+use natsu_core::mobile::tailscale;
 use natsu_core::remote::{
     Connections, Machine,
     phones::{CAPABILITY, PhoneAccess},
@@ -29,7 +30,6 @@ use std::{
     time::Duration,
 };
 
-const TAILSCALE_URL: &str = "https://tailscale.com/download";
 /// How often a host is asked who paired while its code is showing.
 const INVITE_POLL: Duration = Duration::from_secs(2);
 
@@ -145,6 +145,16 @@ fn tailscale_hint(state: &str) -> Option<&'static str> {
         "signedOut" => Some(tr(
             "Tailscale is signed out on this machine. It gives your phone a private address that reaches the machine from anywhere, without opening a port. Sign in there, then check again.",
         )),
+        _ => None,
+    }
+}
+
+/// What to run there on Linux. Natsu only shows it: another machine is not
+/// changed from here.
+fn tailscale_command(state: &str) -> Option<&'static str> {
+    match state {
+        "missing" => Some(tailscale::LINUX_INSTALL),
+        "stopped" | "signedOut" => Some(tailscale::LINUX_CONNECT),
         _ => None,
     }
 }
@@ -672,9 +682,39 @@ impl SettingsView {
                                 .cursor_pointer()
                                 .hover(|s| s.text_color(content(1.)))
                                 .child(tr("Open Tailscale’s download page"))
-                                .on_click(|_, _, cx| cx.open_url(TAILSCALE_URL)),
+                                .on_click(|_, _, cx| cx.open_url(tailscale::PAGE)),
                         )
-                    }),
+                    })
+                    .children(tailscale_command(&access.tailscale.state).map(|command| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_size(px(12.))
+                                    .text_color(content(0.55))
+                                    .child(tr_fmt(
+                                        "On Linux, run this on the machine: {command}",
+                                        &[("command", &command)],
+                                    )),
+                            )
+                            .child(
+                                icon_action(
+                                    SharedString::from(format!("host-tailscale-copy-{id}")),
+                                    tr("Copy command"),
+                                    "copy",
+                                    28.,
+                                    14.,
+                                    0.4,
+                                    false,
+                                )
+                                .on_click(move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(command.into()))
+                                }),
+                            )
+                    })),
             );
         }
         if access.enabled {
