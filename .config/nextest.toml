@@ -1,7 +1,6 @@
 # cargo-nextest configuration for both Cargo workspaces.
 #
-# The root workspace (crates/mobile-link, crates/natsu-host-link and, until it
-# is removed, src-tauri) finds this file on its
+# The root workspace (crates/mobile-link, crates/natsu-host-link) finds this file on its
 # own. The native workspace's root is crates/natsu-gpui, so pass it there:
 #
 #   cargo nextest run --config-file .config/nextest.toml \
@@ -23,8 +22,8 @@
 
 # No test needs it today. Run one process per test, 30 at a time, on Windows
 # 11: natsu-gpui and natsu-core failed exactly the tests that also fail run
-# alone. The process-wide locks in src-tauri and natsu-core guard per-test
-# UUID temp dirs, and those suites already ran multi-threaded under cargo test.
+# alone. The process-wide locks in natsu-core guard per-test
+# UUID temp dirs, and that suite already ran multi-threaded under cargo test.
 # To isolate a test, add for example:
 #
 #   [[profile.default.overrides]]

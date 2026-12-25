@@ -31,7 +31,7 @@ if (process.argv[2] === "test") {
   let nextest;
   let commands;
   try {
-    if (!names.length) throw new Error("Name at least one test suite: tauri, core, gpui.");
+    if (!names.length) throw new Error("Name at least one test suite: links, core, gpui.");
     nextest = useNextest(env);
     commands = testCommands(names, { nextest, extra });
   } catch (error) {

@@ -47,20 +47,4 @@ replaceFirst(
   /("packages": \{\r?\n\s*"": \{\r?\n\s*"name": "natsu-desktop",\r?\n\s*"version": ")[^"]+(")/,
   `$1${version}$2`,
 );
-replaceFirst(
-  join(root, "Cargo.toml"),
-  /^(version = ")[^"]+(")/m,
-  `$1${version}$2`,
-);
-replaceFirst(
-  join(root, "src-tauri/tauri.conf.json"),
-  /("version": ")[^"]+(")/,
-  `$1${version}$2`,
-);
-replaceFirst(
-  join(root, "Cargo.lock"),
-  /(name = "natsu"\r?\nversion = ")[^"]+(")/,
-  `$1${version}$2`,
-);
-
 console.log(`version ${version}`);

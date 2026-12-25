@@ -3,10 +3,8 @@
   "compilerOptions": {
     "target": "ES2023",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["node"],
-    "composite": false
+    "types": ["node"]
   },
   "include": ["./**/*.ts"],
-  "exclude": ["./**/*.test.ts"],
-  "references": []
+  "exclude": ["./**/*.test.ts"]
 }
