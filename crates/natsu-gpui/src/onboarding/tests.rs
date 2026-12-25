@@ -306,3 +306,21 @@ fn import_file_display_and_truncation_are_utf8_safe() {
     assert_eq!(from_path.name, "会话-测试记录.jsonl");
     assert_eq!(from_path.full, utf8_path);
 }
+
+#[gpui::test]
+fn the_agents_step_shows_who_is_signed_in_and_how_to_install_the_rest(cx: &mut TestAppContext) {
+    let (fixture, cx) = open(cx);
+    fixture.view.update(cx, |view, cx| view.continue_setup(cx));
+    cx.run_until_parked();
+    // Codex names its account. Claude does not here, which proves nothing, so
+    // it keeps its sign-in button instead of being called signed out.
+    assert!(
+        cx.debug_bounds("first-launch-signed-in-codex").is_some(),
+        "a known account is shown"
+    );
+    assert!(cx.debug_bounds("first-launch-signed-in-claude").is_none());
+    assert!(cx.debug_bounds("first-launch-missing-codex").is_none());
+    assert!(cx.debug_bounds("first-launch-missing-pi").is_some());
+    // Replaced by Grok Build, so nobody is told to install it.
+    assert!(cx.debug_bounds("first-launch-missing-cursor").is_none());
+}
