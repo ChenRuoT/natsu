@@ -53,7 +53,10 @@ test("extractHighCriticalAdvisories keeps only high and critical leaf advisories
 
 test("extractHighCriticalAdvisories throws on npm audit error payloads", () => {
   assert.throws(
-    () => extractHighCriticalAdvisories({ error: { code: "ENOAUDIT", summary: "offline" } }),
+    () =>
+      extractHighCriticalAdvisories({
+        error: { code: "ENOAUDIT", summary: "offline" },
+      }),
     /npm audit returned an error/,
   );
   assert.throws(
@@ -64,9 +67,27 @@ test("extractHighCriticalAdvisories throws on npm audit error payloads", () => {
 
 test("evaluateAuditFindings classifies active waivers, unwaived findings, expired waivers, and stale waivers", () => {
   const advisories = [
-    { package: "tinypool", advisory: "GHSA-5gmw-xhrv-c9v3", severity: "critical", title: "a", url: "" },
-    { package: "ws", advisory: "GHSA-37g9-w4hg-h9qr", severity: "high", title: "b", url: "" },
-    { package: "oldpkg", advisory: "GHSA-1111-2222-3333", severity: "high", title: "c", url: "" },
+    {
+      package: "tinypool",
+      advisory: "GHSA-5gmw-xhrv-c9v3",
+      severity: "critical",
+      title: "a",
+      url: "",
+    },
+    {
+      package: "ws",
+      advisory: "GHSA-37g9-w4hg-h9qr",
+      severity: "high",
+      title: "b",
+      url: "",
+    },
+    {
+      package: "oldpkg",
+      advisory: "GHSA-1111-2222-3333",
+      severity: "high",
+      title: "c",
+      url: "",
+    },
   ];
   const waivers = [
     {

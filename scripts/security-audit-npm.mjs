@@ -13,7 +13,10 @@ import { fileURLToPath } from "node:url";
 export const LOCKFILES = [
   { lockfile: "package-lock.json", dir: "." },
   { lockfile: "mobile/package-lock.json", dir: "mobile" },
-  { lockfile: "scripts/native-editor/package-lock.json", dir: "scripts/native-editor" },
+  {
+    lockfile: "scripts/native-editor/package-lock.json",
+    dir: "scripts/native-editor",
+  },
 ];
 
 const FAILING_SEVERITIES = new Set(["high", "critical"]);
@@ -35,10 +38,14 @@ export function extractHighCriticalAdvisories(auditReport) {
     throw new Error("npm audit report is not a JSON object");
   }
   if (auditReport.error) {
-    const summary = auditReport.error.summary || auditReport.error.code || "unknown error";
+    const summary =
+      auditReport.error.summary || auditReport.error.code || "unknown error";
     throw new Error(`npm audit returned an error: ${summary}`);
   }
-  if (!auditReport.vulnerabilities || typeof auditReport.vulnerabilities !== "object") {
+  if (
+    !auditReport.vulnerabilities ||
+    typeof auditReport.vulnerabilities !== "object"
+  ) {
     throw new Error("npm audit report is missing `vulnerabilities`");
   }
 
@@ -63,8 +70,10 @@ export function extractHighCriticalAdvisories(auditReport) {
       }
     }
   }
-  return [...seen.values()].sort((a, b) =>
-    a.package.localeCompare(b.package) || a.advisory.localeCompare(b.advisory),
+  return [...seen.values()].sort(
+    (a, b) =>
+      a.package.localeCompare(b.package) ||
+      a.advisory.localeCompare(b.advisory),
   );
 }
 
@@ -113,27 +122,41 @@ export function runNpmAuditJson(cwd) {
   let stdout = "";
   try {
     // Through a shell, because npm is npm.cmd on Windows. The command is constant.
-    stdout = execSync("npm audit --package-lock-only --audit-level=high --json", {
-      cwd,
-      encoding: "utf8",
-      maxBuffer: 20 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    stdout = execSync(
+      "npm audit --package-lock-only --audit-level=high --json",
+      {
+        cwd,
+        encoding: "utf8",
+        maxBuffer: 20 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
   } catch (err) {
     if (typeof err.stdout === "string" && err.stdout.trim().startsWith("{")) {
       stdout = err.stdout;
     } else {
-      throw new Error(`npm audit failed in ${cwd}: ${err.stderr || err.message}`);
+      throw new Error(
+        `npm audit failed in ${cwd}: ${err.stderr || err.message}`,
+      );
     }
   }
   return JSON.parse(stdout);
 }
 
 function main() {
-  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-  const waiversPath = path.join(repoRoot, ".github", "security-audit-waivers.json");
+  const repoRoot = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "..",
+  );
+  const waiversPath = path.join(
+    repoRoot,
+    ".github",
+    "security-audit-waivers.json",
+  );
   const waiversConfig = JSON.parse(readFileSync(waiversPath, "utf8"));
-  const waivers = Array.isArray(waiversConfig.waivers) ? waiversConfig.waivers : [];
+  const waivers = Array.isArray(waiversConfig.waivers)
+    ? waiversConfig.waivers
+    : [];
   const today = new Date().toISOString().slice(0, 10);
 
   let hasFailures = false;
@@ -186,6 +209,9 @@ function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
   main();
 }

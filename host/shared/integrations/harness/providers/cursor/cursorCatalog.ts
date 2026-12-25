@@ -479,7 +479,9 @@ async function withTimeout<T>(
       new Promise<T>((_, reject) => {
         timer = setTimeout(() => {
           onTimeout();
-          reject(new Error("Grok Build (cursor-agent) model discovery timed out"));
+          reject(
+            new Error("Grok Build (cursor-agent) model discovery timed out"),
+          );
         }, ms);
       }),
     ]);

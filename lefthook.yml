@@ -2,6 +2,10 @@ pre-commit:
   parallel: true
   commands:
     biome:
+      # Hooks are shared by every worktree, and a new worktree has no Biome until
+      # node_modules is linked or installed. CI still checks what is skipped here.
+      skip:
+        - run: test ! -e node_modules/@biomejs/biome
       glob:
         - "host/*.{js,mjs,cjs,jsx,ts,tsx}"
         - "host/**/*.{js,mjs,cjs,jsx,ts,tsx}"

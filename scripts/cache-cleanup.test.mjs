@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  cacheFamily,
   DEFAULT_MAX_IDLE_DAYS,
+  executeCleanup,
+  isActiveMainFamily,
   MAIN_REF,
   MIN_AGE_MS,
   MS_PER_DAY,
-  cacheFamily,
-  executeCleanup,
-  isActiveMainFamily,
   parseMaxIdleDays,
   planCacheCleanup,
 } from "./cache-cleanup.mjs";
@@ -50,7 +50,9 @@ test("cacheFamily groups active Rust, npm, and host-runtime keys and drops retir
     "v0-rust-native-desktop-linux",
   );
   assert.equal(
-    cacheFamily("v0-rust-host-link-x86_64-unknown-linux-musl-11223344-55667788"),
+    cacheFamily(
+      "v0-rust-host-link-x86_64-unknown-linux-musl-11223344-55667788",
+    ),
     "v0-rust-host-link-x86_64-unknown-linux-musl",
   );
   assert.equal(cacheFamily(`npm-Linux-${HASH64}`), "npm-Linux");
@@ -92,6 +94,7 @@ test("isActiveMainFamily allowlists only current workflow cache families", () =>
     "npm-macOS",
     "npm-Windows",
     "npm-mobile-Linux",
+    "npm-scripts-Linux",
     "host-runtime-v1-Linux-X64-native",
     "host-runtime-v1-macOS-ARM64-native",
     "host-runtime-v1-Linux-X64-all",
@@ -245,9 +248,15 @@ test("prunes stale newest entries of active families using last_accessed_at with
   assert.equal(plan.stats.stale, 2);
 
   // With maxIdleDays=3, id=205 (4 days idle) also becomes stale.
-  const stricterPlan = planCacheCleanup(caches, new Set(), { now: NOW, maxIdleDays: 3 });
+  const stricterPlan = planCacheCleanup(caches, new Set(), {
+    now: NOW,
+    maxIdleDays: 3,
+  });
   assert.deepEqual(
-    stricterPlan.toDelete.map((item) => ({ id: item.entry.id, reason: item.reason })),
+    stricterPlan.toDelete.map((item) => ({
+      id: item.entry.id,
+      reason: item.reason,
+    })),
     [
       { id: 201, reason: "stale" },
       { id: 202, reason: "stale" },
@@ -425,7 +434,10 @@ test("executeCleanup respects dryRun and logs separate category counts in summar
     closed_pr: 1,
     tag: 0,
   });
-  assert.deepEqual(deletedIds.sort((a, b) => a - b), [501, 502, 504, 505]);
+  assert.deepEqual(
+    deletedIds.sort((a, b) => a - b),
+    [501, 502, 504, 505],
+  );
   assert.match(
     liveResult.summary,
     /deleted=4 \(retired=1, stale=1, superseded=1, closed_pr=1, tag=0\)/,

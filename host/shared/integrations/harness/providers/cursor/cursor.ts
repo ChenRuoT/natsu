@@ -332,7 +332,8 @@ async function ensureLive(input: SendTurnInput): Promise<Live> {
       });
       acpSessionId = setup.sessionId?.trim();
     }
-    if (!acpSessionId) throw new Error("Grok Build (cursor-agent) did not return a session id");
+    if (!acpSessionId)
+      throw new Error("Grok Build (cursor-agent) did not return a session id");
 
     const live: Live = {
       subagents: new AcpSubagents(),

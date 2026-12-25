@@ -150,7 +150,11 @@ test("native: windows_release_cache triggers on dependency or native workflow ch
     ".github/workflows/native.yml",
     ".github/workflows/native-release.yml",
   ]) {
-    assert.equal(classifyChanges("native", [file]).windows_release_cache, true, file);
+    assert.equal(
+      classifyChanges("native", [file]).windows_release_cache,
+      true,
+      file,
+    );
   }
   for (const file of [
     "crates/natsu-gpui/src/history.rs",
@@ -158,13 +162,24 @@ test("native: windows_release_cache triggers on dependency or native workflow ch
     "scripts/dev-native.mjs",
     "assets/desktop/icon.ico",
   ]) {
-    assert.equal(classifyChanges("native", [file]).windows_release_cache, false, file);
+    assert.equal(
+      classifyChanges("native", [file]).windows_release_cache,
+      false,
+      file,
+    );
   }
 });
 
 test("rust-toolchain.toml and setup-rust action trigger Rust jobs only", () => {
-  for (const file of ["rust-toolchain.toml", ".github/actions/setup-rust/action.yml"]) {
-    assert.deepEqual(classifyChanges("ci", [file]), only("links"), `ci: ${file}`);
+  for (const file of [
+    "rust-toolchain.toml",
+    ".github/actions/setup-rust/action.yml",
+  ]) {
+    assert.deepEqual(
+      classifyChanges("ci", [file]),
+      only("links"),
+      `ci: ${file}`,
+    );
     assert.deepEqual(
       classifyChanges("native", [file]),
       {
