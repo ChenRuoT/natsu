@@ -962,46 +962,35 @@ fn pr_create_args_includes_draft_only_when_enabled() {
 }
 
 #[test]
-fn pr_create_input_defaults_draft_to_false_when_omitted() {
-    let legacy: PrCreateInput = serde_json::from_str(
-        r#"{"title":"Legacy PR","body":"Details","base":"main","head":"feat/legacy"}"#,
-    )
-    .unwrap();
-    assert!(!legacy.draft);
-    assert_eq!(legacy.base, "main");
-    assert_eq!(legacy.head, "feat/legacy");
-
-    let with_draft: PrCreateInput = serde_json::from_str(
-        r#"{"title":"Draft PR","body":"WIP","base":"develop","head":"feat/draft","draft":true}"#,
-    )
-    .unwrap();
-    assert!(with_draft.draft);
-}
-
-#[test]
-fn fallback_pr_content_uses_first_commit_and_diff_summary() {
-    let range = RangeContext {
+fn fallback_pr_content_lists_the_commits_and_diff_summary() {
+    let range = |commits: &str, diff: &str| RangeContext {
         base: "main".into(),
         head: "feat/modal".into(),
-        commit_summary: "abc123 Add PR modal\ndef456 Add tests".into(),
-        diff_summary: "2 files changed, 10 insertions(+)".into(),
+        commit_summary: commits.into(),
+        diff_summary: diff.into(),
         diff_patch: String::new(),
     };
-    let (title, body) = fallback_pr_content(&range);
+    let (title, body) = fallback_pr_content(&range(
+        "Add PR modal\nFade the card in\n",
+        " a.rs | 2 +-\n 1 file changed\n",
+    ));
+    // "Add" and "Fade" are hexadecimal digits but not commit ids.
     assert_eq!(title, "Add PR modal");
-    assert!(body.contains("## Commits\n\nabc123 Add PR modal"));
-    assert!(body.contains("## Changes\n\n2 files changed, 10 insertions(+)"));
-
-    let empty_range = RangeContext {
-        base: "main".into(),
-        head: "feat/empty".into(),
-        commit_summary: String::new(),
-        diff_summary: String::new(),
-        diff_patch: String::new(),
-    };
-    let (empty_title, empty_body) = fallback_pr_content(&empty_range);
-    assert_eq!(empty_title, "Changes on feat/empty");
-    assert_eq!(empty_body, "Changes on feat/empty");
+    assert_eq!(
+        body,
+        "## Commits\n\n- Add PR modal\n- Fade the card in\n\n## Changes\n\n```\n a.rs | 2 +-\n 1 file changed\n```"
+    );
+    // A remote host puts short ids in front.
+    let (title, body) = fallback_pr_content(&range("ab12cd3 Add PR modal", ""));
+    assert_eq!(title, "Add PR modal");
+    assert_eq!(body, "## Commits\n\n- Add PR modal");
+    assert_eq!(
+        fallback_pr_content(&range("", "")),
+        (
+            "Changes on feat/modal".to_owned(),
+            "Changes on feat/modal".to_owned()
+        )
+    );
 }
 
 fn git_cmd_path(cmd: &Command) -> Vec<PathBuf> {

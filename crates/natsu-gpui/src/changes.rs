@@ -233,6 +233,8 @@ struct OpenBaseMenu {
 }
 
 struct CreatePrModal {
+    /// Tells this dialog from one opened later, in results that arrive late.
+    id: u64,
     cwd: PathBuf,
     head: String,
     base: String,
@@ -270,6 +272,7 @@ pub(crate) struct Changes {
     pr_branch: Option<String>,
     pr_request: u64,
     pr_modal: Option<CreatePrModal>,
+    pr_modals: u64,
     generate_cancel: Option<Arc<AtomicBool>>,
     staged_open: bool,
     changes_open: bool,
@@ -311,6 +314,7 @@ impl Changes {
             pr_branch: None,
             pr_request: 0,
             pr_modal: None,
+            pr_modals: 0,
             generate_cancel: None,
             staged_open: true,
             changes_open: true,
@@ -942,7 +946,10 @@ impl Changes {
         } else {
             Vec::new()
         };
+        self.pr_modals += 1;
+        let modal_id = self.pr_modals;
         self.pr_modal = Some(CreatePrModal {
+            id: modal_id,
             cwd: cwd.clone(),
             head: head.clone(),
             base: default_base.clone(),
@@ -967,48 +974,7 @@ impl Changes {
         });
         cx.notify();
 
-        let range_cwd = cwd.clone();
-        let range_head = head.clone();
-        let range_work = cx
-            .background_executor()
-            .spawn(async move { scm::range_context(&range_cwd) });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = range_work.await;
-            let _ = this.update_in(cx, |this, _, cx| {
-                let Some(modal) = &mut this.pr_modal else {
-                    return;
-                };
-                if modal.cwd != cwd || modal.head != range_head {
-                    return;
-                }
-                match result {
-                    Ok(range) => {
-                        let (fallback_title, fallback_body) = scm::fallback_pr_content(&range);
-                        if modal.title_version == 0 {
-                            modal.last_programmatic_title = fallback_title.clone();
-                            modal
-                                .title
-                                .update(cx, |m, cx| m.set_text(fallback_title, cx));
-                        }
-                        if modal.description_version == 0 {
-                            modal.last_programmatic_description = fallback_body.clone();
-                            modal
-                                .description
-                                .update(cx, |m, cx| m.set_text(fallback_body, cx));
-                        }
-                    }
-                    Err(_) => {
-                        if modal.title_version == 0 && modal.title.read(cx).content.is_empty() {
-                            let fallback = format!("Changes on {}", modal.head);
-                            modal.last_programmatic_title = fallback.clone();
-                            modal.title.update(cx, |m, cx| m.set_text(fallback, cx));
-                        }
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        self.fill_pr_modal(cx);
 
         let branch_cwd = PathBuf::from(&self.cwd);
         let branch_head = head;
@@ -1024,7 +990,7 @@ impl Changes {
                 let Some(modal) = &mut this.pr_modal else {
                     return;
                 };
-                if modal.head != branch_head {
+                if modal.id != modal_id {
                     return;
                 }
                 let mut seen = HashSet::new();
@@ -1047,6 +1013,45 @@ impl Changes {
                     && let Some(first) = modal.branches.first()
                 {
                     modal.base = first.clone();
+                    this.fill_pr_modal(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    /// Suggest a title and description from the commits the chosen base would
+    /// get. A field the user has edited is left alone.
+    fn fill_pr_modal(&mut self, cx: &mut Context<Self>) {
+        let Some(modal) = &self.pr_modal else {
+            return;
+        };
+        let (id, cwd, base) = (modal.id, modal.cwd.clone(), modal.base.clone());
+        let range_base = base.clone();
+        let work = cx
+            .background_executor()
+            .spawn(async move { scm::range_context_onto(&cwd, Some(&range_base)) });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(modal) = this
+                    .pr_modal
+                    .as_mut()
+                    .filter(|modal| modal.id == id && modal.base == base)
+                else {
+                    return;
+                };
+                let (title, body) = match result {
+                    Ok(range) => scm::fallback_pr_content(&range),
+                    Err(_) => (format!("Changes on {}", modal.head), String::new()),
+                };
+                if modal.title_version == 0 {
+                    modal.last_programmatic_title = title.clone();
+                    modal.title.update(cx, |m, cx| m.set_text(title, cx));
+                }
+                if modal.description_version == 0 {
+                    modal.last_programmatic_description = body.clone();
+                    modal.description.update(cx, |m, cx| m.set_text(body, cx));
                 }
                 cx.notify();
             });
@@ -1083,6 +1088,8 @@ impl Changes {
                 modal.base_menu = None;
                 if let MenuEvent::Picked(id, _) = event {
                     modal.base = id.to_string();
+                    this.cancel_pr_modal_ai();
+                    this.fill_pr_modal(cx);
                 }
                 cx.notify();
             }
@@ -1129,11 +1136,13 @@ impl Changes {
         modal.generate_cancel = Some(cancel.clone());
         modal.generating = true;
         modal.ai_error = None;
+        let modal_id = modal.id;
         let cwd = modal.cwd.clone();
+        let base = modal.base.clone();
         cx.notify();
 
         let work = cx.background_executor().spawn(async move {
-            let range = scm::range_context(&cwd)?;
+            let range = scm::range_context_onto(&cwd, Some(&base))?;
             let output = text_prompt(harness, cwd, scm::pr_content_prompt(&range), cancel)?;
             scm::parse_pr_content(&output).ok_or_else(|| {
                 tr("Could not generate pull request content. You can edit the fields manually.")
@@ -1146,7 +1155,7 @@ impl Changes {
                 let Some(modal) = &mut this.pr_modal else {
                     return;
                 };
-                if modal.generate_run_id != run_id {
+                if modal.id != modal_id || modal.generate_run_id != run_id {
                     return;
                 }
                 modal.generating = false;
@@ -1195,6 +1204,7 @@ impl Changes {
         if title.is_empty() || base.is_empty() {
             return;
         }
+        let modal_id = modal.id;
         modal.submitting = true;
         modal.submit_error = None;
         cx.notify();
@@ -1207,20 +1217,23 @@ impl Changes {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
-            let _ = this.update_in(cx, |this, _, cx| {
-                match result {
-                    Ok(url) => {
-                        this.close_pr_modal();
-                        this.mutated(cx);
-                        this.load_pr(cx);
+            let _ = this.update_in(cx, |this, window, cx| {
+                // Switching projects closes the dialog but not the request.
+                let open = this.pr_modal.as_mut().filter(|modal| modal.id == modal_id);
+                match (result, open) {
+                    (Ok(url), open) => {
+                        if open.is_some() {
+                            this.close_pr_modal();
+                            this.mutated(cx);
+                            this.load_pr(cx);
+                        }
                         cx.open_url(url.trim());
                     }
-                    Err(error) => {
-                        if let Some(modal) = &mut this.pr_modal {
-                            modal.submitting = false;
-                            modal.submit_error = Some(error);
-                        }
+                    (Err(error), Some(modal)) => {
+                        modal.submitting = false;
+                        modal.submit_error = Some(error);
                     }
+                    (Err(error), None) => Self::fail(error, window, cx),
                 }
                 cx.notify();
             });
@@ -2564,7 +2577,11 @@ impl Changes {
                         .id("pr-draft-toggle")
                         .role(Role::CheckBox)
                         .aria_label(tr("Create as draft"))
-                        .aria_selected(draft)
+                        .aria_toggled(if draft {
+                            gpui::Toggled::True
+                        } else {
+                            gpui::Toggled::False
+                        })
                         .flex()
                         .items_center()
                         .gap(px(8.))
@@ -2642,6 +2659,17 @@ impl Changes {
         );
         Some(
             div()
+                .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                    let idle = this
+                        .pr_modal
+                        .as_ref()
+                        .is_some_and(|m| !m.submitting && m.base_menu.is_none());
+                    if event.keystroke.key == "escape" && idle {
+                        this.close_pr_modal();
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }))
                 .child(crate::modal::window_overlay(
                     window,
                     crate::modal::overlay("create-pr", card, move |_, cx| {

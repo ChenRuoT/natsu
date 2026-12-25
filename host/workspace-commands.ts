@@ -68,6 +68,7 @@ export const WORKSPACE_COMMANDS = [
   "git_sync",
   "git_pr_status",
   "git_pr_create",
+  "git_pr_create_draft",
   "git_history",
   "git_commit_files",
   "git_commit_file_diff",
@@ -183,7 +184,9 @@ export class WorkspaceCommands {
       case "git_pr_status":
         return this.gitPrStatus(input.cwd);
       case "git_pr_create":
-        return this.gitPrCreate(input.cwd, input.title, input.body, input.base, input.head, input.draft);
+        return this.gitPrCreate(input.cwd, input.title, input.body, input.base, input.head, false);
+      case "git_pr_create_draft":
+        return this.gitPrCreate(input.cwd, input.title, input.body, input.base, input.head, true);
       case "git_history":
         return this.gitHistory(input.cwd, input.limit);
       case "git_commit_files":
@@ -193,7 +196,7 @@ export class WorkspaceCommands {
       case "git_staged_context":
         return this.gitStagedContext(input.cwd, input.paths);
       case "git_range_context":
-        return this.gitRangeContext(input.cwd);
+        return this.gitRangeContext(input.cwd, input.base);
       case "git_branches":
         return this.gitBranches(input.cwd);
       case "git_checkout":
@@ -607,11 +610,9 @@ export class WorkspaceCommands {
     body: unknown,
     base: unknown,
     head: unknown,
-    draft?: unknown,
+    draft: boolean,
   ) {
     if ([title, body, base, head].some((value) => typeof value !== "string" || value.length > 100_000))
-      throw new Error("Invalid pull request");
-    if (draft !== undefined && typeof draft !== "boolean")
       throw new Error("Invalid pull request");
     const trimmedTitle = (title as string).trim();
     if (!trimmedTitle)
@@ -628,7 +629,7 @@ export class WorkspaceCommands {
       "--head",
       (head as string).trim(),
     ];
-    if (draft === true) args.push("--draft");
+    if (draft) args.push("--draft");
     return this.ghCommand(cwd, args);
   }
 
@@ -770,17 +771,20 @@ export class WorkspaceCommands {
     return { branch: index.branch, summary, patch };
   }
 
-  private async gitRangeContext(cwd: unknown) {
+  private async gitRangeContext(cwd: unknown, onto?: unknown) {
     const index = await this.gitIndex(cwd);
-    if (!index.defaultBranch) throw new Error("Default branch is unknown");
-    const base = `origin/${index.defaultBranch}`;
+    const target = onto ?? index.defaultBranch;
+    if (!target) throw new Error("Default branch is unknown");
+    if (typeof target !== "string" || !/^[^-\s][^\s]*$/.test(target) || target.includes(".."))
+      throw new Error("Invalid base branch");
+    const base = `origin/${target}`;
     const head = index.branch ?? "HEAD";
     const [commitSummary, diffSummary, diffPatch] = await Promise.all([
       this.gitCommand(cwd, ["log", "--oneline", `${base}..HEAD`]),
       this.gitCommand(cwd, ["diff", "--stat", `${base}...HEAD`]),
       this.gitCommand(cwd, ["diff", "--no-ext-diff", `${base}...HEAD`]),
     ]);
-    return { base: index.defaultBranch, head, commitSummary, diffSummary, diffPatch };
+    return { base: target, head, commitSummary, diffSummary, diffPatch };
   }
 
   private async gitBranches(cwd: unknown) {

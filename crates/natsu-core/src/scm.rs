@@ -320,15 +320,25 @@ pub fn staged_context(cwd: &Path) -> Result<StagedContext, String> {
 
 /// Commits and diff between the default branch and HEAD, for PR text generation.
 pub fn range_context(cwd: &Path) -> Result<RangeContext, String> {
+    range_context_onto(cwd, None)
+}
+
+/// The commits and diff a pull request into `base` would hold; into the
+/// default branch without one.
+pub fn range_context_onto(cwd: &Path, base: Option<&str>) -> Result<RangeContext, String> {
     if remote_workspace::is_remote(cwd) {
-        return remote_workspace::command("git_range_context", json!({"cwd":cwd}));
+        // A host from before `base` compares with the default branch.
+        return remote_workspace::command("git_range_context", json!({"cwd":cwd,"base":base}));
     }
     let root = expand_home(cwd);
     let root = root.as_path();
     let head = git_branch(root).ok_or_else(|| "Not on a branch".to_string())?;
     let remote = git_remote_name(root);
-    let default_branch = git_default_branch(root, remote.as_deref())
-        .ok_or_else(|| "Could not resolve the default branch".to_string())?;
+    let default_branch = match base {
+        Some(base) => base.to_owned(),
+        None => git_default_branch(root, remote.as_deref())
+            .ok_or_else(|| "Could not resolve the default branch".to_string())?,
+    };
     let base_ref = match &remote {
         Some(remote)
             if git_ref_exists(root, &format!("refs/remotes/{remote}/{default_branch}")) =>
@@ -370,49 +380,46 @@ pub fn github_repo(cwd: &Path) -> Result<String, String> {
     github_repo_for(&expand_home(cwd))
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PrCreateInput {
-    pub title: String,
-    pub body: String,
-    pub base: String,
-    pub head: String,
-    #[serde(default)]
-    pub draft: bool,
-}
-
-/// Build deterministic fallback pull request title and body from a branch range.
+/// A pull request title and body from the commits alone, to edit or to use
+/// when no text provider answers.
 pub fn fallback_pr_content(range: &RangeContext) -> (String, String) {
-    let commits = range.commit_summary.trim();
-    let first_commit = commits
+    let commits: Vec<_> = range
+        .commit_summary
         .lines()
-        .next()
-        .map(|line| {
-            let trimmed = line.trim();
-            if let Some((prefix, rest)) = trimmed.split_once(char::is_whitespace) {
-                if !prefix.is_empty() && prefix.chars().all(|c| c.is_ascii_hexdigit()) {
-                    return rest.trim();
-                }
-            }
-            trimmed
-        })
-        .filter(|line| !line.is_empty());
-    let title = first_commit
-        .map(str::to_owned)
-        .unwrap_or_else(|| format!("Changes on {}", range.head));
+        .map(|line| without_short_id(line.trim()))
+        .filter(|line| !line.is_empty())
+        .collect();
+    let title = match commits.first() {
+        Some(first) => (*first).to_owned(),
+        None => format!("Changes on {}", range.head),
+    };
     let mut sections = Vec::new();
     if !commits.is_empty() {
-        sections.push(format!("## Commits\n\n{commits}"));
+        sections.push(format!("## Commits\n\n- {}", commits.join("\n- ")));
     }
-    let diff_summary = range.diff_summary.trim();
-    if !diff_summary.is_empty() {
-        sections.push(format!("## Changes\n\n{diff_summary}"));
+    let diff_summary = range.diff_summary.trim_matches(['\r', '\n']);
+    if !diff_summary.trim().is_empty() {
+        sections.push(format!("## Changes\n\n```\n{diff_summary}\n```"));
     }
-    let body = if sections.is_empty() {
-        title.clone()
-    } else {
-        sections.join("\n\n")
-    };
-    (title, body)
+    if sections.is_empty() {
+        sections.push(title.clone());
+    }
+    (title, sections.join("\n\n"))
+}
+
+/// Remote hosts list commits as `<short id> <subject>`. A subject's own first
+/// word can be hexadecimal too ("Add"), so only a real id is dropped.
+fn without_short_id(line: &str) -> &str {
+    match line.split_once(' ') {
+        Some((id, subject))
+            if id.len() >= 7
+                && id.bytes().all(|b| b.is_ascii_hexdigit())
+                && id.bytes().any(|b| b.is_ascii_digit()) =>
+        {
+            subject.trim()
+        }
+        _ => line,
+    }
 }
 
 pub(crate) fn pr_create_args<'a>(
@@ -454,16 +461,15 @@ pub fn pr_create(
         return Err("Pull request title cannot be empty".into());
     }
     if remote_workspace::is_remote(cwd) {
+        // A command of its own, so that a host too old for drafts refuses
+        // instead of opening a regular pull request.
         return remote_workspace::command(
-            "git_pr_create",
-            json!({
-                "cwd": cwd,
-                "title": title,
-                "body": body,
-                "base": base.trim(),
-                "head": head.trim(),
-                "draft": draft,
-            }),
+            if draft {
+                "git_pr_create_draft"
+            } else {
+                "git_pr_create"
+            },
+            json!({"cwd":cwd,"title":title,"body":body,"base":base.trim(),"head":head.trim()}),
         );
     }
     let root = expand_home(cwd);
