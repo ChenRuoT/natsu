@@ -44,6 +44,8 @@ enum Phase {
     Current,
     Available,
     Downloading,
+    /// Downloaded; installs once the running chats are done.
+    Waiting,
     Installing,
 }
 enum Progress {
@@ -125,14 +127,21 @@ impl Updater {
     fn busy(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Checking | Phase::Downloading | Phase::Installing
+            Phase::Checking | Phase::Downloading | Phase::Waiting | Phase::Installing
         )
     }
     pub(crate) fn actionable(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Available | Phase::Downloading | Phase::Installing
+            Phase::Available | Phase::Downloading | Phase::Waiting | Phase::Installing
         )
+    }
+    /// The person chose to install once the running chats are done.
+    pub(crate) fn wait_for_work(&mut self, cx: &mut Context<Self>) {
+        if self.phase == Phase::Downloading {
+            self.phase = Phase::Waiting;
+            self.changed(cx);
+        }
     }
     fn changed(&self, cx: &mut Context<Self>) {
         cx.emit(Event::Changed);
@@ -207,7 +216,7 @@ impl Updater {
         let gate = self.gate.clone();
         let (tx, rx) = async_channel::bounded(8);
         let work = cx.background_executor().spawn(async move {
-            let result = (|| {
+            let result = async {
                 let mut last_bytes = 0;
                 let mut last_percent = None;
                 let download = update.download(|n, total| {
@@ -222,7 +231,7 @@ impl Updater {
                 // the click immediately before touching installation state.
                 let (confirm, decision) = async_channel::bounded(1);
                 if tx.send_blocking(Progress::ConfirmInstall(confirm)).is_err()
-                    || decision.recv_blocking() != Ok(true)
+                    || decision.recv().await != Ok(true)
                 {
                     return Ok(None);
                 }
@@ -238,7 +247,8 @@ impl Updater {
                 )?;
                 locked(&store)?.save_setting("natsu.nativeReleaseNotes", &serde_json::json!({"version": update.version.to_string(), "body": update.notes}).to_string())?;
                 update.install(download, &installation).map(Some)
-            })();
+            }
+            .await;
             if result.is_err() {
                 let _ = locked(&store)
                     .and_then(|store| store.save_setting("natsu.installedUpdate", ""));
@@ -318,7 +328,9 @@ pub(crate) fn action(entity: &Entity<Updater>, cx: &App) -> Action {
     match state.phase {
         Phase::Available => Action::Install(state.pending_version()),
         Phase::Checking => Action::Busy(tr("Checking…").into()),
-        Phase::Downloading | Phase::Installing => Action::Busy(state.progress_label()),
+        Phase::Downloading | Phase::Waiting | Phase::Installing => {
+            Action::Busy(state.progress_label())
+        }
         Phase::Disabled | Phase::Idle | Phase::Current => Action::Check,
     }
 }
@@ -344,6 +356,7 @@ impl Updater {
     fn progress_label(&self) -> String {
         match self.phase {
             Phase::Installing => tr("Installing…").into(),
+            Phase::Waiting => tr("Installs when tasks finish").into(),
             _ => self
                 .progress
                 .map(|p| tr_fmt("Downloading {percent}%", &[("percent", &p)]))
@@ -365,7 +378,7 @@ pub(crate) fn row(entity: Entity<Updater>, cx: &App) -> gpui::AnyElement {
     } else {
         state.progress_label()
     };
-    let glyph = if state.busy() {
+    let glyph = if state.busy() && state.phase != Phase::Waiting {
         crate::pulse::looping(
             "native-update-spin",
             Duration::from_secs(1),

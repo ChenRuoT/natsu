@@ -1437,7 +1437,7 @@ impl Monos {
             self.habit_changed(id, cx);
         }
         self.check_completions(cx);
-        if self.scheduling || self.active_run.is_some() {
+        if self.scheduling || self.hold_schedule || self.active_run.is_some() {
             return;
         }
         self.scheduling = true;

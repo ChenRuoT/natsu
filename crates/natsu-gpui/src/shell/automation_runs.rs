@@ -48,6 +48,13 @@ impl Default for State {
     }
 }
 
+impl State {
+    /// Runs already claimed whose chat has not started its turn.
+    pub(super) fn starting(&self) -> usize {
+        self.pending.len()
+    }
+}
+
 fn now() -> i64 {
     natsu_core::time::now_ms().min(i64::MAX as u64) as i64
 }
@@ -130,7 +137,7 @@ impl Shell {
             self.initialize_automations(cx);
             return;
         };
-        if self.automation_state.polling {
+        if self.automation_state.polling || self.finish_exit.is_some() {
             return;
         }
         self.automation_state.polling = true;
@@ -222,6 +229,8 @@ impl Shell {
             .fetch_add(1, Ordering::SeqCst)
             + 1;
         let generation = self.automation_state.retry_revision.clone();
+        // Natsu is about to quit: only save the events for the next launch.
+        let hold = self.finish_exit.is_some();
         let work = cx.background_executor().spawn(async move {
             // Persist before claiming so a transient failure can retry after a restart.
             let saved = serde_json::to_string(&items).map_err(|error| error.to_string())?;
@@ -230,6 +239,9 @@ impl Shell {
                 if generation.load(Ordering::SeqCst) == revision {
                     store.save_setting("native-automation-inbox-retries", &saved)?;
                 }
+            }
+            if hold {
+                return Ok((Vec::new(), items));
             }
             let mut service = service_lock(&service)?;
             automations::claim_inbox_events_retry(&mut service, &items, now())
