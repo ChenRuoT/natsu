@@ -117,3 +117,32 @@ fn unsigned_tauri_production_feed_is_never_accepted_as_native() {
     )
     .is_err());
 }
+
+#[test]
+fn packages_signed_by_the_release_job_pass_the_client_checks() {
+    let (private, public) = signing::generate("release password").unwrap();
+    let sign = |password: &str, public: &str| {
+        signing::sign(PACKAGE, "package.txt", &private, password, public)
+    };
+    let signature = sign("release password", &public).unwrap();
+    verify(PACKAGE, &signature, &public).unwrap();
+    assert!(verify(b"tampered package", &signature, &public).is_err());
+
+    let update = Update {
+        version: Version::new(1, 0, 0),
+        notes: String::new(),
+        artifact: Artifact {
+            url: "https://updates.example.test/package.txt".into(),
+            signature,
+        },
+        public_key: public.clone(),
+    };
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    file.write_all(PACKAGE).unwrap();
+    update.verify_file(file.path()).unwrap();
+    file.write_all(b"!").unwrap();
+    assert!(update.verify_file(file.path()).is_err());
+
+    assert!(sign("wrong password", &public).is_err());
+    assert!(sign("release password", KEY).is_err());
+}
