@@ -2,12 +2,12 @@
 
     python assets/brand/tools/build_assets.py            # from the repository root
 
-Needs Python 3 with Pillow, and the repo's node_modules (rasterising goes through
-`npx tauri icon`, i.e. resvg - the same renderer GPUI uses).
+Needs Python 3 with `pip install pillow resvg-py` (resvg is the renderer GPUI uses).
 
 What it writes is listed in assets/brand/README.md. assets/desktop/Assets.car is
 compiled from AppIcon.icon on macOS by scripts/compile-macos-icon.sh (run in CI).
 """
+import io
 import json
 import os
 import shutil
@@ -16,6 +16,7 @@ import sys
 import tempfile
 
 from PIL import Image
+from resvg_py import svg_to_bytes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BRAND = os.path.dirname(HERE)
@@ -38,13 +39,9 @@ def tmp_svg(name, variant, **kv):
 
 
 def render(svg, *sizes):
-    """Rasterise an SVG at square sizes with resvg (via `tauri icon -p`); returns {size: Image}."""
-    out = os.path.join(TMP, 'r-' + os.path.splitext(os.path.basename(svg))[0])
-    shutil.rmtree(out, ignore_errors=True)
-    cmd = ['npx', 'tauri', 'icon', svg, '-o', out, '-p', ','.join(str(s) for s in sizes)]
-    subprocess.run(cmd, cwd=ROOT, check=True, shell=(os.name == 'nt'),
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return {s: Image.open(os.path.join(out, f'{s}x{s}.png')).convert('RGBA') for s in sizes}
+    """Rasterise an SVG at square sizes with resvg; returns {size: Image}."""
+    return {s: Image.open(io.BytesIO(svg_to_bytes(svg_path=svg, width=s, height=s))).convert('RGBA')
+            for s in sizes}
 
 
 def save(img, *path):
@@ -108,10 +105,8 @@ def main():
     frames[-1].save(rel('assets', 'desktop', 'icon.ico'), format='ICO', sizes=[f.size for f in frames],
                     append_images=frames[:-1])
     print('  wrote assets/desktop/icon.ico', [f.size[0] for f in frames])
-    out = os.path.join(TMP, 'icns')
-    subprocess.run(['npx', 'tauri', 'icon', macos, '-o', out], cwd=ROOT, check=True, shell=(os.name == 'nt'),
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    shutil.copyfile(os.path.join(out, 'icon.icns'), rel('assets', 'desktop', 'icon.icns'))
+    frames = list(render(macos, 32, 64, 128, 256, 512, 1024).values())
+    frames[-1].save(rel('assets', 'desktop', 'icon.icns'), format='ICNS', append_images=frames[:-1])
     print('  wrote assets/desktop/icon.icns (from natsu-app-icon-macos.svg)')
     save(layer, 'assets', 'desktop', 'AppIcon.icon', 'Assets', 'natsu-mark.png')
     # icon.png stays a white single-colour mark: the menu-bar code (monos/status.rs)
