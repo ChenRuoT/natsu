@@ -1,14 +1,21 @@
-import type { Attachment, ToolPreview, TurnMetrics } from "../../../../features/sessions/model/session";
 import {
   attachmentPathText,
   promptText,
 } from "../../../../features/sessions/model/attachments";
-import type { AgentModel, ModelSetting } from "../../../../features/sessions/model/models";
+import type {
+  AgentModel,
+  ModelSetting,
+} from "../../../../features/sessions/model/models";
+import type {
+  Attachment,
+  ToolPreview,
+  TurnMetrics,
+} from "../../../../features/sessions/model/session";
 import { isTaskListToolName } from "../../../../features/sessions/model/taskList";
-import type { PiFlavor } from "./piFlavor";
 import { extractToolPreview, titleFromToolInput } from "../../core/preview";
 import { upstreamProviderName } from "../../core/providerNames";
 import { streamTextDelta } from "../../core/streamText";
+import type { PiFlavor } from "./piFlavor";
 
 /** Images Pi RPC accepts on `prompt` / `steer`. */
 export const SUPPORTED_PI_IMAGE_MIME_TYPES = new Set([
@@ -62,7 +69,11 @@ export type PiExtensionUiRequest =
   | {
       id: string;
       method:
-        "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text";
+        | "notify"
+        | "setStatus"
+        | "setWidget"
+        | "setTitle"
+        | "set_editor_text";
       title?: string;
       statusKey?: string;
     };
@@ -310,12 +321,16 @@ export function extensionUiTitle(request: PiExtensionUiRequest): string {
   // Pi's theme helpers emit ANSI even in RPC mode (e.g. Ponytail setStatus).
   // These labels use native UI styling. Strip CSI and OSC sequences only at
   // the display boundary: select replies must retain the original option.
-  return text
-    .replace(
-      /(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)/g,
-      "",
-    )
-    .replace(/(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g, "");
+  return (
+    text
+      .replace(
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: strips ANSI OSC escape sequences from display text
+        /(?:\u001b\]|\u009d)[^\u0007\u001b\u009c]*(?:\u0007|\u001b\\|\u009c)/g,
+        "",
+      )
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: strips ANSI CSI escape sequences from display text
+      .replace(/(?:\u001b\[|\u009b)[0-?]*[ -/]*[@-~]/g, "")
+  );
 }
 
 export function needsExtensionUiReply(request: PiExtensionUiRequest): boolean {

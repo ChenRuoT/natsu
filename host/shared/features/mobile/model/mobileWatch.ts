@@ -145,7 +145,9 @@ export function watchUpdate(
       order,
       turns: replaced,
       ...(patches.length ? { patches } : {}),
-      ...(baseline?.usageLimit !== usageLimit ? { usageLimit: conversation.usageLimit ?? null } : {}),
+      ...(baseline?.usageLimit !== usageLimit
+        ? { usageLimit: conversation.usageLimit ?? null }
+        : {}),
       ...(baseline?.question !== question
         ? { question: conversation.question ?? null }
         : {}),
@@ -154,7 +156,16 @@ export function watchUpdate(
         : {}),
       ...(baseline?.runId !== runId ? { runId } : {}),
     },
-    baseline: { busy, older, question, usageLimit, approvals, runId, order, turns },
+    baseline: {
+      busy,
+      older,
+      question,
+      usageLimit,
+      approvals,
+      runId,
+      order,
+      turns,
+    },
   };
 }
 
@@ -180,8 +191,7 @@ export function turnsBefore(
   limit: number,
 ): { start: number; end: number; older: boolean } {
   const end = turnIds.indexOf(before);
-  if (end < 0)
-    throw new Error(tNow("mobile.watch.unavailable"));
+  if (end < 0) throw new Error(tNow("mobile.watch.unavailable"));
   const start = Math.max(0, end - limit);
   return { start, end, older: start > 0 };
 }

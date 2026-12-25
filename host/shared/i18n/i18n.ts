@@ -1,4 +1,4 @@
-import { en, zhCN, type MessageKey } from "./messages";
+import { en, type MessageKey, zhCN } from "./messages";
 
 export type { MessageKey };
 export type MessageParams = Record<string, string | number>;

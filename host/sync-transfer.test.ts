@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { SyncTransfers } from "./sync-transfer";
 import type { SessionSync } from "./shared/features/connections/model/protocol";
+import { SyncTransfers } from "./sync-transfer";
 
 const sync = (text: string): SessionSync => ({
   kind: "delta",
@@ -25,7 +25,7 @@ const sync = (text: string): SessionSync => ({
 
 function read(transfers: SyncTransfers, transfer: string, length: number) {
   const pieces: string[] = [];
-  for (let offset = 0; offset < length;) {
+  for (let offset = 0; offset < length; ) {
     const { data } = transfers.chunk("session", transfer, offset);
     pieces.push(data);
     offset += data.length;

@@ -1,3 +1,4 @@
+import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { AcpClient } from "../../core/acp";
 import {
   killChild,
@@ -6,7 +7,6 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
-import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { mergeStream } from "../../core/streamText";
 import type { HarnessEvent } from "../../core/types";
 

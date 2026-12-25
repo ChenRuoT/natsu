@@ -32,9 +32,7 @@ export function codexMcpConfirmation(params: unknown): {
   if (
     !Array.isArray(required) ||
     required.some(
-      (key) =>
-        typeof key !== "string" ||
-        !Object.prototype.hasOwnProperty.call(properties, key),
+      (key) => typeof key !== "string" || !Object.hasOwn(properties, key),
     ) ||
     entries.length > 1
   )

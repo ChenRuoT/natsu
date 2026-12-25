@@ -1,9 +1,8 @@
 import { execFile } from "node:child_process";
-import { createReadStream } from "node:fs";
-import { access, readFile, realpath, readlink, stat } from "node:fs/promises";
-import { constants } from "node:fs";
+import { constants, createReadStream } from "node:fs";
+import { access, readFile, readlink, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { delimiter, dirname, extname, join, basename } from "node:path";
+import { basename, delimiter, dirname, extname, join } from "node:path";
 import { promisify } from "node:util";
 import type { RemoteProvider } from "./shared/features/connections/model/protocol";
 
@@ -43,9 +42,16 @@ const providerDirectories = (provider: RemoteProvider): string[] => {
       join(home, ".hermes", "hermes-agent", "venv", "bin"),
       join(home, ".hermes", "hermes-agent", ".venv", "bin"),
     ],
-    antigravity: process.platform === "win32"
-      ? [join(process.env.LOCALAPPDATA || join(home, "AppData", "Local"), "agy", "bin")]
-      : [],
+    antigravity:
+      process.platform === "win32"
+        ? [
+            join(
+              process.env.LOCALAPPDATA || join(home, "AppData", "Local"),
+              "agy",
+              "bin",
+            ),
+          ]
+        : [],
     devin: [
       process.platform === "win32"
         ? join(
@@ -178,8 +184,11 @@ export async function resolveProvider(
   provider: RemoteProvider,
 ): Promise<string> {
   const windows = process.platform === "win32";
-  const extensions = !windows ? [""] : provider === "antigravity"
-    ? [".exe"] : [".exe", ".cmd", ".bat", ".com"];
+  const extensions = !windows
+    ? [""]
+    : provider === "antigravity"
+      ? [".exe"]
+      : [".exe", ".cmd", ".bat", ".com"];
   for (const directory of providerDirectories(provider)) {
     if (!directory) continue;
     for (const name of binaryNames[provider]) {
@@ -220,7 +229,9 @@ export async function requireAntigravityAcp(path: string): Promise<void> {
   } catch {
     // Report the documented entry point even when the help probe cannot launch.
   }
-  throw new Error("Update the Antigravity CLI on this host to a version that supports `agy acp`.");
+  throw new Error(
+    "Update the Antigravity CLI on this host to a version that supports `agy acp`.",
+  );
 }
 
 /** npm's Windows .cmd wrappers cannot be spawned directly. Run their known

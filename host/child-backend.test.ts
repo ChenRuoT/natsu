@@ -1,10 +1,15 @@
-import { expect, it, vi } from "vitest";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { readFileSync, existsSync } from "node:fs";
 import { spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { expect, it, vi } from "vitest";
 import { HostChildBackend } from "./child-backend";
 import { REMOTE_PROVIDERS } from "./shared/features/connections/model/protocol";
 
@@ -21,8 +26,7 @@ it("resolves every provider and runs only allowed provider commands", async () =
         `harness_resolve_${provider}`,
       );
       expect(resolved.path).toBe(file);
-      if (provider === "antigravity")
-        expect(resolved.args).toEqual(["acp"]);
+      if (provider === "antigravity") expect(resolved.args).toEqual(["acp"]);
     }
     const output = await backend.invoke<string>("harness_exec", {
       command: file,
@@ -169,51 +173,55 @@ it("runs the resolved Claude version fallback in headless mode", async () => {
   }
 });
 
-it.each([false, true])("stops a provider tree (ignores SIGTERM: %s)", async (stubborn) => {
-  const directory = mkdtempSync(join(tmpdir(), "natsu-provider-tree-"));
-  const file = join(directory, "provider.cjs");
-  writeFileSync(
-    file,
-    `const { spawn } = require('node:child_process');
+it.each([false, true])(
+  "stops a provider tree (ignores SIGTERM: %s)",
+  async (stubborn) => {
+    const directory = mkdtempSync(join(tmpdir(), "natsu-provider-tree-"));
+    const file = join(directory, "provider.cjs");
+    writeFileSync(
+      file,
+      `const { spawn } = require('node:child_process');
 const child = spawn(process.execPath, ['-e', ${JSON.stringify(`${stubborn ? "process.on('SIGTERM', () => {});" : ""} console.log('ready'); setInterval(() => {}, 1000)`)}], { stdio: ['ignore', 'pipe', 'ignore'] });
 child.stdout.once('data', () => console.log(JSON.stringify({ child: child.pid })));
 setInterval(() => {}, 1000);
 `,
-  );
-  const backend = new HostChildBackend();
-  let descendant: number | undefined;
-  const stopListening = await backend.listen<{ line: string }>(
-    "harness-stdout",
-    ({ payload }) => {
-      descendant = JSON.parse(payload.line).child;
-    },
-  );
-  try {
-    await backend.invoke("harness_spawn", {
-      sessionId: "tree",
-      command: file,
-      args: [],
-      cwd: directory,
-    });
-    await vi.waitFor(() => expect(descendant).toBeTruthy());
-    await backend.kill("tree");
-    await vi.waitFor(
-      () => expect(() => process.kill(descendant!, 0)).toThrow(),
-      { timeout: 5000 },
     );
-  } finally {
-    stopListening();
-    await backend.close();
-    if (descendant) {
-      try {
-        process.kill(descendant, "SIGKILL");
-      } catch {
-        /* gone */
+    const backend = new HostChildBackend();
+    let descendant: number | undefined;
+    const stopListening = await backend.listen<{ line: string }>(
+      "harness-stdout",
+      ({ payload }) => {
+        descendant = JSON.parse(payload.line).child;
+      },
+    );
+    try {
+      await backend.invoke("harness_spawn", {
+        sessionId: "tree",
+        command: file,
+        args: [],
+        cwd: directory,
+      });
+      await vi.waitFor(() => expect(descendant).toBeTruthy());
+      await backend.kill("tree");
+      await vi.waitFor(
+        () => expect(() => process.kill(descendant!, 0)).toThrow(),
+        { timeout: 5000 },
+      );
+    } finally {
+      stopListening();
+      await backend.close();
+      if (descendant) {
+        try {
+          process.kill(descendant, "SIGKILL");
+        } catch {
+          /* gone */
+        }
       }
+      rmSync(directory, { recursive: true, force: true });
     }
-    rmSync(directory, { recursive: true, force: true });
-  }
-}, 15_000);
+  },
+  15_000,
+);
 
 it("stops a provider tree when its host pipe closes unexpectedly", async () => {
   const directory = mkdtempSync(join(tmpdir(), "natsu-provider-crash-"));

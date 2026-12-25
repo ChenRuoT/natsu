@@ -96,7 +96,9 @@ export function classifyChanges(mode, files, { event = "pull_request" } = {}) {
 function commitExists(sha) {
   if (!sha || /^0+$/.test(sha)) return false;
   try {
-    execFileSync("git", ["cat-file", "-e", `${sha}^{commit}`], { stdio: "ignore" });
+    execFileSync("git", ["cat-file", "-e", `${sha}^{commit}`], {
+      stdio: "ignore",
+    });
     return true;
   } catch {
     return false;
@@ -111,11 +113,18 @@ export function detectFromGit(mode, env = process.env) {
   const base = event === "pull_request" ? env.PR_BASE : env.PUSH_BEFORE;
   const head = env.HEAD || "HEAD";
   if (!commitExists(base)) {
-    return { outputs: allEnabled(mode), reason: `base commit unavailable (${base || "empty"})` };
+    return {
+      outputs: allEnabled(mode),
+      reason: `base commit unavailable (${base || "empty"})`,
+    };
   }
-  const raw = execFileSync("git", ["diff", "--name-only", "--no-renames", base, head], {
-    encoding: "utf8",
-  });
+  const raw = execFileSync(
+    "git",
+    ["diff", "--name-only", "--no-renames", base, head],
+    {
+      encoding: "utf8",
+    },
+  );
   const files = raw
     .split(/\r?\n/)
     .map((line) => line.trim())

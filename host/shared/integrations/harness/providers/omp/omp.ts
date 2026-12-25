@@ -1,3 +1,8 @@
+import type {
+  ApprovalDecision,
+  CompactContextInput,
+  SendTurnInput,
+} from "../../core/types";
 import {
   bindSession,
   cancelTurn,
@@ -7,7 +12,6 @@ import {
   sendTurn,
 } from "../pi/piFamily";
 import { OMP_FLAVOR } from "../pi/piFlavor";
-import type { ApprovalDecision, CompactContextInput, SendTurnInput } from "../../core/types";
 
 /**
  * Live omp (oh-my-pi) adapter. Spawns `omp --mode rpc` with the user's config

@@ -1,39 +1,39 @@
-import { acpApprovalRequest } from "../../core/approvalRequest";
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import { AcpClient, type AcpHandlers } from "../../core/acp";
 import { AcpSubagents } from "../../core/acpSubagents";
+import { acpApprovalRequest } from "../../core/approvalRequest";
 import {
   killChild,
+  readHarnessTextFile,
   resolveHermesBinary,
   spawnChild,
   unwatchChild,
   watchChild,
-  readHarnessTextFile,
 } from "../../core/child";
-import {
-  HERMES_AUTH_HELP,
-  hermesBackgroundDispatch,
-  hermesCurrentModelId,
-  hermesModeId,
-  hermesPromptBlocks,
-  hermesSessionId,
-  hermesStderrAuthError,
-  hermesStartupError,
-  type HermesBackgroundDispatch,
-} from "./hermesProtocol";
-import {
-  eventsFromAcpUpdate,
-  permissionOptionId,
-  permissionRequestFromAcp,
-  pickAutoOption,
-} from "../grok/grokProtocol";
 import type {
   ApprovalDecision,
   HarnessEvent,
   HarnessSessionInput,
   SendTurnInput,
 } from "../../core/types";
+import {
+  eventsFromAcpUpdate,
+  permissionOptionId,
+  permissionRequestFromAcp,
+  pickAutoOption,
+} from "../grok/grokProtocol";
+import {
+  HERMES_AUTH_HELP,
+  type HermesBackgroundDispatch,
+  hermesBackgroundDispatch,
+  hermesCurrentModelId,
+  hermesModeId,
+  hermesPromptBlocks,
+  hermesSessionId,
+  hermesStartupError,
+  hermesStderrAuthError,
+} from "./hermesProtocol";
 
 type Live = {
   subagents: AcpSubagents;

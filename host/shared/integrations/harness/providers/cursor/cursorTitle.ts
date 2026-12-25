@@ -1,7 +1,7 @@
 import {
   buildThreadTitlePrompt,
-  parseGeneratedSessionTitle,
   type GeneratedSessionTitle,
+  parseGeneratedSessionTitle,
 } from "../../../../features/sessions/model/sessionTitle";
 import { runCursorTextPrompt } from "./cursorText";
 

@@ -7,8 +7,7 @@
  * mascots actually walk on — `sprites` hands their positions back in fractional
  * cells so the caller can draw them mid-step.
  */
-import { PROJECT_MASCOTS } from "./projectMascots";
-import { HARNESSES, type HarnessId } from "./harnesses";
+
 import type {
   ArcadeMode,
   ArcadeSprite,
@@ -16,6 +15,8 @@ import type {
   LogoPickup,
   SpeechBubble,
 } from "./gridArcade";
+import { HARNESSES, type HarnessId } from "./harnesses";
+import { PROJECT_MASCOTS } from "./projectMascots";
 
 const BOOT_FADE_MS = 420;
 

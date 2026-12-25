@@ -1,17 +1,17 @@
-import { expect, it, vi } from "vitest";
 import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { createServer, type AddressInfo } from "node:net";
 import {
-  mkdtempSync,
   existsSync,
+  mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { expect, it, vi } from "vitest";
 
 const exec = promisify(execFile);
 

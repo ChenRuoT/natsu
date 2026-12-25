@@ -18,8 +18,17 @@ if (isTruthy(process.env.CI) && !isTruthy(process.env.LEFTHOOK)) {
   process.exit(0);
 }
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const lefthookBin = path.join(repoRoot, "node_modules", "lefthook", "bin", "index.js");
+const repoRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
+const lefthookBin = path.join(
+  repoRoot,
+  "node_modules",
+  "lefthook",
+  "bin",
+  "index.js",
+);
 
 if (!existsSync(lefthookBin)) {
   process.exit(0);

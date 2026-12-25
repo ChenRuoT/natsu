@@ -7,6 +7,10 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
+import { JsonRpcClient, type JsonRpcId } from "../../core/jsonRpc";
+import type { TextPromptInput } from "../../core/registry";
+import { mergeStream, streamTextDelta } from "../../core/streamText";
+import type { HarnessEvent } from "../../core/types";
 import {
   asRecord,
   buildThreadStartParams,
@@ -15,12 +19,7 @@ import {
   mapCodexNotification,
   stringField,
 } from "./codexProtocol";
-import type { HarnessEvent } from "../../core/types";
-import { JsonRpcClient, type JsonRpcId } from "../../core/jsonRpc";
 import { prepareCodexMonoContext } from "./codexStore";
-import type { TextPromptInput } from "../../core/registry";
-
-import { mergeStream, streamTextDelta } from "../../core/streamText";
 
 const TEXT_CHILD_ID = "natsu-codex-text";
 const INIT_TIMEOUT_MS = 60_000;

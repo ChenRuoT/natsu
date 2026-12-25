@@ -1,15 +1,15 @@
+import type { AgentModel } from "../../../../features/sessions/model/models";
 import { homeDir } from "../../../../platform/homeDir";
-import { type AgentModel } from "../../../../features/sessions/model/models";
 import { killChild, unwatchChild, watchChild } from "../../core/child";
 import { JsonRpcClient } from "../../core/jsonRpc";
 import { sessionIdFromResult } from "../antigravity/antigravityProtocol";
 import { startDevinAcp } from "./devin";
 import {
+  type DevinThoughtLevel,
+  type DevinThoughtLevels,
   devinModelChoices,
   devinThoughtLevel,
   modelsFromDevinSession,
-  type DevinThoughtLevel,
-  type DevinThoughtLevels,
 } from "./devinProtocol";
 
 const PROBE_ID = "natsu-devin-probe";
@@ -62,7 +62,10 @@ export async function discoverDevinModels(
     {
       onRequest: (id, method) => {
         void rpc
-          .respondError(id, { code: -32601, message: `Method not found: ${method}` })
+          .respondError(id, {
+            code: -32601,
+            message: `Method not found: ${method}`,
+          })
           .catch(() => undefined);
       },
     },

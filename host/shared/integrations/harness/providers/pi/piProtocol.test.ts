@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { OMP_FLAVOR, PI_FLAVOR } from "./piFlavor";
 import {
   addPiTurnUsage,
   agentEndWillRetry,
@@ -7,7 +8,6 @@ import {
   buildPiSpawnArgs,
   contextFromSessionStats,
   contextFromUsage,
-  turnMetricsFromUsage,
   extensionUiResponse,
   extensionUiTitle,
   isAgentSettled,
@@ -26,8 +26,8 @@ import {
   toolKindFromName,
   toolTitle,
   turnErrorFromEvent,
+  turnMetricsFromUsage,
 } from "./piProtocol";
-import { OMP_FLAVOR, PI_FLAVOR } from "./piFlavor";
 
 describe("buildPiSpawnArgs", () => {
   it("starts RPC without stripping the user's extensions", () => {

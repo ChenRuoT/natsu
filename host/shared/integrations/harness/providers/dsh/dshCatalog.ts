@@ -1,5 +1,10 @@
 import { AcpClient } from "../../core/acp";
-import { harnessScratchDir, killChild, unwatchChild, watchChild } from "../../core/child";
+import {
+  harnessScratchDir,
+  killChild,
+  unwatchChild,
+  watchChild,
+} from "../../core/child";
 import { sessionIdFromResult } from "../antigravity/antigravityProtocol";
 import { startDshAcp } from "./dsh";
 import { dshModelsFromSession } from "./dshProtocol";
@@ -20,7 +25,10 @@ export async function discoverDshModels() {
       const response =
         method === "session/request_permission"
           ? acp.respond(id, { outcome: { outcome: "cancelled" } })
-          : acp.respondError(id, { code: -32601, message: `Method not found: ${method}` });
+          : acp.respondError(id, {
+              code: -32601,
+              message: `Method not found: ${method}`,
+            });
       void response.catch(() => undefined);
     },
   });

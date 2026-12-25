@@ -28,19 +28,27 @@ export async function resolveOpenCodeV2ServiceUrl(
   const existing = parseOpenCodeServiceUrl(status);
   if (existing) return existing;
 
-  const started = await execChild(path, ["service", "start"], cwd, "opencode").catch(
-    (error: unknown) => {
-      throw new Error(
-        `Could not start the OpenCode background service: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    },
-  );
+  const started = await execChild(
+    path,
+    ["service", "start"],
+    cwd,
+    "opencode",
+  ).catch((error: unknown) => {
+    throw new Error(
+      `Could not start the OpenCode background service: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+  });
   const fromStart = parseOpenCodeServiceUrl(started);
   if (fromStart) return fromStart;
 
-  const refreshed = await execChild(path, ["service", "status"], cwd, "opencode");
+  const refreshed = await execChild(
+    path,
+    ["service", "status"],
+    cwd,
+    "opencode",
+  );
   const url = parseOpenCodeServiceUrl(refreshed);
   if (url) return url;
   throw new Error("OpenCode background service did not report a local URL.");

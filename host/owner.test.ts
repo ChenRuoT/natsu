@@ -1,7 +1,7 @@
-import { expect, it } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
 import { acquireHostOwner } from "./owner";
 
 it("rejects simultaneous owners and recovers a stale modern PID lock", async () => {

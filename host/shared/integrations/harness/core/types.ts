@@ -1,10 +1,10 @@
 import type {
   AgentStepKind,
+  ApprovalRequest,
   Attachment,
   InterjectionMeta,
   RuntimeMode,
   TaskListItem,
-  ApprovalRequest,
   ToolPreview,
   TurnIntent,
   TurnMetrics,

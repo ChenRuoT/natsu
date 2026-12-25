@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
+import { hostProviders } from "./providers";
 import {
-  REMOTE_PROVIDERS,
   isRemoteProvider,
+  REMOTE_PROVIDERS,
   requireHostDescriptor,
 } from "./shared/features/connections/model/protocol";
-import { hostProviders } from "./providers";
 import { HARNESSES } from "./shared/features/sessions/model/session";
 
 it("exposes every local harness through the remote host contract", () => {

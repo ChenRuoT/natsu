@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { piSubagentEvents } from "./piSubagents";
-import { applyHarnessEvent } from "../../core/apply";
 import { newSession } from "../../../../testSession";
+import { applyHarnessEvent } from "../../core/apply";
 import type { HarnessEvent } from "../../core/types";
+import { piSubagentEvents } from "./piSubagents";
 
 function apply(events: HarnessEvent[]) {
   return events.reduce(applyHarnessEvent, newSession("pi", "/repo"));

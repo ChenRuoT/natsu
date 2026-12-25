@@ -1,23 +1,35 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_APPROVAL_DETAIL,
+  codexApprovalInput,
+  mapApprovalRequest,
+} from "../providers/codex/codexProtocol";
+import {
   acpApprovalRequest,
   acpToolInput,
   approvalRequest,
+  MAX_APPROVAL_DETAIL,
 } from "./approvalRequest";
-import { codexApprovalInput, mapApprovalRequest } from "../providers/codex/codexProtocol";
 
 describe("what an approval shows away from the desktop", () => {
   it("puts the whole command first and names every other field", () => {
     const command = `echo ${"x".repeat(400)}\nrm -rf build`;
-    expect(approvalRequest({ description: "Clean", command, timeout: 5, unused: null })).toEqual({
+    expect(
+      approvalRequest({
+        description: "Clean",
+        command,
+        timeout: 5,
+        unused: null,
+      }),
+    ).toEqual({
       detail: `${command}\ndescription: Clean\ntimeout: 5`,
       complete: true,
     });
   });
 
   it("says so when it was cut or there is nothing to show", () => {
-    const long = approvalRequest({ command: "x".repeat(MAX_APPROVAL_DETAIL + 1) });
+    const long = approvalRequest({
+      command: "x".repeat(MAX_APPROVAL_DETAIL + 1),
+    });
     expect(long.complete).toBe(false);
     expect(long.detail.endsWith("…")).toBe(true);
     expect(approvalRequest({})).toEqual({ detail: "", complete: false });
@@ -25,9 +37,10 @@ describe("what an approval shows away from the desktop", () => {
   });
 
   it("spells out characters that hide what runs", () => {
-    expect(approvalRequest({ command: "ls \u202egpj.exe\u200b\u001b[8m\r\n\tok" }).detail).toBe(
-      "ls \\u202egpj.exe\\u200b\\u001b[8m\n\tok",
-    );
+    expect(
+      approvalRequest({ command: "ls \u202egpj.exe\u200b\u001b[8m\r\n\tok" })
+        .detail,
+    ).toBe("ls \\u202egpj.exe\\u200b\\u001b[8m\n\tok");
   });
 });
 
@@ -43,7 +56,9 @@ describe("ACP permission prompts", () => {
         toolCallId: "1",
         title: "Edit a.ts",
         rawInput: { file_path: "a.ts" },
-        content: [{ type: "diff", path: "a.ts", oldText: "one", newText: "two" }],
+        content: [
+          { type: "diff", path: "a.ts", oldText: "one", newText: "two" },
+        ],
       },
     });
     expect(request.complete).toBe(true);
@@ -53,9 +68,20 @@ describe("ACP permission prompts", () => {
   });
 
   it("never treats a label as the request, but takes the streamed input", () => {
-    const cites = { options, toolCall: { toolCallId: "1", title: "Run something" } };
-    expect(acpApprovalRequest(cites)).toEqual({ detail: "Run something", complete: false });
-    expect(acpApprovalRequest(cites, acpToolInput({ rawInput: { command: "make" } }))).toEqual({
+    const cites = {
+      options,
+      toolCall: { toolCallId: "1", title: "Run something" },
+    };
+    expect(acpApprovalRequest(cites)).toEqual({
+      detail: "Run something",
+      complete: false,
+    });
+    expect(
+      acpApprovalRequest(
+        cites,
+        acpToolInput({ rawInput: { command: "make" } }),
+      ),
+    ).toEqual({
       detail: "make",
       complete: true,
     });
@@ -79,7 +105,11 @@ describe("Codex approvals", () => {
       cwd: "/work",
       reason: "Look",
     };
-    const mapped = mapApprovalRequest("item/commandExecution/requestApproval", params, 1);
+    const mapped = mapApprovalRequest(
+      "item/commandExecution/requestApproval",
+      params,
+      1,
+    );
     expect(mapped?.event.request).toEqual({
       detail: "sed -n '1,20p' secrets.txt\ncwd: /work\nreason: Look",
       complete: true,
@@ -88,8 +118,12 @@ describe("Codex approvals", () => {
 
   it("needs the announced changes before a file change can be allowed", () => {
     const method = "item/fileChange/requestApproval";
-    expect(codexApprovalInput(method, { itemId: "i", reason: "Fix" }).complete).toBe(false);
-    const known = codexApprovalInput(method, { itemId: "i" }, [{ path: "a.ts", diff: "-1\n+2" }]);
+    expect(
+      codexApprovalInput(method, { itemId: "i", reason: "Fix" }).complete,
+    ).toBe(false);
+    const known = codexApprovalInput(method, { itemId: "i" }, [
+      { path: "a.ts", diff: "-1\n+2" },
+    ]);
     expect(known.complete).toBe(true);
     expect(known.detail).toContain("a.ts");
   });

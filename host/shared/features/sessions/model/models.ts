@@ -278,7 +278,9 @@ function baseModelsFor(harness: HarnessId): AgentModel[] {
   if (!baseByHarness) {
     const grouped: Partial<Record<HarnessId, AgentModel[]>> = {};
     for (const model of MODELS) {
-      (grouped[model.harness] ??= []).push(model);
+      const list = grouped[model.harness] ?? [];
+      list.push(model);
+      grouped[model.harness] = list;
     }
     baseByHarness = grouped;
   }
@@ -290,7 +292,10 @@ export function modelsFor(harness: HarnessId): AgentModel[] {
 }
 
 export function allModels(): AgentModel[] {
-  return (allCache ??= HARNESS_ORDER.flatMap(modelsFor));
+  if (!allCache) {
+    allCache = HARNESS_ORDER.flatMap(modelsFor);
+  }
+  return allCache;
 }
 
 export function findModel(id: string): AgentModel | undefined {

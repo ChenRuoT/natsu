@@ -1,7 +1,15 @@
-import { approvalRequest } from "../../core/approvalRequest";
-import { nativeModelId } from "../../../../features/sessions/model/models";
 import { sameProviderAccountId } from "../../../../features/providers/model/providerAccounts";
-import type { RuntimeMode, TaskListItem } from "../../../../features/sessions/model/session";
+import { nativeModelId } from "../../../../features/sessions/model/models";
+import type {
+  RuntimeMode,
+  TaskListItem,
+} from "../../../../features/sessions/model/session";
+import {
+  questionPromptTitle,
+  questionsFromUnknown,
+  type UserQuestionReply,
+} from "../../../../features/sessions/model/userQuestion";
+import { approvalRequest } from "../../core/approvalRequest";
 import {
   killChild,
   resolveClaudeBinary,
@@ -10,21 +18,33 @@ import {
   watchChild,
   writeChild,
 } from "../../core/child";
+import { isAgentToolName } from "../../core/preview";
+import { joinStreamText, snapshotRemainder } from "../../core/streamText";
+import type {
+  ApprovalDecision,
+  CompactContextInput,
+  HarnessEvent,
+  HarnessSessionInput,
+  SendTurnInput,
+} from "../../core/types";
 import {
+  applyClaudeTaskTool,
   askUserQuestionAllowInput,
   asRecord,
   assistantMessageId,
   assistantTextBlocks,
   assistantThinkingBlocks,
   assistantToolUses,
-  contextFromResult,
-  contextUsedFromAssistant,
-  turnMetricsFromResult,
   buildClaudeSpawnArgs,
   buildClaudeUserMessage,
   buildControlRequest,
   buildControlResponse,
+  type ClaudeAgentTaskNotification,
+  type ClaudeCliSettings,
+  type ClaudeControlRequest,
   claudeSettingsKey,
+  contextFromResult,
+  contextUsedFromAssistant,
   extractAskUserQuestionTitle,
   extractExitPlanModePlan,
   inputJsonDeltaFromEvent,
@@ -34,7 +54,6 @@ import {
   isSubagentMessage,
   isTerminalAgentTaskStatus,
   isTodoTool,
-  applyClaudeTaskTool,
   isUsageLimitResult,
   normalizeClaudeCliEffort,
   parseBackgroundTasks,
@@ -46,7 +65,6 @@ import {
   parseTaskStarted,
   parseTaskUpdated,
   parseToolProgress,
-  taskListFromTodos,
   previewFromTool,
   resolveClaudeApiModelId,
   runtimeModeToPermission,
@@ -55,32 +73,17 @@ import {
   streamDeltaFromEvent,
   stringField,
   summarizeToolRequest,
+  taskListFromTodos,
   toClaudePermissionResult,
   toolKindFromName,
   toolResultsFromUserMessage,
   toolStartFromEvent,
   toolTitle,
   tryParseJsonRecord,
+  turnMetricsFromResult,
   turnStatusFromResult,
   usageLimitFromRateLimitEvent,
-  type ClaudeAgentTaskNotification,
-  type ClaudeCliSettings,
-  type ClaudeControlRequest,
 } from "./claudeProtocol";
-import { isAgentToolName } from "../../core/preview";
-import { joinStreamText, snapshotRemainder } from "../../core/streamText";
-import {
-  questionPromptTitle,
-  questionsFromUnknown,
-  type UserQuestionReply,
-} from "../../../../features/sessions/model/userQuestion";
-import type {
-  ApprovalDecision,
-  CompactContextInput,
-  HarnessEvent,
-  HarnessSessionInput,
-  SendTurnInput,
-} from "../../core/types";
 
 /**
  * A PermissionRequest hook can decide before the user touches the prompt; Claude
@@ -200,7 +203,7 @@ const tasksByThread = new Map<
 const CLAUDE_TASKS_KEY = "claude-tasks";
 const cancelledThreads = new Set<string>();
 
-let resolveClaudeBinaryImpl: () => Promise<{ path: string }> =
+const resolveClaudeBinaryImpl: () => Promise<{ path: string }> =
   resolveClaudeBinary;
 
 export async function sendClaudeTurn(input: SendTurnInput): Promise<void> {

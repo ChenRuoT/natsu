@@ -14,7 +14,9 @@ test("docs-only changes skip all CI jobs", () => {
 });
 
 test("docs-only push to main also skips all CI jobs", () => {
-  const out = classifyChanges("ci", ["README.md", "docs/swarm.md"], { event: "push" });
+  const out = classifyChanges("ci", ["README.md", "docs/swarm.md"], {
+    event: "push",
+  });
   assert.equal(Object.values(out).some(Boolean), false);
 });
 
@@ -38,7 +40,9 @@ test("host-only change runs only host checks", () => {
 });
 
 test("the watch protocol in host/shared triggers host and mobile", () => {
-  const out = classifyChanges("ci", ["host/shared/features/mobile/model/mobileWatch.ts"]);
+  const out = classifyChanges("ci", [
+    "host/shared/features/mobile/model/mobileWatch.ts",
+  ]);
   assert.deepEqual(out, only("host", "mobile"));
 });
 
@@ -54,11 +58,18 @@ test("files outside host/ that its checks read trigger host", () => {
 });
 
 test("mobile-only change runs only mobile checks", () => {
-  assert.deepEqual(classifyChanges("ci", ["mobile/src/app/index.tsx"]), only("mobile"));
+  assert.deepEqual(
+    classifyChanges("ci", ["mobile/src/app/index.tsx"]),
+    only("mobile"),
+  );
 });
 
 test("the phone link crates and their lockfile run the links job", () => {
-  for (const file of ["crates/mobile-link/src/lib.rs", "crates/natsu-host-link/src/main.rs", "Cargo.lock"]) {
+  for (const file of [
+    "crates/mobile-link/src/lib.rs",
+    "crates/natsu-host-link/src/main.rs",
+    "Cargo.lock",
+  ]) {
     assert.deepEqual(classifyChanges("ci", [file]), only("links"), file);
   }
 });

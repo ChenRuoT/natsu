@@ -1,4 +1,3 @@
-import { HARNESSES, type HarnessId } from "./harnesses";
 import type {
   ArcadeMode,
   ArcadeSprite,
@@ -6,6 +5,7 @@ import type {
   LogoPickup,
   SpeechBubble,
 } from "./gridArcade";
+import { HARNESSES, type HarnessId } from "./harnesses";
 
 const BOOT_FADE_MS = 420;
 

@@ -5,10 +5,10 @@ import {
 } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
 import {
-  tagHighlighter,
-  tags,
   type Highlighter,
   type Tag,
+  tagHighlighter,
+  tags,
 } from "@lezer/highlight";
 
 export function basename(path: string): string {
@@ -230,8 +230,9 @@ export async function languageForPath(path: string): Promise<Extension | null> {
     return legacyLanguage(shell);
   }
   if (name === ".env" || name.startsWith(".env.")) {
-    const { properties } =
-      await import("@codemirror/legacy-modes/mode/properties");
+    const { properties } = await import(
+      "@codemirror/legacy-modes/mode/properties"
+    );
     // Keys come out as "def", which the palette leaves uncolored and the
     // built-in token table won't let us remap; rename them. Values stay plain.
     return legacyLanguage({
@@ -264,13 +265,15 @@ export async function languageForPath(path: string): Promise<Extension | null> {
     return legacyLanguage(perl);
   }
   if ([".ps1", ".psd1", ".psm1"].includes(extension)) {
-    const { powerShell } =
-      await import("@codemirror/legacy-modes/mode/powershell");
+    const { powerShell } = await import(
+      "@codemirror/legacy-modes/mode/powershell"
+    );
     return legacyLanguage(powerShell);
   }
   if ([".m", ".mm"].includes(extension)) {
-    const { objectiveC, objectiveCpp } =
-      await import("@codemirror/legacy-modes/mode/clike");
+    const { objectiveC, objectiveCpp } = await import(
+      "@codemirror/legacy-modes/mode/clike"
+    );
     return legacyLanguage(extension === ".mm" ? objectiveCpp : objectiveC);
   }
   if (extension === ".proto") {
@@ -278,8 +281,9 @@ export async function languageForPath(path: string): Promise<Extension | null> {
     return legacyLanguage(protobuf);
   }
   if (name === "dockerfile" || name.startsWith("dockerfile.")) {
-    const { dockerFile } =
-      await import("@codemirror/legacy-modes/mode/dockerfile");
+    const { dockerFile } = await import(
+      "@codemirror/legacy-modes/mode/dockerfile"
+    );
     return legacyLanguage(dockerFile);
   }
   return null;

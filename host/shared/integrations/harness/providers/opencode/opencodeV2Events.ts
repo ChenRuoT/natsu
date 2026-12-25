@@ -108,12 +108,16 @@ export class OpenCodeV2EventTranslator {
           : null;
       case "session.error":
         return sessionID
-          ? { type: "session.error", properties: { sessionID, error: data.error } }
+          ? {
+              type: "session.error",
+              properties: { sessionID, error: data.error },
+            }
           : null;
       case "session.retry.scheduled": {
         if (!sessionID) return null;
         const error = asRecord(data.error);
-        const attempt = typeof data.attempt === "number" ? data.attempt : undefined;
+        const attempt =
+          typeof data.attempt === "number" ? data.attempt : undefined;
         const reason = stringField(error, "message");
         return {
           type: "session.status",
@@ -135,7 +139,9 @@ export class OpenCodeV2EventTranslator {
     const sessionID = stringField(data, "sessionID");
     const messageID = stringField(data, "assistantMessageID");
     if (!sessionID || !messageID) return null;
-    const partType = type.startsWith("session.reasoning.") ? "reasoning" : "text";
+    const partType = type.startsWith("session.reasoning.")
+      ? "reasoning"
+      : "text";
     const ordinal = typeof data.ordinal === "number" ? data.ordinal : 0;
     const partID = `${messageID}:${partType}:${ordinal}`;
     const part = { id: partID, sessionID, messageID, type: partType };
@@ -179,13 +185,25 @@ export class OpenCodeV2EventTranslator {
     let state: Record<string, unknown>;
     if (type === "session.tool.input.started") {
       state = { status: "pending", input: call.input ?? {} };
-    } else if (type === "session.tool.called" || type === "session.tool.progress") {
-      state = { status: "running", input: call.input ?? {}, metadata: call.metadata };
+    } else if (
+      type === "session.tool.called" ||
+      type === "session.tool.progress"
+    ) {
+      state = {
+        status: "running",
+        input: call.input ?? {},
+        metadata: call.metadata,
+      };
     } else {
       const output = contentText(data.content);
       state =
         type === "session.tool.success"
-          ? { status: "completed", input: call.input ?? {}, output, metadata: call.metadata }
+          ? {
+              status: "completed",
+              input: call.input ?? {},
+              output,
+              metadata: call.metadata,
+            }
           : {
               status: "error",
               input: call.input ?? {},
@@ -212,8 +230,7 @@ export class OpenCodeV2EventTranslator {
 }
 
 export type OpenCodeV2InboxOutcome =
-  | { kind: "succeeded" | "interrupted" }
-  | { kind: "failed"; error: unknown };
+  { kind: "succeeded" | "interrupted" } | { kind: "failed"; error: unknown };
 
 /**
  * OpenCode 2.x execution events carry only a session id, so a late
@@ -291,7 +308,9 @@ function contentText(content: unknown): string | undefined {
   const text = content
     .map((item) => {
       const rec = asRecord(item);
-      return stringField(rec, "type") === "text" ? stringField(rec, "text") : undefined;
+      return stringField(rec, "type") === "text"
+        ? stringField(rec, "text")
+        : undefined;
     })
     .filter((item): item is string => item !== undefined)
     .join("");

@@ -1,11 +1,17 @@
 import {
-  X509Certificate,
   createHash,
   randomBytes,
   randomUUID,
   verify,
+  X509Certificate,
 } from "node:crypto";
 import { hostname } from "node:os";
+import {
+  MAX_REMOTE_ATTACHMENT_BYTES,
+  writeAttachmentBuffer,
+} from "./attachments";
+import { type HostEngine, settledApproval } from "./engine";
+import { readProject, runGitAction } from "./mobile-project";
 import type {
   HostModelCatalog,
   HostSession,
@@ -14,28 +20,28 @@ import type {
 } from "./shared/features/connections/model/protocol";
 import type { ApprovalPrompt } from "./shared/features/mobile/model/mobileApproval";
 import { mobileTranscript } from "./shared/features/mobile/model/mobileTranscript";
-import { needsApproval, toolCallLabel } from "./shared/features/sessions/model/transcriptActivity";
 import {
   turnsBefore,
+  type WatchBaseline,
   watchUpdate,
   watchWindow,
-  type WatchBaseline,
 } from "./shared/features/mobile/model/mobileWatch";
 import { resolveModel } from "./shared/features/sessions/model/models";
 import {
   HARNESS_TITLE,
-  RUNTIME_MODES,
+  type HarnessId,
   RUNTIME_MODE_HINT,
   RUNTIME_MODE_LABEL,
-  sessionDisplayTitle,
-  type HarnessId,
+  RUNTIME_MODES,
   type RuntimeMode,
+  sessionDisplayTitle,
 } from "./shared/features/sessions/model/session";
+import {
+  needsApproval,
+  toolCallLabel,
+} from "./shared/features/sessions/model/transcriptActivity";
 import { mobileUsageLimit } from "./shared/features/sessions/model/usageLimit";
 import type { HostStore } from "./store";
-import { settledApproval, type HostEngine } from "./engine";
-import { readProject, runGitAction } from "./mobile-project";
-import { MAX_REMOTE_ATTACHMENT_BYTES, writeAttachmentBuffer } from "./attachments";
 
 /** What a phone's commands run on: the host's engine and its providers. */
 export type MobileRuntime = {
@@ -80,7 +86,10 @@ export type GateEntry = { fingerprint: string; expires: number | null };
 
 /** Where a phone is notified, in its language. */
 export type PushSubscription = { token: string; locale: "en" | "zh-CN" };
-type Accepted = { state: "done"; result: unknown } | { state: "running" } | { state: "unknown" };
+type Accepted =
+  | { state: "done"; result: unknown }
+  | { state: "running" }
+  | { state: "unknown" };
 /** Outcomes and notification references are for a phone that was away, not an archive. */
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 /** How long a Git action holds a request open, and how long its failure is kept. */
@@ -131,7 +140,10 @@ export function verifyProof(
     throw new Error("Invalid device certificate");
   }
   const key = cert.publicKey;
-  if (key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1")
+  if (
+    key.asymmetricKeyType !== "ec" ||
+    key.asymmetricKeyDetails?.namedCurve !== "prime256v1"
+  )
     throw new Error("Invalid device key");
   const signature = decodeIdentity(proof);
   const valid = verify(
@@ -159,7 +171,10 @@ function text(value: unknown, max = 256): string | undefined {
 export class HostMobile {
   private watches = new Map<string, Watch>();
   /** Commands still being carried out, for a phone that asks again meanwhile. */
-  private active = new Map<string, { signature: string; result: Promise<unknown> }>();
+  private active = new Map<
+    string,
+    { signature: string; result: Promise<unknown> }
+  >();
   private runtime?: MobileRuntime;
   private unsubscribe: () => void;
 
@@ -209,7 +224,9 @@ export class HostMobile {
       this.store.db.prepare("DELETE FROM metadata WHERE key=?").run(key);
     else
       this.store.db
-        .prepare("INSERT INTO metadata VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+        .prepare(
+          "INSERT INTO metadata VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        )
         .run(key, value);
   }
 
@@ -217,7 +234,9 @@ export class HostMobile {
   config(): { listen: string; addresses: LinkAddress[] } | null {
     const listen = this.meta("mobile.listen");
     if (!listen) return null;
-    const addresses = JSON.parse(this.meta("mobile.addresses") ?? "[]") as LinkAddress[];
+    const addresses = JSON.parse(
+      this.meta("mobile.addresses") ?? "[]",
+    ) as LinkAddress[];
     return { listen, addresses };
   }
 
@@ -240,7 +259,9 @@ export class HostMobile {
     const saved = this.savedIdentity();
     if (saved) return saved;
     if (this.devices().length)
-      throw new Error("Host mobile identity is missing. Revoke paired phones before making a new one.");
+      throw new Error(
+        "Host mobile identity is missing. Revoke paired phones before making a new one.",
+      );
     const identity = await this.makeIdentity();
     this.setMeta("mobile.identity", JSON.stringify(identity));
     return identity;
@@ -261,7 +282,9 @@ export class HostMobile {
 
   devices(): MobileDevice[] {
     return this.store.db
-      .prepare("SELECT id, name, fingerprint, created_at AS createdAt FROM mobile_devices ORDER BY created_at")
+      .prepare(
+        "SELECT id, name, fingerprint, created_at AS createdAt FROM mobile_devices ORDER BY created_at",
+      )
       .all() as unknown as MobileDevice[];
   }
 
@@ -276,14 +299,17 @@ export class HostMobile {
 
   private device(peer: string): MobileDevice | undefined {
     return this.store.db
-      .prepare("SELECT id, name, fingerprint, created_at AS createdAt FROM mobile_devices WHERE fingerprint=?")
+      .prepare(
+        "SELECT id, name, fingerprint, created_at AS createdAt FROM mobile_devices WHERE fingerprint=?",
+      )
       .get(peer) as unknown as MobileDevice | undefined;
   }
 
   /** One invitation at a time: a new one revokes the last. */
   async invite(): Promise<{ url: string; expires: number }> {
     const config = this.config();
-    if (!config) throw new Error("Enable mobile access first: natsu-host mobile enable");
+    if (!config)
+      throw new Error("Enable mobile access first: natsu-host mobile enable");
     const node = await this.identity();
     const join = await this.makeIdentity();
     const expires = now() + INVITATION_SECONDS;
@@ -315,9 +341,14 @@ export class HostMobile {
       expires: null,
     }));
     const invitations = this.store.db
-      .prepare("SELECT fingerprint, expires FROM mobile_invitations WHERE expires>?")
+      .prepare(
+        "SELECT fingerprint, expires FROM mobile_invitations WHERE expires>?",
+      )
       .all(now())
-      .map((row) => ({ fingerprint: String(row.fingerprint), expires: Number(row.expires) }));
+      .map((row) => ({
+        fingerprint: String(row.fingerprint),
+        expires: Number(row.expires),
+      }));
     return [...devices, ...invitations];
   }
 
@@ -332,19 +363,26 @@ export class HostMobile {
     if (!certificate) throw new Error("Missing device identity");
     if (!proof) throw new Error("Missing device proof");
     const device = verifyProof(certificate, peer, proof);
-    const name = (typeof params.name === "string" ? params.name : "Phone")
-      .trim()
-      .slice(0, 80) || "Phone";
+    const name =
+      (typeof params.name === "string" ? params.name : "Phone")
+        .trim()
+        .slice(0, 80) || "Phone";
     const id = randomUUID();
     this.store.transaction(() => {
       this.store.db
-        .prepare("DELETE FROM mobile_push WHERE device_id IN (SELECT id FROM mobile_devices WHERE fingerprint=?)")
+        .prepare(
+          "DELETE FROM mobile_push WHERE device_id IN (SELECT id FROM mobile_devices WHERE fingerprint=?)",
+        )
         .run(device);
-      this.store.db.prepare("DELETE FROM mobile_devices WHERE fingerprint=?").run(device);
+      this.store.db
+        .prepare("DELETE FROM mobile_devices WHERE fingerprint=?")
+        .run(device);
       this.store.db
         .prepare("INSERT INTO mobile_devices VALUES (?, ?, ?, ?)")
         .run(id, name, device, Date.now());
-      this.store.db.prepare("DELETE FROM mobile_invitations WHERE fingerprint=?").run(peer);
+      this.store.db
+        .prepare("DELETE FROM mobile_invitations WHERE fingerprint=?")
+        .run(peer);
     });
     return { id, name };
   }
@@ -358,7 +396,11 @@ export class HostMobile {
       throw new Error("Update Natsu on both devices");
     const method = text(request.method, 64);
     if (!method) throw new Error("Invalid mobile method");
-    if (!request.params || typeof request.params !== "object" || Array.isArray(request.params))
+    if (
+      !request.params ||
+      typeof request.params !== "object" ||
+      Array.isArray(request.params)
+    )
       throw new Error("Invalid mobile parameters");
     const params = request.params as Record<string, unknown>;
     if (!this.config()) throw new Error("Mobile access disabled");
@@ -394,16 +436,27 @@ export class HostMobile {
       case "project.file":
       case "project.search":
       case "project.git":
-        return readProject(method, this.store.project(String(params.projectId ?? "")).cwd, params);
+        return readProject(
+          method,
+          this.store.project(String(params.projectId ?? "")).cwd,
+          params,
+        );
       case "project.gitAction": {
         const id = text(request.id, 128);
         if (!id) throw new Error("Missing command ID");
-        const outcome = this.once(method, params, `mobile:${device.id}:${id}`, device);
+        const outcome = this.once(
+          method,
+          params,
+          `mobile:${device.id}:${id}`,
+          device,
+        );
         // A push can outlast a request: the phone asks again under the same ID.
         outcome.catch(() => {});
         return Promise.race([
           outcome,
-          new Promise((resolve) => setTimeout(resolve, this.gitWaitMs, { pending: true }).unref()),
+          new Promise((resolve) =>
+            setTimeout(resolve, this.gitWaitMs, { pending: true }).unref(),
+          ),
         ]);
       }
       case "device.push":
@@ -468,7 +521,9 @@ export class HostMobile {
           title: sessionDisplayTitle(summary.title, harness),
           harness,
           model: summary.model ?? "",
-          modelName: summary.model ? resolveModel(harness, summary.model).name : undefined,
+          modelName: summary.model
+            ? resolveModel(harness, summary.model).name
+            : undefined,
           branch: "",
           runtimeMode: summary.runtimeMode,
           updatedAt: summary.updatedAt,
@@ -481,12 +536,19 @@ export class HostMobile {
 
   private sessionPage(params: Record<string, unknown>) {
     const projectId = String(params.projectId ?? "");
-    const query = String(params.query ?? "").trim().toLowerCase();
+    const query = String(params.query ?? "")
+      .trim()
+      .toLowerCase();
     const offset = Math.max(0, Math.floor(Number(params.offset) || 0));
-    const limit = Math.min(SESSION_PAGE_MAX, Math.max(1, Math.floor(Number(params.limit) || 30)));
+    const limit = Math.min(
+      SESSION_PAGE_MAX,
+      Math.max(1, Math.floor(Number(params.limit) || 30)),
+    );
     const since = Number(params.since) || 0;
     const hidden = Array.isArray(params.hiddenHarnesses)
-      ? params.hiddenHarnesses.filter((value): value is string => typeof value === "string")
+      ? params.hiddenHarnesses.filter(
+          (value): value is string => typeof value === "string",
+        )
       : [];
     const matches = this.sessions(this.store.summaries(projectId)).filter(
       (session) =>
@@ -549,7 +611,10 @@ export class HostMobile {
         complete: request?.complete === true,
         allowOnce: request?.once !== false,
       };
-      const shown = createHash("sha256").update(JSON.stringify(prompt)).digest("hex").slice(0, 16);
+      const shown = createHash("sha256")
+        .update(JSON.stringify(prompt))
+        .digest("hex")
+        .slice(0, 16);
       return { instance: `${value.runId}:${requestId}:${shown}`, ...prompt };
     });
   }
@@ -607,7 +672,9 @@ export class HostMobile {
     commandId: string,
     device: MobileDevice,
   ): Promise<unknown> {
-    const signature = createHash("sha256").update(JSON.stringify([method, params])).digest("hex");
+    const signature = createHash("sha256")
+      .update(JSON.stringify([method, params]))
+      .digest("hex");
     const reused = "Command ID was already used with different input";
     const row = this.store.db
       .prepare("SELECT signature, result FROM mobile_commands WHERE id=?")
@@ -626,7 +693,9 @@ export class HostMobile {
     try {
       const value = await result;
       const at = Date.now();
-      this.store.db.prepare("DELETE FROM mobile_commands WHERE at<?").run(at - KEEP_MS);
+      this.store.db
+        .prepare("DELETE FROM mobile_commands WHERE at<?")
+        .run(at - KEEP_MS);
       this.store.db
         .prepare("INSERT OR REPLACE INTO mobile_commands VALUES (?, ?, ?, ?)")
         .run(commandId, signature, JSON.stringify(value ?? null), at);
@@ -643,17 +712,23 @@ export class HostMobile {
   }
 
   /** What became of a command whose reply the phone lost. */
-  private accepted(device: MobileDevice, params: Record<string, unknown>): Accepted {
+  private accepted(
+    device: MobileDevice,
+    params: Record<string, unknown>,
+  ): Accepted {
     const id = text(params.commandId, 128);
     if (!id) throw new Error("Missing command ID");
     const commandId = `mobile:${device.id}:${id}`;
     if (this.active.has(commandId)) return { state: "running" };
-    const row = this.store.db.prepare("SELECT result FROM mobile_commands WHERE id=?").get(commandId);
+    const row = this.store.db
+      .prepare("SELECT result FROM mobile_commands WHERE id=?")
+      .get(commandId);
     if (row) return { state: "done", result: JSON.parse(String(row.result)) };
     // The host may have stopped between carrying it out and noting the outcome.
     if (this.store.accepted(commandId)) return { state: "done", result: null };
     const started = this.store.accepted(`${commandId}:send`);
-    if (started) return { state: "done", result: { sessionId: started.sessionId } };
+    if (started)
+      return { state: "done", result: { sessionId: started.sessionId } };
     return { state: "unknown" };
   }
 
@@ -673,11 +748,17 @@ export class HostMobile {
     switch (method) {
       case "project.gitAction": {
         const project = this.store.project(String(params.projectId ?? ""));
-        return engine.withIdleProject(project.id, () => runGitAction(project.cwd, params));
+        return engine.withIdleProject(project.id, () =>
+          runGitAction(project.cwd, params),
+        );
       }
       case "conversation.send": {
-        const sessionId = this.session(String(params.conversationId ?? "")).session.id;
-        const attachments = await this.attachments(params.attachments, commandId);
+        const sessionId = this.session(String(params.conversationId ?? ""))
+          .session.id;
+        const attachments = await this.attachments(
+          params.attachments,
+          commandId,
+        );
         this.stillPaired(device);
         await engine.command({
           type: "send",
@@ -689,8 +770,15 @@ export class HostMobile {
         return null;
       }
       case "session.start": {
-        const choice = await this.choice(String(params.projectId ?? ""), undefined, params);
-        const attachments = await this.attachments(params.attachments, commandId);
+        const choice = await this.choice(
+          String(params.projectId ?? ""),
+          undefined,
+          params,
+        );
+        const attachments = await this.attachments(
+          params.attachments,
+          commandId,
+        );
         this.stillPaired(device);
         const { sessionId } = await engine.command({
           type: "create",
@@ -712,8 +800,13 @@ export class HostMobile {
       }
       case "session.configure": {
         const value = this.session(String(params.conversationId ?? ""));
-        if (params.harness !== undefined && params.harness !== value.session.harness)
-          throw new Error("A host session keeps its provider; start a new session to switch");
+        if (
+          params.harness !== undefined &&
+          params.harness !== value.session.harness
+        )
+          throw new Error(
+            "A host session keeps its provider; start a new session to switch",
+          );
         const choice = await this.choice(value.projectId, value, params);
         this.stillPaired(device);
         await engine.command({
@@ -730,17 +823,26 @@ export class HostMobile {
         const value = this.session(String(params.conversationId ?? ""));
         // The turn the phone saw, when it says; a Stop never ends a later turn.
         const runId = text(params.runId) ?? value.runId;
-        if (value.status !== "running" || !runId || runId !== value.runId) return null;
-        await engine.command({ type: "cancel", commandId, sessionId: value.session.id, runId });
+        if (value.status !== "running" || !runId || runId !== value.runId)
+          return null;
+        await engine.command({
+          type: "cancel",
+          commandId,
+          sessionId: value.session.id,
+          runId,
+        });
         return null;
       }
       case "session.decideApproval": {
         const value = this.session(String(params.conversationId ?? ""));
         const { decision } = params;
-        if (decision !== "allow" && decision !== "deny") throw new Error("Invalid decision");
+        if (decision !== "allow" && decision !== "deny")
+          throw new Error("Invalid decision");
         const instance = text(params.instance) ?? "";
         const [runId, requestId] = instance.split(":");
-        const prompt = this.approvals(value).find((entry) => entry.instance === instance);
+        const prompt = this.approvals(value).find(
+          (entry) => entry.instance === instance,
+        );
         if (!prompt)
           throw new Error(
             runId === value.runId && /^\d+$/.test(requestId ?? "")
@@ -748,9 +850,13 @@ export class HostMobile {
               : "This request is no longer waiting",
           );
         if (decision === "allow" && !prompt.allowOnce)
-          throw new Error("This agent cannot allow a single request; decide on the desktop");
+          throw new Error(
+            "This agent cannot allow a single request; decide on the desktop",
+          );
         if (decision === "allow" && !prompt.complete)
-          throw new Error("The full request cannot be shown here; decide on the desktop");
+          throw new Error(
+            "The full request cannot be shown here; decide on the desktop",
+          );
         await engine.command(
           {
             type: "approve",
@@ -767,7 +873,11 @@ export class HostMobile {
       case "session.answerQuestion": {
         const value = this.session(String(params.conversationId ?? ""));
         const question = value.session.pendingQuestion;
-        if (!question || question.requestId !== params.requestId || !value.runId)
+        if (
+          !question ||
+          question.requestId !== params.requestId ||
+          !value.runId
+        )
           throw new Error("This question was already answered");
         await engine.command({
           type: "answer",
@@ -789,7 +899,8 @@ export class HostMobile {
    */
   private async attachments(value: unknown, commandId: string) {
     if (value === undefined) return {};
-    if (!Array.isArray(value) || value.length > 20) throw new Error("Invalid attachments");
+    if (!Array.isArray(value) || value.length > 20)
+      throw new Error("Invalid attachments");
     const parsed = value.map((entry, index) => {
       const item = record(entry);
       const name = text(item.name, 255);
@@ -797,8 +908,11 @@ export class HostMobile {
       if (!name || !mimeType || typeof item.data !== "string")
         throw new Error("Invalid attachment");
       const bytes = Buffer.from(item.data, "base64");
-      if (bytes.length > MAX_REMOTE_ATTACHMENT_BYTES) throw new Error("Attachment is too large");
-      const hash = createHash("sha256").update(`${commandId}:${index}`).digest("hex");
+      if (bytes.length > MAX_REMOTE_ATTACHMENT_BYTES)
+        throw new Error("Attachment is too large");
+      const hash = createHash("sha256")
+        .update(`${commandId}:${index}`)
+        .digest("hex");
       const id = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
       const kind = mimeType.startsWith("image/")
         ? "image"
@@ -808,7 +922,9 @@ export class HostMobile {
       return { id, name, mimeType, kind, size: bytes.length, bytes };
     });
     await Promise.all(
-      parsed.map((item) => writeAttachmentBuffer(this.store, item.id, item.bytes)),
+      parsed.map((item) =>
+        writeAttachmentBuffer(this.store, item.id, item.bytes),
+      ),
     );
     const attachments = parsed.map(({ bytes: _bytes, ...meta }) => meta);
     return attachments.length ? { attachments } : {};
@@ -823,13 +939,22 @@ export class HostMobile {
     projectId: string,
     current: HostSession | undefined,
     params: Record<string, unknown>,
-  ): Promise<{ harness: RemoteProvider; model: string; modelSettings: Record<string, string>; runtimeMode: RuntimeMode }> {
+  ): Promise<{
+    harness: RemoteProvider;
+    model: string;
+    modelSettings: Record<string, string>;
+    runtimeMode: RuntimeMode;
+  }> {
     const { providers, models } = this.engine();
     this.store.project(projectId);
     const base =
       current?.session ??
-      this.store.summaries(projectId).find((summary) => !summary.draft && summary.model);
-    const catalog = await models(projectId).catch(() => ({ models: {}, errors: {} }) as HostModelCatalog);
+      this.store
+        .summaries(projectId)
+        .find((summary) => !summary.draft && summary.model);
+    const catalog = await models(projectId).catch(
+      () => ({ models: {}, errors: {} }) as HostModelCatalog,
+    );
     const harness = (
       providers.includes(params.harness as RemoteProvider)
         ? params.harness
@@ -842,14 +967,21 @@ export class HostMobile {
       text(params.model, 200) ??
       (base?.harness === harness ? base.model : undefined) ??
       catalog.models[harness]?.[0]?.id;
-    if (!model) throw new Error(`No ${HARNESS_TITLE[harness as HarnessId] ?? harness} model is available on this host`);
+    if (!model)
+      throw new Error(
+        `No ${HARNESS_TITLE[harness as HarnessId] ?? harness} model is available on this host`,
+      );
     const settings = record(params.modelSettings);
     const modelSettings = Object.fromEntries(
       Object.entries(
         Object.keys(settings).length
           ? settings
-          : ((current?.session.modelSettings as Record<string, unknown> | undefined) ?? {}),
-      ).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+          : ((current?.session.modelSettings as
+              | Record<string, unknown>
+              | undefined) ?? {}),
+      ).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
     );
     const runtimeMode = (
       RUNTIME_MODES.includes(params.runtimeMode as RuntimeMode)
@@ -868,7 +1000,10 @@ export class HostMobile {
     const catalog = await models(projectId);
     const choice = await this.choice(projectId, current, {});
     return {
-      harnesses: providers.map((id) => ({ id, label: HARNESS_TITLE[id as HarnessId] ?? id })),
+      harnesses: providers.map((id) => ({
+        id,
+        label: HARNESS_TITLE[id as HarnessId] ?? id,
+      })),
       models: providers.flatMap((harness) =>
         (catalog.models[harness] ?? []).map((entry) => ({
           id: entry.id,
@@ -891,31 +1026,50 @@ export class HostMobile {
 
   private subscribe(deviceId: string, params: Record<string, unknown>) {
     if (params.token === null || params.token === undefined) {
-      this.store.db.prepare("DELETE FROM mobile_push WHERE device_id=?").run(deviceId);
+      this.store.db
+        .prepare("DELETE FROM mobile_push WHERE device_id=?")
+        .run(deviceId);
       return;
     }
     const token = text(params.token);
-    if (!token || !/^Expo(nent)?PushToken\[[^\]]+\]$/.test(token)) throw new Error("Invalid push token");
+    if (!token || !/^Expo(nent)?PushToken\[[^\]]+\]$/.test(token))
+      throw new Error("Invalid push token");
     const disabled = (Array.isArray(params.disabled) ? params.disabled : [])
-      .filter((value): value is string => typeof value === "string" && value.length <= 64)
+      .filter(
+        (value): value is string =>
+          typeof value === "string" && value.length <= 64,
+      )
       .slice(0, 16);
     this.store.db
       .prepare("INSERT OR REPLACE INTO mobile_push VALUES (?, ?, ?, ?)")
-      .run(deviceId, token, JSON.stringify(disabled), params.locale === "zh-CN" ? "zh-CN" : "en");
+      .run(
+        deviceId,
+        token,
+        JSON.stringify(disabled),
+        params.locale === "zh-CN" ? "zh-CN" : "en",
+      );
   }
 
   /** The paired phones that want to hear of `category`; none while access is off. */
   subscriptions(category: string): PushSubscription[] {
     if (!this.config()) return [];
     return this.store.db
-      .prepare("SELECT token, disabled, locale FROM mobile_push WHERE device_id IN (SELECT id FROM mobile_devices)")
+      .prepare(
+        "SELECT token, disabled, locale FROM mobile_push WHERE device_id IN (SELECT id FROM mobile_devices)",
+      )
       .all()
       .filter((row) => {
         const off = JSON.parse(String(row.disabled)) as string[];
         // Before questions and approvals were told apart, one switch covered both.
-        return !off.includes(category) && !(category !== "agentFinished" && off.includes("agentInput"));
+        return (
+          !off.includes(category) &&
+          !(category !== "agentFinished" && off.includes("agentInput"))
+        );
       })
-      .map((row) => ({ token: String(row.token), locale: row.locale === "zh-CN" ? "zh-CN" : "en" }));
+      .map((row) => ({
+        token: String(row.token),
+        locale: row.locale === "zh-CN" ? "zh-CN" : "en",
+      }));
   }
 
   forgetTokens(tokens: string[]) {
@@ -927,8 +1081,12 @@ export class HostMobile {
   reference(sessionId: string): string {
     const ref = randomBytes(16).toString("base64url");
     const at = Date.now();
-    this.store.db.prepare("DELETE FROM mobile_refs WHERE at<?").run(at - KEEP_MS);
-    this.store.db.prepare("INSERT INTO mobile_refs VALUES (?, ?, ?)").run(ref, sessionId, at);
+    this.store.db
+      .prepare("DELETE FROM mobile_refs WHERE at<?")
+      .run(at - KEEP_MS);
+    this.store.db
+      .prepare("INSERT INTO mobile_refs VALUES (?, ?, ?)")
+      .run(ref, sessionId, at);
     return ref;
   }
 
@@ -961,13 +1119,19 @@ export class HostMobile {
     if (!sessionId) throw new Error("Missing workspace item");
     this.session(sessionId);
     this.expire();
-    if ([...this.watches.values()].filter((watch) => watch.peer === peer).length >= MAX_WATCHES_PER_DEVICE)
+    if (
+      [...this.watches.values()].filter((watch) => watch.peer === peer)
+        .length >= MAX_WATCHES_PER_DEVICE
+    )
       throw new Error("Host is busy; try again");
     const id = randomBytes(16).toString("hex");
     this.watches.set(id, {
       peer,
       sessionId,
-      tail: Math.min(MAX_PAGE, Math.max(1, Number(params.tail) || DEFAULT_TAIL)),
+      tail: Math.min(
+        MAX_PAGE,
+        Math.max(1, Number(params.tail) || DEFAULT_TAIL),
+      ),
       from: text(params.from) ?? null,
       incremental: params.incremental === true,
       baseline: null,
@@ -981,7 +1145,10 @@ export class HostMobile {
    * The watch's next frames, waiting up to `waitMs` for the session to
    * change. `end` says the watch is over, with the reason the phone shows.
    */
-  async next(id: string, waitMs = 10_000): Promise<{ frames: object[]; end?: string }> {
+  async next(
+    id: string,
+    waitMs = 10_000,
+  ): Promise<{ frames: object[]; end?: string }> {
     const watch = this.watches.get(id);
     if (!watch) return { frames: [], end: "Watch ended" };
     watch.polled = Date.now();
@@ -997,7 +1164,10 @@ export class HostMobile {
         value = this.store.session(watch.sessionId);
       } catch (error) {
         this.watches.delete(id);
-        return { frames: [{ error: (error as Error).message }], end: (error as Error).message };
+        return {
+          frames: [{ error: (error as Error).message }],
+          end: (error as Error).message,
+        };
       }
       if (value.revision !== watch.revision) {
         watch.revision = value.revision;

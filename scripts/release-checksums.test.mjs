@@ -28,8 +28,14 @@ test("generateChecksums emits sorted two-space GNU SHA-256 lines using basenames
   await mkdir(winDir);
 
   const fixtures = [
-    { path: join(winDir, "Natsu_0.2.0_x64-setup.exe"), data: "windows-installer" },
-    { path: join(macosDir, "Natsu_0.2.0_aarch64.dmg"), data: "macos-arm64-dmg" },
+    {
+      path: join(winDir, "Natsu_0.2.0_x64-setup.exe"),
+      data: "windows-installer",
+    },
+    {
+      path: join(macosDir, "Natsu_0.2.0_aarch64.dmg"),
+      data: "macos-arm64-dmg",
+    },
     { path: join(linuxDir, "natsu_0.2.0_amd64.deb"), data: "linux-deb" },
   ];
   for (const fixture of fixtures) {
@@ -92,7 +98,12 @@ test("CLI writes SHA256SUMS compatible with sha256sum and shasum", async (t) => 
   const outputPath = join(dir, "SHA256SUMS");
   const cli = spawnSync(
     process.execPath,
-    [scriptPath, "--output", outputPath, ...files.map((name) => join(dir, name))],
+    [
+      scriptPath,
+      "--output",
+      outputPath,
+      ...files.map((name) => join(dir, name)),
+    ],
     { encoding: "utf8" },
   );
   assert.equal(cli.status, 0, cli.stderr);
@@ -101,7 +112,7 @@ test("CLI writes SHA256SUMS compatible with sha256sum and shasum", async (t) => 
   const lines = manifest.trimEnd().split("\n");
   assert.equal(lines.length, 6);
   for (const line of lines) {
-    assert.match(line, /^[0-9a-f]{64}  \S+$/);
+    assert.match(line, /^[0-9a-f]{64} {2}\S+$/);
   }
 
   if (process.platform !== "win32") {

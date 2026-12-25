@@ -65,7 +65,12 @@ test("duplicate targets, unsigned packages and path traversal are refused", () =
   }
 });
 test("final and prerelease versions publish; tags and malformed versions do not", () => {
-  for (const version of ["0.2.0", "0.2.0-alpha.1", "0.2.0-beta.3", "0.2.0-rc.1"])
+  for (const version of [
+    "0.2.0",
+    "0.2.0-alpha.1",
+    "0.2.0-beta.3",
+    "0.2.0-rc.1",
+  ])
     assert.equal(manifest({ version }).version, version);
   for (const version of [
     "v0.16.0",

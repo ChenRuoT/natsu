@@ -4,7 +4,8 @@ import type { HarnessEvent } from "../../core/types";
 let onStdout: ((line: string) => void) | undefined;
 let onSseEvent: ((event: Record<string, unknown>) => void) | undefined;
 let finishPrompt:
-  ((value: { status: number; body: string }) => void) | undefined;
+  | ((value: { status: number; body: string }) => void)
+  | undefined;
 let promptStarted = false;
 
 const harnessHttp = vi.fn(

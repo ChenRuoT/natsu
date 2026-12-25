@@ -26,7 +26,11 @@ it("applies changed blocks and keeps unchanged ones", () => {
   const next = applySessionSync(known, {
     kind: "delta",
     base: 4,
-    value: { ...known, revision: 6, session: { ...known.session, busy: false } },
+    value: {
+      ...known,
+      revision: 6,
+      session: { ...known.session, busy: false },
+    },
     blockIds: ["user", "reply", "done"],
     blocks: [
       { id: "reply", role: "assistant", text: "Work done" },

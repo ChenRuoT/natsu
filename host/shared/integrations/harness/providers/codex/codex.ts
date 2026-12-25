@@ -1,15 +1,19 @@
-import { approvalRequest } from "../../core/approvalRequest";
-import { nativeModelId } from "../../../../features/sessions/model/models";
 import { sameProviderAccountId } from "../../../../features/providers/model/providerAccounts";
 import {
   exhaustedWindowResetAt,
   parseCodexRateLimits,
 } from "../../../../features/providers/model/rateLimits";
+import { nativeModelId } from "../../../../features/sessions/model/models";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
 import {
   questionPromptTitle,
   type UserQuestionReply,
 } from "../../../../features/sessions/model/userQuestion";
+import {
+  deleteGeneratedImages,
+  saveGeneratedImage,
+} from "../../../../platform/generatedImages";
+import { approvalRequest } from "../../core/approvalRequest";
 import {
   killChild,
   resolveCodexBinary,
@@ -18,34 +22,8 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
-import {
-  addCodexTurnUsage,
-  asRecord,
-  buildThreadStartParams,
-  buildTurnStartParams,
-  buildTurnSteerParams,
-  isRecoverableThreadResumeError,
-  mapApprovalRequest,
-  codexSubagentStates,
-  codexSubagentThreadIds,
-  mapCodexNotification,
-  mapCodexSubagentSteps,
-  stringField,
-  toCodexApprovalDecision,
-  type CodexApprovalKind,
-  type CodexTurnUsage,
-} from "./codexProtocol";
 import { JsonRpcClient, type JsonRpcId } from "../../core/jsonRpc";
-import { deleteGeneratedImages, saveGeneratedImage } from "../../../../platform/generatedImages";
-import {
-  codexAsyncQuestions,
-  codexAsyncQuestionResponse,
-  codexQuestions,
-  codexQuestionResponse,
-} from "./codexQuestions";
-import { codexMcpConfirmation } from "./codexElicitation";
 import { snapshotRemainder } from "../../core/streamText";
-import { prepareCodexMonoContext } from "./codexStore";
 import type {
   ApprovalDecision,
   CompactContextInput,
@@ -53,6 +31,31 @@ import type {
   HarnessSessionInput,
   SendTurnInput,
 } from "../../core/types";
+import { codexMcpConfirmation } from "./codexElicitation";
+import {
+  addCodexTurnUsage,
+  asRecord,
+  buildThreadStartParams,
+  buildTurnStartParams,
+  buildTurnSteerParams,
+  type CodexApprovalKind,
+  type CodexTurnUsage,
+  codexSubagentStates,
+  codexSubagentThreadIds,
+  isRecoverableThreadResumeError,
+  mapApprovalRequest,
+  mapCodexNotification,
+  mapCodexSubagentSteps,
+  stringField,
+  toCodexApprovalDecision,
+} from "./codexProtocol";
+import {
+  codexAsyncQuestionResponse,
+  codexAsyncQuestions,
+  codexQuestionResponse,
+  codexQuestions,
+} from "./codexQuestions";
+import { prepareCodexMonoContext } from "./codexStore";
 
 type ApprovalOutcome = ApprovalDecision | "cancelled";
 
@@ -146,7 +149,7 @@ const liveByThread = new Map<string, Live>();
 const resumeByThread = new Map<string, Resume>();
 const cancelledThreads = new Set<string>();
 
-let resolveCodexBinaryImpl: () => Promise<{ path: string }> =
+const resolveCodexBinaryImpl: () => Promise<{ path: string }> =
   resolveCodexBinary;
 
 export async function sendCodexTurn(input: SendTurnInput): Promise<void> {
@@ -539,9 +542,16 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     input.sessionId,
     path,
     input.swarmControl
-      ? ["app-server", "-c", "mcp_servers.natsu_swarm.command=" + JSON.stringify(input.swarmControl.cli),
-         "-c", 'mcp_servers.natsu_swarm.args=["swarm","mcp"]',
-         "-c", 'mcp_servers.natsu_swarm.env_vars=["NATSU_CONTROL_ENDPOINT","NATSU_CONTROL_TOKEN"]']
+      ? [
+          "app-server",
+          "-c",
+          "mcp_servers.natsu_swarm.command=" +
+            JSON.stringify(input.swarmControl.cli),
+          "-c",
+          'mcp_servers.natsu_swarm.args=["swarm","mcp"]',
+          "-c",
+          'mcp_servers.natsu_swarm.env_vars=["NATSU_CONTROL_ENDPOINT","NATSU_CONTROL_TOKEN"]',
+        ]
       : ["app-server"],
     input.cwd,
     {
@@ -958,7 +968,7 @@ function showCodexAsyncQuestion(
     live.emittedAsyncQuestions.has(itemId)
   )
     return;
-  let questions;
+  let questions: ReturnType<typeof codexAsyncQuestions>;
   try {
     questions = codexAsyncQuestions(item);
   } catch (error) {
@@ -1307,7 +1317,7 @@ async function handleServerRequest(
       await live.rpc.respond(id, { answers: {} });
       return;
     }
-    let questions;
+    let questions: ReturnType<typeof codexQuestions>;
     try {
       questions = codexQuestions(params);
     } catch (error) {

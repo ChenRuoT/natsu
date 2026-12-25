@@ -1,37 +1,40 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute } from "node:path";
-import { renameHostWorktreeBranch, resolveHostWorktreeAsync } from "./git-worktrees";
+import { parseRemoteAttachments, resolveAttachments } from "./attachments";
+import {
+  renameHostWorktreeBranch,
+  resolveHostWorktreeAsync,
+} from "./git-worktrees";
 import type { HostKeepAwake } from "./keep-awake";
+import type { HostProvider } from "./providers";
+import {
+  type CommandReceipt,
+  type HostCommand,
+  type HostSession,
+  isRemoteProvider,
+  type RemoteProvider,
+} from "./shared/features/connections/model/protocol";
+import { isVisionImage } from "./shared/features/sessions/model/attachments";
+import { resolveModel } from "./shared/features/sessions/model/models";
+import {
+  canReplaceSessionTitle,
+  formatSessionTitle,
+  HARNESS_LABEL,
+  RUNTIME_MODES,
+  type Session,
+  titleFromPrompt,
+} from "./shared/features/sessions/model/session";
+import { namedWorktreeBranch } from "./shared/features/source-control/model/worktrees";
 import {
   applyHarnessEvent,
   stopStreaming,
 } from "./shared/integrations/harness/core/apply";
-import { resolveModel } from "./shared/features/sessions/model/models";
-import { isVisionImage } from "./shared/features/sessions/model/attachments";
 import type {
   HarnessEvent,
   HarnessSessionInput,
 } from "./shared/integrations/harness/core/types";
-import {
-  HARNESS_LABEL,
-  RUNTIME_MODES,
-  canReplaceSessionTitle,
-  formatSessionTitle,
-  titleFromPrompt,
-  type Session,
-} from "./shared/features/sessions/model/session";
-import { namedWorktreeBranch } from "./shared/features/source-control/model/worktrees";
-import {
-  isRemoteProvider,
-  type HostCommand,
-  type HostSession,
-  type CommandReceipt,
-  type RemoteProvider,
-} from "./shared/features/connections/model/protocol";
-import type { HostProvider } from "./providers";
-import { HostStore } from "./store";
-import { parseRemoteAttachments, resolveAttachments } from "./attachments";
+import type { HostStore } from "./store";
 
 /** Why a decision came too late, naming who made the first one when known. */
 export function settledApproval(session: Session, requestId: number): string {
@@ -198,7 +201,8 @@ export function parseCommand(input: unknown): HostCommand {
     };
   if (v.type === "answer") {
     const reply = v.reply as
-      { kind?: string; answers?: unknown; custom?: unknown } | undefined;
+      | { kind?: string; answers?: unknown; custom?: unknown }
+      | undefined;
     if (reply?.kind === "skipped")
       return {
         type: "answer",
@@ -262,7 +266,12 @@ export class HostEngine {
   private switchingProjects = new Set<string>();
   private running = new Map<
     string,
-    { runId: string; done: Promise<void>; cancelled: boolean; persistenceFailed: boolean }
+    {
+      runId: string;
+      done: Promise<void>;
+      cancelled: boolean;
+      persistenceFailed: boolean;
+    }
   >();
   /** Running sessions, including streamed events not yet written to disk. */
   private live = new Map<
@@ -443,7 +452,9 @@ export class HostEngine {
     if (previous) return previous;
 
     let resolvedWorktreeCwd: string | undefined;
-    let resolvedAttachments: Session["blocks"][number]["attachments"] | undefined;
+    let resolvedAttachments:
+      | Session["blocks"][number]["attachments"]
+      | undefined;
     if (command.type === "create") {
       const project = this.store.project(command.projectId);
       if (this.switchingProjects.has(project.id))
@@ -478,8 +489,7 @@ export class HostEngine {
         throw new Error("This session is already running");
       if (command.planBlockId) {
         const plan = current.session.blocks.find(
-          (block) =>
-            block.id === command.planBlockId && block.role === "plan",
+          (block) => block.id === command.planBlockId && block.role === "plan",
         );
         if (
           !plan ||
@@ -502,7 +512,8 @@ export class HostEngine {
     const { receipt, saved } = this.store.transaction(() => {
       if (this.closing) throw new Error("Host is stopping");
       const existingReceipt = this.store.receipt(command.commandId, signature);
-      if (existingReceipt) return { receipt: existingReceipt, saved: undefined };
+      if (existingReceipt)
+        return { receipt: existingReceipt, saved: undefined };
       let value: HostSession;
       if (command.type === "create") {
         const project = this.store.project(command.projectId);
@@ -733,7 +744,9 @@ export class HostEngine {
                 !block.approval.decided,
             );
             if (!pending)
-              throw new Error(settledApproval(value.session, command.requestId));
+              throw new Error(
+                settledApproval(value.session, command.requestId),
+              );
             const session = applyHarnessEvent(value.session, {
               type: "approval.resolved",
               requestId: command.requestId,
@@ -786,7 +799,9 @@ export class HostEngine {
         {
           type: "command",
           command,
-          ...(command.type === "approve" && origin ? { device: origin.device } : {}),
+          ...(command.type === "approve" && origin
+            ? { device: origin.device }
+            : {}),
         },
       );
       const result = {
@@ -834,9 +849,7 @@ export class HostEngine {
           const live = this.live.get(id);
           if (live) live.value = saved;
         })
-        .catch((error) =>
-          console.debug("[natsu] remote session title", error),
-        );
+        .catch((error) => console.debug("[natsu] remote session title", error));
     }
     const temporary = value.autoWorktreeBranch;
     if (temporary && provider.generateBranchName) {
@@ -849,8 +862,13 @@ export class HostEngine {
           const currentBeforeRename = this.store.session(id);
           if (currentBeforeRename.autoWorktreeBranch !== temporary) return;
           const project = this.store.project(value.projectId);
-          await renameHostWorktreeBranch(project.cwd, cwd, temporary, branch,
-            () => this.store.session(id).autoWorktreeBranch === temporary);
+          await renameHostWorktreeBranch(
+            project.cwd,
+            cwd,
+            temporary,
+            branch,
+            () => this.store.session(id).autoWorktreeBranch === temporary,
+          );
           this.flush(id);
           const current = this.store.session(id);
           const saved = this.save(
@@ -878,7 +896,12 @@ export class HostEngine {
   ): void {
     const { session, runId } = value;
     const provider = this.provider(session.harness);
-    const active = { runId: runId!, done: Promise.resolve(), cancelled: false, persistenceFailed: false };
+    const active = {
+      runId: runId!,
+      done: Promise.resolve(),
+      cancelled: false,
+      persistenceFailed: false,
+    };
     this.running.set(session.id, active);
     this.keepAwake?.acquire();
     this.live.set(session.id, { value, events: [] });
@@ -906,7 +929,9 @@ export class HostEngine {
                       file.size <= 20 * 1024 * 1024
                         ? {
                             ...file,
-                            data: (await readFile(file.path)).toString("base64"),
+                            data: (await readFile(file.path)).toString(
+                              "base64",
+                            ),
                           }
                         : file,
                     ),
@@ -936,8 +961,8 @@ export class HostEngine {
             : active.persistenceFailed
               ? "Session storage failed during this turn. Inspect its work before continuing."
               : active.cancelled
-              ? "Stopped by you."
-              : error;
+                ? "Stopped by you."
+                : error;
           this.save(
             this.settled(
               latest,
@@ -948,7 +973,10 @@ export class HostEngine {
           );
           if (!this.closing)
             for (const listener of this.settledTurns)
-              listener(session.id, { error: message, cancelled: active.cancelled });
+              listener(session.id, {
+                error: message,
+                cancelled: active.cancelled,
+              });
         }
         if (this.running.delete(session.id)) {
           this.keepAwake?.release();

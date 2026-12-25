@@ -1,4 +1,8 @@
-import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from "node:child_process";
+import {
+  type ChildProcess,
+  spawn as nodeSpawn,
+  type SpawnOptions,
+} from "node:child_process";
 
 /** Delay before releasing the OS sleep inhibitor after the last run ends. */
 export const DEFAULT_GRACE_MS = 60_000;
@@ -63,7 +67,12 @@ function inhibitorCommand(
   if (platform === "win32") {
     return {
       command: "powershell.exe",
-      args: ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_KEEP_AWAKE_SCRIPT],
+      args: [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        WINDOWS_KEEP_AWAKE_SCRIPT,
+      ],
       options: { stdio: ["pipe", "ignore", "ignore"], windowsHide: true },
     };
   }
@@ -99,7 +108,8 @@ export class KeepAwakeGuard implements HostKeepAwake {
         nodeSpawn(command, [...args], spawnOptions));
     this.onWarn =
       options.onWarn ??
-      ((message, error) => console.warn(`[natsu-host] ${message}`, error ?? ""));
+      ((message, error) =>
+        console.warn(`[natsu-host] ${message}`, error ?? ""));
   }
 
   get active(): boolean {
@@ -163,14 +173,20 @@ export class KeepAwakeGuard implements HostKeepAwake {
       child.unref?.();
       child.on("error", (error) => {
         if (this.child === child) this.child = null;
-        this.onWarn(`keep-awake inhibitor (${spec.command}) unavailable`, error);
+        this.onWarn(
+          `keep-awake inhibitor (${spec.command}) unavailable`,
+          error,
+        );
       });
       child.on("exit", () => {
         if (this.child === child) this.child = null;
       });
     } catch (error) {
       this.child = null;
-      this.onWarn(`keep-awake inhibitor (${spec.command}) failed to start`, error);
+      this.onWarn(
+        `keep-awake inhibitor (${spec.command}) failed to start`,
+        error,
+      );
     }
   }
 

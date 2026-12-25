@@ -8,7 +8,11 @@ const user = (id: string, extra: Partial<Block> = {}): Block => ({
   text: id,
   ...extra,
 });
-const reply = (id: string, text: string, extra: Partial<Block> = {}): Block => ({
+const reply = (
+  id: string,
+  text: string,
+  extra: Partial<Block> = {},
+): Block => ({
   id,
   role: "assistant",
   text,

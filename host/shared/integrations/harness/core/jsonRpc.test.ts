@@ -65,18 +65,26 @@ describe("JsonRpcClient", () => {
     vi.useFakeTimers();
     try {
       const client = new JsonRpcClient("busy", {});
-      const outcome = client.request("session/prompt", undefined, 60_000, true).then(
-        () => "resolved",
-        (e: Error) => e.message,
-      );
+      const outcome = client
+        .request("session/prompt", undefined, 60_000, true)
+        .then(
+          () => "resolved",
+          (e: Error) => e.message,
+        );
       // Traffic every 40s for 5 minutes: far past 60s in total, never 60s quiet.
       for (let i = 0; i < 7; i++) {
         await vi.advanceTimersByTimeAsync(40_000);
         client.pushLine(
-          JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: {} }),
+          JSON.stringify({
+            jsonrpc: "2.0",
+            method: "session/update",
+            params: {},
+          }),
         );
       }
-      client.pushLine(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: 1 } }));
+      client.pushLine(
+        JSON.stringify({ jsonrpc: "2.0", id: 1, result: { ok: 1 } }),
+      );
       await expect(outcome).resolves.toBe("resolved");
     } finally {
       vi.useRealTimers();
@@ -87,23 +95,31 @@ describe("JsonRpcClient", () => {
     vi.useFakeTimers();
     try {
       const client = new JsonRpcClient("quiet-idle", {});
-      const outcome = client.request("session/prompt", undefined, 60_000, true).then(
-        () => "resolved",
-        (e: Error) => e.message,
-      );
+      const outcome = client
+        .request("session/prompt", undefined, 60_000, true)
+        .then(
+          () => "resolved",
+          (e: Error) => e.message,
+        );
       await vi.advanceTimersByTimeAsync(40_000);
       client.pushLine(
-        JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: {} }),
+        JSON.stringify({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {},
+        }),
       );
       // 59s after the last message: still alive.
       await vi.advanceTimersByTimeAsync(59_000);
       client.pushLine(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
       await expect(outcome).resolves.toBe("resolved");
 
-      const quiet = client.request("session/prompt", undefined, 60_000, true).then(
-        () => "resolved",
-        (e: Error) => e.message,
-      );
+      const quiet = client
+        .request("session/prompt", undefined, 60_000, true)
+        .then(
+          () => "resolved",
+          (e: Error) => e.message,
+        );
       await vi.advanceTimersByTimeAsync(61_000);
       await expect(quiet).resolves.toMatch(/timed out/);
     } finally {
@@ -122,7 +138,11 @@ describe("JsonRpcClient", () => {
       for (let i = 0; i < 3; i++) {
         await vi.advanceTimersByTimeAsync(25_000);
         client.pushLine(
-          JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: {} }),
+          JSON.stringify({
+            jsonrpc: "2.0",
+            method: "session/update",
+            params: {},
+          }),
         );
       }
       await expect(outcome).resolves.toMatch(/timed out/);

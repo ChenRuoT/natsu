@@ -1,6 +1,6 @@
+import type { OrchestrationChoice } from "../../orchestration/model/orchestrationPlan";
 import type { HarnessId, RuntimeMode } from "../../sessions/model/session";
-import { type OrchestrationChoice } from "../../orchestration/model/orchestrationPlan";
-import { type SwarmPreferenceSnapshot } from "./preferences";
+import type { SwarmPreferenceSnapshot } from "./preferences";
 import type { SwarmIsolation, SwarmLimits } from "./types";
 
 /** One member as the lead planned it and the user may edit it. */

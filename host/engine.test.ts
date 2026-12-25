@@ -1,12 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { SendTurnInput } from "./shared/integrations/harness/core/types";
-import type { HostProvider } from "./providers";
-import { HostEngine, parseCommand } from "./engine";
-import { HostStore } from "./store";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readAttachmentChunk, writeAttachmentChunk } from "./attachments";
+import { HostEngine, parseCommand } from "./engine";
+import type { HostProvider } from "./providers";
+import type { SendTurnInput } from "./shared/integrations/harness/core/types";
+import { HostStore } from "./store";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -61,27 +61,60 @@ async function setup(harness: "codex" | "claude" = "codex") {
 }
 
 describe("headless session ownership", () => {
-  it.each(["send", "compact"] as const)("clears the old draft when a normal %s starts", async (type) => {
-    const { engine, store, turns, provider, id } = await setup();
-    provider.compact = (input) => provider.send({ ...input, text: "/compact" });
-    await engine.command({ type: "draft", commandId: "draft", sessionId: id, text: "Later" });
-    await engine.command({ type, commandId: "next", sessionId: id, text: "New work" });
-    expect(store.session(id).session.blocks.some((block) => block.draft)).toBe(false);
-    await vi.waitFor(() => expect(turns).toHaveLength(1));
-    turns[0].finish();
-  });
+  it.each(["send", "compact"] as const)(
+    "clears the old draft when a normal %s starts",
+    async (type) => {
+      const { engine, store, turns, provider, id } = await setup();
+      provider.compact = (input) =>
+        provider.send({ ...input, text: "/compact" });
+      await engine.command({
+        type: "draft",
+        commandId: "draft",
+        sessionId: id,
+        text: "Later",
+      });
+      await engine.command({
+        type,
+        commandId: "next",
+        sessionId: id,
+        text: "New work",
+      });
+      expect(
+        store.session(id).session.blocks.some((block) => block.draft),
+      ).toBe(false);
+      await vi.waitFor(() => expect(turns).toHaveLength(1));
+      turns[0].finish();
+    },
+  );
 
   it("contains a persistence failure while requesting approval", async () => {
     const { engine, store, turns, provider, id } = await setup();
-    await engine.command({ type: "send", commandId: "approval-failure", sessionId: id, text: "Work" });
+    await engine.command({
+      type: "send",
+      commandId: "approval-failure",
+      sessionId: id,
+      text: "Work",
+    });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(store, "save").mockImplementationOnce(() => { throw new Error("disk full"); });
+    vi.spyOn(store, "save").mockImplementationOnce(() => {
+      throw new Error("disk full");
+    });
     try {
-      expect(() => turns[0].input.onEvent({ type: "approval.requested", requestId: 1, title: "Run?" })).not.toThrow();
+      expect(() =>
+        turns[0].input.onEvent({
+          type: "approval.requested",
+          requestId: 1,
+          title: "Run?",
+        }),
+      ).not.toThrow();
       await vi.waitFor(() => expect(provider.stop).toHaveBeenCalled());
-      await vi.waitFor(() => expect(store.session(id).status).toBe("interrupted"));
-    } finally { log.mockRestore(); }
+      await vi.waitFor(() =>
+        expect(store.session(id).status).toBe("interrupted"),
+      );
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("stores a remote draft with an uploaded file, then sends it in plan mode", async () => {
@@ -162,12 +195,32 @@ describe("headless session ownership", () => {
       name: "shot.png",
       data: image.toString("base64"),
     });
-    expect(await readAttachmentChunk(store, { sessionId: id, id: fileId, offset: 0 })).toEqual({
-      offset: image.length, size: image.length, data: image.toString("base64"),
+    expect(
+      await readAttachmentChunk(store, {
+        sessionId: id,
+        id: fileId,
+        offset: 0,
+      }),
+    ).toEqual({
+      offset: image.length,
+      size: image.length,
+      data: image.toString("base64"),
     });
-    const other = await engine.command({ type: "create", commandId: "other-session", projectId: store.session(id).projectId,
-      harness: "claude", model: "claude:test", runtimeMode: "supervised" });
-    await expect(readAttachmentChunk(store, { sessionId: other.sessionId, id: fileId, offset: 0 })).rejects.toThrow();
+    const other = await engine.command({
+      type: "create",
+      commandId: "other-session",
+      projectId: store.session(id).projectId,
+      harness: "claude",
+      model: "claude:test",
+      runtimeMode: "supervised",
+    });
+    await expect(
+      readAttachmentChunk(store, {
+        sessionId: other.sessionId,
+        id: fileId,
+        offset: 0,
+      }),
+    ).rejects.toThrow();
     turns[0].finish();
   });
 
@@ -228,10 +281,8 @@ describe("headless session ownership", () => {
 
   it("keeps a manually renamed title when first-turn generation finishes later", async () => {
     const { engine, store, provider, turns, id } = await setup();
-    let finishTitle: (title: {
-      title: string;
-      workItem: null;
-    }) => void = () => {};
+    let finishTitle: (title: { title: string; workItem: null }) => void =
+      () => {};
     provider.generateTitle = vi.fn(
       () =>
         new Promise((resolve) => {
@@ -361,10 +412,9 @@ describe("headless session ownership", () => {
 
     const legacySummary = { ...store.summaries(project.id)[0] };
     delete legacySummary.providerSessionId;
-    store.db.prepare("UPDATE sessions SET summary=? WHERE id=?").run(
-      JSON.stringify(legacySummary),
-      id,
-    );
+    store.db
+      .prepare("UPDATE sessions SET summary=? WHERE id=?")
+      .run(JSON.stringify(legacySummary), id);
     expect(store.summaries(project.id)[0].providerSessionId).toBe(
       "harness-session",
     );
@@ -379,10 +429,16 @@ describe("headless session ownership", () => {
   it("uses idx_sessions_project_id when querying project summaries", async () => {
     const { store, project } = await setup();
     const plan = store.db
-      .prepare("EXPLAIN QUERY PLAN SELECT id, summary FROM sessions WHERE project_id=?")
+      .prepare(
+        "EXPLAIN QUERY PLAN SELECT id, summary FROM sessions WHERE project_id=?",
+      )
       .all(project.id)
       .map((row) => String(row.detail));
-    expect(plan.some((detail) => detail.includes("SEARCH sessions USING INDEX idx_sessions_project_id"))).toBe(true);
+    expect(
+      plan.some((detail) =>
+        detail.includes("SEARCH sessions USING INDEX idx_sessions_project_id"),
+      ),
+    ).toBe(true);
   });
 
   it("stores waiting state with approval precedence and backfills legacy summaries without evicting the LRU cache", async () => {
@@ -480,10 +536,9 @@ describe("headless session ownership", () => {
     );
     const legacy = { ...store.summaries(project.id)[0] };
     delete legacy.waiting;
-    store.db.prepare("UPDATE sessions SET summary=? WHERE id=?").run(
-      JSON.stringify(legacy),
-      id,
-    );
+    store.db
+      .prepare("UPDATE sessions SET summary=? WHERE id=?")
+      .run(JSON.stringify(legacy), id);
 
     const sessionSpy = vi.spyOn(store, "session");
     const all = store.allSummaries();
@@ -493,7 +548,10 @@ describe("headless session ownership", () => {
     expect(sessionSpy).not.toHaveBeenCalled();
 
     const persisted = JSON.parse(
-      String(store.db.prepare("SELECT summary FROM sessions WHERE id=?").get(id)!.summary),
+      String(
+        store.db.prepare("SELECT summary FROM sessions WHERE id=?").get(id)!
+          .summary,
+      ),
     );
     expect(persisted.waiting).toBe("approval");
     sessionSpy.mockRestore();
@@ -503,10 +561,9 @@ describe("headless session ownership", () => {
     const { directory, store, project, id } = await setup();
     const legacy = { ...store.session(id) };
     delete legacy.createdAt;
-    store.db.prepare("UPDATE sessions SET snapshot=? WHERE id=?").run(
-      JSON.stringify(legacy),
-      id,
-    );
+    store.db
+      .prepare("UPDATE sessions SET snapshot=? WHERE id=?")
+      .run(JSON.stringify(legacy), id);
 
     const reopened = new HostStore(join(directory, "host.db"));
     cleanups.push(() => reopened.close());
@@ -644,9 +701,9 @@ describe("headless session ownership", () => {
       modelSettings: { reasoningEffort: "high" },
       runtimeMode: "full-access",
     });
-    await expect(engine.command({ ...change, commandId: "later" })).rejects.toThrow(
-      "current turn",
-    );
+    await expect(
+      engine.command({ ...change, commandId: "later" }),
+    ).rejects.toThrow("current turn");
     turns[0].finish();
   });
   it("keeps working with no client, persists output, and deduplicates a lost acknowledgement", async () => {
@@ -767,9 +824,9 @@ describe("headless session ownership", () => {
       requestId: 7,
       decision: "allow",
     };
-    await expect(engine.command({ ...approval, runId: "stale" })).rejects.toThrow(
-      "finished or replaced",
-    );
+    await expect(
+      engine.command({ ...approval, runId: "stale" }),
+    ).rejects.toThrow("finished or replaced");
     await engine.command(approval);
     await engine.command(approval);
     await expect(

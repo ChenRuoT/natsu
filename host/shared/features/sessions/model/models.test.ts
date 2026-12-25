@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { newSession } from "../../../testSession";
 import {
+  type AgentModel,
   MODELS,
   nativeModelId,
   resolveModel,
   setHarnessModels,
-  type AgentModel,
 } from "./models";
 
 describe("live catalog overlays", () => {
