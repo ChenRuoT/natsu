@@ -11,15 +11,9 @@ This applies to people, coding agents and automated loops:
 
 - **Do not work on Tauri**: no new features, refactors, performance, accessibility, styling, added tests or bug fixes.
 - **Do not open PRs or issues for it.** Desktop work goes into GPUI. If a change spans several surfaces, leave the Tauri part out.
-- **Only two exceptions**: the removal work itself, and `src/` modules that `scripts/` or `tests/mobile/` import, when those consumers need the change. `host/` no longer uses `src/`: its copies live in `host/shared/`, and fixes for the host go there only.
+- **Only one exception**: the removal work itself. Nothing outside the Tauri app uses `src/` any more, except the manual `scripts/swarm-live/` run, which goes with it. The modules `host/` once took from `src/` live in `host/shared/`; make fixes there, and leave the `src/` originals alone.
 
-To check whether a `src/` file is shared, search for its path without the extension (`host/shared/` keeps the same paths, so ignore matches there):
-
-```powershell
-git grep -n "src/features/swarm/model/engine" -- scripts mobile tests/mobile
-```
-
-An import in the result means shared; other mentions of the path do not count. If only another `src/` file imports it, check that file the same way. No match means Tauri-only: leave it alone. Tauri details further down are reference for the removal and for GPUI parity.
+Tauri details further down are reference for the removal and for GPUI parity.
 
 ---
 
@@ -54,12 +48,12 @@ This repository houses **four** cooperating surfaces across **two separate Cargo
 | Surface | Path(s) | Stack | Maturity / Role |
 |---|---|---|---|
 | **Desktop (GPUI Native)** | `crates/natsu-core/`, `crates/natsu-gpui/`, `vendor/gpui-pre*` | Pure Rust + GPUI (separate Cargo workspace) | **The only desktop app** (Windows 11 and macOS first, Linux second; in beta, [M5 checks](docs/native/verification.md) still open) |
-| **Legacy desktop (Tauri v2)** | `src/`, `src-tauri/`, `public/`, root `Cargo.toml`, `package.json` | React 19 + Vite 7 + TypeScript + Tauri v2 (Rust) | **Pending removal, no work accepted** (see [Desktop policy](#desktop-policy-gpui-only-tauri-pending-removal)); a few `src/` modules are still imported by `scripts/` and `tests/mobile/` |
+| **Legacy desktop (Tauri v2)** | `src/`, `src-tauri/`, `public/`, root `Cargo.toml`, `package.json` | React 19 + Vite 7 + TypeScript + Tauri v2 (Rust) | **Pending removal, no work accepted** (see [Desktop policy](#desktop-policy-gpui-only-tauri-pending-removal)) |
 | **Remote Host Daemon** | `host/` | Node.js 24+ + TypeScript + `node:sqlite` + esbuild | Headless HTTP/JSON RPC daemon (`127.0.0.1:3774`) for remote workspaces (no PTY; piped stdio) |
 | **Mobile Companion & Link** | `mobile/`, `crates/mobile-link/` | Expo SDK 57 / React Native + Rust QUIC FFI (`UDP 38416`) | Mobile companion client (see [mobile/AGENTS.md](mobile/AGENTS.md) before touching `mobile/`) |
 
 ### Directory Map
-In `src/`, only modules that `scripts/` or `tests/mobile/` import still take changes; `src-tauri/` takes none.
+`src/` and `src-tauri/` take no changes.
 - `src/app/` — App bootstrap, shell layout, titlebar, sidebar, lifecycle, release notes, updater UI.
 - `src/features/` — Co-located domain slices (`ui/`, `model/`, `hooks/`, `data/`, `*.test.ts`): `sessions`, `terminal`, `source-control`, `files`, `providers`, `connections`, `mobile`, `monos`, `orchestration`, `automations`, `inbox`, `notes`, `notifications`, `projects`, `quick-composer`, `settings`, `skills`, `workspace`.
 - `src/integrations/harness/` — Provider-agnostic harness runtime (`core/{registry,child,auth,availability,apply}.ts`) + 12 CLI provider adapters (`providers/{claude,codex,cursor,opencode,omp,pi,fx,grok,hermes,devin,antigravity,dsh}/`). Each provider's `*Protocol.ts` is a pure parser with colocated unit tests.
@@ -142,7 +136,7 @@ npm install                 # Root dependencies for host/ and src/
 npm run host:build          # Typecheck + esbuild bundle
 npm run test:host           # Build + unit tests of host/shared/ + host test suite
 
-# Shared src/ modules and legacy Tauri (pending removal; not for new Tauri work)
+# Legacy Tauri (pending removal; not for new work)
 npm run tauri dev           # Start Vite + Tauri dev app
 npm run check               # check:web + check:rust; does not cover GPUI or host/
 npm run check:web           # vitest run && tsc --noEmit (app) && tsc -p tsconfig.test.json (tests)
@@ -170,7 +164,7 @@ This is valid only while the worktree's `package.json` and `package-lock.json` m
 ---
 
 ## 6. Engineering Conventions for Agents
-1. **Verify before finishing**: Run the narrowest matching check suite after edits: `npm run native:check` for the desktop, `npm run test:host` for `host/`, `npm run check:web` for shared `src/` modules (`npm run check:rust` covers only the Tauri workspace); `cargo clippy` runs with `-D warnings`.
+1. **Verify before finishing**: Run the narrowest matching check suite after edits: `npm run native:check` for the desktop, `npm run test:host` for `host/` (`npm run check:web` and `npm run check:rust` cover the Tauri app and its Cargo workspace); `cargo clippy` runs with `-D warnings`.
 2. **Keep Cargo workspaces distinct**: Root `Cargo.toml` intentionally excludes `crates/natsu-core`, `crates/natsu-gpui`, and `vendor/*`. Never run root `cargo test` expecting GPUI tests to execute — use `npm run native:test`.
 3. **Windows-first diligence**: Always consider path separators, `PATHEXT` / `.cmd` / `.ps1` wrappers, `CREATE_NO_WINDOW`, Windows Job Object cleanup, and `%APPDATA%` vs `%LOCALAPPDATA%` isolation.
 4. **Protocol & UI tests**: Keep harness protocol parsing pure in `*Protocol.ts` with unit tests. `npm run test:browser` covers only the Tauri transcript.
