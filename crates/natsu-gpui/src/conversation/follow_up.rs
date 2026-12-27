@@ -51,12 +51,21 @@ impl Conversation {
     pub(super) fn message(
         &mut self,
         text: String,
-        attachments: Vec<std::path::PathBuf>,
+        mut attachments: Vec<std::path::PathBuf>,
         mode: Option<String>,
         cx: &gpui::App,
     ) -> Message {
         static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let prepared = self.completion.read(cx).prepare_prompt(&text);
+        let mut prepared = self.completion.read(cx).prepare_prompt(&text);
+        let picked = std::mem::take(&mut self.picked_elements);
+        if !picked.is_empty() {
+            prepared = crate::browser::attach_elements_to_prompt(&prepared, &picked);
+            for el in picked {
+                if let Some(path) = el.screenshot_path {
+                    attachments.push(path);
+                }
+            }
+        }
         Message {
             prepared_prompt: (prepared != text).then_some(prepared),
             id: format!(

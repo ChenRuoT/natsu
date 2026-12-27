@@ -1882,14 +1882,15 @@ impl Shell {
             return;
         }
         let git = self.git.clone();
-        let (tab, order, view) = (
+        let (tab, order, view, browsers) = (
             self.workspace.right_panel_tab,
             self.workspace.right_panel_tabs.clone(),
             self.workspace.changes_view,
+            self.workspace.browsers.clone(),
         );
         let terminal_tab = self.terminal_in_panel(cx);
         let panel = cx.new(|cx| {
-            let mut panel = RightPanel::new(git, tab, order, window, cx);
+            let mut panel = RightPanel::new(git, tab, order, browsers, window, cx);
             panel.set_terminal_tab(terminal_tab, cx);
             panel
         });
@@ -2017,8 +2018,47 @@ impl Shell {
                 }
             },
         ));
+        let browser = panel.read(cx).browser.clone();
+        self.observations.push(cx.subscribe(
+            &browser,
+            |this, browser, event: &crate::browser::BrowserEvent, cx| match event {
+                crate::browser::BrowserEvent::StateChanged => {
+                    this.workspace.browsers = browser.read(cx).snapshot();
+                    this.persist(cx);
+                }
+                crate::browser::BrowserEvent::ElementPicked(element) => {
+                    if let Some(id) = this.workspace.active
+                        && let Some(view) = this.ensure_session(id, cx)
+                    {
+                        let element = element.clone();
+                        view.update(cx, |conv, cx| conv.stage_picked_element(element, cx));
+                        this.chat_hidden_off(id, cx);
+                        this.pending_composer_focus = Some(id);
+                        cx.notify();
+                    }
+                }
+            },
+        ));
         self.right_panel = Some(panel);
         self.sync_git(cx);
+    }
+    pub(crate) fn open_browser_url(
+        &mut self,
+        url: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ensure_right_panel(window, cx);
+        self.set_right_panel_open(true, window, cx);
+        if let Some(panel) = self.right_panel.clone() {
+            panel.update(cx, |panel, cx| {
+                panel.select(crate::right_panel::RightTab::Browser, cx);
+                panel
+                    .browser
+                    .update(cx, |browser, cx| browser.open_url(url, cx));
+            });
+        }
+        cx.notify();
     }
     /// The active tab's review pane, created from its saved state.
     /// Steps the interface scale one notch up or down, or resets it with 0.
@@ -5617,10 +5657,10 @@ impl Shell {
                 crate::right_panel::tabs_width(self.right_tab_count(cx)),
             )
     }
-    /// Explorer and History, and Terminal when it lives in the panel. Changes
-    /// opens from the diff stat instead.
+    /// Explorer, History and Browser, and Terminal when it lives in the panel.
+    /// Changes opens from the diff stat instead.
     fn right_tab_count(&self, cx: &App) -> usize {
-        2 + usize::from(self.terminal_in_panel(cx))
+        3 + usize::from(self.terminal_in_panel(cx))
     }
     /// The toggle's room at the end of the strip: `pl-1.5`, the button, `pr-3`.
     fn toggle_room(&self, cx: &App) -> f32 {
@@ -9296,6 +9336,11 @@ impl Render for Shell {
                     this.close_preview(cx);
                 }
             }))
+            .on_action(
+                cx.listener(|this, event: &crate::browser::OpenBrowserUrl, window, cx| {
+                    this.open_browser_url(&event.0, window, cx);
+                }),
+            )
             .on_action(
                 cx.listener(|this, event: &crate::file_editor::OpenPath, window, cx| {
                     let cwd = this.git.read(cx).project().to_owned();

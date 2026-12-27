@@ -2,6 +2,7 @@
 //! One file per area so screens can be translated independently. Follow
 //! `docs/i18n-glossary.md` for terminology.
 
+mod browser;
 mod changes;
 mod contextual;
 mod conversation;
@@ -21,6 +22,7 @@ pub(super) const TABLES: &[&[(&str, &str)]] = &[
     workspace::ENTRIES,
     monos::ENTRIES,
     shell::ENTRIES,
+    browser::ENTRIES,
     conversation::ENTRIES,
     changes::ENTRIES,
     swarm::ENTRIES,

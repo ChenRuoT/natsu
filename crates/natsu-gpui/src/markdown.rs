@@ -836,7 +836,11 @@ pub(crate) fn resolve_file_links(row: &mut MarkdownRow, base: &str) {
 
 fn open_link(url: &str, window: &mut Window, cx: &mut App) {
     if web_link(url) {
-        cx.open_url(url);
+        if crate::browser::is_localhost_url(url) {
+            window.dispatch_action(Box::new(crate::browser::OpenBrowserUrl(url.into())), cx);
+        } else {
+            cx.open_url(url);
+        }
     } else if local_link(url) {
         window.dispatch_action(Box::new(crate::file_editor::OpenPath(url.into())), cx);
     }

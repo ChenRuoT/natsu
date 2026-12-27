@@ -11,6 +11,7 @@ mod app_menu;
 mod arcade;
 mod assets;
 mod automations;
+mod browser;
 mod changes;
 mod command_run;
 mod composer_completion;

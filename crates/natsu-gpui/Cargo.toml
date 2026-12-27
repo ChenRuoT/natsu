@@ -50,6 +50,7 @@ tree-sitter-ruby = "0.23"
 tree-sitter-zig = "1.1"
 # Settings → Mobile draws the pairing code from the module matrix.
 qrcode = { version = "0.14", default-features = false }
+raw-window-handle = "0.6"
 
 [build-dependencies]
 embed-resource = "3"
@@ -65,8 +66,8 @@ gpui_apple = { package = "gpui-pre-apple", version = "=0.3.9" }
 objc2 = "0.6"
 block2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSEvent", "NSApplication", "NSDockTile", "NSButton", "NSControl", "NSLayoutAnchor", "NSLayoutConstraint", "NSResponder", "NSView", "NSWindow", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSMenu", "NSMenuItem", "NSImage"] }
-objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKPreferences", "WKWebsiteDataStore", "WKNavigation", "WKNavigationDelegate", "WKNavigationAction", "block2"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSGeometry", "NSData", "NSRange", "NSArray", "NSSet", "NSError", "NSBundle"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "objc2-core-foundation", "WKWebView", "WKWebViewConfiguration", "WKPreferences", "WKWebsiteDataStore", "WKNavigation", "WKNavigationDelegate", "WKNavigationAction", "WKUserContentController", "WKScriptMessageHandler", "WKScriptMessage", "block2"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSGeometry", "NSData", "NSRange", "NSArray", "NSSet", "NSError", "NSBundle", "NSURL", "NSURLRequest"] }
 objc2-user-notifications = "0.3"
 
 # libmalloc keeps freed large spans dirty, so startup and image churn stayed
@@ -76,7 +77,6 @@ objc2-user-notifications = "0.3"
 # decommits freed pages after its purge delay, and both platforms then run
 # and profile the same allocator.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
-raw-window-handle = "0.6"
 mimalloc = { version = "0.1", default-features = false, features = ["v2"] }
 
 # Windows platform glue: the tray icon, global hotkey, notification sound and

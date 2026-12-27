@@ -124,7 +124,14 @@ impl TranscriptView {
         cx: &mut Context<Self>,
     ) {
         match (action, target) {
-            ("open-web", Target::Web(url)) => cx.open_url(url),
+            ("open-web", Target::Web(url)) => {
+                if crate::browser::is_localhost_url(url) {
+                    window
+                        .dispatch_action(Box::new(crate::browser::OpenBrowserUrl(url.clone())), cx);
+                } else {
+                    cx.open_url(url);
+                }
+            }
             ("copy-link", Target::Web(url)) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(url.clone()))
             }
