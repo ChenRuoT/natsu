@@ -13,6 +13,13 @@ const CI_RULES = {
     /^crates\/natsu-core\/src\/remote\/remote_bootstrap\.(sh|ps1)$/,
     // host/tsconfig.json extends it.
     /^tsconfig\.json$/,
+    /^package(-lock)?\.json$/,
+    /^\.github\/workflows\/ci\.yml$/,
+  ],
+  host_lint: [
+    /^host\//,
+    /^tests\/mobile\//,
+    /^lefthook\.yml$/,
     /^biome\.json$/,
     /^package(-lock)?\.json$/,
     /^\.github\/workflows\/ci\.yml$/,

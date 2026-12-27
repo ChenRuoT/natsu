@@ -22,6 +22,7 @@ test("docs-only push to main also skips all CI jobs", () => {
 
 const only = (...names) => ({
   host: names.includes("host"),
+  host_lint: names.includes("host_lint"),
   links: names.includes("links"),
   mobile: names.includes("mobile"),
 });
@@ -35,15 +36,18 @@ test("GPUI-only changes skip all ci.yml jobs on PR and push", () => {
   assert.deepEqual(classifyChanges("ci", files, { event: "push" }), only());
 });
 
-test("host-only change runs only host checks", () => {
-  assert.deepEqual(classifyChanges("ci", ["host/server.ts"]), only("host"));
+test("host-only change runs host and host_lint checks", () => {
+  assert.deepEqual(
+    classifyChanges("ci", ["host/server.ts"]),
+    only("host", "host_lint"),
+  );
 });
 
-test("the watch protocol in host/shared triggers host and mobile", () => {
+test("the watch protocol in host/shared triggers host, host_lint, and mobile", () => {
   const out = classifyChanges("ci", [
     "host/shared/features/mobile/model/mobileWatch.ts",
   ]);
-  assert.deepEqual(out, only("host", "mobile"));
+  assert.deepEqual(out, only("host", "host_lint", "mobile"));
 });
 
 test("files outside host/ that its checks read trigger host", () => {
@@ -51,9 +55,21 @@ test("files outside host/ that its checks read trigger host", () => {
     "crates/natsu-core/src/remote/remote_bootstrap.sh",
     "crates/natsu-core/src/remote/remote_bootstrap.ps1",
     "tsconfig.json",
-    "biome.json",
   ]) {
     assert.deepEqual(classifyChanges("ci", [file]), only("host"), file);
+  }
+});
+
+test("tests/mobile/** triggers mobile and host_lint without host", () => {
+  assert.deepEqual(
+    classifyChanges("ci", ["tests/mobile/watchFrames.test.ts"]),
+    only("mobile", "host_lint"),
+  );
+});
+
+test("lefthook.yml and biome.json trigger host_lint only", () => {
+  for (const file of ["lefthook.yml", "biome.json"]) {
+    assert.deepEqual(classifyChanges("ci", [file]), only("host_lint"), file);
   }
 });
 

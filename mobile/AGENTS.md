@@ -15,14 +15,14 @@ Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
 ```bash
 npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
 npx expo start              # start the dev server
-npx expo lint               # lint
+npm run lint                # lint (expo lint --max-warnings 0 — fails on warnings)
 npx tsc --noEmit            # typecheck
 npx vitest run --config mobile/vitest.config.ts  # run from repository root (mobile + tests/mobile/ suite)
 npx expo-doctor             # diagnose dependency and config issues
 npx expo install --fix      # fix incompatible package versions
 ```
 
-Run lint, typecheck, and `npx vitest run --config mobile/vitest.config.ts` (from the repository root) before declaring any task done.
+Run `npm run lint` (zero warnings), `npx tsc --noEmit`, and `npx vitest run --config mobile/vitest.config.ts` (from the repository root) before declaring any task done.
 
 ## Navigation & Routing
 
