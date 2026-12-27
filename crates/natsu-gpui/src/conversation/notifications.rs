@@ -4,6 +4,9 @@ use super::*;
 use crate::notifications::approvals::{InputKind, PendingInput};
 use natsu_core::i18n::tr;
 
+/// More than the notice has room for, so a longer request is cut here.
+const NOTICE_REQUEST: usize = 1024;
+
 impl Conversation {
     pub(crate) fn notification_was_cancelled(&self) -> bool {
         self.notification_cancelled
@@ -11,10 +14,16 @@ impl Conversation {
     pub(crate) fn pending_notification_inputs(&self, cx: &gpui::App) -> Vec<PendingInput> {
         self.approvals
             .iter()
-            .map(|approval| PendingInput {
-                request_id: approval.id.clone(),
-                kind: InputKind::Approval,
-                label: approval.title.clone(),
+            .map(|approval| {
+                let (request, complete) = mobile::shown_request(approval, NOTICE_REQUEST);
+                PendingInput {
+                    request_id: approval.id.clone(),
+                    kind: InputKind::Approval,
+                    label: approval.title.clone(),
+                    heading: approvals::heading(&approval.title),
+                    request: request.to_owned(),
+                    can_allow: complete && approval.allow_once,
+                }
             })
             .chain(self.questions.iter().map(|(card, _)| {
                 let question = card.read(cx);
@@ -22,6 +31,9 @@ impl Conversation {
                     request_id: question.id().to_owned(),
                     kind: InputKind::Question,
                     label: question.notification_label().to_owned(),
+                    heading: question.notification_label().to_owned(),
+                    request: String::new(),
+                    can_allow: false,
                 }
             }))
             .collect()
