@@ -87,14 +87,17 @@ define_class!(
 
         #[unsafe(method(webView:didFinishNavigation:))]
         unsafe fn did_finish(&self, web: &WKWebView, _: Option<&WKNavigation>) {
-            let url = web
-                .URL()
-                .and_then(|u| u.absoluteString())
-                .map(|s| s.to_string())
-                .unwrap_or_default();
-            let title = web.title().map(|t| t.to_string());
-            let can_go_back = web.canGoBack();
-            let can_go_forward = web.canGoForward();
+            let (url, title, can_go_back, can_go_forward) = unsafe {
+                let url = web
+                    .URL()
+                    .and_then(|u| u.absoluteString())
+                    .map(|s| s.to_string())
+                    .unwrap_or_default();
+                let title = web.title().map(|t| t.to_string());
+                let can_go_back = web.canGoBack();
+                let can_go_forward = web.canGoForward();
+                (url, title, can_go_back, can_go_forward)
+            };
             if let Ok(mut events) = self.ivars().events.lock() {
                 events.push(WebViewEvent::Loading(false));
                 if !url.is_empty() {
@@ -293,25 +296,25 @@ impl MacWebView {
             && let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url))
         {
             let req = NSURLRequest::requestWithURL(&ns_url);
-            hosted.web.loadRequest(&req);
+            unsafe { hosted.web.loadRequest(&req) };
         }
     }
 
     pub(crate) fn go_back(&mut self) {
         if let Some(hosted) = &self.hosted {
-            hosted.web.goBack();
+            unsafe { hosted.web.goBack() };
         }
     }
 
     pub(crate) fn go_forward(&mut self) {
         if let Some(hosted) = &self.hosted {
-            hosted.web.goForward();
+            unsafe { hosted.web.goForward() };
         }
     }
 
     pub(crate) fn reload(&mut self) {
         if let Some(hosted) = &self.hosted {
-            hosted.web.reload();
+            unsafe { hosted.web.reload() };
         }
     }
 

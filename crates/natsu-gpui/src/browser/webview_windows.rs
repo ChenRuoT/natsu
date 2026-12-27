@@ -33,7 +33,9 @@ fn find_webview2_loader() -> Option<CreateEnvFn> {
     let proc = unsafe {
         GetProcAddress(
             module,
-            b"CreateCoreWebView2EnvironmentWithOptions\0".as_ptr(),
+            c"CreateCoreWebView2EnvironmentWithOptions"
+                .as_ptr()
+                .cast::<u8>(),
         )
     }?;
     Some(unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, CreateEnvFn>(proc) })
