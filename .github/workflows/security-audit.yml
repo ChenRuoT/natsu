@@ -18,6 +18,8 @@ on:
       - '.github/workflows/security-audit.yml'
       - 'scripts/security-audit-npm.mjs'
       - 'scripts/security-audit-npm.test.mjs'
+      - 'scripts/security-audit-rust.mjs'
+      - 'scripts/security-audit-rust.test.mjs'
   pull_request:
     paths:
       - 'Cargo.toml'
@@ -34,6 +36,8 @@ on:
       - '.github/workflows/security-audit.yml'
       - 'scripts/security-audit-npm.mjs'
       - 'scripts/security-audit-npm.test.mjs'
+      - 'scripts/security-audit-rust.mjs'
+      - 'scripts/security-audit-rust.test.mjs'
   schedule:
     # Weekly on Monday at 04:23 UTC (avoids top-of-hour load and daily cache cleanup).
     - cron: '23 4 * * 1'
@@ -57,20 +61,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
-      - name: Audit root Cargo.lock (phone link workspace)
-        run: cargo audit --file Cargo.lock
-      # Temporary waivers for desktop GPUI workspace until semver-breaking
-      # upstream upgrades land (tracked via Dependabot):
-      # - RUSTSEC-2026-0459: libsqlite3-sys 0.38.2 (via rusqlite 0.40.2; requires >=0.39.0)
-      # - RUSTSEC-2026-0709: rquickjs-sys 0.14.0 (via rquickjs 0.14.0; requires >=0.15.0)
-      - name: Audit desktop crates/natsu-gpui/Cargo.lock (GPUI workspace)
-        run: >-
-          cargo audit --file crates/natsu-gpui/Cargo.lock
-          --ignore RUSTSEC-2026-0459
-          --ignore RUSTSEC-2026-0709
+      - name: Verify Rust audit waiver checker
+        run: node --test scripts/security-audit-rust.test.mjs
+      - name: Audit Cargo lockfiles (root, crates/natsu-gpui)
+        run: node scripts/security-audit-rust.mjs
 
   node-audit:
     name: Node dependency audit

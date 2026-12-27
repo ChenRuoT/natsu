@@ -1,5 +1,5 @@
 {
-  "$comment": "Temporary waivers for high/critical npm advisories that require breaking major upgrades or lack an upstream fix. Expired waivers fail CI automatically.",
+  "$comment": "Temporary waivers for npm (high/critical) and Cargo (vulnerability, unsound, yanked) security audit findings that require breaking major upgrades or lack an immediate upstream fix. Expired waivers fail CI automatically.",
   "waivers": [
     {
       "lockfile": "package-lock.json",
@@ -39,6 +39,198 @@
       "advisory": "GHSA-qr28-fpjm-wq7f",
       "severity": "high",
       "reason": "Transitive dependency of expo-router@~57.0.28 -> query-string -> decode-uri-component; fixing requires breaking Expo SDK 58 / expo-router@58 upgrade.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "Cargo.lock",
+      "package": "ecdsa",
+      "advisory": "yanked:0.17.0",
+      "severity": "yanked",
+      "reason": "Transitive dependency in root Cargo.lock pinned to yanked 0.17.0; pending lockfile refresh.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "Cargo.lock",
+      "package": "pin-project-lite",
+      "advisory": "yanked:0.2.17",
+      "severity": "yanked",
+      "reason": "Transitive dependency in root Cargo.lock pinned to yanked 0.2.17; pending lockfile refresh.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "Cargo.lock",
+      "package": "serde",
+      "advisory": "yanked:1.0.229",
+      "severity": "yanked",
+      "reason": "Dependency in root Cargo.lock pinned to yanked 1.0.229; pending lockfile refresh.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "Cargo.lock",
+      "package": "serde_core",
+      "advisory": "yanked:1.0.229",
+      "severity": "yanked",
+      "reason": "Transitive dependency of serde 1.0.229 in root Cargo.lock; pending lockfile refresh.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "Cargo.lock",
+      "package": "serde_derive",
+      "advisory": "yanked:1.0.229",
+      "severity": "yanked",
+      "reason": "Transitive dependency of serde 1.0.229 in root Cargo.lock; pending lockfile refresh.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "libsqlite3-sys",
+      "advisory": "RUSTSEC-2026-0459",
+      "severity": "vulnerability",
+      "reason": "Transitive dependency via rusqlite 0.40.2 (libsqlite3-sys 0.38.2); fixing requires semver-breaking upgrade to rusqlite >=0.41 / libsqlite3-sys >=0.39.0.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "rquickjs-sys",
+      "advisory": "RUSTSEC-2026-0709",
+      "severity": "vulnerability",
+      "reason": "Transitive dependency via rquickjs 0.14.0 (rquickjs-sys 0.14.0); fixing requires semver-breaking upgrade to rquickjs >=0.15.0.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "heapless",
+      "advisory": "RUSTSEC-2026-0574",
+      "severity": "unsound",
+      "reason": "Transitive dependency pinned to heapless 0.9.3; patched in >=0.9.4, pending lockfile update.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "heapless",
+      "advisory": "RUSTSEC-2026-0575",
+      "severity": "unsound",
+      "reason": "Transitive dependency pinned to heapless 0.9.3; patched in >=0.9.4, pending lockfile update.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "heapless",
+      "advisory": "RUSTSEC-2026-0576",
+      "severity": "unsound",
+      "reason": "Transitive dependency pinned to heapless 0.9.3; patched in >=0.9.4, pending lockfile update.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "heapless",
+      "advisory": "RUSTSEC-2026-0577",
+      "severity": "unsound",
+      "reason": "Transitive dependency pinned to heapless 0.9.3; patched in >=0.9.4, pending lockfile update.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "heapless",
+      "advisory": "RUSTSEC-2026-0578",
+      "severity": "unsound",
+      "reason": "Transitive dependency pinned to heapless 0.9.3; patched in >=0.9.4, pending lockfile update.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "heapless",
+      "advisory": "RUSTSEC-2026-0579",
+      "severity": "unsound",
+      "reason": "Transitive dependency pinned to heapless 0.9.3; patched in >=0.9.4, pending lockfile update.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "heapless",
+      "advisory": "RUSTSEC-2026-0580",
+      "severity": "unsound",
+      "reason": "Transitive dependency pinned to heapless 0.9.3; patched in >=0.9.4, pending lockfile update.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "heapless",
+      "advisory": "RUSTSEC-2026-0581",
+      "severity": "unsound",
+      "reason": "Transitive dependency pinned to heapless 0.9.3; patched in >=0.9.4, pending lockfile update.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "heapless",
+      "advisory": "RUSTSEC-2026-0582",
+      "severity": "unsound",
+      "reason": "Transitive dependency pinned to heapless 0.9.3; patched in >=0.9.4, pending lockfile update.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "rand",
+      "advisory": "RUSTSEC-2026-0097",
+      "severity": "unsound",
+      "reason": "Transitive dependency pinned to rand 0.7.3; patched in >=0.8.6, pending upstream dependency upgrade.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "rustix",
+      "advisory": "RUSTSEC-2026-0486",
+      "severity": "unsound",
+      "reason": "Transitive dependency pinned to rustix 1.1.4; patched in >=1.1.6, pending lockfile update.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "async-executor",
+      "advisory": "yanked:1.14.0",
+      "severity": "yanked",
+      "reason": "Transitive dependency in GPUI Cargo.lock pinned to yanked 1.14.0; pending lockfile refresh.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "ecdsa",
+      "advisory": "yanked:0.17.0",
+      "severity": "yanked",
+      "reason": "Transitive dependency in GPUI Cargo.lock pinned to yanked 0.17.0; pending lockfile refresh.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "pin-project-lite",
+      "advisory": "yanked:0.2.17",
+      "severity": "yanked",
+      "reason": "Transitive dependency in GPUI Cargo.lock pinned to yanked 0.2.17; pending lockfile refresh.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "serde",
+      "advisory": "yanked:1.0.229",
+      "severity": "yanked",
+      "reason": "Dependency in GPUI Cargo.lock pinned to yanked 1.0.229; pending lockfile refresh.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "serde_core",
+      "advisory": "yanked:1.0.229",
+      "severity": "yanked",
+      "reason": "Transitive dependency of serde 1.0.229 in GPUI Cargo.lock; pending lockfile refresh.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "serde_derive",
+      "advisory": "yanked:1.0.229",
+      "severity": "yanked",
+      "reason": "Transitive dependency of serde 1.0.229 in GPUI Cargo.lock; pending lockfile refresh.",
       "expires": "2027-03-31"
     }
   ]
