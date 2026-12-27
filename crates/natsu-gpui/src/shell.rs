@@ -1664,6 +1664,8 @@ impl Shell {
                 settings.handoff = Some(Handoff {
                     from: transfer.from.clone(),
                     brief: response::handoff(&transfer.through),
+                    reason: natsu_core::agent::SwitchReason::ManualSwitch,
+                    edited: false,
                 });
                 None
             };

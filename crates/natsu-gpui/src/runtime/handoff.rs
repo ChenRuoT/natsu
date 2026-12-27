@@ -1,6 +1,6 @@
 //! App.tsx / handoffTurn.ts's bounded recap from the outgoing bound provider.
 use super::*;
-use natsu_core::agent::{AccessMode, Decision, Handoff, ProviderSwitch};
+use natsu_core::agent::{AccessMode, Decision, Handoff, ProviderSwitch, SwitchReason};
 use std::{path::Path, sync::mpsc, time::Instant};
 
 pub(super) fn prepare(
@@ -30,7 +30,12 @@ pub(super) fn prepare(
                 )
             })
     });
+    let ended_in_error_or_limit = rows.last().is_some_and(|last| {
+        last.role == "error" || natsu_core::response::is_handoff_error_text(&last.text)
+    });
     if !source.skip_outgoing_recap
+        && source.reason == SwitchReason::ManualSwitch
+        && !ended_in_error_or_limit
         && source.provider_id.is_some()
         && has_edits
         && !user_cancel.load(Ordering::Relaxed)
@@ -78,8 +83,9 @@ pub(super) fn prepare(
             },
         };
         let (controls, control_rx) = mpsc::channel();
-        let _ = natsu_core::process::owned_by(session, || {
-            provider::run_with_controls(request, cancel, Some(control_rx), |events| {
+        let mut usage_limited = false;
+        let run_result = natsu_core::process::owned_by(session, || {
+            provider::run_with_controls(request, cancel.clone(), Some(control_rx), |events| {
                 for event in events {
                     match event {
                         Event::Text(text) => {
@@ -95,6 +101,7 @@ pub(super) fn prepare(
                             }
                         }
                         Event::SessionId(id) => binding = Some(id),
+                        Event::UsageLimited(_) => usage_limited = true,
                         Event::Approval(request) => {
                             let _ = controls.send(Control {
                                 id: request.id,
@@ -115,6 +122,13 @@ pub(super) fn prepare(
         });
         let _ = settled.send(());
         let _ = timer.join();
+        if run_result.is_err()
+            || usage_limited
+            || cancel.load(Ordering::Relaxed)
+            || natsu_core::response::is_handoff_error_text(&brief)
+        {
+            brief.clear();
+        }
     }
     if let Some(id) = &source.provider_id {
         provider::forget_session(kind, id, &source.account.id, Path::new(cwd));
@@ -125,5 +139,7 @@ pub(super) fn prepare(
     Handoff {
         from: source.from.clone(),
         brief: natsu_core::response::choose_handoff_brief(&brief, rows),
+        reason: source.reason,
+        edited: false,
     }
 }

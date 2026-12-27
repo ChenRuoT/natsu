@@ -116,14 +116,13 @@ impl Conversation {
         cx.notify();
     }
     pub(super) fn detect_usage_limit(&mut self, cx: &mut Context<Self>) {
-        if let Some(limit) = self
-            .settings
-            .usage_limit
-            .clone()
-            .or_else(|| Limit::from_error(&self.status))
-        {
+        if let Some(limit) = self.account_recovery_limit(cx) {
             if let Some(pending) = &mut self.settings.pending_provider_switch {
                 pending.skip_outgoing_recap = true;
+                pending.reason = natsu_core::agent::SwitchReason::QuotaExhausted;
+            }
+            if let Some(handoff) = &mut self.settings.handoff {
+                handoff.reason = natsu_core::agent::SwitchReason::QuotaExhausted;
             }
             self.settings.usage_limit = Some(limit);
             self.save_settings(cx);
@@ -152,11 +151,22 @@ impl Conversation {
             .or_else(|| {
                 let rows = self.transcript.read(cx).source_rows();
                 let last = rows.last()?;
-                if !matches!(last.role.as_str(), "error" | "system") {
+                let role = last.role.as_str();
+                if !matches!(role, "error" | "system" | "assistant") {
                     return None;
                 }
                 let start = rows.iter().rposition(|row| row.first).unwrap_or(0);
                 let text: String = rows[start..].iter().map(|row| row.text.as_str()).collect();
+                if role == "assistant" {
+                    let trimmed = text.trim();
+                    if trimmed.contains("```")
+                        || trimmed.chars().count() > 400
+                        || trimmed.lines().count() > 4
+                    {
+                        return None;
+                    }
+                    return Limit::from_error(trimmed);
+                }
                 Limit::from_error(&text)
             })
     }
@@ -289,6 +299,19 @@ impl Conversation {
                     return;
                 }
                 if !carried {
+                    let switch_reason = if limited {
+                        natsu_core::agent::SwitchReason::QuotaExhausted
+                    } else if this
+                        .transcript
+                        .read(cx)
+                        .source_rows()
+                        .last()
+                        .is_some_and(|row| row.role == "error")
+                    {
+                        natsu_core::agent::SwitchReason::ProviderError
+                    } else {
+                        natsu_core::agent::SwitchReason::ManualSwitch
+                    };
                     if this.settings.pending_provider_switch.is_none() {
                         this.settings.pending_provider_switch =
                             Some(natsu_core::agent::ProviderSwitch {
@@ -301,7 +324,10 @@ impl Conversation {
                                 fast: this.settings.fast,
                                 service_tier: this.settings.service_tier.clone(),
                                 thinking: this.settings.thinking,
-                                skip_outgoing_recap: limited,
+                                skip_outgoing_recap: limited
+                                    || switch_reason
+                                        != natsu_core::agent::SwitchReason::ManualSwitch,
+                                reason: switch_reason,
                                 account: this.settings.account.clone(),
                                 provider_id: this.summary.provider_id.clone(),
                             });
@@ -322,6 +348,8 @@ impl Conversation {
                             this.transcript.read(cx).source_rows(),
                             &this.session_edits,
                         ),
+                        reason: switch_reason,
+                        edited: false,
                     });
                 } else if let Some(id) = &this.summary.provider_id {
                     natsu_core::provider::forget_session(

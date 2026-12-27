@@ -423,6 +423,9 @@ fn update(old: Option<&Value>, rows: &[Row]) -> Result<Value, String> {
             if role == "mono-system" {
                 block["internal"] = json!(true);
             }
+        } else if role == "error" && block["role"] == "assistant" {
+            block["role"] = json!("system");
+            block["notice"] = json!("error");
         }
         block["text"] = json!(text);
     }

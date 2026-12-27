@@ -53,6 +53,23 @@ pub(super) struct State {
     antigravity_load: bool,
     /// dsh's `initialize` said the active model takes inline images.
     dsh_images: bool,
+    /// Whether any tool call occurred during the current prompt turn.
+    had_tool_call: bool,
+}
+
+/// Detect a provider quota-stop message emitted as ordinary assistant text on an
+/// ACP `end_turn` response. Restricted to short terminal notices without tool
+/// calls or fenced code blocks so normal coding discussions about quotas are
+/// never misclassified.
+fn acp_quota_stop_limit(text: &str, had_tool_call: bool) -> Option<crate::usage::Limit> {
+    if had_tool_call || text.contains("```") {
+        return None;
+    }
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.chars().count() > 400 || trimmed.lines().count() > 4 {
+        return None;
+    }
+    crate::usage::Limit::from_error(trimmed)
 }
 
 /// Antigravity and DeepSeek Harness share one ACP dialect for session reopening,
@@ -1114,6 +1131,16 @@ impl Protocol {
                     self.acp.stage = Stage::Background;
                     self.acp.background_poll = None;
                 } else {
+                    let is_end_turn = result["stopReason"]
+                        .as_str()
+                        .is_none_or(|reason| reason == "end_turn");
+                    if is_end_turn && !self.acp.cancelling {
+                        let key = format!("acp-{}", self.acp.message);
+                        let text = self.emitted.get(&key).map(String::as_str).unwrap_or("");
+                        if let Some(limit) = acp_quota_stop_limit(text, self.acp.had_tool_call) {
+                            events.push(Event::UsageLimited(limit));
+                        }
+                    }
                     self.done = true;
                     events.push(Event::Done);
                 }
@@ -1197,6 +1224,7 @@ impl Protocol {
                 events.push(Event::Reasoning(content_text(&update["content"])))
             }
             "tool_call" | "tool_call_update" | "tool_call_content_chunk" => {
+                self.acp.had_tool_call = true;
                 let tool = update
                     .get("toolCall")
                     .or_else(|| update.get("tool_call"))
@@ -2326,5 +2354,69 @@ fn a() {}
             assert!(events.is_empty());
             assert_eq!(last(&mut out)["result"]["outcome"]["optionId"], "no");
         }
+    }
+    #[test]
+    fn antigravity_end_turn_quota_message_emits_usage_limited_with_reset() {
+        let mut p = protocol(Kind::Antigravity);
+        let mut out = Vec::new();
+        p.acp_session(&mut out).unwrap();
+        let new = last(&mut out);
+        p.frame(json!({"id":new["id"],"result":{"sessionId":"s"}}), &mut out)
+            .unwrap();
+        let prompt_id = loop {
+            let request = last(&mut out);
+            if request["method"] == "session/prompt" {
+                break request["id"].clone();
+            }
+            p.frame(json!({"id":request["id"],"result":{}}), &mut out)
+                .unwrap();
+        };
+        let chunk = p
+            .frame(
+                json!({
+                    "method": "session/update",
+                    "params": {
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {
+                                "type": "text",
+                                "text": "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h36m24s.\n"
+                            }
+                        }
+                    }
+                }),
+                &mut out,
+            )
+            .unwrap();
+        assert!(chunk.iter().any(|e| matches!(e, Event::Text(_))));
+        let done = p
+            .frame(
+                json!({"id": prompt_id, "result": {"stopReason": "end_turn"}}),
+                &mut out,
+            )
+            .unwrap();
+        let limit = done
+            .iter()
+            .find_map(|e| match e {
+                Event::UsageLimited(limit) => Some(limit),
+                _ => None,
+            })
+            .expect("quota reached end_turn must emit Event::UsageLimited");
+        assert!(limit.resets_at.is_some());
+        assert_eq!(done.last(), Some(&Event::Done));
+    }
+    #[test]
+    fn acp_quota_detection_ignores_discussions_with_code_blocks_or_tool_calls() {
+        assert!(acp_quota_stop_limit(
+            "Here is how we handle `Individual quota reached`:\n```rust\nlet ok = true;\n```",
+            false
+        )
+        .is_none());
+        assert!(acp_quota_stop_limit("⚠ Individual quota reached. Resets in 1h.", true).is_none());
+        let long_discussion = format!(
+            "Individual quota reached is a message returned by Antigravity. {}",
+            "Let's discuss how to handle it cleanly across providers. ".repeat(10)
+        );
+        assert!(acp_quota_stop_limit(&long_discussion, false).is_none());
     }
 }

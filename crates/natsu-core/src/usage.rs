@@ -255,8 +255,11 @@ impl Limit {
             return Some(Self::default());
         }
         static PATTERN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-        let pattern=PATTERN.get_or_init(||regex::Regex::new(r"(?i)(?:usage|spending|monthly|weekly|daily)[ _]limit[ _](?:reached|exceeded)|(?:quota|credits?) (?:exceeded|exhausted|depleted)|insufficient[_ ](?:quota|credits)|hit your (?:(?:usage|session) )?limit|credit balance is too low|reached (?:its|your) usage limit").unwrap());
-        pattern.is_match(message).then(Self::default)
+        let pattern=PATTERN.get_or_init(||regex::Regex::new(r"(?i)(?:usage|spending|monthly|weekly|daily)[ _]limit[ _](?:reached|exceeded)|(?:quota|credits?) (?:exceeded|exhausted|depleted|reached)|insufficient[_ ](?:quota|credits)|hit your (?:(?:usage|session) )?limit|credit balance is too low|reached (?:its|your) usage limit").unwrap());
+        pattern.is_match(message).then(|| Self {
+            resets_at: parse_resets_in(message, now_ms()),
+            resume_at_reset: false,
+        })
     }
     /// Extra-usage refusals fall back to the subscription and do not stop a turn.
     pub fn from_claude_info(info: &Value) -> Option<Self> {
@@ -275,6 +278,33 @@ impl Limit {
                 .resets_at
                 .is_some_and(|at| now >= at.saturating_add(30_000))
     }
+}
+/// Parses relative reset countdowns such as `Resets in 4h36m24s` or
+/// `Resets in 33m41s` into an epoch-millisecond timestamp relative to `now_ms`.
+pub fn parse_resets_in(message: &str, now_ms: i64) -> Option<i64> {
+    static RESETS_IN: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static COMPONENT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let resets_in = RESETS_IN
+        .get_or_init(|| regex::Regex::new(r"(?i)\bresets\s+in\s+((?:\d+\s*[dhms]\s*)+)").unwrap());
+    let component = COMPONENT.get_or_init(|| regex::Regex::new(r"(?i)(\d+)\s*([dhms])").unwrap());
+    let span = resets_in.captures(message)?.get(1)?.as_str();
+    let mut total_secs: i64 = 0;
+    for cap in component.captures_iter(span) {
+        let value: i64 = cap.get(1)?.as_str().parse().ok()?;
+        let unit = cap.get(2)?.as_str().to_ascii_lowercase();
+        let mult = match unit.as_str() {
+            "d" => 86_400,
+            "h" => 3_600,
+            "m" => 60,
+            "s" => 1,
+            _ => continue,
+        };
+        total_secs = total_secs.checked_add(value.checked_mul(mult)?)?;
+    }
+    (total_secs > 0)
+        .then(|| total_secs.checked_mul(1_000))
+        .flatten()
+        .and_then(|ms| now_ms.checked_add(ms))
 }
 #[derive(Clone, Debug)]
 pub struct FetchError {
@@ -785,6 +815,20 @@ mod tests {
         assert!(Limit::from_error("insufficient_quota").is_some());
         assert!(Limit::from_error("rate_limit").is_some());
         assert!(Limit::from_error("You've hit your session limit · resets 5:30pm").is_some());
+        let agy = Limit::from_error(
+            "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h36m24s.",
+        )
+        .expect("Antigravity quota reached message must match");
+        assert!(agy.resets_at.is_some());
+        assert_eq!(
+            parse_resets_in("Resets in 4h36m24s.", 1_000_000),
+            Some(1_000_000 + (4 * 3600 + 36 * 60 + 24) * 1_000)
+        );
+        assert_eq!(
+            parse_resets_in("Resets in 33m41s.", 500_000),
+            Some(500_000 + (33 * 60 + 41) * 1_000)
+        );
+        assert_eq!(parse_resets_in("No reset time here", 500_000), None);
         assert!(Limit::from_error("429: rate limit exceeded, retry in 3 seconds").is_none());
         assert!(Limit::from_error("Network timeout").is_none());
     }

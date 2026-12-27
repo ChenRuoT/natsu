@@ -895,7 +895,7 @@ impl Store {
             let mut stmt = tx
                 .prepare(
                     "INSERT INTO native_rows(session_id,row_ix,role,body,first,sent_at) VALUES(?1,?2,?3,?4,?5,?6)
-                ON CONFLICT(session_id,row_ix) DO UPDATE SET body=excluded.body",
+                ON CONFLICT(session_id,row_ix) DO UPDATE SET role=excluded.role, body=excluded.body",
                 )
                 .map_err(|e| e.to_string())?;
             for (offset, row) in rows.iter().enumerate() {

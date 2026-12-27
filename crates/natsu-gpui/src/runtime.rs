@@ -398,15 +398,32 @@ fn run_turn_using(
                 },
             )?;
             let root = locked(&store)?.data_dir().map(std::path::Path::to_path_buf);
-            let prepared = handoff::prepare(
-                summary.id,
-                &source,
-                settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd),
-                &user_request,
-                &transcript.rows[..turn_start],
-                root,
-                cancel.clone(),
-            );
+            let switch_cwd = if source.cwd.is_empty() {
+                settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd)
+            } else {
+                source.cwd.as_str()
+            };
+            let prepared = if let Some(edited) = settings.handoff.as_ref().filter(|h| h.edited) {
+                if let Some(id) = &source.provider_id {
+                    provider::forget_session(
+                        Kind::from_id(&source.from),
+                        id,
+                        &source.account.id,
+                        std::path::Path::new(switch_cwd),
+                    );
+                }
+                edited.clone()
+            } else {
+                handoff::prepare(
+                    summary.id,
+                    &source,
+                    settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd),
+                    &user_request,
+                    &transcript.rows[..turn_start],
+                    root,
+                    cancel.clone(),
+                )
+            };
             transfer.state = if cancel.load(Ordering::Relaxed) {
                 natsu_core::tool::ToolState::Cancelled
             } else {
@@ -524,7 +541,12 @@ fn run_turn_using(
                 String::new()
             };
             let prompt = if let Some(handoff) = &settings.handoff {
-                natsu_core::response::wrap_handoff_prompt(&handoff.from, &handoff.brief, &prompt)
+                natsu_core::response::wrap_handoff_prompt(
+                    &handoff.from,
+                    handoff.reason,
+                    &handoff.brief,
+                    &prompt,
+                )
             } else {
                 prompt
             };
@@ -532,7 +554,12 @@ fn run_turn_using(
             let now = chrono::Local::now().format("%A %-d %B %Y, %H:%M");
             format!("{intro}\n\n{brief}\n\n<local_time>{now}</local_time>\n{prompt}")
         } else if let Some(handoff) = &settings.handoff {
-            natsu_core::response::wrap_handoff_prompt(&handoff.from, &handoff.brief, &prompt)
+            natsu_core::response::wrap_handoff_prompt(
+                &handoff.from,
+                handoff.reason,
+                &handoff.brief,
+                &prompt,
+            )
         } else if provider_id.is_none() && turn_start > 0 {
             let mut history = String::new();
             for row in transcript.rows[..turn_start]
@@ -1090,6 +1117,36 @@ fn run_turn_using(
             ),
         };
         (start, transcript.rows[start..].to_vec(), error)
+    } else if !cancelled && usage_limit.is_some() {
+        let mut notice = String::new();
+        for (ix, row) in transcript.rows.iter_mut().enumerate().skip(turn_start) {
+            if row.role == "assistant" {
+                row.role = "error".into();
+                notice.push_str(&row.text);
+                final_start = final_start.min(ix);
+            }
+        }
+        if final_start < transcript.rows.len() {
+            pending.changed(final_start);
+        }
+        let notice = notice.trim().to_owned();
+        let status = pending
+            .flush(
+                &store,
+                summary.id,
+                &transcript,
+                &context,
+                std::time::Instant::now(),
+            )
+            .map(|_| {
+                if notice.is_empty() {
+                    "Usage limit reached".into()
+                } else {
+                    notice
+                }
+            })
+            .unwrap_or_else(|error| tr_fmt("Saving failed: {error}", &[("error", &error)]));
+        (final_start, transcript.rows[final_start..].to_vec(), status)
     } else {
         if final_start < transcript.rows.len() {
             pending.changed(final_start);
