@@ -44,12 +44,29 @@ impl Conversation {
         self.input.focus_handle(cx).is_focused(window)
     }
 
+    /// What a notice says about the turn that just ended: its error, or its
+    /// reply.
     pub(crate) fn notification_reply_body(&self, cx: &gpui::App) -> String {
-        self.transcript.read(cx).notification_reply_body()
+        let transcript = self.transcript.read(cx);
+        match transcript.turn_error().or(self.turn_error.as_deref()) {
+            Some(error) => crate::notifications::delivery::clip_body(error),
+            None => transcript.notification_reply_body(),
+        }
     }
 
     pub(crate) fn notification_turn_failed(&self, cx: &gpui::App) -> bool {
-        self.transcript.read(cx).turn_failed()
+        self.turn_error.is_some() || self.transcript.read(cx).turn_error().is_some()
+    }
+
+    /// How the last turn ended, or `None` when it was stopped.
+    pub(crate) fn turn_outcome(&self, cx: &gpui::App) -> Option<Outcome> {
+        if self.notification_cancelled {
+            None
+        } else if self.notification_turn_failed(cx) {
+            Some(Outcome::Failed)
+        } else {
+            (!self.transcript.read(cx).turn_stopped()).then_some(Outcome::Done)
+        }
     }
 
     /// Resolve the exact approval represented by the card, even if a newer

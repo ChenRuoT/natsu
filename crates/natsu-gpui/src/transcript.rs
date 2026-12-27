@@ -2934,21 +2934,34 @@ impl TranscriptView {
             info.model = model.into();
         }
     }
-    pub(crate) fn turn_failed(&self) -> bool {
-        latest_turn_failed(&self.source)
+    /// The error the latest turn reported.
+    pub(crate) fn turn_error(&self) -> Option<&str> {
+        latest_turn_error(&self.source).filter(|error| *error != STOPPED)
+    }
+    pub(crate) fn turn_stopped(&self) -> bool {
+        latest_turn_error(&self.source) == Some(STOPPED)
     }
 
-    /// Latest assistant message, including its virtualized continuation rows.
+    /// The latest turn's last assistant message, including its virtualized
+    /// continuation rows. Empty when that turn wrote none.
     pub(crate) fn notification_reply_body(&self) -> String {
-        let Some(end) = self
+        let turn = self
             .source
             .iter()
+            .rposition(Row::is_prompt)
+            .map_or(0, |at| at + 1);
+        let Some(end) = self.source[turn..]
+            .iter()
             .rposition(|row| row.role == "assistant" && !row.text.trim().is_empty())
+            .map(|at| turn + at)
         else {
             return String::new();
         };
         let mut start = end;
-        while start > 0 && !self.source[start].first && self.source[start - 1].role == "assistant" {
+        while start > turn
+            && !self.source[start].first
+            && self.source[start - 1].role == "assistant"
+        {
             start -= 1;
         }
         let mut text = String::new();
@@ -6425,12 +6438,22 @@ fn paint_edge_fade(bounds: Bounds<Pixels>, begin: bool, window: &mut Window) {
     let _ = (bounds, begin, window);
 }
 
-/// Whether the latest turn reported an error. A stop is written as one too.
-fn latest_turn_failed(rows: &[Row]) -> bool {
-    rows.iter()
+/// A stop is written as an error row with this text.
+const STOPPED: &str = "Stopped";
+
+/// The last error the latest turn reported. A stop counts only without one.
+fn latest_turn_error(rows: &[Row]) -> Option<&str> {
+    let mut errors = rows
+        .iter()
         .rev()
-        .take_while(|row| row.role != "user")
-        .any(|row| row.role == "error" && row.text.trim() != "Stopped")
+        .take_while(|row| !row.is_prompt())
+        .filter(|row| row.role == "error")
+        .map(|row| row.text.trim());
+    let last = errors.next()?;
+    if last != STOPPED {
+        return Some(last);
+    }
+    errors.find(|error| *error != STOPPED).or(Some(last))
 }
 
 #[cfg(test)]
@@ -6447,9 +6470,18 @@ mod mono_status_tests {
                 row(role, text),
             ]
         };
-        assert!(latest_turn_failed(&turn("error", "Rate limited")));
-        assert!(!latest_turn_failed(&turn("error", "Stopped")));
-        assert!(!latest_turn_failed(&turn("assistant", "Done")));
+        let error = |role, text| latest_turn_error(&turn(role, text)).map(str::to_owned);
+        assert_eq!(
+            error("error", "Rate limited").as_deref(),
+            Some("Rate limited")
+        );
+        assert_eq!(error("error", "Stopped").as_deref(), Some(STOPPED));
+        assert_eq!(error("assistant", "Done"), None);
+        // A Mono's own prompts start turns too.
+        assert_eq!(
+            latest_turn_error(&[row("error", "Old"), row("mono-system", "Check in")]),
+            None
+        );
     }
 
     fn row(role: &str, text: &str) -> Row {

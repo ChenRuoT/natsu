@@ -37,6 +37,7 @@ use crate::{
     },
     response_actions::{Request as ResponseRequest, Transfer},
     runtime::{Database, TurnInput, locked, run_turn},
+    session_mark::Outcome,
     theme::*,
     transcript::TranscriptView,
 };
@@ -201,6 +202,8 @@ pub(crate) struct Conversation {
     /// The UI is idle; serialize the next launch behind the worker's last save.
     stopping: bool,
     notification_cancelled: bool,
+    /// Why the last turn failed here, also when it wrote no error row.
+    turn_error: Option<String>,
     /// The store's saved-draft flag, until the conversation loads its own.
     pub(crate) draft_hint: bool,
     /// The provider model for the next turn; `None` uses its configured default.
@@ -409,7 +412,7 @@ impl Conversation {
         self.loaded
             .then(|| (self.model_label(), self.branch.clone()))
     }
-    pub(crate) fn preview(&self, done: bool) -> AnyElement {
+    pub(crate) fn preview(&self, outcome: Option<Outcome>) -> AnyElement {
         let kind = Kind::from_id(&self.summary.provider);
         let model = self.resolved_model.as_deref().or(self.model.as_deref());
         let name = self
@@ -485,17 +488,21 @@ impl Conversation {
                                 gpui::rgb(0xfbbf24).into()
                             } else if self.responding() {
                                 accent_color()
-                            } else if done {
-                                gpui::rgb(0x34d399).into()
                             } else {
-                                content(0.45)
+                                match outcome {
+                                    Some(Outcome::Done) => gpui::rgb(0x34d399).into(),
+                                    Some(Outcome::Failed) => {
+                                        gpui::rgb(crate::session_mark::FAILED).into()
+                                    }
+                                    None => content(0.45),
+                                }
                             })
                             .child(if self.needs_approval() {
                                 tr("Needs approval").to_owned()
                             } else if self.busy {
                                 tr("Working…").to_owned()
-                            } else if done {
-                                tr("Done").to_owned()
+                            } else if let Some(outcome) = outcome {
+                                outcome.label().to_owned()
                             } else if self.loading {
                                 tr("Loading…").to_owned()
                             } else {
@@ -713,6 +720,7 @@ impl Conversation {
             busy: false,
             stopping: false,
             notification_cancelled: false,
+            turn_error: None,
             draft_hint: false,
             model: std::env::var(format!("NATSU_{}_MODEL", summary.provider.to_uppercase())).ok(),
             resolved_model: None,
@@ -1584,6 +1592,11 @@ impl Conversation {
                             this.summary.updated_at = natsu_core::time::now_ms();
                             this.busy = false;
                             this.stopping = false;
+                            // "Ready · …" reports a problem after a finished turn.
+                            this.turn_error = (!stopping
+                                && !this.notification_cancelled
+                                && !this.status.starts_with("Ready"))
+                            .then(|| this.status.clone());
                             this.clear_background();
                             if this.is_remote() {
                                 this.refresh_remote_snapshot(cx);
@@ -1693,6 +1706,7 @@ impl Conversation {
         self.busy = true;
         self.stopping = false;
         self.notification_cancelled = false;
+        self.turn_error = None;
         self.review
             .update(cx, |review, cx| review.set_busy(true, cx));
         self.follow_ups.ready = false;
