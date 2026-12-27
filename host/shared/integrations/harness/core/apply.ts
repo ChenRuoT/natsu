@@ -26,6 +26,19 @@ export function applyHarnessEvent(
   event: HarnessEvent,
 ): Session {
   switch (event.type) {
+    case "output.started":
+      return noteFirstToken(session, event.at);
+    case "message.delta":
+    case "reasoning.delta":
+    case "tool.started":
+      return applyEvent(noteFirstToken(session, Date.now()), event);
+    default:
+      return applyEvent(session, event);
+  }
+}
+
+function applyEvent(session: Session, event: HarnessEvent): Session {
+  switch (event.type) {
     case "message.delta":
       return patchStreaming(session, "assistant", event.text, true);
     case "message.completed":
@@ -204,17 +217,32 @@ export function applyHarnessEvent(
   }
 }
 
+function lastUserIndex(session: Session): number {
+  return lastMatchingBlock(session.blocks, (block) => block.role === "user");
+}
+
+/** Record how long the turn waited for the model, the first time it writes. */
+function noteFirstToken(session: Session, at: number): Session {
+  const index = lastUserIndex(session);
+  const block = session.blocks[index];
+  if (block?.startedAt == null || block.turnMetrics?.firstTokenMs != null)
+    return session;
+  const blocks = session.blocks.slice();
+  blocks[index] = {
+    ...block,
+    turnMetrics: {
+      ...block.turnMetrics,
+      firstTokenMs: Math.max(0, Math.round(at - block.startedAt)),
+    },
+  };
+  return { ...session, blocks };
+}
+
 function mergeTurnMetrics(
   session: Session,
   event: Extract<HarnessEvent, { type: "turn.metrics" }>,
 ): Session {
-  let userIndex = -1;
-  for (let index = session.blocks.length - 1; index >= 0; index -= 1) {
-    if (session.blocks[index].role === "user") {
-      userIndex = index;
-      break;
-    }
-  }
+  const userIndex = lastUserIndex(session);
   if (userIndex < 0) return session;
 
   const current = session.blocks[userIndex];
@@ -231,6 +259,12 @@ function mergeTurnMetrics(
       : {}),
     ...(event.cacheHitPercent != null
       ? { cacheHitPercent: event.cacheHitPercent }
+      : {}),
+    ...(event.timedOutputTokens != null
+      ? { timedOutputTokens: event.timedOutputTokens }
+      : {}),
+    ...(event.timedOutputMs != null
+      ? { timedOutputMs: event.timedOutputMs }
       : {}),
   };
   const blocks = session.blocks.slice();

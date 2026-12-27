@@ -1002,6 +1002,18 @@ describe("headless session ownership", () => {
       text: "Work",
     });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
+    // The first output also records the turn's wait, on the user's block.
+    const sent = store.session(id).revision;
+    turns[0].input.onEvent({ type: "message.delta", text: "First " });
+    await vi.waitFor(() => expect(store.session(id).revision).toBe(sent + 1));
+    const first = store.sync(id, sent);
+    if (first.kind !== "delta") throw new Error("Expected a delta");
+    expect(first.blocks.map((block) => block.role)).toEqual([
+      "user",
+      "assistant",
+    ]);
+    expect(first.blocks[0].turnMetrics?.firstTokenMs).toBeGreaterThanOrEqual(0);
+
     const started = store.session(id).revision;
     for (let index = 0; index < 50; index++)
       turns[0].input.onEvent({

@@ -48,7 +48,10 @@ shown on its own.
 Calls shorter than 250 ms (1 s for Codex) arrive in one piece and are left out,
 as are calls that billed thinking without showing it. A turn without any timed
 call has no speed, and the model table and the efficiency chart leave it out.
-The turns of remote hosts have neither figure yet.
+
+Remote hosts measure both figures themselves, by the same rules
+(`host/shared/integrations/harness/core/outputTiming.ts`), and send them with
+the turn. A host from before this change sends neither.
 
 Turns saved by earlier builds have no timing, and their logs do not hold it.
 Antigravity's do: those turns gain their speed when the chat is opened, and it

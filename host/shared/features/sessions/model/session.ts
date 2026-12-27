@@ -287,6 +287,12 @@ export type TurnMetrics = {
   cacheWriteTokens?: number;
   /** Provider-normalized share of input served from cache, as a percentage. */
   cacheHitPercent?: number;
+  /** From sending the turn to the model's first output, thinking included. */
+  firstTokenMs?: number;
+  /** Output of the model calls whose writing time is known; see `OutputTiming`. */
+  timedOutputTokens?: number;
+  /** How long the model wrote `timedOutputTokens`, tools and waits left out. */
+  timedOutputMs?: number;
 };
 
 /**

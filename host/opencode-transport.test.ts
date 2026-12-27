@@ -38,15 +38,21 @@ const server = http.createServer((req, res) => {
   }
   if (path === '/session/fixture_open/prompt_async') {
     res.writeHead(204); res.end();
-    setTimeout(() => {
-      const events = [
-        {type: 'message.updated', properties: {info: {sessionID: 'fixture_open', id: 'msg', role: 'assistant'}}},
-        {type: 'message.part.updated', properties: {part: {sessionID: 'fixture_open', id: 'part', messageID: 'msg', type: 'text', text: 'Headless OpenCode completed'}}},
-        {type: 'session.status', properties: {sessionID: 'fixture_open', status: {type: 'idle'}}},
-      ];
+    const info = {sessionID: 'fixture_open', id: 'msg', role: 'assistant'};
+    const part = {sessionID: 'fixture_open', id: 'part', messageID: 'msg', type: 'text'};
+    const publish = (events, delay) => setTimeout(() => {
       for (const subscriber of subscribers) for (const event of events)
         subscriber.write('data: ' + JSON.stringify(event) + '\\n\\n');
-    }, 30);
+    }, delay);
+    publish([
+      {type: 'message.updated', properties: {info}},
+      {type: 'message.part.updated', properties: {part: {...part, text: 'Headless OpenCode'}}},
+    ], 30);
+    publish([
+      {type: 'message.part.updated', properties: {part: {...part, text: 'Headless OpenCode completed'}}},
+      {type: 'message.updated', properties: {info: {...info, tokens: {input: 5, output: 75, reasoning: 0, cache: {read: 0, write: 0}}}}},
+      {type: 'session.status', properties: {sessionID: 'fixture_open', status: {type: 'idle'}}},
+    ], 400);
     return;
   }
   res.writeHead(204); res.end();
@@ -101,4 +107,10 @@ it("runs an OpenCode session through the host HTTP and SSE bridge", async () => 
   const state = store.session(sessionId).session;
   expect(state.blocks.at(-1)?.text).toContain("Headless OpenCode completed");
   expect(state.providerSessionId).toBe("fixture_open");
+  const metrics = state.blocks.find(
+    (block) => block.role === "user",
+  )?.turnMetrics;
+  expect(metrics?.firstTokenMs).toBeGreaterThan(0);
+  expect(metrics?.timedOutputTokens).toBe(75);
+  expect(metrics?.timedOutputMs).toBeGreaterThanOrEqual(250);
 });

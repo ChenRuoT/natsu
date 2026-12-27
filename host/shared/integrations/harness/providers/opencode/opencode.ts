@@ -25,6 +25,7 @@ import {
   unwatchChild,
   watchChild,
 } from "../../core/child";
+import { OutputTiming } from "../../core/outputTiming";
 import {
   composeToolTitle,
   extractShellCommand,
@@ -56,7 +57,10 @@ import {
   mergeOpenCodeAssistantText,
   type OpenCodeApiGeneration,
   type OpenCodePart,
+  type OpenCodeWriting,
+  openCodeBilledReasoning,
   openCodeChildSessionId,
+  openCodeTimedCalls,
   parseOpenCodeModelSlug,
   parseOpenCodeVersion,
   parseServerUrlFromOutput,
@@ -66,6 +70,7 @@ import {
   sessionErrorMessage,
   stringField,
   textDeltaEvent,
+  timeOpenCodePart,
   toOpenCodePermissionReply,
   toOpenCodePromptParts,
   toolKindFromName,
@@ -109,6 +114,9 @@ type Live = {
   emittedTextByPartId: Map<string, string>;
   messageRoleById: Map<string, "user" | "assistant" | "hidden">;
   turnMetricsByMessageId: Map<string, TurnMetrics>;
+  /** When the current turn's model wrote, by message and in total. */
+  writingByMessageId: Map<string, OpenCodeWriting>;
+  timing: OutputTiming;
   cancelled: boolean;
   muteUpdates: boolean;
   turns: Promise<void>;
@@ -408,6 +416,8 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       emittedTextByPartId: new Map(),
       messageRoleById: new Map(),
       turnMetricsByMessageId: new Map(),
+      writingByMessageId: new Map(),
+      timing: new OutputTiming(),
       cancelled: false,
       muteUpdates: false,
       turns: Promise.resolve(),
@@ -543,6 +553,8 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
   });
   live.activeTurn = true;
   live.turnMetricsByMessageId.clear();
+  live.writingByMessageId.clear();
+  live.timing = new OutputTiming();
   const v2 = live.client.generation === "v2";
   live.awaitedInbox = v2 ? { kind: "turn" } : null;
   settlePendingTurn(live);
@@ -797,7 +809,9 @@ async function handleEvent(
       );
       live.emittedTextByPartId.set(partID, nextText);
       if (existing.type === "text" || existing.type === "reasoning") {
-        live.partById.set(partID, { ...existing, text: nextText });
+        const part = { ...existing, text: nextText };
+        live.partById.set(partID, part);
+        timePart(live, part, existing);
       }
       const mapped = textDeltaEvent(existing, deltaToEmit);
       if (mapped) live.onEvent(mapped);
@@ -806,8 +820,10 @@ async function handleEvent(
     case "message.part.updated": {
       const part = parsePart(properties.part);
       if (!part) break;
+      const previous = live.partById.get(part.id);
       live.partById.set(part.id, part);
       if (roleForPart(live, part) === "assistant") {
+        timePart(live, part, previous);
         emitAssistantText(live, part);
       }
       if (part.type === "tool") emitTool(live, part);
@@ -994,6 +1010,18 @@ export function openCodeAgentForTurn(input: {
   return configured && configured !== "plan" ? configured : "build";
 }
 
+function timePart(
+  live: Live,
+  part: OpenCodePart,
+  previous: OpenCodePart | undefined,
+): void {
+  const at = Date.now();
+  if (!timeOpenCodePart(live.writingByMessageId, part, previous, at)) return;
+  live.timing.seen(at);
+  const firstOutput = live.timing.takeFirst();
+  if (firstOutput) live.onEvent(firstOutput);
+}
+
 /**
  * OpenCode reports tokens per assistant message but not the window, so the
  * window comes from the catalog entry for the model that produced it.
@@ -1002,7 +1030,18 @@ function emitContext(live: Live, info: Record<string, unknown> | null): void {
   const used = contextUsedFromMessageInfo(info);
   const metrics = turnMetricsFromMessageInfo(info);
   const messageId = stringField(info, "id");
-  if (metrics && messageId) live.turnMetricsByMessageId.set(messageId, metrics);
+  if (metrics && messageId) {
+    live.turnMetricsByMessageId.set(messageId, metrics);
+    // Thinking that was billed but never shown leaves the time unknown.
+    if (
+      openCodeBilledReasoning(info) &&
+      !live.writingByMessageId.get(messageId)?.thought
+    )
+      live.writingByMessageId.delete(messageId);
+    live.timing.setCalls(
+      openCodeTimedCalls(live.writingByMessageId, live.turnMetricsByMessageId),
+    );
+  }
   if (metrics && !messageId) {
     live.onEvent({ type: "turn.metrics", ...metrics });
   }
@@ -1034,7 +1073,11 @@ function emitContext(live: Live, info: Record<string, unknown> | null): void {
       aggregateInput > 0
         ? ((aggregate.cacheReadTokens ?? 0) / aggregateInput) * 100
         : undefined;
-    live.onEvent({ type: "turn.metrics", ...aggregate });
+    live.onEvent({
+      type: "turn.metrics",
+      ...aggregate,
+      ...live.timing.metrics(),
+    });
   }
   if (used === undefined) return;
   const providerID = stringField(info, "providerID");

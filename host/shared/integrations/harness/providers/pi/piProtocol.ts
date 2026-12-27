@@ -12,6 +12,7 @@ import type {
   TurnMetrics,
 } from "../../../../features/sessions/model/session";
 import { isTaskListToolName } from "../../../../features/sessions/model/taskList";
+import type { OutputTiming } from "../../core/outputTiming";
 import { extractToolPreview, titleFromToolInput } from "../../core/preview";
 import { upstreamProviderName } from "../../core/providerNames";
 import { streamTextDelta } from "../../core/streamText";
@@ -446,6 +447,34 @@ export function addPiTurnUsage(
     spent.open = response;
   }
   return turnMetricsFromUsage({ usage: sumUsage(spent.done, spent.open) });
+}
+
+/** Note what a frame says about when the model wrote. */
+export function timePiOutput(
+  timing: OutputTiming,
+  rec: Record<string, unknown>,
+  at: number,
+): void {
+  const type = stringField(rec, "type");
+  if (type === "message_update") {
+    const kind =
+      stringField(asRecord(rec.assistantMessageEvent), "type") ?? "start";
+    if (kind === "start" || kind === "done" || kind === "error") return;
+    const call = timing.wrote(at);
+    if (kind.startsWith("thinking")) call.thought = true;
+    return;
+  }
+  const message = asRecord(rec.message);
+  if (stringField(message, "role") !== "assistant") return;
+  // Announced as soon as the provider answers, before any output.
+  if (type === "message_start") timing.call = null;
+  if (type === "message_end") {
+    const usage = asRecord(message?.usage);
+    // Thinking that was billed but never shown leaves the time unknown.
+    if (timing.call && (numberField(usage, "reasoning") ?? 0) > 0)
+      timing.call.partial = !timing.call.thought;
+    timing.billed(numberField(usage, "output") ?? 0);
+  }
 }
 
 function sumUsage(

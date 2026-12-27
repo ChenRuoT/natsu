@@ -49,6 +49,55 @@ describe("approval lifetime", () => {
   });
 });
 
+describe("turn timing", () => {
+  function sent(): Session {
+    const session = newSession("claude", "/tmp");
+    return {
+      ...session,
+      busy: true,
+      blocks: [{ id: "u", role: "user", text: "hello", startedAt: 1000 }],
+    };
+  }
+
+  it("records the wait for the first output only", () => {
+    now = 3500;
+    let session = applyHarnessEvent(sent(), {
+      type: "status",
+      text: "Connecting",
+    });
+    expect(session.blocks[0].turnMetrics).toBeUndefined();
+    session = applyHarnessEvent(session, { type: "message.delta", text: "a" });
+    now = 9000;
+    session = applyHarnessEvent(session, { type: "message.delta", text: "b" });
+    expect(session.blocks[0].turnMetrics).toEqual({ firstTokenMs: 2500 });
+  });
+
+  it("prefers what the adapter saw and keeps it with the usage", () => {
+    now = 9000;
+    let session = applyHarnessEvent(sent(), {
+      type: "output.started",
+      at: 1800,
+    });
+    session = applyHarnessEvent(session, { type: "message.delta", text: "a" });
+    session = applyHarnessEvent(session, {
+      type: "turn.metrics",
+      outputTokens: 500,
+      timedOutputTokens: 450,
+      timedOutputMs: 3000,
+    });
+    session = applyHarnessEvent(session, {
+      type: "turn.metrics",
+      outputTokens: 520,
+    });
+    expect(session.blocks[0].turnMetrics).toEqual({
+      firstTokenMs: 800,
+      outputTokens: 520,
+      timedOutputTokens: 450,
+      timedOutputMs: 3000,
+    });
+  });
+});
+
 describe("streamed markdown", () => {
   it("keeps heading breaks, tables, and doubled letters", () => {
     const chunks = [

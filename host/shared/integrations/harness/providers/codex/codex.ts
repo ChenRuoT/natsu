@@ -23,6 +23,7 @@ import {
   watchChild,
 } from "../../core/child";
 import { JsonRpcClient, type JsonRpcId } from "../../core/jsonRpc";
+import { OutputTiming } from "../../core/outputTiming";
 import { snapshotRemainder } from "../../core/streamText";
 import type {
   ApprovalDecision,
@@ -40,13 +41,16 @@ import {
   buildTurnSteerParams,
   type CodexApprovalKind,
   type CodexTurnUsage,
+  codexCallOutputTokens,
   codexSubagentStates,
   codexSubagentThreadIds,
   isRecoverableThreadResumeError,
   mapApprovalRequest,
   mapCodexNotification,
   mapCodexSubagentSteps,
+  SHORTEST_TIMED_CODEX_MS,
   stringField,
+  timeCodexOutput,
   toCodexApprovalDecision,
 } from "./codexProtocol";
 import {
@@ -128,6 +132,8 @@ type Live = {
   /** The active turn failed on a spent usage limit. */
   usageLimited: boolean;
   turnUsage: CodexTurnUsage;
+  /** When the current turn's model wrote. */
+  timing: OutputTiming;
 };
 
 function trackNotificationQueue(live: Live, queued: Promise<void>): void {
@@ -693,6 +699,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       rateLimits: new Map(),
       usageLimited: false,
       turnUsage: { turn: {} },
+      timing: new OutputTiming(SHORTEST_TIMED_CODEX_MS),
     };
     liveRef.current = live;
     liveByThread.set(input.sessionId, live);
@@ -742,6 +749,7 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
   live.emittedGeneratedImages.clear();
   live.emittedAsyncQuestions.clear();
   live.turnUsage.turn = {};
+  live.timing = new OutputTiming(SHORTEST_TIMED_CODEX_MS);
   live.turnGeneration += 1;
 
   const turnPromise = new Promise<void>((resolve, reject) => {
@@ -783,6 +791,7 @@ async function runCompaction(live: Live): Promise<void> {
   live.emittedReasoningByItem.clear();
   live.emittedGeneratedImages.clear();
   live.turnUsage.turn = {};
+  live.timing = new OutputTiming(SHORTEST_TIMED_CODEX_MS);
   const turnPromise = new Promise<void>((resolve, reject) => {
     live.turnDone = resolve;
     live.turnFailed = reject;
@@ -853,6 +862,15 @@ function handleNotification(
   if (threadId && threadId !== live.threadId) {
     return handleSubagentNotification(live, threadId, method, params);
   }
+  // A resumed thread can replay an earlier turn's items and reading; count only
+  // this turn's.
+  const reportedTurnId = stringField(rec, "turnId");
+  const currentTurn = !reportedTurnId || reportedTurnId === live.activeTurnId;
+  if (currentTurn) {
+    timeCodexOutput(live.timing, method, params, Date.now());
+    const firstOutput = live.timing.takeFirst();
+    if (firstOutput) live.onEvent(firstOutput);
+  }
   // A Codex turn is a sequence of items. Completing an agentMessage does not
   // mean the turn is over — more tools and messages can still arrive. Only
   // turn/completed (and turn/aborted) settle sendCodexTurn, which is what the
@@ -897,14 +915,16 @@ function handleNotification(
     }
     live.onEvent(event);
   }
-  // A resumed thread can replay an earlier turn's reading; count only this turn's.
-  const usageTurnId = stringField(rec, "turnId");
-  if (
-    method === "thread/tokenUsage/updated" &&
-    (!usageTurnId || usageTurnId === live.activeTurnId)
-  ) {
+  if (method === "thread/tokenUsage/updated" && currentTurn) {
     const metrics = addCodexTurnUsage(live.turnUsage, params);
-    if (metrics) live.onEvent({ type: "turn.metrics", ...metrics });
+    if (metrics) {
+      live.timing.billed(codexCallOutputTokens(params));
+      live.onEvent({
+        type: "turn.metrics",
+        ...metrics,
+        ...live.timing.metrics(),
+      });
+    }
   }
   if (method === "item/completed") showCodexAsyncQuestion(live, rec);
   // Metadata and steps can arrive before the spawn. Create its row first.

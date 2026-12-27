@@ -18,6 +18,7 @@ import {
   watchChild,
   writeChild,
 } from "../../core/child";
+import { OutputTiming } from "../../core/outputTiming";
 import { isAgentToolName } from "../../core/preview";
 import { joinStreamText, snapshotRemainder } from "../../core/streamText";
 import type {
@@ -74,6 +75,7 @@ import {
   stringField,
   summarizeToolRequest,
   taskListFromTodos,
+  timeClaudeOutput,
   toClaudePermissionResult,
   toolKindFromName,
   toolResultsFromUserMessage,
@@ -173,6 +175,8 @@ type Live = {
   pendingAssistantBoundary: boolean;
   manualCompaction: boolean;
   compactionConfirmed: boolean;
+  /** When the current turn's model wrote. */
+  timing: OutputTiming;
 };
 
 type Resume = {
@@ -462,6 +466,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     pendingAssistantBoundary: false,
     manualCompaction: false,
     compactionConfirmed: false,
+    timing: new OutputTiming(),
   };
   liveRef.current = live;
 
@@ -544,6 +549,7 @@ async function runTurn(live: Live, input: SendTurnInput): Promise<void> {
   live.backgroundKey = "";
   live.taskNotes = [];
   live.turnResultSeen = false;
+  live.timing = new OutputTiming();
 
   const turnPromise = new Promise<void>((resolve, reject) => {
     live.turnDone = resolve;
@@ -651,6 +657,10 @@ function handleLine(sessionId: string, live: Live, line: string): void {
   if (live.manualCompaction && type !== "system" && type !== "result") {
     return;
   }
+
+  timeClaudeOutput(live.timing, rec, Date.now());
+  const firstOutput = live.timing.takeFirst();
+  if (firstOutput) live.onEvent(firstOutput);
 
   if (handleAgentLifecycle(live, rec)) return;
   if (type === "tool_progress") {
@@ -931,7 +941,12 @@ function handleResult(live: Live, rec: Record<string, unknown>): void {
     if (context) live.onEvent({ type: "context", ...context });
   }
   const metrics = turnMetricsFromResult(rec);
-  if (metrics) live.onEvent({ type: "turn.metrics", ...metrics });
+  if (metrics)
+    live.onEvent({
+      type: "turn.metrics",
+      ...metrics,
+      ...live.timing.metrics(),
+    });
 
   const result = turnStatusFromResult(rec);
   if (result.status === "failed" && result.error && !live.cancelled) {

@@ -152,6 +152,11 @@ export type HarnessEvent =
     }
   /** Context-window level after the harness's latest request. */
   | { type: "context"; used?: number; window?: number }
+  /**
+   * The model's first output of the turn, for adapters that see it before
+   * there is anything to show. Otherwise the first visible output counts.
+   */
+  | { type: "output.started"; at: number }
   /** Provider token accounting for the active user turn. */
   | ({ type: "turn.metrics" } & TurnMetrics);
 

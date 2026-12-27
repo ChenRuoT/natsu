@@ -11,6 +11,7 @@ import {
   writeChild,
 } from "../../core/child";
 import type { CommandContext, NativeCommand } from "../../core/nativeCommands";
+import { OutputTiming } from "../../core/outputTiming";
 import type {
   ApprovalDecision,
   CompactContextInput,
@@ -46,6 +47,7 @@ import {
   statusFromPiEvent,
   stringField,
   summarizeToolRequest,
+  timePiOutput,
   toolCallDeltaFromEvent,
   toolCallEndFromEvent,
   toolCallStartFromEvent,
@@ -112,6 +114,8 @@ type Live = {
   /** Reason the turn failed, held until we know it is not being retried. */
   turnError: string | null;
   turnUsage: PiTurnUsage;
+  /** When the current turn's model wrote. */
+  timing: OutputTiming;
 };
 
 type Resume = {
@@ -416,6 +420,7 @@ async function startLive(
     emittedReasoning: "",
     turnError: null,
     turnUsage: { done: {}, open: {} },
+    timing: new OutputTiming(),
   };
   liveRef.current = live;
 
@@ -492,6 +497,7 @@ async function runTurn(
   live.emittedReasoning = "";
   live.turnError = null;
   live.turnUsage = { done: {}, open: {} };
+  live.timing = new OutputTiming();
   live.toolsByIndex.clear();
   live.toolsById.clear();
   live.compacting = false;
@@ -756,8 +762,16 @@ function handleFrame(
 
   const context = contextFromUsage(rec, live.contextWindow);
   if (context) live.onEvent({ type: "context", ...context });
+  timePiOutput(live.timing, rec, Date.now());
+  const firstOutput = live.timing.takeFirst();
+  if (firstOutput) live.onEvent(firstOutput);
   const metrics = addPiTurnUsage(live.turnUsage, rec);
-  if (metrics) live.onEvent({ type: "turn.metrics", ...metrics });
+  if (metrics)
+    live.onEvent({
+      type: "turn.metrics",
+      ...metrics,
+      ...live.timing.metrics(),
+    });
 
   const delta = assistantDeltaFromEvent(rec);
   if (delta) {
