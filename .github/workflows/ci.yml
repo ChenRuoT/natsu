@@ -62,6 +62,39 @@ jobs:
         working-directory: mobile
       - run: npx vitest run --config mobile/vitest.config.ts
 
+  host-lint:
+    name: Host lint and hooks
+    needs: changes
+    if: needs.changes.outputs.host_lint == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Restore npm cache
+        id: npm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+      - run: npm ci
+      - name: Lint and format check
+        run: |
+          npm run lint
+          npm run format:check
+      - name: Validate Lefthook config
+        run: npx lefthook validate
+      - name: Save npm cache
+        if: github.ref == 'refs/heads/main' && steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.os == 'Windows' && '~\AppData\Local\npm-cache' || '~/.npm' }}
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
   host:
     needs: changes
     if: needs.changes.outputs.host == 'true'
@@ -85,11 +118,6 @@ jobs:
           key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           restore-keys: npm-${{ runner.os }}-
       - run: npm ci
-      - name: Lint and format check
-        if: runner.os == 'Linux'
-        run: |
-          npm run lint
-          npm run format:check
       - run: npm run test:host
       - run: node --test host/runtime-download.test.mjs
       - name: Restore pinned host runtimes
@@ -151,6 +179,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       host: ${{ steps.diff.outputs.host }}
+      host_lint: ${{ steps.diff.outputs.host_lint }}
       mobile: ${{ steps.diff.outputs.mobile }}
       links: ${{ steps.diff.outputs.links }}
     steps:
