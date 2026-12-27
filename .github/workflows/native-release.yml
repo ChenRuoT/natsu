@@ -73,21 +73,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Exclude Cargo and workspace from Windows Defender
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
-          try {
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $cargoHome -ErrorAction Stop
-          } catch {
-            Write-Warning "Could not add Windows Defender exclusions: $_"
-          }
-          try {
-            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction Stop
-          } catch {
-            Write-Warning "Could not disable Windows Defender real-time monitoring: $_"
-          }
       - uses: ./.github/actions/setup-rust
         with:
           targets: ${{ matrix.target }}
