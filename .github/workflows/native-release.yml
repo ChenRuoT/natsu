@@ -103,7 +103,7 @@ jobs:
         with:
           workspaces: crates/natsu-gpui
           shared-key: native-release-${{ matrix.target }}
-          save-if: ${{ matrix.target == 'x86_64-pc-windows-msvc' }}
+          save-if: false
       - name: Configure native channel and version
         shell: bash
         run: |

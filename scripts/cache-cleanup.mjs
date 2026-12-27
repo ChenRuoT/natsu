@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Plans and executes GitHub Actions cache cleanup for refs/heads/main,
-// refs/pull/*/merge and refs/tags/*. Keeps only active main cache families that
-// are accessed within the idle TTL, pruning retired families, stale entries,
-// superseded generations, closed PR caches, and release tag caches.
+// refs/pull/*/merge, refs/tags/*, and refs/heads/refs/tags/*. Keeps only active
+// main cache families that are accessed within the idle TTL, pruning retired
+// families, stale entries, superseded generations, closed PR caches, release
+// tag caches, and residual setup-zig-tarball-* caches on non-main refs.
 
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
@@ -10,8 +11,11 @@ import { fileURLToPath } from "node:url";
 
 export const MAIN_REF = "refs/heads/main";
 export const PR_REF_RE = /^refs\/pull\/(\d+)\/merge$/;
-// Only a re-run of the same tag could restore these.
-export const TAG_REF_RE = /^refs\/tags\/.+$/;
+// Only a re-run of the same tag could restore these (including workflow_dispatch
+// runs on tags, which GitHub Actions scopes under refs/heads/refs/tags/*).
+export const TAG_REF_RE = /^refs\/(?:heads\/refs\/)?tags\/.+$/;
+// Leaked caches from retired tooling that should be pruned on any non-main ref.
+export const RETIRED_NON_MAIN_KEY_PATTERNS = [/^setup-zig-tarball-.+$/];
 export const MIN_AGE_MS = 30 * 60 * 1000;
 export const DEFAULT_MAX_IDLE_DAYS = 5;
 export const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -66,6 +70,13 @@ export function isActiveMainFamily(family) {
   return ACTIVE_MAIN_FAMILY_PATTERNS.some((pattern) => pattern.test(family));
 }
 
+export function isRetiredNonMainKey(key) {
+  return (
+    typeof key === "string" &&
+    RETIRED_NON_MAIN_KEY_PATTERNS.some((pattern) => pattern.test(key))
+  );
+}
+
 export function parseMaxIdleDays(raw) {
   if (raw === undefined || raw === null || String(raw).trim() === "") {
     return DEFAULT_MAX_IDLE_DAYS;
@@ -104,6 +115,7 @@ export function planCacheCleanup(
   const mainCaches = [];
   const prCaches = [];
   const tagCaches = [];
+  const otherRefRetiredCaches = [];
   let otherRefCaches = 0;
 
   for (const cache of allCaches) {
@@ -122,6 +134,9 @@ export function planCacheCleanup(
       continue;
     }
     otherRefCaches += 1;
+    if (isRetiredNonMainKey(cache.key)) {
+      otherRefRetiredCaches.push(cache);
+    }
   }
 
   const groups = new Map();
@@ -230,6 +245,23 @@ export function planCacheCleanup(
   for (const { prNumber, cache } of prCaches) {
     const scope = `ref=${cache.ref}`;
     if (openPrNumbers.has(prNumber)) {
+      if (isRetiredNonMainKey(cache.key)) {
+        const createdMs = Date.parse(cache.created_at);
+        if (Number.isNaN(createdMs) || now - createdMs < minAgeMs) {
+          skippedRecent += 1;
+          events.push({
+            action: "skip",
+            scope,
+            reason:
+              "retired cache key on open PR, created within last 30 minutes or invalid created_at",
+            entry: cache,
+          });
+          continue;
+        }
+        retiredCandidates += 1;
+        toDelete.push({ scope, reason: "retired", entry: cache });
+        continue;
+      }
       openPrKept += 1;
       events.push({
         action: "keep",
@@ -274,6 +306,29 @@ export function planCacheCleanup(
     }
     tagCandidates += 1;
     toDelete.push({ scope, reason: "tag", entry: cache });
+  }
+
+  otherRefRetiredCaches.sort(
+    (a, b) =>
+      String(a.ref).localeCompare(String(b.ref)) || sortCachesNewestFirst(a, b),
+  );
+
+  for (const cache of otherRefRetiredCaches) {
+    const scope = `ref=${cache.ref}`;
+    const createdMs = Date.parse(cache.created_at);
+    if (Number.isNaN(createdMs) || now - createdMs < minAgeMs) {
+      skippedRecent += 1;
+      events.push({
+        action: "skip",
+        scope,
+        reason:
+          "retired cache key, created within last 30 minutes or invalid created_at",
+        entry: cache,
+      });
+      continue;
+    }
+    retiredCandidates += 1;
+    toDelete.push({ scope, reason: "retired", entry: cache });
   }
 
   return {
