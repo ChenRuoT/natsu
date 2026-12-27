@@ -740,10 +740,10 @@ impl Shell {
             .children(
                 [
                     ("New", "square-plus"),
-                    ("Board", "kanban"),
                     ("Inbox", "inbox"),
                     ("Notes", "note"),
                     ("Automations", "zap"),
+                    ("Board", "kanban"),
                 ]
                 .into_iter()
                 .filter(|(label, _)| match *label {

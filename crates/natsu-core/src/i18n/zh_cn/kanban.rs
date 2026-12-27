@@ -1,10 +1,8 @@
 //! Simplified Chinese translations for the GPUI Kanban board view.
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
-    ("Board", "看板"),
     ("To do", "待办"),
     ("In progress", "进行中"),
-    ("Review", "待审核"),
     ("Auto-run: On", "自动运行：开"),
     ("Auto-run: Off", "自动运行：关"),
     ("Max parallel", "最大并行数"),
@@ -23,8 +21,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Issue URL", "Issue 链接"),
     ("Enter a card title", "请输入卡片标题"),
     ("Drop a card here", "将卡片拖放到此处"),
-    ("Open session", "打开会话"),
-    ("Issue", "Issue"),
     ("{count} cards", "{count} 张卡片"),
     ("Add to board", "添加到看板"),
 ];
