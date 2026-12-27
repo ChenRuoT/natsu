@@ -87,13 +87,14 @@ define_class!(
 
         #[unsafe(method(webView:didFinishNavigation:))]
         unsafe fn did_finish(&self, web: &WKWebView, _: Option<&WKNavigation>) {
-            let url = unsafe { web.URL() }
+            let url = web
+                .URL()
                 .and_then(|u| u.absoluteString())
                 .map(|s| s.to_string())
                 .unwrap_or_default();
-            let title = unsafe { web.title() }.map(|t| t.to_string());
-            let can_go_back = unsafe { web.canGoBack() };
-            let can_go_forward = unsafe { web.canGoForward() };
+            let title = web.title().map(|t| t.to_string());
+            let can_go_back = web.canGoBack();
+            let can_go_forward = web.canGoForward();
             if let Ok(mut events) = self.ivars().events.lock() {
                 events.push(WebViewEvent::Loading(false));
                 if !url.is_empty() {
@@ -124,13 +125,13 @@ define_class!(
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         unsafe fn did_receive(&self, _: &WKUserContentController, message: &WKScriptMessage) {
             let body = unsafe { message.body() };
-            let description = body.description().to_string();
-            if let Some(parsed) = parse_picker_message(&description) {
-                if let Ok(mut events) = self.ivars().events.lock() {
-                    match parsed {
-                        PickerBridgeMessage::Picked(el) => events.push(WebViewEvent::Picked(el)),
-                        PickerBridgeMessage::Exited => events.push(WebViewEvent::PickerExited),
-                    }
+            if let Some(text) = body.downcast_ref::<NSString>()
+                && let Some(parsed) = parse_picker_message(&text.to_string())
+                && let Ok(mut events) = self.ivars().events.lock()
+            {
+                match parsed {
+                    PickerBridgeMessage::Picked(el) => events.push(WebViewEvent::Picked(el)),
+                    PickerBridgeMessage::Exited => events.push(WebViewEvent::PickerExited),
                 }
             }
         }
@@ -288,37 +289,29 @@ impl MacWebView {
             return;
         }
         self.pending_url = Some(url.to_owned());
-        if let Some(hosted) = &self.hosted {
-            unsafe {
-                if let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url)) {
-                    let req = NSURLRequest::requestWithURL(&ns_url);
-                    hosted.web.loadRequest(&req);
-                }
-            }
+        if let Some(hosted) = &self.hosted
+            && let Some(ns_url) = NSURL::URLWithString(&NSString::from_str(url))
+        {
+            let req = NSURLRequest::requestWithURL(&ns_url);
+            hosted.web.loadRequest(&req);
         }
     }
 
     pub(crate) fn go_back(&mut self) {
         if let Some(hosted) = &self.hosted {
-            unsafe {
-                hosted.web.goBack();
-            }
+            hosted.web.goBack();
         }
     }
 
     pub(crate) fn go_forward(&mut self) {
         if let Some(hosted) = &self.hosted {
-            unsafe {
-                hosted.web.goForward();
-            }
+            hosted.web.goForward();
         }
     }
 
     pub(crate) fn reload(&mut self) {
         if let Some(hosted) = &self.hosted {
-            unsafe {
-                hosted.web.reload();
-            }
+            hosted.web.reload();
         }
     }
 

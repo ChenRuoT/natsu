@@ -43,11 +43,11 @@ pub(crate) struct WindowsWebView {
     config: WebViewConfig,
     events: Arc<Mutex<Vec<WebViewEvent>>>,
     pending_url: Option<String>,
-    picker_active: bool,
+    _picker_active: bool,
     profile_dir: PathBuf,
     loader_available: bool,
     availability: Option<String>,
-    hwnd: Option<isize>,
+    _hwnd: Option<isize>,
 }
 
 impl WindowsWebView {
@@ -69,11 +69,11 @@ impl WindowsWebView {
             config,
             events: Arc::new(Mutex::new(Vec::new())),
             pending_url: None,
-            picker_active: false,
+            _picker_active: false,
             profile_dir,
             loader_available,
             availability,
-            hwnd: None,
+            _hwnd: None,
         }
     }
 
@@ -92,7 +92,7 @@ impl WindowsWebView {
             return;
         };
         if let RawWindowHandle::Win32(win32) = handle.as_raw() {
-            self.hwnd = Some(win32.hwnd.get());
+            self._hwnd = Some(win32.hwnd.get());
         }
         let _ = std::fs::create_dir_all(&self.profile_dir);
         let _ = self.loader_available;
@@ -125,7 +125,7 @@ impl WindowsWebView {
     }
 
     pub(crate) fn set_picker_active(&mut self, active: bool) {
-        self.picker_active = active;
+        self._picker_active = active;
         let _script = if active {
             PICKER_ACTIVATE_JS
         } else {
