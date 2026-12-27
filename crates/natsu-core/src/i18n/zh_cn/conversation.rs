@@ -20,6 +20,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Limit has reset", "限制已重置"),
     ("Allow for this session", "本次会话内允许"),
     ("Allow once", "允许一次"),
+    ("Use for new chats too", "也用于新会话"),
+    ("New chats start with {access}.", "新会话的默认访问权限为“{access}”。"),
     ("Run a command?", "运行命令？"),
     ("Change files?", "修改文件？"),
     ("Allow additional permissions?", "允许额外的权限？"),

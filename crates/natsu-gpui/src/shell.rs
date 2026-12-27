@@ -13191,7 +13191,7 @@ mod tests {
             bind_keys(cx);
             cx.set_reduce_motion(true);
             cx.set_global(crate::settings::Preferences::default());
-            crate::conversation::remember_access(
+            crate::conversation::set_default_access(
                 natsu_core::agent::AccessMode::from_id("auto"),
                 cx,
             );

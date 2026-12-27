@@ -135,7 +135,6 @@ impl Shell {
         let store = self.store.clone();
         let mut choice = launch.clone();
         let attachments = std::mem::take(&mut choice.attachments);
-        crate::conversation::remember_access(choice.access, cx);
         crate::pickers::remember_model(choice.kind, choice.model.clone(), cx);
         let account = crate::accounts::get(cx)
             .map(|a| a.read(cx).selected(launch.kind, &launch.cwd))
@@ -198,5 +197,41 @@ impl Shell {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use natsu_core::agent::AccessMode;
+
+    #[gpui::test]
+    fn sending_with_another_access_leaves_the_default_alone(cx: &mut TestAppContext) {
+        let (window, _, _) = super::super::tests::window(cx);
+        cx.update(|cx| cx.set_global(crate::settings::Preferences::default()));
+        window
+            .update(cx, |shell, window, cx| {
+                let mut launch = shell.quick_choice(cx);
+                assert_eq!(launch.access, AccessMode::Supervised);
+                launch.access = AccessMode::FullAccess;
+                launch.prompt = "/draft fix the build".into();
+                launch.foreground = false;
+                shell.quick.last = Some(launch.clone());
+                shell.launch_quick_composer(launch, window, cx);
+                assert_eq!(shell.quick_choice(cx).access, AccessMode::Supervised);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                let new = shell.sessions[&shell.order[0]].read(cx);
+                assert_eq!(new.settings.access, AccessMode::FullAccess);
+                assert_eq!(
+                    crate::conversation::default_access(cx),
+                    AccessMode::Supervised
+                );
+                assert_eq!(shell.workspace.preferences.default_access, None);
+            })
+            .unwrap();
     }
 }
