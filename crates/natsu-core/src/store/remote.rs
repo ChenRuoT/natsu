@@ -9,12 +9,12 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const PROJECTS: &str = "remote-projects.v2";
 const SESSIONS: &str = "remote-sessions.v1";
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteProject {
     pub key: String,
@@ -24,7 +24,7 @@ pub struct RemoteProject {
 }
 
 /// Local bytes needed to retry the same journaled attachment references.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteUpload {
     pub command_id: String,
@@ -33,7 +33,7 @@ pub struct RemoteUpload {
     pub size: u64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RemoteSession {
     pub summary: Session,
     pub project: RemoteProject,
@@ -53,6 +53,26 @@ pub struct RemoteSession {
     pub running: bool,
     #[serde(default)]
     pub needs_input: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteSessionSummary {
+    pub summary: Session,
+    pub running: bool,
+    pub needs_input: bool,
+    pub draft: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteProjectSyncResult {
+    pub summaries: Vec<RemoteSessionSummary>,
+    pub retained_ids: HashSet<i64>,
+}
+
+struct ReconciledRemoteEntry {
+    remote: RemoteSession,
+    changed: bool,
+    settings_to_save: Option<Settings>,
 }
 impl RemoteSession {
     pub fn machine(&self, client: &Connections) -> Result<Machine, String> {
@@ -105,6 +125,53 @@ fn adopt_host_configuration(settings: &mut Settings, host: Settings) {
     settings.thinking = host.thinking;
     settings.worktree_cwd = host.worktree_cwd;
     settings.revision = settings.revision.saturating_add(1);
+}
+
+fn merge_remote_sessions(
+    mut legacy: BTreeMap<i64, RemoteSession>,
+    hidden: &HashSet<i64>,
+    stored: BTreeMap<i64, RemoteSession>,
+) -> BTreeMap<i64, RemoteSession> {
+    legacy.retain(|id, _| !hidden.contains(id));
+    let mut legacy_by_host: HashMap<(String, String), i64> = HashMap::new();
+    for remote in legacy.values() {
+        if remote.summary.id >= 0 {
+            if let Some(host) = &remote.session_id {
+                legacy_by_host
+                    .entry((remote.project.environment_id.clone(), host.clone()))
+                    .or_insert(remote.summary.id);
+            }
+        }
+    }
+    for (id, mut saved) in stored {
+        let canonical = saved
+            .session_id
+            .as_ref()
+            .and_then(|host| {
+                legacy_by_host
+                    .get(&(saved.project.environment_id.clone(), host.clone()))
+                    .copied()
+            })
+            .unwrap_or(id);
+        saved.summary.id = canonical;
+        legacy.insert(canonical, saved);
+    }
+    legacy
+}
+
+fn retain_remote_session(
+    remote: &RemoteSession,
+    project: &RemoteProject,
+    live_host_ids: &HashSet<&str>,
+) -> bool {
+    remote.project.environment_id != project.environment_id
+        || remote.project.project_id != project.project_id
+        || remote
+            .session_id
+            .as_deref()
+            .is_none_or(|id| live_host_ids.contains(id))
+        || !remote.outbox.is_empty()
+        || !remote.uploads.is_empty()
 }
 
 impl Store {
@@ -162,25 +229,9 @@ impl Store {
     }
     fn remote_sessions(&self) -> Result<BTreeMap<i64, RemoteSession>, String> {
         let hidden = self.hidden_legacy_remote_sessions()?;
-        let mut sessions = self.legacy_remote_sessions()?;
-        sessions.retain(|id, _| !hidden.contains(id));
-        for (id, mut saved) in self.stored_remote_sessions()? {
-            let canonical = saved
-                .session_id
-                .as_ref()
-                .and_then(|host| {
-                    sessions.values().find(|legacy| {
-                        legacy.summary.id >= 0
-                            && legacy.project.environment_id == saved.project.environment_id
-                            && legacy.session_id.as_ref() == Some(host)
-                    })
-                })
-                .map(|legacy| legacy.summary.id)
-                .unwrap_or(id);
-            saved.summary.id = canonical;
-            sessions.insert(canonical, saved);
-        }
-        Ok(sessions)
+        let legacy = self.legacy_remote_sessions()?;
+        let stored = self.stored_remote_sessions()?;
+        Ok(merge_remote_sessions(legacy, &hidden, stored))
     }
     pub fn remote_session(&self, id: i64) -> Result<Option<RemoteSession>, String> {
         let mut stored = self.stored_remote_sessions()?;
@@ -305,16 +356,8 @@ impl Store {
     ) -> Result<(), String> {
         let mut sessions = self.remote_sessions()?;
         let before: std::collections::HashSet<_> = sessions.keys().copied().collect();
-        sessions.retain(|_, remote| {
-            remote.project.environment_id != project.environment_id
-                || remote.project.project_id != project.project_id
-                || remote
-                    .session_id
-                    .as_ref()
-                    .is_none_or(|id| live_host_ids.contains(id))
-                || !remote.outbox.is_empty()
-                || !remote.uploads.is_empty()
-        });
+        let live_refs: HashSet<&str> = live_host_ids.iter().map(String::as_str).collect();
+        sessions.retain(|_, remote| retain_remote_session(remote, project, &live_refs));
         self.hide_legacy_remote_sessions(
             before.into_iter().filter(|id| !sessions.contains_key(id)),
         )?;
@@ -322,6 +365,245 @@ impl Store {
             SESSIONS,
             &serde_json::to_string(&sessions).map_err(|e| e.to_string())?,
         )
+    }
+
+    fn has_remote_agent_settings(&self, id: i64) -> Result<bool, String> {
+        if self.setting(&format!("remote-agent:{id}"))?.is_some() {
+            return Ok(true);
+        }
+        if id < 0 || self.shared.is_none() {
+            return Ok(false);
+        }
+        Ok(self.shared_agent(id)?.is_some())
+    }
+
+    fn remote_agent_settings_for_reconcile(&self, id: i64) -> Result<Option<Settings>, String> {
+        if let Some(raw) = self.setting(&format!("remote-agent:{id}"))? {
+            return serde_json::from_str(&raw)
+                .map(Some)
+                .map_err(|e| format!("Cannot read remote settings: {e}"));
+        }
+        if id < 0 || self.shared.is_none() {
+            return Ok(None);
+        }
+        let mut settings = self.shared_agent(id)?;
+        if let Some(settings) = settings.as_mut() {
+            if settings.worktree_cwd.is_none() {
+                settings.worktree_cwd = self.legacy_remote_worktree(id)?;
+            }
+        }
+        Ok(settings)
+    }
+
+    fn reconcile_remote_summary(
+        &self,
+        project: &RemoteProject,
+        value: &Value,
+        id: i64,
+        prior: Option<&RemoteSession>,
+        queued_settings: Option<&Settings>,
+    ) -> Result<ReconciledRemoteEntry, String> {
+        let host = value.get("session").unwrap_or(value);
+        let host_id = host["id"]
+            .as_str()
+            .ok_or("Host session identity is missing")?;
+        let summary = Session {
+            id,
+            title: host["title"].as_str().unwrap_or("Remote session").into(),
+            provider: host["harness"].as_str().unwrap_or("codex").into(),
+            cwd: project.key.clone(),
+            provider_id: host["providerSessionId"].as_str().map(str::to_owned),
+            has_messages: host
+                .get("blocks")
+                .and_then(Value::as_array)
+                .is_none_or(|b| !b.is_empty()),
+            updated_at: value["updatedAt"].as_u64().unwrap_or(0),
+            archived: value["archived"].as_bool().unwrap_or(false),
+            pinned: value["pinned"].as_bool().unwrap_or(false),
+            work_item: host
+                .get("linkedWorkItem")
+                .filter(|v| !v.is_null())
+                .and_then(|v| serde_json::from_value(v.clone()).ok()),
+        };
+        let full_snapshot = value.get("session").is_some_and(Value::is_object);
+        let mut settings_to_save = None;
+        let configuration = if full_snapshot {
+            let imported = host_settings(project, host);
+            let configuration = Some(crate::remote::protocol::settings_configuration(
+                &summary.provider,
+                &imported,
+            ));
+            let existing = match queued_settings {
+                Some(settings) => Some(settings.clone()),
+                None => self.remote_agent_settings_for_reconcile(id)?,
+            };
+            match existing {
+                None => settings_to_save = Some(imported),
+                Some(mut settings) => {
+                    let pending = prior.is_some_and(|remote| {
+                        !remote.outbox.is_empty() || !remote.uploads.is_empty()
+                    });
+                    let local = crate::remote::protocol::settings_configuration(
+                        &summary.provider,
+                        &settings,
+                    );
+                    let unchanged = prior
+                        .and_then(|remote| remote.configuration.as_ref())
+                        .map_or(settings.revision == 0, |baseline| baseline == &local);
+                    if !pending
+                        && unchanged
+                        && (configuration.as_ref() != Some(&local)
+                            || settings.worktree_cwd != imported.worktree_cwd)
+                    {
+                        adopt_host_configuration(&mut settings, imported);
+                        settings_to_save = Some(settings);
+                    }
+                }
+            }
+            configuration
+        } else {
+            if queued_settings.is_none() && !self.has_remote_agent_settings(id)? {
+                settings_to_save = Some(host_settings(project, host));
+            }
+            prior.and_then(|remote| remote.configuration.clone())
+        };
+        let remote = RemoteSession {
+            summary,
+            project: project.clone(),
+            session_id: Some(host_id.into()),
+            outbox: prior.map(|r| r.outbox.clone()).unwrap_or_default(),
+            uploads: prior.map(|r| r.uploads.clone()).unwrap_or_default(),
+            rejected: prior.and_then(|remote| remote.rejected.clone()),
+            configuration,
+            running: value["status"] == "running",
+            needs_input: host["needsInput"] == true
+                || host["pendingQuestion"].is_object()
+                || host["blocks"].as_array().is_some_and(|blocks| {
+                    blocks.iter().any(|b| {
+                        b["approval"].is_object()
+                            && b["approval"].get("decided").is_none_or(Value::is_null)
+                    })
+                }),
+        };
+        let changed = prior != Some(&remote);
+        Ok(ReconciledRemoteEntry {
+            remote,
+            changed,
+            settings_to_save,
+        })
+    }
+
+    pub fn sync_remote_project_summaries(
+        &self,
+        project: &RemoteProject,
+        values: &[Value],
+    ) -> Result<RemoteProjectSyncResult, String> {
+        let mut hidden = self.hidden_legacy_remote_sessions()?;
+        let legacy = self.legacy_remote_sessions()?;
+        let stored = self.stored_remote_sessions()?;
+        let mut sessions = merge_remote_sessions(legacy, &hidden, stored);
+
+        let live_host_ids: HashSet<&str> = values
+            .iter()
+            .filter_map(|value| value.get("session").unwrap_or(value)["id"].as_str())
+            .collect();
+        let before_len = sessions.len();
+        let mut removed_legacy = Vec::new();
+        sessions.retain(|&id, remote| {
+            let keep = retain_remote_session(remote, project, &live_host_ids);
+            if !keep && id >= 0 {
+                removed_legacy.push(id);
+            }
+            keep
+        });
+        let mut sessions_changed = sessions.len() != before_len;
+        let mut hidden_changed = false;
+        for id in removed_legacy {
+            hidden_changed |= hidden.insert(id);
+        }
+
+        let mut id_by_host: HashMap<(String, String), i64> = HashMap::with_capacity(sessions.len());
+        for (&id, remote) in &sessions {
+            if let Some(host_id) = &remote.session_id {
+                id_by_host
+                    .entry((remote.project.environment_id.clone(), host_id.clone()))
+                    .or_insert(id);
+            }
+        }
+
+        let mut summaries = Vec::with_capacity(values.len());
+        let mut agent_writes: BTreeMap<i64, Settings> = BTreeMap::new();
+        for value in values {
+            let host = value.get("session").unwrap_or(value);
+            let host_id = host["id"]
+                .as_str()
+                .ok_or("Host session identity is missing")?;
+            let id = id_by_host
+                .get(&(project.environment_id.clone(), host_id.to_owned()))
+                .copied()
+                .unwrap_or_else(|| {
+                    -shared::handle(&format!("remote:{}:{host_id}", project.environment_id))
+                });
+            let entry = self.reconcile_remote_summary(
+                project,
+                value,
+                id,
+                sessions.get(&id),
+                agent_writes.get(&id),
+            )?;
+            if let Some(settings) = entry.settings_to_save {
+                agent_writes.insert(id, settings);
+            }
+            summaries.push(RemoteSessionSummary {
+                summary: entry.remote.summary.clone(),
+                running: entry.remote.running,
+                needs_input: entry.remote.needs_input,
+                draft: value["draft"] == true,
+            });
+            if entry.changed {
+                sessions_changed = true;
+                sessions.insert(id, entry.remote);
+                id_by_host
+                    .entry((project.environment_id.clone(), host_id.to_owned()))
+                    .or_insert(id);
+            }
+        }
+
+        let retained_ids: HashSet<i64> = sessions
+            .iter()
+            .filter(|(_, remote)| remote.summary.cwd == project.key)
+            .map(|(&id, _)| id)
+            .collect();
+
+        if sessions_changed || hidden_changed || !agent_writes.is_empty() {
+            let mut writes = Vec::with_capacity(
+                agent_writes.len() + usize::from(sessions_changed) + usize::from(hidden_changed),
+            );
+            for (id, settings) in &agent_writes {
+                writes.push((
+                    format!("remote-agent:{id}"),
+                    serde_json::to_string(settings).map_err(|e| e.to_string())?,
+                ));
+            }
+            if hidden_changed {
+                writes.push((
+                    super::remote_legacy::HIDDEN.into(),
+                    serde_json::to_string(&hidden).map_err(|e| e.to_string())?,
+                ));
+            }
+            if sessions_changed {
+                writes.push((
+                    SESSIONS.into(),
+                    serde_json::to_string(&sessions).map_err(|e| e.to_string())?,
+                ));
+            }
+            self.save_settings_batch(&writes)?;
+        }
+
+        Ok(RemoteProjectSyncResult {
+            summaries,
+            retained_ids,
+        })
     }
 
     pub fn register_remote_summary(
@@ -344,91 +626,21 @@ impl Store {
                 || -shared::handle(&format!("remote:{}:{host_id}", project.environment_id)),
                 |r| r.summary.id,
             );
-        let prior = sessions.remove(&id);
-        let summary = Session {
-            id,
-            title: host["title"].as_str().unwrap_or("Remote session").into(),
-            provider: host["harness"].as_str().unwrap_or("codex").into(),
-            cwd: project.key.clone(),
-            provider_id: host["providerSessionId"].as_str().map(str::to_owned),
-            has_messages: host
-                .get("blocks")
-                .and_then(Value::as_array)
-                .is_none_or(|b| !b.is_empty()),
-            updated_at: value["updatedAt"].as_u64().unwrap_or(0),
-            archived: value["archived"].as_bool().unwrap_or(false),
-            pinned: value["pinned"].as_bool().unwrap_or(false),
-            work_item: host
-                .get("linkedWorkItem")
-                .filter(|v| !v.is_null())
-                .and_then(|v| serde_json::from_value(v.clone()).ok()),
-        };
-        let imported = host_settings(project, host);
-        let full_snapshot = value.get("session").is_some_and(Value::is_object);
-        let configuration = if full_snapshot {
-            Some(crate::remote::protocol::settings_configuration(
-                &summary.provider,
-                &imported,
-            ))
-        } else {
-            prior
-                .as_ref()
-                .and_then(|remote| remote.configuration.clone())
-        };
-        let existing = self.agent_settings(id)?;
-        let mut settings_to_save = None;
-        match existing {
-            None => settings_to_save = Some(imported),
-            Some(mut settings) if full_snapshot => {
-                let pending = prior
-                    .as_ref()
-                    .is_some_and(|remote| !remote.outbox.is_empty() || !remote.uploads.is_empty());
-                let local =
-                    crate::remote::protocol::settings_configuration(&summary.provider, &settings);
-                let unchanged = prior
-                    .as_ref()
-                    .and_then(|remote| remote.configuration.as_ref())
-                    .map_or(settings.revision == 0, |baseline| baseline == &local);
-                if !pending
-                    && unchanged
-                    && (configuration.as_ref() != Some(&local)
-                        || settings.worktree_cwd != imported.worktree_cwd)
-                {
-                    adopt_host_configuration(&mut settings, imported);
-                    settings_to_save = Some(settings);
-                }
-            }
-            _ => {}
+        let entry = self.reconcile_remote_summary(project, value, id, sessions.get(&id), None)?;
+        let summary = entry.remote.summary.clone();
+        sessions.insert(id, entry.remote);
+        let mut writes = Vec::with_capacity(2);
+        if let Some(settings) = entry.settings_to_save {
+            writes.push((
+                format!("remote-agent:{id}"),
+                serde_json::to_string(&settings).map_err(|e| e.to_string())?,
+            ));
         }
-        if let Some(settings) = settings_to_save {
-            self.save_agent_settings(id, &settings)?;
-        }
-        let remote = RemoteSession {
-            summary: summary.clone(),
-            project: project.clone(),
-            session_id: Some(host_id.into()),
-            outbox: prior.as_ref().map(|r| r.outbox.clone()).unwrap_or_default(),
-            uploads: prior
-                .as_ref()
-                .map(|r| r.uploads.clone())
-                .unwrap_or_default(),
-            rejected: prior.as_ref().and_then(|remote| remote.rejected.clone()),
-            configuration,
-            running: value["status"] == "running",
-            needs_input: host["needsInput"] == true
-                || host["pendingQuestion"].is_object()
-                || host["blocks"].as_array().is_some_and(|blocks| {
-                    blocks.iter().any(|b| {
-                        b["approval"].is_object()
-                            && b["approval"].get("decided").is_none_or(Value::is_null)
-                    })
-                }),
-        };
-        sessions.insert(id, remote);
-        self.save_setting(
-            SESSIONS,
-            &serde_json::to_string(&sessions).map_err(|e| e.to_string())?,
-        )?;
+        writes.push((
+            SESSIONS.into(),
+            serde_json::to_string(&sessions).map_err(|e| e.to_string())?,
+        ));
+        self.save_settings_batch(&writes)?;
         Ok(summary)
     }
     pub fn project_remote_history(
@@ -690,6 +902,376 @@ mod tests {
         assert!(store
             .create("codex", "remote://env//server/share/repo")
             .is_ok());
+    }
+
+    fn list_summary(id: &str, title: &str, updated_at: u64, status: &str, draft: bool) -> Value {
+        json!({
+            "id": id,
+            "title": title,
+            "harness": "codex",
+            "model": "codex:live-model",
+            "runtimeMode": "auto",
+            "cwd": "/host/repo",
+            "updatedAt": updated_at,
+            "status": status,
+            "archived": false,
+            "pinned": false,
+            "draft": draft,
+            "needsInput": false,
+        })
+    }
+
+    #[test]
+    fn sync_prunes_deleted_sessions_while_retaining_drafts_pending_and_other_projects() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_natsu(&dir.path().join("natsu.db")).unwrap();
+        let project = project(&store, "env");
+        let blank = store.create("codex", &project.key).unwrap();
+        let gone = store
+            .register_remote_summary(&project, &list_summary("gone", "Gone", 10, "idle", false))
+            .unwrap();
+        let pending_outbox = store
+            .register_remote_summary(
+                &project,
+                &list_summary("pending-outbox", "Outbox", 11, "idle", false),
+            )
+            .unwrap();
+        let mut binding = store.remote_session(pending_outbox.id).unwrap().unwrap();
+        binding.outbox.push(json!({"commandId": "keep-outbox"}));
+        store.save_remote_session(&binding).unwrap();
+
+        let pending_upload = store
+            .register_remote_summary(
+                &project,
+                &list_summary("pending-upload", "Upload", 12, "idle", false),
+            )
+            .unwrap();
+        let mut upload_binding = store.remote_session(pending_upload.id).unwrap().unwrap();
+        upload_binding.uploads.push(RemoteUpload {
+            command_id: "cmd-upload".into(),
+            id: "u1".into(),
+            path: dir.path().join("photo.png"),
+            size: 16,
+        });
+        store.save_remote_session(&upload_binding).unwrap();
+
+        let present = store
+            .register_remote_summary(
+                &project,
+                &list_summary("present", "Present", 13, "idle", false),
+            )
+            .unwrap();
+        let other = self::project(&store, "other-env");
+        let elsewhere = store
+            .register_remote_summary(&other, &list_summary("gone", "Other", 14, "idle", false))
+            .unwrap();
+
+        let values = vec![
+            json!({
+                "id": "present",
+                "title": "Present Updated",
+                "harness": "codex",
+                "model": "codex:live-model",
+                "runtimeMode": "auto",
+                "cwd": "/host/repo",
+                "updatedAt": 20,
+                "status": "running",
+                "archived": false,
+                "pinned": true,
+                "draft": true,
+                "needsInput": true,
+            }),
+            list_summary("fresh", "Fresh", 21, "idle", false),
+        ];
+
+        let synced = store
+            .sync_remote_project_summaries(&project, &values)
+            .unwrap();
+        assert_eq!(synced.summaries.len(), 2);
+        assert_eq!(synced.summaries[0].summary.id, present.id);
+        assert_eq!(synced.summaries[0].summary.title, "Present Updated");
+        assert!(synced.summaries[0].summary.pinned);
+        assert!(synced.summaries[0].running);
+        assert!(synced.summaries[0].needs_input);
+        assert!(synced.summaries[0].draft);
+        assert!(!synced.summaries[1].running);
+        assert!(!synced.summaries[1].needs_input);
+        assert!(!synced.summaries[1].draft);
+
+        let fresh_id = synced.summaries[1].summary.id;
+        assert!(store.remote_session(gone.id).unwrap().is_none());
+        for id in [
+            blank.id,
+            pending_outbox.id,
+            pending_upload.id,
+            present.id,
+            fresh_id,
+        ] {
+            assert!(synced.retained_ids.contains(&id));
+            assert!(store.remote_session(id).unwrap().is_some());
+        }
+        assert!(!synced.retained_ids.contains(&gone.id));
+        assert!(!synced.retained_ids.contains(&elsewhere.id));
+        assert!(store.remote_session(elsewhere.id).unwrap().is_some());
+    }
+
+    #[test]
+    fn sync_idle_performs_zero_writes_and_delta_commits_once_in_both_store_modes() {
+        for shared_mode in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("natsu.db");
+            let store = if shared_mode {
+                Store::open_natsu(&path).unwrap()
+            } else {
+                Store::open(&path).unwrap()
+            };
+            let project = project(&store, "env");
+            let mut values: Vec<Value> = (0..100)
+                .map(|i| {
+                    list_summary(
+                        &format!("s-{i:03}"),
+                        &format!("Session {i}"),
+                        100 + i,
+                        "idle",
+                        i % 10 == 0,
+                    )
+                })
+                .collect();
+
+            let total_changes = |store: &Store| -> u64 {
+                if shared_mode {
+                    store
+                        .shared
+                        .as_ref()
+                        .unwrap()
+                        .extras_db()
+                        .unwrap()
+                        .total_changes()
+                } else {
+                    store.conn.total_changes()
+                }
+            };
+
+            // Initial sync adds 100 sessions (1 remote-sessions.v1 + 100 remote-agent:{id}) in 1 transaction.
+            let before_initial = total_changes(&store);
+            let initial = store
+                .sync_remote_project_summaries(&project, &values)
+                .unwrap();
+            assert_eq!(initial.summaries.len(), 100);
+            assert_eq!(initial.retained_ids.len(), 100);
+            assert_eq!(total_changes(&store) - before_initial, 101);
+
+            // Idle sync with 100 unchanged sessions performs zero SQLite writes.
+            let before_idle = total_changes(&store);
+            let idle = store
+                .sync_remote_project_summaries(&project, &values)
+                .unwrap();
+            assert_eq!(total_changes(&store) - before_idle, 0);
+            assert_eq!(idle, initial);
+
+            // Updating 5 existing sessions performs a single remote-sessions.v1 write (delta == 1).
+            for (i, item) in values.iter_mut().take(5).enumerate() {
+                item["title"] = json!(format!("Updated {i}"));
+                item["updatedAt"] = json!(500 + i as u64);
+                item["status"] = json!("running");
+            }
+            let before_delta = total_changes(&store);
+            let delta = store
+                .sync_remote_project_summaries(&project, &values)
+                .unwrap();
+            assert_eq!(total_changes(&store) - before_delta, 1);
+            assert_eq!(delta.summaries[0].summary.title, "Updated 0");
+            assert!(delta.summaries[0].running);
+            assert_eq!(delta.retained_ids.len(), 100);
+
+            // Follow-up idle sync again performs zero writes.
+            let before_idle_again = total_changes(&store);
+            let idle_again = store
+                .sync_remote_project_summaries(&project, &values)
+                .unwrap();
+            assert_eq!(total_changes(&store) - before_idle_again, 0);
+            assert_eq!(idle_again, delta);
+        }
+    }
+
+    #[test]
+    fn sync_failed_write_preserves_cache_and_is_retryable() {
+        for shared_mode in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("natsu.db");
+            let store = if shared_mode {
+                Store::open_natsu(&path).unwrap()
+            } else {
+                Store::open(&path).unwrap()
+            };
+            let project = project(&store, "env");
+            let initial = vec![list_summary("s-1", "Original", 10, "idle", false)];
+            let first = store
+                .sync_remote_project_summaries(&project, &initial)
+                .unwrap();
+            let id = first.summaries[0].summary.id;
+            let before_raw = store.setting(SESSIONS).unwrap();
+
+            let updated = vec![
+                list_summary("s-1", "Changed", 20, "running", false),
+                list_summary("s-2", "New", 21, "idle", false),
+            ];
+            if shared_mode {
+                store
+                    .shared
+                    .as_ref()
+                    .unwrap()
+                    .extras_db()
+                    .unwrap()
+                    .execute_batch("PRAGMA query_only=ON")
+                    .unwrap();
+            } else {
+                store.conn.execute_batch("PRAGMA query_only=ON").unwrap();
+            }
+            assert!(store
+                .sync_remote_project_summaries(&project, &updated)
+                .is_err());
+            assert_eq!(store.setting(SESSIONS).unwrap(), before_raw);
+            assert_eq!(
+                store.remote_session(id).unwrap().unwrap().summary.title,
+                "Original"
+            );
+
+            if shared_mode {
+                store
+                    .shared
+                    .as_ref()
+                    .unwrap()
+                    .extras_db()
+                    .unwrap()
+                    .execute_batch("PRAGMA query_only=OFF")
+                    .unwrap();
+            } else {
+                store.conn.execute_batch("PRAGMA query_only=OFF").unwrap();
+            }
+            let retried = store
+                .sync_remote_project_summaries(&project, &updated)
+                .unwrap();
+            assert_eq!(retried.summaries.len(), 2);
+            assert_eq!(
+                store.remote_session(id).unwrap().unwrap().summary.title,
+                "Changed"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "manual benchmark; run with -- --ignored --nocapture"]
+    fn bench_sync_remote_project_summaries_vs_legacy() {
+        use std::time::{Duration, Instant};
+
+        fn percentile(samples: &mut [Duration], num: usize, den: usize) -> f64 {
+            samples.sort_unstable();
+            let idx = (samples.len().saturating_sub(1) * num) / den;
+            samples[idx].as_secs_f64() * 1000.0
+        }
+
+        fn run_legacy(store: &Store, project: &RemoteProject, values: &[Value]) {
+            let host_ids: HashSet<String> = values
+                .iter()
+                .filter_map(|v| v["id"].as_str().map(str::to_owned))
+                .collect();
+            store.prune_remote_sessions(project, &host_ids).unwrap();
+            for value in values {
+                let summary = store.register_remote_summary(project, value).unwrap();
+                let _ = store.remote_session(summary.id).unwrap().unwrap();
+            }
+            let _retained: HashSet<i64> = store
+                .sessions()
+                .unwrap()
+                .iter()
+                .filter(|s| s.cwd == project.key)
+                .map(|s| s.id)
+                .collect();
+        }
+
+        for shared_mode in [true, false] {
+            let mode = if shared_mode { "open_natsu" } else { "open" };
+            for n in [20usize, 50, 100] {
+                let dir = tempfile::tempdir().unwrap();
+                let path = dir.path().join("bench.db");
+                let store = if shared_mode {
+                    Store::open_natsu(&path).unwrap()
+                } else {
+                    Store::open(&path).unwrap()
+                };
+                for i in 0..200 {
+                    let _ = store.create("codex", &format!("/local/work/{}", i % 5));
+                }
+                let project = project(&store, "env");
+                let mut values: Vec<Value> = (0..n)
+                    .map(|i| {
+                        list_summary(
+                            &format!("sess-{i:03}"),
+                            &format!("Session {i}"),
+                            1000 + i as u64,
+                            "idle",
+                            false,
+                        )
+                    })
+                    .collect();
+                store
+                    .sync_remote_project_summaries(&project, &values)
+                    .unwrap();
+
+                let changes = |s: &Store| -> u64 {
+                    if shared_mode {
+                        s.shared
+                            .as_ref()
+                            .unwrap()
+                            .extras_db()
+                            .unwrap()
+                            .total_changes()
+                    } else {
+                        s.conn.total_changes()
+                    }
+                };
+
+                for (label, changed_count) in [("idle", 0usize), ("delta5", 5usize), ("full", n)] {
+                    let mut legacy_times = Vec::new();
+                    let mut legacy_changes = 0u64;
+                    let mut batched_times = Vec::new();
+                    let mut batched_changes = 0u64;
+
+                    for iter in 0..5u64 {
+                        for (i, item) in values.iter_mut().take(changed_count).enumerate() {
+                            item["updatedAt"] = json!(2000 + iter * 1000 + i as u64);
+                            item["title"] = json!(format!("Legacy {iter}-{i}"));
+                        }
+                        let c0 = changes(&store);
+                        let t0 = Instant::now();
+                        run_legacy(&store, &project, &values);
+                        legacy_times.push(t0.elapsed());
+                        legacy_changes = changes(&store) - c0;
+
+                        for (i, item) in values.iter_mut().take(changed_count).enumerate() {
+                            item["updatedAt"] = json!(50000 + iter * 1000 + i as u64);
+                            item["title"] = json!(format!("Batched {iter}-{i}"));
+                        }
+                        let c1 = changes(&store);
+                        let t1 = Instant::now();
+                        let _ = store
+                            .sync_remote_project_summaries(&project, &values)
+                            .unwrap();
+                        batched_times.push(t1.elapsed());
+                        batched_changes = changes(&store) - c1;
+                    }
+
+                    let legacy_p50 = percentile(&mut legacy_times, 1, 2);
+                    let legacy_p95 = percentile(&mut legacy_times, 95, 100);
+                    let batched_p50 = percentile(&mut batched_times, 1, 2);
+                    let batched_p95 = percentile(&mut batched_times, 95, 100);
+                    eprintln!(
+                        "[{mode}] N={n:3} {label:6} | legacy p50={legacy_p50:7.2}ms p95={legacy_p95:7.2}ms writes={legacy_changes:3} | batched p50={batched_p50:6.2}ms p95={batched_p95:6.2}ms writes={batched_changes:3}"
+                    );
+                }
+            }
+        }
     }
 }
 

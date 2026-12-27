@@ -9,7 +9,9 @@ mod notes;
 mod quota_samples;
 mod remote;
 mod remote_legacy;
-pub use remote::{RemoteProject, RemoteSession, RemoteUpload};
+pub use remote::{
+    RemoteProject, RemoteProjectSyncResult, RemoteSession, RemoteSessionSummary, RemoteUpload,
+};
 pub(crate) use shared::handle as desktop_session_handle;
 mod session_metadata;
 pub use session_metadata::{MobileSessionMetadata, SessionSidebarMetadata};
@@ -32,7 +34,7 @@ pub use shared::{HistoryPage, PAGE_TURNS};
 pub use side_threads::DesktopSideThread;
 use std::path::Path;
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Session {
     pub id: i64,
     pub title: String,
@@ -240,6 +242,31 @@ impl Store {
 
         self.conn.execute("INSERT INTO native_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![key,value])
             .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    pub(super) fn save_settings_batch(&self, entries: &[(String, String)]) -> Result<(), String> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        if self.shared.is_some() {
+            return self.shared_save_settings_batch(entries);
+        }
+
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )
+        .map_err(|e| e.to_string())?;
+        {
+            let mut stmt = tx
+                .prepare("INSERT INTO native_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+                .map_err(|e| e.to_string())?;
+            for (key, value) in entries {
+                stmt.execute(params![key, value])
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(())
     }
     pub fn ui_state(&self) -> Result<Option<String>, String> {
