@@ -7,8 +7,9 @@ name: Cache cleanup
 # - Daily (or on manual dispatch), prunes retired cache families, stale active
 #   families idle past max_idle_days, and superseded cache generations on
 #   refs/heads/main, sweeps orphaned refs/pull/*/merge caches for closed or
-#   merged pull requests, and prunes refs/tags/* release caches (no other ref
-#   can restore them), skipping caches created within the last 30 minutes.
+#   merged pull requests, and prunes refs/tags/* and refs/heads/refs/tags/*
+#   release caches (no other ref can restore them), skipping caches created
+#   within the last 30 minutes.
 
 on:
   pull_request:

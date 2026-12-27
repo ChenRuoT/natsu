@@ -334,6 +334,22 @@ test("preserves open PR caches and prunes closed PR and tag caches past MIN_AGE_
       created_at: isoAgo(10 * 60 * 1000),
       last_accessed_at: isoAgo(10 * 60 * 1000),
     }),
+    // Dispatched release tag cache past MIN_AGE_MS -> prune.
+    makeCache({
+      id: 406,
+      ref: "refs/heads/refs/tags/native-v0.1.0-beta.7",
+      key: "setup-zig-tarball-zig-linux-x86_64-0.13.0",
+      created_at: isoAgo(2 * 60 * 60 * 1000),
+      last_accessed_at: isoAgo(2 * 60 * 60 * 1000),
+    }),
+    // Dispatched release tag cache within MIN_AGE_MS -> skip.
+    makeCache({
+      id: 407,
+      ref: "refs/heads/refs/tags/native-v0.1.0-beta.8",
+      key: "v0-rust-native-release-x86_64-pc-windows-msvc-11223344-55667788",
+      created_at: isoAgo(10 * 60 * 1000),
+      last_accessed_at: isoAgo(10 * 60 * 1000),
+    }),
     makeCache({
       id: 405,
       ref: "refs/heads/feature",
@@ -348,14 +364,74 @@ test("preserves open PR caches and prunes closed PR and tag caches past MIN_AGE_
     plan.toDelete.map((item) => ({ id: item.entry.id, reason: item.reason })),
     [
       { id: 402, reason: "closed_pr" },
+      { id: 406, reason: "tag" },
       { id: 403, reason: "tag" },
     ],
   );
-  assert.equal(plan.stats.tag, 1);
-  assert.equal(plan.stats.skippedRecent, 1);
+  assert.equal(plan.tagCachesCount, 4);
+  assert.equal(plan.stats.tag, 2);
+  assert.equal(plan.stats.skippedRecent, 2);
   assert.equal(plan.stats.openPrKept, 1);
   assert.equal(plan.stats.closedPr, 1);
   assert.equal(plan.otherRefCaches, 1);
+});
+
+test("prunes residual setup-zig-tarball-* caches on non-main refs past MIN_AGE_MS while skipping recent ones", () => {
+  const caches = [
+    // Normal cache on open PR -> keep.
+    makeCache({
+      id: 451,
+      ref: "refs/pull/349/merge",
+      key: "v0-rust-host-link-x86_64-unknown-linux-musl-11223344-55667788",
+      created_at: isoAgo(2 * MS_PER_DAY),
+      last_accessed_at: isoAgo(2 * MS_PER_DAY),
+    }),
+    // Residual setup-zig-tarball-* on open PR past MIN_AGE_MS -> prune.
+    makeCache({
+      id: 452,
+      ref: "refs/pull/349/merge",
+      key: "setup-zig-tarball-zig-linux-x86_64-0.13.0",
+      created_at: isoAgo(2 * 60 * 60 * 1000),
+      last_accessed_at: isoAgo(2 * 60 * 60 * 1000),
+    }),
+    // Residual setup-zig-tarball-* on open PR within MIN_AGE_MS -> skip.
+    makeCache({
+      id: 453,
+      ref: "refs/pull/351/merge",
+      key: "setup-zig-tarball-zig-linux-x86_64-0.13.0",
+      created_at: isoAgo(10 * 60 * 1000),
+      last_accessed_at: isoAgo(10 * 60 * 1000),
+    }),
+    // Residual setup-zig-tarball-* on other non-main ref past MIN_AGE_MS -> prune.
+    makeCache({
+      id: 454,
+      ref: "refs/heads/feature",
+      key: "setup-zig-tarball-zig-linux-x86_64-0.13.0",
+      created_at: isoAgo(2 * 60 * 60 * 1000),
+      last_accessed_at: isoAgo(2 * 60 * 60 * 1000),
+    }),
+    // Residual setup-zig-tarball-* on other non-main ref within MIN_AGE_MS -> skip.
+    makeCache({
+      id: 455,
+      ref: "refs/heads/feature",
+      key: "setup-zig-tarball-zig-linux-x86_64-0.13.0",
+      created_at: isoAgo(10 * 60 * 1000),
+      last_accessed_at: isoAgo(10 * 60 * 1000),
+    }),
+  ];
+
+  const plan = planCacheCleanup(caches, new Set([349, 351]), { now: NOW });
+  assert.deepEqual(
+    plan.toDelete.map((item) => ({ id: item.entry.id, reason: item.reason })),
+    [
+      { id: 452, reason: "retired" },
+      { id: 454, reason: "retired" },
+    ],
+  );
+  assert.equal(plan.stats.retired, 2);
+  assert.equal(plan.stats.openPrKept, 1);
+  assert.equal(plan.stats.skippedRecent, 2);
+  assert.equal(plan.otherRefCaches, 2);
 });
 
 test("executeCleanup respects dryRun and logs separate category counts in summary", () => {
