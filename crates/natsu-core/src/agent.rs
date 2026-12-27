@@ -256,7 +256,7 @@ impl TurnMetrics {
     /// the first token, tools, commands or approvals.
     pub fn output_speed(self) -> Option<f64> {
         (self.timed_output_tokens > 0 && self.timed_output_ms > 0)
-            .then(|| self.timed_output_tokens as f64 * 1000. / self.timed_output_ms as f64)
+            .then_some(self.timed_output_tokens as f64 * 1000. / self.timed_output_ms as f64)
     }
 }
 /// What one model used in a turn's subagents.
