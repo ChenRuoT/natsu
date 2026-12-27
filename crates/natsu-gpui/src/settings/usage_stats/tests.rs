@@ -19,7 +19,8 @@ fn database(dir: &std::path::Path, now: i64) -> Database {
         json!({"id":id,"role":"user","text":"private prompt","startedAt":now - ago,
             "durationMs":seconds * 1000,"turnModel":{"harness":"claude","id":"claude:opus"},
             "turnMetrics":{"inputTokens":1000,"outputTokens":200,"cacheReadTokens":500,
-                "cacheHitPercent":33,"costUsd":0.25}})
+                "cacheHitPercent":33,"costUsd":0.25,
+                "timedOutputTokens":200,"timedOutputMs":seconds * 1000}})
     };
     let blocks = json!([
         claude("u1", 3_600_000, 10),
@@ -28,7 +29,8 @@ fn database(dir: &std::path::Path, now: i64) -> Database {
         claude("u3", 2_400_000, 40),
         {"id":"u4","role":"user","startedAt":now - 7_200_000,"durationMs":5_000,
             "turnModel":{"harness":"codex","id":"codex:gpt"},
-            "turnMetrics":{"inputTokens":3000,"outputTokens":100}},
+            "turnMetrics":{"inputTokens":3000,"outputTokens":100,
+                "timedOutputTokens":100,"timedOutputMs":5_000}},
     ]);
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute(
@@ -337,7 +339,8 @@ fn initial_load_fetches_selected_day_and_widens_on_demand(cx: &mut TestAppContex
     let old = json!([
         {"id":"old-turn","role":"user","startedAt":now - 10 * 86_400_000,"durationMs":5_000,
          "turnModel":{"harness":"claude","id":"claude:opus"},
-         "turnMetrics":{"inputTokens":500,"outputTokens":50}}
+         "turnMetrics":{"inputTokens":500,"outputTokens":50,
+             "timedOutputTokens":50,"timedOutputMs":5_000}}
     ]);
     let conn = rusqlite::Connection::open(dir.join("natsu.db")).unwrap();
     conn.execute(
@@ -403,11 +406,13 @@ fn right_click_independently_toggles_cache_savings_and_actual_cost_tiles_and_cha
         {"id":"u1","role":"user","startedAt":now - 3_600_000,"durationMs":10_000,
          "turnModel":{"harness":"claude","id":"claude:opus"},
          "turnMetrics":{"inputTokens":1000,"outputTokens":200,"cacheReadTokens":9000,
-             "cacheWriteTokens":2000,"cacheHitPercent":75}},
+             "cacheWriteTokens":2000,"cacheHitPercent":75,
+             "timedOutputTokens":200,"timedOutputMs":10_000}},
         {"id":"u2","role":"user","startedAt":now - 7_200_000,"durationMs":10_000,
          "turnModel":{"harness":"codex","id":"codex:gpt"},
          "turnMetrics":{"inputTokens":10000,"outputTokens":500,"cacheReadTokens":8000,
-             "cacheHitPercent":80}},
+             "cacheHitPercent":80,
+             "timedOutputTokens":500,"timedOutputMs":10_000}},
     ]);
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute(

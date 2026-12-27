@@ -1060,6 +1060,7 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
     receipt.metrics = Some(crate::agent::TurnMetrics {
         input_tokens: 25,
         output_tokens: 10,
+        first_token_ms: Some(700),
         ..Default::default()
     });
     let used = |model: Option<&str>| crate::agent::SubagentUsage {
@@ -1092,6 +1093,8 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
     assert_eq!(source[0]["providerTurnId"], "provider-turn");
     assert_eq!(source[0]["durationMs"], 5000);
     assert_eq!(source[0]["turnMetrics"]["outputTokens"], 10);
+    assert_eq!(source[0]["turnMetrics"]["firstTokenMs"], 700);
+    assert!(source[0]["turnMetrics"].get("timedOutputMs").is_none());
     let restored = store.agent_settings(session.id).unwrap().unwrap();
     assert_eq!(restored.turns[&turn].completed_at, Some(5100));
     assert_eq!(
@@ -1118,6 +1121,21 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
         store.agent_settings(session.id).unwrap().unwrap().turns[&turn].model,
         "Chosen Model"
     );
+    // The output's timing can come later than the usage it belongs to, which
+    // stays as it was saved.
+    let metrics = settings.turns.get_mut(&turn).unwrap().metrics.as_mut();
+    let metrics = metrics.unwrap();
+    (metrics.output_tokens, metrics.first_token_ms) = (11, Some(900));
+    (metrics.timed_output_tokens, metrics.timed_output_ms) = (10, 400);
+    store.save_agent_settings(session.id, &settings).unwrap();
+    let metrics = &store.shared_blocks(session.id).unwrap()[0]["turnMetrics"];
+    assert_eq!(metrics["outputTokens"], 10);
+    assert_eq!(metrics["firstTokenMs"], 700);
+    assert_eq!(metrics["timedOutputTokens"], 10);
+    let restored = store.agent_settings(session.id).unwrap().unwrap();
+    let restored = restored.turns[&turn].metrics.unwrap();
+    assert_eq!(restored.first_token_ms, Some(700));
+    assert_eq!(restored.output_speed(), Some(25.));
 }
 
 #[test]

@@ -13,7 +13,6 @@ fn metered(source: &str, block: &str, account: &str) -> String {
     format!(
         "SELECT s.updated_at AS updated, json_object(
     'id', {block} ->> '$.id', 'at', {block} ->> '$.startedAt',
-    'duration', {block} ->> '$.durationMs',
     'provider', coalesce({block} ->> '$.turnModel.harness', s.harness),
     'model', coalesce({block} ->> '$.turnModel.resolvedId', {block} ->> '$.turnModel.id'),
     'alias', {block} ->> '$.turnModel.id',
@@ -137,7 +136,8 @@ mod tests {
                 json!([
                     {"id":"u1","role":"user","text":"secret prompt","startedAt":2_000,"durationMs":4_000,
                      "turnModel":{"harness":"claude","id":"claude:opus","resolvedId":"claude:claude-opus-5-5"},
-                     "turnMetrics":{"inputTokens":10,"outputTokens":20,"cacheReadTokens":5,"costUsd":0.5}},
+                     "turnMetrics":{"inputTokens":10,"outputTokens":20,"cacheReadTokens":5,"costUsd":0.5,
+                        "timedOutputTokens":15,"timedOutputMs":750}},
                     {"id":"a1","role":"assistant","text":"answer","turnMetrics":{"inputTokens":1}},
                     {"id":"u0","role":"user","startedAt":500,"turnMetrics":{"inputTokens":1}},
                     {"id":"u2","role":"user","startedAt":3_000},
@@ -155,7 +155,7 @@ mod tests {
         assert_eq!(turns.len(), 2, "{turns:?}");
         assert_eq!(turns[0].id.as_deref(), Some("u1"));
         assert_eq!(turns[0].at, 2_000);
-        assert_eq!(turns[0].duration, Some(4_000.));
+        assert_eq!(turns[0].metrics.timed_output_ms, Some(750.));
         assert_eq!(turns[0].provider, "claude");
         // The concrete model wins; the picked alias stays for its rates.
         assert_eq!(turns[0].model.as_deref(), Some("claude:claude-opus-5-5"));
@@ -167,7 +167,7 @@ mod tests {
         // Without a turn model, the session's harness names the provider.
         assert_eq!(turns[1].provider, "claude");
         assert_eq!(turns[1].model, None);
-        assert_eq!(turns[1].duration, None);
+        assert_eq!(turns[1].metrics.timed_output_ms, None);
     }
 
     #[test]
@@ -234,7 +234,7 @@ mod tests {
             json!([
                 {"id":"u1","role":"user","startedAt":2_000,"durationMs":4_000,
                  "turnModel":{"harness":"claude","id":"claude:opus[1m]","resolvedId":"claude:claude-opus-5-5"},
-                 "turnMetrics":{"outputTokens":7},
+                 "turnMetrics":{"outputTokens":7,"timedOutputTokens":7,"timedOutputMs":350},
                  "subagentMetrics":[used("claude:claude-haiku-5-5"),used("claude:claude-opus-5-5")]},
                 // A stopped turn can have usage of its subagents alone.
                 {"id":"u2","role":"user","startedAt":3_000,"subagentMetrics":[used("claude:claude-haiku-5-5")]}
@@ -250,7 +250,7 @@ mod tests {
                     turn.model.as_deref().unwrap(),
                     turn.alias.as_deref().unwrap(),
                     turn.metrics.output_tokens,
-                    turn.duration,
+                    turn.metrics.timed_output_ms,
                 )
             })
             .collect();
@@ -259,7 +259,7 @@ mod tests {
         assert_eq!(
             rows,
             [
-                ("u1", false, opus.0, opus.1, Some(7.), Some(4_000.)),
+                ("u1", false, opus.0, opus.1, Some(7.), Some(350.)),
                 ("u1", true, haiku.0, haiku.1, Some(4.), None),
                 ("u1", true, opus.0, opus.1, Some(4.), None),
                 ("u2", true, haiku.0, haiku.1, Some(4.), None),

@@ -228,14 +228,35 @@ pub struct TurnMetrics {
     pub cache_write_tokens: u64,
     #[serde(alias = "cacheHitPercent")]
     pub cache_hit_percent: Option<f64>,
+    /// From sending the prompt to the model's first output, thinking included.
+    #[serde(alias = "firstTokenMs", skip_serializing_if = "Option::is_none")]
+    pub first_token_ms: Option<u64>,
+    /// The output tokens whose writing could be timed, which can be fewer than
+    /// `output_tokens`, and how long the model took to write them.
+    #[serde(alias = "timedOutputTokens", skip_serializing_if = "is_zero")]
+    pub timed_output_tokens: u64,
+    #[serde(alias = "timedOutputMs", skip_serializing_if = "is_zero")]
+    pub timed_output_ms: u64,
+}
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 impl TurnMetrics {
+    /// Output that took less time than this came in one piece, so the time
+    /// does not show how fast the model wrote it.
+    pub const SHORTEST_TIMED_MS: u64 = 250;
     pub fn reported(self) -> bool {
         self.input_tokens > 0
             || self.output_tokens > 0
             || self.cache_read_tokens > 0
             || self.cache_write_tokens > 0
             || self.cache_hit_percent.is_some()
+    }
+    /// Output tokens per second while the model wrote, without the wait for
+    /// the first token, tools, commands or approvals.
+    pub fn output_speed(self) -> Option<f64> {
+        (self.timed_output_tokens > 0 && self.timed_output_ms > 0)
+            .then_some(self.timed_output_tokens as f64 * 1000. / self.timed_output_ms as f64)
     }
 }
 /// What one model used in a turn's subagents.

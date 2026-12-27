@@ -84,6 +84,9 @@ type Metrics = {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   cacheHitPercent?: number;
+  firstTokenMs?: number;
+  timedOutputTokens?: number;
+  timedOutputMs?: number;
 };
 
 /** As the desktop's TurnMetricsBadge: whether there is anything to show. */
@@ -101,8 +104,10 @@ export function hasTurnMetrics(metrics: Metrics | undefined): metrics is Metrics
 export type MetricStat = { label: string; value: string; unit?: string };
 
 /**
- * The metrics sheet: the turn's rates up top (cache hit, output speed, how
- * long it took), then each token count in full.
+ * The metrics sheet: the turn's rates up top (cache hit, the wait for the
+ * first token, output speed, how long it took), then each token count in full.
+ * The speed covers only the time the model was writing, which the desktop
+ * measures; a turn without that has no speed.
  */
 export function turnMetricsSheet(
   metrics: Metrics,
@@ -110,8 +115,8 @@ export function turnMetricsSheet(
   t: TFunction = tNow,
 ): { highlights: MetricStat[]; tokens: MetricStat[] } {
   const outputRate =
-    metrics.outputTokens != null && elapsedMs != null && elapsedMs > 0
-      ? metrics.outputTokens / (elapsedMs / 1000)
+    metrics.timedOutputTokens && metrics.timedOutputMs
+      ? metrics.timedOutputTokens / (metrics.timedOutputMs / 1000)
       : undefined;
   const elapsed = formatElapsed(elapsedMs, t);
   const highlights: MetricStat[] = [];
@@ -120,6 +125,16 @@ export function turnMetricsSheet(
       label: t("sessions.transcriptFormat.metricCacheHit"),
       value: String(Math.round(metrics.cacheHitPercent)),
       unit: "%",
+    });
+  }
+  if (metrics.firstTokenMs != null) {
+    const seconds = metrics.firstTokenMs / 1000;
+    highlights.push({
+      label: t("sessions.transcriptFormat.metricFirstToken"),
+      value:
+        seconds < 9.95
+          ? t("sessions.transcriptFormat.elapsedSeconds", { count: seconds.toFixed(1) })
+          : (formatElapsed(metrics.firstTokenMs, t) ?? ""),
     });
   }
   if (outputRate != null) {

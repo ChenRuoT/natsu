@@ -12,6 +12,8 @@ the long Mono conversations of databases the Tauri app used.
 | `turnModel.resolvedFrom` | Only on backfilled turns: `log` (read from Claude Code's session log) or `name` (inferred from a saved name with a version, such as `Opus 5.5`). |
 | `subagentMetrics` | What the turn's subagents used, one entry of token counts per model. `turnMetrics` never includes it. |
 | `turnMetricsFrom` | `log` on turns whose usage the backfill corrected. |
+| `turnMetrics.firstTokenMs` | The wait from sending the prompt to the model's first output, thinking included. |
+| `turnMetrics.timedOutputTokens`, `turnMetrics.timedOutputMs` | The output tokens whose writing could be timed, and how long the model took to write them. Their ratio is the output speed. |
 
 A turn that is steered, or woken by a background task, gets several `result`
 messages from Claude Code. Each one's `usage` covers only the calls since the
@@ -25,6 +27,32 @@ builds can include that one extra call.
 Antigravity's `gemini-helium` is also an alias, but its protocol never names
 the model behind it. Only agy's unpublished conversation files do, so those
 turns keep the picked id.
+
+## Output speed
+
+A turn's duration includes tools, commands, approvals and background waits, so
+dividing its output by it says little about the model. Speed therefore counts
+only the model calls whose output could be timed from first to last token
+(`crates/natsu-core/src/provider/timing.rs`). The wait for the first token is
+shown on its own.
+
+| Provider | A call's time |
+| --- | --- |
+| Claude | From the first `content_block_start` to `message_delta`, which also gives the call's tokens. |
+| Codex | From the first reasoning or message item to its end or the start of the first tool, by Codex's own timestamps. Calls that write a patch or a plan or search the web are left out: those items start before they are written. |
+| Pi, OMP | From the first `message_update` that carries output to the last. |
+| OpenCode | From the first part of a message to its last text or tool start. |
+| Antigravity | agy's conversation files, field `1.12` of a generation. The schema is unpublished; the meaning is inferred from the values. |
+| Other ACP agents | Unknown, as they report no usage per call. Only the first token is timed. |
+
+Calls shorter than 250 ms (1 s for Codex) arrive in one piece and are left out,
+as are calls that billed thinking without showing it. A turn without any timed
+call has no speed, and the model table and the efficiency chart leave it out.
+The turns of remote hosts have neither figure yet.
+
+Turns saved by earlier builds have no timing, and their logs do not hold it.
+Antigravity's do: those turns gain their speed when the chat is opened, and it
+is saved with the chat's next turn.
 
 ## Subagents
 

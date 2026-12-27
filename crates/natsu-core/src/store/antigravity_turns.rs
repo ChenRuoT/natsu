@@ -6,13 +6,16 @@
 //! `~/.gemini/antigravity-cli/conversations/<conversation id>.db`. Its
 //! `gen_metadata` table holds one protobuf message per model generation, and
 //! the generation's usage sits at `1.4`: field 2 is input tokens, 3 output
-//! tokens (thinking included), 5 cache-read tokens. The schema is not
-//! published, so every read here is defensive and a conversation that does
-//! not look as expected yields no turns.
+//! tokens (thinking included), 5 cache-read tokens. `1.12` is how long the
+//! generation streamed, in seconds (field 1) and nanoseconds (field 2); `1.11`
+//! is the wait before it. The schema is not published, so every read here is
+//! defensive and a conversation that does not look as expected yields no turns.
+use crate::agent::TurnMetrics;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
+    path::Path,
     sync::{Mutex, OnceLock},
     time::SystemTime,
 };
@@ -25,6 +28,8 @@ pub(super) struct TurnUsage {
     input_tokens: u64,
     output_tokens: u64,
     cache_read_tokens: u64,
+    timed_output_tokens: u64,
+    timed_output_ms: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,15 +37,29 @@ struct Generation {
     input: u64,
     output: u64,
     cache_read: u64,
+    stream_ms: u64,
 }
 
-/// Fill `turnMetrics` on user blocks that lack it from agy's own record of
-/// the conversation, in memory. The next save of the session's turns writes
-/// them to the database. Returns whether any block changed.
+/// Add how fast the model wrote to the reading of the turn that just ended.
+/// agy reports no timing itself, only in its record of the conversation, whose
+/// last turn is this one when it counts the same output.
+pub fn time_last_turn(provider_session_id: &str, metrics: &mut TurnMetrics) {
+    let turns = turn_usage_for(provider_session_id);
+    let turn = turns.last();
+    if let Some(turn) = turn.filter(|turn| turn.output_tokens == metrics.output_tokens) {
+        metrics.timed_output_tokens = turn.timed_output_tokens;
+        metrics.timed_output_ms = turn.timed_output_ms;
+    }
+}
+
+/// Fill `turnMetrics`, or only its timing, on user blocks that lack it from
+/// agy's own record of the conversation, in memory. The next save of the
+/// session's turns writes them to the database. Returns whether any block
+/// changed.
 pub(super) fn backfill(blocks: &mut [Value], provider_session_id: &str) -> bool {
     if !blocks
         .iter()
-        .any(|block| block["role"] == "user" && !block["turnMetrics"].is_object())
+        .any(|block| block["role"] == "user" && block["turnMetrics"]["timedOutputMs"].is_null())
     {
         return false;
     }
@@ -64,27 +83,35 @@ fn apply(blocks: &mut [Value], turns: &[TurnUsage]) -> bool {
         .filter(|block| block["role"] == "user")
         .zip(turns)
     {
-        if block["turnMetrics"].is_object()
-            || (usage.input_tokens == 0 && usage.output_tokens == 0 && usage.cache_read_tokens == 0)
-        {
-            continue;
+        let used = usage.input_tokens > 0 || usage.output_tokens > 0 || usage.cache_read_tokens > 0;
+        if used && !block["turnMetrics"].is_object() {
+            let cacheable = usage.input_tokens + usage.cache_read_tokens;
+            block["turnMetrics"] = json!({
+                "inputTokens": usage.input_tokens,
+                "outputTokens": usage.output_tokens,
+                "cacheReadTokens": usage.cache_read_tokens,
+                "cacheHitPercent": (cacheable > 0)
+                    .then_some(usage.cache_read_tokens as f64 / cacheable as f64 * 100.),
+            });
+            changed = true;
         }
-        let cacheable = usage.input_tokens + usage.cache_read_tokens;
-        block["turnMetrics"] = json!({
-            "inputTokens": usage.input_tokens,
-            "outputTokens": usage.output_tokens,
-            "cacheReadTokens": usage.cache_read_tokens,
-            "cacheHitPercent": (cacheable > 0)
-                .then_some(usage.cache_read_tokens as f64 / cacheable as f64 * 100.),
-        });
-        changed = true;
+        let metrics = &mut block["turnMetrics"];
+        if usage.timed_output_ms > 0
+            && metrics["timedOutputMs"].is_null()
+            && metrics["outputTokens"].as_u64() == Some(usage.output_tokens)
+        {
+            metrics["timedOutputTokens"] = json!(usage.timed_output_tokens);
+            metrics["timedOutputMs"] = json!(usage.timed_output_ms);
+            changed = true;
+        }
     }
     changed
 }
 
 /// One entry per user turn, oldest first; empty when the file is missing or
-/// unreadable. Cached by the file's size and modification time, because the
-/// session's settings are read far more often than agy writes the file.
+/// unreadable. Cached by the size and modification time of the file and its
+/// write-ahead log, because the session's settings are read far more often than
+/// agy writes them.
 fn turn_usage_for(provider_session_id: &str) -> Vec<TurnUsage> {
     if provider_session_id.is_empty()
         || !provider_session_id
@@ -101,19 +128,19 @@ fn turn_usage_for(provider_session_id: &str) -> Vec<TurnUsage> {
         .join("antigravity-cli")
         .join("conversations")
         .join(format!("{provider_session_id}.db"));
-    let Some(stamp) = std::fs::metadata(&path)
-        .ok()
-        .filter(|meta| meta.is_file())
-        .map(|meta| {
-            (
-                meta.len(),
-                meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-            )
-        })
-    else {
+    type Stamp = (u64, SystemTime);
+    let stamp = |path: &Path| -> Option<Stamp> {
+        let meta = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?;
+        Some((
+            meta.len(),
+            meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+        ))
+    };
+    let Some(saved) = stamp(&path) else {
         return Vec::new();
     };
-    type Cache = HashMap<String, ((u64, SystemTime), Vec<TurnUsage>)>;
+    let stamp = (saved, stamp(&path.with_extension("db-wal")));
+    type Cache = HashMap<String, ((Stamp, Option<Stamp>), Vec<TurnUsage>)>;
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     if let Some((saved, turns)) = cache
@@ -179,6 +206,10 @@ fn group_by_turn(steps: &[i64], generations: &[Generation]) -> Vec<TurnUsage> {
                 turn.input_tokens += generation.input;
                 turn.output_tokens += generation.output;
                 turn.cache_read_tokens += generation.cache_read;
+                if generation.output > 0 && generation.stream_ms >= TurnMetrics::SHORTEST_TIMED_MS {
+                    turn.timed_output_tokens += generation.output;
+                    turn.timed_output_ms += generation.stream_ms;
+                }
             }
             next += 1;
         }
@@ -187,17 +218,25 @@ fn group_by_turn(steps: &[i64], generations: &[Generation]) -> Vec<TurnUsage> {
 }
 
 fn generation_usage(data: &[u8]) -> Option<Generation> {
-    let usage = message_field(message_field(data, 1)?, 4)?;
+    let generation = message_field(data, 1)?;
+    let usage = message_field(generation, 4)?;
     let input = varint_field(usage, 2);
     let output = varint_field(usage, 3);
     let cache_read = varint_field(usage, 5);
     if input.is_none() && output.is_none() && cache_read.is_none() {
         return None;
     }
+    let stream_ms = message_field(generation, 12).map_or(0, |time| {
+        let part = |number| varint_field(time, number).unwrap_or(0);
+        part(1)
+            .saturating_mul(1000)
+            .saturating_add(part(2) / 1_000_000)
+    });
     Some(Generation {
         input: input.unwrap_or(0),
         output: output.unwrap_or(0),
         cache_read: cache_read.unwrap_or(0),
+        stream_ms,
     })
 }
 
@@ -321,6 +360,16 @@ mod tests {
         let inner = [
             number_field(1, 1),
             message(4, &usage),
+            message(11, &number_field(2, 900_000_000)),
+            // 1.5 s for every 100 tokens, so a short answer is not timed.
+            message(
+                12,
+                &[
+                    number_field(1, output * 15 / 1000),
+                    number_field(2, output * 15 % 1000 * 1_000_000),
+                ]
+                .concat(),
+            ),
             message(17, b"ignored"),
         ]
         .concat();
@@ -354,6 +403,14 @@ mod tests {
             input_tokens: input,
             output_tokens: output,
             cache_read_tokens: cache_read,
+            ..Default::default()
+        }
+    }
+    fn timed(turn: TurnUsage, tokens: u64, ms: u64) -> TurnUsage {
+        TurnUsage {
+            timed_output_tokens: tokens,
+            timed_output_ms: ms,
+            ..turn
         }
     }
 
@@ -364,7 +421,8 @@ mod tests {
             Some(Generation {
                 input: 2311,
                 output: 61,
-                cache_read: 7454
+                cache_read: 7454,
+                stream_ms: 915,
             })
         );
         assert_eq!(
@@ -389,7 +447,16 @@ mod tests {
         ];
         assert_eq!(
             turn_usage(&store(&steps, &generations)).unwrap(),
-            vec![turn(11822, 292, 7454), turn(2194, 75, 7716)]
+            vec![
+                timed(turn(11822, 292, 7454), 292, 4380),
+                timed(turn(2194, 75, 7716), 75, 1125)
+            ]
+        );
+        // A generation that came in one piece says nothing about the speed.
+        let short = [generation(1, 10, None), generation(1, 100, None)];
+        assert_eq!(
+            turn_usage(&store(&[14, 15, 15], &short)).unwrap(),
+            vec![timed(turn(2, 110, 0), 100, 1500)]
         );
         // Mismatched counts attribute nothing.
         assert!(turn_usage(&store(&[14, 15, 15], &[generation(1, 1, None)]))
@@ -420,6 +487,23 @@ mod tests {
         let metrics: crate::agent::TurnMetrics =
             serde_json::from_value(filled[0]["turnMetrics"].clone()).unwrap();
         assert_eq!(metrics.cache_read_tokens, 300);
+
+        // Turns saved before their speed was known gain only that.
+        let mut old = vec![
+            json!({"role":"user","turnMetrics":{"inputTokens":9,"outputTokens":10}}),
+            json!({"role":"user","turnMetrics":{"outputTokens":11}}),
+        ];
+        let turns_timed = [
+            timed(turn(100, 10, 300), 10, 400),
+            timed(turn(1, 1, 1), 1, 400),
+        ];
+        assert!(apply(&mut old, &turns_timed));
+        assert_eq!(
+            old[0]["turnMetrics"],
+            json!({"inputTokens":9,"outputTokens":10,"timedOutputTokens":10,"timedOutputMs":400})
+        );
+        assert_eq!(old[1]["turnMetrics"], json!({"outputTokens":11}));
+        assert!(!apply(&mut old, &turns_timed));
 
         let mut unmatched = blocks();
         assert!(!apply(&mut unmatched, &turns[..2]));

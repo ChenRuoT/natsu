@@ -419,7 +419,7 @@ impl UsageStats {
         let mut body = div().pb_2().pt_2();
         if points.is_empty() {
             body = body.child(empty(tr(
-                "A model appears here once a turn records both its output and its duration.",
+                "A model appears here once a turn records how fast it wrote.",
             )));
         } else {
             let dot = |color: gpui::Hsla, ring: bool| {
@@ -650,7 +650,7 @@ impl UsageStats {
         section(
             "usage-frontier",
             tr("Efficiency frontier"),
-            Some(tr("Output speed against what each unit of output takes, so the size of the task cancels out. No other model is both faster and leaner than one on the frontier. The rest have to earn their place on quality, which usage data cannot measure.").into()),
+            Some(tr("Output speed against what each unit of output takes, so the size of the task cancels out. No other model is both faster and leaner than one on the frontier. The rest have to earn their place on quality, which usage data cannot measure. Speed counts only the time the model was writing.").into()),
             action,
             vec![body.into_any_element()],
         )

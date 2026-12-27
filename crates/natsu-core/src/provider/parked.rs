@@ -39,7 +39,8 @@ impl Write for Input {
 pub(super) struct Wire {
     pub child: std::process::Child,
     pub stdin: Input,
-    pub rx: mpsc::Receiver<Result<Vec<u8>, String>>,
+    /// Each line with the time it arrived, in Unix milliseconds.
+    pub rx: mpsc::Receiver<Result<(u64, Vec<u8>), String>>,
     pub tail: Arc<Mutex<Vec<u8>>>,
     reader: Option<thread::JoinHandle<()>>,
     stderr_reader: Option<thread::JoinHandle<()>>,
@@ -89,7 +90,7 @@ impl Wire {
                 match reader.read_until(b'\n', &mut bytes) {
                     Ok(0) => break,
                     Ok(_) => {
-                        if tx.send(Ok(bytes)).is_err() {
+                        if tx.send(Ok((crate::time::now_ms(), bytes))).is_err() {
                             break;
                         }
                     }
@@ -406,7 +407,7 @@ pub(super) fn settle_cancelled(mut wire: Wire, mut protocol: Protocol) {
                     == epoch
             {
                 match wire.rx.recv_timeout(Duration::from_millis(100)) {
-                    Ok(Ok(bytes)) => {
+                    Ok(Ok((_, bytes))) => {
                         let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
                             continue;
                         };

@@ -1150,7 +1150,7 @@ impl Protocol {
         self.acp.setup["configOptions"] = options.clone();
     }
 
-    fn acp_update(&mut self, update: &Value, events: &mut Vec<Event>) {
+    pub(super) fn acp_update(&mut self, update: &Value, events: &mut Vec<Event>) {
         let normalized;
         let update = if self.request.kind == Kind::Dsh {
             normalized = super::dsh::normalize_update(update);
@@ -1176,6 +1176,16 @@ impl Protocol {
             .or_else(|| update["session_update"].as_str())
             .or_else(|| update["type"].as_str())
             .unwrap_or("");
+        if matches!(
+            kind,
+            "agent_message_chunk"
+                | "agent_message"
+                | "agent_thought_chunk"
+                | "agent_thought"
+                | "tool_call"
+        ) {
+            self.timing.seen(self.timing.at);
+        }
         match kind {
             "agent_message_chunk" | "agent_message" => self.text(
                 &format!("acp-{}", self.acp.message),
@@ -1629,6 +1639,7 @@ fn turn_metrics(usage: &Value, meta: &Value) -> Option<TurnMetrics> {
         cache_write_tokens: write.unwrap_or(0),
         cache_hit_percent: ((read.is_some() || write.is_some()) && total > 0)
             .then(|| read.unwrap_or(0) as f64 / total as f64 * 100.),
+        ..Default::default()
     })
 }
 
@@ -2205,6 +2216,7 @@ fn a() {}
                 cache_read_tokens: 100,
                 cache_write_tokens: 0,
                 cache_hit_percent: Some(10.),
+                ..Default::default()
             })
         );
         assert_eq!(turn_metrics(&Value::Null, &Value::Null), None);

@@ -110,7 +110,10 @@ impl Client {
                     if line.is_empty() {
                         if !data.is_empty() {
                             if let Ok(event) = serde_json::from_str::<Value>(data.trim_end()) {
-                                if send.send(Wire::Frame(event)).is_err() {
+                                if send
+                                    .send(Wire::Frame(crate::time::now_ms(), event))
+                                    .is_err()
+                                {
                                     return Ok(());
                                 }
                             }

@@ -63,6 +63,7 @@ pub fn forget_session(kind: Kind, provider_id: &str, account_id: &str, cwd: &Pat
 mod questions;
 mod rewind;
 mod tasks;
+mod timing;
 pub use rewind::{rewind_turn, supports_rewind, RewindError, RewindTarget, UserPosition};
 #[cfg(all(test, unix))]
 mod text_tests;
@@ -340,6 +341,7 @@ struct Protocol {
     visible_question: Option<String>,
     async_question_items: std::collections::HashSet<String>,
     async_answers: HashMap<String, (Value, String, Value, crate::agent::Question)>,
+    timing: timing::Timing,
 }
 /// Add one Codex model call. Its input includes the cached tokens.
 fn add_codex_call(metrics: &mut TurnMetrics, call: &Value) {
@@ -396,6 +398,7 @@ impl Protocol {
             visible_question: None,
             async_question_items: Default::default(),
             async_answers: HashMap::new(),
+            timing: Default::default(),
         }
     }
     fn text(&mut self, key: &str, text: &str, snapshot: bool, events: &mut Vec<Event>) {
@@ -418,6 +421,16 @@ impl Protocol {
         events.push(Event::Text(text));
     }
     fn frame(&mut self, v: Value, stdin: &mut impl Write) -> Result<Vec<Event>, String> {
+        self.time_output(&v);
+        let mut events = self.handle(v, stdin)?;
+        for event in &mut events {
+            if let Event::Metrics(metrics) = event {
+                self.timed(metrics);
+            }
+        }
+        Ok(events)
+    }
+    fn handle(&mut self, v: Value, stdin: &mut impl Write) -> Result<Vec<Event>, String> {
         if self.request.kind == Kind::Codex {
             // Codex requests its clock before thread/start may have replied.
             if v["method"] == "currentTime/read" && v.get("id").is_some() {
@@ -576,7 +589,7 @@ impl Protocol {
                             return Err("The saved Mono Codex context could not be resumed. Retry to keep its saved context.".into());
                         }
                         self.request.provider_id = None;
-                        return self.frame(json!({"id":1,"result":{}}), stdin);
+                        return self.handle(json!({"id":1,"result":{}}), stdin);
                     }
                     return Err(message);
                 }
@@ -716,6 +729,8 @@ impl Protocol {
                         });
                         if usage["last"].is_object() && current && !repeated {
                             add_codex_call(&mut self.metrics, &usage["last"]);
+                            self.timing
+                                .codex_billed(usage["last"]["outputTokens"].as_u64().unwrap_or(0));
                             if self.metrics.reported() {
                                 events.push(Event::Metrics(self.metrics));
                             }
@@ -1857,7 +1872,7 @@ fn run_operation(
                 return Err("Background text request timed out".into());
             }
             match rx.recv_timeout(TICK) {
-                Ok(Ok(line)) => {
+                Ok(Ok((at, line))) => {
                     let value: Value = match serde_json::from_slice(&line) {
                         Ok(value) => value,
                         // Some CLIs print startup banners before their NDJSON stream.
@@ -1916,6 +1931,7 @@ fn run_operation(
                             return Err("Stopped".into());
                         }
                     }
+                    protocol.timing.at = at;
                     let events = match protocol.frame(value, &mut stdin) {
                         Ok(events) => events,
                         Err(_) if interrupted => return Err("Stopped".into()),
@@ -2305,6 +2321,7 @@ mod tests {
                 cache_read_tokens: 1595,
                 cache_write_tokens: 390,
                 cache_hit_percent: Some(79.75),
+                ..Default::default()
             }
         );
         // The replay of an old notification bills nothing.

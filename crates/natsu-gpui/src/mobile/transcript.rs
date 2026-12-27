@@ -733,6 +733,15 @@ fn agent_turn(source: &Source, turn: &Turn, live: bool) -> Value {
                 "cacheWriteTokens": metrics.cache_write_tokens,
             }));
             put(&mut value, "cacheHitPercent", metrics.cache_hit_percent);
+            put(&mut value, "firstTokenMs", metrics.first_token_ms);
+            if metrics.output_speed().is_some() {
+                put(
+                    &mut value,
+                    "timedOutputTokens",
+                    Some(metrics.timed_output_tokens),
+                );
+                put(&mut value, "timedOutputMs", Some(metrics.timed_output_ms));
+            }
             out.insert("metrics".into(), Value::Object(value));
         }
     }
@@ -1158,6 +1167,33 @@ mod tests {
         let turn = &all(&mono)[0];
         assert_eq!(types(turn), ["user", "header", "text"]);
         assert_eq!(turn["items"][1]["live"], false);
+    }
+
+    #[test]
+    fn metrics_carry_the_timing_only_when_it_is_known() {
+        let rows = [sent("user", "Hi", 1_000), row("assistant", "Hello!")];
+        let metrics = |first_token_ms, timed_output_ms| {
+            let info = TurnInfo {
+                metrics: Some(natsu_core::agent::TurnMetrics {
+                    output_tokens: 90,
+                    first_token_ms,
+                    timed_output_tokens: 80,
+                    timed_output_ms,
+                    ..Default::default()
+                }),
+                ..TurnInfo::default()
+            };
+            let infos = HashMap::from([(1, info)]);
+            all(&source(&rows, &infos, false))[0]["metrics"].clone()
+        };
+        let timed = metrics(Some(400), 500);
+        assert_eq!(timed["firstTokenMs"], 400);
+        assert_eq!(timed["timedOutputTokens"], 80);
+        assert_eq!(timed["timedOutputMs"], 500);
+        let untimed = metrics(None, 0);
+        assert_eq!(untimed["outputTokens"], 90);
+        assert!(untimed.get("firstTokenMs").is_none());
+        assert!(untimed.get("timedOutputTokens").is_none());
     }
 
     #[test]

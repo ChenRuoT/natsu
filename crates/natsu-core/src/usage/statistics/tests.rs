@@ -12,7 +12,6 @@ fn turn() -> UsageTurn {
         at: 10,
         provider: "codex".into(),
         model: Some("m".into()),
-        duration: Some(2000.),
         metrics: Metrics {
             input_tokens: Some(100.),
             cache_read_tokens: Some(30.),
@@ -210,11 +209,12 @@ use chrono::Datelike;
 fn measures_speed_and_expense_per_unit_of_output_whatever_the_turn_size() {
     let sized = |id: &str, scale: f64, seconds: f64| {
         with(id, |r| {
-            r.duration = Some(seconds * 1000.);
             r.metrics = Metrics {
                 input_tokens: Some(400. * scale),
                 output_tokens: Some(10. * scale),
                 cost_usd: Some(0.002 * scale),
+                timed_output_tokens: Some(10. * scale),
+                timed_output_ms: Some(seconds * 1000.),
                 ..Default::default()
             };
         })
@@ -228,7 +228,7 @@ fn measures_speed_and_expense_per_unit_of_output_whatever_the_turn_size() {
             // Neither an untimed turn nor one without output has a speed.
             {
                 let mut r = sized("untimed", 1., 1.);
-                r.duration = None;
+                r.metrics.timed_output_ms = None;
                 r
             },
             with("silent", |r| r.metrics = metrics(5.)),
@@ -418,6 +418,8 @@ fn computes_cache_adjusted_actual_cost_and_savings_with_provider_defaults_and_ov
                 cache_write_tokens: Some(2000.),
                 output_tokens: Some(100.),
                 cache_hit_percent: Some(75.),
+                timed_output_tokens: Some(100.),
+                timed_output_ms: Some(1000.),
                 ..Default::default()
             };
         }),
@@ -433,6 +435,8 @@ fn computes_cache_adjusted_actual_cost_and_savings_with_provider_defaults_and_ov
                 cache_read_tokens: Some(8000.),
                 output_tokens: Some(500.),
                 cache_hit_percent: Some(80.),
+                timed_output_tokens: Some(500.),
+                timed_output_ms: Some(1000.),
                 ..Default::default()
             };
         }),
@@ -548,13 +552,13 @@ fn versions_behind_one_alias_are_separate_rows_priced_by_its_saved_rates() {
 #[test]
 fn turns_read_leniently_from_the_store_projection() {
     let row = serde_json::json!({
-        "id": null, "at": 12.0, "duration": "x", "provider": "claude", "model": null,
-        "metrics": {"inputTokens": 3, "outputTokens": "7", "costUsd": 0}
+        "id": null, "at": 12.0, "provider": "claude", "model": null,
+        "metrics": {"inputTokens": 3, "outputTokens": "7", "costUsd": 0, "timedOutputMs": "x"}
     });
     let turn = UsageTurn::from_json(&row).unwrap();
     assert_eq!(turn.id, None);
     assert_eq!(turn.at, 12);
-    assert_eq!(turn.duration, None);
+    assert_eq!(turn.metrics.timed_output_ms, None);
     assert_eq!(turn.metrics.input_tokens, Some(3.));
     assert_eq!(turn.metrics.output_tokens, None);
     assert_eq!(turn.metrics.cost_usd, Some(0.));
@@ -654,7 +658,6 @@ fn subagents_add_tokens_and_cost_to_their_model_but_no_turn() {
             r.provider = "claude".into();
             r.model = Some(model.into());
             r.alias = claude_alias(model);
-            r.duration = None;
             r.subagent = true;
             r.metrics = Metrics {
                 input_tokens: Some(100.),
@@ -669,6 +672,8 @@ fn subagents_add_tokens_and_cost_to_their_model_but_no_turn() {
         r.provider = "claude".into();
         r.model = Some("claude:claude-opus-5-5".into());
         r.metrics.cost_usd = Some(1.);
+        r.metrics.timed_output_tokens = Some(10.);
+        r.metrics.timed_output_ms = Some(2000.);
     });
     let rows = vec![
         main.clone(),
