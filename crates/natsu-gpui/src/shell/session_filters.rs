@@ -115,7 +115,7 @@ impl Shell {
             Status {
                 working: session.busy,
                 needs_approval: session.needs_approval(),
-                done: self.unseen_finished.contains(&id),
+                done: self.unseen_finished.get(&id) == Some(&Outcome::Done),
             },
             start,
             self.workspace.preferences.show_archived,
@@ -183,8 +183,10 @@ mod tests {
             .update(visual, |shell, _, cx| {
                 assert_eq!(shell.sidebar_session_ids(cx).len(), 2);
                 shell.sessions[&a].update(cx, |s, _| s.busy = false);
-                shell.unseen_finished.insert(a);
                 shell.change_session_filter("done", cx);
+                shell.unseen_finished.insert(a, Outcome::Failed);
+                assert!(shell.sidebar_session_ids(cx).is_empty());
+                shell.unseen_finished.insert(a, Outcome::Done);
                 assert_eq!(shell.sidebar_session_ids(cx), [a]);
                 shell.sessions[&b].update(cx, |s, _| s.busy = true);
                 shell.change_session_filter("working", cx);

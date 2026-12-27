@@ -1,12 +1,19 @@
 //! Pending approval/question cards and request-level announcement bookkeeping.
 use crate::theme::*;
-use gpui::{Context, EventEmitter, Role, div, prelude::*, px};
+use gpui::{Context, EventEmitter, Role, SharedString, Window, div, prelude::*, px};
 use natsu_core::agent::Decision;
-use natsu_core::i18n::tr;
+use natsu_core::i18n::{tr, tr_fmt};
 use std::{
     collections::{HashMap, HashSet},
     time::SystemTime,
 };
+
+/// The most lines of a request a notice shows. It offers to allow only what
+/// fits, because whoever answers here has not seen the chat.
+const REQUEST_LINES: usize = 3;
+/// The 360px notice without its borders and padding.
+const REQUEST_WIDTH: f32 = 330.;
+const REQUEST_SIZE: f32 = 12.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum InputKind {
@@ -19,6 +26,12 @@ pub(crate) struct PendingInput {
     pub request_id: String,
     pub kind: InputKind,
     pub label: String,
+    /// The question as the notice puts it.
+    pub heading: String,
+    /// What an approval would allow: the command or file, or as much as is known.
+    pub request: String,
+    /// Whether `request` is all of it, so that it can be allowed from here.
+    pub can_allow: bool,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -55,11 +68,15 @@ impl SessionInputs {
             .iter()
             .find(|p| p.kind == InputKind::Question)
             .or_else(|| {
-                self.pending
-                    .iter()
-                    .rev()
-                    .find(|p| p.kind == InputKind::Approval)
+                // The one the chat shows, so Open leads to what the notice says.
+                self.pending.iter().find(|p| p.kind == InputKind::Approval)
             })
+    }
+    fn approvals(&self) -> usize {
+        self.pending
+            .iter()
+            .filter(|p| p.kind == InputKind::Approval)
+            .count()
     }
 }
 
@@ -159,8 +176,65 @@ impl ApprovalNotices {
         self.notices.is_empty()
     }
 }
+
+/// Whether the notice has room for the whole request, as it will be wrapped.
+fn fits(request: &str, window: &Window) -> bool {
+    let mut style = window.text_style();
+    style.font_family = crate::fonts::mono().into();
+    window
+        .text_system()
+        .shape_text(
+            request.to_owned().into(),
+            px(REQUEST_SIZE),
+            &[style.to_run(request.len())],
+            Some(px(REQUEST_WIDTH)),
+            None,
+        )
+        .is_ok_and(|lines| {
+            let rows: usize = lines
+                .iter()
+                .map(|line| line.wrap_boundaries().len() + 1)
+                .sum();
+            rows <= REQUEST_LINES
+        })
+}
+
+fn answer(
+    name: &'static str,
+    ix: usize,
+    label: &'static str,
+    primary: bool,
+) -> gpui::Stateful<gpui::Div> {
+    let mut ink = pane_fill();
+    ink.a = 1.;
+    div()
+        .id((name, ix))
+        .debug_selector(move || format!("{name}-{ix}"))
+        .role(Role::Button)
+        .aria_label(label)
+        .cursor_pointer()
+        .flex_1()
+        .rounded_md()
+        .px(px(10.))
+        .py_1()
+        .text_center()
+        .text_size(px(11.))
+        .map(|d| {
+            if primary {
+                d.bg(content(1.))
+                    .text_color(ink)
+                    .hover(|s| s.bg(content(0.8)))
+            } else {
+                d.bg(content(0.1))
+                    .text_color(content(0.7))
+                    .hover(|s| s.bg(content(0.2)))
+            }
+        })
+        .child(label)
+}
+
 impl Render for ApprovalNotices {
-    fn render(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .flex()
             .flex_col()
@@ -173,9 +247,13 @@ impl Render for ApprovalNotices {
                     .map(|(ix, (session, input))| {
                         let open_id = session.session_id.clone();
                         let allow_session = session.session_id.clone();
+                        let show_session = session.session_id.clone();
                         let deny_session = session.session_id.clone();
                         let allow_request = input.request_id.clone();
                         let deny_request = input.request_id.clone();
+                        let whole = fits(&input.request, window);
+                        let can_allow = input.can_allow && whole;
+                        let waiting = session.approvals();
                         super::surface::toast_frame()
                             .id(("approval-toast", ix))
                             .role(Role::Status)
@@ -230,12 +308,57 @@ impl Render for ApprovalNotices {
                                     )
                                     .child(
                                         div()
+                                            .flex()
+                                            .gap_2()
                                             .text_size(px(12.))
                                             .line_height(px(19.5))
-                                            .line_clamp(3)
                                             .text_color(content(0.7))
-                                            .child(input.label.clone()),
+                                            .child(
+                                                div()
+                                                    .min_w_0()
+                                                    .flex_1()
+                                                    .line_clamp(3)
+                                                    .child(input.heading.clone()),
+                                            )
+                                            .when(
+                                                input.kind == InputKind::Approval && waiting > 1,
+                                                |d| {
+                                                    d.child(
+                                                        div()
+                                                            .flex_shrink_0()
+                                                            .text_color(content(0.45))
+                                                            .child(tr_fmt(
+                                                                "{current} of {total}",
+                                                                &[
+                                                                    ("current", &1),
+                                                                    ("total", &waiting),
+                                                                ],
+                                                            )),
+                                                    )
+                                                },
+                                            ),
                                     )
+                                    .when(!input.request.is_empty(), |d| {
+                                        d.child(
+                                            div()
+                                                .id(("approval-toast-request", ix))
+                                                .debug_selector(move || {
+                                                    format!("approval-toast-request-{ix}")
+                                                })
+                                                .role(Role::Label)
+                                                .aria_label(input.request.clone())
+                                                .font_family(crate::fonts::mono())
+                                                .text_size(px(REQUEST_SIZE))
+                                                .line_height(px(18.))
+                                                .text_color(content(0.9))
+                                                // Never cut what can be allowed here,
+                                                // however narrow the window is.
+                                                .when(!whole, |d| {
+                                                    d.line_clamp(REQUEST_LINES).text_ellipsis()
+                                                })
+                                                .child(SharedString::from(input.request.clone())),
+                                        )
+                                    })
                                     .child(
                                         div()
                                             .text_size(px(11.))
@@ -253,49 +376,7 @@ impl Render for ApprovalNotices {
                                         .px(px(14.))
                                         .py(px(10.))
                                         .child(
-                                            div()
-                                                .id(("approval-toast-allow", ix))
-                                                .role(Role::Button)
-                                                .aria_label(tr("Allow"))
-                                                .cursor_pointer()
-                                                .flex_1()
-                                                .rounded_md()
-                                                .px(px(10.))
-                                                .py_1()
-                                                .text_center()
-                                                .text_size(px(11.))
-                                                .bg(content(1.))
-                                                .text_color({
-                                                    let mut color = pane_fill();
-                                                    color.a = 1.;
-                                                    color
-                                                })
-                                                .hover(|s| s.bg(content(0.8)))
-                                                .child(tr("Allow"))
-                                                .on_click(cx.listener(move |_, _, _, cx| {
-                                                    cx.emit(Action::Decide {
-                                                        session_id: allow_session.clone(),
-                                                        request_id: allow_request.clone(),
-                                                        decision: Decision::Allow,
-                                                    })
-                                                })),
-                                        )
-                                        .child(
-                                            div()
-                                                .id(("approval-toast-deny", ix))
-                                                .role(Role::Button)
-                                                .aria_label(tr("Deny"))
-                                                .cursor_pointer()
-                                                .flex_1()
-                                                .rounded_md()
-                                                .px(px(10.))
-                                                .py_1()
-                                                .text_center()
-                                                .text_size(px(11.))
-                                                .bg(content(0.1))
-                                                .text_color(content(0.7))
-                                                .hover(|s| s.bg(content(0.2)))
-                                                .child(tr("Deny"))
+                                            answer("approval-toast-deny", ix, tr("Deny"), false)
                                                 .on_click(cx.listener(move |_, _, _, cx| {
                                                     cx.emit(Action::Decide {
                                                         session_id: deny_session.clone(),
@@ -303,10 +384,139 @@ impl Render for ApprovalNotices {
                                                         decision: Decision::Deny,
                                                     })
                                                 })),
-                                        ),
+                                        )
+                                        .child(if can_allow {
+                                            answer(
+                                                "approval-toast-allow",
+                                                ix,
+                                                tr("Allow once"),
+                                                true,
+                                            )
+                                            .on_click(
+                                                cx.listener(move |_, _, _, cx| {
+                                                    cx.emit(Action::Decide {
+                                                        session_id: allow_session.clone(),
+                                                        request_id: allow_request.clone(),
+                                                        decision: Decision::Allow,
+                                                    })
+                                                }),
+                                            )
+                                        } else {
+                                            answer("approval-toast-show", ix, tr("Open"), true)
+                                                .on_click(cx.listener(move |_, _, _, cx| {
+                                                    cx.emit(Action::OpenSession {
+                                                        session_id: show_session.clone(),
+                                                    })
+                                                }))
+                                        }),
                                 )
                             })
                     }),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{TestAppContext, VisualTestContext};
+
+    fn session(pending: Vec<PendingInput>) -> SessionInputs {
+        SessionInputs {
+            session_id: "7".into(),
+            title: "Tests".into(),
+            provider: "claude".into(),
+            harness: "Claude Code".into(),
+            pending,
+            inbox_ask: false,
+            orchestration_worker: false,
+            conversation_focused: false,
+        }
+    }
+    fn approval(id: &str, request: &str, can_allow: bool) -> PendingInput {
+        PendingInput {
+            request_id: id.into(),
+            kind: InputKind::Approval,
+            label: "Allow Bash?".into(),
+            heading: "Run a command?".into(),
+            request: request.into(),
+            can_allow,
+        }
+    }
+
+    #[gpui::test]
+    fn only_a_request_shown_whole_can_be_allowed_from_the_notice(cx: &mut TestAppContext) {
+        let window = cx.add_window(|_, _| ApprovalNotices::default());
+        let notices = window.root(cx).unwrap();
+        let decided = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let seen = decided.clone();
+        cx.update(|cx| {
+            cx.subscribe(&notices, move |_, action: &Action, _| {
+                seen.borrow_mut().push(match action {
+                    Action::OpenSession { session_id } => format!("open {session_id}"),
+                    Action::Decide {
+                        request_id,
+                        decision,
+                        ..
+                    } => format!("{decision:?} {request_id}"),
+                });
+            })
+            .detach();
+        });
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        visual.simulate_resize(gpui::size(px(360.), px(600.)));
+        let long = format!("cargo test {}", "--workspace ".repeat(30));
+        for (request, complete, allow) in [
+            (
+                "cargo test --workspace\ndescription: Run the tests",
+                true,
+                true,
+            ),
+            // The provider did not say all that it would do.
+            ("cargo test --workspace", false, false),
+            ("", false, false),
+            (long.as_str(), true, false),
+            ("echo ok\n\n\n\n\nrm -rf .", true, false),
+        ] {
+            notices.update(visual, |notices, cx| {
+                let pending = vec![approval("a", request, complete)];
+                notices.sync(&[session(pending)], |_, _| true, cx);
+            });
+            visual.run_until_parked();
+            assert_eq!(
+                visual.debug_bounds("approval-toast-request-0").is_some(),
+                !request.is_empty()
+            );
+            assert_eq!(
+                visual.debug_bounds("approval-toast-allow-0").is_some(),
+                allow,
+                "{request:?}"
+            );
+            assert_eq!(
+                visual.debug_bounds("approval-toast-show-0").is_some(),
+                !allow
+            );
+            let deny = visual.debug_bounds("approval-toast-deny-0").unwrap();
+            let other = visual
+                .debug_bounds(if allow {
+                    "approval-toast-allow-0"
+                } else {
+                    "approval-toast-show-0"
+                })
+                .unwrap();
+            assert!(deny.right() <= other.left(), "Deny comes first");
+            visual.simulate_click(other.center(), Default::default());
+            assert_eq!(
+                decided.borrow_mut().drain(..).collect::<Vec<_>>(),
+                [if allow { "Allow a" } else { "open 7" }]
+            );
+        }
+    }
+
+    #[test]
+    fn a_notice_shows_the_request_its_chat_shows() {
+        let session = session(vec![approval("a", "ls", true), approval("b", "pwd", true)]);
+        assert_eq!(session.notice().unwrap().request_id, "a");
+        assert_eq!(session.approvals(), 2);
     }
 }
