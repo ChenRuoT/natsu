@@ -57,6 +57,16 @@ impl Store {
             return Ok(false);
         }
         shared.windows.borrow_mut().insert(id, Window::default());
+        let seqs: Vec<i64> = (1..=blocks.len() as i64).collect();
+        if let Ok(state) = IndexedWindowState::from_blocks_with_seqs(
+            0,
+            self.shared_data_version()?,
+            self.conn.total_changes(),
+            blocks,
+            &seqs,
+        ) {
+            shared.indexed_windows.borrow_mut().insert(id, state);
+        }
         Ok(true)
     }
 
@@ -326,5 +336,203 @@ mod tests {
         let from = chat.begin("user");
         chat.append("Continue");
         store.write_rows(id, from, &chat.rows[from..]).unwrap();
+    }
+
+    fn seed_grown_indexed_chat(path: &Path, turns: usize) -> (Store, i64, String, Transcript) {
+        assert!(turns >= 25);
+        // Start below index::LONG so the chat loads with Window.from == 0, then
+        // grow past 1 MiB in-session via shared_index_grown.
+        let initial = long(12);
+        let original = blob(path, &initial);
+        let mut store = Store::open_natsu(path).unwrap();
+        let id = store.resolve_existing_session_id(&original).unwrap();
+        let mut chat = store.load(id).unwrap();
+        assert_ne!(stored(&store, &original), "[]");
+        for turn in 12..turns {
+            let from = chat.begin("user");
+            chat.append(&format!("Question {turn}"));
+            chat.begin("assistant");
+            chat.append(&format!("Answer {turn} {}", "y".repeat(60_000)));
+            store.write_rows(id, from, &chat.rows[from..]).unwrap();
+        }
+        assert_eq!(stored(&store, &original), "[]");
+        assert_eq!(store.history_before(id).unwrap(), None);
+        (store, id, original, chat)
+    }
+
+    #[test]
+    fn streaming_flush_benchmark_25_and_200_turns() {
+        for turns in [25usize, 200usize] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("natsu.db");
+            let (mut store, id, _original, mut chat) = seed_grown_indexed_chat(&path, turns);
+            let last = chat.rows.len() - 1;
+            reset_block_json_parses();
+            let started = std::time::Instant::now();
+            for step in 0..50 {
+                chat.rows[last].text.push_str(&format!(" token-{step:02}"));
+                store.write_rows(id, last, &chat.rows[last..]).unwrap();
+            }
+            let elapsed_ms = started.elapsed().as_secs_f64() * 1_000.0;
+            let parses = block_json_parses();
+            assert_eq!(
+                parses, 50,
+                "expected 1 block JSON parse per tail flush for {turns} turns, got {parses}"
+            );
+            eprintln!(
+                "[bench] turns={turns} blocks={} flushes=50 elapsed_ms={elapsed_ms:.2} per_flush_ms={:.2} block_json_parses={parses} parses_per_flush={:.1}",
+                turns * 2,
+                elapsed_ms / 50.0,
+                parses as f64 / 50.0,
+            );
+        }
+    }
+
+    #[test]
+    fn tail_streaming_flush_parses_only_dirty_tail_blocks() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("natsu.db");
+        let (mut store, id, _original, mut chat) = seed_grown_indexed_chat(&path, 25);
+
+        // 1. Streaming append to last assistant row parses only 1 block.
+        let last = chat.rows.len() - 1;
+        chat.rows[last].text.push_str(" streamed-delta");
+        reset_block_json_parses();
+        store.write_rows(id, last, &chat.rows[last..]).unwrap();
+        assert_eq!(block_json_parses(), 1);
+
+        // 2. Appending a new user turn with an attachment manifest attaches to
+        //    the user block and parses only the tail.
+        let user_row = chat.begin("user");
+        chat.append("Please check the attached file");
+        let att_row = chat.rows.len();
+        chat.rows.push(Row {
+            role: crate::transcript::attachments::ROLE.into(),
+            text: json!([{"id":"att-1","path":"/tmp/spec.md","name":"spec.md"}]).to_string(),
+            first: true,
+            sent_at: None,
+        });
+        reset_block_json_parses();
+        store
+            .write_rows(id, user_row, &chat.rows[user_row..att_row])
+            .unwrap();
+        assert_eq!(block_json_parses(), 1);
+
+        reset_block_json_parses();
+        store
+            .write_rows(id, att_row, &chat.rows[att_row..])
+            .unwrap();
+        assert_eq!(block_json_parses(), 1);
+
+        // 3. Message receipt (appRequestId) on tail write stays tail-scoped.
+        let msg_row = chat.begin("user");
+        chat.append("Queued prompt delivered");
+        reset_block_json_parses();
+        store
+            .write_rows_with_message(id, msg_row, &chat.rows[msg_row..], Some("req-tail-1"))
+            .unwrap();
+        assert!(
+            block_json_parses() <= 2,
+            "expected tail-only parses with message_id, got {}",
+            block_json_parses()
+        );
+        assert!(store.shared_delivered(id, "req-tail-1").unwrap());
+
+        // Reload on a fresh connection to verify full-history parity.
+        let verify = Store::open_natsu(&path).unwrap();
+        let all_blocks = verify.shared_all_blocks(id).unwrap();
+        assert_eq!(blocks::project(&all_blocks).unwrap(), chat.rows);
+        assert_eq!(
+            all_blocks[all_blocks.len() - 2]["attachments"][0]["name"],
+            "spec.md"
+        );
+        assert_eq!(all_blocks.last().unwrap()["appRequestId"], "req-tail-1");
+    }
+
+    #[test]
+    fn cross_connection_mutation_invalidates_fast_path_and_rejects_stale_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("natsu.db");
+        let (mut store1, id, original, mut chat) = seed_grown_indexed_chat(&path, 25);
+        let store2 = Store::open_natsu(&path).unwrap();
+
+        // Warm fast path on store1.
+        let last = chat.rows.len() - 1;
+        chat.rows[last].text.push_str(" warm");
+        reset_block_json_parses();
+        store1.write_rows(id, last, &chat.rows[last..]).unwrap();
+        assert_eq!(block_json_parses(), 1);
+
+        // Unrelated session write on store2 bumps PRAGMA data_version without
+        // modifying `id`. store1 falls back, verifies revision, succeeds, and
+        // re-warms its fast path.
+        let other = store2.create("codex", "/other").unwrap().id;
+        store2.title(other, "Other chat").unwrap();
+        chat.rows[last].text.push_str(" after-other-write");
+        store1.write_rows(id, last, &chat.rows[last..]).unwrap();
+
+        // Next flush on store1 is back on the O(delta) fast path.
+        chat.rows[last].text.push_str(" fast-again");
+        reset_block_json_parses();
+        store1.write_rows(id, last, &chat.rows[last..]).unwrap();
+        assert_eq!(block_json_parses(), 1);
+
+        // Mutate block seq=1 (far before the tail) on store2 and commit.
+        store2
+            .conn
+            .execute(
+                "UPDATE mono_blocks SET block_json=json_set(block_json,'$.future.external',true) WHERE session_id=?1 AND seq=1",
+                [&original],
+            )
+            .unwrap();
+
+        // store1 must detect the PRAGMA data_version change, fall back to a
+        // full-window revision check, and reject the stale write.
+        chat.rows[last].text.push_str(" stale");
+        let err = store1.write_rows(id, last, &chat.rows[last..]).unwrap_err();
+        assert!(err.contains("changed in another window"), "{err}");
+    }
+
+    #[test]
+    fn concurrent_streaming_across_two_indexed_chats_stays_on_fast_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("natsu.db");
+        let (mut store, id1, _orig1, mut chat1) = seed_grown_indexed_chat(&path, 25);
+
+        // Seed a second indexed chat in the same Store.
+        let id2 = store.create("codex", "/project-2").unwrap().id;
+        let orig2 = store.persisted_session_id(id2).unwrap();
+        store
+            .conn
+            .execute(
+                "UPDATE sessions SET blocks_json=?2,provider_session_id='thread-2',has_user_message=1 WHERE id=?1",
+                params![orig2, encode(&long(12)).unwrap()],
+            )
+            .unwrap();
+        let mut chat2 = store.load(id2).unwrap();
+        for turn in 12..25 {
+            let from = chat2.begin("user");
+            chat2.append(&format!("Chat2 Q {turn}"));
+            chat2.begin("assistant");
+            chat2.append(&format!("Chat2 A {turn} {}", "z".repeat(60_000)));
+            store.write_rows(id2, from, &chat2.rows[from..]).unwrap();
+        }
+        // Re-sync chat1 once after chat2's initial seeding, then interleave.
+        let last1 = chat1.rows.len() - 1;
+        let last2 = chat2.rows.len() - 1;
+        chat1.rows[last1].text.push_str(" sync");
+        store.write_rows(id1, last1, &chat1.rows[last1..]).unwrap();
+
+        for step in 0..5 {
+            chat1.rows[last1].text.push_str(&format!(" a{step}"));
+            reset_block_json_parses();
+            store.write_rows(id1, last1, &chat1.rows[last1..]).unwrap();
+            assert_eq!(block_json_parses(), 1);
+
+            chat2.rows[last2].text.push_str(&format!(" b{step}"));
+            reset_block_json_parses();
+            store.write_rows(id2, last2, &chat2.rows[last2..]).unwrap();
+            assert_eq!(block_json_parses(), 1);
+        }
     }
 }

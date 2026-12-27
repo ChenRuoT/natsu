@@ -253,12 +253,12 @@ impl Store {
         }
         self.save_context_usage(id, &Default::default())?;
         sql(tx.commit())?;
-        self.shared
-            .as_ref()
-            .unwrap()
+        let shared = self.shared.as_ref().unwrap();
+        shared
             .snapshots
             .borrow_mut()
             .insert(id, HistoryRevision::of(next));
+        shared.indexed_windows.borrow_mut().remove(&id);
         Ok(())
     }
 }
