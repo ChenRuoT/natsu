@@ -344,6 +344,45 @@ impl Conversation {
         self.add_attachments(pending, cx);
         cx.notify();
     }
+    /// Directory where exported annotated PNGs for this conversation are stored.
+    pub(crate) fn annotation_output_dir(&self) -> PathBuf {
+        locked(&self.store)
+            .ok()
+            .and_then(|s| s.thread_attachments_dir(self.summary.id).ok().flatten())
+            .unwrap_or_else(|| std::env::temp_dir().join("natsu-attachments"))
+    }
+    #[cfg(test)]
+    pub(crate) fn attachments(&self) -> &[PathBuf] {
+        &self.attachments
+    }
+    /// Applies a flattened annotated PNG emitted by `ImageLightbox`, replacing
+    /// the originating pending attachment when present or adding a new one, and
+    /// appending any formatted region notes to the composer draft.
+    pub(crate) fn apply_annotated_image(
+        &mut self,
+        path: PathBuf,
+        replace: Option<PathBuf>,
+        notes: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(old_path) = replace
+            && let Some(pos) = self.attachments.iter().position(|p| p == &old_path)
+        {
+            self.attachments[pos] = path;
+            self.attachment_photos.remove(&old_path);
+            self.attachment_error = None;
+        } else {
+            self.add_attachments(vec![path], cx);
+        }
+        if let Some(notes) = notes {
+            self.input.update(cx, |input, cx| {
+                let next =
+                    natsu_core::image_annotation::append_annotation_notes(&input.content, &notes);
+                input.set_text(next, cx);
+            });
+        }
+        cx.notify();
+    }
     /// The composer's top strip: what a running swarm would refuse of this
     /// draft (see [`Self::swarm_send_notice`]), then the attachment chips.
     pub(super) fn attachment_chips(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -485,6 +524,8 @@ impl Conversation {
                         let preview = crate::image_lightbox::Open {
                             source: crate::image_lightbox::Source::Path(path.clone()),
                             alt: label.clone().into(),
+                            replace_attachment: Some(path.clone()),
+                            target: Some(cx.entity()),
                         };
                         return div()
                             .id(("attachment", ix))
