@@ -286,7 +286,7 @@ jobs:
   publish:
     name: Publish Natsu and its update feed
     needs: [build, rpm, host-packages]
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
@@ -318,12 +318,6 @@ jobs:
         with:
           name: host-packages
           path: host-packages
-      - uses: ./.github/actions/setup-rust
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: crates/natsu-gpui
-          key: native-publication-verifier
-          save-if: false
       # The signed update feed needs the updater and R2 secrets. Without them
       # only the installers are attached to the GitHub
       # release and the builds have automatic updates disabled.
@@ -337,6 +331,19 @@ jobs:
             echo "::notice::Update secrets are not configured; publishing installers without an update feed."
             node --input-type=module -e 'import { readFileSync, readdirSync, writeFileSync } from "node:fs"; const files = []; for (const name of readdirSync("native-dist").filter((n) => /^artifacts-.*\.json$/.test(n))) for (const r of JSON.parse(readFileSync("native-dist/" + name, "utf8"))) if (!r.filename.endsWith(".app.tar.gz")) files.push(r.filename); writeFileSync("native-dist/release-files.json", JSON.stringify(files));'
           fi
+      - uses: ./.github/actions/setup-rust
+        if: env.FEED == 'true'
+      - uses: Swatinem/rust-cache@v2
+        if: env.FEED == 'true'
+        with:
+          workspaces: crates/natsu-gpui
+          key: native-publication-verifier
+          save-if: false
+      - name: Install Linux core dependencies
+        if: env.FEED == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libdbus-1-dev pkg-config
       - name: Sign all update packages and the native manifest
         if: env.FEED == 'true'
         run: |
