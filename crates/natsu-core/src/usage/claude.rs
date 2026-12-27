@@ -221,6 +221,12 @@ fn parse_query(output: &str) -> Result<Vec<Window>, String> {
         match frame["type"].as_str() {
             Some("rate_limit_event") => {
                 for window in stream_windows(&frame) {
+                    if windows
+                        .iter()
+                        .any(|old| protects_limit(old, &window, now_ms()))
+                    {
+                        continue;
+                    }
                     windows.retain(|w| w.minutes != window.minutes);
                     windows.push(window);
                 }
@@ -296,6 +302,19 @@ pub fn stream_windows(event: &Value) -> Vec<Window> {
     [("five_hour", 300), ("seven_day", 10_080)]
         .into_iter()
         .filter_map(|(kind, minutes)| {
+            // Claude can refuse a turn without reporting utilization. The
+            // explicit 5h refusal outranks a lagging unified reading.
+            if minutes == 300 && info["rateLimitType"] == kind {
+                if let Some(limit) = super::Limit::from_claude_info(info) {
+                    return Some(Window {
+                        used_percent: 100.,
+                        minutes,
+                        resets_at: limit
+                            .resets_at
+                            .or_else(|| timestamp(&unified[kind]["resetsAt"])),
+                    });
+                }
+            }
             let window = if unified[kind].is_object() {
                 &unified[kind]
             } else if info["rateLimitType"] == kind {
@@ -315,6 +334,14 @@ pub fn stream_windows(event: &Value) -> Vec<Window> {
         .collect()
 }
 
+// A late query must not reopen or extend an exhausted 5h window.
+fn protects_limit(old: &Window, incoming: &Window, now: i64) -> bool {
+    old.minutes == 300
+        && incoming.minutes == 300
+        && old.used_percent == 100.
+        && old.resets_at.is_some_and(|reset| reset > now)
+}
+
 /// Keep the windows a top-level default-account Claude turn streamed.
 pub fn record_stream_windows(windows: Vec<Window>, now: i64) {
     if windows.is_empty() {
@@ -324,14 +351,25 @@ pub fn record_stream_windows(windows: Vec<Window>, now: i64) {
     if state.other_login {
         return;
     }
+    let mut changed = false;
     for window in windows {
         if window.minutes == 300 {
+            if state
+                .session
+                .as_ref()
+                .is_some_and(|old| protects_limit(old, &window, now))
+            {
+                continue;
+            }
             state.session = Some(window);
         } else {
             state.weekly = Some(window);
         }
+        changed = true;
     }
-    state.updated_at = now;
+    if changed {
+        state.updated_at = now;
+    }
 }
 
 /// Start from the last saved reading, until the CLI streams a newer one.
@@ -607,6 +645,62 @@ mod tests {
             stream_windows(&serde_json::json!({"rate_limit_info":{"status":"rejected"}}))
                 .is_empty()
         );
+    }
+    #[test]
+    fn rejected_five_hour_without_utilization_survives_a_late_query_until_reset() {
+        let _lock = TOKEN_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        token_login(false);
+        token_login(true);
+        // Sanitized Claude Code refusal, 2026-12-27 17:47 Hong Kong.
+        let event = serde_json::json!({"type":"rate_limit_event","rate_limit_info":{
+            "status":"rejected","resetsAt":1798365000,"rateLimitType":"five_hour",
+            "overageStatus":"rejected","overageDisabledReason":"org_level_disabled",
+            "isUsingOverage":false
+        }});
+        let reset = 1_798_365_000_000;
+        let old = Window {
+            minutes: 300,
+            used_percent: 68.,
+            resets_at: Some(reset),
+        };
+        let week = Window {
+            minutes: 10_080,
+            used_percent: 81.,
+            resets_at: Some(1_798_376_400_000),
+        };
+        record_stream_windows(vec![old.clone(), week.clone()], reset - 325_000);
+        let rejected = stream_windows(&event);
+        assert_eq!(
+            rejected,
+            vec![Window {
+                used_percent: 100.,
+                ..old.clone()
+            }]
+        );
+        let query = format!(
+            r#"{event}
+{{"type":"result","is_error":true,"result":"You've hit your 5-hour limit"}}"#
+        );
+        assert_eq!(parse_query(&query).unwrap(), rejected);
+        record_stream_windows(rejected, reset - 169_000);
+        record_stream_windows(vec![old], reset - 100_000);
+        let (windows, at) = token_windows(reset - 1);
+        assert_eq!(at, reset - 169_000);
+        assert_eq!(windows[0].used_percent, 100.);
+        assert_eq!(windows[1], week);
+        assert_eq!(token_windows(reset).0, vec![week]);
+        let next = Window {
+            minutes: 300,
+            used_percent: 1.,
+            resets_at: Some(reset + 18_000_000),
+        };
+        record_stream_windows(vec![next.clone()], reset + 1);
+        assert_eq!(token_windows(reset + 1).0[0], next);
+        token_login(false);
+
+        let mut overage = event;
+        overage["rate_limit_info"]["isUsingOverage"] = Value::Bool(true);
+        assert!(stream_windows(&overage).is_empty());
     }
     #[test]
     fn token_windows_follow_the_login_and_drop_passed_resets() {
