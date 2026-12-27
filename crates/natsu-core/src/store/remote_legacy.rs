@@ -5,7 +5,7 @@ use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 
-const HIDDEN: &str = "remote-hidden-legacy.v1";
+pub(super) const HIDDEN: &str = "remote-hidden-legacy.v1";
 const OWNERS: &str = "remote-legacy-command-owners.v1";
 
 impl Store {
@@ -593,5 +593,69 @@ mod tests {
             })
             .unwrap();
         assert_eq!(source_id, original);
+    }
+
+    #[test]
+    fn sync_reuses_legacy_handle_preserves_outbox_and_hides_deleted_legacy_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("desktop.db");
+        let (bound, original, blank, blank_original) = fixture(&path);
+        let prefs = Arc::new(preferences(&original, &blank_original));
+        let store = Store::open_natsu_with_preferences_for_test(&path, prefs).unwrap();
+        let project = store.remote_projects().unwrap()[PROJECT].clone();
+        let extras_db = store.shared.as_ref().unwrap().extras_db().unwrap();
+
+        let values = vec![json!({
+            "id": "host-session",
+            "title": "Fresh host title",
+            "harness": "codex",
+            "updatedAt": 456,
+            "status": "idle",
+            "archived": false,
+            "pinned": true,
+        })];
+        let synced = store
+            .sync_remote_project_summaries(&project, &values)
+            .unwrap();
+        assert_eq!(synced.summaries.len(), 1);
+        assert_eq!(synced.summaries[0].summary.id, bound);
+        assert!(synced.retained_ids.contains(&bound));
+        assert!(synced.retained_ids.contains(&blank));
+        assert_eq!(
+            store
+                .agent_settings(bound)
+                .unwrap()
+                .unwrap()
+                .model
+                .as_deref(),
+            Some("gpt-saved")
+        );
+        let draft = store.remote_session(blank).unwrap().unwrap();
+        assert_eq!(draft.outbox.len(), 2);
+
+        // Idle poll with identical host summaries performs zero SQLite writes.
+        let before_idle = extras_db.total_changes();
+        let idle = store
+            .sync_remote_project_summaries(&project, &values)
+            .unwrap();
+        assert_eq!(extras_db.total_changes() - before_idle, 0);
+        assert_eq!(idle, synced);
+
+        // Host deletion hides the legacy positive ID in remote-hidden-legacy.v1
+        // while keeping the unbound legacy draft intact.
+        let deleted = store.sync_remote_project_summaries(&project, &[]).unwrap();
+        assert!(!deleted.retained_ids.contains(&bound));
+        assert!(deleted.retained_ids.contains(&blank));
+        assert!(store.remote_session(bound).unwrap().is_none());
+        assert!(store
+            .hidden_legacy_remote_sessions()
+            .unwrap()
+            .contains(&bound));
+
+        // A second empty poll does not rewrite remote-hidden-legacy.v1 or remote-sessions.v1.
+        let before_empty_idle = extras_db.total_changes();
+        let empty_idle = store.sync_remote_project_summaries(&project, &[]).unwrap();
+        assert_eq!(extras_db.total_changes() - before_empty_idle, 0);
+        assert_eq!(empty_idle, deleted);
     }
 }

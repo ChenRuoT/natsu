@@ -28,47 +28,23 @@ impl Shell {
             let values = response
                 .as_array()
                 .ok_or(tr("Invalid remote session list"))?;
-            let store = locked(&store)?;
-            let mut summaries = Vec::new();
-            let host_ids: HashSet<String> = values
-                .iter()
-                .filter_map(|value| value["id"].as_str().map(str::to_owned))
-                .collect();
-            store.prune_remote_sessions(&project, &host_ids)?;
-            for value in values {
-                let summary = store.register_remote_summary(&project, value)?;
-                let state = store
-                    .remote_session(summary.id)?
-                    .ok_or(tr("Remote session identity is missing"))?;
-                summaries.push((
-                    summary,
-                    state.running,
-                    state.needs_input,
-                    value["draft"] == true,
-                ));
-            }
-            let retained: HashSet<i64> = store
-                .sessions()?
-                .iter()
-                .filter(|s| s.cwd == project.key)
-                .map(|s| s.id)
-                .collect();
-            Ok::<_, String>((project.key, summaries, retained))
+            let synced = locked(&store)?.sync_remote_project_summaries(&project, values)?;
+            Ok::<_, String>((project.key, synced))
         });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 this.remote_refreshing = false;
                 match result {
-                    Ok((project, summaries, retained)) => {
+                    Ok((project, synced)) => {
                         let removed: Vec<_> = this
                             .order
                             .iter()
                             .copied()
                             .filter(|id| {
-                                this.session_summaries
-                                    .get(id)
-                                    .is_some_and(|s| s.cwd == project && !retained.contains(id))
+                                this.session_summaries.get(id).is_some_and(|s| {
+                                    s.cwd == project && !synced.retained_ids.contains(id)
+                                })
                             })
                             .collect();
                         for id in removed {
@@ -89,10 +65,11 @@ impl Shell {
                                 this.sessions.remove(&id);
                             }
                         }
-                        for (summary, running, waiting, draft) in summaries {
-                            let id = summary.id;
-                            this.remote_marks.insert(id, (running, waiting));
-                            if draft {
+                        for entry in synced.summaries {
+                            let id = entry.summary.id;
+                            this.remote_marks
+                                .insert(id, (entry.running, entry.needs_input));
+                            if entry.draft {
                                 this.draft_sessions.insert(id);
                             } else {
                                 this.draft_sessions.remove(&id);
@@ -103,17 +80,17 @@ impl Shell {
                             if let Some(view) = this.sessions.get(&id) {
                                 view.update(cx, |view, cx| {
                                     if !view.busy {
-                                        view.summary = summary.clone();
+                                        view.summary = entry.summary.clone();
                                         cx.notify();
-                                    } else if view.summary.title != summary.title {
+                                    } else if view.summary.title != entry.summary.title {
                                         // A running turn owns the rest; a host title is metadata.
-                                        view.summary.title = summary.title.clone();
+                                        view.summary.title = entry.summary.title.clone();
                                         cx.emit(crate::conversation::SessionChanged);
                                         cx.notify();
                                     }
                                 });
                             }
-                            this.session_summaries.insert(id, summary);
+                            this.session_summaries.insert(id, entry.summary);
                         }
                         if this.workspace.project == project {
                             this.refresh_sidebar_structure(cx);

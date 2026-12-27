@@ -61,6 +61,10 @@ impl Shared {
     pub(super) fn is_read_only(&self) -> bool {
         self.read_only
     }
+    #[cfg(test)]
+    pub(super) fn extras_db(&self) -> Option<&Connection> {
+        self.extras_db.as_ref()
+    }
 }
 
 /// A revision guard, rather than another owned copy of every rich source block.
@@ -571,6 +575,45 @@ impl Store {
         }
         // Publish only committed values. A failed save must remain retryable.
         shared.extras.borrow_mut().insert(key.into(), value.into());
+        Ok(())
+    }
+    pub(super) fn shared_save_settings_batch(
+        &self,
+        entries: &[(String, String)],
+    ) -> Result<(), String> {
+        self.shared_writable()?;
+        let shared = self.shared.as_ref().unwrap();
+        let pending: Vec<(&str, &str)> = {
+            let extras = shared.extras.borrow();
+            entries
+                .iter()
+                .filter(|(key, value)| extras.get(key.as_str()).is_none_or(|old| old != value))
+                .map(|(key, value)| (key.as_str(), value.as_str()))
+                .collect()
+        };
+        if pending.is_empty() {
+            return Ok(());
+        }
+        if let Some(conn) = &shared.extras_db {
+            let tx = sql(rusqlite::Transaction::new_unchecked(
+                conn,
+                rusqlite::TransactionBehavior::Immediate,
+            ))?;
+            {
+                let mut stmt = sql(tx.prepare(
+                    "INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                ))?;
+                for &(key, value) in &pending {
+                    sql(stmt.execute(params![key, value]))?;
+                }
+            }
+            sql(tx.commit())?;
+        }
+        // Publish only committed values. A failed save must remain retryable.
+        let mut extras = shared.extras.borrow_mut();
+        for (key, value) in pending {
+            extras.insert(key.into(), value.into());
+        }
         Ok(())
     }
     /// Every listable session, team members included: the native shell keeps
