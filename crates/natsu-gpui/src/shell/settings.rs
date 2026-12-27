@@ -545,6 +545,161 @@ impl Shell {
         }).detach();
         let _ = window;
     }
+    fn finish_post_merge_cleanup(&mut self, result: Result<(), String>, cx: &mut Context<Self>) {
+        if let Some(inbox) = &self.inbox {
+            inbox.update(cx, |inbox, cx| inbox.finish_post_merge_cleanup(result, cx));
+        }
+        self.sync_git(cx);
+        self.sync_settings(cx);
+        self.invalidate_chrome(cx);
+        cx.notify();
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn cleanup_merged_worktree(
+        &mut self,
+        project_cwd: String,
+        worktree_path: String,
+        branch: String,
+        force: bool,
+        archive_sessions: bool,
+        related_sessions: Vec<i64>,
+        cx: &mut Context<Self>,
+    ) {
+        use natsu_core::files::is_equal_or_inside;
+        if self
+            .terminals
+            .values()
+            .flatten()
+            .any(|t| is_equal_or_inside(&t.read(cx).cwd, &worktree_path))
+        {
+            self.finish_post_merge_cleanup(
+                Err(tr("Close the terminals using this worktree first.").into()),
+                cx,
+            );
+            return;
+        }
+        let ids = self
+            .session_summaries
+            .keys()
+            .filter(|id| is_equal_or_inside(self.session_working_copy(**id, cx), &worktree_path))
+            .copied()
+            .collect::<Vec<_>>();
+        if ids
+            .iter()
+            .any(|id| self.sessions.get(id).is_some_and(|v| v.read(cx).busy))
+        {
+            self.finish_post_merge_cleanup(
+                Err(tr("Stop the running sessions using this worktree first.").into()),
+                cx,
+            );
+            return;
+        }
+        let Ok(reservation) =
+            natsu_core::worktree_management::reserve_removal(Path::new(&worktree_path))
+        else {
+            self.finish_post_merge_cleanup(
+                Err(tr(
+                    "This working copy is starting a process or being deleted. Try again when it finishes.",
+                )
+                .to_owned()),
+                cx,
+            );
+            return;
+        };
+        let pending_write = self.group_writes.take();
+        let store = self.store.clone();
+        let worker_cwd = project_cwd.clone();
+        let worker_path = worktree_path.clone();
+        let worker_branch = branch.clone();
+        cx.spawn(async move |this, cx| {
+            if let Some(task) = pending_write {
+                task.await;
+            }
+            let work = cx.background_executor().spawn(async move {
+                let _removal = reservation;
+                let snapshot = natsu_core::git::snapshot(Path::new(&worker_cwd))?;
+                let main = snapshot
+                    .worktrees
+                    .first()
+                    .ok_or(tr("No main working copy found"))?;
+                if is_equal_or_inside(&main.path, &worker_path) {
+                    return Err(tr("The main working copy cannot be deleted.").into());
+                }
+                // Always detach session worktree metadata before removing the directory
+                // so conversation transcripts remain readable.
+                let detached =
+                    locked(&store)?.begin_worktree_removal(&worker_path, &main.path)?;
+                if let Err(error) = natsu_core::worktree_management::remove_checked(
+                    Path::new(&main.path),
+                    Path::new(&worker_path),
+                    force,
+                ) {
+                    return Err(
+                        match locked(&store)?.finish_worktree_removal(&worker_path, true) {
+                            Ok(()) => error,
+                            Err(restore) => format!(
+                                "{error}. Sessions remain detached until recovery on restart: {restore}"
+                            ),
+                        },
+                    );
+                }
+                if let Err(error) = locked(&store)?.finish_worktree_removal(&worker_path, false) {
+                    eprintln!(
+                        "Worktree removed; its recovery journal is cleared on the next launch: {error}"
+                    );
+                }
+                if !worker_branch.is_empty() && main.branch.as_deref() != Some(worker_branch.as_str())
+                {
+                    let _ = natsu_core::git::delete_branch(
+                        Path::new(&main.path),
+                        &worker_branch,
+                        true,
+                    );
+                }
+                let _ = crate::git_cache::load(Path::new(&main.path));
+                Ok::<_, String>(detached)
+            });
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                let outcome = result.map(|detached| {
+                    let mut to_archive: Vec<i64> = related_sessions;
+                    for (summary, settings) in detached {
+                        if !to_archive.contains(&summary.id) {
+                            to_archive.push(summary.id);
+                        }
+                        this.session_summaries.insert(summary.id, summary.clone());
+                        this.session_worktrees
+                            .insert(summary.id, settings.worktree_cwd.clone());
+                        if let Some(view) = this.sessions.get(&summary.id) {
+                            view.update(cx, |v, cx| v.worktree_deleted(summary, settings, cx));
+                        }
+                    }
+                    this.worktree_focus
+                        .retain(|_, focus| !is_equal_or_inside(&focus.path, &worktree_path));
+                    if archive_sessions {
+                        for id in to_archive {
+                            if this.session_summaries.contains_key(&id)
+                                && !this.deleting.contains(&id)
+                                && !this.archiving.contains(&id)
+                                && !this.session_metadata(id, cx).summary.archived
+                            {
+                                this.set_session_archived(
+                                    id,
+                                    true,
+                                    crate::shell::archive::Feedback::Silent,
+                                    cx,
+                                );
+                            }
+                        }
+                    }
+                });
+                this.finish_post_merge_cleanup(outcome, cx);
+            });
+        })
+        .detach();
+    }
+
     fn delete_from_settings(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = window.prompt(
             gpui::PromptLevel::Critical,
@@ -956,5 +1111,163 @@ mod tests {
                 )
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn post_merge_cleanup_detaches_session_deletes_worktree_and_branch_and_archives(
+        cx: &mut TestAppContext,
+    ) {
+        use std::process::Command;
+        let root = std::env::temp_dir().join(format!(
+            "natsu-post-merge-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let repo = root.join("repo");
+        let worktree = root.join("repo-wt");
+        std::fs::create_dir_all(&repo).unwrap();
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            let out = Command::new("git")
+                .current_dir(dir)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {:?} failed: {}",
+                args,
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        git(&repo, &["init", "-b", "main"]);
+        git(&repo, &["config", "user.email", "test@example.com"]);
+        git(&repo, &["config", "user.name", "Test"]);
+        std::fs::write(repo.join("README.md"), "hello\n").unwrap();
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-m", "initial"]);
+        git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "feat/merged-pr",
+                worktree.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(worktree.join("dirty.txt"), "uncommitted\n").unwrap();
+
+        let (window, _, _) = window(cx);
+        let (store, session_id) = window
+            .update(cx, |shell, _, _| {
+                let store = shell.store.clone();
+                let mut db = locked(&store).unwrap();
+                let summary = db.create("codex", repo.to_str().unwrap()).unwrap();
+                let settings = natsu_core::agent::Settings {
+                    worktree_cwd: Some(worktree.to_string_lossy().into_owned()),
+                    ..Default::default()
+                };
+                db.save_agent_settings(summary.id, &settings).unwrap();
+                db.write_rows(
+                    summary.id,
+                    0,
+                    &[natsu_core::transcript::Row {
+                        role: "user".into(),
+                        text: "keep this transcript readable".into(),
+                        first: true,
+                        sent_at: None,
+                    }],
+                )
+                .unwrap();
+                drop(db);
+                (store, summary.id)
+            })
+            .unwrap();
+        window
+            .update(cx, |shell, _, cx| {
+                let summary = locked(&shell.store)
+                    .unwrap()
+                    .sessions()
+                    .unwrap()
+                    .into_iter()
+                    .find(|s| s.id == session_id)
+                    .unwrap();
+                shell.session_summaries.insert(session_id, summary);
+                shell
+                    .session_worktrees
+                    .insert(session_id, Some(worktree.to_string_lossy().into_owned()));
+                // 1) Refuses dirty worktree when force == false.
+                shell.cleanup_merged_worktree(
+                    repo.to_string_lossy().into_owned(),
+                    worktree.to_string_lossy().into_owned(),
+                    "feat/merged-pr".into(),
+                    false,
+                    true,
+                    vec![session_id],
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.background_executor.run_until_parked();
+        assert!(
+            worktree.exists(),
+            "dirty worktree must not be deleted without force confirmation"
+        );
+
+        // 2) Succeeds when force == true: detaches session, deletes worktree & branch, archives session.
+        window
+            .update(cx, |shell, _, cx| {
+                shell.cleanup_merged_worktree(
+                    repo.to_string_lossy().into_owned(),
+                    worktree.to_string_lossy().into_owned(),
+                    "feat/merged-pr".into(),
+                    true,
+                    true,
+                    vec![session_id],
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.background_executor.run_until_parked();
+
+        assert!(!worktree.exists(), "worktree directory should be removed");
+        let branches = Command::new("git")
+            .current_dir(&repo)
+            .args(["branch", "--list", "feat/merged-pr"])
+            .output()
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&branches.stdout).trim().is_empty(),
+            "local branch should be deleted"
+        );
+        // Session metadata is detached and transcript remains readable.
+        let db = locked(&store).unwrap();
+        let settings = db.agent_settings(session_id).unwrap().unwrap_or_default();
+        assert!(
+            settings.worktree_removed,
+            "worktree should be detached and marked removed"
+        );
+        let transcript = db.load(session_id).unwrap();
+        assert!(
+            transcript
+                .rows
+                .iter()
+                .any(|r| r.text.contains("keep this transcript readable")),
+            "transcript must remain readable after worktree deletion"
+        );
+        let summary = db
+            .sessions()
+            .unwrap()
+            .into_iter()
+            .find(|s| s.id == session_id)
+            .unwrap();
+        assert!(
+            summary.archived,
+            "session should be archived when requested"
+        );
+        drop(db);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

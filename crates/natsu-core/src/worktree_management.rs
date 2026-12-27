@@ -61,10 +61,26 @@ pub fn check(cwd: &Path, path: &Path) -> Result<crate::git::Worktree, String> {
     Ok(tree)
 }
 pub fn remove(cwd: &Path, path: &Path) -> Result<(), String> {
+    remove_checked(cwd, path, true)
+}
+
+/// Removes a linked worktree. When `force` is false, refuses to remove a
+/// worktree with uncommitted changes so callers can require explicit confirmation.
+pub fn remove_checked(cwd: &Path, path: &Path, force: bool) -> Result<(), String> {
     let tree = check(cwd, path)?;
+    if !force && status(cwd, &tree).1 == Some(true) {
+        return Err(
+            "This worktree has uncommitted changes. Confirm force deletion to remove it.".into(),
+        );
+    }
     crate::provider::discard_worktree(Path::new(&tree.path));
     let target = Path::new(&tree.path);
-    match crate::git::git(cwd, &["worktree", "remove", "--force", "--", &tree.path]) {
+    let args: &[&str] = if force {
+        &["worktree", "remove", "--force", "--", &tree.path]
+    } else {
+        &["worktree", "remove", "--", &tree.path]
+    };
+    match crate::git::git(cwd, args) {
         Ok(_) => Ok(()),
         Err(error) => settle_failed_removal(cwd, target, error, &RETRY_DELAYS),
     }
@@ -165,7 +181,11 @@ mod tests {
         crate::git::git(dir.path(), &["worktree", "lock", "--", &tree.path]).unwrap();
         assert!(check(dir.path(), path).unwrap_err().contains("locked"));
         crate::git::git(dir.path(), &["worktree", "unlock", "--", &tree.path]).unwrap();
-        remove(dir.path(), path).unwrap();
+        assert!(remove_checked(dir.path(), path, false)
+            .unwrap_err()
+            .contains("uncommitted changes"));
+        assert!(path.exists());
+        remove_checked(dir.path(), path, true).unwrap();
         assert!(!path.exists());
         assert!(crate::git::git(
             dir.path(),

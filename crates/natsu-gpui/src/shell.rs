@@ -1989,6 +1989,16 @@ impl Shell {
                         cx,
                     );
                 }
+                crate::changes::ChangesEvent::ResolveConflicts { cwd, files, base } => {
+                    this.resolve_rebase_conflicts(
+                        None,
+                        cwd.clone(),
+                        files.clone(),
+                        base.clone(),
+                        window,
+                        cx,
+                    );
+                }
             },
         ));
         let history = panel.read(cx).history.clone();

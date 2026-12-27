@@ -361,6 +361,18 @@ impl Monos {
                     crate::changes::ChangesEvent::OpenDiff { cwd, path, staged } => {
                         this.open_change_review(&event_key, cwd, path.as_deref(), *staged, cx)
                     }
+                    crate::changes::ChangesEvent::ResolveConflicts { files, base, .. } => {
+                        if let Some(chat) = this.chat()
+                            && !chat.read(cx).busy
+                        {
+                            let prompt =
+                                crate::changes::conflict_resolution_prompt(files, base.as_deref());
+                            chat.update(cx, |v, cx| {
+                                let settings = v.settings.clone();
+                                v.quick_submit(prompt, settings, cx);
+                            });
+                        }
+                    }
                 },
             );
             let summary_id = mono.id.clone();

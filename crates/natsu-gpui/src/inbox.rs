@@ -40,8 +40,49 @@ use std::{
 pub(crate) enum Event {
     Close,
     OpenSession(i64),
-    StartSession { item: Box<Item>, prompt: String },
+    StartSession {
+        item: Box<Item>,
+        prompt: String,
+    },
+    ResolveConflicts {
+        item: Box<Item>,
+        cwd: String,
+        files: Vec<String>,
+        base: Option<String>,
+    },
+    CleanupWorktree {
+        project_cwd: String,
+        worktree_path: String,
+        branch: String,
+        force: bool,
+        archive_sessions: bool,
+        related_sessions: Vec<i64>,
+    },
     ItemsChanged(Vec<Item>),
+}
+
+#[derive(Clone, Debug)]
+struct PrWorktreeState {
+    path: String,
+    branch: String,
+    base: Option<String>,
+    rebase: natsu_core::git::RebaseStatus,
+    rebasing: bool,
+    error: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct PostMergeCleanup {
+    project_cwd: String,
+    worktree_path: String,
+    branch: String,
+    pr_reference: String,
+    dirty: bool,
+    locked: bool,
+    force_confirmed: bool,
+    related_sessions: Vec<i64>,
+    running: bool,
+    error: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -118,6 +159,10 @@ pub(crate) struct Inbox {
     action_error: Option<String>,
     action_notice: Option<String>,
     confirm_action: Option<String>,
+    pr_worktree: Option<PrWorktreeState>,
+    pr_worktree_request: u64,
+    post_merge_cleanup: Option<PostMergeCleanup>,
+    post_merge_request: u64,
     resize_start: Option<(f32, f32)>,
     active: bool,
     refresh_queued: bool,
@@ -334,6 +379,10 @@ impl Inbox {
             action_error: None,
             action_notice: None,
             confirm_action: None,
+            pr_worktree: None,
+            pr_worktree_request: 0,
+            post_merge_cleanup: None,
+            post_merge_request: 0,
             resize_start: None,
             active: false,
             refresh_queued: false,
@@ -684,6 +733,8 @@ impl Inbox {
         self.action_error = None;
         self.action_notice = None;
         self.action_menu = false;
+        self.pr_worktree = None;
+        self.pr_worktree_request += 1;
         self.comment
             .update(cx, |input, cx| input.set_text(String::new(), cx));
     }
@@ -787,6 +838,7 @@ impl Inbox {
                     }
                     Err(error) => this.thread_error = Some(error),
                 }
+                this.load_pr_worktree(cx);
                 this.summary_scroll.remeasure();
                 cx.notify();
             });
@@ -1009,6 +1061,7 @@ impl Inbox {
         let (Some(item), Some(action)) = (self.item(), self.confirm_action.clone()) else {
             return;
         };
+        let head_ref = self.pr_head_base().0;
         self.acting = true;
         self.action_error = None;
         let service = self.service.clone();
@@ -1023,9 +1076,10 @@ impl Inbox {
                 this.acting = false;
                 match result {
                     Ok(item) => {
-                        this.action_notice = (merging
-                            && !item.state.eq_ignore_ascii_case("merged"))
-                        .then(|| tr("Merge queued or auto-merge enabled.").into());
+                        let merged = merging && item.state.eq_ignore_ascii_case("merged");
+                        let merged_item = item.clone();
+                        this.action_notice = (merging && !merged)
+                            .then(|| tr("Merge queued or auto-merge enabled.").into());
                         if let Some(old) = this
                             .snapshot
                             .items
@@ -1036,6 +1090,14 @@ impl Inbox {
                             *old = item;
                         }
                         this.confirm_action = None;
+                        if merged {
+                            let branch = if head_ref.is_empty() {
+                                this.pr_head_base().0
+                            } else {
+                                head_ref
+                            };
+                            this.check_post_merge_cleanup(&merged_item, branch, cx);
+                        }
                         this.load_detail(false, cx);
                         this.refresh(cx);
                     }
@@ -1045,6 +1107,355 @@ impl Inbox {
             });
         })
         .detach();
+        cx.notify();
+    }
+
+    fn pr_head_base(&self) -> (String, String) {
+        let head = self
+            .details
+            .as_ref()
+            .map(|d| d.head_ref_name.as_str())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                self.thread
+                    .as_ref()
+                    .map(|t| t.head_ref_name.as_str())
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or("")
+            .to_owned();
+        let base = self
+            .details
+            .as_ref()
+            .map(|d| d.base_ref_name.as_str())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                self.thread
+                    .as_ref()
+                    .map(|t| t.base_ref_name.as_str())
+                    .filter(|s| !s.is_empty())
+            })
+            .unwrap_or("")
+            .to_owned();
+        (head, base)
+    }
+
+    fn load_pr_worktree(&mut self, cx: &mut Context<Self>) {
+        let Some(item) = self.item() else {
+            self.pr_worktree = None;
+            return;
+        };
+        if item.kind != "pr" || item.project_path.is_empty() {
+            self.pr_worktree = None;
+            return;
+        }
+        let (head_ref, base_ref) = self.pr_head_base();
+        if head_ref.is_empty() {
+            self.pr_worktree = None;
+            return;
+        }
+        self.pr_worktree_request += 1;
+        let request = self.pr_worktree_request;
+        let project_path = item.project_path.clone();
+        let task = cx.background_executor().spawn(async move {
+            let worktrees = natsu_core::git::worktrees(std::path::Path::new(&project_path)).ok()?;
+            let wt = worktrees
+                .into_iter()
+                .find(|w| w.branch.as_deref() == Some(head_ref.as_str()))?;
+            let rebase =
+                natsu_core::git::rebase_status(std::path::Path::new(&wt.path)).unwrap_or_default();
+            Some(PrWorktreeState {
+                path: wt.path,
+                branch: head_ref,
+                base: (!base_ref.is_empty()).then_some(base_ref),
+                rebase,
+                rebasing: false,
+                error: None,
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            let state = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.pr_worktree_request != request {
+                    return;
+                }
+                match (&this.pr_worktree, state) {
+                    (Some(existing), Some(mut fresh)) => {
+                        if existing.path == fresh.path {
+                            fresh.rebasing = existing.rebasing;
+                            if existing.rebasing {
+                                fresh.error = existing.error.clone();
+                            }
+                        }
+                        this.pr_worktree = Some(fresh);
+                    }
+                    (_, state) => {
+                        this.pr_worktree = state;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn rebase_pr(&mut self, cx: &mut Context<Self>) {
+        let Some(wt) = self.pr_worktree.as_mut() else {
+            return;
+        };
+        if wt.rebasing || wt.rebase.in_progress {
+            return;
+        }
+        wt.rebasing = true;
+        wt.error = None;
+        let path = wt.path.clone();
+        let base = wt.base.clone();
+        self.pr_worktree_request += 1;
+        let request = self.pr_worktree_request;
+        let task = cx.background_executor().spawn(async move {
+            let base_ref = base
+                .or_else(|| {
+                    natsu_core::git::snapshot(std::path::Path::new(&path))
+                        .ok()
+                        .and_then(|s| s.worktrees.into_iter().next().and_then(|w| w.branch))
+                })
+                .unwrap_or_else(|| "main".to_owned());
+            let outcome = natsu_core::git::rebase_onto_base(std::path::Path::new(&path), &base_ref);
+            let fallback =
+                natsu_core::git::rebase_status(std::path::Path::new(&path)).unwrap_or_default();
+            (outcome, fallback)
+        });
+        cx.spawn(async move |this, cx| {
+            let (outcome, fallback) = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.pr_worktree_request != request {
+                    return;
+                }
+                if let Some(wt) = this.pr_worktree.as_mut() {
+                    wt.rebasing = false;
+                    match outcome {
+                        Ok(natsu_core::git::RebaseOutcome::Completed) => {
+                            wt.rebase = natsu_core::git::RebaseStatus::default();
+                            wt.error = None;
+                        }
+                        Ok(natsu_core::git::RebaseOutcome::Conflicts(status)) => {
+                            wt.rebase = status;
+                            wt.error = None;
+                        }
+                        Err(error) => {
+                            wt.rebase = fallback;
+                            wt.error = Some(error);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn rebase_pr_continue(&mut self, cx: &mut Context<Self>) {
+        let Some(wt) = self.pr_worktree.as_mut() else {
+            return;
+        };
+        if wt.rebasing {
+            return;
+        }
+        wt.rebasing = true;
+        wt.error = None;
+        let path = wt.path.clone();
+        self.pr_worktree_request += 1;
+        let request = self.pr_worktree_request;
+        let task = cx.background_executor().spawn(async move {
+            let outcome = natsu_core::git::rebase_continue(std::path::Path::new(&path));
+            let fallback =
+                natsu_core::git::rebase_status(std::path::Path::new(&path)).unwrap_or_default();
+            (outcome, fallback)
+        });
+        cx.spawn(async move |this, cx| {
+            let (outcome, fallback) = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.pr_worktree_request != request {
+                    return;
+                }
+                if let Some(wt) = this.pr_worktree.as_mut() {
+                    wt.rebasing = false;
+                    match outcome {
+                        Ok(natsu_core::git::RebaseOutcome::Completed) => {
+                            wt.rebase = natsu_core::git::RebaseStatus::default();
+                            wt.error = None;
+                        }
+                        Ok(natsu_core::git::RebaseOutcome::Conflicts(status)) => {
+                            wt.rebase = status;
+                            wt.error = None;
+                        }
+                        Err(error) => {
+                            wt.rebase = fallback;
+                            wt.error = Some(error);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn rebase_pr_abort(&mut self, cx: &mut Context<Self>) {
+        let Some(wt) = self.pr_worktree.as_mut() else {
+            return;
+        };
+        if wt.rebasing {
+            return;
+        }
+        wt.rebasing = true;
+        wt.error = None;
+        let path = wt.path.clone();
+        self.pr_worktree_request += 1;
+        let request = self.pr_worktree_request;
+        let task = cx.background_executor().spawn(async move {
+            let result = natsu_core::git::rebase_abort(std::path::Path::new(&path));
+            let fallback =
+                natsu_core::git::rebase_status(std::path::Path::new(&path)).unwrap_or_default();
+            (result, fallback)
+        });
+        cx.spawn(async move |this, cx| {
+            let (result, fallback) = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.pr_worktree_request != request {
+                    return;
+                }
+                if let Some(wt) = this.pr_worktree.as_mut() {
+                    wt.rebasing = false;
+                    match result {
+                        Ok(()) => {
+                            wt.rebase = natsu_core::git::RebaseStatus::default();
+                            wt.error = None;
+                        }
+                        Err(error) => {
+                            wt.rebase = fallback;
+                            wt.error = Some(error);
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn resolve_pr_conflicts(&mut self, files: Vec<String>, cx: &mut Context<Self>) {
+        let (Some(mut item), Some(wt)) = (self.item(), self.pr_worktree.as_ref()) else {
+            return;
+        };
+        if item.project_path.is_empty() {
+            item.project_path = self.start_project.to_string_lossy().into_owned();
+        }
+        let files = if files.is_empty() {
+            wt.rebase.conflicts.clone()
+        } else {
+            files
+        };
+        cx.emit(Event::ResolveConflicts {
+            item: Box::new(item),
+            cwd: wt.path.clone(),
+            files,
+            base: wt.base.clone().or_else(|| wt.rebase.onto.clone()),
+        });
+    }
+
+    fn check_post_merge_cleanup(&mut self, item: &Item, head_ref: String, cx: &mut Context<Self>) {
+        if head_ref.is_empty() || item.project_path.is_empty() {
+            return;
+        }
+        let project_cwd = item.project_path.clone();
+        let pr_reference = item.reference();
+        let related_sessions = self
+            .related_sessions(item)
+            .into_iter()
+            .map(|s| s.id)
+            .collect::<Vec<_>>();
+        self.post_merge_request += 1;
+        let request = self.post_merge_request;
+        let task = cx.background_executor().spawn(async move {
+            let worktrees = natsu_core::git::worktrees(std::path::Path::new(&project_cwd)).ok()?;
+            // Never offer to delete the main repository checkout.
+            let wt = worktrees
+                .into_iter()
+                .find(|w| !w.main && w.branch.as_deref() == Some(head_ref.as_str()))?;
+            let (locked, dirty_opt, _) =
+                natsu_core::worktree_management::status(std::path::Path::new(&project_cwd), &wt);
+            let dirty = dirty_opt.unwrap_or(false);
+            Some(PostMergeCleanup {
+                project_cwd,
+                worktree_path: wt.path,
+                branch: head_ref,
+                pr_reference,
+                dirty,
+                locked,
+                force_confirmed: false,
+                related_sessions,
+                running: false,
+                error: None,
+            })
+        });
+        cx.spawn(async move |this, cx| {
+            let cleanup = task.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.post_merge_request != request {
+                    return;
+                }
+                if cleanup.is_some() {
+                    this.post_merge_cleanup = cleanup;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn confirm_post_merge_cleanup(&mut self, archive_sessions: bool, cx: &mut Context<Self>) {
+        let Some(cleanup) = self.post_merge_cleanup.as_mut() else {
+            return;
+        };
+        if cleanup.running || ((cleanup.dirty || cleanup.locked) && !cleanup.force_confirmed) {
+            return;
+        }
+        cleanup.running = true;
+        cleanup.error = None;
+        let event = Event::CleanupWorktree {
+            project_cwd: cleanup.project_cwd.clone(),
+            worktree_path: cleanup.worktree_path.clone(),
+            branch: cleanup.branch.clone(),
+            force: cleanup.force_confirmed,
+            archive_sessions,
+            related_sessions: cleanup.related_sessions.clone(),
+        };
+        cx.emit(event);
+        cx.notify();
+    }
+
+    pub(crate) fn finish_post_merge_cleanup(
+        &mut self,
+        result: Result<(), String>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(()) => {
+                self.post_merge_cleanup = None;
+                self.pr_worktree = None;
+                self.action_notice = Some(tr("Worktree and branch deleted.").into());
+            }
+            Err(error) => {
+                if let Some(cleanup) = self.post_merge_cleanup.as_mut() {
+                    cleanup.running = false;
+                    cleanup.error = Some(error);
+                }
+            }
+        }
         cx.notify();
     }
 }

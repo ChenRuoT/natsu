@@ -700,7 +700,7 @@ impl Inbox {
             .into_any_element()
     }
 
-    fn related_sessions(&self, item: &Item) -> Vec<Session> {
+    pub(super) fn related_sessions(&self, item: &Item) -> Vec<Session> {
         let work_item = item.work_item();
         self.sessions
             .iter()
@@ -1101,6 +1101,7 @@ impl Inbox {
             .flex_col()
             .child(title)
             .when_some(self.detail_error.clone(), |d, text| d.child(error(text)))
+            .when(is_pr, |d| d.children(self.pr_rebase_panel(cx)))
             .child(body)
             .into_any_element()
     }
@@ -1245,6 +1246,34 @@ impl Inbox {
                         }
                     }))
                 }),
+            )
+            .when_some(
+                open.then_some(self.pr_worktree.as_ref())
+                    .flatten()
+                    .filter(|wt| !wt.rebase.in_progress),
+                |d, wt| {
+                    let label = if wt.rebasing {
+                        tr("Rebasing…").into()
+                    } else if let Some(base) = wt.base.as_deref() {
+                        tr_fmt("Rebase on {base}", &[("base", &base)])
+                    } else {
+                        tr("Rebase on base").into()
+                    };
+                    let rebasing = wt.rebasing;
+                    d.child(
+                        icon_action("inbox-pr-rebase", &label, "git-branch")
+                            .debug_selector(|| "inbox-pr-rebase".into())
+                            .border_1()
+                            .border_color(content(0.15))
+                            .px(px(12.))
+                            .when(rebasing || self.acting, |d| d.opacity(0.4))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.acting {
+                                    this.rebase_pr(cx);
+                                }
+                            })),
+                    )
+                },
             )
             .when_some(self.action_notice.clone(), |d, notice| {
                 d.child(
@@ -2701,6 +2730,376 @@ impl Inbox {
         )
         .into_any_element()
     }
+    fn pr_rebase_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let wt = self.pr_worktree.as_ref()?;
+        if !wt.rebase.in_progress && wt.error.is_none() {
+            return None;
+        }
+        let conflicted = wt.rebase.conflicts.clone();
+        let has_conflicts = !conflicted.is_empty();
+        let rebasing = wt.rebasing;
+        let heading = if wt.rebase.in_progress {
+            if has_conflicts {
+                tr_fmt(
+                    "Rebase conflicts ({count})",
+                    &[("count", &conflicted.len())],
+                )
+            } else {
+                tr("Rebase in progress").into()
+            }
+        } else {
+            tr("Rebase failed").into()
+        };
+        let subtitle = wt
+            .rebase
+            .onto
+            .as_deref()
+            .or(wt.base.as_deref())
+            .map(|base| {
+                tr_fmt(
+                    "Rebasing {branch} onto {base}",
+                    &[("branch", &wt.branch), ("base", &base)],
+                )
+            })
+            .unwrap_or_else(|| tr_fmt("Worktree branch: {branch}", &[("branch", &wt.branch)]));
+        Some(
+            div()
+                .id("inbox-rebase-panel")
+                .debug_selector(|| "inbox-rebase-panel".into())
+                .mx(px(12.))
+                .mt(px(10.))
+                .p(px(12.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(Hsla::from(rgb(0xf59e0b)).opacity(0.35))
+                .bg(Hsla::from(rgb(0xf59e0b)).opacity(0.08))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .flex_1()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .text_size(px(12.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgb(0xfbbf24))
+                                        .child(icon("git-branch", 13.).text_color(rgb(0xfbbf24)))
+                                        .child(heading),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(11.))
+                                        .text_color(content(0.6))
+                                        .truncate()
+                                        .child(subtitle),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap(px(6.))
+                                .when(has_conflicts, |d| {
+                                    d.child(
+                                        action(
+                                            "inbox-rebase-resolve-all",
+                                            tr("Resolve all with agent"),
+                                        )
+                                        .debug_selector(|| "inbox-rebase-resolve-all".into())
+                                        .h(px(24.))
+                                        .px(px(8.))
+                                        .bg(content(1.))
+                                        .text_color(background_base())
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .when(rebasing, |d| d.opacity(0.4))
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                this.resolve_pr_conflicts(Vec::new(), cx);
+                                            }),
+                                        ),
+                                    )
+                                })
+                                .when(wt.rebase.in_progress, |d| {
+                                    d.child(
+                                        action("inbox-rebase-continue", tr("Continue rebase"))
+                                            .debug_selector(|| "inbox-rebase-continue".into())
+                                            .h(px(24.))
+                                            .px(px(8.))
+                                            .border_1()
+                                            .border_color(content(0.15))
+                                            .when(rebasing || has_conflicts, |d| d.opacity(0.4))
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                if !has_conflicts {
+                                                    this.rebase_pr_continue(cx);
+                                                }
+                                            })),
+                                    )
+                                    .child(
+                                        action("inbox-rebase-abort", tr("Abort rebase"))
+                                            .debug_selector(|| "inbox-rebase-abort".into())
+                                            .h(px(24.))
+                                            .px(px(8.))
+                                            .text_color(rgb(0xf87171))
+                                            .border_1()
+                                            .border_color(Hsla::from(rgb(0xf87171)).opacity(0.3))
+                                            .when(rebasing, |d| d.opacity(0.4))
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.rebase_pr_abort(cx);
+                                            })),
+                                    )
+                                }),
+                        ),
+                )
+                .when_some(wt.error.clone(), |d, err| {
+                    d.child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(rgb(0xf87171))
+                            .child(err),
+                    )
+                })
+                .when(has_conflicts, |d| {
+                    d.child(div().flex().flex_col().gap(px(4.)).children(
+                        conflicted.into_iter().enumerate().map(|(ix, path)| {
+                            let file_for_click = path.clone();
+                            div()
+                                .id(("inbox-rebase-file", ix))
+                                .px(px(8.))
+                                .py(px(4.))
+                                .rounded(px(5.))
+                                .bg(content(0.05))
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_size(px(11.))
+                                        .text_color(content(0.85))
+                                        .child(path),
+                                )
+                                .child(
+                                    action(
+                                        format!("inbox-rebase-resolve-{ix}"),
+                                        tr("Resolve with agent"),
+                                    )
+                                    .debug_selector(move || format!("inbox-rebase-resolve-{ix}"))
+                                    .h(px(22.))
+                                    .px(px(8.))
+                                    .text_size(px(11.))
+                                    .bg(content(0.08))
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.resolve_pr_conflicts(
+                                                vec![file_for_click.clone()],
+                                                cx,
+                                            );
+                                        },
+                                    )),
+                                )
+                        }),
+                    ))
+                })
+                .into_any_element(),
+        )
+    }
+
+    fn post_merge_cleanup_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(cleanup) = self.post_merge_cleanup.as_ref() else {
+            return div().into_any_element();
+        };
+        let needs_force = (cleanup.dirty || cleanup.locked) && !cleanup.force_confirmed;
+        let disabled_delete = cleanup.running || needs_force;
+        let running = cleanup.running;
+        let warning = if cleanup.dirty && cleanup.locked {
+            Some(tr(
+                "This worktree is locked and has uncommitted changes. Confirm force delete to discard them.",
+            ))
+        } else if cleanup.dirty {
+            Some(tr(
+                "This worktree has uncommitted changes. Confirm force delete to discard them.",
+            ))
+        } else if cleanup.locked {
+            Some(tr(
+                "This worktree is locked. Confirm force delete to remove it.",
+            ))
+        } else {
+            None
+        };
+        div()
+            .id("post-merge-cleanup-dialog")
+            .debug_selector(|| "post-merge-cleanup-dialog".into())
+            .role(Role::Dialog)
+            .aria_label(tr("Clean up merged worktree?"))
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(crate::modal::scrim("post-merge-cleanup-scrim"))
+            .child(crate::modal::enter(
+                "post-merge-cleanup-card",
+                div()
+                    .relative()
+                    .w(px(460.))
+                    .max_w_full()
+                    .p(px(24.))
+                    .rounded(px(crate::modal::RADIUS))
+                    .border_1()
+                    .border_color(content(crate::modal::BORDER))
+                    .child(crate::modal::surface(crate::modal::RADIUS - 1.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .child(crate::modal::title(tr("Clean up merged worktree?")))
+                    .child(crate::modal::body(tr_fmt(
+                        "{pr} was merged. Delete the local worktree and branch “{branch}”? Saved conversation transcripts will remain readable.",
+                        &[
+                            ("pr", &cleanup.pr_reference),
+                            ("branch", &cleanup.branch),
+                        ],
+                    )))
+                    .child(
+                        div()
+                            .px(px(10.))
+                            .py(px(8.))
+                            .rounded(px(6.))
+                            .bg(content(0.05))
+                            .border_1()
+                            .border_color(content(0.08))
+                            .text_size(px(11.))
+                            .text_color(content(0.65))
+                            .truncate()
+                            .child(cleanup.worktree_path.clone()),
+                    )
+                    .when_some(warning, |d, warn| {
+                        d.child(
+                            div()
+                                .p(px(10.))
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(Hsla::from(rgb(0xf59e0b)).opacity(0.35))
+                                .bg(Hsla::from(rgb(0xf59e0b)).opacity(0.08))
+                                .flex()
+                                .flex_col()
+                                .gap(px(8.))
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .line_height(px(17.))
+                                        .text_color(rgb(0xfbbf24))
+                                        .child(warn),
+                                )
+                                .child(
+                                    menu_row(
+                                        "post-merge-force-toggle",
+                                        tr("Force delete with uncommitted changes"),
+                                        cleanup.force_confirmed,
+                                    )
+                                    .debug_selector(|| "post-merge-force-toggle".into())
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(c) = this.post_merge_cleanup.as_mut()
+                                            && !c.running
+                                        {
+                                            c.force_confirmed = !c.force_confirmed;
+                                            cx.notify();
+                                        }
+                                    })),
+                                ),
+                        )
+                    })
+                    .when_some(cleanup.error.clone(), |d, err| {
+                        d.child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(rgb(0xf87171))
+                                .child(err),
+                        )
+                    })
+                    .child(
+                        div()
+                            .pt(px(8.))
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                crate::modal::disabled(
+                                    crate::modal::ghost_button(
+                                        "post-merge-keep",
+                                        tr("Keep worktree"),
+                                    ),
+                                    running,
+                                )
+                                .debug_selector(|| "post-merge-keep".into())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if this
+                                        .post_merge_cleanup
+                                        .as_ref()
+                                        .is_some_and(|c| !c.running)
+                                    {
+                                        this.post_merge_cleanup = None;
+                                        cx.notify();
+                                    }
+                                })),
+                            )
+                            .child(
+                                crate::modal::disabled(
+                                    crate::modal::danger_ghost_button(
+                                        "post-merge-delete",
+                                        if running {
+                                            tr("Deleting…")
+                                        } else {
+                                            tr("Delete worktree and branch")
+                                        },
+                                    ),
+                                    disabled_delete,
+                                )
+                                .debug_selector(|| "post-merge-delete".into())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.confirm_post_merge_cleanup(false, cx);
+                                })),
+                            )
+                            .child(
+                                crate::modal::disabled(
+                                    crate::modal::danger_button(
+                                        "post-merge-delete-archive",
+                                        if running {
+                                            tr("Deleting…")
+                                        } else {
+                                            tr("Delete and archive session")
+                                        },
+                                    ),
+                                    disabled_delete,
+                                )
+                                .debug_selector(|| "post-merge-delete-archive".into())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.confirm_post_merge_cleanup(true, cx);
+                                })),
+                            ),
+                    ),
+            ))
+            .into_any_element()
+    }
+
     fn action_confirmation(&self, cx: &mut Context<Self>) -> AnyElement {
         let action_name = self.confirm_action.clone().unwrap_or_default();
         let details = self.details.clone().unwrap_or_default();
@@ -2884,7 +3283,9 @@ impl gpui::Render for Inbox {
             .flex_col()
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" {
-                    if this.connect_provider.is_some() && !this.connecting {
+                    if this.post_merge_cleanup.as_ref().is_some_and(|c| !c.running) {
+                        this.post_merge_cleanup = None;
+                    } else if this.connect_provider.is_some() && !this.connecting {
                         this.connect_provider = None;
                     } else if this.confirm_action.is_some() && !this.acting {
                         this.confirm_action = None;
@@ -2955,6 +3356,12 @@ impl gpui::Render for Inbox {
             })
             .when(self.confirm_action.is_some(), |d| {
                 d.child(self.action_confirmation(cx))
+            })
+            .when(self.post_merge_cleanup.is_some(), |d| {
+                d.child(crate::modal::window_overlay(
+                    window,
+                    self.post_merge_cleanup_dialog(cx),
+                ))
             })
     }
 }
@@ -3347,5 +3754,212 @@ mod tests {
             let bytes = crate::assets::Assets.load(name).unwrap().unwrap();
             assert!(std::str::from_utf8(&bytes).unwrap().contains("<svg"));
         }
+    }
+
+    #[gpui::test]
+    fn post_merge_cleanup_dialog_guards_dirty_worktree_and_emits_cleanup_events(
+        cx: &mut TestAppContext,
+    ) {
+        type CleanupLog = Arc<Mutex<Vec<(String, String, bool, bool)>>>;
+        let cleaned: CleanupLog = Default::default();
+        let captured = cleaned.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(1100.), px(700.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| {
+                    let store = Arc::new(Mutex::new(
+                        natsu_core::store::Store::open(std::path::Path::new(":memory:")).unwrap(),
+                    ));
+                    let inbox = cx.new(|cx| {
+                        Inbox::new_inner(
+                            store,
+                            vec![PathBuf::from("/repo")],
+                            PathBuf::from("/repo"),
+                            false,
+                            cx,
+                        )
+                    });
+                    cx.subscribe(&inbox, move |_, event: &Event, _| {
+                        if let Event::CleanupWorktree {
+                            worktree_path,
+                            branch,
+                            force,
+                            archive_sessions,
+                            ..
+                        } = event
+                        {
+                            captured.lock().unwrap().push((
+                                worktree_path.clone(),
+                                branch.clone(),
+                                *force,
+                                *archive_sessions,
+                            ));
+                        }
+                    })
+                    .detach();
+                    inbox
+                },
+            )
+            .unwrap()
+        });
+        window
+            .update(cx, |inbox, _, cx| {
+                inbox.post_merge_cleanup = Some(PostMergeCleanup {
+                    project_cwd: "/repo".into(),
+                    worktree_path: "/repo-wt".into(),
+                    branch: "feat/demo".into(),
+                    pr_reference: "#42".into(),
+                    dirty: true,
+                    locked: false,
+                    force_confirmed: false,
+                    related_sessions: vec![7],
+                    running: false,
+                    error: None,
+                });
+                cx.notify();
+            })
+            .unwrap();
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("post-merge-cleanup-dialog").is_some());
+
+        // Clicking delete before force confirmation must not emit CleanupWorktree.
+        let del = visual.debug_bounds("post-merge-delete").unwrap();
+        visual.simulate_click(del.center(), Default::default());
+        visual.run_until_parked();
+        assert!(cleaned.lock().unwrap().is_empty());
+
+        // Toggle force confirmation, then click "Delete and archive session".
+        let toggle_box = visual.debug_bounds("post-merge-force-toggle").unwrap();
+        visual.simulate_click(toggle_box.center(), Default::default());
+        visual.run_until_parked();
+        let del_archive = visual.debug_bounds("post-merge-delete-archive").unwrap();
+        visual.simulate_click(del_archive.center(), Default::default());
+        visual.run_until_parked();
+        let events = cleaned.lock().unwrap();
+        assert_eq!(events.len(), 1);
+        assert_eq!(
+            events[0],
+            ("/repo-wt".to_owned(), "feat/demo".to_owned(), true, true)
+        );
+        drop(events);
+
+        // Keep worktree dismisses the modal when not running.
+        window
+            .update(visual, |inbox, _, cx| {
+                inbox.finish_post_merge_cleanup(Err("retry".into()), cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        let keep = visual.debug_bounds("post-merge-keep").unwrap();
+        visual.simulate_click(keep.center(), Default::default());
+        visual.run_until_parked();
+        window
+            .update(visual, |inbox, _, _| {
+                assert!(inbox.post_merge_cleanup.is_none());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn inbox_pr_rebase_panel_renders_and_emits_resolve_conflicts(cx: &mut TestAppContext) {
+        type ResolveLog = Arc<Mutex<Vec<(String, Vec<String>, Option<String>)>>>;
+        let resolved: ResolveLog = Default::default();
+        let captured = resolved.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(1100.), px(700.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| {
+                    let store = Arc::new(Mutex::new(
+                        natsu_core::store::Store::open(std::path::Path::new(":memory:")).unwrap(),
+                    ));
+                    let inbox = cx.new(|cx| {
+                        Inbox::new_inner(
+                            store,
+                            vec![PathBuf::from("/repo")],
+                            PathBuf::from("/repo"),
+                            false,
+                            cx,
+                        )
+                    });
+                    cx.subscribe(&inbox, move |_, event: &Event, _| {
+                        if let Event::ResolveConflicts {
+                            cwd, files, base, ..
+                        } = event
+                        {
+                            captured.lock().unwrap().push((
+                                cwd.clone(),
+                                files.clone(),
+                                base.clone(),
+                            ));
+                        }
+                    })
+                    .detach();
+                    inbox
+                },
+            )
+            .unwrap()
+        });
+        window
+            .update(cx, |inbox, _, cx| {
+                let item = Item {
+                    provider: "github".into(),
+                    kind: "pr".into(),
+                    number: 12,
+                    repo: "acme/natsu".into(),
+                    project_path: "/repo".into(),
+                    title: "Rebase PR".into(),
+                    state: "open".into(),
+                    ..Default::default()
+                };
+                inbox.selected = Some(item.key());
+                inbox.snapshot.items = vec![item];
+                inbox.pr_worktree = Some(PrWorktreeState {
+                    path: "/repo-wt".into(),
+                    branch: "feat/rebase".into(),
+                    base: Some("main".into()),
+                    rebase: natsu_core::git::RebaseStatus {
+                        in_progress: true,
+                        conflicts: vec!["src/lib.rs".into(), "src/main.rs".into()],
+                        onto: Some("main".into()),
+                        current_branch: Some("feat/rebase".into()),
+                    },
+                    rebasing: false,
+                    error: None,
+                });
+                cx.notify();
+            })
+            .unwrap();
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("inbox-rebase-panel").is_some());
+        let one = visual.debug_bounds("inbox-rebase-resolve-0").unwrap();
+        visual.simulate_click(one.center(), Default::default());
+        visual.run_until_parked();
+        let all = visual.debug_bounds("inbox-rebase-resolve-all").unwrap();
+        visual.simulate_click(all.center(), Default::default());
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("inbox-rebase-continue").is_some());
+        assert!(visual.debug_bounds("inbox-rebase-abort").is_some());
+        let events = resolved.lock().unwrap();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].0, "/repo-wt");
+        assert_eq!(events[0].1, vec!["src/lib.rs".to_string()]);
+        assert_eq!(
+            events[1].1,
+            vec!["src/lib.rs".to_string(), "src/main.rs".to_string()]
+        );
     }
 }
