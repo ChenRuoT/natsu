@@ -61,6 +61,7 @@ jobs:
             arch: x86_64
             kind: windows
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     env:
       NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
       R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
@@ -228,6 +229,7 @@ jobs:
   rpm:
     name: Natsu (Enterprise Linux rpm)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     container: almalinux:10
     env:
       NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
@@ -287,6 +289,7 @@ jobs:
     name: Publish Natsu and its update feed
     needs: [build, rpm, host-packages]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
       id-token: write

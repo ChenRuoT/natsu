@@ -43,6 +43,7 @@ jobs:
           - { os: windows-latest, host: win32-x64, target: x86_64-pc-windows-msvc }
           - { os: windows-latest, host: win32-arm64, target: aarch64-pc-windows-msvc }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -107,6 +108,7 @@ jobs:
     name: Package host archives
     needs: relay
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
