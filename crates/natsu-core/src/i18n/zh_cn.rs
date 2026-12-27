@@ -5,6 +5,7 @@
 mod changes;
 mod contextual;
 mod conversation;
+mod kanban;
 mod limits;
 mod monos;
 mod settings;
@@ -26,4 +27,5 @@ pub(super) const TABLES: &[&[(&str, &str)]] = &[
     swarm::ENTRIES,
     statistics::ENTRIES,
     limits::ENTRIES,
+    kanban::ENTRIES,
 ];

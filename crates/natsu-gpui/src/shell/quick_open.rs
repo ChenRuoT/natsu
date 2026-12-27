@@ -411,6 +411,7 @@ mod tests {
                         }
                         shell.open(session, w, cx);
                         match view {
+                            app_views::AppView::Board => shell.open_board(w, cx),
                             app_views::AppView::Inbox => shell.open_inbox(w, cx),
                             app_views::AppView::Notes => shell.open_notes(w, cx),
                             app_views::AppView::Automations => shell.open_automations(w, cx),

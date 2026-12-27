@@ -19,6 +19,7 @@ mod global_pins;
 mod idle_agents;
 #[cfg(test)]
 mod image_lightbox_tests;
+mod kanban;
 mod layout;
 mod live_agents;
 mod mobile_host;
@@ -683,6 +684,9 @@ pub(crate) struct Shell {
     /// The sidebar's Notes count; `None` until the store has answered.
     note_count: Option<usize>,
     inbox: Option<Entity<crate::inbox::Inbox>>,
+    kanban: Option<Entity<crate::kanban::KanbanBoardView>>,
+    kanban_running_sessions: HashSet<i64>,
+    kanban_launching: HashSet<String>,
     automations: Option<Entity<crate::automations::Automations>>,
     active_app_view: Option<app_views::AppView>,
     app_view_events: Vec<Subscription>,
@@ -1141,6 +1145,9 @@ impl Shell {
             notes: None,
             note_count: None,
             inbox: None,
+            kanban: None,
+            kanban_running_sessions: HashSet::new(),
+            kanban_launching: HashSet::new(),
             automations: None,
             active_app_view: None,
             app_view_events: Vec::new(),
@@ -1475,6 +1482,7 @@ impl Shell {
                 this.orchestration_session_changed(id, cx);
                 this.swarm_session_changed(id, cx);
                 this.automation_session_changed(id, cx);
+                this.kanban_session_changed(id, cx);
                 this.sync_review_locks(cx);
                 this.refresh_session_mark(id, cx);
                 this.notification_session_changed(id, cx);

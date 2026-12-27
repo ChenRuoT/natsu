@@ -41,6 +41,7 @@ pub(crate) enum Event {
     Close,
     OpenSession(i64),
     StartSession { item: Box<Item>, prompt: String },
+    AddToBoard { item: Box<Item>, prompt: String },
     ItemsChanged(Vec<Item>),
 }
 
@@ -920,6 +921,25 @@ impl Inbox {
                 .join("\n\n");
             let prompt = item.prompt(&format!("{body}\n\n{discussion}"), false);
             cx.emit(Event::StartSession {
+                item: Box::new(item),
+                prompt,
+            });
+        }
+    }
+    fn add_to_board(&mut self, cx: &mut Context<Self>) {
+        if let Some(mut item) = self.item() {
+            if item.project_path.is_empty() {
+                item.project_path = self.start_project.to_string_lossy().into_owned();
+            }
+            let body = self.details.as_ref().map(|d| d.body.as_str()).unwrap_or("");
+            let discussion = self
+                .comments
+                .iter()
+                .map(|(c, _)| format!("{}: {}", c.author, c.body))
+                .collect::<Vec<_>>()
+                .join("\n\n");
+            let prompt = item.prompt(&format!("{body}\n\n{discussion}"), false);
+            cx.emit(Event::AddToBoard {
                 item: Box::new(item),
                 prompt,
             });
