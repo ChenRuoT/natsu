@@ -1,5 +1,6 @@
 import { nativeModelId } from "../../../../features/sessions/model/models";
 import type { RuntimeMode } from "../../../../features/sessions/model/session";
+import { readAntigravityConversation } from "../../../../platform/antigravityConversation";
 import { AcpClient, type AcpHandlers } from "../../core/acp";
 import { AcpSubagents } from "../../core/acpSubagents";
 import { acpApprovalRequest } from "../../core/approvalRequest";
@@ -34,6 +35,10 @@ import {
   sessionIdFromResult,
   turnMetricsFromPromptResult,
 } from "./antigravityProtocol";
+import {
+  antigravityGeneration,
+  antigravityTurnTiming,
+} from "./antigravityTiming";
 
 type SessionSetupResult = {
   sessionId?: string;
@@ -744,7 +749,22 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
       return;
     }
     const metrics = turnMetricsFromPromptResult(result);
-    if (metrics) live.onEvent(metrics);
+    if (metrics) {
+      const record = await readAntigravityConversation(
+        live.acpSessionId,
+        antigravityGeneration,
+      );
+      if (live.cancelled) return;
+      live.onEvent({
+        ...metrics,
+        ...(record &&
+          antigravityTurnTiming(
+            record.steps,
+            record.generations,
+            metrics.outputTokens,
+          )),
+      });
+    }
     live.onEvent({ type: "message.completed" });
     live.onEvent({ type: "reasoning.completed" });
   } catch (error) {

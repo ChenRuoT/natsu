@@ -17,6 +17,7 @@ import type {
 import { normalizeTaskListStatus } from "../../../../features/sessions/model/taskList";
 import { displayPath } from "../../../../lib/paths";
 import { approvalRequest } from "../../core/approvalRequest";
+import type { OutputTiming } from "../../core/outputTiming";
 import {
   composeToolTitle,
   extractToolPreview,
@@ -556,6 +557,12 @@ function mapTokenUsage(rec: Record<string, unknown>): MappedCodexNotification {
   };
 }
 
+/**
+ * Short calls often arrive all at once; saved sessions give steady speeds only
+ * for windows of a second or more.
+ */
+export const SHORTEST_TIMED_CODEX_MS = 1000;
+
 /** What the current Codex turn has spent, summed request by request. */
 export type CodexTurnUsage = {
   /** `total.totalTokens` of the last reading, to spot a repeated one. */
@@ -610,6 +617,46 @@ export function addCodexTurnUsage(
       : {}),
   };
   return Object.keys(metrics).length > 0 ? metrics : null;
+}
+
+/**
+ * Note when the model wrote, by Codex's own timestamps. Codex reports whole
+ * items, and bills a call only after its tools ran, so the call's window ends
+ * when the first of them starts.
+ */
+export function timeCodexOutput(
+  timing: OutputTiming,
+  method: string,
+  params: unknown,
+  arrivedAt: number,
+): void {
+  // The interrupted call is made again.
+  if (method === "error") timing.call = null;
+  const started = method === "item/started";
+  if (!started && method !== "item/completed") return;
+  const rec = asRecord(params);
+  const stamp = rec?.[started ? "startedAtMs" : "completedAtMs"];
+  const at = Number.isSafeInteger(stamp) ? (stamp as number) : arrivedAt;
+  const kind = stringField(asRecord(rec?.item), "type") ?? "";
+  if (kind === "reasoning" || kind === "agentMessage") {
+    timing.wrote(at);
+  } else if (
+    started &&
+    kind !== "userMessage" &&
+    kind !== "contextCompaction"
+  ) {
+    const call = timing.wrote(at);
+    call.ended = true;
+    // These start while the model still writes them.
+    if (kind === "fileChange" || kind === "plan" || kind === "webSearch")
+      call.partial = true;
+  }
+}
+
+/** The output of the model call a `thread/tokenUsage/updated` reports. */
+export function codexCallOutputTokens(params: unknown): number {
+  const usage = asRecord(asRecord(params)?.tokenUsage);
+  return numberField(asRecord(usage?.last), "outputTokens");
 }
 
 function mapTurnTerminal(

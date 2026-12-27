@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { HostChildBackend } from "./child-backend";
 import { HostEngine } from "./engine";
 import { hostProviders } from "./providers";
+import type { Block } from "./shared/features/sessions/model/session";
 import {
   acquireHarnessBridge,
   configureChildBackend,
@@ -67,7 +68,12 @@ readline.createInterface({input: process.stdin}).on('line', line => {
     record({codexEffort: request.params.effort ?? null, codexInput: request.params.input});
     send({id: request.id, result: {turn: {id: 'fixture-turn'}}});
     setTimeout(() => {
+      const now = Date.now();
+      const item = {id: 'message', type: 'agentMessage', text: 'Headless Codex completed'};
+      send({method: 'item/started', params: {threadId: 'fixture-thread', turnId: 'fixture-turn', startedAtMs: now, item: {...item, text: ''}}});
       send({method: 'item/agentMessage/delta', params: {threadId: 'fixture-thread', turnId: 'fixture-turn', itemId: 'message', delta: 'Headless Codex completed'}});
+      send({method: 'item/completed', params: {threadId: 'fixture-thread', turnId: 'fixture-turn', completedAtMs: now + 1500, item}});
+      send({method: 'thread/tokenUsage/updated', params: {threadId: 'fixture-thread', turnId: 'fixture-turn', tokenUsage: {last: {outputTokens: 75}, total: {totalTokens: 75}}}});
       send({method: 'turn/completed', params: {threadId: 'fixture-thread', turn: {id: 'fixture-turn', status: 'completed'}}});
     }, 30);
   }
@@ -78,20 +84,25 @@ readline.createInterface({input: process.stdin}).on('line', line => {
   if (request.type === 'control_request' && request.request.subtype === 'list_models') send({type: 'control_response', response: {subtype: 'success', request_id: request.request_id, response: {models: [{value: 'claude-fixture-model', resolvedModel: 'claude-fixture-model', displayName: 'Fixture Claude'}]}}});
   if (request.type === 'user') {
     record({claudeTurn: {args: process.argv.slice(2), content: request.message.content}});
+    const stream = event => send({type: 'stream_event', session_id: 'fixture-claude', parent_tool_use_id: null, event});
+    setTimeout(() => stream({type: 'content_block_start', index: 0, content_block: {type: 'text', text: ''}}), 30);
     setTimeout(() => {
+      stream({type: 'message_delta', usage: {output_tokens: 75}});
       send({type: 'assistant', session_id: 'fixture-claude', message: {content: [{type: 'text', text: 'Headless Claude completed'}]}});
-      send({type: 'result', subtype: 'success', session_id: 'fixture-claude'});
-    }, 30);
+      send({type: 'result', subtype: 'success', session_id: 'fixture-claude', usage: {output_tokens: 75}});
+    }, 400);
   }
   if (request.type === 'get_state') send({type: 'response', id: request.id, command: 'get_state', success: true, data: {sessionId: 'fixture_pi', model: {provider: 'openai', id: 'fixture-model', contextWindow: 100000}}});
   if (request.type === 'get_session_stats') send({type: 'response', id: request.id, command: 'get_session_stats', success: true, data: {contextWindow: 100000}});
   if (request.type === 'get_available_models') send({type: 'response', id: request.id, command: 'get_available_models', success: true, data: {models: [{provider: 'openai', id: 'fixture-model', name: 'Fixture model'}]}});
   if (request.type === 'prompt') {
     send({type: 'response', id: request.id, command: 'prompt', success: true, data: {}});
+    setTimeout(() => send({type: 'message_update', assistantMessageEvent: {type: 'text_delta', delta: 'Headless Pi '}}), 30);
     setTimeout(() => {
-      send({type: 'message_update', assistantMessageEvent: {type: 'text_delta', delta: 'Headless Pi completed'}});
+      send({type: 'message_update', assistantMessageEvent: {type: 'text_delta', delta: 'completed'}});
+      send({type: 'message_end', message: {role: 'assistant', content: [{type: 'text', text: 'Headless Pi completed'}], usage: {input: 5, output: 75}}});
       send({type: 'agent_settled'});
-    }, 30);
+    }, 400);
   }
 });
 `;
@@ -105,6 +116,15 @@ type FixtureCall = {
     content: Array<{ type: string; text?: string }>;
   };
 };
+
+/** Every turn of the session waited for its model and timed its output. */
+function expectTimedTurns(blocks: Block[]) {
+  for (const { turnMetrics } of blocks.filter(({ role }) => role === "user")) {
+    expect(turnMetrics?.firstTokenMs).toBeGreaterThan(0);
+    expect(turnMetrics?.timedOutputTokens).toBe(75);
+    expect(turnMetrics?.timedOutputMs).toBeGreaterThanOrEqual(250);
+  }
+}
 
 describe("existing providers over headless process I/O", () => {
   let directory: string;
@@ -226,6 +246,7 @@ describe("existing providers over headless process I/O", () => {
         ).toHaveLength(turn + 1);
         expect(state.blocks.at(-1)?.text).toContain("completed");
         expect(state.providerSessionId).toBeTruthy();
+        expectTimedTurns(state.blocks);
       }
     },
   );
@@ -259,6 +280,7 @@ describe("existing providers over headless process I/O", () => {
         ).toHaveLength(turn + 1);
         expect(state.blocks.at(-1)?.text).toContain("Headless Pi completed");
         expect(state.providerSessionId).toBe("fixture_pi");
+        expectTimedTurns(state.blocks);
       }
     },
   );
@@ -296,6 +318,9 @@ describe("existing providers over headless process I/O", () => {
       const state = store.session(sessionId).session;
       expect(state.blocks.at(-1)?.text).toContain("Headless ACP completed");
       expect(state.providerSessionId).toBe("fixture_acp");
+      const user = state.blocks.find((block) => block.role === "user");
+      expect(user?.turnMetrics?.firstTokenMs).toBeGreaterThan(0);
+      expect(user?.turnMetrics?.timedOutputMs).toBeUndefined();
       if (harness === "devin") {
         // The host reuses the key `devin auth login` left on its own disk.
         const log = readFileSync(join(directory, "calls.log"), "utf8");

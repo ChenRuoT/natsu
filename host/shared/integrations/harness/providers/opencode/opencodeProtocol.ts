@@ -542,6 +542,57 @@ export function contextUsedFromMessageInfo(
   return used > 0 ? used : undefined;
 }
 
+/** When the model wrote one assistant message. */
+export type OpenCodeWriting = { from: number; to: number; thought: boolean };
+
+/**
+ * Note when the model wrote a part, and tell whether it did. A tool's input
+ * ends when the tool starts, so its later updates do not count.
+ */
+export function timeOpenCodePart(
+  writing: Map<string, OpenCodeWriting>,
+  part: OpenCodePart,
+  previous: OpenCodePart | undefined,
+  at: number,
+): boolean {
+  const status = part.state?.status;
+  const wrote =
+    part.type === "tool"
+      ? (status === "pending" || status === "running") &&
+        previous?.state?.status !== status
+      : (part.type === "text" || part.type === "reasoning") &&
+        (!previous || previous.text !== part.text);
+  if (!wrote || !part.messageID) return false;
+  const message = writing.get(part.messageID);
+  writing.set(part.messageID, {
+    from: message?.from ?? at,
+    to: Math.max(message?.to ?? at, at),
+    thought: message?.thought || part.type === "reasoning",
+  });
+  return true;
+}
+
+/** Each timed message with its output, from the metrics by message id. */
+export function openCodeTimedCalls(
+  writing: ReadonlyMap<string, OpenCodeWriting>,
+  metrics: ReadonlyMap<string, TurnMetrics>,
+): { tokens: number; ms: number }[] {
+  return [...metrics].flatMap(([id, { outputTokens }]) => {
+    const message = writing.get(id);
+    return message
+      ? [{ tokens: outputTokens ?? 0, ms: message.to - message.from }]
+      : [];
+  });
+}
+
+/** True when a message billed thinking, which it may never have shown. */
+export function openCodeBilledReasoning(
+  info: Record<string, unknown> | null,
+): boolean {
+  const reasoning = asRecord(info?.tokens)?.reasoning;
+  return typeof reasoning === "number" && reasoning > 0;
+}
+
 export function turnMetricsFromMessageInfo(
   info: Record<string, unknown> | null,
 ): TurnMetrics | undefined {

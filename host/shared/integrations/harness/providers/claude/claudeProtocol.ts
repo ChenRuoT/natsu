@@ -21,6 +21,7 @@ import {
   selectedAnswerLabels,
   type UserQuestionReply,
 } from "../../../../features/sessions/model/userQuestion";
+import type { OutputTiming } from "../../core/outputTiming";
 import {
   extractToolPreview,
   isAgentToolName,
@@ -1130,6 +1131,24 @@ function contextUsedFromUsage(usage: Record<string, unknown> | null): number {
     numberField(usage, "cache_read_input_tokens") +
     numberField(usage, "output_tokens")
   );
+}
+
+/** Note what a frame says about when the main conversation's model wrote. */
+export function timeClaudeOutput(
+  timing: OutputTiming,
+  rec: Record<string, unknown>,
+  at: number,
+): void {
+  if (isSubagentMessage(rec)) return;
+  if (rec.type === "assistant") timing.seen(at);
+  if (rec.type !== "stream_event") return;
+  const event = asRecord(rec.event);
+  if (event?.type === "message_start") timing.call = null;
+  if (event?.type === "content_block_start") timing.wrote(at);
+  if (event?.type === "message_delta" && timing.call) {
+    timing.wrote(at);
+    timing.billed(numberField(asRecord(event.usage), "output_tokens"));
+  }
 }
 
 /** Aggregate token accounting for the completed Claude turn. */

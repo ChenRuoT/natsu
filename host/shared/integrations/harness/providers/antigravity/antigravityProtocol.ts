@@ -484,14 +484,14 @@ function usageFromUpdate(update: Record<string, unknown>): HarnessEvent[] {
  */
 export function turnMetricsFromPromptResult(
   result: unknown,
-): HarnessEvent | null {
+): Extract<HarnessEvent, { type: "turn.metrics" }> | null {
   const usage = asRecord(asRecord(result)?.usage);
   return usage ? turnMetricsFromUsage(usage) : null;
 }
 
 function turnMetricsFromUsage(
   usage: Record<string, unknown>,
-): HarnessEvent | null {
+): Extract<HarnessEvent, { type: "turn.metrics" }> | null {
   const inputTokens =
     numberField(usage, "inputTokens") ?? numberField(usage, "input_tokens");
   const outputTokens =
