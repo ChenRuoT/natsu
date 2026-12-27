@@ -1,8 +1,9 @@
 name: Host packages
 
 # Builds the six standalone natsu-host archives with the natsu-host-link
-# relay for direct phone access (Natsu Mesh, #190). native-release.yml calls it and attaches the `host-packages` artifact;
-# pull requests that touch the relay or the packaging run it to prove every
+# relay for direct phone access (Natsu Mesh, #190). native-release.yml calls it
+# and attaches the `host-packages` artifact; pull requests touching relay
+# crates, host sources, or root Cargo and npm manifests run it to prove every
 # target still builds.
 
 on:
@@ -11,8 +12,12 @@ on:
     paths:
       - crates/natsu-host-link/**
       - crates/mobile-link/**
-      - host/package.mjs
-      - host/build.mjs
+      - Cargo.toml
+      - Cargo.lock
+      - host/**
+      - package.json
+      - package-lock.json
+      - tsconfig.json
       - rust-toolchain.toml
       - .github/actions/setup-rust/**
       - .github/workflows/host-packages.yml
