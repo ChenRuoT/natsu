@@ -131,6 +131,15 @@ pub(super) fn create_branch(cwd: &Path, branch: &str) -> Result<(), String> {
     context(cwd)?.request("git.createBranch", json!({"branch":branch}))?;
     Ok(())
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteCreatedWorktree {
+    #[serde(flatten)]
+    tree: Worktree,
+    #[serde(default)]
+    hook_status: Option<crate::worktree_hooks::HookStatusSnapshot>,
+}
+
 pub(super) fn create_worktree(
     cwd: &Path,
     branch: &str,
@@ -138,10 +147,24 @@ pub(super) fn create_worktree(
     existing: bool,
 ) -> Result<Worktree, String> {
     let context = context(cwd)?;
-    let mut tree: Worktree = decode(context.request(
-        "git.worktreeCreate",
-        json!({"branch":branch,"base":base.unwrap_or("HEAD"),"existing":existing}),
-    )?)?;
-    tree.path = remote_path(&context.environment, &tree.path);
-    Ok(tree)
+    let trusted_hash = crate::worktree_hooks::trusted_hash(cwd);
+    let mut params = json!({
+        "branch": branch,
+        "base": base.unwrap_or("HEAD"),
+        "existing": existing,
+    });
+    if let Some(hash) = trusted_hash {
+        params["trustedHookHash"] = json!(hash);
+    }
+    let mut created: RemoteCreatedWorktree =
+        decode(context.request("git.worktreeCreate", params)?)?;
+    created.tree.path = remote_path(&context.environment, &created.tree.path);
+    if let Some(mut status) = created.hook_status {
+        status.worktree_path = created.tree.path.clone();
+        crate::worktree_hooks::record_status(
+            &crate::worktree_hooks::canonical_repo_key(cwd),
+            status,
+        );
+    }
+    Ok(created.tree)
 }

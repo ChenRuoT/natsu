@@ -18,6 +18,7 @@ import {
 import {
   createHostWorktree,
   hostWorktrees,
+  removeHostWorktree,
   resolveHostWorktreeAsync,
 } from "./git-worktrees";
 import type { HostMobile } from "./mobile";
@@ -300,6 +301,7 @@ export function createHostServer(
                 "git.createBranch",
                 "git.worktrees",
                 "git.worktreeCreate",
+                "git.worktreeRemove",
                 "files.read",
                 "files.list",
                 "files.index",
@@ -547,6 +549,10 @@ export function createHostServer(
               String(params.projectId ?? ""),
             );
             const cwd = await resolveHostWorktreeAsync(project.cwd, params.cwd);
+            const trustedHookHash =
+              typeof params.trustedHookHash === "string"
+                ? params.trustedHookHash
+                : undefined;
             result = await engine.withIdleProject(project.id, () =>
               createHostWorktree(
                 project.cwd,
@@ -554,6 +560,25 @@ export function createHostServer(
                 params.base,
                 params.existing,
                 cwd,
+                trustedHookHash ? { trustedHookHash } : undefined,
+              ),
+            );
+            workspace.invalidateRoots();
+            break;
+          }
+          case "git.worktreeRemove": {
+            const project = engine.store.project(
+              String(params.projectId ?? ""),
+            );
+            const trustedHookHash =
+              typeof params.trustedHookHash === "string"
+                ? params.trustedHookHash
+                : undefined;
+            result = await engine.withIdleProject(project.id, () =>
+              removeHostWorktree(
+                project.cwd,
+                params.path,
+                trustedHookHash ? { trustedHookHash } : undefined,
               ),
             );
             workspace.invalidateRoots();

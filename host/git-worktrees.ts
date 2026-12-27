@@ -2,6 +2,13 @@ import { execFile } from "node:child_process";
 import { access, mkdir, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
+import {
+  applyHostWorktreeSetup,
+  type HookStatusSnapshot,
+  runHostCleanupBeforeRemove,
+  unlinkWorktreeLinks,
+  type WorktreeHookOptions,
+} from "./worktree-hooks";
 
 const exec = promisify(execFile);
 const options = (cwd: string) => ({
@@ -35,6 +42,7 @@ export type HostWorktree = {
   head: string;
   isMain: boolean;
   missing: boolean;
+  hookStatus?: HookStatusSnapshot;
 };
 export type HostWorktrees = { worktrees: HostWorktree[]; defaultRoot: string };
 
@@ -110,6 +118,7 @@ export async function createHostWorktree(
   base: unknown,
   existing: unknown,
   sourceCwd = cwd,
+  hookOptions?: WorktreeHookOptions,
 ): Promise<HostWorktree> {
   if (
     typeof branch !== "string" ||
@@ -177,7 +186,73 @@ export async function createHostWorktree(
     throw new Error(
       "Worktree created, but could not be found. Refresh the picker.",
     );
-  return created;
+  const mainRepo = listed.worktrees[0]?.path ?? cwd;
+  try {
+    const hookStatus = await applyHostWorktreeSetup(
+      mainRepo,
+      created.path,
+      created.branch,
+      hookOptions,
+    );
+    return { ...created, hookStatus };
+  } catch (error) {
+    await unlinkWorktreeLinks(mainRepo, created.path).catch(() => {});
+    await exec(
+      "git",
+      ["worktree", "remove", "--force", "--", created.path],
+      options(cwd),
+    ).catch(() => {});
+    if (!existing) {
+      await exec("git", ["branch", "-D", "--", branch], options(cwd)).catch(
+        () => {},
+      );
+    }
+    throw error;
+  }
+}
+
+export async function removeHostWorktree(
+  cwd: string,
+  worktreePath: unknown,
+  hookOptions?: WorktreeHookOptions,
+): Promise<{ removed: boolean }> {
+  if (
+    typeof worktreePath !== "string" ||
+    !worktreePath ||
+    worktreePath.includes("\0") ||
+    worktreePath.length > 4096
+  ) {
+    throw new Error("Invalid worktree path");
+  }
+  const actual = (await resolveDirectory(worktreePath)) ?? worktreePath;
+  const listed = await hostWorktrees(cwd);
+  const tree = listed.worktrees.find((entry) => entry.path === actual);
+  if (!tree) {
+    throw new Error(
+      "This path is not a registered worktree of this repository",
+    );
+  }
+  if (tree.isMain) {
+    throw new Error("The main working copy cannot be deleted");
+  }
+  if (!tree.branch) {
+    throw new Error(
+      "Create a branch for this detached worktree before deleting it.",
+    );
+  }
+  const mainRepo = listed.worktrees[0]?.path ?? cwd;
+  await runHostCleanupBeforeRemove(
+    mainRepo,
+    tree.path,
+    tree.branch,
+    hookOptions,
+  );
+  await exec(
+    "git",
+    ["worktree", "remove", "--force", "--", tree.path],
+    options(cwd),
+  );
+  return { removed: true };
 }
 
 /** Rename only the temporary branch created for this specific worktree. */

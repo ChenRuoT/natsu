@@ -885,6 +885,7 @@ impl Shell {
         let metadata: Vec<_> = summaries.iter().map(|s| (s.id, s.cwd.clone())).collect();
         let workspace = Workspace::restore(saved.as_deref(), &metadata, &cwd);
         natsu_core::cli::initialize(&workspace.preferences.binary_paths);
+        natsu_core::worktree_hooks::sync_trust_records(&workspace.preferences.worktree_hook_trust);
         crate::swarm::catalog::Preferences::install(
             store.clone(),
             workspace.desktop_preferences_metadata.as_ref(),

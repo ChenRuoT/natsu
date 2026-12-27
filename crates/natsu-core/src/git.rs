@@ -334,6 +334,21 @@ pub fn create_worktree(cwd: &Path, base: &str, session: i64) -> Result<PathBuf, 
             commit.trim(),
         ],
     )?;
+    if let Err(error) = crate::worktree_hooks::apply_on_create(main, &path, Some(&name), false) {
+        let _ = crate::worktree_hooks::unlink_worktree_links(main, &path);
+        let _ = git(
+            cwd,
+            &[
+                "worktree",
+                "remove",
+                "--force",
+                "--",
+                &path.to_string_lossy(),
+            ],
+        );
+        let _ = git(cwd, &["branch", "-D", "--", &name]);
+        return Err(error);
+    }
     Ok(path)
 }
 
@@ -348,6 +363,16 @@ pub fn create_project_worktree(
     branch: &str,
     base: Option<&str>,
     existing: bool,
+) -> Result<Worktree, String> {
+    create_project_worktree_inner(cwd, branch, base, existing, true)
+}
+
+fn create_project_worktree_inner(
+    cwd: &Path,
+    branch: &str,
+    base: Option<&str>,
+    existing: bool,
+    run_hooks: bool,
 ) -> Result<Worktree, String> {
     if crate::files::remote::is_remote(cwd) {
         return remote::create_worktree(cwd, branch.trim(), base, existing);
@@ -424,6 +449,26 @@ pub fn create_project_worktree(
                 commit.trim(),
             ],
         )?;
+    }
+    if run_hooks {
+        if let Err(error) = crate::worktree_hooks::apply_on_create(main, &path, Some(branch), false)
+        {
+            let _ = crate::worktree_hooks::unlink_worktree_links(main, &path);
+            let _ = git(
+                cwd,
+                &[
+                    "worktree",
+                    "remove",
+                    "--force",
+                    "--",
+                    &path.to_string_lossy(),
+                ],
+            );
+            if !existing {
+                let _ = git(cwd, &["branch", "-D", "--", branch]);
+            }
+            return Err(error);
+        }
     }
     snapshot(cwd)?
         .worktrees
@@ -512,8 +557,18 @@ pub fn create_seeded_worktree(cwd: &Path, branch: &str) -> Result<Worktree, Stri
             "The recovery branch {branch} no longer starts at this checkout. Remove or rename it before retrying."
         ));
     }
-    let tree = create_project_worktree(cwd, branch, Some("HEAD"), exists)?;
+    let tree = create_project_worktree_inner(cwd, branch, Some("HEAD"), exists, false)?;
     if let Err(error) = copy_checkout_state(&source, Path::new(&tree.path)) {
+        let _ = git(cwd, &["worktree", "remove", "--force", "--", &tree.path]);
+        if !exists {
+            let _ = git(cwd, &["branch", "-D", "--", branch]);
+        }
+        return Err(error);
+    }
+    if let Err(error) =
+        crate::worktree_hooks::apply_on_create(&source, Path::new(&tree.path), Some(branch), true)
+    {
+        let _ = crate::worktree_hooks::unlink_worktree_links(&source, Path::new(&tree.path));
         let _ = git(cwd, &["worktree", "remove", "--force", "--", &tree.path]);
         if !exists {
             let _ = git(cwd, &["branch", "-D", "--", branch]);

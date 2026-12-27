@@ -365,6 +365,9 @@ impl Shell {
             self.invalidate_chrome(cx);
         }
         natsu_core::cli::initialize(&self.workspace.preferences.binary_paths);
+        natsu_core::worktree_hooks::sync_trust_records(
+            &self.workspace.preferences.worktree_hook_trust,
+        );
         self.keep_visible_idle_agents(cx);
         natsu_core::provider::configure_idle_agents(
             self.workspace.preferences.idle_agents as usize,

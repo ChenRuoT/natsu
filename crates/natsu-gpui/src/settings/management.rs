@@ -556,6 +556,81 @@ impl SettingsView {
                         },
                     ));
                 }
+                if let Some(info) = self.discovery.worktrees.hook_info.as_ref()
+                    && matches!(
+                        info.trust_status,
+                        natsu_core::worktree_hooks::TrustStatus::Untrusted
+                            | natsu_core::worktree_hooks::TrustStatus::Modified
+                    )
+                {
+                    let prompt_msg = if info.trust_status
+                        == natsu_core::worktree_hooks::TrustStatus::Modified
+                    {
+                        tr(
+                            "Hook commands in .natsu/worktree.json changed since you last trusted them. Review and re-approve before running.",
+                        )
+                    } else {
+                        tr(
+                            "Untrusted hooks detected in .natsu/worktree.json. Review the commands below before trusting them.",
+                        )
+                    };
+                    let mut hook_box = div()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(content(0.14))
+                        .bg(content(0.05))
+                        .p_3()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(px(11.5))
+                                .text_color(crate::theme::warning_ink())
+                                .child(prompt_msg),
+                        );
+                    if !info.config.setup.is_empty() {
+                        hook_box = hook_box
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(content(0.65))
+                                    .child(tr("Setup commands")),
+                            )
+                            .children(info.config.setup.iter().map(|cmd| {
+                                div()
+                                    .rounded_md()
+                                    .bg(content(0.06))
+                                    .px_2()
+                                    .py_1()
+                                    .text_size(px(11.))
+                                    .text_color(content(0.85))
+                                    .child(cmd.clone())
+                            }));
+                    }
+                    if !info.config.cleanup.is_empty() {
+                        hook_box = hook_box
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(content(0.65))
+                                    .child(tr("Cleanup commands")),
+                            )
+                            .children(info.config.cleanup.iter().map(|cmd| {
+                                div()
+                                    .rounded_md()
+                                    .bg(content(0.06))
+                                    .px_2()
+                                    .py_1()
+                                    .text_size(px(11.))
+                                    .text_color(content(0.85))
+                                    .child(cmd.clone())
+                            }));
+                    }
+                    rows.push(hook_box.into_any_element());
+                }
                 rows.push(note(tr_fmt(
                     "Created in {folder}",
                     &[("folder", &self.discovery.worktrees.default_root.display())],
@@ -613,6 +688,17 @@ impl SettingsView {
                         "{count} unpublished commits stay on the branch.",
                         &[("count", &tree.unpushed)],
                     ));
+                }
+                if let Some(info) = self.discovery.worktrees.hook_info.as_ref()
+                    && !info.config.cleanup.is_empty()
+                {
+                    consequences = consequences.child(
+                        if info.trust_status == natsu_core::worktree_hooks::TrustStatus::Trusted {
+                            tr("Trusted cleanup hooks will run before this worktree is deleted.")
+                        } else {
+                            tr("Untrusted cleanup hooks will be skipped during deletion.")
+                        },
+                    );
                 }
                 rows.push(consequences.into_any_element());
                 if count > 0 {
@@ -721,6 +807,29 @@ impl SettingsView {
                 );
             }
         }
+        let untrusted_worktree_hooks = matches!(target, Target::Worktree)
+            && self
+                .discovery
+                .worktrees
+                .hook_info
+                .as_ref()
+                .is_some_and(|info| {
+                    matches!(
+                        info.trust_status,
+                        natsu_core::worktree_hooks::TrustStatus::Untrusted
+                            | natsu_core::worktree_hooks::TrustStatus::Modified
+                    )
+                });
+        let trusted_setup_hooks = matches!(target, Target::Worktree)
+            && self
+                .discovery
+                .worktrees
+                .hook_info
+                .as_ref()
+                .is_some_and(|info| {
+                    info.trust_status == natsu_core::worktree_hooks::TrustStatus::Trusted
+                        && !info.config.setup.is_empty()
+                });
         let label = match target {
             Target::Cli(_) => tr("Save path"),
             Target::Mcp => {
@@ -737,7 +846,19 @@ impl SettingsView {
                     tr("Create skill")
                 }
             }
-            Target::Worktree => tr("Create worktree"),
+            Target::Worktree => {
+                if busy {
+                    if trusted_setup_hooks {
+                        tr("Running worktree setup…")
+                    } else {
+                        tr("Creating…")
+                    }
+                } else if untrusted_worktree_hooks {
+                    tr("Create without hooks")
+                } else {
+                    tr("Create worktree")
+                }
+            }
             Target::ResetMono(_) => {
                 if busy {
                     tr("Resetting…")
@@ -753,25 +874,51 @@ impl SettingsView {
                 }
             }
         };
-        actions = actions
-            .child(
-                crate::modal::disabled(
-                    crate::modal::ghost_button("cancel-management", tr("Cancel")),
-                    busy,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.close_management(window, cx))),
+        actions = actions.child(
+            crate::modal::disabled(
+                crate::modal::ghost_button("cancel-management", tr("Cancel")),
+                busy,
             )
-            .child(
-                crate::modal::disabled(
-                    if matches!(target, Target::DeleteTree(_) | Target::ResetMono(_)) {
-                        crate::modal::danger_button("submit-management", label)
-                    } else {
-                        crate::modal::primary_button("submit-management", label)
-                    },
+            .on_click(cx.listener(|this, _, window, cx| this.close_management(window, cx))),
+        );
+        if untrusted_worktree_hooks && let Some(info) = self.discovery.worktrees.hook_info.clone() {
+            let key = info.repo_key;
+            let hash = info.hook_hash;
+            actions = actions.child(
+                secondary_button(
+                    "trust-and-create-worktree",
+                    tr("Trust & create worktree"),
+                    false,
                     busy,
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.submit_management(cx))),
+                .child(tr("Trust & create worktree"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.management.as_ref().is_some_and(|e| e.busy) {
+                        return;
+                    }
+                    let record = natsu_core::worktree_hooks::set_trusted_hash(&key, &hash);
+                    let key_copy = key.clone();
+                    this.update(cx, |p| {
+                        p.worktree_hook_trust.insert(key_copy, record);
+                    });
+                    if let Some(info) = this.discovery.worktrees.hook_info.as_mut() {
+                        info.trust_status = natsu_core::worktree_hooks::TrustStatus::Trusted;
+                    }
+                    this.submit_management(cx);
+                })),
             );
+        }
+        actions = actions.child(
+            crate::modal::disabled(
+                if matches!(target, Target::DeleteTree(_) | Target::ResetMono(_)) {
+                    crate::modal::danger_button("submit-management", label)
+                } else {
+                    crate::modal::primary_button("submit-management", label)
+                },
+                busy,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.submit_management(cx))),
+        );
         rows.push(actions.into_any_element());
         div()
             .flex()
