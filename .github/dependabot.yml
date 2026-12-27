@@ -83,10 +83,8 @@ updates:
       time: "05:00"
       timezone: "UTC"
     open-pull-requests-limit: 2
-    ignore:
-      - dependency-name: "*"
-        update-types:
-          - "version-update:semver-major"
+    # Major versions stay on: workflows pin actions by major tag (@v4), so
+    # ignoring them would stop nearly every action update.
     groups:
       github-actions-minor-and-patch:
         update-types:
