@@ -21,6 +21,7 @@ export const sessionsZh: Record<keyof typeof sessions, string> = {
   "sessions.transcriptFormat.today": "今天",
   "sessions.transcriptFormat.yesterday": "昨天",
   "sessions.transcriptFormat.metricCacheHit": "缓存命中",
+  "sessions.transcriptFormat.metricFirstToken": "首字等待",
   "sessions.transcriptFormat.metricOutputSpeed": "输出速度",
   "sessions.transcriptFormat.metricDuration": "耗时",
   "sessions.transcriptFormat.metricInput": "输入",

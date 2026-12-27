@@ -263,6 +263,11 @@ export type TurnMetrics = {
   cacheReadTokens?: number;
   cacheWriteTokens?: number;
   cacheHitPercent?: number;
+  /** From sending the prompt to the model's first output, in ms. */
+  firstTokenMs?: number;
+  /** The output tokens whose writing could be timed, and the ms it took. */
+  timedOutputTokens?: number;
+  timedOutputMs?: number;
 };
 
 /** Desktop-owned usage recovery state; mobile only renders these capabilities. */

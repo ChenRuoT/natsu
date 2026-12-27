@@ -20,6 +20,7 @@ export const sessions = {
   "sessions.transcriptFormat.today": "Today",
   "sessions.transcriptFormat.yesterday": "Yesterday",
   "sessions.transcriptFormat.metricCacheHit": "Cache hit",
+  "sessions.transcriptFormat.metricFirstToken": "First token",
   "sessions.transcriptFormat.metricOutputSpeed": "Output speed",
   "sessions.transcriptFormat.metricDuration": "Duration",
   "sessions.transcriptFormat.metricInput": "Input",

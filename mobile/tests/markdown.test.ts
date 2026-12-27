@@ -87,13 +87,22 @@ describe("turn metrics", () => {
   it("splits into rates and full token counts", () => {
     expect(
       turnMetricsSheet(
-        { cacheHitPercent: 91.6, inputTokens: 12_345, outputTokens: 2_400, cacheReadTokens: 1_200_000 },
+        {
+          cacheHitPercent: 91.6,
+          inputTokens: 12_345,
+          outputTokens: 2_400,
+          cacheReadTokens: 1_200_000,
+          firstTokenMs: 1_240,
+          timedOutputTokens: 2_000,
+          timedOutputMs: 20_000,
+        },
         60_000,
       ),
     ).toEqual({
       highlights: [
         { label: "Cache hit", value: "92", unit: "%" },
-        { label: "Output speed", value: "40", unit: "tok/s" },
+        { label: "First token", value: "1.2s" },
+        { label: "Output speed", value: "100", unit: "tok/s" },
         { label: "Duration", value: "1m" },
       ],
       tokens: [
@@ -102,6 +111,10 @@ describe("turn metrics", () => {
         { label: "Cache read", value: "1,200,000" },
       ],
     });
+    // The turn's duration includes tools and waiting, so it gives no speed.
+    expect(turnMetricsSheet({ outputTokens: 2_400 }, 60_000).highlights).toEqual([
+      { label: "Duration", value: "1m" },
+    ]);
     expect(hasTurnMetrics({ inputTokens: 0 })).toBe(false);
   });
 });
