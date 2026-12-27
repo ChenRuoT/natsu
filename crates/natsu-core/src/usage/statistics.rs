@@ -32,6 +32,9 @@ pub struct Metrics {
     pub cache_write_tokens: Option<f64>,
     pub cache_hit_percent: Option<f64>,
     pub cost_usd: Option<f64>,
+    /// The output whose writing could be timed, and the milliseconds it took.
+    pub timed_output_tokens: Option<f64>,
+    pub timed_output_ms: Option<f64>,
 }
 impl Metrics {
     /// Missing or non-numeric fields are absent, as `?? 0` / `!= null` read them.
@@ -44,7 +47,15 @@ impl Metrics {
             cache_write_tokens: number("cacheWriteTokens"),
             cache_hit_percent: number("cacheHitPercent"),
             cost_usd: number("costUsd"),
+            timed_output_tokens: number("timedOutputTokens"),
+            timed_output_ms: number("timedOutputMs"),
         }
+    }
+    /// Output tokens per second while the model wrote.
+    fn speed(&self) -> Option<f64> {
+        let tokens = self.timed_output_tokens.filter(|tokens| *tokens > 0.)?;
+        let ms = self.timed_output_ms.filter(|ms| *ms > 0.)?;
+        Some(tokens * 1000. / ms)
     }
 }
 
@@ -60,8 +71,6 @@ pub struct UsageTurn {
     /// The model id picked for the turn. It can be an alias such as
     /// `claude:opus`, whose rates still price the model behind it.
     pub alias: Option<String>,
-    /// Milliseconds, tool time included.
-    pub duration: Option<f64>,
     pub metrics: Metrics,
     /// The session's project folder.
     pub project: String,
@@ -90,7 +99,6 @@ impl UsageTurn {
                 } else {
                     model.and_then(claude_alias)
                 },
-                duration: None,
                 metrics: Metrics::from_json(used),
                 subagent: true,
                 ..turn.clone()
@@ -127,7 +135,6 @@ impl UsageTurn {
                 .and_then(Value::as_str)
                 .map(str::to_owned),
             alias: text("alias").map(str::to_owned),
-            duration: value.get("duration").and_then(Value::as_f64),
             metrics: value
                 .get("metrics")
                 .map(Metrics::from_json)
@@ -640,7 +647,6 @@ pub fn summarize<Tz: TimeZone>(
         }
         let key = model_key(&row.provider, row.model.as_deref());
         let counted = count(row, Some(rates));
-        let output = counted.output;
         let bucket = if range.hourly() {
             since + ((row.at - since) / HOUR).min(23) * HOUR
         } else {
@@ -661,13 +667,11 @@ pub fn summarize<Tz: TimeZone>(
         model.activity.entry(bucket).or_default().add(&counted);
         summary.total.add(&counted);
         summary.activity.entry(bucket).or_default().add(&counted);
-        if let Some(duration) = row.duration.filter(|d| *d > 0.) {
-            if output > 0. {
-                if model.speeds.is_empty() {
-                    summary.timed.push(at);
-                }
-                model.speeds.push(output / (duration / 1000.));
+        if let Some(speed) = row.metrics.speed() {
+            if model.speeds.is_empty() {
+                summary.timed.push(at);
             }
+            model.speeds.push(speed);
         }
     }
     summary
@@ -715,8 +719,8 @@ fn quantile(sorted: &[f64], q: f64) -> f64 {
 }
 
 /// How a model ran here, with the size of the task divided out. Per-turn cost
-/// and duration mostly restate how much was asked of the model, so both
-/// figures are taken per unit of output instead.
+/// and duration mostly restate how much was asked of the model, so the cost is
+/// taken per unit of output and the speed only while the model wrote.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModelEfficiency {
     pub key: String,
@@ -724,7 +728,7 @@ pub struct ModelEfficiency {
     pub model: String,
     /// Timed turns behind the speed figures.
     pub turns: usize,
-    /// Median output tokens per second of a turn, tool time included.
+    /// Median output tokens per second of a turn, without tools and waits.
     pub speed: f64,
     pub speed_low: f64,
     pub speed_high: f64,

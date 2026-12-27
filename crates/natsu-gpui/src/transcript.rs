@@ -126,6 +126,39 @@ fn work_title(model: Option<&str>, elapsed_ms: Option<u64>, live: bool) -> Strin
         &[("title", &title), ("duration", &duration)],
     )
 }
+/// The first line of a turn's metrics: cache hit, wait for the first token and
+/// output speed, each only when it is known.
+fn metrics_headline(metrics: natsu_core::agent::TurnMetrics) -> String {
+    let mut parts = Vec::new();
+    if let Some(hit) = metrics.cache_hit_percent {
+        parts.push(tr_fmt(
+            "Cache hit {percent}%",
+            &[("percent", &format!("{hit:.0}"))],
+        ));
+    }
+    if let Some(wait) = metrics.first_token_ms {
+        let seconds = wait.saturating_add(500) / 1000;
+        let wait = if wait < 9_950 {
+            format!("{:.1}s", wait as f64 / 1000.)
+        } else if seconds < 60 {
+            format!("{seconds}s")
+        } else {
+            format!("{}m {}s", seconds / 60, seconds % 60)
+        };
+        parts.push(tr_fmt("First token {wait}", &[("wait", &wait)]));
+    }
+    if let Some(speed) = metrics.output_speed() {
+        parts.push(tr_fmt(
+            "Output {rate} tok/s",
+            &[("rate", &format!("{speed:.0}"))],
+        ));
+    }
+    if parts.is_empty() {
+        tr("Turn tokens").into()
+    } else {
+        parts.join(" · ")
+    }
+}
 
 struct Message {
     start: usize,
@@ -2481,31 +2514,7 @@ impl TranscriptView {
                 "opinion" => (tr("Second opinion").into(), None),
                 _ => {
                     let metrics = metrics.unwrap_or_default();
-                    let mut summary = Vec::new();
-                    if let Some(hit) = metrics.cache_hit_percent {
-                        summary.push(tr_fmt(
-                            "Cache hit {percent}%",
-                            &[("percent", &format!("{hit:.0}"))],
-                        ));
-                    }
-                    if info.duration_ms > 0 && metrics.output_tokens > 0 {
-                        summary.push(tr_fmt(
-                            "Output {rate} tok/s",
-                            &[(
-                                "rate",
-                                &format!(
-                                    "{:.0}",
-                                    metrics.output_tokens as f64
-                                        / (info.duration_ms as f64 / 1000.)
-                                ),
-                            )],
-                        ));
-                    }
-                    let headline = if summary.is_empty() {
-                        tr("Turn tokens").into()
-                    } else {
-                        summary.join(" · ")
-                    };
+                    let headline = metrics_headline(metrics);
                     let detail = [
                         (metrics.input_tokens, "input"),
                         (metrics.output_tokens, "output"),
@@ -2523,7 +2532,7 @@ impl TranscriptView {
                 row = row.child(
                     popover(("response-tooltip", turn), Anchor::Slot(anchor.clone()))
                         .side(Side::Top)
-                        .max_width(if action == "metrics" { 300. } else { 240. })
+                        .max_width(if action == "metrics" { 360. } else { 240. })
                         .padding(8.)
                         .child(
                             div()
@@ -6849,6 +6858,28 @@ mod scroll_tests {
             work_title(Some("Live Model"), None, true),
             "Live Model working…"
         );
+    }
+
+    #[test]
+    fn a_turns_metrics_show_the_first_token_apart_from_the_output_speed() {
+        let mut metrics = natsu_core::agent::TurnMetrics {
+            output_tokens: 9_500,
+            cache_hit_percent: Some(89.2),
+            ..Default::default()
+        };
+        // Without a timed call there is no speed, whatever the turn took.
+        assert_eq!(metrics_headline(metrics), "Cache hit 89%");
+        metrics.first_token_ms = Some(1_240);
+        metrics.timed_output_tokens = 9_000;
+        metrics.timed_output_ms = 60_000;
+        assert_eq!(
+            metrics_headline(metrics),
+            "Cache hit 89% · First token 1.2s · Output 150 tok/s"
+        );
+        for (wait, shown) in [(9_960, "10s"), (59_700, "1m 0s"), (75_000, "1m 15s")] {
+            metrics.first_token_ms = Some(wait);
+            assert!(metrics_headline(metrics).contains(&format!("First token {shown} ·")));
+        }
     }
 
     #[gpui::test]

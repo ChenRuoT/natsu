@@ -366,6 +366,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("{title}…", "{title}…"),
     ("{title} for {duration}", "{title}，用时 {duration}"),
     ("Cache hit {percent}%", "缓存命中 {percent}%"),
+    ("First token {wait}", "首字 {wait}"),
     ("Output {rate} tok/s", "输出 {rate} tok/s"),
     ("{action} the steps for {title}", "{action} {title} 的步骤"),
     ("{action} thinking: {summary}", "{action}思考：{summary}"),

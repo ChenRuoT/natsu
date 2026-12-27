@@ -1,5 +1,6 @@
 //! Session storage. Desktop launches use Natsu's existing schema directly.
 mod antigravity_turns;
+pub use antigravity_turns::time_last_turn as time_last_antigravity_turn;
 mod app_access;
 mod contributions;
 mod managed_sessions;

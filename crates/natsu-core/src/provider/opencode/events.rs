@@ -95,6 +95,12 @@ pub(super) struct Pending {
     pub wire: String,
     pub form: Option<Value>,
 }
+/// The time from a message's first output to its last.
+struct Writing {
+    from: u64,
+    to: u64,
+    thought: bool,
+}
 pub(super) struct State {
     pub protocol: Protocol,
     pub session: String,
@@ -108,6 +114,8 @@ pub(super) struct State {
     metrics: HashMap<String, TurnMetrics>,
     /// The messages of child sessions and the models that wrote them.
     child_metrics: std::collections::BTreeMap<String, (Option<String>, TurnMetrics)>,
+    /// When the turn's own messages were written.
+    writing: HashMap<String, Writing>,
     inbox: Arc<Mutex<Inbox>>,
     pub awaited: Option<String>,
     pub admitted: bool,
@@ -130,6 +138,7 @@ impl State {
             pending_agents: HashMap::new(),
             metrics: HashMap::new(),
             child_metrics: Default::default(),
+            writing: HashMap::new(),
             inbox,
             awaited: None,
             admitted: false,
@@ -556,7 +565,7 @@ impl State {
                 + tokens["reasoning"].as_u64().unwrap_or(0),
             cache_read_tokens: tokens["cache"]["read"].as_u64().unwrap_or(0),
             cache_write_tokens: tokens["cache"]["write"].as_u64().unwrap_or(0),
-            cache_hit_percent: None,
+            ..Default::default()
         };
         if child {
             if metrics.reported() {
@@ -592,14 +601,52 @@ impl State {
                 total.cache_hit_percent =
                     Some(total.cache_read_tokens as f64 / input as f64 * 100.);
             }
+            // Thinking that was billed but never shown leaves the time unknown.
+            if tokens["reasoning"].as_u64().unwrap_or(0) > 0
+                && self.writing.get(id).is_some_and(|w| !w.thought)
+            {
+                self.writing.remove(id);
+            }
+            let calls = self.metrics.iter().filter_map(|(id, metrics)| {
+                let writing = self.writing.get(id)?;
+                Some((metrics.output_tokens, writing.to - writing.from))
+            });
+            self.protocol.timing.set_calls(calls);
+            self.protocol.timed(&mut total);
             events.push(Event::Metrics(total));
         }
+    }
+    /// Note when the model wrote. A tool's input ends when the tool starts, so
+    /// its later updates do not count.
+    fn time_part(&mut self, part: &Value, previous: Option<&Value>) {
+        let kind = part["type"].as_str().unwrap_or("");
+        let wrote = match kind {
+            "text" | "reasoning" => previous.is_none_or(|old| old["text"] != part["text"]),
+            "tool" => {
+                let status = &part["state"]["status"];
+                matches!(status.as_str(), Some("pending" | "running"))
+                    && previous.is_none_or(|old| old["state"]["status"] != *status)
+            }
+            _ => false,
+        };
+        let Some(message) = part["messageID"].as_str().filter(|_| wrote) else {
+            return;
+        };
+        let at = self.protocol.timing.at;
+        self.protocol.timing.seen(at);
+        let writing = self.writing.entry(message.into()).or_insert(Writing {
+            from: at,
+            to: at,
+            thought: false,
+        });
+        writing.to = writing.to.max(at);
+        writing.thought |= kind == "reasoning";
     }
     fn part(&mut self, part: &Value, session: &str, child: bool, events: &mut Vec<Event>) {
         let Some(id) = part["id"].as_str() else {
             return;
         };
-        self.parts.insert(id.into(), part.clone());
+        let previous = self.parts.insert(id.into(), part.clone());
         let kind = part["type"].as_str().unwrap_or("");
         let hidden = part["messageID"]
             .as_str()
@@ -668,6 +715,7 @@ impl State {
             }
             return;
         }
+        self.time_part(part, previous.as_ref());
         if kind == "text" {
             self.protocol
                 .text(id, part["text"].as_str().unwrap_or(""), true, events);
@@ -974,5 +1022,61 @@ mod tests {
             .map(|used| (used.model.as_deref().unwrap(), used.metrics.output_tokens))
             .collect();
         assert_eq!(used, [("zai/small", 4), ("zai/large", 7)]);
+    }
+
+    #[test]
+    fn a_message_is_timed_from_its_first_part_to_its_last_tool() {
+        let request = Request {
+            kind: Kind::OpenCode,
+            binary: "unused".into(),
+            cwd: "/project".into(),
+            prompt: "hello".into(),
+            provider_id: None,
+            model: None,
+            settings: crate::agent::Settings {
+                turn_model: Some(crate::agent::TurnInfo {
+                    started_at: Some(1_000),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        };
+        let mut state = State::new(request, "main".into(), false);
+        let mut last = None;
+        let mut at = |state: &mut State, at: u64, value: Value| {
+            state.protocol.timing.at = at;
+            let mut events = Vec::new();
+            if value["role"].is_string() {
+                state.message(&value, false, &mut events);
+            } else {
+                state.part(&value, "main", false, &mut events);
+            }
+            for event in events {
+                if let Event::Metrics(metrics) = event {
+                    last = Some(metrics);
+                }
+            }
+            last
+        };
+        let text = |id: &str, message: &str, kind: &str, text: &str| json!({"id":id,"messageID":message,"type":kind,"text":text});
+        let tool = |status: &str| json!({"id":"t","messageID":"m1","type":"tool","tool":"bash","state":{"status":status}});
+        let done = |id: &str, output: u64, reasoning: u64| json!({"id":id,"role":"assistant","tokens":{"input":10,"output":output,"reasoning":reasoning}});
+        at(&mut state, 3_000, text("r", "m1", "reasoning", ""));
+        at(&mut state, 3_500, text("r", "m1", "reasoning", "Hm"));
+        at(&mut state, 3_600, tool("pending"));
+        at(&mut state, 4_000, tool("running"));
+        // The command itself and its result are not output.
+        at(&mut state, 60_000, tool("running"));
+        at(&mut state, 60_000, tool("completed"));
+        let metrics = at(&mut state, 60_100, done("m1", 60, 40)).unwrap();
+        assert_eq!(metrics.first_token_ms, Some(2_000));
+        assert_eq!(metrics.output_speed(), Some(100.));
+        // Reported again, and followed by a message that hid its thinking.
+        at(&mut state, 60_200, done("m1", 60, 40));
+        at(&mut state, 70_000, text("x", "m2", "text", ""));
+        at(&mut state, 71_000, text("x", "m2", "text", "Done"));
+        let metrics = at(&mut state, 71_000, done("m2", 5, 900)).unwrap();
+        assert_eq!(metrics.output_tokens, 1_005);
+        assert_eq!(metrics.output_speed(), Some(100.));
     }
 }

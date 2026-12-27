@@ -1155,9 +1155,17 @@ impl Store {
                 }
             }
             if let Some(metrics) = info.metrics.filter(|metrics| metrics.reported()) {
-                fields.push(("turnMetrics", json!({"inputTokens":metrics.input_tokens,
+                let mut value = json!({"inputTokens":metrics.input_tokens,
                     "outputTokens":metrics.output_tokens,"cacheReadTokens":metrics.cache_read_tokens,
-                    "cacheWriteTokens":metrics.cache_write_tokens,"cacheHitPercent":metrics.cache_hit_percent})));
+                    "cacheWriteTokens":metrics.cache_write_tokens,"cacheHitPercent":metrics.cache_hit_percent});
+                if let Some(wait) = metrics.first_token_ms {
+                    value["firstTokenMs"] = json!(wait);
+                }
+                if metrics.output_speed().is_some() {
+                    value["timedOutputTokens"] = json!(metrics.timed_output_tokens);
+                    value["timedOutputMs"] = json!(metrics.timed_output_ms);
+                }
+                fields.push(("turnMetrics", value));
             }
             let subagents: Vec<Value> = info
                 .subagents
@@ -1183,12 +1191,14 @@ impl Store {
                 if block[key].is_null() {
                     block[key] = value;
                     changed = true;
-                } else if key == "turnModel" {
+                } else if matches!(key, "turnModel" | "turnMetrics") {
                     if let (Some(saved), Some(incoming)) =
                         (block[key].as_object_mut(), value.as_object())
                     {
                         for (name, value) in incoming {
-                            if !saved.contains_key(name) {
+                            // Of the metrics only the timing can arrive later.
+                            let late = key == "turnModel" || name.starts_with("timedOutput");
+                            if late && !saved.contains_key(name) {
                                 saved.insert(name.clone(), value.clone());
                                 changed = true;
                             }

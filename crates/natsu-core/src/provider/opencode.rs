@@ -10,7 +10,8 @@ use client::Client;
 
 enum Wire {
     Connected,
-    Frame(Value),
+    /// An event and when it arrived, in Unix milliseconds.
+    Frame(u64, Value),
     Ended(String),
     Admitted(Result<Option<String>, String>),
     Steered(crate::follow_up::Message, Result<Option<String>, String>),
@@ -506,7 +507,8 @@ pub(super) fn run(
                         ));
                     });
                 }
-                Ok(Wire::Frame(event)) => {
+                Ok(Wire::Frame(at, event)) => {
+                    state.protocol.timing.at = at;
                     let events = state.frame(&client, event, controls.is_some())?;
                     if !events.is_empty() {
                         emit(events)?;

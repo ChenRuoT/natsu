@@ -1108,6 +1108,7 @@ fn run_turn_using(
     };
     // Settle provenance in storage before notifying the view, including when
     // its window has closed or the provider was cancelled.
+    let mut settled_metrics = None;
     if let Some((turn, mut info)) = turn_receipt {
         let completed = natsu_core::time::now_ms();
         info.duration_ms = info.started_at.map_or(0, |at| completed.saturating_sub(at));
@@ -1120,6 +1121,12 @@ fn run_turn_using(
             && let Ok(home) = account.home(Kind::Claude)
         {
             info.subagents = natsu_core::usage::subagents::claude(&home, session, at);
+        }
+        if info.provider == Kind::Antigravity.id()
+            && let (Some(metrics), Some(session)) = (&mut info.metrics, &provider_id)
+        {
+            natsu_core::store::time_last_antigravity_turn(session, metrics);
+            settled_metrics = Some(*metrics);
         }
         if let Err(error) = persistence::save_turn_receipt(&store, summary.id, turn, info) {
             status = tr_fmt(
@@ -1154,7 +1161,7 @@ fn run_turn_using(
         config_settings: None,
         title: None,
         context: None,
-        metrics: None,
+        metrics: settled_metrics,
         usage_limit: if cancelled { None } else { usage_limit },
         background: None,
         approvals: Vec::new(),

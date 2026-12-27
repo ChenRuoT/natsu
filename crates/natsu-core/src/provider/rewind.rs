@@ -240,7 +240,7 @@ impl Rpc<'_> {
                 ));
             }
             match self.wire.rx.recv_timeout(TICK) {
-                Ok(Ok(line)) => {
+                Ok(Ok((_, line))) => {
                     let Ok(value) = serde_json::from_slice::<Value>(&line) else {
                         continue;
                     };
