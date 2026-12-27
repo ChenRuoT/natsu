@@ -564,18 +564,13 @@ fn create_link(src: &Path, dst: &Path) -> Result<(), String> {
         let meta = std::fs::metadata(src)
             .map_err(|e| format!("Failed to inspect {}: {e}", src.display()))?;
         if meta.is_dir() {
+            let dst_win = dst.to_string_lossy().replace('/', "\\");
+            let src_win = src.to_string_lossy().replace('/', "\\");
             let mut cmd = Command::new(windows_comspec());
-            cmd.args([
-                "/D",
-                "/C",
-                "mklink",
-                "/J",
-                &dst.to_string_lossy(),
-                &src.to_string_lossy(),
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            cmd.args(["/D", "/C", "mklink", "/J", &dst_win, &src_win])
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
             crate::process::configure_child(&mut cmd);
             let output = cmd
                 .output()
@@ -665,6 +660,11 @@ fn windows_comspec() -> String {
         .unwrap_or_else(|| "cmd.exe".into())
 }
 
+#[cfg(any(windows, test))]
+fn format_windows_cmd_script(script: &str) -> String {
+    format!("\"{script}\"")
+}
+
 fn build_hook_command(
     script: &str,
     worktree_path: &Path,
@@ -673,8 +673,12 @@ fn build_hook_command(
 ) -> Command {
     #[cfg(windows)]
     let mut command = {
+        use std::os::windows::process::CommandExt;
         let mut cmd = Command::new(windows_comspec());
-        cmd.args(["/D", "/S", "/C", script]);
+        // Pass `"<script>"` via `raw_arg` so Rust does not escape embedded
+        // double quotes as `\"` (which `cmd.exe /S /C` does not unescape).
+        cmd.args(["/D", "/S", "/C"])
+            .raw_arg(format_windows_cmd_script(script));
         cmd
     };
     #[cfg(not(windows))]
@@ -1242,5 +1246,13 @@ mod tests {
         .unwrap();
         assert!(out.timed_out);
         assert!(!out.success);
+    }
+
+    #[test]
+    fn windows_cmd_script_wraps_quotes_without_backslash_escaping() {
+        let script = r#"echo cleanup-ok > "C:\Users\RUNNER~1\AppData\Local\Temp\cleaned.txt""#;
+        let formatted = format_windows_cmd_script(script);
+        assert_eq!(formatted, format!("\"{script}\""));
+        assert!(!formatted.contains(r#"\""#));
     }
 }

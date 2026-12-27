@@ -403,6 +403,36 @@ async function killProcessTree(pid: number): Promise<void> {
   }
 }
 
+export type HookSpawnSpec = {
+  command: string;
+  args: string[];
+  windowsVerbatimArguments: boolean;
+  detached: boolean;
+};
+
+export function buildHookSpawnSpec(
+  script: string,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): HookSpawnSpec {
+  if (platform === "win32") {
+    return {
+      command: env.ComSpec || env.COMSPEC || "cmd.exe",
+      // Pass `"<script>"` verbatim with `/D /S /C` so libuv does not escape
+      // embedded double quotes as `\"` (which cmd.exe does not unescape).
+      args: ["/D", "/S", "/C", `"${script}"`],
+      windowsVerbatimArguments: true,
+      detached: false,
+    };
+  }
+  return {
+    command: "/bin/sh",
+    args: ["-c", script],
+    windowsVerbatimArguments: false,
+    detached: true,
+  };
+}
+
 export async function runSingleHookCommand(
   script: string,
   worktreePath: string,
@@ -422,18 +452,16 @@ export async function runSingleHookCommand(
     env.PATHEXT = ".COM;.EXE;.BAT;.CMD";
   }
 
-  const command =
-    process.platform === "win32" ? env.ComSpec || "cmd.exe" : "/bin/sh";
-  const args =
-    process.platform === "win32" ? ["/D", "/S", "/C", script] : ["-c", script];
+  const spec = buildHookSpawnSpec(script, env);
 
   return new Promise<HookCommandOutput>((resolvePromise, rejectPromise) => {
-    const child = spawn(command, args, {
+    const child = spawn(spec.command, spec.args, {
       cwd: worktreePath,
       env,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
-      detached: process.platform !== "win32",
+      windowsVerbatimArguments: spec.windowsVerbatimArguments,
+      detached: spec.detached,
     });
 
     const stdoutChunks: Buffer[] = [];

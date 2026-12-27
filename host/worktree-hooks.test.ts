@@ -17,6 +17,7 @@ import {
   removeHostWorktree,
 } from "./git-worktrees";
 import {
+  buildHookSpawnSpec,
   hookContentHash,
   loadWorktreeConfig,
   parseWorktreeInclude,
@@ -179,5 +180,33 @@ describe("host worktree lifecycle hooks", () => {
     const out = await runSingleHookCommand(script, cwd, cwd, "main", 250);
     expect(out.timedOut).toBe(true);
     expect(out.success).toBe(false);
+  });
+
+  it("builds verbatim cmd.exe arguments on Windows so embedded quotes are preserved", () => {
+    const script =
+      'echo cleaned > "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\natsu-host-marker\\cleanup.txt"';
+    const winSpec = buildHookSpawnSpec(
+      script,
+      { ComSpec: "C:\\Windows\\System32\\cmd.exe" },
+      "win32",
+    );
+    expect(winSpec).toEqual({
+      command: "C:\\Windows\\System32\\cmd.exe",
+      args: ["/D", "/S", "/C", `"${script}"`],
+      windowsVerbatimArguments: true,
+      detached: false,
+    });
+
+    const fallbackWinSpec = buildHookSpawnSpec(script, {}, "win32");
+    expect(fallbackWinSpec.command).toBe("cmd.exe");
+    expect(fallbackWinSpec.windowsVerbatimArguments).toBe(true);
+
+    const unixSpec = buildHookSpawnSpec("echo ok", {}, "linux");
+    expect(unixSpec).toEqual({
+      command: "/bin/sh",
+      args: ["-c", "echo ok"],
+      windowsVerbatimArguments: false,
+      detached: true,
+    });
   });
 });
