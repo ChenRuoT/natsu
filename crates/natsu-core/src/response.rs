@@ -31,19 +31,22 @@ pub struct Note {
     pub source_cwd: String,
 }
 pub use crate::time::now_ms;
+fn clock_in<Tz: chrono::TimeZone>(epoch_ms: u64, tz: &Tz) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    i64::try_from(epoch_ms)
+        .ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map(|dt| dt.with_timezone(tz).format("%H:%M").to_string())
+        .unwrap_or_else(|| {
+            let minutes = epoch_ms / 60_000;
+            format!("{:02}:{:02}", (minutes / 60) % 24, minutes % 60)
+        })
+}
+
 pub fn local_clock(epoch_ms: u64) -> String {
-    #[cfg(unix)]
-    {
-        let time = (epoch_ms / 1000) as libc::time_t;
-        let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
-        // localtime_r writes the caller-owned buffer and doesn't share tm storage.
-        if !unsafe { libc::localtime_r(&time, local.as_mut_ptr()) }.is_null() {
-            let local = unsafe { local.assume_init() };
-            return format!("{:02}:{:02}", local.tm_hour, local.tm_min);
-        }
-    }
-    let minutes = epoch_ms / 60_000;
-    format!("{:02}:{:02}", (minutes / 60) % 24, minutes % 60)
+    clock_in(epoch_ms, &chrono::Local)
 }
 pub fn limit(text: &str, count: usize) -> String {
     if text.chars().count() <= count {
@@ -1138,5 +1141,21 @@ mod tests {
             serde_json::from_str(r#"{"from":"claude","brief":"Prior summary"}"#).unwrap();
         assert_eq!(legacy.reason, SwitchReason::ManualSwitch);
         assert!(!legacy.edited);
+    }
+
+    #[test]
+    fn local_clock_applies_timezone_offset_and_handles_out_of_range_values() {
+        // 2023-11-14T13:05:00Z
+        let epoch_ms = 1_699_967_100_000;
+        let utc = chrono::FixedOffset::east_opt(0).unwrap();
+        let utc_plus_8 = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+        let utc_minus_5 = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
+
+        assert_eq!(clock_in(epoch_ms, &utc), "13:05");
+        assert_eq!(clock_in(epoch_ms, &utc_plus_8), "21:05");
+        assert_eq!(clock_in(epoch_ms, &utc_minus_5), "08:05");
+        assert_eq!(local_clock(epoch_ms), clock_in(epoch_ms, &chrono::Local));
+        // Out-of-range u64 falls back safely without panicking.
+        assert_eq!(local_clock(u64::MAX).len(), 5);
     }
 }
