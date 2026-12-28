@@ -6,86 +6,33 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, HashSet},
     fs::File,
-    io::{BufRead, BufReader, Seek, SeekFrom},
+    io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
-    time::{Duration, UNIX_EPOCH},
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const MAX_CACHED_PROJECTS: usize = 128;
-const MAX_CACHED_TRANSCRIPTS: usize = 64;
-
-/// Small bounded LRU cache for in-process project and transcript lookups.
-struct LruCache<K, V> {
-    entries: Vec<(K, V)>,
-    capacity: usize,
-}
-
-impl<K: PartialEq, V> LruCache<K, V> {
-    fn new(capacity: usize) -> Self {
-        Self {
-            entries: Vec::new(),
-            capacity,
-        }
-    }
-
-    fn get_mut(&mut self, key: &K) -> Option<&mut V> {
-        let index = self.entries.iter().position(|(k, _)| k == key)?;
-        let last = self.entries.len() - 1;
-        if index != last {
-            let entry = self.entries.remove(index);
-            self.entries.push(entry);
-        }
-        self.entries.last_mut().map(|(_, v)| v)
-    }
-
-    fn insert(&mut self, key: K, value: V) -> &mut V {
-        if let Some(index) = self.entries.iter().position(|(k, _)| k == &key) {
-            self.entries.remove(index);
-        } else if self.entries.len() >= self.capacity {
-            self.entries.remove(0);
-        }
-        self.entries.push((key, value));
-        &mut self.entries.last_mut().expect("just pushed").1
-    }
-
-    fn remove(&mut self, key: &K) {
-        if let Some(index) = self.entries.iter().position(|(k, _)| k == key) {
-            self.entries.remove(index);
-        }
-    }
-}
-
-#[derive(Default)]
-struct TranscriptIdCache {
-    offset: u64,
-    ids: HashSet<String>,
-}
-
-fn project_cache() -> &'static Mutex<LruCache<(PathBuf, String), PathBuf>> {
-    static CACHE: OnceLock<Mutex<LruCache<(PathBuf, String), PathBuf>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(MAX_CACHED_PROJECTS)))
-}
-
-fn transcript_cache() -> &'static Mutex<LruCache<PathBuf, TranscriptIdCache>> {
-    static CACHE: OnceLock<Mutex<LruCache<PathBuf, TranscriptIdCache>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(LruCache::new(MAX_CACHED_TRANSCRIPTS)))
-}
+/// How many main logs are remembered between turns.
+const MAX_MAIN_LOGS: usize = 64;
+/// How many bytes before the read position must still be the same for the rest
+/// of a main log to count as appended.
+const TAIL: usize = 4096;
 
 /// The requests that the subagents of `session` sent since `since` (Unix ms),
-/// by model. `home` is the account's Claude directory, and `cwd` is the turn's
-/// effective working directory when known.
-pub fn claude(home: &Path, session: &str, since: u64, cwd: Option<&Path>) -> Vec<SubagentUsage> {
+/// by model. `home` is the account's Claude directory.
+pub fn claude(home: &Path, session: &str, since: u64) -> Vec<SubagentUsage> {
     // The id becomes part of a path.
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
     if session.is_empty() || !session.chars().all(plain) {
         return Vec::new();
     }
-    let Some(project) = find_project(home, session, cwd) else {
-        return Vec::new();
-    };
+    let projects = std::fs::read_dir(home.join("projects"));
+    let projects = projects.into_iter().flatten().flatten();
+    let projects: Vec<_> = projects.map(|entry| entry.path()).collect();
     let mut logs = Vec::new();
-    agent_logs(&project.join(session).join("subagents"), since, &mut logs);
+    for project in &projects {
+        agent_logs(&project.join(session).join("subagents"), since, &mut logs);
+    }
     let mut requests = BTreeMap::new();
     for log in &logs {
         read_requests(log, &mut requests);
@@ -95,82 +42,15 @@ pub fn claude(home: &Path, session: &str, since: u64, cwd: Option<&Path>) -> Vec
         return Vec::new();
     }
     // A forked agent's log opens with a copy of the conversation it left.
-    remove_main_message_ids(&project.join(format!("{session}.jsonl")), &mut requests);
+    // The session can have logs in several projects, so all of them count.
+    for project in &projects {
+        remove_main_messages(&project.join(format!("{session}.jsonl")), &mut requests);
+    }
     let mut used = Vec::new();
     for request in requests.values() {
         SubagentUsage::add(&mut used, Some(&request.model), request.metrics);
     }
     used
-}
-
-/// Encode a working directory the way Claude Code names `projects/<slug>`:
-/// normalize path separators and non-ASCII-alphanumeric characters to `-`.
-fn project_slug(cwd: &Path) -> Option<String> {
-    let raw = cwd.to_string_lossy();
-    let trimmed = raw.trim_end_matches(['/', '\\']);
-    if trimmed.is_empty() {
-        return None;
-    }
-    Some(
-        trimmed
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '-' {
-                    c
-                } else {
-                    '-'
-                }
-            })
-            .collect(),
-    )
-}
-
-fn project_has_session(project: &Path, session: &str) -> bool {
-    project.join(session).join("subagents").is_dir()
-        || project.join(format!("{session}.jsonl")).is_file()
-}
-
-fn find_project(home: &Path, session: &str, cwd: Option<&Path>) -> Option<PathBuf> {
-    let key = (home.to_path_buf(), session.to_owned());
-    {
-        let mut cache = project_cache().lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(cached) = cache.get_mut(&key).cloned() {
-            if project_has_session(&cached, session) {
-                return Some(cached);
-            }
-            cache.remove(&key);
-        }
-    }
-
-    let projects_dir = home.join("projects");
-    let direct_candidate = cwd
-        .and_then(project_slug)
-        .map(|slug| projects_dir.join(slug));
-    if let Some(candidate) = &direct_candidate {
-        if project_has_session(candidate, session) {
-            project_cache()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(key, candidate.clone());
-            return Some(candidate.clone());
-        }
-    }
-
-    let entries = std::fs::read_dir(&projects_dir).ok()?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if direct_candidate.as_ref() == Some(&path) {
-            continue;
-        }
-        if project_has_session(&path, session) {
-            project_cache()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(key, path.clone());
-            return Some(path);
-        }
-    }
-    None
 }
 
 struct Request {
@@ -253,67 +133,119 @@ fn read_requests(log: &Path, requests: &mut BTreeMap<String, Request>) {
     }
 }
 
-/// Extract `"id":"msg_..."` from an assistant transcript line without full JSON parsing.
-fn extract_message_id(line: &str) -> Option<&str> {
+/// The id of the message in a row of the main conversation. Its log can be
+/// large, so its rows are not parsed.
+fn message_id(row: &str) -> Option<&str> {
     const KEY: &str = r#""id":"msg_"#;
-    if !line.contains(r#""type":"assistant""#) {
+    if !row.contains(r#""type":"assistant""#) {
         return None;
     }
-    let id = &line[line.find(KEY)? + r#""id":""#.len()..];
+    let id = &row[row.find(KEY)? + r#""id":""#.len()..];
     Some(&id[..id.find('"')?])
 }
 
-/// Remove main-conversation message ids from `requests`, reading only newly
-/// appended bytes of `log` since the last committed newline-terminated offset.
-fn remove_main_message_ids(log: &Path, requests: &mut BTreeMap<String, Request>) {
+/// Remove the main conversation's messages in `log` from `requests`.
+fn remove_main_messages(log: &Path, requests: &mut BTreeMap<String, Request>) {
     let Ok(mut file) = File::open(log) else {
         return;
     };
-    let Ok(meta) = file.metadata() else {
-        return;
-    };
-    let file_len = meta.len();
-    let key = log.to_path_buf();
+    let known = main_log(log);
+    let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
+    let unfinished = known.read(&mut file);
+    requests.retain(|id, _| !known.ids.contains(id) && unfinished.as_ref() != Some(id));
+}
 
-    let mut cache = transcript_cache().lock().unwrap_or_else(|e| e.into_inner());
-    let entry = if cache.get_mut(&key).is_some() {
-        cache.get_mut(&key).expect("just checked")
-    } else {
-        cache.insert(key, TranscriptIdCache::default())
-    };
-
-    if file_len < entry.offset {
-        entry.offset = 0;
-        entry.ids.clear();
-    }
-
-    let mut trailing_id: Option<String> = None;
-    if file_len > entry.offset && file.seek(SeekFrom::Start(entry.offset)).is_ok() {
-        let mut reader = BufReader::new(file);
-        let mut buf = Vec::new();
-        loop {
-            buf.clear();
-            let Ok(read) = reader.read_until(b'\n', &mut buf) else {
-                break;
-            };
-            if read == 0 {
-                break;
+/// What is known of the main log at `path`. Each log has a lock of its own, so
+/// reading a large one holds up no other session.
+fn main_log(path: &Path) -> Arc<Mutex<MainLog>> {
+    /// The least recently used log comes first.
+    static LOGS: Mutex<Vec<(PathBuf, Arc<Mutex<MainLog>>)>> = Mutex::new(Vec::new());
+    let mut logs = LOGS.lock().unwrap_or_else(PoisonError::into_inner);
+    let entry = match logs.iter().position(|(known, _)| known == path) {
+        Some(index) => logs.remove(index),
+        None => {
+            if logs.len() >= MAX_MAIN_LOGS {
+                logs.remove(0);
             }
-            let complete = buf.ends_with(b"\n");
-            let line = String::from_utf8_lossy(&buf);
-            if complete {
-                if let Some(id) = extract_message_id(&line) {
-                    entry.ids.insert(id.to_owned());
-                }
-                entry.offset += read as u64;
-            } else {
-                trailing_id = extract_message_id(&line).map(str::to_owned);
-                break;
-            }
+            (path.to_owned(), Arc::default())
         }
+    };
+    let log = entry.1.clone();
+    logs.push(entry);
+    log
+}
+
+/// The message ids in a main log, read up to the end of its last whole line.
+#[derive(Default)]
+struct MainLog {
+    ids: HashSet<String>,
+    /// Where the next line starts.
+    offset: u64,
+    /// The last bytes before `offset`, at most `TAIL`.
+    tail: Vec<u8>,
+    /// Where the file ended, after a line still being written.
+    end: u64,
+    modified: Option<SystemTime>,
+    created: Option<SystemTime>,
+}
+
+impl MainLog {
+    /// Read what was appended to `file`, or all of it when it was rewritten.
+    /// Returns the message id in a line still being written.
+    fn read(&mut self, file: &mut File) -> Option<String> {
+        let meta = file.metadata().ok()?;
+        let (modified, created) = (meta.modified().ok(), meta.created().ok());
+        if !self.continues(file, meta.len(), modified, created) {
+            *self = Self::default();
+            file.seek(SeekFrom::Start(0)).ok()?;
+        }
+        (self.modified, self.created) = (modified, created);
+        self.end = self.offset;
+        let mut reader = BufReader::new(file);
+        let mut line = Vec::new();
+        // The file is now at `offset`.
+        while let Ok(length @ 1..) = reader.read_until(b'\n', &mut line) {
+            self.end += length as u64;
+            let text = String::from_utf8_lossy(&line);
+            let id = message_id(&text).map(str::to_owned);
+            if line.last() != Some(&b'\n') {
+                return id;
+            }
+            self.ids.extend(id);
+            self.offset = self.end;
+            let kept = TAIL.saturating_sub(length);
+            self.tail.drain(..self.tail.len().saturating_sub(kept));
+            self.tail
+                .extend_from_slice(&line[length.saturating_sub(TAIL)..]);
+            line.clear();
+        }
+        None
     }
 
-    requests.retain(|id, _| !entry.ids.contains(id) && trailing_id.as_deref() != Some(id.as_str()));
+    /// Whether `file` still starts with what was read, and leave it at
+    /// `offset` if so. Only the tail is compared: rows differ in their ids and
+    /// times, so a change that moves the rows after it changes the tail too.
+    /// An earlier change of the same length shows only in the times, and not
+    /// at all once the log has also grown.
+    fn continues(
+        &self,
+        file: &mut File,
+        length: u64,
+        modified: Option<SystemTime>,
+        created: Option<SystemTime>,
+    ) -> bool {
+        let rewritten = length < self.offset
+            || created != self.created
+            || (length <= self.end && modified != self.modified);
+        !rewritten && self.tail_matches(file).unwrap_or(false)
+    }
+
+    fn tail_matches(&self, file: &mut File) -> io::Result<bool> {
+        file.seek(SeekFrom::Start(self.offset - self.tail.len() as u64))?;
+        let mut tail = vec![0; self.tail.len()];
+        file.read_exact(&mut tail)?;
+        Ok(tail == self.tail)
+    }
 }
 
 #[cfg(test)]
@@ -337,12 +269,6 @@ mod tests {
     fn write(path: PathBuf, rows: &[String]) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, rows.join("\n")).unwrap();
-    }
-
-    fn full_scan_message_ids(log: &Path) -> HashSet<String> {
-        assistant_lines(log)
-            .filter_map(|line| extract_message_id(&line).map(str::to_owned))
-            .collect()
     }
 
     #[test]
@@ -387,7 +313,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            claude(home.path(), SESSION, SINCE, None),
+            claude(home.path(), SESSION, SINCE),
             [
                 SubagentUsage {
                     model: Some("claude-haiku-5-5".into()),
@@ -404,298 +330,167 @@ mod tests {
     #[test]
     fn a_turn_without_subagent_logs_used_nothing() {
         let home = tempfile::tempdir().unwrap();
-        assert!(claude(home.path(), SESSION, SINCE, None).is_empty());
+        assert!(claude(home.path(), SESSION, SINCE).is_empty());
         let project = home.path().join("projects").join("E--repo");
         write(
             project.join("other/subagents/agent-a.jsonl"),
             &[row("msg_a", "claude-haiku-5-5", 2, 10)],
         );
         for id in [SESSION, "", "..", "../E--repo/other"] {
-            assert!(claude(home.path(), id, SINCE, None).is_empty(), "{id}");
+            assert!(claude(home.path(), id, SINCE).is_empty(), "{id}");
         }
     }
 
-    #[test]
-    fn project_slug_normalizes_posix_and_windows_paths() {
-        assert_eq!(
-            project_slug(Path::new("/Users/me/app")).as_deref(),
-            Some("-Users-me-app")
-        );
-        assert_eq!(
-            project_slug(Path::new("/Users/me/app/")).as_deref(),
-            Some("-Users-me-app")
-        );
-        assert_eq!(
-            project_slug(Path::new(r"E:\repo")).as_deref(),
-            Some("E--repo")
-        );
-        assert_eq!(
-            project_slug(Path::new(r"E:\repo\")).as_deref(),
-            Some("E--repo")
-        );
-        assert_eq!(
-            project_slug(Path::new(r"C:\Users\me\my_app.v2")).as_deref(),
-            Some("C--Users-me-my-app-v2")
-        );
-        assert_eq!(project_slug(Path::new("")), None);
-        assert_eq!(project_slug(Path::new("/")), None);
-        assert_eq!(project_slug(Path::new(r"\")), None);
+    const CWD: &str = "E--repo";
+
+    fn main_path(home: &Path, project: &str) -> PathBuf {
+        let project = home.join("projects").join(project);
+        project.join(format!("{SESSION}.jsonl"))
+    }
+
+    fn agent_path(home: &Path, project: &str) -> PathBuf {
+        let project = home.join("projects").join(project);
+        project.join(SESSION).join("subagents/agent-a.jsonl")
+    }
+
+    fn main_row(id: &str) -> String {
+        row(id, "claude-opus-5-5", 1, 100) + "\n"
+    }
+
+    /// Output tokens of the subagents, all of one model.
+    fn output(home: &Path) -> u64 {
+        let used = claude(home, SESSION, SINCE);
+        assert!(used.len() <= 1, "{used:?}");
+        used.iter().map(|used| used.metrics.output_tokens).sum()
+    }
+
+    fn set_modified(path: &Path, time: SystemTime) {
+        let file = File::options().write(true).open(path).unwrap();
+        file.set_modified(time).unwrap();
     }
 
     #[test]
-    fn direct_slug_lookup_hits_posix_and_windows_projects() {
-        let home = tempfile::tempdir().unwrap();
-        let posix_project = home.path().join("projects").join("-Users-me-app");
-        let win_project = home.path().join("projects").join("E--repo");
-        // Distractor project directories.
-        for i in 0..10 {
-            std::fs::create_dir_all(home.path().join("projects").join(format!("distractor-{i}")))
-                .unwrap();
-        }
-        write(
-            posix_project.join("sess-posix.jsonl"),
-            &[row("msg_main_p", "claude-opus-5-5", 1, 100)],
-        );
-        write(
-            posix_project.join("sess-posix/subagents/agent-1.jsonl"),
-            &[
-                row("msg_main_p", "claude-opus-5-5", 1, 100),
-                row("msg_sub_p", "claude-haiku-5-5", 2, 11),
-            ],
-        );
-        write(
-            win_project.join("sess-win.jsonl"),
-            &[row("msg_main_w", "claude-opus-5-5", 1, 100)],
-        );
-        write(
-            win_project.join("sess-win/subagents/agent-1.jsonl"),
-            &[
-                row("msg_main_w", "claude-opus-5-5", 1, 100),
-                row("msg_sub_w", "claude-sonnet-5-5", 2, 22),
-            ],
-        );
-
-        let posix_used = claude(
-            home.path(),
-            "sess-posix",
-            SINCE,
-            Some(Path::new("/Users/me/app")),
-        );
-        assert_eq!(posix_used.len(), 1);
-        assert_eq!(posix_used[0].model.as_deref(), Some("claude-haiku-5-5"));
-        assert_eq!(posix_used[0].metrics.output_tokens, 11);
-
-        let win_used = claude(home.path(), "sess-win", SINCE, Some(Path::new(r"E:\repo")));
-        assert_eq!(win_used.len(), 1);
-        assert_eq!(win_used[0].model.as_deref(), Some("claude-sonnet-5-5"));
-        assert_eq!(win_used[0].metrics.output_tokens, 22);
-    }
-
-    #[test]
-    fn fallback_scan_handles_mismatched_or_missing_cwd_and_caches_project() {
-        let home = tempfile::tempdir().unwrap();
-        for i in 0..5 {
-            std::fs::create_dir_all(home.path().join("projects").join(format!("other-{i}")))
-                .unwrap();
-        }
-        let actual = home.path().join("projects").join("symlink-real-target");
-        let session = "sess-fallback";
-        write(
-            actual.join(format!("{session}.jsonl")),
-            &[row("msg_main", "claude-opus-5-5", 1, 100)],
-        );
-        write(
-            actual.join(format!("{session}/subagents/agent-1.jsonl")),
-            &[
-                row("msg_main", "claude-opus-5-5", 1, 100),
-                row("msg_sub", "claude-haiku-5-5", 2, 17),
-            ],
-        );
-
-        // Mismatched cwd (e.g. "~" or symlink) falls back to scan and caches the match.
-        let used = claude(home.path(), session, SINCE, Some(Path::new("~")));
-        assert_eq!(used.len(), 1);
-        assert_eq!(used[0].metrics.output_tokens, 17);
-
-        let cached = project_cache()
-            .lock()
-            .unwrap()
-            .get_mut(&(home.path().to_path_buf(), session.to_owned()))
-            .cloned();
-        assert_eq!(cached.as_deref(), Some(actual.as_path()));
-    }
-
-    #[test]
-    fn incremental_main_log_reads_appended_bytes_and_matches_full_scan() {
-        let home = tempfile::tempdir().unwrap();
-        let cwd = Path::new("/Users/me/incremental-app");
-        let project = home
-            .path()
-            .join("projects")
-            .join(project_slug(cwd).unwrap());
-        let session = "sess-incremental";
-        let main_log = project.join(format!("{session}.jsonl"));
-        let agent_log = project.join(format!("{session}/subagents/agent-1.jsonl"));
-        std::fs::create_dir_all(agent_log.parent().unwrap()).unwrap();
-
-        let mut main_file = File::create(&main_log).unwrap();
-        for turn in 0..5_i64 {
-            let main_id = format!("msg_main_{turn}");
-            let sub_id = format!("msg_sub_{turn}");
-            writeln!(main_file, "{}", row(&main_id, "claude-opus-5-5", turn, 500)).unwrap();
-            main_file.flush().unwrap();
-
+    fn a_session_split_over_projects_counts_all_its_logs() {
+        // Whichever project is listed first, the other one matters too.
+        for (main, agents) in [("a-first", "b-second"), ("b-second", "a-first")] {
+            let home = tempfile::tempdir().unwrap();
+            let main = main_path(home.path(), main);
+            std::fs::create_dir_all(main.parent().unwrap()).unwrap();
+            std::fs::write(&main, main_row("msg_main")).unwrap();
             write(
-                agent_log.clone(),
+                agent_path(home.path(), agents),
                 &[
-                    row(&main_id, "claude-opus-5-5", turn, 500),
-                    row(&sub_id, "claude-haiku-5-5", turn + 1, 10 + turn as u64),
+                    row("msg_main", "claude-haiku-5-5", 1, 200),
+                    row("msg_a", "claude-haiku-5-5", 2, 57),
                 ],
             );
-
-            let used = claude(home.path(), session, SINCE, Some(cwd));
-            assert_eq!(used.len(), 1);
-            assert_eq!(used[0].metrics.output_tokens, 10 + turn as u64);
-
-            let expected_len = std::fs::metadata(&main_log).unwrap().len();
-            let expected_ids = full_scan_message_ids(&main_log);
-            let mut cache = transcript_cache().lock().unwrap();
-            let cached = cache.get_mut(&main_log).expect("transcript cached");
-            assert_eq!(cached.offset, expected_len);
-            assert_eq!(cached.ids, expected_ids);
+            assert_eq!(output(home.path()), 57);
+            // The project's folder is renamed, then the session moves on in a
+            // third one.
+            let renamed = home.path().join("projects/c-renamed");
+            std::fs::rename(main.parent().unwrap(), &renamed).unwrap();
+            assert_eq!(output(home.path()), 57);
+            let third = main_path(home.path(), "d-third");
+            std::fs::create_dir_all(third.parent().unwrap()).unwrap();
+            std::fs::write(third, main_row("msg_a")).unwrap();
+            assert_eq!(output(home.path()), 0);
         }
     }
 
     #[test]
-    fn truncated_main_log_resets_offset_and_clears_stale_ids() {
+    fn a_rewritten_main_log_is_read_again() {
         let home = tempfile::tempdir().unwrap();
-        let cwd = Path::new("/Users/me/truncate-app");
-        let project = home
-            .path()
-            .join("projects")
-            .join(project_slug(cwd).unwrap());
-        let session = "sess-truncate";
-        let main_log = project.join(format!("{session}.jsonl"));
-        let agent_log = project.join(format!("{session}/subagents/agent-1.jsonl"));
-
-        // Turn 1: longer main log with two messages.
-        let initial = format!(
-            "{}\n{}\n",
-            row("msg_old_1", "claude-opus-5-5", 1, 100),
-            row("msg_old_2", "claude-opus-5-5", 2, 100),
-        );
-        std::fs::create_dir_all(main_log.parent().unwrap()).unwrap();
-        std::fs::write(&main_log, &initial).unwrap();
+        let main = main_path(home.path(), CWD);
         write(
-            agent_log.clone(),
+            agent_path(home.path(), CWD),
             &[
-                row("msg_old_1", "claude-opus-5-5", 1, 100),
-                row("msg_sub_1", "claude-haiku-5-5", 3, 12),
+                row("msg_old", "claude-haiku-5-5", 1, 1),
+                row("msg_new", "claude-haiku-5-5", 1, 10),
+                row("msg_end", "claude-haiku-5-5", 1, 100),
+                row("msg_a", "claude-haiku-5-5", 2, 1000),
             ],
         );
-        let used = claude(home.path(), session, SINCE, Some(cwd));
-        assert_eq!(used.len(), 1);
-        assert_eq!(used[0].metrics.output_tokens, 12);
-
-        // Truncate/replace main log with a shorter file containing only msg_new_1.
-        let rotated = format!("{}\n", row("msg_new_1", "claude-opus-5-5", 4, 100));
-        assert!(rotated.len() < initial.len());
-        std::fs::write(&main_log, &rotated).unwrap();
-        write(
-            agent_log,
-            &[
-                row("msg_new_1", "claude-opus-5-5", 4, 100),
-                row("msg_old_1", "claude-haiku-5-5", 5, 20),
-                row("msg_sub_2", "claude-haiku-5-5", 6, 5),
-            ],
+        let padding = main_row("msg_padding").repeat(2 * TAIL / 100);
+        let time = SystemTime::now();
+        let put = |text: String, time: SystemTime| {
+            std::fs::write(&main, text).unwrap();
+            set_modified(&main, time);
+            output(home.path())
+        };
+        let (old, new, end) = (
+            main_row("msg_old"),
+            main_row("msg_new"),
+            main_row("msg_end"),
         );
-
-        let used = claude(home.path(), session, SINCE, Some(cwd));
-        assert_eq!(used.len(), 1);
-        // msg_old_1 is no longer in the truncated main log, so it is counted alongside msg_sub_2.
-        assert_eq!(used[0].metrics.output_tokens, 25);
-
-        let mut cache = transcript_cache().lock().unwrap();
-        let cached = cache.get_mut(&main_log).expect("transcript cached");
-        assert_eq!(cached.offset, rotated.len() as u64);
-        assert_eq!(cached.ids, HashSet::from(["msg_new_1".to_owned()]));
+        assert_eq!(put(old.clone(), time), 1110);
+        // The same size and time.
+        assert_eq!(put(new.clone(), time), 1101);
+        // Longer.
+        assert_eq!(put(old.clone() + &end, time), 1010);
+        // An early row of the same length, at another time.
+        assert_eq!(put(old.clone() + &padding + &end, time), 1010);
+        let later = time + Duration::from_secs(1);
+        assert_eq!(put(new.clone() + &padding + &end, later), 1001);
+        // An early row removed, and more appended than that.
+        assert_eq!(put(padding.clone() + &end + &end + &end, later), 1011);
+        // Shorter.
+        assert_eq!(put(old, later), 1110);
     }
 
     #[test]
-    fn unterminated_trailing_line_does_not_advance_offset_until_completed() {
+    fn a_growing_main_log_is_read_from_its_last_whole_line() {
         let home = tempfile::tempdir().unwrap();
-        let cwd = Path::new("/Users/me/partial-line-app");
-        let project = home
-            .path()
-            .join("projects")
-            .join(project_slug(cwd).unwrap());
-        let session = "sess-partial";
-        let main_log = project.join(format!("{session}.jsonl"));
-        let agent_log = project.join(format!("{session}/subagents/agent-1.jsonl"));
-
-        let line1 = format!("{}\n", row("msg_first", "claude-opus-5-5", 1, 100));
-        let full_line2 = format!("{}\n", row("msg_second_full", "claude-opus-5-5", 2, 100));
-        let split_at = full_line2.find("msg_second").unwrap() + "msg_sec".len();
-        let (line2_prefix, line2_suffix) = full_line2.split_at(split_at);
-
-        std::fs::create_dir_all(main_log.parent().unwrap()).unwrap();
-        std::fs::write(&main_log, format!("{line1}{line2_prefix}")).unwrap();
+        let main = main_path(home.path(), CWD);
         write(
-            agent_log.clone(),
+            agent_path(home.path(), CWD),
             &[
-                row("msg_first", "claude-opus-5-5", 1, 100),
-                row("msg_sub", "claude-haiku-5-5", 3, 9),
+                row("msg_1", "claude-haiku-5-5", 1, 1),
+                row("msg_2", "claude-haiku-5-5", 1, 10),
+                row("msg_3", "claude-haiku-5-5", 1, 100),
             ],
         );
+        assert_eq!(output(home.path()), 111);
+        let offset = || main_log(&main).lock().unwrap().offset;
+        let append = |text: &str| {
+            let mut file = File::options()
+                .append(true)
+                .create(true)
+                .open(&main)
+                .unwrap();
+            file.write_all(text.as_bytes()).unwrap();
+            drop(file);
+            output(home.path())
+        };
+        let (first, second, third) = (main_row("msg_1"), main_row("msg_2"), main_row("msg_3"));
+        assert_eq!(append(&first), 110);
+        assert_eq!(offset(), first.len() as u64);
+        // The second row up to the middle of its id.
+        let (start, rest) = second.split_at(second.find("msg_2").unwrap() + 4);
+        assert_eq!(append(start), 110);
+        assert_eq!(offset(), first.len() as u64);
+        // A row without its line break counts, but is read again.
+        assert_eq!(append(rest.trim_end()), 100);
+        assert_eq!(offset(), first.len() as u64);
+        assert_eq!(append("\n"), 100);
+        assert_eq!(offset(), (first.len() + second.len()) as u64);
+        assert_eq!(append(&third), 0);
+    }
 
-        let used = claude(home.path(), session, SINCE, Some(cwd));
-        assert_eq!(used.len(), 1);
-        assert_eq!(used[0].metrics.output_tokens, 9);
-
-        {
-            let mut cache = transcript_cache().lock().unwrap();
-            let cached = cache.get_mut(&main_log).expect("transcript cached");
-            // Offset must stay at end of line1, not past the incomplete line2_prefix.
-            assert_eq!(cached.offset, line1.len() as u64);
-            assert_eq!(cached.ids, HashSet::from(["msg_first".to_owned()]));
+    #[test]
+    fn reading_one_main_log_does_not_hold_up_another() {
+        let homes = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+        for home in &homes {
+            write(
+                agent_path(home.path(), CWD),
+                &[row("msg_a", "claude-haiku-5-5", 2, 57)],
+            );
+            std::fs::write(main_path(home.path(), CWD), main_row("msg_main")).unwrap();
         }
-
-        // Complete the trailing line and verify msg_second_full is picked up on the next call.
-        let mut file = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&main_log)
-            .unwrap();
-        file.write_all(line2_suffix.as_bytes()).unwrap();
-        file.flush().unwrap();
-
-        write(
-            agent_log,
-            &[
-                row("msg_second_full", "claude-opus-5-5", 2, 100),
-                row("msg_sub_after", "claude-haiku-5-5", 4, 13),
-            ],
-        );
-
-        let used = claude(home.path(), session, SINCE, Some(cwd));
-        assert_eq!(used.len(), 1);
-        assert_eq!(used[0].metrics.output_tokens, 13);
-
-        let mut cache = transcript_cache().lock().unwrap();
-        let cached = cache.get_mut(&main_log).expect("transcript cached");
-        assert_eq!(cached.offset, (line1.len() + full_line2.len()) as u64);
-        assert!(cached.ids.contains("msg_first"));
-        assert!(cached.ids.contains("msg_second_full"));
-    }
-
-    #[test]
-    fn lru_cache_evicts_least_recently_used_entry() {
-        let mut cache = LruCache::new(2);
-        cache.insert("a", 1);
-        cache.insert("b", 2);
-        assert_eq!(cache.get_mut(&"a"), Some(&mut 1));
-        cache.insert("c", 3);
-        assert_eq!(cache.get_mut(&"b"), None);
-        assert_eq!(cache.get_mut(&"a"), Some(&mut 1));
-        assert_eq!(cache.get_mut(&"c"), Some(&mut 3));
+        let busy = main_log(&main_path(homes[0].path(), CWD));
+        let _busy = busy.lock().unwrap();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let home = homes[1].path().to_owned();
+        std::thread::spawn(move || sender.send(output(&home)));
+        assert_eq!(receiver.recv_timeout(Duration::from_secs(30)), Ok(57));
     }
 }
