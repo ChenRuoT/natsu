@@ -908,7 +908,7 @@ impl SearchView {
                         .child(icon("chevron-down", 12.).text_color(accent_color()))
                         .tab_index(0)
                         .focus_visible(crate::theme::focus_ring)
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .on_click(cx.listener(|this, _, window, cx| {
                             let active = this.hits.get(this.active).map(|h| h.id.clone());
                             this.pages += 1;
                             this.rank(cx);
@@ -917,6 +917,7 @@ impl SearchView {
                             {
                                 this.active = ix;
                             }
+                            window.focus(&this.focus_handle(cx), cx);
                         })),
                 )
             })
@@ -1099,8 +1100,9 @@ impl SearchView {
                                     .hover(|s| s.bg(content(0.05)).text_color(content(1.)))
                                     .tab_index(0)
                                     .focus_visible(crate::theme::focus_ring)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         this.select_scope(scope, cx);
+                                        window.focus(&this.focus_handle(cx), cx);
                                     }))
                             }),
                     ),
@@ -1270,8 +1272,9 @@ impl SearchView {
                                     .child(tr(label))
                                     .tab_index(0)
                                     .focus_visible(crate::theme::focus_ring)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         this.select_scope(scope, cx);
+                                        window.focus(&this.focus_handle(cx), cx);
                                     }))
                             }),
                     ),
