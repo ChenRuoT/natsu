@@ -64,6 +64,8 @@ pub(crate) struct Update {
     pub(crate) usage_limit: Option<natsu_core::usage::Limit>,
     /// The tasks a yielded turn still waits on, when that changed.
     pub(crate) background: Option<Vec<provider::BackgroundTask>>,
+    /// Whether the provider yielded its answer while keeping the turn open.
+    pub(crate) yielded: Option<bool>,
     pub(crate) approvals: Vec<Approval>,
     pub(crate) approvals_resolved: Vec<String>,
     /// Those of them another device decided on the host: whether it allowed
@@ -283,6 +285,7 @@ fn run_turn_using(
                 metrics: None,
                 usage_limit: None,
                 background: None,
+                yielded: None,
                 approvals: Vec::new(),
                 approvals_resolved: Vec::new(),
                 approvals_decided: Vec::new(),
@@ -340,6 +343,7 @@ fn run_turn_using(
                     metrics: None,
                     usage_limit: None,
                     background: None,
+                    yielded: None,
                     approvals: Vec::new(),
                     approvals_resolved: Vec::new(),
                     approvals_decided: Vec::new(),
@@ -387,6 +391,7 @@ fn run_turn_using(
                     metrics: None,
                     usage_limit: None,
                     background: None,
+                    yielded: None,
                     approvals: Vec::new(),
                     approvals_resolved: Vec::new(),
                     approvals_decided: Vec::new(),
@@ -448,6 +453,7 @@ fn run_turn_using(
                     metrics: None,
                     usage_limit: None,
                     background: None,
+                    yielded: None,
                     approvals: Vec::new(),
                     approvals_resolved: Vec::new(),
                     approvals_decided: Vec::new(),
@@ -666,6 +672,7 @@ fn run_turn_using(
                 let mut context_changed = false;
                 let mut metrics = None;
                 let mut background = None;
+                let mut yielded = None;
                 let mut approvals = Vec::new();
                 let mut approvals_resolved = Vec::new();
                 let mut questions = Vec::new();
@@ -903,8 +910,32 @@ fn run_turn_using(
                         }
                         Event::Status(text) => status = text,
                         Event::Background(tasks) => background = Some(tasks),
+                        Event::Yielded(waiting) => {
+                            yielded = Some(waiting);
+                            if waiting {
+                                let turn = transcript
+                                    .rows
+                                    .iter()
+                                    .rposition(Row::is_prompt)
+                                    .map_or(0, |prompt| prompt + 1);
+                                if let Some(at) = (turn..transcript.rows.len())
+                                    .rev()
+                                    .find(|&i| transcript.rows[i].first)
+                                    && transcript.rows[at].role == "assistant"
+                                    && transcript.rows[at..]
+                                        .iter()
+                                        .any(|r| !r.text.trim().is_empty())
+                                {
+                                    transcript.rows[at].delivered = true;
+                                    start = start.min(at);
+                                    pending.changed(at);
+                                    boundary = true;
+                                }
+                            }
+                        }
                         Event::UsageLimited(limit) => usage_limit = Some(limit),
                         Event::Done => {
+                            yielded = Some(false);
                             status = "Ready".into();
                             boundary = true;
                         }
@@ -946,6 +977,7 @@ fn run_turn_using(
                             metrics,
                             usage_limit: None,
                             background,
+                            yielded,
                             approvals,
                             approvals_resolved,
                             approvals_decided: Vec::new(),
@@ -1164,6 +1196,7 @@ fn run_turn_using(
         metrics: settled_metrics,
         usage_limit: if cancelled { None } else { usage_limit },
         background: None,
+        yielded: Some(false),
         approvals: Vec::new(),
         approvals_resolved: Vec::new(),
         approvals_decided: Vec::new(),
@@ -1245,6 +1278,7 @@ mod edited_paths_tests {
                 text: serde_json::to_string(&tool).unwrap(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             }
         };
         let rows = vec![
@@ -1273,6 +1307,7 @@ mod edited_paths_tests {
                 text: "A plain question".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             row(
                 "fileChange",

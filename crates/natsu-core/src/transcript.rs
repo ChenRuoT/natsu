@@ -29,6 +29,10 @@ pub struct Row {
     /// Wall-clock send time on the first row; older histories may not have one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_at: Option<u64>,
+    /// Whether this assistant message was delivered by a provider `result`
+    /// while the turn remained open (e.g. waiting for background tasks).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub delivered: bool,
 }
 impl Row {
     pub fn is_prompt(&self) -> bool {
@@ -49,6 +53,7 @@ impl Transcript {
             text: String::new(),
             first: true,
             sent_at: Some(crate::time::now_ms()),
+            delivered: false,
         });
         ix
     }
@@ -80,6 +85,7 @@ impl Transcript {
                     text: String::new(),
                     first: false,
                     sent_at: None,
+                    delivered: false,
                 });
                 continue;
             }
@@ -92,6 +98,7 @@ impl Transcript {
                     text: String::new(),
                     first: false,
                     sent_at: None,
+                    delivered: false,
                 });
             }
         }

@@ -1394,6 +1394,9 @@ impl Conversation {
                                 || !update.follow_up_errors.is_empty());
                         this.transcript.update(cx, |v, cx| {
                             v.patch(update.start, update.rows, cx);
+                            if let Some(yielded) = update.yielded.filter(|_| !stopping) {
+                                v.set_yielded(yielded, cx);
+                            }
                             if stopping {
                                 v.stop_streaming(cx);
                             }
@@ -4638,12 +4641,14 @@ mod menu_tests {
                                 text: "Review the footer".into(),
                                 first: true,
                                 sent_at: None,
+                                delivered: false,
                             },
                             natsu_core::transcript::Row {
                                 role: "assistant".into(),
                                 text: "The footer is ready.".into(),
                                 first: true,
                                 sent_at: None,
+                                delivered: false,
                             },
                         ],
                         cx,

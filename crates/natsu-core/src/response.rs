@@ -798,36 +798,42 @@ mod tests {
                 text: "Check the footer".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "I’ll inspect ".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "the footer.".into(),
                 first: false,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "reasoning".into(),
                 text: "Private reasoning".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "tool".into(),
                 text: "Tool output".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "**The footer is ready.**\n\n```rust\nlet ready = true;\n```".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
         ];
         assert_eq!(
@@ -845,6 +851,7 @@ mod tests {
             text: serde_json::to_string(&edit).unwrap(),
             first: true,
             sent_at: None,
+            delivered: false,
         }];
         let recap = handoff_with(
             &edited,

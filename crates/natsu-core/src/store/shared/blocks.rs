@@ -171,6 +171,7 @@ fn project_content(block: &Value) -> Result<Vec<Row>, String> {
         .as_u64()
         .or(block["startedAt"].as_u64())
         .or(block["monoHabit"]["at"].as_u64());
+    t.rows[0].delivered = block["delivered"].as_bool().unwrap_or(false);
     Ok(t.rows)
 }
 fn metadata_row(role: &str, value: &Value) -> Row {
@@ -179,6 +180,7 @@ fn metadata_row(role: &str, value: &Value) -> Row {
         text: value.to_string(),
         first: true,
         sent_at: None,
+        delivered: false,
     }
 }
 fn project_block(block: &Value) -> Result<Vec<Row>, String> {
@@ -431,6 +433,9 @@ fn update(old: Option<&Value>, rows: &[Row]) -> Result<Value, String> {
             block["sentAt"] = json!(at);
         }
     }
+    if rows[0].delivered {
+        block["delivered"] = json!(true);
+    }
     Ok(block)
 }
 pub(super) fn merge(blocks: &[Value], start: usize, delta: &[Row]) -> Result<Vec<Value>, String> {
@@ -594,6 +599,7 @@ mod panel_tests {
             text: serde_json::to_string(call).unwrap(),
             first: true,
             sent_at: Some(123),
+            delivered: false,
         }
     }
     #[test]
@@ -731,6 +737,22 @@ mod card_tests {
             serde_json::from_str::<Value>(&row.text).unwrap()
         );
     }
+    #[test]
+    fn delivered_flag_persists_through_shared_blocks_and_defaults_false_for_legacy_blocks() {
+        let legacy = json!({"id":"b1","role":"assistant","text":"Started background scan."});
+        let mut rows = project(std::slice::from_ref(&legacy)).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].delivered);
+        let unchanged = merge(std::slice::from_ref(&legacy), 0, &rows).unwrap();
+        assert!(unchanged[0].get("delivered").is_none());
+
+        rows[0].delivered = true;
+        let saved = merge(&unchanged, 0, &rows).unwrap();
+        assert_eq!(saved[0]["delivered"], true);
+        let reloaded = project(&saved).unwrap();
+        assert!(reloaded[0].delivered);
+        assert_eq!(reloaded[0].text, "Started background scan.");
+    }
 }
 
 #[cfg(test)]
@@ -795,6 +817,7 @@ mod tool_presentation_tests {
             text: serde_json::to_string(&call).unwrap(),
             first: true,
             sent_at: None,
+            delivered: false,
         };
         let saved = merge(&[source], 0, &[row]).unwrap();
         assert_eq!(saved[0]["tool"]["nativeInput"], raw);
