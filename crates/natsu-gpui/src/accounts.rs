@@ -154,7 +154,7 @@ impl Cached {
                 self.error = None;
             }
             Err(error) => {
-                if error.unavailable || usage::is_auth_failure(&error.message) {
+                if error.unavailable || error.signed_out() {
                     self.snapshot = None;
                     self.temporary_failures = 0;
                 } else {
@@ -437,11 +437,7 @@ impl Accounts {
         let Some(state) = self.usage.get(&key) else {
             return checking;
         };
-        if let Some(error) = state
-            .error
-            .as_ref()
-            .filter(|e| e.unavailable || usage::is_auth_failure(&e.message))
-        {
+        if let Some(error) = state.error.as_ref().filter(|e| e.signed_out()) {
             return Status {
                 tone: Tone::Unknown,
                 label: error.message.clone(),
@@ -605,6 +601,8 @@ impl Accounts {
                 let queued = std::mem::take(&mut state.queued);
                 let refreshed = result.is_ok();
                 state.complete(result);
+                this.settle_footer_signin(&key);
+                let state = this.usage.entry(key.clone()).or_default();
                 let persisted_snapshot = refreshed.then(|| state.snapshot.clone()).flatten();
                 if refreshed
                     && let Some(action) = this.reset_actions.get_mut(&key)
@@ -976,6 +974,7 @@ impl Accounts {
                 state.generation += 1;
                 state.fetching = false;
                 state.snapshot = None;
+                state.error = None;
                 state.attempted = None;
                 state.temporary_failures = 0;
             }

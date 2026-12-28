@@ -342,6 +342,15 @@ impl FetchError {
     }
 }
 
+impl FetchError {
+    /// Whether this says the sign-in itself no longer works. A failed or slow
+    /// request does not, and neither does an account without a usage plan.
+    pub fn signed_out(&self) -> bool {
+        // The second form is what the probes in this module report.
+        is_auth_failure(&self.message) || self.message.starts_with("Sign in with ")
+    }
+}
+
 /// Returns `true` when an error message indicates the user is signed out or
 /// their credentials / refresh token have expired and require signing in again.
 pub fn is_auth_failure(message: &str) -> bool {
@@ -969,7 +978,13 @@ mod tests {
             assert!(err.unavailable, "expected unavailable: {message}");
             assert!(!err.message.trim_start().starts_with('{'));
             assert_eq!(err.message, "Sign in with codex login, then refresh usage.");
+            assert!(err.signed_out());
         }
+        // No plan to report is not a broken sign-in.
+        assert!(!FetchError::unavailable(
+            "No Codex subscription usage available for this account."
+        )
+        .signed_out());
 
         assert!(!is_auth_failure("Codex CLI not installed"));
         assert!(classify_codex_error("Codex CLI not installed".into()).unavailable);
@@ -985,6 +1000,7 @@ mod tests {
             );
             let err = classify_codex_error(transient.into());
             assert!(!err.unavailable, "unexpected unavailable: {transient}");
+            assert!(!err.signed_out(), "unexpected sign-out: {transient}");
             assert_eq!(err.message, transient);
         }
     }
