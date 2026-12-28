@@ -1,8 +1,8 @@
 //! A prompt's GitHub issue or pull request link as a chip with a hover card,
 //! ported from src/features/sessions/ui/UserLinkPreview.tsx.
 use super::*;
-use crate::popover::Align;
-use gpui::{AnyElement, HighlightStyle, Hsla, StyledText, Task};
+use crate::popover::{Align, HoverPopover, HoverTransition};
+use gpui::{AnyElement, FocusHandle, HighlightStyle, Hsla, StyledText, Subscription};
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::inbox::{Details, Item};
 use natsu_core::user_links::{GithubWorkItemLink, plain_text_summary};
@@ -14,7 +14,8 @@ use std::{
 };
 
 const HOVER_OPEN_DELAY: Duration = Duration::from_millis(220);
-const HOVER_CLOSE_DELAY: Duration = Duration::from_millis(100);
+#[cfg(test)]
+const HOVER_CLOSE_DELAY: Duration = crate::popover::HOVER_BRIDGE_DELAY;
 const CARD_WIDTH: f32 = 360.;
 const VIOLET: u32 = 0xa78bfa;
 const EMERALD: u32 = 0x34d399;
@@ -43,14 +44,27 @@ enum Load {
 }
 
 /// The open hover card, keyed by its prompt's source index.
-#[derive(Default)]
 pub(super) struct Cards {
-    open: Option<(usize, GithubWorkItemLink)>,
+    popover: HoverPopover<(usize, GithubWorkItemLink)>,
     anchors: HashMap<usize, AnchorSlot>,
-    opening: Option<Task<()>>,
-    closing: Option<Task<()>>,
+    focus: HashMap<usize, (FocusHandle, [Subscription; 2])>,
     /// Each chip requests its details once, as React's `requestStarted`.
     loads: HashMap<Key, Load>,
+}
+impl Default for Cards {
+    fn default() -> Self {
+        Self {
+            popover: HoverPopover::new().with_open_delay(HOVER_OPEN_DELAY),
+            anchors: HashMap::new(),
+            focus: HashMap::new(),
+            loads: HashMap::new(),
+        }
+    }
+}
+impl Cards {
+    pub(super) fn dismiss_popover(&mut self) -> bool {
+        self.popover.dismiss()
+    }
 }
 
 impl TranscriptView {
@@ -62,6 +76,7 @@ impl TranscriptView {
         link: &UserMessageLink,
         row: (usize, usize),
         message_start: usize,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // One search pass and one selection handle for every piece of the chunk.
@@ -96,7 +111,7 @@ impl TranscriptView {
             .flex_wrap()
             .items_center()
             .children(words(text, line_start..url.start).map(|range| pieces.piece(range)))
-            .child(self.work_item_chip(message_start, &link.link.url, &work, cx))
+            .child(self.work_item_chip(message_start, &link.link.url, &work, window, cx))
             .when(space_after, |d| d.child(space()))
             .children(words(text, url.end..line_end).map(|range| pieces.piece(range)));
         div()
@@ -117,6 +132,7 @@ impl TranscriptView {
         message_start: usize,
         url: &str,
         work: &GithubWorkItemLink,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let anchor = self
@@ -125,6 +141,7 @@ impl TranscriptView {
             .entry(message_start)
             .or_default()
             .clone();
+        let focus = self.work_item_focus_handle(message_start, work.clone(), window, cx);
         let pr = work.kind == "pr";
         let ink = rgb(if pr { VIOLET } else { EMERALD });
         let title = peek_item(&key(work))
@@ -148,6 +165,10 @@ impl TranscriptView {
             .id(("work-item-chip", message_start))
             .role(Role::Link)
             .aria_label(label)
+            .track_focus(&focus)
+            .tab_index(0)
+            .rounded(px(6.))
+            .focus_visible(|s| s.border_2().border_color(content(0.8)))
             .relative()
             .mx(px(1.))
             .pb(px(1.))
@@ -183,7 +204,11 @@ impl TranscriptView {
                 if *hovered_now {
                     this.show_work_item_card(message_start, hovered.clone(), cx);
                 } else {
-                    this.hide_work_item_card_after_delay(cx);
+                    let transition = this
+                        .work_item_cards
+                        .popover
+                        .on_trigger_hover((message_start, hovered.clone()), false);
+                    this.apply_work_item_transition(transition, cx);
                 }
             }))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -193,47 +218,99 @@ impl TranscriptView {
             }))
             .into_any_element()
     }
+    fn work_item_focus_handle(
+        &mut self,
+        message_start: usize,
+        work: GithubWorkItemLink,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> FocusHandle {
+        if let Some((handle, _)) = self.work_item_cards.focus.get(&message_start) {
+            return handle.clone();
+        }
+        let handle = cx.focus_handle().tab_stop(true);
+        let focus_work = work.clone();
+        let blur_work = work;
+        let subs = [
+            cx.on_focus(&handle, window, move |this, _, cx| {
+                let transition = this
+                    .work_item_cards
+                    .popover
+                    .on_focus((message_start, focus_work.clone()), true);
+                this.apply_work_item_transition(transition, cx);
+            }),
+            cx.on_blur(&handle, window, move |this, _, cx| {
+                let transition = this
+                    .work_item_cards
+                    .popover
+                    .on_focus((message_start, blur_work.clone()), false);
+                this.apply_work_item_transition(transition, cx);
+            }),
+        ];
+        self.work_item_cards
+            .focus
+            .insert(message_start, (handle.clone(), subs));
+        handle
+    }
+    fn apply_work_item_transition(&mut self, transition: HoverTransition, cx: &mut Context<Self>) {
+        match transition {
+            HoverTransition::Unchanged => {}
+            HoverTransition::Changed => {
+                if let Some((_, work)) = self.work_item_cards.popover.active().cloned() {
+                    self.load_work_item(&work, cx);
+                }
+                cx.notify();
+            }
+            HoverTransition::ScheduleOpen { delay, changed } => {
+                if changed {
+                    cx.notify();
+                }
+                let task = cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if let Some((_, work)) = this.work_item_cards.popover.finish_open() {
+                            this.load_work_item(&work, cx);
+                            cx.notify();
+                        }
+                    });
+                });
+                self.work_item_cards.popover.set_open_task(Some(task));
+            }
+            HoverTransition::ScheduleClose { delay, changed } => {
+                if changed {
+                    cx.notify();
+                }
+                let task = cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if this.work_item_cards.popover.finish_close() {
+                            cx.notify();
+                        }
+                    });
+                });
+                self.work_item_cards.popover.set_close_task(Some(task));
+            }
+        }
+    }
     fn show_work_item_card(
         &mut self,
         message_start: usize,
         work: GithubWorkItemLink,
         cx: &mut Context<Self>,
     ) {
-        let cards = &mut self.work_item_cards;
-        cards.closing = None;
-        if cards
-            .open
-            .as_ref()
-            .is_some_and(|(at, _)| *at == message_start)
-        {
-            return;
-        }
-        cards.opening = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(HOVER_OPEN_DELAY).await;
-            let _ = this.update(cx, |this, cx| {
-                this.work_item_cards.opening = None;
-                this.load_work_item(&work, cx);
-                this.work_item_cards.open = Some((message_start, work));
-                cx.notify();
-            });
-        }));
+        let transition = self
+            .work_item_cards
+            .popover
+            .on_trigger_hover((message_start, work), true);
+        self.apply_work_item_transition(transition, cx);
     }
+    #[cfg(test)]
     fn hide_work_item_card_after_delay(&mut self, cx: &mut Context<Self>) {
-        let cards = &mut self.work_item_cards;
-        cards.opening = None;
-        if cards.open.is_none() {
-            return;
-        }
-        cards.closing = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(HOVER_CLOSE_DELAY).await;
-            let _ = this.update(cx, |this, cx| this.hide_work_item_card(cx));
-        }));
+        let transition = self.work_item_cards.popover.on_trigger_leave_all();
+        self.apply_work_item_transition(transition, cx);
     }
     fn hide_work_item_card(&mut self, cx: &mut Context<Self>) {
-        let cards = &mut self.work_item_cards;
-        cards.opening = None;
-        cards.closing = None;
-        if cards.open.take().is_some() {
+        if self.work_item_cards.popover.close() {
             cx.notify();
         }
     }
@@ -300,7 +377,7 @@ impl TranscriptView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let (message_start, work) = self.work_item_cards.open.clone()?;
+        let (message_start, work) = self.work_item_cards.popover.active()?.clone();
         let anchor = self.work_item_cards.anchors.get(&message_start)?.clone();
         let key = key(&work);
         let item = peek_item(&key);
@@ -380,11 +457,8 @@ impl TranscriptView {
             .flex()
             .flex_col()
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if *hovered {
-                    this.work_item_cards.closing = None;
-                } else {
-                    this.hide_work_item_card_after_delay(cx);
-                }
+                let transition = this.work_item_cards.popover.on_surface_hover(*hovered);
+                this.apply_work_item_transition(transition, cx);
             }))
             .child(
                 div()
@@ -570,7 +644,11 @@ impl TranscriptView {
                 .padding(14.)
                 .allow_outside_press()
                 .on_dismiss(move |_, cx| {
-                    let _ = dismiss.update(cx, |this, cx| this.hide_work_item_card(cx));
+                    let _ = dismiss.update(cx, |this, cx| {
+                        if this.work_item_cards.dismiss_popover() {
+                            cx.notify();
+                        }
+                    });
                 })
                 .child(card)
                 .into_any_element(),
@@ -834,7 +912,7 @@ mod tests {
         cx.run_until_parked();
         window
             .update(cx, |view, _, _| {
-                assert!(view.work_item_cards.open.is_none())
+                assert!(view.work_item_cards.popover.active().is_none())
             })
             .unwrap();
         cx.executor().advance_clock(HOVER_OPEN_DELAY);
@@ -852,7 +930,7 @@ mod tests {
         cx.run_until_parked();
         window
             .update(cx, |view, _, _| {
-                assert!(view.work_item_cards.open.is_none())
+                assert!(view.work_item_cards.popover.active().is_none())
             })
             .unwrap();
     }

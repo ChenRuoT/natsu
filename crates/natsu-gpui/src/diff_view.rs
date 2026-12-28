@@ -363,6 +363,7 @@ pub(crate) struct DiffView {
     queue_open: bool,
     queue_anchor: AnchorSlot,
     action_slots: HashMap<usize, AnchorSlot>,
+    action_focus: HashMap<(usize, &'static str), (FocusHandle, [Subscription; 2])>,
     focus: FocusHandle,
     _release: Subscription,
 }
@@ -425,14 +426,37 @@ impl DiffView {
             queue_open: false,
             queue_anchor: AnchorSlot::default(),
             action_slots: HashMap::new(),
+            action_focus: HashMap::new(),
             focus: cx.focus_handle(),
             _release: Self::register(cx),
         }
     }
 
+    fn action_focus_handle(
+        &mut self,
+        key: (usize, &'static str),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> FocusHandle {
+        if let Some((handle, _)) = self.action_focus.get(&key) {
+            return handle.clone();
+        }
+        let handle = cx.focus_handle();
+        let on_focus = cx.on_focus(&handle, window, |_, _, cx| {
+            cx.notify();
+        });
+        let on_blur = cx.on_blur(&handle, window, |_, _, cx| {
+            cx.notify();
+        });
+        self.action_focus
+            .insert(key, (handle.clone(), [on_focus, on_blur]));
+        handle
+    }
+
     /// Another diff is about to load here. Until it does, nothing is known
     /// about the lines that comments are on.
     pub(crate) fn unload(&mut self, cx: &mut Context<Self>) {
+        self.action_focus.clear();
         self.set_files(Vec::new(), cx);
         self.files_known = false;
     }
@@ -1700,6 +1724,12 @@ impl DiffView {
                 )
                 .into_any_element(),
             RowKind::Line { block, line, stage } => {
+                let comment_focus = self.action_focus_handle((ix, "comment"), window, cx);
+                let stage_focus = stage
+                    .is_some()
+                    .then(|| self.action_focus_handle((ix, "stage"), window, cx));
+                let action_focused = comment_focus.is_focused(window)
+                    || stage_focus.as_ref().is_some_and(|h| h.is_focused(window));
                 let file = &self.files[row.file];
                 let Some(l) = file.blocks.get(block).and_then(|b| b.lines().get(line)) else {
                     return div().h(px(LINE)).into_any_element();
@@ -1753,7 +1783,7 @@ impl DiffView {
                         .child(n.map(|n| n.to_string()).unwrap_or_default())
                 };
                 let scroll_x = self.scroll_x;
-                let _ = window;
+                let show_actions = hovered || action_focused;
                 div()
                     .id(("diff-line", ix))
                     .h(px(LINE))
@@ -1801,7 +1831,7 @@ impl DiffView {
                                     .flex_shrink_0()
                                     .flex()
                                     .cursor(gpui::CursorStyle::PointingHand)
-                                    .child(numbers(l.old_number, hovered))
+                                    .child(numbers(l.old_number, show_actions))
                                     .child(numbers(l.new_number, false))
                                     .on_mouse_down(
                                         MouseButton::Left,
@@ -1824,7 +1854,7 @@ impl DiffView {
                                     .flex_shrink_0()
                                     .text_center()
                                     .text_size(px(12.))
-                                    .when(hovered && stage.is_some(), |d| d.invisible())
+                                    .when(show_actions && stage.is_some(), |d| d.invisible())
                                     .child(if added {
                                         "+"
                                     } else if removed {
@@ -1833,72 +1863,124 @@ impl DiffView {
                                         ""
                                     }),
                             )
-                            .when(hovered, |d| {
+                            .child(
+                                div()
+                                    .id(("diff-comment", ix))
+                                    .track_focus(&comment_focus)
+                                    .tab_index(0)
+                                    .role(Role::Button)
+                                    .aria_label(SharedString::from(tr_fmt(
+                                        "Comment on line {line}",
+                                        &[(
+                                            "line",
+                                            &number.map(|n| n.to_string()).unwrap_or_default(),
+                                        )],
+                                    )))
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .left(px(3.))
+                                    .w(px(number_width))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .rounded(px(3.))
+                                    .opacity(if show_actions { 1. } else { 0. })
+                                    .hover(|s| s.bg(content(0.12)))
+                                    .focus_visible(|s| {
+                                        s.opacity(1.)
+                                            .bg(content(0.12))
+                                            .border_1()
+                                            .border_color(accent)
+                                    })
+                                    .child(icon("comment-add", 12.).text_color(content(1.)))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(
+                                            move |this, event: &MouseDownEvent, window, cx| {
+                                                cx.stop_propagation();
+                                                this.start_line_selection(
+                                                    ix,
+                                                    event.modifiers.shift,
+                                                    window,
+                                                    cx,
+                                                );
+                                            },
+                                        ),
+                                    )
+                                    .on_key_down(cx.listener(
+                                        move |this, event: &gpui::KeyDownEvent, window, cx| {
+                                            if matches!(
+                                                event.keystroke.key.as_str(),
+                                                "enter" | "space"
+                                            ) {
+                                                cx.stop_propagation();
+                                                this.start_line_selection(
+                                                    ix,
+                                                    event.keystroke.modifiers.shift,
+                                                    window,
+                                                    cx,
+                                                );
+                                            }
+                                        },
+                                    )),
+                            )
+                            .when_some(stage.zip(stage_focus), |d, (chunk, stage_focus)| {
+                                let file_id_key = file_id.clone();
                                 d.child(
                                     div()
-                                        .id(("diff-comment", ix))
+                                        .id(("diff-stage-hunk", ix))
+                                        .track_focus(&stage_focus)
+                                        .tab_index(0)
                                         .role(Role::Button)
-                                        .aria_label(SharedString::from(tr_fmt(
-                                            "Comment on line {line}",
-                                            &[(
-                                                "line",
-                                                &number.map(|n| n.to_string()).unwrap_or_default(),
-                                            )],
-                                        )))
+                                        .aria_label(tr("Stage hunk"))
                                         .absolute()
                                         .top_0()
                                         .bottom_0()
-                                        .left(px(3.))
-                                        .w(px(number_width))
+                                        .right_0()
+                                        .w(px(24.))
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .rounded(px(3.))
-                                        .hover(|s| s.bg(content(0.12)))
-                                        .child(icon("comment-add", 12.).text_color(content(1.)))
-                                        .on_mouse_down(
-                                            MouseButton::Left,
-                                            cx.listener(
-                                                move |this, event: &MouseDownEvent, window, cx| {
-                                                    cx.stop_propagation();
-                                                    this.start_line_selection(
-                                                        ix,
-                                                        event.modifiers.shift,
-                                                        window,
-                                                        cx,
-                                                    );
+                                        .opacity(if !show_actions {
+                                            0.
+                                        } else if busy {
+                                            0.35
+                                        } else {
+                                            1.
+                                        })
+                                        .when(!busy, |d| d.hover(|s| s.bg(content(0.12))))
+                                        .focus_visible(|s| {
+                                            s.opacity(if busy { 0.35 } else { 1. })
+                                                .bg(content(0.12))
+                                                .border_1()
+                                                .border_color(accent)
+                                        })
+                                        .child(icon("check", 12.).text_color(content(1.)))
+                                        .when(!busy, |d| {
+                                            d.on_click(cx.listener(move |_, _, _, cx| {
+                                                cx.emit(DiffEvent::StageHunk(
+                                                    file_id.clone(),
+                                                    chunk,
+                                                ))
+                                            }))
+                                            .on_key_down(cx.listener(
+                                                move |_, event: &gpui::KeyDownEvent, _, cx| {
+                                                    if matches!(
+                                                        event.keystroke.key.as_str(),
+                                                        "enter" | "space"
+                                                    ) {
+                                                        cx.stop_propagation();
+                                                        cx.emit(DiffEvent::StageHunk(
+                                                            file_id_key.clone(),
+                                                            chunk,
+                                                        ));
+                                                    }
                                                 },
-                                            ),
-                                        ),
+                                            ))
+                                        }),
                                 )
-                                .when_some(stage, |d, chunk| {
-                                    d.child(
-                                        div()
-                                            .id(("diff-stage-hunk", ix))
-                                            .role(Role::Button)
-                                            .aria_label(tr("Stage hunk"))
-                                            .absolute()
-                                            .top_0()
-                                            .bottom_0()
-                                            .right_0()
-                                            .w(px(24.))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .rounded(px(3.))
-                                            .when(busy, |d| d.opacity(0.35))
-                                            .when(!busy, |d| d.hover(|s| s.bg(content(0.12))))
-                                            .child(icon("check", 12.).text_color(content(1.)))
-                                            .when(!busy, |d| {
-                                                d.on_click(cx.listener(move |_, _, _, cx| {
-                                                    cx.emit(DiffEvent::StageHunk(
-                                                        file_id.clone(),
-                                                        chunk,
-                                                    ))
-                                                }))
-                                            }),
-                                    )
-                                })
                             }),
                     )
                     .child(
@@ -3541,5 +3623,47 @@ mod tests {
         let numbers = cx.debug_bounds("diff-comment-lines").unwrap();
         assert!(numbers.size.width > px(5.));
         assert!(numbers.right() <= row.right() + px(0.5));
+    }
+
+    #[gpui::test]
+    fn diff_comment_button_is_focusable_and_keyboard_activatable_without_hover(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (window, _) = commented(cx);
+        let cx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        window
+            .update(cx, |view, _, cx| {
+                view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+
+        // Focus the diff-comment handle directly without moving the mouse over the row.
+        let line_ix = window
+            .update(cx, |view, window, cx| {
+                assert!(view.hovered.is_none(), "pointer is not hovering any row");
+                let (&(ix, _), (handle, _)) = view
+                    .action_focus
+                    .iter()
+                    .find(|((_, kind), _)| *kind == "comment")
+                    .expect("diff-comment focus handle must be registered without hover");
+                handle.focus(window, cx);
+                ix
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+
+        // Pressing Enter activates line commenting without any mouse interaction.
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |view, _, _| {
+                assert!(
+                    view.selection.is_some_and(|s| s.contains(line_ix)),
+                    "Enter on focused diff-comment must select the line for commenting"
+                );
+            })
+            .unwrap();
     }
 }

@@ -4,12 +4,17 @@
 use crate::theme::*;
 use gpui::{
     AnyElement, AnyView, App, Bounds, BoxShadow, Context, Corners, DispatchPhase, Display, Element,
-    ElementId, Entity, EntityId, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
-    InspectorElementId, KeyBinding, LayoutId, MouseDownEvent, Pixels, Point,
-    Position as CssPosition, Role, SharedString, Style, Toggled, Window, actions, canvas, deferred,
-    div, point, prelude::*, px, rgb, rgba, size,
+    ElementId, Entity, EntityId, EventEmitter, FocusHandle, Focusable, Global, GlobalElementId,
+    Hsla, InspectorElementId, KeyBinding, KeyDownEvent, LayoutId, MouseDownEvent, Pixels, Point,
+    Position as CssPosition, Role, SharedString, Style, Subscription, Task, Toggled, Window,
+    WindowId, actions, canvas, deferred, div, point, prelude::*, px, rgb, rgba, size,
 };
-use std::{cell::Cell, rc::Rc, time::Instant};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::{Rc, Weak},
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Side {
@@ -341,6 +346,7 @@ pub(crate) struct Popover {
     track: Vec<AnchorSlot>,
     ignore: Vec<AnchorSlot>,
     on_dismiss: Option<Dismiss>,
+    dismiss_on_escape: bool,
     consume_outside_press: bool,
     modal_classic: Option<bool>,
     animate: bool,
@@ -358,6 +364,7 @@ pub(crate) fn popover(id: impl Into<ElementId>, anchor: Anchor) -> Popover {
         track: Vec::new(),
         ignore: Vec::new(),
         on_dismiss: None,
+        dismiss_on_escape: true,
         consume_outside_press: true,
         modal_classic: None,
         animate: true,
@@ -440,6 +447,12 @@ impl Popover {
     }
     pub(crate) fn on_dismiss(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_dismiss = Some(Rc::new(f));
+        self
+    }
+    /// Controls whether pressing `Escape` invokes `on_dismiss`. Menus disable
+    /// this so `PopoverMenu`'s `Cancel` binding handles submenu-first closing.
+    pub(crate) fn dismiss_on_escape(mut self, enabled: bool) -> Self {
+        self.dismiss_on_escape = enabled;
         self
     }
 }
@@ -537,6 +550,8 @@ impl Popover {
             track: self.track,
             ignore: self.ignore,
             on_dismiss: self.on_dismiss,
+            dismiss_on_escape: self.dismiss_on_escape,
+            priority: self.priority,
             consume_outside_press: self.consume_outside_press,
         })
         .with_priority(self.priority)
@@ -616,6 +631,8 @@ struct Placed {
     track: Vec<AnchorSlot>,
     ignore: Vec<AnchorSlot>,
     on_dismiss: Option<Dismiss>,
+    dismiss_on_escape: bool,
+    priority: usize,
     consume_outside_press: bool,
 }
 impl IntoElement for Placed {
@@ -704,6 +721,28 @@ impl Element for Placed {
         let Some(dismiss) = self.on_dismiss.clone() else {
             return;
         };
+        let escape_guard = if self.dismiss_on_escape {
+            ensure_escape_interceptor(cx);
+            let window_id = window.window_handle().window_id();
+            let guard = register_escape_dismiss(window_id, self.priority, dismiss.clone());
+            // Capture-phase Escape listener on the active dispatch node:
+            // closes the top-most escape-dismissible popover without moving
+            // pointer or focus, and stops propagation before bubble handlers
+            // (such as transcript selection clearing).
+            window.on_key_event(move |event: &KeyDownEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture
+                    && event.keystroke.key == "escape"
+                    && !event.keystroke.modifiers.modified()
+                    && (take_escape_consumed(window_id)
+                        || dismiss_top_escape_popover(window_id, window, cx))
+                {
+                    cx.stop_propagation();
+                }
+            });
+            Some(guard)
+        } else {
+            None
+        };
         let surface = *surface;
         let anchor = self.anchor.bounds();
         let ignore = self.ignore.clone();
@@ -720,6 +759,7 @@ impl Element for Placed {
         // Then consume that press in bubble so the
         // content behind cannot act on it too; the next press reaches it.
         window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+            let _keep_escape_guard = &escape_guard;
             if !outside(&event.position) {
                 return;
             }
@@ -729,6 +769,531 @@ impl Element for Placed {
                 DispatchPhase::Bubble => {}
             }
         });
+    }
+}
+
+struct EscapeEntry {
+    token: u64,
+    priority: usize,
+    dismiss: Dismiss,
+}
+
+#[derive(Default)]
+struct EscapeRegistryInner {
+    next_token: u64,
+    by_window: HashMap<WindowId, Vec<EscapeEntry>>,
+    consumed_windows: HashMap<WindowId, bool>,
+}
+
+thread_local! {
+    static ESCAPE_REGISTRY: Rc<RefCell<EscapeRegistryInner>> = Rc::new(RefCell::new(EscapeRegistryInner::default()));
+}
+
+struct EscapeEntryGuard {
+    window_id: WindowId,
+    token: u64,
+    registry: Weak<RefCell<EscapeRegistryInner>>,
+}
+impl Drop for EscapeEntryGuard {
+    fn drop(&mut self) {
+        if let Some(registry) = self.registry.upgrade()
+            && let Ok(mut inner) = registry.try_borrow_mut()
+            && let Some(entries) = inner.by_window.get_mut(&self.window_id)
+        {
+            entries.retain(|entry| entry.token != self.token);
+            if entries.is_empty() {
+                inner.by_window.remove(&self.window_id);
+            }
+        }
+    }
+}
+
+fn register_escape_dismiss(
+    window_id: WindowId,
+    priority: usize,
+    dismiss: Dismiss,
+) -> EscapeEntryGuard {
+    ESCAPE_REGISTRY.with(|registry| {
+        let mut inner = registry.borrow_mut();
+        inner.next_token = inner.next_token.wrapping_add(1);
+        let token = inner.next_token;
+        inner
+            .by_window
+            .entry(window_id)
+            .or_default()
+            .push(EscapeEntry {
+                token,
+                priority,
+                dismiss,
+            });
+        EscapeEntryGuard {
+            window_id,
+            token,
+            registry: Rc::downgrade(registry),
+        }
+    })
+}
+
+fn dismiss_top_escape_popover(window_id: WindowId, window: &mut Window, cx: &mut App) -> bool {
+    let dismiss = ESCAPE_REGISTRY.with(|registry| {
+        let mut inner = registry.borrow_mut();
+        let entries = inner.by_window.get_mut(&window_id)?;
+        // Highest priority first; ties break by paint order (last painted is top-most).
+        let (ix, _) = entries
+            .iter()
+            .enumerate()
+            .max_by_key(|(ix, entry)| (entry.priority, *ix))?;
+        let entry = entries.remove(ix);
+        if entries.is_empty() {
+            inner.by_window.remove(&window_id);
+        }
+        Some(entry.dismiss)
+    });
+    let Some(dismiss) = dismiss else {
+        return false;
+    };
+    dismiss(window, cx);
+    true
+}
+
+fn mark_escape_consumed(window_id: WindowId, cx: &mut App) {
+    ESCAPE_REGISTRY.with(|registry| {
+        registry
+            .borrow_mut()
+            .consumed_windows
+            .insert(window_id, true);
+    });
+    cx.defer(move |_| {
+        ESCAPE_REGISTRY.with(|registry| {
+            registry.borrow_mut().consumed_windows.remove(&window_id);
+        });
+    });
+}
+
+pub(crate) fn take_escape_consumed(window_id: WindowId) -> bool {
+    ESCAPE_REGISTRY.with(|registry| {
+        registry
+            .borrow_mut()
+            .consumed_windows
+            .remove(&window_id)
+            .unwrap_or(false)
+    })
+}
+
+/// Capture-phase helper for root containers (such as `Shell` or `TranscriptView`)
+/// so an `Escape` already consumed by a popover does not leak to background
+/// key-down handlers when focus lives in a sibling subtree.
+pub(crate) fn capture_escape_key_down(event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
+    if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
+        let window_id = window.window_handle().window_id();
+        if take_escape_consumed(window_id) || dismiss_top_escape_popover(window_id, window, cx) {
+            cx.stop_propagation();
+        }
+    }
+}
+
+struct EscapeInterceptor(#[allow(dead_code)] Subscription);
+impl Global for EscapeInterceptor {}
+
+fn ensure_escape_interceptor(cx: &mut App) {
+    if cx.has_global::<EscapeInterceptor>() {
+        return;
+    }
+    let sub = cx.intercept_keystrokes(|event, window, cx| {
+        if event.keystroke.key != "escape" || event.keystroke.modifiers.modified() {
+            return;
+        }
+        // Let focused PopoverMenu handle its own Cancel action (submenu-first).
+        if event
+            .context_stack
+            .iter()
+            .any(|ctx| ctx.contains("PopoverMenu"))
+        {
+            return;
+        }
+        let window_id = window.window_handle().window_id();
+        if dismiss_top_escape_popover(window_id, window, cx) {
+            mark_escape_consumed(window_id, cx);
+            cx.stop_propagation();
+        }
+    });
+    cx.set_global(EscapeInterceptor(sub));
+}
+
+/// Default bridge delay keeping a hover popover open while the pointer crosses
+/// the gap from trigger to surface (WCAG 2.2 SC 1.4.13 Hoverable).
+pub(crate) const HOVER_BRIDGE_DELAY: Duration = Duration::from_millis(180);
+
+/// State transition returned by [`HoverPopover`] pure state-machine methods.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HoverTransition {
+    Unchanged,
+    Changed,
+    ScheduleOpen { delay: Duration, changed: bool },
+    ScheduleClose { delay: Duration, changed: bool },
+}
+
+/// Shared state controller for hover- and focus-triggered popovers.
+///
+/// Implements WCAG 2.2 SC 1.4.13 (Hoverable, Dismissible, Persistent) and
+/// SC 2.1.1 (Keyboard):
+/// - Tracks trigger and surface `on_hover` with a configurable bridge delay.
+/// - Opens immediately on keyboard focus and closes on blur when unhovered.
+/// - `Escape` dismissal closes immediately without moving focus or pointer and
+///   suppresses re-opening until the trigger is both unhovered and blurred.
+/// - Switching to another trigger cancels pending open/close timers immediately.
+pub(crate) struct HoverPopover<K> {
+    active: Option<K>,
+    pending: Option<K>,
+    trigger_hovered: Option<K>,
+    surface_hovered: bool,
+    focused: Option<K>,
+    suppressed: Option<K>,
+    open_delay: Duration,
+    close_delay: Duration,
+    open_task: Option<Task<()>>,
+    close_task: Option<Task<()>>,
+}
+
+impl<K> Default for HoverPopover<K> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<K> HoverPopover<K> {
+    pub(crate) fn new() -> Self {
+        Self {
+            active: None,
+            pending: None,
+            trigger_hovered: None,
+            surface_hovered: false,
+            focused: None,
+            suppressed: None,
+            open_delay: Duration::ZERO,
+            close_delay: HOVER_BRIDGE_DELAY,
+            open_task: None,
+            close_task: None,
+        }
+    }
+
+    pub(crate) fn with_open_delay(mut self, delay: Duration) -> Self {
+        self.open_delay = delay;
+        self
+    }
+
+    pub(crate) fn active(&self) -> Option<&K> {
+        self.active.as_ref()
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.active.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_closing(&self) -> bool {
+        self.close_task.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_opening(&self) -> bool {
+        self.open_task.is_some()
+    }
+
+    pub(crate) fn is_surface_hovered(&self) -> bool {
+        self.surface_hovered
+    }
+
+    pub(crate) fn trigger_hovered(&self) -> Option<&K> {
+        self.trigger_hovered.as_ref()
+    }
+
+    pub(crate) fn focused(&self) -> Option<&K> {
+        self.focused.as_ref()
+    }
+
+    pub(crate) fn set_open_task(&mut self, task: Option<Task<()>>) {
+        self.open_task = task;
+    }
+
+    pub(crate) fn set_close_task(&mut self, task: Option<Task<()>>) {
+        self.close_task = task;
+    }
+
+    pub(crate) fn remap_keys(&mut self, mut f: impl FnMut(&mut K)) {
+        if let Some(k) = self.active.as_mut() {
+            f(k);
+        }
+        if let Some(k) = self.pending.as_mut() {
+            f(k);
+        }
+        if let Some(k) = self.trigger_hovered.as_mut() {
+            f(k);
+        }
+        if let Some(k) = self.focused.as_mut() {
+            f(k);
+        }
+        if let Some(k) = self.suppressed.as_mut() {
+            f(k);
+        }
+    }
+
+    /// Unconditionally closes the popover and cancels all pending timers
+    /// (e.g. on trigger activation, navigation, or scroll).
+    pub(crate) fn close(&mut self) -> bool {
+        self.open_task = None;
+        self.close_task = None;
+        self.pending = None;
+        self.surface_hovered = false;
+        self.active.take().is_some()
+    }
+}
+
+impl<K: Clone + PartialEq + 'static> HoverPopover<K> {
+    pub(crate) fn is_open_for(&self, key: &K) -> bool {
+        self.active.as_ref() == Some(key)
+    }
+
+    fn clear_suppression_if_idle(&mut self) {
+        if let Some(sup) = &self.suppressed
+            && self.trigger_hovered.as_ref() != Some(sup)
+            && self.focused.as_ref() != Some(sup)
+            && !self.surface_hovered
+        {
+            self.suppressed = None;
+        }
+    }
+
+    pub(crate) fn on_trigger_hover(&mut self, key: K, hovered: bool) -> HoverTransition {
+        if hovered {
+            self.close_task = None;
+            self.trigger_hovered = Some(key.clone());
+            if self.suppressed.as_ref() == Some(&key) {
+                return HoverTransition::Unchanged;
+            }
+            self.suppressed = None;
+            if self.active.as_ref() == Some(&key) {
+                self.open_task = None;
+                self.pending = None;
+                return HoverTransition::Unchanged;
+            }
+            self.open_task = None;
+            if self.open_delay.is_zero() {
+                self.pending = None;
+                self.active = Some(key);
+                HoverTransition::Changed
+            } else {
+                let changed = self.active.take().is_some();
+                self.pending = Some(key);
+                HoverTransition::ScheduleOpen {
+                    delay: self.open_delay,
+                    changed,
+                }
+            }
+        } else {
+            if self.trigger_hovered.as_ref() == Some(&key) {
+                self.trigger_hovered = None;
+            }
+            self.clear_suppression_if_idle();
+            if self.pending.as_ref() == Some(&key) {
+                self.pending = None;
+                self.open_task = None;
+            }
+            if self.active.as_ref() == Some(&key)
+                && !self.surface_hovered
+                && self.focused.as_ref() != Some(&key)
+            {
+                return HoverTransition::ScheduleClose {
+                    delay: self.close_delay,
+                    changed: false,
+                };
+            }
+            HoverTransition::Unchanged
+        }
+    }
+
+    /// Leaves whichever trigger is currently hovered (e.g. leaving a shared rail).
+    pub(crate) fn on_trigger_leave_all(&mut self) -> HoverTransition {
+        self.trigger_hovered = None;
+        self.pending = None;
+        self.open_task = None;
+        self.clear_suppression_if_idle();
+        if self.active.is_some() && !self.surface_hovered && self.focused.is_none() {
+            return HoverTransition::ScheduleClose {
+                delay: self.close_delay,
+                changed: false,
+            };
+        }
+        HoverTransition::Unchanged
+    }
+
+    pub(crate) fn on_surface_hover(&mut self, hovered: bool) -> HoverTransition {
+        self.surface_hovered = hovered;
+        if hovered {
+            self.close_task = None;
+            return HoverTransition::Unchanged;
+        }
+        self.clear_suppression_if_idle();
+        if let Some(active) = &self.active
+            && self.trigger_hovered.as_ref() != Some(active)
+            && self.focused.as_ref() != Some(active)
+        {
+            return HoverTransition::ScheduleClose {
+                delay: self.close_delay,
+                changed: false,
+            };
+        }
+        HoverTransition::Unchanged
+    }
+
+    pub(crate) fn on_focus(&mut self, key: K, focused: bool) -> HoverTransition {
+        if focused {
+            self.close_task = None;
+            self.open_task = None;
+            self.pending = None;
+            self.focused = Some(key.clone());
+            if self.suppressed.as_ref() == Some(&key) {
+                return HoverTransition::Unchanged;
+            }
+            self.suppressed = None;
+            if self.active.as_ref() == Some(&key) {
+                return HoverTransition::Unchanged;
+            }
+            self.active = Some(key);
+            HoverTransition::Changed
+        } else {
+            if self.focused.as_ref() == Some(&key) {
+                self.focused = None;
+            }
+            self.clear_suppression_if_idle();
+            if self.active.as_ref() == Some(&key)
+                && !self.surface_hovered
+                && self.trigger_hovered.as_ref() != Some(&key)
+            {
+                self.close_task = None;
+                self.active = None;
+                return HoverTransition::Changed;
+            }
+            HoverTransition::Unchanged
+        }
+    }
+
+    /// Dismisses the popover (e.g. via `Escape`) and suppresses re-opening
+    /// until the trigger is both unhovered and blurred.
+    pub(crate) fn dismiss(&mut self) -> bool {
+        self.open_task = None;
+        self.close_task = None;
+        let dismissed = self.active.take().or_else(|| self.pending.take()).is_some();
+        self.suppressed = self
+            .trigger_hovered
+            .clone()
+            .or_else(|| self.focused.clone());
+        self.surface_hovered = false;
+        dismissed
+    }
+
+    pub(crate) fn finish_open(&mut self) -> Option<K> {
+        self.open_task = None;
+        let key = self.pending.take()?;
+        if self.trigger_hovered.as_ref() == Some(&key) && self.suppressed.as_ref() != Some(&key) {
+            self.active = Some(key.clone());
+            Some(key)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn finish_close(&mut self) -> bool {
+        self.close_task = None;
+        if let Some(active) = &self.active
+            && (self.surface_hovered
+                || self.trigger_hovered.as_ref() == Some(active)
+                || self.focused.as_ref() == Some(active))
+        {
+            return false;
+        }
+        self.active.take().is_some()
+    }
+
+    pub(crate) fn apply_transition<V: 'static>(
+        this: &mut V,
+        cx: &mut Context<V>,
+        field: fn(&mut V) -> &mut Self,
+        transition: HoverTransition,
+    ) {
+        match transition {
+            HoverTransition::Unchanged => {}
+            HoverTransition::Changed => cx.notify(),
+            HoverTransition::ScheduleOpen { delay, changed } => {
+                if changed {
+                    cx.notify();
+                }
+                let task = cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if field(this).finish_open().is_some() {
+                            cx.notify();
+                        }
+                    });
+                });
+                field(this).set_open_task(Some(task));
+            }
+            HoverTransition::ScheduleClose { delay, changed } => {
+                if changed {
+                    cx.notify();
+                }
+                let task = cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if field(this).finish_close() {
+                            cx.notify();
+                        }
+                    });
+                });
+                field(this).set_close_task(Some(task));
+            }
+        }
+    }
+
+    pub(crate) fn trigger_hover<V: 'static>(
+        this: &mut V,
+        field: fn(&mut V) -> &mut Self,
+        key: K,
+        hovered: bool,
+        cx: &mut Context<V>,
+    ) {
+        let transition = field(this).on_trigger_hover(key, hovered);
+        Self::apply_transition(this, cx, field, transition);
+    }
+
+    pub(crate) fn surface_hover<V: 'static>(
+        this: &mut V,
+        field: fn(&mut V) -> &mut Self,
+        hovered: bool,
+        cx: &mut Context<V>,
+    ) {
+        let transition = field(this).on_surface_hover(hovered);
+        Self::apply_transition(this, cx, field, transition);
+    }
+
+    pub(crate) fn focus_changed<V: 'static>(
+        this: &mut V,
+        field: fn(&mut V) -> &mut Self,
+        key: K,
+        focused: bool,
+        cx: &mut Context<V>,
+    ) {
+        let transition = field(this).on_focus(key, focused);
+        Self::apply_transition(this, cx, field, transition);
+    }
+
+    pub(crate) fn dismiss_and_notify<V: 'static>(&mut self, cx: &mut Context<V>) -> bool {
+        if self.dismiss() {
+            cx.notify();
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -1813,6 +2378,7 @@ pub(crate) fn menu_popover(menu: &Entity<Menu>, anchor: Anchor, cx: &App) -> Pop
         .padding(m.style.padding())
         .track(m.surface.clone())
         .ignore(m.sub_region.clone())
+        .dismiss_on_escape(false)
         .on_dismiss(move |window, cx| {
             let _ = weak.update(cx, |m, cx| m.finish(MenuEvent::Dismissed, window, cx));
         })
@@ -2269,5 +2835,298 @@ mod tests {
             &with(|o| o.side = Side::Right),
         );
         assert_eq!((low.top, low.max_height), (Some(292.), 300.));
+    }
+
+    #[test]
+    fn hover_popover_bridge_surface_switch_and_escape_suppression() {
+        let mut hp: HoverPopover<&'static str> =
+            HoverPopover::new().with_open_delay(Duration::from_millis(50));
+        assert!(!hp.is_open());
+        assert!(!hp.is_opening());
+
+        // Hovering trigger A schedules open.
+        assert_eq!(
+            hp.on_trigger_hover("a", true),
+            HoverTransition::ScheduleOpen {
+                delay: Duration::from_millis(50),
+                changed: false,
+            }
+        );
+        assert_eq!(hp.finish_open(), Some("a"));
+        assert!(hp.is_open_for(&"a"));
+
+        // Leaving trigger A schedules bridge close; entering surface cancels it.
+        assert_eq!(
+            hp.on_trigger_hover("a", false),
+            HoverTransition::ScheduleClose {
+                delay: HOVER_BRIDGE_DELAY,
+                changed: false,
+            }
+        );
+        assert_eq!(hp.on_surface_hover(true), HoverTransition::Unchanged);
+        assert!(!hp.is_closing());
+        assert!(hp.is_open_for(&"a"));
+
+        // Leaving surface schedules close, and switching to B cancels close & schedules B.
+        assert_eq!(
+            hp.on_surface_hover(false),
+            HoverTransition::ScheduleClose {
+                delay: HOVER_BRIDGE_DELAY,
+                changed: false,
+            }
+        );
+        assert_eq!(
+            hp.on_trigger_hover("b", true),
+            HoverTransition::ScheduleOpen {
+                delay: Duration::from_millis(50),
+                changed: true,
+            }
+        );
+        assert!(!hp.is_open());
+        assert_eq!(hp.finish_open(), Some("b"));
+        assert!(hp.is_open_for(&"b"));
+
+        // Escape dismisses immediately and suppresses re-opening while still hovered.
+        assert!(hp.dismiss());
+        assert!(!hp.is_open());
+        assert_eq!(hp.on_trigger_hover("b", true), HoverTransition::Unchanged);
+        assert!(!hp.is_open());
+
+        // Leaving trigger B clears suppression so re-entering opens again.
+        assert_eq!(hp.on_trigger_hover("b", false), HoverTransition::Unchanged);
+        assert_eq!(
+            hp.on_trigger_hover("b", true),
+            HoverTransition::ScheduleOpen {
+                delay: Duration::from_millis(50),
+                changed: false,
+            }
+        );
+        assert_eq!(hp.finish_open(), Some("b"));
+        assert!(hp.is_open_for(&"b"));
+
+        // Keyboard focus opens immediately (no open delay), blur closes when unhovered.
+        hp.close();
+        assert_eq!(hp.on_trigger_hover("b", false), HoverTransition::Unchanged);
+        assert_eq!(hp.on_focus("c", true), HoverTransition::Changed);
+        assert!(hp.is_open_for(&"c"));
+        assert_eq!(hp.on_focus("c", false), HoverTransition::Changed);
+        assert!(!hp.is_open());
+    }
+
+    #[gpui::test]
+    fn hover_popover_escape_dismisses_without_stealing_focus_and_suppresses_reopen(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::{
+            Context, FocusHandle, IntoElement, Keystroke, Render, Subscription, Window, px,
+        };
+
+        struct Harness {
+            popover: HoverPopover<()>,
+            anchor: AnchorSlot,
+            trigger_focus: FocusHandle,
+            sibling_focus: FocusHandle,
+            _subs: [Subscription; 2],
+        }
+
+        impl Render for Harness {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let open = self.popover.is_open();
+                let weak = cx.entity().downgrade();
+                div()
+                    .id("harness-root")
+                    .size_full()
+                    .capture_key_down(|event, window, cx| {
+                        capture_escape_key_down(event, window, cx);
+                    })
+                    .child(
+                        div()
+                            .id("sibling-input")
+                            .track_focus(&self.sibling_focus)
+                            .tab_index(0)
+                            .w(px(80.))
+                            .h(px(24.)),
+                    )
+                    .child(
+                        div()
+                            .id("hover-trigger")
+                            .debug_selector(|| "hover-trigger".into())
+                            .track_focus(&self.trigger_focus)
+                            .tab_index(0)
+                            .w(px(80.))
+                            .h(px(24.))
+                            .child(self.anchor.probe())
+                            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                HoverPopover::trigger_hover(
+                                    this,
+                                    |this| &mut this.popover,
+                                    (),
+                                    *hovered,
+                                    cx,
+                                );
+                            })),
+                    )
+                    .when(open, |d| {
+                        d.child(
+                            popover("test-hover-popover", Anchor::Slot(self.anchor.clone()))
+                                .side(Side::Bottom)
+                                .gap(6.)
+                                .allow_outside_press()
+                                .on_dismiss(move |_, cx| {
+                                    let _ = weak.update(cx, |this, cx| {
+                                        this.popover.dismiss_and_notify(cx);
+                                    });
+                                })
+                                .child(
+                                    div()
+                                        .id("hover-surface")
+                                        .debug_selector(|| "hover-surface".into())
+                                        .w(px(120.))
+                                        .h(px(40.))
+                                        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                            HoverPopover::surface_hover(
+                                                this,
+                                                |this| &mut this.popover,
+                                                *hovered,
+                                                cx,
+                                            );
+                                        }))
+                                        .child("Details"),
+                                ),
+                        )
+                    })
+            }
+        }
+
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |window, cx| {
+                window.activate_window();
+                cx.new(|cx| {
+                    let trigger_focus = cx.focus_handle();
+                    let sibling_focus = cx.focus_handle();
+                    let on_focus =
+                        cx.on_focus(&trigger_focus, window, |this: &mut Harness, _, cx| {
+                            HoverPopover::focus_changed(
+                                this,
+                                |this| &mut this.popover,
+                                (),
+                                true,
+                                cx,
+                            );
+                        });
+                    let on_blur =
+                        cx.on_blur(&trigger_focus, window, |this: &mut Harness, _, cx| {
+                            HoverPopover::focus_changed(
+                                this,
+                                |this| &mut this.popover,
+                                (),
+                                false,
+                                cx,
+                            );
+                        });
+                    Harness {
+                        popover: HoverPopover::new(),
+                        anchor: AnchorSlot::default(),
+                        trigger_focus,
+                        sibling_focus,
+                        _subs: [on_focus, on_blur],
+                    }
+                })
+            })
+            .unwrap()
+        });
+        let cx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        cx.refresh().unwrap();
+
+        // Focus sibling input first, then open hover popover via pointer hover.
+        window
+            .update(cx, |view, window, cx| {
+                view.sibling_focus.focus(window, cx);
+            })
+            .unwrap();
+        let trigger = cx.debug_bounds("hover-trigger").unwrap();
+        cx.simulate_mouse_move(trigger.center(), None, Default::default());
+        cx.refresh().unwrap();
+
+        window
+            .update(cx, |view, window, _| {
+                assert!(view.popover.is_open(), "hovering trigger opens popover");
+                assert!(
+                    view.sibling_focus.is_focused(window),
+                    "opening hover popover must not steal focus"
+                );
+            })
+            .unwrap();
+
+        // Crossing into popover surface keeps it open past the bridge delay.
+        let surface = cx.debug_bounds("hover-surface").unwrap();
+        cx.simulate_mouse_move(surface.center(), None, Default::default());
+        cx.executor()
+            .advance_clock(HOVER_BRIDGE_DELAY + Duration::from_millis(50));
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |view, _, _| {
+                assert!(
+                    view.popover.is_open(),
+                    "hovering popover surface keeps it open past bridge delay"
+                );
+            })
+            .unwrap();
+
+        // Pressing Escape dismisses immediately without moving focus away from sibling input.
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |view, window, _| {
+                assert!(
+                    !view.popover.is_open(),
+                    "Escape must dismiss active hover popover"
+                );
+                assert!(
+                    view.sibling_focus.is_focused(window),
+                    "Escape dismissal must keep focus on sibling input"
+                );
+            })
+            .unwrap();
+
+        // Focusing trigger via keyboard opens immediately, Escape closes without blurring trigger.
+        window
+            .update(cx, |view, window, cx| {
+                view.trigger_focus.focus(window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |view, window, _| {
+                assert!(
+                    view.popover.is_open(),
+                    "keyboard focus opens popover (focused={:?}, trigger_hovered={:?}, suppressed={:?})",
+                    view.popover.focused,
+                    view.popover.trigger_hovered,
+                    view.popover.suppressed,
+                );
+                assert!(view.trigger_focus.is_focused(window));
+            })
+            .unwrap();
+
+        let _ = Keystroke::parse("escape").unwrap();
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |view, window, _| {
+                assert!(
+                    !view.popover.is_open(),
+                    "Escape closes focus-opened popover"
+                );
+                assert!(
+                    view.trigger_focus.is_focused(window),
+                    "Escape must not blur focused trigger"
+                );
+            })
+            .unwrap();
     }
 }

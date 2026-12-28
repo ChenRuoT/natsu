@@ -1392,59 +1392,88 @@ impl Conversation {
                     .child(
                         // A Mono is one long conversation; this is how full its
                         // current thread is. It rotates threads itself.
-                        div()
-                            .id("mono-context-meter")
-                            .debug_selector(|| "mono-context-meter".into())
-                            .role(Role::Image)
-                            .aria_label(format!(
-                                "{headline}{}",
-                                detail
-                                    .as_ref()
-                                    .map(|s| format!(", {s}"))
-                                    .unwrap_or_default()
-                            ))
-                            .flex_shrink_0()
-                            .size(px(26.))
-                            .rounded_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .hover(|s| s.bg(content(0.08)))
-                            .child(self.context_anchor.probe())
-                            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                                this.context_hovered = *hovered;
-                                cx.notify();
-                            }))
-                            .child(crate::context_meter::ring(ratio.unwrap_or(0.)))
-                            .when(self.context_hovered, |d| {
-                                d.child(
-                                    popover(
-                                        "mono-context-tooltip",
-                                        Anchor::Slot(self.context_anchor.clone()),
+                        {
+                            let dismiss = cx.weak_entity();
+                            div()
+                                .id("mono-context-meter")
+                                .debug_selector(|| "mono-context-meter".into())
+                                .role(Role::Image)
+                                .aria_label(format!(
+                                    "{headline}{}",
+                                    detail
+                                        .as_ref()
+                                        .map(|s| format!(", {s}"))
+                                        .unwrap_or_default()
+                                ))
+                                .flex_shrink_0()
+                                .size(px(26.))
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .hover(|s| s.bg(content(0.08)))
+                                .track_focus(&self.context_focus)
+                                .tab_index(0)
+                                .focus_visible(|s| s.border_2().border_color(content(0.8)))
+                                .child(self.context_anchor.probe())
+                                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                    HoverPopover::trigger_hover(
+                                        this,
+                                        |v| &mut v.context_popover,
+                                        (),
+                                        *hovered,
+                                        cx,
+                                    );
+                                }))
+                                .child(crate::context_meter::ring(ratio.unwrap_or(0.)))
+                                .when(self.context_popover.is_open(), |d| {
+                                    d.child(
+                                        popover(
+                                            "mono-context-tooltip",
+                                            Anchor::Slot(self.context_anchor.clone()),
+                                        )
+                                        .side(Side::Top)
+                                        .align(Align::End)
+                                        .max_width(240.)
+                                        .padding(10.)
+                                        .allow_outside_press()
+                                        .on_dismiss(move |_, cx| {
+                                            let _ = dismiss.update(cx, |this, cx| {
+                                                this.context_popover.dismiss_and_notify(cx);
+                                            });
+                                        })
+                                        .child(
+                                            div()
+                                                .id("mono-context-tooltip-surface")
+                                                .role(Role::Tooltip)
+                                                .flex()
+                                                .flex_col()
+                                                .text_size(px(12.))
+                                                .line_height(px(16.))
+                                                .text_color(content(1.))
+                                                .on_hover(cx.listener(
+                                                    |this, hovered: &bool, _, cx| {
+                                                        HoverPopover::surface_hover(
+                                                            this,
+                                                            |v| &mut v.context_popover,
+                                                            *hovered,
+                                                            cx,
+                                                        );
+                                                    },
+                                                ))
+                                                .child(headline)
+                                                .when_some(detail, |d, detail| {
+                                                    d.child(
+                                                        div()
+                                                            .text_size(px(11.))
+                                                            .text_color(content(0.5))
+                                                            .child(detail),
+                                                    )
+                                                }),
+                                        ),
                                     )
-                                    .side(Side::Top)
-                                    .align(Align::End)
-                                    .max_width(240.)
-                                    .padding(10.)
-                                    .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
-                                            .text_size(px(12.))
-                                            .line_height(px(16.))
-                                            .text_color(content(1.))
-                                            .child(headline)
-                                            .when_some(detail, |d, detail| {
-                                                d.child(
-                                                    div()
-                                                        .text_size(px(11.))
-                                                        .text_color(content(0.5))
-                                                        .child(detail),
-                                                )
-                                            }),
-                                    ),
-                                )
-                            }),
+                                })
+                        },
                     ),
             )
             .into_any_element()

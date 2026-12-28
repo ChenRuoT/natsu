@@ -28,7 +28,7 @@ mod visuals;
 pub(crate) use visuals::placements;
 
 use crate::markdown_model::MarkdownParser;
-use crate::popover::{Anchor, AnchorSlot, Side, popover};
+use crate::popover::{Anchor, AnchorSlot, HoverPopover, Side, popover};
 use crate::response_actions::{self, Request as ResponseRequest};
 use crate::syntax::{HighlightRequest, HighlightedDocument};
 use crate::{
@@ -815,7 +815,8 @@ pub(crate) struct TranscriptView {
     note_pending: HashSet<usize>,
     note_feedback: HashMap<usize, Result<(), String>>,
     action_anchors: HashMap<(usize, &'static str), AnchorSlot>,
-    hovered_action: Option<(usize, &'static str)>,
+    action_popover: HoverPopover<(usize, &'static str)>,
+    action_focus: HashMap<(usize, &'static str), (gpui::FocusHandle, [gpui::Subscription; 2])>,
     /// Each work phase's tile, its own view so a hover redraws only it.
     phase_tiles: HashMap<usize, Entity<crate::phase_tile::PhaseTile>>,
     /// Each reply's "worked for" tile, keyed by turn.
@@ -1440,7 +1441,12 @@ impl TranscriptView {
         )
     }
     /// The sent message's actions, under its bubble while it is hovered.
-    fn prompt_actions(&mut self, start: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn prompt_actions(
+        &mut self,
+        start: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let end = (start + 1..self.source.len())
             .find(|&i| self.source[i].first)
             .unwrap_or(self.source.len());
@@ -1522,22 +1528,28 @@ impl TranscriptView {
             )
             .when_some(sent_at, |d, at| {
                 let label = dates::full_stamp(at);
+                let focus = self.action_focus_handle(start, "sent-at", window, cx);
+                let dismiss = cx.weak_entity();
                 d.child(
                     div()
                         .id(("message-sent-at", start))
                         .debug_selector(|| "message-sent-at".into())
                         .ml_1()
+                        .rounded(px(4.))
                         .text_size(px(12.))
                         .line_height(px(16.))
                         .text_color(content(0.4))
                         .aria_label(label.clone())
+                        .track_focus(&focus)
+                        .tab_index(0)
+                        .focus_visible(|s| s.border_2().border_color(content(0.8)))
                         .child(stamp_anchor.probe())
                         .child(natsu_core::response::local_clock(at))
                         .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                             this.action_hover(start, "sent-at", *hovered, cx)
                         })),
                 )
-                .when(self.hovered_action == Some((start, "sent-at")), |d| {
+                .when(self.action_popover.is_open_for(&(start, "sent-at")), |d| {
                     d.child(
                         popover(
                             ("message-time-tooltip", start),
@@ -1545,7 +1557,27 @@ impl TranscriptView {
                         )
                         .side(Side::Top)
                         .padding(8.)
-                        .child(div().text_size(px(12.)).child(label)),
+                        .allow_outside_press()
+                        .on_dismiss(move |_, cx| {
+                            let _ = dismiss.update(cx, |this, cx| {
+                                this.action_popover.dismiss_and_notify(cx);
+                            });
+                        })
+                        .child(
+                            div()
+                                .id(("message-time-tooltip-surface", start))
+                                .role(Role::Tooltip)
+                                .text_size(px(12.))
+                                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                    HoverPopover::surface_hover(
+                                        this,
+                                        |v| &mut v.action_popover,
+                                        *hovered,
+                                        cx,
+                                    );
+                                }))
+                                .child(label),
+                        ),
                     )
                 })
             })
@@ -2280,6 +2312,15 @@ impl TranscriptView {
     fn stream_animating(&self, now: Instant) -> bool {
         self.reveals.values().any(|r| r.active(now)) || self.follow.offset.abs() >= 0.25
     }
+    fn dismiss_active_hover_popover(&mut self, cx: &mut Context<Self>) -> bool {
+        let dismissed = self.action_popover.dismiss()
+            || self.outline.dismiss_popover()
+            || self.work_item_cards.dismiss_popover();
+        if dismissed {
+            cx.notify();
+        }
+        dismissed
+    }
     fn action_hover(
         &mut self,
         turn: usize,
@@ -2287,18 +2328,37 @@ impl TranscriptView {
         hovered: bool,
         cx: &mut Context<Self>,
     ) {
-        if hovered {
-            self.hovered_action = Some((turn, action));
-        } else if self.hovered_action == Some((turn, action)) {
-            self.hovered_action = None;
+        HoverPopover::trigger_hover(self, |v| &mut v.action_popover, (turn, action), hovered, cx);
+    }
+    fn action_focus_handle(
+        &mut self,
+        turn: usize,
+        action: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::FocusHandle {
+        let key = (turn, action);
+        if let Some((handle, _)) = self.action_focus.get(&key) {
+            return handle.clone();
         }
-        cx.notify();
+        let handle = cx.focus_handle().tab_stop(true);
+        let subs = [
+            cx.on_focus(&handle, window, move |this, _, cx| {
+                HoverPopover::focus_changed(this, |v| &mut v.action_popover, key, true, cx);
+            }),
+            cx.on_blur(&handle, window, move |this, _, cx| {
+                HoverPopover::focus_changed(this, |v| &mut v.action_popover, key, false, cx);
+            }),
+        ];
+        self.action_focus.insert(key, (handle.clone(), subs));
+        handle
     }
     fn response_actions(
         &mut self,
         turn: usize,
         complete: bool,
         before_user: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         if !complete {
@@ -2344,6 +2404,7 @@ impl TranscriptView {
                 .or_default()
                 .clone();
             let text = output.clone();
+            let focus = self.action_focus_handle(turn, "copy", window, cx);
             actions = actions.child(
                 response_actions::button(
                     turn,
@@ -2352,6 +2413,9 @@ impl TranscriptView {
                     if copied { "check" } else { "response-copy" },
                     false,
                 )
+                .track_focus(&focus)
+                .tab_index(0)
+                .focus_visible(|s| s.border_2().border_color(content(0.8)))
                 .ml(px(-4.))
                 .child(anchor.probe())
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -2381,6 +2445,7 @@ impl TranscriptView {
                 .entry((turn, "note"))
                 .or_default()
                 .clone();
+            let focus = self.action_focus_handle(turn, "note", window, cx);
             actions = actions.child(
                 response_actions::button(
                     turn,
@@ -2395,6 +2460,9 @@ impl TranscriptView {
                     if saved { "check" } else { "response-note" },
                     false,
                 )
+                .track_focus(&focus)
+                .tab_index(0)
+                .focus_visible(|s| s.border_2().border_color(content(0.8)))
                 .when(pending, |d| d.opacity(0.4))
                 .child(anchor.probe())
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -2415,6 +2483,7 @@ impl TranscriptView {
         } else {
             actions = actions.child(icon("check", 14.).text_color(content(0.4)));
         }
+        let side_question = self.side_question;
         for (action, label, glyph, kind) in [
             (
                 "handoff",
@@ -2430,7 +2499,7 @@ impl TranscriptView {
             ),
         ]
         .into_iter()
-        .filter(|_| !self.side_question)
+        .filter(move |_| !side_question)
         {
             let anchor = self
                 .action_anchors
@@ -2439,8 +2508,12 @@ impl TranscriptView {
                 .clone();
             let click_anchor = anchor.clone();
             let active = self.target_action == Some((turn, kind));
+            let focus = self.action_focus_handle(turn, action, window, cx);
             actions = actions.child(
                 response_actions::button(turn, glyph, label, glyph, active)
+                    .track_focus(&focus)
+                    .tab_index(0)
+                    .focus_visible(|s| s.border_2().border_color(content(0.8)))
                     .aria_expanded(active)
                     .child(anchor.probe())
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -2461,6 +2534,7 @@ impl TranscriptView {
                 .entry((turn, "metrics"))
                 .or_default()
                 .clone();
+            let focus = self.action_focus_handle(turn, "metrics", window, cx);
             actions = actions.child(
                 response_actions::button(
                     turn,
@@ -2470,6 +2544,9 @@ impl TranscriptView {
                     false,
                 )
                 .role(Role::Image)
+                .track_focus(&focus)
+                .tab_index(0)
+                .focus_visible(|s| s.border_2().border_color(content(0.8)))
                 .ml(px(3.))
                 .child(anchor.probe())
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
@@ -2513,7 +2590,7 @@ impl TranscriptView {
                     .child(tr_fmt("Could not save note. {error}", &[("error", &error)])),
             );
         }
-        if let Some((hover_turn, action)) = self.hovered_action
+        if let Some(&(hover_turn, action)) = self.action_popover.active()
             && hover_turn == turn
         {
             let (headline, detail) = match action {
@@ -2554,18 +2631,35 @@ impl TranscriptView {
                 }
             };
             if let Some(anchor) = self.action_anchors.get(&(turn, action)) {
+                let dismiss = cx.weak_entity();
                 row = row.child(
                     popover(("response-tooltip", turn), Anchor::Slot(anchor.clone()))
                         .side(Side::Top)
                         .max_width(if action == "metrics" { 360. } else { 240. })
                         .padding(8.)
+                        .allow_outside_press()
+                        .on_dismiss(move |_, cx| {
+                            let _ = dismiss.update(cx, |this, cx| {
+                                this.action_popover.dismiss_and_notify(cx);
+                            });
+                        })
                         .child(
                             div()
+                                .id(("response-tooltip-surface", turn))
+                                .role(Role::Tooltip)
                                 .flex()
                                 .flex_col()
                                 .text_size(px(12.))
                                 .line_height(px(16.))
                                 .text_color(content(1.))
+                                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                    HoverPopover::surface_hover(
+                                        this,
+                                        |v| &mut v.action_popover,
+                                        *hovered,
+                                        cx,
+                                    );
+                                }))
                                 .child(headline)
                                 .when_some(detail, |d, detail| {
                                     d.child(
@@ -2653,7 +2747,8 @@ impl TranscriptView {
             note_pending: HashSet::new(),
             note_feedback: HashMap::new(),
             action_anchors: HashMap::new(),
-            hovered_action: None,
+            action_popover: HoverPopover::new(),
+            action_focus: HashMap::new(),
             phase_tiles: HashMap::new(),
             work_tiles: HashMap::new(),
             target_action: None,
@@ -5067,7 +5162,7 @@ impl TranscriptView {
         ix: usize,
         group: usize,
         active: bool,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let header = self.row_body(ix, true, window, cx);
@@ -5129,7 +5224,7 @@ impl TranscriptView {
         &mut self,
         ix: usize,
         animate: bool,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let row = self.rows[ix].clone();
@@ -5274,7 +5369,7 @@ impl TranscriptView {
                             || (matches!(next.body, Body::Plain(_))
                                 && self.messages[next.message].role == "user")
                     });
-                self.response_actions(turn, complete, before_user, cx)
+                self.response_actions(turn, complete, before_user, window, cx)
             }
             Body::WorkLine { turn, .. } if self.mono => self.mono_turn_header(turn, cx),
             Body::WorkLine { turn, expandable } => {
@@ -5749,7 +5844,14 @@ impl TranscriptView {
                                 .child(icon(path, 14.).flex_shrink_0().text_color(content(0.6)))
                         })
                         .when_some(link.clone(), |d, link| {
-                            d.child(self.user_link_text(&text, &link, row.key, message_start, cx))
+                            d.child(self.user_link_text(
+                                &text,
+                                &link,
+                                row.key,
+                                message_start,
+                                window,
+                                cx,
+                            ))
                         })
                         .when(link.is_none(), |d| {
                             d.child(
@@ -5843,7 +5945,7 @@ impl TranscriptView {
                             && !stacked
                             && (self.hovered_prompt == Some(message_start)
                                 || self.hovered_prompt_actions == Some(message_start)),
-                        |d| d.child(self.prompt_actions(message_start, cx)),
+                        |d| d.child(self.prompt_actions(message_start, window, cx)),
                     );
                 match photo_body {
                     // Photos and their bubble enter as one message.
@@ -6299,11 +6401,24 @@ impl Render for TranscriptView {
                     cx.notify();
                 }),
             )
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" && this.selection.active() {
-                    this.selection.clear();
-                    cx.notify();
-                    cx.stop_propagation()
+            .capture_key_down(|event, window, cx| {
+                crate::popover::capture_escape_key_down(event, window, cx);
+            })
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    if crate::popover::take_escape_consumed(window.window_handle().window_id()) {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if this.dismiss_active_hover_popover(cx) {
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if this.selection.active() {
+                        this.selection.clear();
+                        cx.notify();
+                        cx.stop_propagation();
+                    }
                 }
             }))
             .on_mouse_move(cx.listener(Self::move_selection))
@@ -8240,5 +8355,72 @@ mod scroll_tests {
             );
             assert!(!view.mono_prose_hidden(12));
         });
+    }
+
+    #[gpui::test]
+    fn escape_dismisses_hover_popover_before_clearing_selection(cx: &mut gpui::TestAppContext) {
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|_| TranscriptView::new())
+            })
+            .unwrap()
+        });
+        let cx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        window
+            .update(cx, |view, _, cx| {
+                view.patch(
+                    0,
+                    vec![
+                        row("user", "First prompt"),
+                        row("assistant", "Assistant response with selectable text."),
+                    ],
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+
+        // Establish an active selection and an open action hover popover at the same time.
+        window
+            .update(cx, |view, window, cx| {
+                view.selection_focus.as_ref().unwrap().focus(window, cx);
+                let target = view.rows.last().map(|r| r.key).unwrap_or((0, 0));
+                view.selection.set_test_selection(target);
+                view.action_hover(0, "copy", true, cx);
+                assert!(view.action_popover.is_open());
+                assert!(view.selection.active());
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+
+        // First Escape closes the hover popover while preserving the active text selection.
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |view, _, _| {
+                assert!(
+                    !view.action_popover.is_open(),
+                    "first Escape must close the open hover popover"
+                );
+                assert!(
+                    view.selection.active(),
+                    "first Escape must preserve active text selection"
+                );
+            })
+            .unwrap();
+
+        // Second Escape clears the active text selection.
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |view, _, _| {
+                assert!(
+                    !view.selection.active(),
+                    "second Escape must clear active text selection"
+                );
+            })
+            .unwrap();
     }
 }

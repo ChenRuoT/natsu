@@ -483,7 +483,7 @@ impl Shell {
             .child(
                 list(
                     self.sidebar_list.state.clone(),
-                    cx.processor(|this, ix, _, cx| this.sidebar_list_row(ix, cx)),
+                    cx.processor(|this, ix, window, cx| this.sidebar_list_row(ix, window, cx)),
                 )
                 .size_full(),
             )
@@ -496,7 +496,12 @@ impl Shell {
             .into_any()
     }
 
-    fn sidebar_list_row(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+    fn sidebar_list_row(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(row) = self.sidebar_list.rows.get(ix).cloned() else {
             return div().into_any();
         };
@@ -509,7 +514,7 @@ impl Shell {
                     .clone()
                     .map(|monos| {
                         monos.update(cx, |monos, cx| {
-                            monos.rail(Some(self.workspace.project.clone()), cx)
+                            monos.rail(Some(self.workspace.project.clone()), window, cx)
                         })
                     })
                     .unwrap_or_else(|| div().into_any());
@@ -522,14 +527,14 @@ impl Shell {
                 {
                     self.sidebar_list.track_anchor(anchor.clone());
                 }
-                self.sidebar_group_header(&entry, cx)
+                self.sidebar_group_header(&entry, window, cx)
             }
             Row::Gap => return div().h(px(12.)).into_any(),
             Row::Heading { label, first } => section_label(label)
                 .when(!first, |d| d.mt_3())
                 .when(first, |d| d.child(self.sidebar_filter_button(cx)))
                 .into_any(),
-            Row::Session(id) => self.session_card(id, cx),
+            Row::Session(id) => self.session_card(id, window, cx),
             Row::GroupedSession { id, first, last } => {
                 return div()
                     .px_2()
@@ -537,7 +542,7 @@ impl Shell {
                         div()
                             .ml(px(10.))
                             .when(first, |d| d.pt_1())
-                            .child(rails::step(last, self.nested_session_card(id, cx))),
+                            .child(rails::step(last, self.nested_session_card(id, window, cx))),
                     )
                     .into_any();
             }
@@ -549,7 +554,7 @@ impl Shell {
             } => {
                 return div()
                     .px(px(6.))
-                    .child(self.classic_group_member(&entry, id, first, last, cx))
+                    .child(self.classic_group_member(&entry, id, first, last, window, cx))
                     .into_any();
             }
             Row::ClassicFolderNew(id) => {

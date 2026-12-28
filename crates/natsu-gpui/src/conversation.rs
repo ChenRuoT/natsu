@@ -33,8 +33,8 @@ use crate::{
         ModelList, ModelPicked, cached_model_name, model_display_name, model_name, remember_model,
     },
     popover::{
-        Align, Anchor, AnchorSlot, Flyout, Menu, MenuAction, MenuEvent, MenuItem, MenuStyle, Side,
-        menu_popover, popover,
+        Align, Anchor, AnchorSlot, Flyout, HoverPopover, Menu, MenuAction, MenuEvent, MenuItem,
+        MenuStyle, Side, menu_popover, popover,
     },
     response_actions::{Request as ResponseRequest, Transfer},
     runtime::{Database, TurnInput, locked, run_turn},
@@ -240,7 +240,9 @@ pub(crate) struct Conversation {
     git_events: Option<Subscription>,
     preparing_worktree: bool,
     context: Option<natsu_core::context::Usage>,
-    context_hovered: bool,
+    context_popover: HoverPopover<()>,
+    context_focus: gpui::FocusHandle,
+    _context_focus: Option<[Subscription; 2]>,
     /// The submit button's morph between square and labelled pill.
     send_morph: std::cell::RefCell<crate::send_morph::Morph>,
     /// ⌘ (Ctrl elsewhere) as last seen, which flips Queue and Steer.
@@ -760,7 +762,9 @@ impl Conversation {
             git_events: None,
             preparing_worktree: false,
             context: None,
-            context_hovered: false,
+            context_popover: HoverPopover::new(),
+            context_focus: cx.focus_handle().tab_stop(true),
+            _context_focus: None,
             send_morph: Default::default(),
             send_alternate: false,
             last_send_click: None,
@@ -3732,6 +3736,7 @@ impl Conversation {
                         },
                     )
                     .when(show_context, |d| {
+                        let dismiss = cx.weak_entity();
                         d.child(
                             div()
                                 .id("context-meter")
@@ -3743,13 +3748,22 @@ impl Conversation {
                                         .map(|s| format!(", {s}"))
                                         .unwrap_or_default()
                                 ))
+                                .rounded_full()
+                                .track_focus(&self.context_focus)
+                                .tab_index(0)
+                                .focus_visible(|s| s.border_2().border_color(content(0.8)))
                                 .child(self.context_anchor.probe())
                                 .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                                    this.context_hovered = *hovered;
-                                    cx.notify();
+                                    HoverPopover::trigger_hover(
+                                        this,
+                                        |v| &mut v.context_popover,
+                                        (),
+                                        *hovered,
+                                        cx,
+                                    );
                                 }))
                                 .child(crate::context_meter::ring(ratio.unwrap_or(0.)))
-                                .when(self.context_hovered, |d| {
+                                .when(self.context_popover.is_open(), |d| {
                                     d.child(
                                         popover(
                                             "context-tooltip",
@@ -3759,13 +3773,31 @@ impl Conversation {
                                         .align(Align::End)
                                         .max_width(240.)
                                         .padding(10.)
+                                        .allow_outside_press()
+                                        .on_dismiss(move |_, cx| {
+                                            let _ = dismiss.update(cx, |this, cx| {
+                                                this.context_popover.dismiss_and_notify(cx);
+                                            });
+                                        })
                                         .child(
                                             div()
+                                                .id("context-tooltip-surface")
+                                                .role(Role::Tooltip)
                                                 .flex()
                                                 .flex_col()
                                                 .text_size(px(12.))
                                                 .line_height(px(16.))
                                                 .text_color(content(1.))
+                                                .on_hover(cx.listener(
+                                                    |this, hovered: &bool, _, cx| {
+                                                        HoverPopover::surface_hover(
+                                                            this,
+                                                            |v| &mut v.context_popover,
+                                                            *hovered,
+                                                            cx,
+                                                        );
+                                                    },
+                                                ))
                                                 .child(headline)
                                                 .when_some(detail, |d, detail| {
                                                     d.child(
@@ -4425,6 +4457,7 @@ impl Render for Conversation {
         if self.bound_window != Some(window.window_handle()) {
             self.bound_window = Some(window.window_handle());
             self._input_focus = None;
+            self._context_focus = None;
             self.response_events = None;
         }
         if self._input_focus.is_none() {
@@ -4432,6 +4465,17 @@ impl Render for Conversation {
             self._input_focus = Some([
                 cx.on_focus(&focus, window, |_, _, cx| cx.notify()),
                 cx.on_blur(&focus, window, |_, _, cx| cx.notify()),
+            ]);
+        }
+        if self._context_focus.is_none() {
+            let focus = self.context_focus.clone();
+            self._context_focus = Some([
+                cx.on_focus(&focus, window, |this, _, cx| {
+                    HoverPopover::focus_changed(this, |v| &mut v.context_popover, (), true, cx);
+                }),
+                cx.on_blur(&focus, window, |this, _, cx| {
+                    HoverPopover::focus_changed(this, |v| &mut v.context_popover, (), false, cx);
+                }),
             ]);
         }
         if self.response_events.is_none() {

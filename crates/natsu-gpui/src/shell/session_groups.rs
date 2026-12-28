@@ -850,8 +850,10 @@ impl Shell {
             .is_some_and(|preview| preview.id == id)
         {
             self.session_preview = None;
-            self.preview_close = None;
+            self.preview_popover.close();
         }
+        self.session_focus.remove(&id);
+        self.session_archive_focus.remove(&id);
         self.take_detached(id, cx);
         crate::diff_view::forget(&crate::diff_view::DraftOwner::Session(id), cx);
         self.sessions.remove(&id);
@@ -1171,7 +1173,12 @@ impl Shell {
     }
 
     /// A virtualized group renders its header separately from its member cards.
-    pub(super) fn sidebar_group_header(&self, entry: &Entry, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn sidebar_group_header(
+        &mut self,
+        entry: &Entry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let searching = !self.query.is_empty();
         let folders = self.project_groups();
         let (key, name, glyph, color, collapsed, sessions): (
@@ -1227,21 +1234,24 @@ impl Shell {
         folder_id
             .as_ref()
             .and_then(|f| self.rename_row(&RenameTarget::Folder(f.clone()), cx))
-            .unwrap_or_else(|| self.group_row(&key, name, glyph, color, expanded, sessions, cx))
+            .unwrap_or_else(|| {
+                self.group_row(&key, name, glyph, color, expanded, sessions, window, cx)
+            })
     }
     #[allow(clippy::too_many_arguments)]
     fn group_row(
-        &self,
+        &mut self,
         key: &str,
         name: String,
         glyph: &'static str,
         color: Option<gpui::Hsla>,
         expanded: bool,
         sessions: &[i64],
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.workspace.classic_layout {
-            return self.classic_group_row(key, name, glyph, color, expanded, sessions, cx);
+            return self.classic_group_row(key, name, glyph, color, expanded, sessions, window, cx);
         }
         let approval = sessions
             .iter()
@@ -1273,6 +1283,8 @@ impl Shell {
                 None => glyph,
             }
         };
+        let header_focus = self.group_header_focus_handle(format!("sidebar:{key}"), window, cx);
+        let header_focused = header_focus.is_focused(window);
         div()
             .id(SharedString::from(format!("session-group-{key}")))
             .debug_selector({
@@ -1280,6 +1292,14 @@ impl Shell {
                 move || format!("session-group-{key}")
             })
             .group(group.clone())
+            .track_focus(&header_focus)
+            .tab_index(0)
+            .focus_visible(|s| {
+                s.bg(content(0.1))
+                    .text_color(content(1.))
+                    .border_1()
+                    .border_color(crate::theme::accent_color())
+            })
             .role(Role::Button)
             .aria_label(name.clone())
             .aria_expanded(expanded)
@@ -1312,7 +1332,7 @@ impl Shell {
                     .opacity(0.7)
                     .child(
                         div()
-                            .when(expanded, |d| d.invisible())
+                            .when(expanded || header_focused, |d| d.invisible())
                             .group_hover(group.clone(), |s| s.invisible())
                             .child(mark(16.)),
                     )
@@ -1320,7 +1340,7 @@ impl Shell {
                         div()
                             .absolute()
                             .invisible()
-                            .when(expanded, |d| d.visible())
+                            .when(expanded || header_focused, |d| d.visible())
                             .group_hover(group.clone(), |s| s.visible())
                             .child(icon(
                                 if expanded {
@@ -1413,13 +1433,14 @@ impl Shell {
     /// retain their original alignment in collapsed and expanded states.
     #[allow(clippy::too_many_arguments)]
     fn classic_group_row(
-        &self,
+        &mut self,
         key: &str,
         name: String,
         glyph: &'static str,
         color: Option<gpui::Hsla>,
         expanded: bool,
         sessions: &[i64],
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let approval = sessions
@@ -1457,6 +1478,8 @@ impl Shell {
         if color.is_some() {
             fill.a = 0.18;
         }
+        let header_focus = self.group_header_focus_handle(format!("classic:{key}"), window, cx);
+        let header_focused = header_focus.is_focused(window);
         div()
             .id(SharedString::from(format!("session-group-{key}")))
             .debug_selector({
@@ -1464,6 +1487,14 @@ impl Shell {
                 move || format!("session-group-{key}")
             })
             .group(group.clone())
+            .track_focus(&header_focus)
+            .tab_index(0)
+            .focus_visible(|s| {
+                s.bg(fill.blend(content(0.1)))
+                    .text_color(content(1.))
+                    .border_1()
+                    .border_color(crate::theme::accent_color())
+            })
             .role(Role::Button)
             .aria_label(name.clone())
             .aria_expanded(expanded)
@@ -1502,7 +1533,9 @@ impl Shell {
                     .justify_center()
                     .child(
                         div()
-                            .when(expanded && glyph == "folder", |d| d.invisible())
+                            .when((expanded && glyph == "folder") || header_focused, |d| {
+                                d.invisible()
+                            })
                             .group_hover(group.clone(), |s| s.invisible())
                             .child(icon(glyph, 14.).text_color(content(1.))),
                     )
@@ -1510,7 +1543,9 @@ impl Shell {
                         div()
                             .absolute()
                             .invisible()
-                            .when(expanded && glyph == "folder", |d| d.visible())
+                            .when((expanded && glyph == "folder") || header_focused, |d| {
+                                d.visible()
+                            })
                             .group_hover(group.clone(), |s| s.visible())
                             .child(
                                 icon(
@@ -1632,11 +1667,12 @@ impl Shell {
     }
 
     pub(super) fn classic_group_member(
-        &self,
+        &mut self,
         entry: &Entry,
         id: i64,
         first: bool,
         last: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let folder = matches!(entry, Entry::Folder { .. });
@@ -1646,7 +1682,7 @@ impl Shell {
             .when(first, |d| d.pt_1())
             .when(last && !folder, |d| d.pb_1().rounded_b_md())
             .when(!last, |d| d.pb_px())
-            .child(self.classic_session_card_at_depth(id, false, true, cx))
+            .child(self.classic_session_card_at_depth(id, false, true, window, cx))
             .into_any_element()
     }
 

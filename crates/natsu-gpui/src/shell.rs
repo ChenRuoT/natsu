@@ -194,7 +194,7 @@ impl Render for Chrome {
                 }
                 ChromeKind::Tabs => shell.tabs(window, cx),
                 ChromeKind::Projects => {
-                    let rail = shell.project_rail(cx);
+                    let rail = shell.project_rail(window, cx);
                     if shell.project_rail_animating() {
                         window.request_animation_frame();
                     }
@@ -716,8 +716,12 @@ pub(crate) struct Shell {
     session_hover: Option<i64>,
     session_preview: Option<SessionPreview>,
     preview_tab: Option<(i64, Subscription)>,
-    preview_close: Option<gpui::Task<()>>,
-    preview_open: Option<gpui::Task<()>>,
+    preview_popover: crate::popover::HoverPopover<i64>,
+    session_focus: HashMap<i64, (FocusHandle, [Subscription; 2])>,
+    session_archive_focus: HashMap<i64, (FocusHandle, [Subscription; 2])>,
+    rail_agent_focus: HashMap<(i64, usize), (FocusHandle, [Subscription; 2])>,
+    group_header_focus: HashMap<String, (FocusHandle, [Subscription; 2])>,
+    project_rail_focus: HashMap<String, (FocusHandle, [Subscription; 2])>,
     sidebar_last_scroll: Option<std::time::Instant>,
     window_observed: bool,
     shortcuts: Option<shortcuts::Shortcuts>,
@@ -1171,8 +1175,13 @@ impl Shell {
             session_hover: None,
             session_preview: None,
             preview_tab: None,
-            preview_close: None,
-            preview_open: None,
+            preview_popover: crate::popover::HoverPopover::new()
+                .with_open_delay(std::time::Duration::from_millis(120)),
+            session_focus: HashMap::new(),
+            session_archive_focus: HashMap::new(),
+            rail_agent_focus: HashMap::new(),
+            group_header_focus: HashMap::new(),
+            project_rail_focus: HashMap::new(),
             sidebar_last_scroll: None,
             window_observed: false,
             shortcuts: None,
@@ -6392,9 +6401,14 @@ impl Shell {
         }
     }
     fn close_preview(&mut self, cx: &mut Context<Self>) {
-        self.preview_open = None;
-        self.preview_close = None;
+        self.preview_popover.close();
         if self.session_preview.take().is_some() {
+            self.sidebar_frame.update(cx, |_, cx| cx.notify());
+        }
+    }
+    fn dismiss_preview(&mut self, cx: &mut Context<Self>) {
+        let changed = self.preview_popover.dismiss();
+        if self.session_preview.take().is_some() || changed {
             self.sidebar_frame.update(cx, |_, cx| cx.notify());
         }
     }
@@ -6408,40 +6422,25 @@ impl Shell {
             self.schedule_preview(id, anchor, cx);
         }
     }
-    fn schedule_preview(&mut self, id: i64, anchor: AnchorSlot, cx: &mut Context<Self>) {
-        if self.menu.is_some() || self.classic_worktree_picker.is_some() {
+    fn open_preview_now(&mut self, id: i64, anchor: AnchorSlot, cx: &mut Context<Self>) {
+        if self.menu.is_some()
+            || self.classic_worktree_picker.is_some()
+            || !self.session_summaries.contains_key(&id)
+        {
             return;
         }
-        let settle = std::time::Duration::from_millis(180);
-        let delay = self
-            .sidebar_last_scroll
-            .map(|last| settle.saturating_sub(last.elapsed()))
-            .unwrap_or_default()
-            + std::time::Duration::from_millis(120);
-        self.preview_open = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(delay).await;
-            let Ok(Some(store)) = this.update_in(cx, |this, window, cx| {
-                if this.session_hover != Some(id)
-                    || this.menu.is_some()
-                    || !this.session_summaries.contains_key(&id)
-                    || !anchor
-                        .get()
-                        .is_some_and(|bounds| bounds.contains(&window.mouse_position()))
-                {
-                    return None;
-                }
-                this.session_preview = Some(SessionPreview {
-                    id,
-                    data: None,
-                    anchor,
-                    surface: AnchorSlot::default(),
-                });
-                this.sidebar_frame.update(cx, |_, cx| cx.notify());
-                // An already-open conversation has its own live metadata.
-                (!this.sessions.contains_key(&id)).then(|| this.store.clone())
-            }) else {
-                return;
-            };
+        self.session_preview = Some(SessionPreview {
+            id,
+            data: None,
+            anchor,
+            surface: AnchorSlot::default(),
+        });
+        self.sidebar_frame.update(cx, |_, cx| cx.notify());
+        if self.sessions.contains_key(&id) {
+            return;
+        }
+        let store = self.store.clone();
+        cx.spawn(async move |this, cx| {
             let data = cx
                 .background_executor()
                 .spawn(async move { locked(&store).and_then(|store| store.session_preview(id)) })
@@ -6457,7 +6456,67 @@ impl Shell {
                     this.sidebar_frame.update(cx, |_, cx| cx.notify());
                 }
             });
-        }));
+        })
+        .detach();
+    }
+    fn schedule_preview(&mut self, id: i64, anchor: AnchorSlot, cx: &mut Context<Self>) {
+        if self.menu.is_some() || self.classic_worktree_picker.is_some() {
+            return;
+        }
+        let settle = std::time::Duration::from_millis(180);
+        let delay = self
+            .sidebar_last_scroll
+            .map(|last| settle.saturating_sub(last.elapsed()))
+            .unwrap_or_default()
+            + std::time::Duration::from_millis(120);
+        self.preview_popover
+            .set_open_task(Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                let Ok(Some(store)) = this.update_in(cx, |this, window, cx| {
+                    if this.session_hover != Some(id)
+                        || this.menu.is_some()
+                        || !this.session_summaries.contains_key(&id)
+                        || !anchor
+                            .get()
+                            .is_some_and(|bounds| bounds.contains(&window.mouse_position()))
+                    {
+                        return None;
+                    }
+                    if this.preview_popover.finish_open().is_none()
+                        && !this.preview_popover.is_open_for(&id)
+                    {
+                        return None;
+                    }
+                    this.session_preview = Some(SessionPreview {
+                        id,
+                        data: None,
+                        anchor,
+                        surface: AnchorSlot::default(),
+                    });
+                    this.sidebar_frame.update(cx, |_, cx| cx.notify());
+                    // An already-open conversation has its own live metadata.
+                    (!this.sessions.contains_key(&id)).then(|| this.store.clone())
+                }) else {
+                    return;
+                };
+                let data = cx
+                    .background_executor()
+                    .spawn(
+                        async move { locked(&store).and_then(|store| store.session_preview(id)) },
+                    )
+                    .await
+                    .ok();
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(preview) = this
+                        .session_preview
+                        .as_mut()
+                        .filter(|preview| preview.id == id)
+                    {
+                        preview.data = data;
+                        this.sidebar_frame.update(cx, |_, cx| cx.notify());
+                    }
+                });
+            })));
     }
     fn hover_session(
         &mut self,
@@ -6482,33 +6541,92 @@ impl Shell {
             self.sidebar_frame.update(cx, |_, cx| cx.notify());
         }
         if hovered && compact && !self.is_detached(id) {
-            self.preview_close = None;
-            if self
-                .session_preview
-                .as_ref()
-                .is_none_or(|preview| preview.id != id)
-            {
-                self.close_preview(cx);
-                self.schedule_preview(id, anchor, cx);
+            match self.preview_popover.on_trigger_hover(id, true) {
+                crate::popover::HoverTransition::ScheduleOpen { changed, .. } => {
+                    if changed && self.session_preview.take().is_some() {
+                        self.sidebar_frame.update(cx, |_, cx| cx.notify());
+                    }
+                    self.schedule_preview(id, anchor, cx);
+                }
+                crate::popover::HoverTransition::Changed => {
+                    self.open_preview_now(id, anchor, cx);
+                }
+                crate::popover::HoverTransition::Unchanged
+                | crate::popover::HoverTransition::ScheduleClose { .. } => {}
             }
         } else {
-            // A row's leave can arrive after the next row's enter. Do not
-            // cancel that newer hover, or metadata loading for an open card.
-            if self.session_hover.is_none()
-                && self
-                    .session_preview
-                    .as_ref()
-                    .is_none_or(|preview| preview.id != id)
-            {
-                self.preview_open = None;
-            }
-            if self
+            let transition = self.preview_popover.on_trigger_hover(id, false);
+            if matches!(
+                transition,
+                crate::popover::HoverTransition::ScheduleClose { .. }
+            ) && self
                 .session_preview
                 .as_ref()
                 .is_some_and(|preview| preview.id == id)
             {
                 self.schedule_preview_close(window, cx);
             }
+        }
+    }
+    fn focus_session_preview(
+        &mut self,
+        id: i64,
+        anchor: AnchorSlot,
+        compact: bool,
+        focused: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.deleting.contains(&id) {
+            return;
+        }
+        if focused && compact && !self.is_detached(id) {
+            match self.preview_popover.on_focus(id, true) {
+                crate::popover::HoverTransition::Changed => {
+                    self.open_preview_now(id, anchor, cx);
+                }
+                crate::popover::HoverTransition::Unchanged
+                | crate::popover::HoverTransition::ScheduleOpen { .. }
+                | crate::popover::HoverTransition::ScheduleClose { .. } => {}
+            }
+        } else if !focused {
+            match self.preview_popover.on_focus(id, false) {
+                crate::popover::HoverTransition::Changed => {
+                    if self.session_preview.take().is_some() {
+                        self.sidebar_frame.update(cx, |_, cx| cx.notify());
+                    }
+                }
+                crate::popover::HoverTransition::ScheduleClose { .. } => {
+                    self.schedule_preview_close(window, cx);
+                }
+                crate::popover::HoverTransition::Unchanged
+                | crate::popover::HoverTransition::ScheduleOpen { .. } => {}
+            }
+        }
+    }
+    fn hover_preview_surface(
+        &mut self,
+        id: i64,
+        hovered: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .session_preview
+            .as_ref()
+            .is_none_or(|preview| preview.id != id)
+        {
+            return;
+        }
+        match self.preview_popover.on_surface_hover(hovered) {
+            crate::popover::HoverTransition::ScheduleClose { .. } => {
+                self.schedule_preview_close(window, cx);
+            }
+            crate::popover::HoverTransition::Changed => {
+                self.sidebar_frame.update(cx, |_, cx| cx.notify());
+            }
+            crate::popover::HoverTransition::Unchanged
+            | crate::popover::HoverTransition::ScheduleOpen { .. } => {}
         }
     }
     fn schedule_preview_close(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -6520,26 +6638,138 @@ impl Shell {
                 .get()
                 .is_some_and(|bounds| bounds.contains(&window.mouse_position()))
         }) {
-            self.preview_close = None;
+            self.preview_popover.set_close_task(None);
             return;
         }
-        self.preview_close = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(120))
-                .await;
-            let _ = this.update(cx, |this, cx| this.close_preview(cx));
-        }));
+        self.preview_popover
+            .set_close_task(Some(cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(crate::popover::HOVER_BRIDGE_DELAY)
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.preview_popover.finish_close() && this.session_preview.take().is_some()
+                    {
+                        this.sidebar_frame.update(cx, |_, cx| cx.notify());
+                    }
+                });
+            })));
     }
-    fn session_row(&self, id: i64, cx: &mut Context<Self>) -> AnyElement {
-        self.session_row_with(id, false, None, cx)
+    pub(super) fn session_focus_handle(
+        &mut self,
+        id: i64,
+        anchor: AnchorSlot,
+        compact: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> FocusHandle {
+        if let Some((handle, _)) = self.session_focus.get(&id) {
+            return handle.clone();
+        }
+        let handle = cx.focus_handle();
+        let focus_anchor = anchor.clone();
+        let on_focus = cx.on_focus(&handle, window, move |this, window, cx| {
+            this.sidebar_frame.update(cx, |_, cx| cx.notify());
+            this.focus_session_preview(id, focus_anchor.clone(), compact, true, window, cx);
+        });
+        let on_blur = cx.on_blur(&handle, window, move |this, window, cx| {
+            this.sidebar_frame.update(cx, |_, cx| cx.notify());
+            this.focus_session_preview(id, anchor.clone(), compact, false, window, cx);
+        });
+        self.session_focus
+            .insert(id, (handle.clone(), [on_focus, on_blur]));
+        handle
+    }
+    pub(super) fn session_archive_focus_handle(
+        &mut self,
+        id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> FocusHandle {
+        if let Some((handle, _)) = self.session_archive_focus.get(&id) {
+            return handle.clone();
+        }
+        let handle = cx.focus_handle();
+        let on_focus = cx.on_focus(&handle, window, |this, _, cx| {
+            this.sidebar_frame.update(cx, |_, cx| cx.notify());
+        });
+        let on_blur = cx.on_blur(&handle, window, |this, _, cx| {
+            this.sidebar_frame.update(cx, |_, cx| cx.notify());
+        });
+        self.session_archive_focus
+            .insert(id, (handle.clone(), [on_focus, on_blur]));
+        handle
+    }
+    pub(super) fn rail_agent_focus_handle(
+        &mut self,
+        key: (i64, usize),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> FocusHandle {
+        if let Some((handle, _)) = self.rail_agent_focus.get(&key) {
+            return handle.clone();
+        }
+        let handle = cx.focus_handle();
+        let on_focus = cx.on_focus(&handle, window, |this, _, cx| {
+            this.sidebar_frame.update(cx, |_, cx| cx.notify());
+        });
+        let on_blur = cx.on_blur(&handle, window, |this, _, cx| {
+            this.sidebar_frame.update(cx, |_, cx| cx.notify());
+        });
+        self.rail_agent_focus
+            .insert(key, (handle.clone(), [on_focus, on_blur]));
+        handle
+    }
+    pub(super) fn group_header_focus_handle(
+        &mut self,
+        key: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> FocusHandle {
+        if let Some((handle, _)) = self.group_header_focus.get(&key) {
+            return handle.clone();
+        }
+        let handle = cx.focus_handle();
+        let on_focus = cx.on_focus(&handle, window, |this, _, cx| {
+            this.sidebar_frame.update(cx, |_, cx| cx.notify());
+        });
+        let on_blur = cx.on_blur(&handle, window, |this, _, cx| {
+            this.sidebar_frame.update(cx, |_, cx| cx.notify());
+        });
+        self.group_header_focus
+            .insert(key, (handle.clone(), [on_focus, on_blur]));
+        handle
+    }
+    pub(super) fn project_rail_focus_handle(
+        &mut self,
+        key: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> FocusHandle {
+        if let Some((handle, _)) = self.project_rail_focus.get(&key) {
+            return handle.clone();
+        }
+        let handle = cx.focus_handle();
+        let on_focus = cx.on_focus(&handle, window, |this, _, cx| {
+            this.projects_frame.update(cx, |_, cx| cx.notify());
+        });
+        let on_blur = cx.on_blur(&handle, window, |this, _, cx| {
+            this.projects_frame.update(cx, |_, cx| cx.notify());
+        });
+        self.project_rail_focus
+            .insert(key, (handle.clone(), [on_focus, on_blur]));
+        handle
+    }
+    fn session_row(&mut self, id: i64, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.session_row_with(id, false, None, window, cx)
     }
     /// SessionCard, dense: `nested` for a session on another's rail; `rail`
     /// for a thread with one under it, and whether it is open.
     fn session_row_with(
-        &self,
+        &mut self,
         id: i64,
         nested: bool,
         rail: Option<(&rails::Rail, bool)>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if let Some(row) = self.rename_row(&session_groups::RenameTarget::Session(id), cx) {
@@ -6607,17 +6837,20 @@ impl Shell {
         let has_badges = work_item.is_some()
             || mode.is_some()
             || self.automation_state.session_automations.contains_key(&id);
-        let session = self.session_metadata(id, cx);
-        let active = self.selected_sessions.contains(&id)
-            || (self.workspace.active == Some(id)
-                && !self.mono_active(cx)
-                && !self.app_view_open());
         let anchor = self
             .session_row_bounds
             .get(&id)
             .cloned()
             .unwrap_or_default();
         self.sidebar_list.track_anchor(anchor.clone());
+        let row_focus = self.session_focus_handle(id, anchor.clone(), compact, window, cx);
+        let archive_focus = self.session_archive_focus_handle(id, window, cx);
+        let row_focused = row_focus.is_focused(window) || archive_focus.is_focused(window);
+        let session = self.session_metadata(id, cx);
+        let active = self.selected_sessions.contains(&id)
+            || (self.workspace.active == Some(id)
+                && !self.mono_active(cx)
+                && !self.app_view_open());
         let draft = session.has_saved_draft();
         let (model, branch, workspace_label) = if compact {
             (SharedString::default(), None, String::new())
@@ -6750,7 +6983,7 @@ impl Shell {
                         .child(icon(glyph, 12.).text_color(color)),
                 )
             });
-        let suffix = self.session_suffix(id, &session, compact, cx);
+        let suffix = self.session_suffix(id, &session, compact, &archive_focus, row_focused, cx);
         let body = if compact {
             div()
                 .w_full()
@@ -6839,6 +7072,9 @@ impl Shell {
             .id(("sidebar-session", id as usize))
             .debug_selector(move || format!("sidebar-session-{id}"))
             .group("session-row")
+            .track_focus(&row_focus)
+            .tab_index(0)
+            .focus_visible(|s| s.border_1().border_color(crate::theme::accent_color()))
             .role(Role::Button)
             .aria_label(session.display_title())
             .aria_description(format!(
@@ -6931,6 +7167,7 @@ impl Shell {
         &self,
         id: i64,
         session: &session_loading::Metadata<'_>,
+        archive_focus: &FocusHandle,
         cx: &Context<Self>,
     ) -> AnyElement {
         use crate::swarm::Tip;
@@ -6938,6 +7175,14 @@ impl Shell {
         div()
             .id(("archive-session", id as usize))
             .debug_selector(move || format!("archive-session-{id}"))
+            .track_focus(archive_focus)
+            .tab_index(0)
+            .focus_visible(|s| {
+                s.opacity(1.)
+                    .bg(content(0.1))
+                    .border_1()
+                    .border_color(crate::theme::accent_color())
+            })
             .role(Role::Button)
             .aria_label(if session.summary.archived {
                 tr_fmt("Unarchive {title}", &[("title", &session.display_title())])
@@ -6991,14 +7236,16 @@ impl Shell {
         id: i64,
         session: &session_loading::Metadata<'_>,
         compact: bool,
+        archive_focus: &FocusHandle,
+        row_focused: bool,
         cx: &Context<Self>,
     ) -> AnyElement {
         let detailed = !compact;
         if self.is_detached(id) && !session.needs_approval() && !session.responding() {
             return icon("external-link", 13.).into_any_element();
         }
-        if self.session_hover == Some(id) {
-            return self.session_archive_button(id, session, cx);
+        if self.session_hover == Some(id) || row_focused {
+            return self.session_archive_button(id, session, archive_focus, cx);
         }
         div()
             .flex_shrink_0()
@@ -7414,13 +7661,18 @@ impl Shell {
             })
             .when_some(self.session_preview.as_ref(), |d, preview| {
                 let id = preview.id;
+                let weak = cx.entity().downgrade();
                 d.child(
                     popover("session-preview", Anchor::Slot(preview.anchor.clone()))
                         .side(Side::Right)
                         .gap(8.)
                         .width(260.)
                         .max_height(440.)
+                        .allow_outside_press()
                         .track(preview.surface.clone())
+                        .on_dismiss(move |_, cx| {
+                            let _ = weak.update(cx, |this, cx| this.dismiss_preview(cx));
+                        })
                         .child(
                             div()
                                 .id("session-preview-content")
@@ -7428,18 +7680,7 @@ impl Shell {
                                 .max_h(px(438.))
                                 .overflow_y_scroll()
                                 .on_hover(cx.listener(move |this, hovered, window, cx| {
-                                    if this
-                                        .session_preview
-                                        .as_ref()
-                                        .is_none_or(|preview| preview.id != id)
-                                    {
-                                        return;
-                                    }
-                                    if *hovered {
-                                        this.preview_close = None;
-                                    } else {
-                                        this.schedule_preview_close(window, cx);
-                                    }
+                                    this.hover_preview_surface(id, *hovered, window, cx);
                                 }))
                                 .child(self.sessions.get(&preview.id).map_or_else(
                                     || {
@@ -9307,6 +9548,9 @@ impl Render for Shell {
             .aria_label("Natsu")
             .key_context("Workspace")
             .track_focus(&self.focus)
+            .capture_key_down(|event, window, cx| {
+                crate::popover::capture_escape_key_down(event, window, cx);
+            })
             .capture_key_up(cx.listener(|this, _, _, _| this.archive_shortcut_held = false))
             .on_action(cx.listener(|this, _: &ArchiveSession, window, cx| {
                 this.archive_active_session(window, cx)
@@ -9775,7 +10019,7 @@ mod tests {
             .update(cx, |shell, _, _| {
                 assert!(shell.session_preview.is_some());
                 assert!(
-                    shell.preview_close.is_none(),
+                    !shell.preview_popover.is_closing(),
                     "entering the card cancels the close timer"
                 );
             })
