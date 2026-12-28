@@ -206,11 +206,16 @@ fn quote_diff_lines(lines: &[Line]) -> String {
 
 /// formatDiffComment: a quoted line and the comment, for the composer.
 pub fn format_comment(path: &str, line: &Line, comment: &str) -> String {
-    format_range_comment(path, std::slice::from_ref(line), comment)
+    format_range_comment(path, std::slice::from_ref(line), comment, false)
 }
 
-/// Formats a comment attached to one or more contiguous diff lines.
-pub fn format_range_comment(path: &str, lines: &[Line], comment: &str) -> String {
+/// Says that a location and its code no longer match the file.
+const OUTDATED: &str =
+    " (outdated: the code changed after this comment was written; the line numbers and code are from then)";
+
+/// Formats a comment attached to one or more contiguous diff lines. `outdated`:
+/// the lines are no longer in the file as quoted.
+pub fn format_range_comment(path: &str, lines: &[Line], comment: &str, outdated: bool) -> String {
     if lines.is_empty() {
         return String::new();
     }
@@ -222,7 +227,8 @@ pub fn format_range_comment(path: &str, lines: &[Line], comment: &str) -> String
     let deleted = deleted_marker(lines);
     let location = comment_range_location(path, lines).replace('`', "\\`");
     let quoted = quote_diff_lines(lines);
-    format!("Diff comment on `{location}`{deleted}:\n\n{quoted}\n\n{body}")
+    let outdated = if outdated { OUTDATED } else { "" };
+    format!("Diff comment on `{location}`{deleted}{outdated}:\n\n{quoted}\n\n{body}")
 }
 
 /// One queued diff review annotation to include in a batched prompt.
@@ -231,6 +237,8 @@ pub struct DiffComment<'a> {
     pub path: &'a str,
     pub lines: &'a [Line],
     pub body: &'a str,
+    /// The lines are no longer in the file as quoted.
+    pub outdated: bool,
 }
 
 /// Groups queued diff annotations by file path and joins them into one
@@ -275,7 +283,10 @@ pub fn format_comment_batch(comments: &[DiffComment<'_>]) -> String {
             let location = comment_range_location(item.path, item.lines).replace('`', "\\`");
             let deleted = deleted_marker(item.lines);
             let quoted = quote_diff_lines(item.lines);
-            block.push_str(&format!("\n\n- `{location}`{deleted}:\n{quoted}\n\n{body}"));
+            let outdated = if item.outdated { OUTDATED } else { "" };
+            block.push_str(&format!(
+                "\n\n- `{location}`{deleted}{outdated}:\n{quoted}\n\n{body}"
+            ));
         }
         sections.push(block);
     }
@@ -764,7 +775,7 @@ mod tests {
             "src/lib.rs:10-11"
         );
         assert_eq!(
-            format_range_comment("src/lib.rs", &added_range, "Combine these."),
+            format_range_comment("src/lib.rs", &added_range, "Combine these.", false),
             "Diff comment on `src/lib.rs:10-11`:\n\n> +let x = 1;\n> +let y = 2;\n\nCombine these."
         );
 
@@ -789,10 +800,16 @@ mod tests {
             "src/lib.rs:4-5"
         );
         assert_eq!(
-            format_range_comment("src/lib.rs", &deleted_range, "Keep these."),
+            format_range_comment("src/lib.rs", &deleted_range, "Keep these.", false),
             "Diff comment on `src/lib.rs:4-5` (deleted lines):\n\n> -old_a();\n> -old_b();\n\nKeep these."
         );
-        assert_eq!(format_range_comment("src/lib.rs", &[], "Empty"), "");
+        assert_eq!(format_range_comment("src/lib.rs", &[], "Empty", false), "");
+        assert_eq!(
+            format_range_comment("src/lib.rs", &deleted_range, "Keep these.", true),
+            format!(
+                "Diff comment on `src/lib.rs:4-5` (deleted lines){OUTDATED}:\n\n> -old_a();\n> -old_b();\n\nKeep these."
+            )
+        );
     }
     #[test]
     fn comment_batch_groups_by_file_in_deterministic_order() {
@@ -831,21 +848,25 @@ mod tests {
                 path: "src/a.rs",
                 lines: &a_lines_1,
                 body: "Combine bindings.",
+                outdated: false,
             },
             DiffComment {
                 path: "src/b.rs",
                 lines: &b_lines,
                 body: "Handle error case.",
+                outdated: false,
             },
             DiffComment {
                 path: "src/a.rs",
                 lines: &a_lines_2,
                 body: "  Why removed?\r\n",
+                outdated: false,
             },
             DiffComment {
                 path: "src/ignored.rs",
                 lines: &b_lines,
                 body: "   ",
+                outdated: false,
             },
         ]);
         let expected = "\
@@ -872,6 +893,18 @@ Why removed?
 Handle error case.";
         assert_eq!(batch, expected);
         assert_eq!(format_comment_batch(&[]), "");
+        let outdated = format_comment_batch(&[DiffComment {
+            path: "src/b.rs",
+            lines: &b_lines,
+            body: "Handle error case.",
+            outdated: true,
+        }]);
+        assert!(
+            outdated.contains(&format!(
+                "- `src/b.rs:4`{OUTDATED}:\n>  return ok;\n\nHandle"
+            )),
+            "{outdated}"
+        );
     }
     #[test]
     fn columns_count_tabs_and_wide_characters() {

@@ -853,6 +853,7 @@ impl Shell {
             self.preview_close = None;
         }
         self.take_detached(id, cx);
+        crate::diff_view::forget(&crate::diff_view::DraftOwner::Session(id), cx);
         self.sessions.remove(&id);
         self.session_summaries.remove(&id);
         self.draft_sessions.remove(&id);

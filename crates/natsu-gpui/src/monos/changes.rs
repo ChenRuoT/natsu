@@ -415,11 +415,13 @@ impl Monos {
         };
         let review = surface.review.clone().unwrap_or_else(|| {
             cx.new(|cx| {
-                crate::review::ReviewPane::new(
+                let mut pane = crate::review::ReviewPane::new(
                     surface.git.clone(),
                     crate::review::ReviewState::default(),
                     cx,
-                )
+                );
+                pane.owned_by(crate::diff_view::DraftOwner::Mono(key.0.clone()), cx);
+                pane
             })
         });
         if surface.review.is_none() {

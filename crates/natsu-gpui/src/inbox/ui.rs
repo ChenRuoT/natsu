@@ -3147,6 +3147,58 @@ mod tests {
             .unwrap();
     }
     #[gpui::test]
+    fn queued_comments_stay_with_their_pull_request(cx: &mut TestAppContext) {
+        let window = fixture(cx);
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, cx| {
+                    let diff = |inbox: &Inbox, text: &str, cx: &mut Context<Inbox>| {
+                        let unified = natsu_core::diff::build_unified_file("old\n", text, 3);
+                        let file = crate::diff_view::DiffFile {
+                            id: "a.rs".into(),
+                            path: "a.rs".into(),
+                            label: "a.rs".into(),
+                            binary: false,
+                            too_large: false,
+                            empty_message: None,
+                            additions: unified.additions,
+                            deletions: unified.deletions,
+                            blocks: std::sync::Arc::new(unified.blocks),
+                            can_stage: false,
+                            can_discard: false,
+                            can_stage_hunk: false,
+                        };
+                        inbox
+                            .diff_view
+                            .update(cx, |view, cx| view.set_files(vec![file], cx));
+                    };
+                    let queued = |inbox: &Inbox, cx: &Context<Inbox>| {
+                        inbox.diff_view.read(cx).queued_for_test()
+                    };
+                    inbox.selected = Some("pr-a".into());
+                    inbox.reset_detail(cx);
+                    diff(inbox, "new\n", cx);
+                    inbox
+                        .diff_view
+                        .update(cx, |view, _| view.queue_for_test("about A"));
+
+                    inbox.selected = Some("pr-b".into());
+                    inbox.reset_detail(cx);
+                    diff(inbox, "new\n", cx);
+                    assert!(queued(inbox, cx).is_empty());
+
+                    inbox.deselect(cx);
+                    assert!(queued(inbox, cx).is_empty());
+
+                    inbox.selected = Some("pr-a".into());
+                    inbox.reset_detail(cx);
+                    diff(inbox, "new\n", cx);
+                    assert_eq!(queued(inbox, cx), ["about A"]);
+                });
+            })
+            .unwrap();
+    }
+    #[gpui::test]
     fn long_discussion_materializes_only_viewport_comments_and_reply_focus_reaches_composer(
         cx: &mut TestAppContext,
     ) {

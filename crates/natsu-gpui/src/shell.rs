@@ -2107,8 +2107,10 @@ impl Shell {
     ) -> Entity<crate::review::ReviewPane> {
         use crate::review::ReviewEvent;
         let git = self.git.clone();
+        let owner = crate::diff_view::DraftOwner::Session(self.workspace.session_for_pane(id));
         let review = cx.new(|cx| {
             let mut pane = crate::review::ReviewPane::new(git, state, cx);
+            pane.owned_by(owner, cx);
             pane.pane_draggable = true;
             pane
         });

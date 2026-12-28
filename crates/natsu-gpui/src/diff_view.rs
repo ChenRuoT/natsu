@@ -27,6 +27,9 @@ use std::{
     sync::Arc,
 };
 
+mod drafts;
+pub(crate) use drafts::{DraftKey, DraftOwner, forget, unsent};
+
 pub(crate) const FILE_HEADER: f32 = 40.;
 const LINE: f32 = 20.;
 const HUNK: f32 = 28.;
@@ -295,7 +298,10 @@ pub(crate) struct QueuedAnnotation {
     pub(crate) path: String,
     pub(crate) lines: Vec<Line>,
     pub(crate) body: String,
+    /// The code changed and could not be found again; `lines` are the old ones.
     pub(crate) stale: bool,
+    /// The lines' text was in one place only when last seen.
+    sole: bool,
     pub(crate) anchor_row: Option<usize>,
 }
 
@@ -303,6 +309,8 @@ struct Comment {
     file_id: SharedString,
     path: String,
     lines: Vec<Line>,
+    stale: bool,
+    sole: bool,
     anchor_row: Option<usize>,
     anchor: AnchorSlot,
     input: gpui::Entity<Input>,
@@ -312,6 +320,8 @@ struct Comment {
 
 pub(crate) struct DiffView {
     files: Vec<DiffFile>,
+    /// False until the first file list arrives, also after `unload`.
+    files_known: bool,
     by_id: HashMap<SharedString, usize>,
     open: HashSet<SharedString>,
     known: HashSet<SharedString>,
@@ -346,12 +356,15 @@ pub(crate) struct DiffView {
     selection_drag: bool,
     last_clicked_row: Option<(usize, usize, usize)>,
     comment: Option<Comment>,
+    /// Whose comments `queued` are, and for which diff.
+    draft_key: Option<DraftKey>,
     queued: Vec<QueuedAnnotation>,
     next_annotation_id: u64,
     queue_open: bool,
     queue_anchor: AnchorSlot,
     action_slots: HashMap<usize, AnchorSlot>,
     focus: FocusHandle,
+    _release: Subscription,
 }
 impl EventEmitter<DiffEvent> for DiffView {}
 impl Focusable for DiffView {
@@ -373,6 +386,7 @@ impl DiffView {
         });
         Self {
             files: Vec::new(),
+            files_known: false,
             by_id: HashMap::new(),
             open: HashSet::new(),
             known: HashSet::new(),
@@ -405,13 +419,22 @@ impl DiffView {
             selection_drag: false,
             last_clicked_row: None,
             comment: None,
+            draft_key: None,
             queued: Vec::new(),
             next_annotation_id: 1,
             queue_open: false,
             queue_anchor: AnchorSlot::default(),
             action_slots: HashMap::new(),
             focus: cx.focus_handle(),
+            _release: Self::register(cx),
         }
+    }
+
+    /// Another diff is about to load here. Until it does, nothing is known
+    /// about the lines that comments are on.
+    pub(crate) fn unload(&mut self, cx: &mut Context<Self>) {
+        self.set_files(Vec::new(), cx);
+        self.files_known = false;
     }
 
     /// New file models. Folds a user made survive; files that appear open.
@@ -421,7 +444,11 @@ impl DiffView {
                 .iter()
                 .zip(&self.files)
                 .all(|(a, b)| a.id == b.id && a.same_content(b));
+        let first = !std::mem::replace(&mut self.files_known, true);
         if unchanged {
+            if first {
+                self.reconcile_queue();
+            }
             return;
         }
         let ids: HashSet<SharedString> = files.iter().map(|f| f.id.clone()).collect();
@@ -535,6 +562,7 @@ impl DiffView {
         self.selection_drag = false;
         self.last_clicked_row = None;
         self.reconcile_queue();
+        self.reconcile_comment();
         self.list.reset(self.rows.len());
         if self.pending.is_some() {
             self.apply_pending(cx);
@@ -844,71 +872,6 @@ impl DiffView {
         tokens.as_ref()?.get(block)?.get(line).map(Vec::as_slice)
     }
 
-    fn line_matches(expected: &Line, actual: &Line) -> bool {
-        if expected.kind != actual.kind || expected.text != actual.text {
-            return false;
-        }
-        if expected.kind == LineKind::Del {
-            expected.old_number == actual.old_number
-        } else {
-            expected.new_number == actual.new_number
-        }
-    }
-
-    fn reconcile_queue(&mut self) {
-        for ann in &mut self.queued {
-            let found_file = self
-                .files
-                .iter()
-                .enumerate()
-                .find(|(_, f)| f.id == ann.file_id || f.path == ann.path);
-            let Some((file_ix, file)) = found_file else {
-                ann.stale = true;
-                ann.anchor_row = None;
-                continue;
-            };
-            if ann.lines.is_empty() {
-                ann.stale = true;
-                ann.anchor_row = None;
-                continue;
-            }
-            let mut matched = None;
-            'blocks: for (block_ix, block) in file.blocks.iter().enumerate() {
-                let Block::Hunk { lines, .. } = block else {
-                    continue;
-                };
-                if lines.len() < ann.lines.len() {
-                    continue;
-                }
-                for start in 0..=lines.len() - ann.lines.len() {
-                    if ann
-                        .lines
-                        .iter()
-                        .zip(&lines[start..start + ann.lines.len()])
-                        .all(|(e, a)| Self::line_matches(e, a))
-                    {
-                        matched = Some((block_ix, start + ann.lines.len() - 1));
-                        break 'blocks;
-                    }
-                }
-            }
-            if let Some((block_ix, end_line_ix)) = matched {
-                ann.stale = false;
-                ann.anchor_row = self.rows.iter().position(|r| {
-                    r.file == file_ix
-                        && matches!(
-                            r.kind,
-                            RowKind::Line { block, line, .. }
-                            if block == block_ix && line == end_line_ix
-                        )
-                });
-            } else {
-                ann.stale = true;
-                ann.anchor_row = None;
-            }
-        }
-    }
-
     fn clamp_row_to_hunk(&self, anchor_row: usize, target_row: usize) -> usize {
         let Some(anchor) = self.rows.get(anchor_row) else {
             return anchor_row;
@@ -1162,12 +1125,15 @@ impl DiffView {
             file_id,
             path,
             lines,
+            stale: false,
+            sole: false,
             anchor_row,
             anchor,
             input,
             editing_id,
             _events: events,
         });
+        self.reconcile_comment();
         cx.notify();
     }
 
@@ -1200,6 +1166,7 @@ impl DiffView {
             &comment.path,
             &comment.lines,
             &comment.input.read(cx).content,
+            comment.stale,
         );
         if text.is_empty() {
             return;
@@ -1237,13 +1204,15 @@ impl DiffView {
             path: comment.path.clone(),
             lines: comment.lines.clone(),
             body,
-            stale: false,
+            stale: comment.stale,
+            sole: comment.sole,
             anchor_row: comment.anchor_row,
         };
         self.queued.push(ann);
         self.comment = None;
         self.selection = None;
         self.reconcile_queue();
+        self.share_queue(cx);
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -1268,6 +1237,7 @@ impl DiffView {
         if let Some(ann) = self.queued.iter_mut().find(|a| a.id == edit_id) {
             ann.body = body;
         }
+        self.share_queue(cx);
         self.comment = None;
         self.selection = None;
         window.focus(&self.focus, cx);
@@ -1282,6 +1252,7 @@ impl DiffView {
         if self.queued.is_empty() {
             self.queue_open = false;
         }
+        self.share_queue(cx);
         cx.notify();
     }
 
@@ -1295,6 +1266,7 @@ impl DiffView {
         {
             self.comment = None;
         }
+        self.share_queue(cx);
         cx.notify();
     }
 
@@ -1303,16 +1275,10 @@ impl DiffView {
         indices.sort_by(|&a, &b| {
             let ann_a = &self.queued[a];
             let ann_b = &self.queued[b];
-            let file_a = self
-                .files
-                .iter()
-                .position(|f| f.id == ann_a.file_id || f.path == ann_a.path)
-                .unwrap_or(usize::MAX);
-            let file_b = self
-                .files
-                .iter()
-                .position(|f| f.id == ann_b.file_id || f.path == ann_b.path)
-                .unwrap_or(usize::MAX);
+            let file = |ann: &QueuedAnnotation| {
+                self.file_of(&ann.file_id, &ann.path).unwrap_or(usize::MAX)
+            };
+            let (file_a, file_b) = (file(ann_a), file(ann_b));
             let line_num = |ann: &QueuedAnnotation| {
                 ann.lines
                     .first()
@@ -1345,6 +1311,7 @@ impl DiffView {
                     path: &ann.path,
                     lines: &ann.lines,
                     body: &ann.body,
+                    outdated: ann.stale,
                 }
             })
             .collect();
@@ -1361,6 +1328,7 @@ impl DiffView {
         {
             self.comment = None;
         }
+        self.share_queue(cx);
         cx.emit(DiffEvent::Comment(text));
         cx.notify();
     }
@@ -1394,6 +1362,7 @@ impl DiffView {
         let has_queued = queued_count > 0;
         let any_stale = self.queued.iter().any(|a| a.stale);
         let accent = accent_color();
+        let target = self.target();
         div()
             .id("diff-tools")
             .role(Role::Toolbar)
@@ -1483,13 +1452,15 @@ impl DiffView {
                                 .text_color(content(0.6))
                                 .hover(|s| s.bg(content(0.06)).text_color(content(0.95)))
                                 .child(tr("Clear all"))
-                                .on_click(cx.listener(|this, _, _, cx| this.clear_queue(cx))),
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.confirm_clear(window, cx)
+                                })),
                         )
                         .child(
                             div()
                                 .id("send-all-annotations")
                                 .role(Role::Button)
-                                .aria_label(tr("Send all annotations"))
+                                .aria_label(target.all())
                                 .h(px(24.))
                                 .px(px(8.))
                                 .flex()
@@ -1502,10 +1473,10 @@ impl DiffView {
                                 .text_color(crate::theme::background_base())
                                 .hover(|s| s.opacity(0.85))
                                 .child(
-                                    icon("mono-send", 12.)
+                                    icon(target.icon(), 12.)
                                         .text_color(crate::theme::background_base()),
                                 )
-                                .child(tr("Send all annotations"))
+                                .child(target.all())
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.send_all_annotations(cx)),
                                 ),
@@ -2202,12 +2173,11 @@ impl Render for DiffView {
         let weak = cx.weak_entity();
         let sticky = self.sticky_header(cx);
         let comment = self.comment.as_ref().map(|c| {
-            let location = diff::comment_range_location(&c.path, &c.lines);
+            let location = drafts::location(&c.path, &c.lines);
             let can_add = !c.input.read(cx).content.trim().is_empty();
             let editing_id = c.editing_id;
-            let is_stale = editing_id
-                .and_then(|id| self.queued.iter().find(|a| a.id == id))
-                .is_some_and(|a| a.stale);
+            let target = self.target();
+            let is_stale = c.stale;
             popover(
                 "diff-comment",
                 crate::popover::Anchor::Slot(c.anchor.clone()),
@@ -2233,16 +2203,7 @@ impl Render for DiffView {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family(crate::fonts::mono())
-                                    .text_size(px(11.))
-                                    .text_color(content(0.55))
-                                    .child(location),
-                            )
+                            .child(location.text_color(content(0.55)))
                             .when(is_stale, |d| {
                                 d.child(
                                     div()
@@ -2355,7 +2316,7 @@ impl Render for DiffView {
                                         div()
                                             .id("send-comment-now")
                                             .role(Role::Button)
-                                            .aria_label(tr("Send now"))
+                                            .aria_label(target.one())
                                             .h(px(28.))
                                             .flex()
                                             .items_center()
@@ -2375,7 +2336,7 @@ impl Render for DiffView {
                                                     this.send_comment_now(window, cx)
                                                 }))
                                             })
-                                            .child(tr("Send now")),
+                                            .child(target.one()),
                                     )
                                     .child(
                                         div()
@@ -2412,6 +2373,7 @@ impl Render for DiffView {
         });
         let queue_popover = self.queue_open.then(|| {
             let order = self.ordered_queue_indices();
+            let target = self.target();
             let has_queued = !order.is_empty();
             popover(
                 "diff-review-queue-popover",
@@ -2479,7 +2441,7 @@ impl Render for DiffView {
                                 let ann = &self.queued[i];
                                 let ann_id = ann.id;
                                 let stale = ann.stale;
-                                let location = diff::comment_range_location(&ann.path, &ann.lines);
+                                let location = drafts::location(&ann.path, &ann.lines);
                                 let preview = ann.body.clone();
                                 div()
                                     .id(("queued-item", ann_id as usize))
@@ -2500,16 +2462,7 @@ impl Render for DiffView {
                                             .flex()
                                             .items_center()
                                             .gap(px(6.))
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .truncate()
-                                                    .font_family(crate::fonts::mono())
-                                                    .text_size(px(11.))
-                                                    .text_color(content(0.75))
-                                                    .child(location),
-                                            )
+                                            .child(location.text_color(content(0.75)))
                                             .when(stale, |d| {
                                                 d.child(
                                                     div()
@@ -2566,7 +2519,7 @@ impl Render for DiffView {
                                                 .text_size(px(10.))
                                                 .text_color(warning_ink().opacity(0.9))
                                                 .child(tr(
-                                                    "Line changed or file removed since annotation was added",
+                                                    "The code changed. This comment goes out marked as outdated, with the code it was written on.",
                                                 )),
                                         )
                                     })
@@ -2606,14 +2559,14 @@ impl Render for DiffView {
                                         })
                                         .child(tr("Clear all"))
                                         .on_click(
-                                            cx.listener(|this, _, _, cx| this.clear_queue(cx)),
+                                            cx.listener(|this, _, window, cx| this.confirm_clear(window, cx)),
                                         ),
                                 )
                                 .child(
                                     div()
                                         .id("popover-send-all")
                                         .role(Role::Button)
-                                        .aria_label(tr("Send all annotations"))
+                                        .aria_label(target.all())
                                         .h(px(26.))
                                         .px(px(10.))
                                         .flex()
@@ -2626,10 +2579,10 @@ impl Render for DiffView {
                                         .text_color(crate::theme::background_base())
                                         .hover(|s| s.opacity(0.85))
                                         .child(
-                                            icon("mono-send", 12.)
+                                            icon(target.icon(), 12.)
                                                 .text_color(crate::theme::background_base()),
                                         )
-                                        .child(tr("Send all annotations"))
+                                        .child(target.all())
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.send_all_annotations(cx)
                                         })),
@@ -3269,5 +3222,324 @@ mod tests {
             .unwrap();
         // Rendering with both attached and stale annotations must not panic.
         visual.run_until_parked();
+    }
+
+    /// A window with one diff view, and what it sent.
+    fn commented(
+        cx: &mut gpui::TestAppContext,
+    ) -> (
+        gpui::WindowHandle<DiffView>,
+        Rc<std::cell::RefCell<Vec<String>>>,
+    ) {
+        let sent: Rc<std::cell::RefCell<Vec<String>>> = Rc::default();
+        let log = sent.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                let view = cx.new(DiffView::new);
+                cx.subscribe(&view, move |_, event: &DiffEvent, _| {
+                    if let DiffEvent::Comment(text) = event {
+                        log.borrow_mut().push(text.clone());
+                    }
+                })
+                .detach();
+                view
+            })
+            .unwrap()
+        });
+        (window, sent)
+    }
+    /// Queue a comment on the new line that reads `code`.
+    fn queue_on(
+        view: &mut DiffView,
+        code: &str,
+        note: &str,
+        window: &mut Window,
+        cx: &mut Context<DiffView>,
+    ) {
+        let row = view
+            .rows
+            .iter()
+            .position(|row| match row.kind {
+                RowKind::Line { block, line, .. } => {
+                    let line = &view.files[row.file].blocks[block].lines()[line];
+                    line.kind != LineKind::Del && line.text == code
+                }
+                _ => false,
+            })
+            .unwrap();
+        view.start_line_selection(row, false, window, cx);
+        view.finish_line_selection_drag(window, cx);
+        view.comment
+            .as_ref()
+            .unwrap()
+            .input
+            .update(cx, |input, cx| input.set_text(note.into(), cx));
+        view.queue_comment(window, cx);
+    }
+    fn key(owner: DraftOwner) -> Option<DraftKey> {
+        Some(DraftKey {
+            owner,
+            source: "changes".into(),
+        })
+    }
+    fn notes(view: &DiffView) -> Vec<&str> {
+        view.queued.iter().map(|q| q.body.as_str()).collect()
+    }
+
+    #[gpui::test]
+    fn queued_comments_belong_to_their_owner(cx: &mut gpui::TestAppContext) {
+        let (window, sent) = commented(cx);
+        let a = key(DraftOwner::Session(1));
+        let b = key(DraftOwner::Session(2));
+        let mono = key(DraftOwner::Mono("m".into()));
+        window
+            .update(cx, |view, window, cx| {
+                view.set_draft_key(a.clone(), cx);
+                view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+                queue_on(view, "TWO", "for chat A", window, cx);
+                // The same view, reused by chat B and by a Mono.
+                view.set_draft_key(None, cx);
+                assert!(view.queued.is_empty());
+            })
+            .unwrap();
+        cx.update(|cx| assert_eq!(unsent(cx), 1, "a closed diff's comments still count"));
+        window
+            .update(cx, |view, window, cx| {
+                view.set_draft_key(b.clone(), cx);
+                assert!(view.queued.is_empty());
+                view.send_all_annotations(cx);
+                queue_on(view, "TWO", "for chat B", window, cx);
+                view.set_draft_key(mono.clone(), cx);
+                assert!(view.queued.is_empty());
+                view.set_draft_key(a.clone(), cx);
+                assert_eq!(notes(view), ["for chat A"]);
+                assert!(view.queued[0].anchor_row.is_some());
+                view.send_all_annotations(cx);
+            })
+            .unwrap();
+        // Deleting chat B deletes its comments.
+        cx.update(|cx| {
+            assert_eq!(unsent(cx), 1);
+            forget(&DraftOwner::Session(2), cx);
+            assert_eq!(unsent(cx), 0);
+        });
+        window
+            .update(cx, |view, _, cx| {
+                view.set_draft_key(b.clone(), cx);
+                assert!(view.queued.is_empty());
+            })
+            .unwrap();
+        let sent = sent.borrow();
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].contains("for chat A") && !sent[0].contains("chat B"));
+    }
+
+    #[gpui::test]
+    fn views_of_one_diff_share_their_comments(cx: &mut gpui::TestAppContext) {
+        // A file's editor keeps such a view hidden behind it.
+        let a = key(DraftOwner::Session(1));
+        let hidden = cx.new(DiffView::new);
+        hidden.update(cx, |view, cx| view.set_draft_key(a.clone(), cx));
+        let (window, _) = commented(cx);
+        window
+            .update(cx, |view, window, cx| {
+                view.set_draft_key(a.clone(), cx);
+                view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+                queue_on(view, "TWO", "first", window, cx);
+                queue_on(view, "one", "second", window, cx);
+                view.remove_annotation(view.queued[1].id, cx);
+            })
+            .unwrap();
+        hidden.read_with(cx, |view, _| assert_eq!(notes(view), ["first"]));
+        cx.update(|cx| assert_eq!(unsent(cx), 1, "counted once"));
+        // Closing one of them and opening the diff again brings them back.
+        window
+            .update(cx, |view, _, cx| {
+                view.set_draft_key(None, cx);
+                assert!(view.queued.is_empty());
+                view.set_draft_key(a.clone(), cx);
+                assert_eq!(notes(view), ["first"]);
+                assert!(!view.queued[0].stale);
+                view.send_all_annotations(cx);
+            })
+            .unwrap();
+        hidden.read_with(cx, |view, _| assert!(view.queued.is_empty()));
+        cx.update(|cx| assert_eq!(unsent(cx), 0));
+    }
+
+    #[gpui::test]
+    fn a_dropped_view_leaves_its_comments_to_the_next_one(cx: &mut gpui::TestAppContext) {
+        let a = key(DraftOwner::Session(1));
+        let first = cx.new(DiffView::new);
+        first.update(cx, |view, cx| {
+            view.set_draft_key(a.clone(), cx);
+            view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+            view.queue_for_test("kept");
+        });
+        cx.update(|_| drop(first));
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(unsent(cx), 1));
+        let next = cx.new(DiffView::new);
+        next.update(cx, |view, cx| {
+            view.set_draft_key(a.clone(), cx);
+            assert_eq!(notes(view), ["kept"]);
+            // Nothing is known about the lines before the diff is read.
+            assert!(!view.queued[0].stale);
+            view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+            assert!(!view.queued[0].stale && view.queued[0].anchor_row.is_some());
+        });
+    }
+
+    #[gpui::test]
+    fn moved_lines_get_their_new_numbers_and_changed_ones_are_sent_as_outdated(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (window, sent) = commented(cx);
+        window
+            .update(cx, |view, window, cx| {
+                let old = "one\ntwo\nthree\n";
+                view.set_files(
+                    vec![file(
+                        "a.rs",
+                        old,
+                        "one\nlet moved = 2;\nlet edited = 3;\n}\n",
+                    )],
+                    cx,
+                );
+                queue_on(view, "let moved = 2;", "moved", window, cx);
+                queue_on(view, "let edited = 3;", "edited", window, cx);
+                queue_on(view, "}", "brace", window, cx);
+                // Two lines come in above; one commented line is rewritten, and
+                // the brace could now be either of two.
+                view.set_files(
+                    vec![file(
+                        "a.rs",
+                        old,
+                        "one\nnew a\n}\nlet moved = 2;\nlet edited = 33;\n}\n",
+                    )],
+                    cx,
+                );
+                let state: Vec<_> = view
+                    .queued
+                    .iter()
+                    .map(|q| (q.stale, q.lines[0].new_number))
+                    .collect();
+                assert_eq!(state, [(false, Some(4)), (true, Some(3)), (true, Some(4))]);
+                view.send_all_annotations(cx);
+            })
+            .unwrap();
+        let sent = sent.borrow();
+        let item = |note: &str| {
+            sent[0]
+                .split("\n- ")
+                .find(|part| part.contains(note))
+                .unwrap()
+        };
+        assert!(item("\nmoved").contains("a.rs:4`") || item("moved").starts_with("`/r/a.rs:4`"));
+        assert!(!item("let moved").contains("outdated"));
+        let edited = item("let edited = 3;");
+        assert!(edited.starts_with("`/r/a.rs:3` (outdated"), "{edited}");
+        assert!(edited.contains("edited"));
+        assert!(item("brace").contains("(outdated"));
+    }
+
+    #[gpui::test]
+    fn a_comment_being_written_is_marked_outdated_too(cx: &mut gpui::TestAppContext) {
+        let (window, sent) = commented(cx);
+        window
+            .update(cx, |view, window, cx| {
+                view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+                let row = view.rows.len() - 1;
+                view.start_line_selection(row, false, window, cx);
+                view.finish_line_selection_drag(window, cx);
+                let input = view.comment.as_ref().unwrap().input.clone();
+                input.update(cx, |input, cx| input.set_text("why?".into(), cx));
+                view.set_files(vec![file("a.rs", "one\ntwo\n", "one\n2\n")], cx);
+                view.send_comment_now(window, cx);
+            })
+            .unwrap();
+        let sent = sent.borrow();
+        assert!(
+            sent[0].contains("(outdated") && sent[0].contains("> +TWO"),
+            "{sent:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn clearing_the_queue_asks_and_cancel_keeps_it(cx: &mut gpui::TestAppContext) {
+        let (window, _) = commented(cx);
+        window
+            .update(cx, |view, window, cx| {
+                view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+                queue_on(view, "TWO", "note", window, cx);
+            })
+            .unwrap();
+        for (answer, left) in [("Cancel", 1), ("Clear all", 0)] {
+            window
+                .update(cx, |view, window, cx| view.confirm_clear(window, cx))
+                .unwrap();
+            assert_eq!(cx.pending_prompt().unwrap().0, "Clear all annotations?");
+            cx.simulate_prompt_answer(answer);
+            cx.run_until_parked();
+            window
+                .update(cx, |view, _, _| assert_eq!(view.queued.len(), left))
+                .unwrap();
+        }
+    }
+
+    #[gpui::test]
+    fn buttons_say_where_a_comment_goes(cx: &mut gpui::TestAppContext) {
+        let (window, _) = commented(cx);
+        window
+            .update(cx, |view, _, cx| {
+                let mut labels = |owner| {
+                    view.set_draft_key(key(owner), cx);
+                    (view.target().one(), view.target().all())
+                };
+                assert_eq!(
+                    labels(DraftOwner::Session(1)),
+                    ("Add to chat", "Add all to chat")
+                );
+                assert_eq!(
+                    labels(DraftOwner::Mono("m".into())),
+                    ("Send now", "Send all annotations")
+                );
+                assert_eq!(
+                    labels(DraftOwner::Inbox("pr".into())),
+                    ("Add to comment", "Add all to comment")
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_long_path_keeps_its_line_numbers(cx: &mut gpui::TestAppContext) {
+        struct Row(Vec<Line>);
+        impl Render for Row {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .debug_selector(|| "row".into())
+                    .w(px(200.))
+                    .flex()
+                    .child(drafts::location(&"very/long/folder/".repeat(12), &self.0))
+            }
+        }
+        let lines = diff::build_unified_file("one\ntwo\n", "one\nTWO\n", 3).blocks[0]
+            .lines()
+            .iter()
+            .filter(|line| line.kind == LineKind::Add)
+            .cloned()
+            .collect::<Vec<_>>();
+        assert!(!lines.is_empty());
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| cx.new(|_| Row(lines)))
+                .unwrap()
+        });
+        let cx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        cx.refresh().unwrap();
+        let row = cx.debug_bounds("row").unwrap();
+        let numbers = cx.debug_bounds("diff-comment-lines").unwrap();
+        assert!(numbers.size.width > px(5.));
+        assert!(numbers.right() <= row.right() + px(0.5));
     }
 }
