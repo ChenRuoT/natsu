@@ -56,28 +56,6 @@ pub(crate) enum ChangesEvent {
         path: Option<String>,
         staged: bool,
     },
-    /// Ask the session agent to resolve rebase conflicts in `cwd`.
-    ResolveConflicts {
-        cwd: String,
-        files: Vec<String>,
-        base: Option<String>,
-    },
-}
-
-pub(crate) fn conflict_resolution_prompt(files: &[String], base: Option<&str>) -> String {
-    let onto = base
-        .map(str::trim)
-        .filter(|b| !b.is_empty())
-        .map(|b| format!(" onto `{b}`"))
-        .unwrap_or_default();
-    let list = files
-        .iter()
-        .map(|path| format!("- `{path}`"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    format!(
-        "Resolve the Git rebase merge conflicts{onto} in the following file(s):\n\n{list}\n\nInspect the conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`) in each listed file, resolve them carefully preserving the intent of both sides, verify no conflict markers remain, and stage each resolved file explicitly with `git add -- <path>`. Do not run `git rebase --continue` or `git rebase --abort`; finish with a brief summary of how each conflict was resolved."
-    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
@@ -295,9 +273,6 @@ pub(crate) struct Changes {
     pr_request: u64,
     pr_modal: Option<CreatePrModal>,
     pr_modals: u64,
-    rebase: Option<core_git::RebaseStatus>,
-    rebase_request: u64,
-    rebase_error: Option<String>,
     generate_cancel: Option<Arc<AtomicBool>>,
     staged_open: bool,
     changes_open: bool,
@@ -340,9 +315,6 @@ impl Changes {
             pr_request: 0,
             pr_modal: None,
             pr_modals: 0,
-            rebase: None,
-            rebase_request: 0,
-            rebase_error: None,
             generate_cancel: None,
             staged_open: true,
             changes_open: true,
@@ -405,8 +377,6 @@ impl Changes {
             self.amend = None;
             self.pr = None;
             self.pr_branch = None;
-            self.rebase = None;
-            self.rebase_error = None;
             self.selected = None;
             self.message
                 .update(cx, |m, cx| m.set_text(String::new(), cx));
@@ -425,156 +395,7 @@ impl Changes {
             self.pr_branch = branch;
             self.load_pr(cx);
         }
-        self.load_rebase_status(cx);
         self.rebuild(cx);
-    }
-    fn load_rebase_status(&mut self, cx: &mut Context<Self>) {
-        self.rebase_request += 1;
-        let request = self.rebase_request;
-        if self.cwd.is_empty() || self.cwd == "~" {
-            self.rebase = None;
-            return;
-        }
-        let path = PathBuf::from(&self.cwd);
-        let work = cx
-            .background_executor()
-            .spawn(async move { core_git::rebase_status(&path) });
-        cx.spawn(async move |this, cx| {
-            let status = work.await.ok();
-            let _ = this.update(cx, |this, cx| {
-                if this.rebase_request == request {
-                    this.rebase = status.filter(|s| s.in_progress);
-                    if this.rebase.is_none() {
-                        this.rebase_error = None;
-                    }
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-    fn rebase_onto_base(&mut self, base: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy.is_some() || self.cwd.is_empty() || self.cwd == "~" {
-            return;
-        }
-        self.busy = Some("rebase".into());
-        self.rebase_error = None;
-        self.status = None;
-        cx.notify();
-        let path = PathBuf::from(&self.cwd);
-        let target = base.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { core_git::rebase_onto_base(&path, &target) });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, _, cx| {
-                this.busy = None;
-                this.mutated(cx);
-                match result {
-                    Ok(core_git::RebaseOutcome::Completed) => {
-                        this.rebase = None;
-                        this.rebase_error = None;
-                        this.set_status(tr("Rebase complete"), cx);
-                    }
-                    Ok(core_git::RebaseOutcome::Conflicts(status)) => {
-                        this.rebase = Some(status);
-                        this.rebase_error = None;
-                    }
-                    Err(error) => {
-                        this.rebase_error = Some(error);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-    fn rebase_continue(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy.is_some() || self.cwd.is_empty() || self.cwd == "~" {
-            return;
-        }
-        self.busy = Some("rebase-continue".into());
-        self.rebase_error = None;
-        cx.notify();
-        let path = PathBuf::from(&self.cwd);
-        let task = cx
-            .background_executor()
-            .spawn(async move { core_git::rebase_continue(&path) });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, _, cx| {
-                this.busy = None;
-                this.mutated(cx);
-                match result {
-                    Ok(core_git::RebaseOutcome::Completed) => {
-                        this.rebase = None;
-                        this.rebase_error = None;
-                        this.set_status(tr("Rebase complete"), cx);
-                    }
-                    Ok(core_git::RebaseOutcome::Conflicts(status)) => {
-                        this.rebase = Some(status);
-                    }
-                    Err(error) => {
-                        this.rebase_error = Some(error);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-    fn rebase_abort(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy.is_some() || self.cwd.is_empty() || self.cwd == "~" {
-            return;
-        }
-        self.busy = Some("rebase-abort".into());
-        self.rebase_error = None;
-        cx.notify();
-        let path = PathBuf::from(&self.cwd);
-        let task = cx
-            .background_executor()
-            .spawn(async move { core_git::rebase_abort(&path) });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
-            let _ = this.update_in(cx, |this, _, cx| {
-                this.busy = None;
-                this.mutated(cx);
-                match result {
-                    Ok(()) => {
-                        this.rebase = None;
-                        this.rebase_error = None;
-                        this.set_status(tr("Rebase aborted"), cx);
-                    }
-                    Err(error) => {
-                        this.rebase_error = Some(error);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-    fn resolve_conflicts(&mut self, files: Vec<String>, cx: &mut Context<Self>) {
-        if files.is_empty() || self.cwd.is_empty() || self.cwd == "~" {
-            return;
-        }
-        let base = self
-            .rebase
-            .as_ref()
-            .and_then(|r| r.onto.clone())
-            .or_else(|| {
-                self.git
-                    .read(cx)
-                    .index
-                    .as_ref()
-                    .and_then(|i| i.default_branch.clone())
-            });
-        cx.emit(ChangesEvent::ResolveConflicts {
-            cwd: self.cwd.clone(),
-            files,
-            base,
-        });
     }
     fn load_pr(&mut self, cx: &mut Context<Self>) {
         self.pr_request += 1;
@@ -1499,12 +1320,7 @@ impl Changes {
                     .as_ref()
                     .is_some_and(|i| i.remote.is_some() && i.upstream.is_some());
                 let pulling = self.busy.as_deref() == Some("pull");
-                let rebasing = self.busy.as_deref() == Some("rebase");
-                let base_branch = index.as_ref().and_then(|i| i.default_branch.clone());
-                let can_rebase = base_branch.is_some()
-                    && !Self::on_default(index.as_ref())
-                    && !self.rebase.as_ref().is_some_and(|r| r.in_progress);
-                let mut branch_items: Vec<MenuItem> = vec![
+                vec![
                     MenuAction::new(
                         "pull",
                         if pulling {
@@ -1516,21 +1332,7 @@ impl Changes {
                     .icon(if pulling { "loader" } else { "refresh-cw" })
                     .disabled(self.busy.is_some() || !can_pull)
                     .into(),
-                ];
-                if let Some(base) = base_branch {
-                    let label = if rebasing {
-                        tr("Rebasing…").into()
-                    } else {
-                        tr_fmt("Rebase on {base}", &[("base", &base)])
-                    };
-                    branch_items.push(
-                        MenuAction::new("rebase-base", label)
-                            .icon(if rebasing { "loader" } else { "git-merge" })
-                            .disabled(self.busy.is_some() || !can_rebase)
-                            .into(),
-                    );
-                }
-                branch_items
+                ]
             }
             MenuKind::Commit => {
                 let (can_push, can_push_pr) = self.push_options(cx);
@@ -1549,7 +1351,7 @@ impl Changes {
             }
         };
         let (label, width) = match kind {
-            MenuKind::Branch => (tr("Branch actions"), 184.),
+            MenuKind::Branch => (tr("Branch actions"), 144.),
             MenuKind::Commit => (tr("Commit options"), 192.),
         };
         let menu = cx.new(|cx| {
@@ -1565,13 +1367,6 @@ impl Changes {
                 if let MenuEvent::Picked(id, _) = event {
                     match id.as_ref() {
                         "pull" => this.pull(window, cx),
-                        "rebase-base" => {
-                            if let Some(base) =
-                                this.index(cx).and_then(|i| i.default_branch.clone())
-                            {
-                                this.rebase_onto_base(base, window, cx);
-                            }
-                        }
                         "push" => this.commit(true, false, window, cx),
                         "push-pr" => this.commit(true, true, window, cx),
                         "amend" => this.toggle_amend(window, cx),
@@ -1599,256 +1394,6 @@ impl Changes {
             && (self.amend.is_none() || !head_pushed);
         let open_pr = self.pr.as_ref().is_some_and(|p| p.state == "open");
         (can_push, can_push && !open_pr && !Self::on_default(index))
-    }
-
-    fn rebase_panel(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let status = self.rebase.as_ref().filter(|r| r.in_progress);
-        if status.is_none() && self.rebase_error.is_none() {
-            return None;
-        }
-        let busy = self.busy.is_some();
-        let conflicts = status.map(|s| s.conflicts.clone()).unwrap_or_default();
-        let in_progress = status.is_some();
-        let has_conflicts = !conflicts.is_empty();
-        let summary = if has_conflicts {
-            count_text(
-                conflicts.len() as i64,
-                "{count} conflicted file",
-                "{count} conflicted files",
-            )
-        } else {
-            tr("All conflicts resolved").into()
-        };
-        Some(
-            div()
-                .id("changes-rebase-panel")
-                .debug_selector(|| "changes-rebase-panel".into())
-                .flex_shrink_0()
-                .border_b_1()
-                .border_color(stroke())
-                .bg(Hsla::from(rgb(AMBER_400)).opacity(0.08))
-                .p_2()
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .when(in_progress, |d| {
-                    d.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .child(icon("git-merge", 13.).text_color(rgb(AMBER_400)))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(content(0.95))
-                                    .child(tr("Rebase in progress")),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .text_size(px(11.))
-                                    .text_color(rgb(if has_conflicts {
-                                        AMBER_400
-                                    } else {
-                                        DIFF_ADD
-                                    }))
-                                    .child(summary),
-                            ),
-                    )
-                    .when(has_conflicts, |d| {
-                        d.child(
-                            div()
-                                .id("changes-rebase-conflicts")
-                                .flex()
-                                .flex_col()
-                                .gap(px(2.))
-                                .max_h(px(128.))
-                                .overflow_y_scroll()
-                                .children(conflicts.iter().enumerate().map(|(ix, path)| {
-                                    let file_for_agent = path.clone();
-                                    let full_path = PathBuf::from(&self.cwd)
-                                        .join(path)
-                                        .to_string_lossy()
-                                        .into_owned();
-                                    div()
-                                        .id(("changes-rebase-file", ix))
-                                        .h(px(24.))
-                                        .px(px(6.))
-                                        .rounded(px(5.))
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(6.))
-                                        .hover(|s| s.bg(content(0.06)))
-                                        .child(
-                                            div()
-                                                .id(("changes-rebase-open", ix))
-                                                .role(Role::Button)
-                                                .aria_label(SharedString::from(path.clone()))
-                                                .flex_1()
-                                                .min_w_0()
-                                                .truncate()
-                                                .text_size(px(11.))
-                                                .text_color(content(0.85))
-                                                .cursor_pointer()
-                                                .child(path.clone())
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    cx.emit(ChangesEvent::OpenDiff {
-                                                        cwd: this.cwd.clone(),
-                                                        path: Some(full_path.clone()),
-                                                        staged: false,
-                                                    });
-                                                })),
-                                        )
-                                        .child(
-                                            div()
-                                                .id(("changes-rebase-resolve", ix))
-                                                .debug_selector(move || {
-                                                    format!("changes-rebase-resolve-{ix}")
-                                                })
-                                                .role(Role::Button)
-                                                .aria_label(tr("Resolve with agent"))
-                                                .flex_shrink_0()
-                                                .h(px(20.))
-                                                .px(px(6.))
-                                                .rounded(px(4.))
-                                                .flex()
-                                                .items_center()
-                                                .gap(px(4.))
-                                                .bg(content(0.08))
-                                                .text_size(px(10.))
-                                                .text_color(content(0.85))
-                                                .cursor_pointer()
-                                                .hover(|s| {
-                                                    s.bg(content(0.14)).text_color(content(1.))
-                                                })
-                                                .child(icon("wand", 10.))
-                                                .child(tr("Resolve with agent"))
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.resolve_conflicts(
-                                                        vec![file_for_agent.clone()],
-                                                        cx,
-                                                    );
-                                                })),
-                                        )
-                                })),
-                        )
-                    })
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(px(6.))
-                            .when(has_conflicts, |d| {
-                                let all_files = conflicts.clone();
-                                d.child(
-                                    div()
-                                        .id("changes-rebase-resolve-all")
-                                        .debug_selector(|| "changes-rebase-resolve-all".into())
-                                        .role(Role::Button)
-                                        .aria_label(tr("Resolve all with agent"))
-                                        .h(px(24.))
-                                        .px(px(8.))
-                                        .rounded(px(5.))
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(4.))
-                                        .bg(content(0.92))
-                                        .text_color(background_base())
-                                        .text_size(px(11.))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(content(0.82)))
-                                        .child(icon("wand", 11.).text_color(background_base()))
-                                        .child(tr("Resolve all with agent"))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.resolve_conflicts(all_files.clone(), cx);
-                                        })),
-                                )
-                            })
-                            .child({
-                                let can_continue = !has_conflicts && !busy;
-                                div()
-                                    .id("changes-rebase-continue")
-                                    .debug_selector(|| "changes-rebase-continue".into())
-                                    .role(Role::Button)
-                                    .aria_label(tr("Continue rebase"))
-                                    .h(px(24.))
-                                    .px(px(8.))
-                                    .rounded(px(5.))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.))
-                                    .bg(if can_continue {
-                                        Hsla::from(rgb(0x10b981)).opacity(0.22)
-                                    } else {
-                                        content(0.06)
-                                    })
-                                    .text_color(if can_continue {
-                                        rgb(0x6ee7b7).into()
-                                    } else {
-                                        content(0.4)
-                                    })
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .when(can_continue, |d| {
-                                        d.cursor_pointer()
-                                            .hover(|s| {
-                                                s.bg(Hsla::from(rgb(0x10b981)).opacity(0.32))
-                                            })
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.rebase_continue(window, cx);
-                                            }))
-                                    })
-                                    .child(tr("Continue rebase"))
-                            })
-                            .child(
-                                div()
-                                    .id("changes-rebase-abort")
-                                    .debug_selector(|| "changes-rebase-abort".into())
-                                    .role(Role::Button)
-                                    .aria_label(tr("Abort rebase"))
-                                    .h(px(24.))
-                                    .px(px(8.))
-                                    .rounded(px(5.))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(4.))
-                                    .bg(Hsla::from(rgb(0xf43f5e)).opacity(0.16))
-                                    .text_color(rgb(0xfda4af))
-                                    .text_size(px(11.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .when(busy, |d| d.opacity(0.4))
-                                    .when(!busy, |d| {
-                                        d.cursor_pointer()
-                                            .hover(|s| {
-                                                s.bg(Hsla::from(rgb(0xf43f5e)).opacity(0.26))
-                                            })
-                                            .on_click(cx.listener(|this, _, window, cx| {
-                                                this.rebase_abort(window, cx);
-                                            }))
-                                    })
-                                    .child(tr("Abort rebase")),
-                            ),
-                    )
-                })
-                .when_some(self.rebase_error.clone(), |d, err| {
-                    d.child(
-                        div()
-                            .id("changes-rebase-error")
-                            .role(Role::Alert)
-                            .text_size(px(11.))
-                            .text_color(rgb(0xf87171))
-                            .child(err),
-                    )
-                })
-                .into_any_element(),
-        )
     }
 
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -3205,7 +2750,6 @@ impl Render for Changes {
             .flex_col()
             .overflow_hidden()
             .child(self.header(cx))
-            .children(self.rebase_panel(cx))
             .child(self.commit_box(cx))
             .map(|d| match empty {
                 Some(text) => d.child(
@@ -3321,73 +2865,5 @@ mod tests {
         assert_eq!(status_letter("untracked"), "U");
         assert_eq!(dirname("a/b/c.rs"), "a/b");
         assert_eq!(dirname("c.rs"), "");
-    }
-
-    #[gpui::test]
-    fn rebase_conflict_panel_renders_and_emits_resolve_events(cx: &mut gpui::TestAppContext) {
-        type ResolveLog =
-            std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<String>, Option<String>)>>>;
-        let resolved: ResolveLog = Default::default();
-        let captured = resolved.clone();
-        let window = cx.update(|cx| {
-            cx.open_window(
-                gpui::WindowOptions {
-                    window_bounds: Some(gpui::WindowBounds::Windowed(gpui::Bounds::new(
-                        gpui::point(px(0.), px(0.)),
-                        gpui::size(px(420.), px(700.)),
-                    ))),
-                    ..Default::default()
-                },
-                |window, cx| {
-                    let git = cx.new(|cx| ProjectGit::new("/tmp/repo".into(), cx));
-                    let changes = cx.new(|cx| Changes::new(git, window, cx));
-                    cx.subscribe(&changes, move |_, event: &ChangesEvent, _| {
-                        if let ChangesEvent::ResolveConflicts { cwd, files, base } = event {
-                            captured.lock().unwrap().push((
-                                cwd.clone(),
-                                files.clone(),
-                                base.clone(),
-                            ));
-                        }
-                    })
-                    .detach();
-                    changes
-                },
-            )
-            .unwrap()
-        });
-        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
-        visual.run_until_parked();
-        window
-            .update(visual, |changes, _, cx| {
-                changes.cwd = "/tmp/repo".into();
-                changes.rebase_request += 1;
-                changes.rebase = Some(natsu_core::git::RebaseStatus {
-                    in_progress: true,
-                    conflicts: vec!["src/a.rs".into(), "src/b.rs".into()],
-                    onto: Some("main".into()),
-                    current_branch: Some("feat".into()),
-                });
-                cx.notify();
-            })
-            .unwrap();
-        visual.run_until_parked();
-        assert!(visual.debug_bounds("changes-rebase-panel").is_some());
-        let one = visual.debug_bounds("changes-rebase-resolve-0").unwrap();
-        visual.simulate_click(one.center(), Default::default());
-        visual.run_until_parked();
-        let all = visual.debug_bounds("changes-rebase-resolve-all").unwrap();
-        visual.simulate_click(all.center(), Default::default());
-        visual.run_until_parked();
-        assert!(visual.debug_bounds("changes-rebase-continue").is_some());
-        assert!(visual.debug_bounds("changes-rebase-abort").is_some());
-        let events = resolved.lock().unwrap();
-        assert_eq!(events.len(), 2);
-        assert_eq!(events[0].1, vec!["src/a.rs".to_string()]);
-        assert_eq!(events[0].2.as_deref(), Some("main"));
-        assert_eq!(
-            events[1].1,
-            vec!["src/a.rs".to_string(), "src/b.rs".to_string()]
-        );
     }
 }

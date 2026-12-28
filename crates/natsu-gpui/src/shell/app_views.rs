@@ -307,38 +307,8 @@ impl Shell {
                     inbox::Event::StartSession { item, prompt } => {
                         this.start_inbox_session(item.as_ref().clone(), prompt.clone(), cx);
                     }
-                    inbox::Event::ResolveConflicts {
-                        item,
-                        cwd,
-                        files,
-                        base,
-                    } => {
-                        this.resolve_rebase_conflicts(
-                            Some(item.as_ref().clone()),
-                            cwd.clone(),
-                            files.clone(),
-                            base.clone(),
-                            window,
-                            cx,
-                        );
-                    }
-                    inbox::Event::CleanupWorktree {
-                        project_cwd,
-                        worktree_path,
-                        branch,
-                        force,
-                        archive_sessions,
-                        related_sessions,
-                    } => {
-                        this.cleanup_merged_worktree(
-                            project_cwd.clone(),
-                            worktree_path.clone(),
-                            branch.clone(),
-                            *force,
-                            *archive_sessions,
-                            related_sessions.clone(),
-                            cx,
-                        );
+                    inbox::Event::CleanUpWorktree(request) => {
+                        this.clean_up_merged_worktree(request.as_ref().clone(), cx);
                     }
                     inbox::Event::ItemsChanged(items) => {
                         this.inbox_automation_events(items.clone(), cx)
@@ -560,102 +530,5 @@ impl Shell {
             });
         })
         .detach();
-    }
-
-    pub(super) fn resolve_rebase_conflicts(
-        &mut self,
-        item: Option<natsu_core::inbox::Item>,
-        cwd: String,
-        files: Vec<String>,
-        base: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let prompt = crate::changes::conflict_resolution_prompt(&files, base.as_deref());
-        // Reuse the active idle conversation if it already targets this working copy.
-        if let Some(id) = self.workspace.active
-            && self.session_working_copy(id, cx) == cwd
-            && self.sessions.get(&id).is_some_and(|v| !v.read(cx).busy)
-        {
-            self.leave_app_views(cx);
-            self.activate_session(id, window, cx);
-            if let Some(view) = self.sessions.get(&id).cloned() {
-                view.update(cx, |view, cx| {
-                    let settings = view.settings.clone();
-                    view.quick_submit(prompt, settings, cx);
-                });
-            }
-            self.update_chat_visibility(cx);
-            self.focus_active(window, cx);
-            return;
-        }
-        let project_cwd = item
-            .as_ref()
-            .map(|i| i.project_path.clone())
-            .filter(|p| !p.is_empty())
-            .unwrap_or_else(|| self.workspace.project.clone());
-        let choice = self.new_chat_choice(&project_cwd);
-        let kind = choice.kind;
-        let settings = natsu_core::agent::Settings {
-            model: choice.model,
-            effort: crate::conversation::preferred_effort(kind.id(), cx),
-            access: self
-                .workspace
-                .preferences
-                .default_access
-                .as_deref()
-                .map(natsu_core::agent::AccessMode::from_id)
-                .unwrap_or_default(),
-            account: crate::accounts::get(cx)
-                .map(|accounts| accounts.read(cx).selected(kind, &project_cwd))
-                .unwrap_or_default(),
-            worktree_cwd: (cwd != project_cwd).then_some(cwd.clone()),
-            ..Default::default()
-        };
-        let store = self.store.clone();
-        self.leave_app_views(cx);
-        self.navigation_revision += 1;
-        let revision = self.navigation_revision;
-        let work = cx.background_executor().spawn(async move {
-            if !std::path::Path::new(&cwd).is_dir() {
-                return Err(tr("Worktree folder no longer exists.").into());
-            }
-            let store = locked(&store)?;
-            let mut summary = store.create(kind.id(), &project_cwd)?;
-            summary.title = if let Some(ref item) = item {
-                format!("{} · {}", item.reference(), tr("Resolve rebase conflicts"))
-            } else {
-                tr("Resolve rebase conflicts").into()
-            };
-            if let Some(ref item) = item {
-                summary.work_item = Some(item.work_item());
-                store.set_work_item(summary.id, summary.work_item.as_ref())?;
-            }
-            store.title(summary.id, &summary.title)?;
-            store.save_agent_settings(summary.id, &settings)?;
-            Ok::<_, String>((summary, settings, prompt))
-        });
-        cx.spawn(async move |this, cx| {
-            let result = work.await;
-            let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok((summary, settings, prompt)) => {
-                    let id = summary.id;
-                    this.add(summary, cx);
-                    this.sessions[&id]
-                        .update(cx, |view, cx| view.quick_submit(prompt, settings, cx));
-                    if this.navigation_revision == revision {
-                        this.activate_session(id, window, cx);
-                    }
-                    this.persist(cx);
-                }
-                Err(error) => {
-                    this.error = Some(error);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-        self.update_chat_visibility(cx);
-        self.focus_active(window, cx);
     }
 }

@@ -1,13 +1,8 @@
 //! Working-copy operations used by the native composer. Git protects dirty files;
 //! these operations never force a checkout, stash, or discard changes.
 pub mod naming;
-mod rebase;
 mod remote;
 pub mod report;
-pub use rebase::{
-    delete_branch, rebase_abort, rebase_continue, rebase_onto_base, rebase_status, RebaseOutcome,
-    RebaseStatus,
-};
 use serde::Deserialize;
 use std::{
     path::{Path, PathBuf},
