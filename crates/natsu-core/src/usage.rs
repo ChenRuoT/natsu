@@ -342,6 +342,44 @@ impl FetchError {
     }
 }
 
+impl FetchError {
+    /// Whether this says the sign-in itself no longer works. A failed or slow
+    /// request does not, and neither does an account without a usage plan.
+    pub fn signed_out(&self) -> bool {
+        // The second form is what the probes in this module report.
+        is_auth_failure(&self.message) || self.message.starts_with("Sign in with ")
+    }
+}
+
+/// Returns `true` when an error message indicates the user is signed out or
+/// their credentials / refresh token have expired and require signing in again.
+pub fn is_auth_failure(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "not signed in",
+        "not authenticated",
+        "authentication required",
+        "please log in",
+        "please login",
+        "no longer signed in",
+        "refresh_token_reused",
+        "refresh token was already used",
+        "access token could not be refreshed",
+        "sign in again",
+    ]
+    .iter()
+    .any(|phrase| lower.contains(phrase))
+}
+
+fn classify_codex_error(message: String) -> FetchError {
+    let lower = message.to_ascii_lowercase();
+    if is_auth_failure(&message) || lower.contains("not installed") {
+        FetchError::unavailable("Sign in with codex login, then refresh usage.")
+    } else {
+        FetchError::failed(message)
+    }
+}
+
 pub fn fetch(kind: Kind) -> Result<Snapshot, FetchError> {
     fetch_for(kind, &Default::default(), None)
 }
@@ -372,22 +410,7 @@ pub fn fetch_for(
         return claude::fetch_for(profile);
     }
     let value = catalog::codex_request(profile, "account/rateLimits/read", serde_json::json!({}))
-        .map_err(|message| {
-        let lower = message.to_lowercase();
-        if [
-            "not installed",
-            "not signed in",
-            "not authenticated",
-            "authentication required",
-        ]
-        .iter()
-        .any(|s| lower.contains(s))
-        {
-            FetchError::unavailable("Sign in with codex login, then refresh usage.")
-        } else {
-            FetchError::failed(message)
-        }
-    })?;
+        .map_err(classify_codex_error)?;
     let snapshot = parse_codex(&value);
     if snapshot.windows.is_empty() && snapshot.reset_credits.is_none() {
         return Err(FetchError::unavailable(
@@ -932,5 +955,53 @@ mod tests {
             resets_at: None,
         };
         assert_eq!(w.countdown(0), "5h");
+    }
+
+    #[test]
+    fn codex_auth_failures_and_refresh_token_expiry_are_classified_as_unavailable() {
+        let auth_messages = [
+            "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.",
+            "refresh_token_reused",
+            "Refresh token was already used",
+            "Access token could not be refreshed",
+            "Session expired, please sign in again",
+            "not signed in",
+            "not authenticated",
+            "authentication required",
+            "please log in",
+            "please login",
+            "no longer signed in",
+        ];
+        for message in auth_messages {
+            assert!(is_auth_failure(message), "expected auth failure: {message}");
+            let err = classify_codex_error(message.into());
+            assert!(err.unavailable, "expected unavailable: {message}");
+            assert!(!err.message.trim_start().starts_with('{'));
+            assert_eq!(err.message, "Sign in with codex login, then refresh usage.");
+            assert!(err.signed_out());
+        }
+        // No plan to report is not a broken sign-in.
+        assert!(!FetchError::unavailable(
+            "No Codex subscription usage available for this account."
+        )
+        .signed_out());
+
+        assert!(!is_auth_failure("Codex CLI not installed"));
+        assert!(classify_codex_error("Codex CLI not installed".into()).unavailable);
+
+        for transient in [
+            "Codex usage request timed out or exited",
+            "Offline",
+            "503 Service Unavailable",
+        ] {
+            assert!(
+                !is_auth_failure(transient),
+                "unexpected auth failure: {transient}"
+            );
+            let err = classify_codex_error(transient.into());
+            assert!(!err.unavailable, "unexpected unavailable: {transient}");
+            assert!(!err.signed_out(), "unexpected sign-out: {transient}");
+            assert_eq!(err.message, transient);
+        }
     }
 }

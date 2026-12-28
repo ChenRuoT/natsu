@@ -24,18 +24,7 @@ impl Conversation {
         if self.busy || natsu_core::accounts::login_arguments(kind, action).is_none() {
             return None;
         }
-        let status = self.status.to_ascii_lowercase();
-        if ![
-            "not signed in",
-            "not authenticated",
-            "authentication required",
-            "please log in",
-            "please login",
-            "no longer signed in",
-        ]
-        .iter()
-        .any(|s| status.contains(s))
-        {
+        if !usage::is_auth_failure(&self.status) {
             return None;
         }
         let id = self.settings.account.id.clone();
@@ -934,5 +923,32 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(resumed.get(), 1);
+    }
+
+    #[gpui::test]
+    fn auth_notice_shows_for_codex_refresh_token_expiry_and_ignores_network_errors(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let store = Arc::new(std::sync::Mutex::new(
+            natsu_core::store::Store::open(Path::new(":memory:")).unwrap(),
+        ));
+        let summary = locked(&store).unwrap().create("codex", "/fixture").unwrap();
+        let view = cx.new(|cx| Conversation::new(summary, store, cx));
+        cx.run_until_parked();
+        view.update(cx, |v, cx| {
+            for message in [
+                "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.",
+                "refresh_token_reused",
+                "Please sign in again",
+            ] {
+                v.status = message.into();
+                assert!(
+                    v.auth_notice(cx).is_some(),
+                    "expected auth_notice for: {message}"
+                );
+            }
+            v.status = "Network timeout".into();
+            assert!(v.auth_notice(cx).is_none());
+        });
     }
 }
