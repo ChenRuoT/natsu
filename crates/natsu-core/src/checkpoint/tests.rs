@@ -1065,10 +1065,13 @@ fn batched_turn_status_undo_and_restore_preserve_edge_cases() {
     f.write(".gitattributes", "*.crlf text eol=crlf\n");
     f.write("dir with space/a b.txt", "space-orig\n");
     f.write("日本語/文件.txt", "uni-orig\n");
-    f.write("[glob]*.txt", "glob-orig\n");
+    // As a pattern this would match the fixture's `a.txt`.
+    f.write("[ab].txt", "glob-orig\n");
     f.write("line.crlf", "one\r\ntwo\r\n");
+    // Windows allows none of these names.
     #[cfg(unix)]
     {
+        f.write("[glob]*.txt", "glob-orig\n");
         use std::os::unix::fs::PermissionsExt;
         f.write("script.sh", "#!/bin/sh\necho orig\n");
         std::fs::set_permissions(
@@ -1085,17 +1088,21 @@ fn batched_turn_status_undo_and_restore_preserve_edge_cases() {
     f.store.begin_turn("session", f.cwd(), "t1").unwrap();
     f.write("dir with space/a b.txt", "space-edit\n");
     f.write("日本語/文件.txt", "uni-edit\n");
-    f.write("[glob]*.txt", "glob-edit\n");
+    f.write("[ab].txt", "glob-edit\n");
     f.write("line.crlf", "one\r\ntwo\r\nthree\r\n");
     f.write("created with space.txt", "new\n");
     std::fs::remove_file(f.repo.join("delete.txt")).unwrap();
     #[cfg(unix)]
     {
+        f.write("[glob]*.txt", "glob-edit\n");
         f.write("script.sh", "#!/bin/sh\necho edit\n");
         f.write("\"quoted\".txt", "quoted-edit\n");
         f.write("line\nbreak.txt", "nl-edit\n");
     }
     f.store.finish_turn("session", f.cwd(), "t1").unwrap();
+    // The user's own edits after the turn, one of them to a path the pattern matches.
+    f.write("a.txt", "user edit\n");
+    f.write("glob.txt", "user file\n");
 
     let status = f.store.status("session", f.cwd()).unwrap();
     assert!(status.files.iter().all(|file| file.undoable));
@@ -1105,6 +1112,8 @@ fn batched_turn_status_undo_and_restore_preserve_edge_cases() {
         .iter()
         .any(|f| f.relative == "dir with space/a b.txt"));
     assert!(status.files.iter().any(|f| f.relative == "日本語/文件.txt"));
+    assert!(status.files.iter().any(|f| f.relative == "[ab].txt"));
+    #[cfg(unix)]
     assert!(status.files.iter().any(|f| f.relative == "[glob]*.txt"));
 
     // Turning an executable into non-executable makes it non-undoable without hashing mismatch.
@@ -1142,8 +1151,16 @@ fn batched_turn_status_undo_and_restore_preserve_edge_cases() {
         "uni-orig\n"
     );
     assert_eq!(
-        std::fs::read_to_string(f.repo.join("[glob]*.txt")).unwrap(),
+        std::fs::read_to_string(f.repo.join("[ab].txt")).unwrap(),
         "glob-orig\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("a.txt")).unwrap(),
+        "user edit\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("glob.txt")).unwrap(),
+        "user file\n"
     );
     assert_eq!(
         std::fs::read(f.repo.join("line.crlf")).unwrap(),
@@ -1157,6 +1174,10 @@ fn batched_turn_status_undo_and_restore_preserve_edge_cases() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::read_to_string(f.repo.join("[glob]*.txt")).unwrap(),
+            "glob-orig\n"
+        );
         assert_eq!(
             std::fs::read_to_string(f.repo.join("\"quoted\".txt")).unwrap(),
             "quoted-orig\n"
@@ -1198,6 +1219,152 @@ fn batched_turn_status_undo_and_restore_preserve_edge_cases() {
         b"one\r\ntwo\r\n"
     );
     assert!(!f.repo.join("created-t2.txt").exists());
+}
+
+/// Git converts line endings by the `.gitattributes` it finds on disk while it
+/// writes, so the turn's own rules must be gone before the text comes back.
+#[test]
+fn undoing_a_turn_that_changed_gitattributes_keeps_the_line_endings() {
+    // Every file and its bytes before the turn, then what the turn writes.
+    // `!first.txt` and `sub/!first.txt` sort before the attribute files.
+    type Files<'a> = &'a [(&'a str, &'a str)];
+    let cases: [(Files, Files); 3] = [
+        // Changed rules, at the root and in a folder.
+        (
+            &[
+                (".gitattributes", "*.txt text eol=lf\n"),
+                ("!first.txt", "one\ntwo\n"),
+                ("z.txt", "one\ntwo\n"),
+                ("sub/.gitattributes", "*.txt text eol=crlf\n"),
+                ("sub/!first.txt", "one\r\ntwo\r\n"),
+                ("sub/z.txt", "one\r\ntwo\r\n"),
+            ],
+            &[
+                (".gitattributes", "*.txt text eol=crlf\n"),
+                ("!first.txt", "edit\r\n"),
+                ("z.txt", "edit\r\n"),
+                ("sub/.gitattributes", "*.txt text eol=lf\n"),
+                ("sub/!first.txt", "edit\n"),
+                ("sub/z.txt", "edit\n"),
+            ],
+        ),
+        // Rules the turn added, at the root and in a folder.
+        (
+            &[
+                ("!first.txt", "one\ntwo\n"),
+                ("z.txt", "one\ntwo\n"),
+                ("sub/z.txt", "one\ntwo\n"),
+            ],
+            &[
+                (".gitattributes", "*.txt text eol=crlf\n"),
+                ("!first.txt", "edit\r\n"),
+                ("z.txt", "edit\r\n"),
+                ("sub/.gitattributes", "*.txt text eol=crlf\n"),
+                ("sub/z.txt", "edit\r\n"),
+            ],
+        ),
+        // Rules that cover the attribute files themselves.
+        (
+            &[
+                (".gitattributes", "* text eol=crlf\r\n"),
+                ("sub/.gitattributes", "*.md text eol=lf\r\n"),
+                ("sub/a.md", "one\ntwo\n"),
+                ("z.txt", "one\r\ntwo\r\n"),
+            ],
+            &[
+                (".gitattributes", "* text eol=lf\n"),
+                ("sub/.gitattributes", "*.md text eol=crlf\n"),
+                ("sub/a.md", "edit\r\n"),
+                ("z.txt", "edit\n"),
+            ],
+        ),
+    ];
+    for (case, (before, edits)) in cases.into_iter().enumerate() {
+        let f = Fixture::new();
+        for (path, text) in before {
+            f.write(path, text);
+        }
+        run_git(&f.repo, &["add", "."]).unwrap();
+        run_git(&f.repo, &["commit", "-m", "rules"]).unwrap();
+        let turn = |id: &str| {
+            f.store.begin_turn("session", f.cwd(), id).unwrap();
+            for (path, text) in edits {
+                f.write(path, text);
+            }
+            f.store.finish_turn("session", f.cwd(), id).unwrap();
+        };
+        let assert_restored = |how: &str| {
+            for (path, text) in before {
+                assert_eq!(
+                    std::fs::read_to_string(f.repo.join(path)).unwrap(),
+                    *text,
+                    "case {case}, {how}: {path}"
+                );
+            }
+            for (path, _) in edits {
+                let known = before.iter().any(|(known, _)| known == path);
+                assert_eq!(f.repo.join(path).exists(), known, "case {case}: {path}");
+            }
+        };
+        turn("t1");
+        let status = f.store.undo("session", f.cwd(), None).unwrap();
+        assert!(status.files.is_empty());
+        assert_restored("undo");
+        turn("t2");
+        f.store
+            .restore_before_turns("session", f.cwd(), &ids(&["t2"]))
+            .unwrap();
+        assert_restored("restore");
+    }
+}
+
+#[test]
+fn undoing_a_turn_brings_back_a_folder_it_replaced_with_a_file() {
+    let f = Fixture::new();
+    f.write("folder/one.txt", "one\n");
+    f.write("folder/deep/two.txt", "two\n");
+    run_git(&f.repo, &["add", "."]).unwrap();
+    run_git(&f.repo, &["commit", "-m", "folder"]).unwrap();
+    let read = |path: &str| std::fs::read_to_string(f.repo.join(path)).unwrap();
+    let turn = |id: &str| {
+        f.store.begin_turn("session", f.cwd(), id).unwrap();
+        std::fs::remove_dir_all(f.repo.join("folder")).unwrap();
+        f.write("folder", "now a file\n");
+        f.store.finish_turn("session", f.cwd(), id).unwrap();
+    };
+    let assert_restored = || {
+        assert_eq!(read("folder/one.txt"), "one\n");
+        assert_eq!(read("folder/deep/two.txt"), "two\n");
+    };
+
+    turn("t1");
+    let status = f.store.status("session", f.cwd()).unwrap();
+    assert_eq!(status.files.len(), 3);
+    assert!(status.files.iter().all(|file| file.undoable));
+    let status = f.store.undo("session", f.cwd(), None).unwrap();
+    assert!(status.files.is_empty());
+    assert_restored();
+
+    turn("t2");
+    f.store
+        .restore_before_turns("session", f.cwd(), &ids(&["t2"]))
+        .unwrap();
+    assert_restored();
+
+    // One file of the folder cannot come back while the new file is there, and
+    // asking for it must not delete that file.
+    turn("t3");
+    let error = f
+        .store
+        .undo("session", f.cwd(), Some("folder/one.txt"))
+        .unwrap_err();
+    assert!(error.contains("folder is now a file"), "{error}");
+    assert_eq!(read("folder"), "now a file\n");
+    let status = f.store.undo("session", f.cwd(), Some("folder")).unwrap();
+    assert_eq!(status.files.len(), 2);
+    let status = f.store.undo("session", f.cwd(), None).unwrap();
+    assert!(status.files.is_empty());
+    assert_restored();
 }
 
 #[test]

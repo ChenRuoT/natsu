@@ -1655,7 +1655,12 @@ fn inspect_worktree(
     let mut to_hash: Vec<&str> = Vec::new();
     for &(relative, before, after) in candidates {
         if path_contains_symlink(root, relative) {
-            entries.insert(relative.to_string(), WorktreeEntry::Other);
+            // Unix reports a path below a file as an error, not as missing.
+            let entry = match file_in_place_of_folder(root, relative) {
+                Some(_) => WorktreeEntry::Missing,
+                None => WorktreeEntry::Other,
+            };
+            entries.insert(relative.to_string(), entry);
             continue;
         }
         let path = root.join(relative);
@@ -1724,43 +1729,87 @@ fn restorable_with(entries: &HashMap<String, WorktreeEntry>, change: &Change) ->
     worktree_matches(entries, &change.relative, change.after.as_ref())
 }
 
+/// Puts each file back to its contents in `source`, in the order that leaves
+/// the working tree as it was. Files the turn created go first, because one may
+/// stand where a folder was. The attribute files come next, because Git converts
+/// line endings by the rules it finds on disk while it writes the others.
 fn restore_changes<'a>(
     root: &Path,
     source: &str,
     changes: impl IntoIterator<Item = &'a Change>,
 ) -> Result<(), String> {
-    let mut to_restore: Vec<&str> = Vec::new();
-    let mut to_remove: Vec<&str> = Vec::new();
-    for change in changes {
-        if change.before.is_some() {
-            to_restore.push(&change.relative);
-        } else {
-            to_remove.push(&change.relative);
+    let (to_restore, to_remove): (Vec<&Change>, Vec<&Change>) = changes
+        .into_iter()
+        .partition(|change| change.before.is_some());
+    let removed: HashSet<&str> = to_remove.iter().map(|c| c.relative.as_str()).collect();
+    // Git would delete a file that stands where it needs a folder.
+    for change in &to_restore {
+        if let Some(file) = file_in_place_of_folder(root, &change.relative) {
+            if !removed.contains(file) {
+                return Err(format!(
+                    "Cannot undo {} on its own: {file} is now a file",
+                    change.relative
+                ));
+            }
         }
     }
-    if !to_restore.is_empty() {
-        let mut stdin = Vec::new();
-        for relative in &to_restore {
-            stdin.extend_from_slice(relative.as_bytes());
-            stdin.push(0);
+    for change in to_remove {
+        std::fs::remove_file(root.join(&change.relative)).map_err(|e| e.to_string())?;
+    }
+    let (attributes, files): (Vec<&str>, Vec<&str>) = to_restore
+        .iter()
+        .map(|change| change.relative.as_str())
+        .partition(|relative| is_attributes_file(relative));
+    // The rules can cover the attribute files themselves, so write those once
+    // more under the restored rules.
+    restore_paths(root, source, &attributes)?;
+    restore_paths(root, source, &attributes)?;
+    restore_paths(root, source, &files)
+}
+
+fn is_attributes_file(relative: &str) -> bool {
+    relative
+        .rsplit('/')
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case(".gitattributes"))
+}
+
+fn restore_paths(root: &Path, source: &str, paths: &[&str]) -> Result<(), String> {
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut stdin = Vec::new();
+    for relative in paths {
+        stdin.extend_from_slice(relative.as_bytes());
+        stdin.push(0);
+    }
+    run_git_stdin(
+        root,
+        &[
+            "restore",
+            "--source",
+            source,
+            "--worktree",
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+        ],
+        &stdin,
+    )
+    .map(|_| ())
+}
+
+/// The part of `relative` that is a regular file on disk although `relative`
+/// needs a folder there. Nothing can exist below it.
+fn file_in_place_of_folder<'a>(root: &Path, relative: &'a str) -> Option<&'a str> {
+    for (end, _) in relative.match_indices('/') {
+        let ancestor = &relative[..end];
+        match std::fs::symlink_metadata(root.join(ancestor)) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(meta) if meta.is_file() => return Some(ancestor),
+            _ => return None,
         }
-        run_git_stdin(
-            root,
-            &[
-                "restore",
-                "--source",
-                source,
-                "--worktree",
-                "--pathspec-from-file=-",
-                "--pathspec-file-nul",
-            ],
-            &stdin,
-        )?;
     }
-    for relative in to_remove {
-        std::fs::remove_file(root.join(relative)).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    None
 }
 
 fn read_blob(root: &Path, blob: Option<&Blob>) -> Result<FileState, String> {
