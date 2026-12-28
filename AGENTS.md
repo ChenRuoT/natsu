@@ -104,7 +104,7 @@ This repository houses **three** cooperating surfaces across **two separate Carg
 ## 5. Development, Build & Verification Commands
 
 ### Prerequisites (Windows 11)
-- Node.js 22+ (Node.js 24+ for `host/`)
+- Node.js 24+
 - Rust toolchain via `rustup` (`rust-toolchain.toml` pins the exact version and `rustup` selects it automatically; Windows target `x86_64-pc-windows-msvc`) + Visual Studio C++ Build Tools
 - At least one supported CLI agent installed and authenticated in `PATH`
 

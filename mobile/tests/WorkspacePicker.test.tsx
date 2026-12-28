@@ -3,7 +3,11 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { WorkspacePicker } from "@/features/connection/WorkspacePicker";
 
-const app = vi.hoisted(() => ({ os: "ios" }));
+const app = vi.hoisted(() => ({
+  os: "ios",
+  monos: [] as { id: string; name: string; mascot: string; color: string; status: "idle" | "working" | "needs-you" }[],
+  monoIds: [] as string[],
+}));
 vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn() }));
 vi.mock("react-native", () => ({
   Platform: { get OS() { return app.os; } },
@@ -13,18 +17,68 @@ vi.mock("react-native", () => ({
   ScrollView: ({ children, contentContainerStyle, contentInsetAdjustmentBehavior }: {
     children: ReactNode; contentContainerStyle: object; contentInsetAdjustmentBehavior: string;
   }) => <main style={contentContainerStyle} data-insets={contentInsetAdjustmentBehavior}>{children}</main>,
-  Pressable: ({ children, onPress }: { children: ReactNode; onPress: () => void }) => <button onClick={onPress}>{children}</button>,
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityRole,
+    accessibilityLabel,
+    accessibilityState,
+  }: {
+    children: ReactNode;
+    onPress: () => void;
+    accessibilityRole?: string;
+    accessibilityLabel?: string;
+    accessibilityState?: { checked?: boolean };
+  }) => (
+    <button
+      role={accessibilityRole}
+      aria-label={accessibilityLabel}
+      aria-checked={accessibilityState?.checked}
+      onClick={onPress}
+    >
+      {children}
+    </button>
+  ),
   ActivityIndicator: () => null,
 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 24, bottom: 16 }) }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({ connected: true, selection: { projectIds: [], monoIds: [] },
-    catalog: { projects: [], monos: [] }, select: vi.fn(), refresh: vi.fn() }),
+  useConnection: () => ({
+    connected: true,
+    selection: { projectIds: [], monoIds: app.monoIds },
+    catalog: { projects: [], monos: app.monos },
+    select: vi.fn(),
+    refresh: vi.fn(),
+  }),
 }));
 vi.mock("@/features/connection/ConnectScreen", () => ({ connectionStyleSheet: () => ({}) }));
 vi.mock("@/features/mascots/PixelMascot", () => ({ MonoMascot: () => null }));
 vi.mock("@/features/mascots/ProjectMascot", () => ({ ProjectMascot: () => null }));
-vi.mock("@/features/settings/SettingsUI", () => ({ SettingsRow: () => null }));
+vi.mock("@/features/settings/SettingsUI", () => ({
+  SettingsRow: ({
+    label,
+    value,
+    accessibilityRole,
+    accessibilityLabel,
+    accessibilityState,
+  }: {
+    label: string;
+    value?: string;
+    accessibilityRole?: string;
+    accessibilityLabel?: string;
+    accessibilityState?: { checked?: boolean };
+  }) => (
+    <div
+      data-settings-row
+      data-value={value}
+      role={accessibilityRole}
+      aria-label={accessibilityLabel ?? label}
+      aria-checked={accessibilityState?.checked}
+    >
+      {label}
+    </div>
+  ),
+}));
 vi.mock("@/ui/GradualBlur", () => ({ GradualBlur: () => null }));
 vi.mock("@/ui/Icon", () => ({ Icon: () => null }));
 vi.mock("@/ui/LiquidView", () => ({ LiquidView: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
@@ -35,7 +89,12 @@ vi.mock("@/ui/theme", () => ({
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot>;
-afterEach(() => { act(() => root.unmount()); app.os = "ios"; });
+afterEach(() => {
+  act(() => root.unmount());
+  app.os = "ios";
+  app.monos = [];
+  app.monoIds = [];
+});
 function render(editing: boolean) {
   const container = document.createElement("div");
   root = createRoot(container);
@@ -58,4 +117,36 @@ it("retains the standalone workspace screen wrapper and safe-area spacing", () =
   const container = render(false);
   expect(container.firstElementChild?.tagName).toBe("DIV");
   expect(container.querySelector("main")?.style.paddingTop).toBe("72px");
+});
+it("includes localized Mono status in PickCard accessibilityLabel in standalone and editing modes", () => {
+  app.monos = [
+    { id: "m1", name: "Mochi", mascot: "cat", color: "#34d399", status: "working" },
+    { id: "m2", name: "Kuma", mascot: "robot", color: "#60a5fa", status: "needs-you" },
+    { id: "m3", name: "Sora", mascot: "ghost", color: "#a78bfa", status: "idle" },
+  ];
+  app.monoIds = ["m1"];
+
+  const standalone = render(false);
+  const cards = Array.from(standalone.querySelectorAll("button[role='checkbox']"));
+  expect(cards.map((el) => el.getAttribute("aria-label"))).toEqual([
+    "Mochi, Working",
+    "Kuma, Needs you",
+    "Sora, Idle",
+  ]);
+  expect(cards.map((el) => el.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+  act(() => root.unmount());
+
+  const editing = render(true);
+  const rows = Array.from(editing.querySelectorAll("[data-settings-row]"));
+  expect(rows.map((el) => el.getAttribute("aria-label"))).toEqual([
+    "Mochi, Working",
+    "Kuma, Needs you",
+    "Sora, Idle",
+  ]);
+  expect(rows.map((el) => el.getAttribute("data-value"))).toEqual([
+    "Working",
+    "Needs you",
+    "Idle",
+  ]);
+  expect(rows.map((el) => el.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
 });

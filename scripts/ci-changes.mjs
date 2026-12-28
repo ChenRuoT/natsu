@@ -54,6 +54,7 @@ const NATIVE_RULES = {
     /^tsconfig\.json$/,
     /^package(-lock)?\.json$/,
     /^crates\/natsu-gpui\/dependency_guard\.rs$/,
+    /^vendor\/gpui-pre\/build\.rs$/,
     /^rust-toolchain\.toml$/,
     /^\.github\/actions\/setup-rust\//,
     /^\.github\/workflows\/native(-release)?\.yml$/,

@@ -10,12 +10,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import * as gitWorktrees from "./git-worktrees";
 import { HostStore } from "./store";
 import { WorkspaceCommands } from "./workspace-commands";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 });
 
@@ -281,3 +283,203 @@ it.skipIf(process.platform === "win32")(
     ).rejects.toThrow();
   },
 );
+
+it("deduplicates concurrent allowedRoots refreshes and bounds concurrency to 4", async () => {
+  const { commands, repo } = fixture();
+  const repos = ["p1", "p2", "p3", "p4", "p5", "p6"].map((name) => repo(name));
+  const paths = Array.from({ length: 64 }, (_, i) =>
+    join(repos[i % repos.length].cwd, "chosen.txt"),
+  );
+
+  const actual = gitWorktrees.hostWorktrees;
+  let active = 0;
+  let maxActive = 0;
+  const counts = new Map<string, number>();
+  const spy = vi
+    .spyOn(gitWorktrees, "hostWorktrees")
+    .mockImplementation(async (cwd) => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      counts.set(cwd, (counts.get(cwd) ?? 0) + 1);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        return await actual(cwd);
+      } finally {
+        active--;
+      }
+    });
+
+  // Cold cache: 64 concurrent stat_files paths should probe each project once.
+  const first = (await commands.run("stat_files", { paths })) as Array<{
+    path: string;
+    mtimeMs: number | null;
+  }>;
+  expect(first).toHaveLength(64);
+  expect(first.every((entry) => typeof entry.mtimeMs === "number")).toBe(true);
+  expect(spy).toHaveBeenCalledTimes(repos.length);
+  for (const r of repos) expect(counts.get(r.cwd)).toBe(1);
+  expect(maxActive).toBeLessThanOrEqual(4);
+  expect(maxActive).toBeGreaterThan(1);
+
+  // Warm cache: no additional probes.
+  const warm = (await commands.run("stat_files", { paths })) as Array<{
+    path: string;
+    mtimeMs: number | null;
+  }>;
+  expect(warm.every((entry) => typeof entry.mtimeMs === "number")).toBe(true);
+  expect(spy).toHaveBeenCalledTimes(repos.length);
+
+  // After invalidateRoots(): another 64-path burst still probes each project once.
+  commands.invalidateRoots();
+  const afterInvalidate = (await commands.run("stat_files", {
+    paths,
+  })) as Array<{ path: string; mtimeMs: number | null }>;
+  expect(
+    afterInvalidate.every((entry) => typeof entry.mtimeMs === "number"),
+  ).toBe(true);
+  expect(spy).toHaveBeenCalledTimes(repos.length * 2);
+  for (const r of repos) expect(counts.get(r.cwd)).toBe(2);
+  expect(maxActive).toBeLessThanOrEqual(4);
+});
+
+it("does not pollute cache or drop newer in-flight refreshes when invalidateRoots runs mid-refresh", async () => {
+  const { home, commands, repo } = fixture();
+  const a = repo("a");
+  const tree = join(home, "tree-new");
+  a.git("worktree", "add", "-b", "new-branch", tree);
+  commands.invalidateRoots();
+
+  const deferred = () => {
+    let resolve!: (value: gitWorktrees.HostWorktrees) => void;
+    const promise = new Promise<gitWorktrees.HostWorktrees>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  };
+
+  const firstProbe = deferred();
+  const secondProbe = deferred();
+  let callIndex = 0;
+  const spy = vi.spyOn(gitWorktrees, "hostWorktrees").mockImplementation(() => {
+    callIndex++;
+    if (callIndex === 1) return firstProbe.promise;
+    return secondProbe.promise;
+  });
+
+  // Generation 1 starts probing project a.
+  const staleCall = commands.run("stat_files", {
+    paths: [join(a.cwd, "chosen.txt")],
+  }) as Promise<Array<{ path: string; mtimeMs: number | null }>>;
+  await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+
+  // Invalidate while generation 1 is still in flight.
+  commands.invalidateRoots();
+
+  // Generation 2 starts two concurrent calls that must share one new probe.
+  const freshCall1 = commands.run("stat_files", {
+    paths: [join(tree, "chosen.txt")],
+  }) as Promise<Array<{ path: string; mtimeMs: number | null }>>;
+  const freshCall2 = commands.run("stat_files", {
+    paths: [join(tree, "other.txt")],
+  }) as Promise<Array<{ path: string; mtimeMs: number | null }>>;
+  await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+
+  // Stale generation 1 resolves first without the new worktree.
+  firstProbe.resolve({
+    worktrees: [
+      {
+        path: a.cwd,
+        branch: "main",
+        head: "HEAD",
+        isMain: true,
+        missing: false,
+      },
+    ],
+    defaultRoot: join(home, "a-worktrees"),
+  });
+  const staleResult = await staleCall;
+  expect(staleResult).toHaveLength(1);
+  expect(typeof staleResult[0].mtimeMs).toBe("number");
+
+  // A third generation 2 call must still deduplicate onto secondProbe (not re-probe or read stale cache).
+  const freshCall3 = commands.run("stat_files", {
+    paths: [join(tree, "deleted.txt")],
+  }) as Promise<Array<{ path: string; mtimeMs: number | null }>>;
+  await Promise.resolve();
+  expect(spy).toHaveBeenCalledTimes(2);
+
+  // Generation 2 resolves with the new worktree included.
+  secondProbe.resolve({
+    worktrees: [
+      {
+        path: a.cwd,
+        branch: "main",
+        head: "HEAD",
+        isMain: true,
+        missing: false,
+      },
+      {
+        path: tree,
+        branch: "new-branch",
+        head: "HEAD",
+        isMain: false,
+        missing: false,
+      },
+    ],
+    defaultRoot: join(home, "a-worktrees"),
+  });
+
+  const [res1, res2, res3] = await Promise.all([
+    freshCall1,
+    freshCall2,
+    freshCall3,
+  ]);
+  expect(typeof res1[0].mtimeMs).toBe("number");
+  expect(typeof res2[0].mtimeMs).toBe("number");
+  expect(typeof res3[0].mtimeMs).toBe("number");
+
+  // Subsequent call uses the generation 2 cached roots (including tree) with no extra probe.
+  const cachedRes = (await commands.run("stat_files", {
+    paths: [join(tree, "chosen.txt")],
+  })) as Array<{ path: string; mtimeMs: number | null }>;
+  expect(typeof cachedRes[0].mtimeMs).toBe("number");
+  expect(spy).toHaveBeenCalledTimes(2);
+});
+
+it("falls back to project.cwd for non-Git projects and cleans up in-flight state", async () => {
+  const { home } = fixture();
+  const nonGitDir = join(home, "plain-folder");
+  mkdirSync(nonGitDir, { recursive: true });
+  writeFileSync(join(nonGitDir, "note.txt"), "hello\n");
+  writeFileSync(join(home, "outside.txt"), "nope\n");
+
+  const store = new HostStore(join(home, "non-git-host.db"));
+  cleanups.push(() => store.close());
+  store.addProject(nonGitDir, "plain");
+  const commands = new WorkspaceCommands(store, async (_id, action) =>
+    action(),
+  );
+
+  const spy = vi.spyOn(gitWorktrees, "hostWorktrees");
+  const paths = [
+    ...Array.from({ length: 63 }, () => join(nonGitDir, "note.txt")),
+    join(home, "outside.txt"),
+  ];
+  const result = (await commands.run("stat_files", { paths })) as Array<{
+    path: string;
+    mtimeMs: number | null;
+  }>;
+  expect(spy).toHaveBeenCalledTimes(1);
+  expect(
+    result.slice(0, 63).every((entry) => typeof entry.mtimeMs === "number"),
+  ).toBe(true);
+  expect(result[63].mtimeMs).toBeNull();
+
+  // After invalidation, another probe succeeds cleanly (no stuck in-flight entry).
+  commands.invalidateRoots();
+  const retry = (await commands.run("stat_files", {
+    paths: [join(nonGitDir, "note.txt")],
+  })) as Array<{ path: string; mtimeMs: number | null }>;
+  expect(typeof retry[0].mtimeMs).toBe("number");
+  expect(spy).toHaveBeenCalledTimes(2);
+});
