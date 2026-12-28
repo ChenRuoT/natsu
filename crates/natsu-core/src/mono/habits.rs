@@ -139,6 +139,11 @@ pub struct Run {
     pub duration_ms: u64,
     pub outcome: String,
     pub report: Option<String>,
+    /// The report outlives the hidden session that produced it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execution_cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub operation_dirs: Vec<String>,
     pub error: Option<String>,
 }
 impl Habit {
@@ -413,12 +418,16 @@ mod tests {
                 duration_ms: 10,
                 outcome: "posted".into(),
                 report: None,
+                execution_cwd: Some("/a".into()),
+                operation_dirs: vec!["/b".into()],
                 error: None,
             })
         })
         .unwrap();
         let original: serde_json::Value = serde_json::from_str(raw).unwrap();
         let after: serde_json::Value = serde_json::from_str(&read()).unwrap();
+        assert_eq!(after[0]["runs"][0]["executionCwd"], "/a");
+        assert_eq!(after[0]["runs"][0]["operationDirs"][0], "/b");
         assert_eq!(after[0]["extra"], original[0]["extra"]);
         assert_eq!(after[0]["schedule"]["zone"], "local");
         assert_eq!(after[0]["runs"][1], original[0]["runs"][0]);

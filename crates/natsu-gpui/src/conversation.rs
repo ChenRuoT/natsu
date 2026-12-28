@@ -839,7 +839,18 @@ impl Conversation {
                 let edits = if mono {
                     Vec::new()
                 } else {
-                    crate::runtime::edited_paths(&loaded.transcript.rows)
+                    let turns = loaded
+                        .settings
+                        .as_ref()
+                        .ok()
+                        .and_then(Option::as_ref)
+                        .map(|s| &s.turns);
+                    let empty = Default::default();
+                    crate::runtime::edited_paths(
+                        &loaded.transcript.rows,
+                        turns.unwrap_or(&empty),
+                        None,
+                    )
                 };
                 Ok((loaded, edits))
             });
@@ -1295,6 +1306,10 @@ impl Conversation {
         }
         self.preparing_worktree = settings.new_worktree && settings.worktree_cwd.is_none();
         if self.preparing_worktree {
+            // No checkout exists yet. The runtime will publish the reserved
+            // directory before it starts the provider.
+            self.transcript
+                .update(cx, |view, _| view.file_link_base = None);
             settings.worktree_base = settings.worktree_base.or(self.branch.clone());
             self.status = tr("Creating worktree…").into();
         }
@@ -1385,6 +1400,13 @@ impl Conversation {
                                 || this.settings.new_worktree)
                         {
                             this.preparing_worktree = false;
+                            this.transcript.update(cx, |view, _| {
+                                if let Some(turn) = view.active_turn() {
+                                    view.turns.entry(turn).or_default().execution_cwd =
+                                        Some(cwd.clone());
+                                }
+                                view.file_link_base = Some(cwd.clone());
+                            });
                             this.settings.worktree_cwd = Some(cwd);
                             this.settings.new_worktree = false;
                             this.save_settings(cx);

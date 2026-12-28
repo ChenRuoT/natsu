@@ -1384,27 +1384,39 @@ impl Protocol {
                 "parsed_cmd",
                 "parsedCmd",
                 "cwd",
+                "workdir",
+                "workingDirectory",
+                "working_directory",
                 "exitCode",
                 "durationMs",
             ] {
-                if let Some(value) = item.get(field) {
+                if let Some(value) = item.get(field).filter(|v| !v.is_null()) {
                     input[field] = value.clone();
                 }
             }
             tool.input = input.to_string();
         }
         if name == "fileChange" {
+            if !item["changes"].is_array() && !previous_input.is_empty() {
+                tool.input = previous_input.clone();
+            }
             self.announce_changes(Some(id), &item["changes"]);
         }
         let Some(tool) = self.tools.get_mut(id) else {
             return;
         };
         if let Some(changes) = item["changes"].as_array().filter(|_| name == "fileChange") {
-            tool.input = json!({
+            let mut input = json!({
                 "path": changes.first().and_then(|c| c["path"].as_str()).unwrap_or("Files"),
                 "paths": changes.iter().filter_map(|c| c["path"].as_str()).collect::<Vec<_>>(),
-            })
-            .to_string();
+            });
+            let previous = serde_json::from_str::<Value>(&previous_input).unwrap_or_default();
+            for key in ["cwd", "workdir", "workingDirectory", "working_directory"] {
+                if let Some(dir) = item[key].as_str().or_else(|| previous[key].as_str()) {
+                    input[key] = json!(dir);
+                }
+            }
+            tool.input = input.to_string();
             tool.output = changes
                 .iter()
                 .map(|c| {
@@ -2557,6 +2569,26 @@ mod tests {
             matches!(&completed[0], Event::Tool(t) if t.id == "cmd-1" && t.state == ToolState::Completed && t.output == "Checking 🙂\nFinished")
         );
         assert_eq!(p.tools.len(), 1);
+    }
+    #[test]
+    fn codex_windows_file_provenance_preserves_drive_in_read_command() {
+        let mut p = protocol(Kind::Codex);
+        let events = p
+            .frame(
+                json!({"method":"item/started","params":{"item":{
+                    "id":"windows-read","type":"commandExecution","status":"inProgress",
+                    "command":r"cat E:\trees\b\src\lib.rs","cwd":r"E:\trees\a"
+                }}}),
+                &mut Vec::new(),
+            )
+            .unwrap();
+        let Event::Tool(tool) = &events[0] else {
+            panic!()
+        };
+        assert_eq!(
+            tool.presentation().file_path.as_deref(),
+            Some(r"E:\trees\b\src\lib.rs")
+        );
     }
     #[test]
     fn codex_live_tool_preserves_argv_and_semantic_rollout_metadata() {
