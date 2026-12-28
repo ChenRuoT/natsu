@@ -794,11 +794,16 @@ fn mono_turn(source: &Source, turn: &Turn, live: bool, name: &str) -> Value {
                 // direct reply keeps its opening sentence once it's whole;
                 // other prose said while working stays in the activity
                 // trail, as does all of it while the run is live.
+                let delivered = !internal && rows[at].delivered;
                 let opening = !internal
-                    && rows[run.key..at]
-                        .iter()
-                        .all(|r| !r.first || r.role == "reasoning");
-                let hidden = if opening {
+                    && (run.key..at).all(|i| {
+                        !rows[i].first
+                            || rows[i].role == "reasoning"
+                            || desk::is_milestone_row(rows, i)
+                    });
+                let hidden = if delivered {
+                    false
+                } else if opening {
                     run_live && end == rows.len()
                 } else {
                     run_live
@@ -813,7 +818,7 @@ fn mono_turn(source: &Source, turn: &Turn, live: bool, name: &str) -> Value {
                 }
                 let mut item =
                     object(json!({"type": "text", "id": format!("r{at}"), "text": text}));
-                if live && end == rows.len() {
+                if live && end == rows.len() && !delivered {
                     item.insert("streaming".into(), true.into());
                 }
                 copy.push(text.replace("\r\n", "\n").trim().to_owned());
@@ -972,6 +977,7 @@ mod tests {
             text: text.into(),
             first: true,
             sent_at: None,
+            delivered: false,
         }
     }
     fn sent(role: &str, text: &str, at: u64) -> Row {
@@ -1574,5 +1580,79 @@ mod tests {
         let mut open = source(&rows[..5], &infos, false);
         open.mono = Some("Ada");
         assert!(all(&open)[0]["items"][3].get("chosen").is_none());
+    }
+
+    #[test]
+    fn mono_delivered_prose_and_provider_handoff_milestone_match_desktop() {
+        let mut handoff = ToolCall::new("handoff-1", natsu_core::tool::HANDOFF);
+        handoff.state = ToolState::Completed;
+        let handoff_row = Row {
+            role: "tool".into(),
+            text: serde_json::to_string(&handoff).unwrap(),
+            first: true,
+            sent_at: None,
+            delivered: false,
+        };
+        let mut delivered_reply = row("assistant", "Started the background scan.");
+        delivered_reply.delivered = true;
+        let rows = [
+            sent("user", "Scan the workspace", 1_000),
+            handoff_row,
+            row("assistant", "I'll kick off the scan."),
+            tool("Bash", json!({"command": "rg foo"}), ToolState::Completed),
+            row("assistant", "Still checking intermediate output."),
+            tool(
+                "Read",
+                json!({"file_path": "/repo/a"}),
+                ToolState::Completed,
+            ),
+            delivered_reply,
+            tool(
+                "Read",
+                json!({"file_path": "/repo/log"}),
+                ToolState::Completed,
+            ),
+            row("assistant", "Background scan finished cleanly."),
+        ];
+        let infos = HashMap::new();
+        let text_items = |turn: &Value| {
+            turn["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["type"] == "text")
+                .map(|item| {
+                    (
+                        item["text"].as_str().unwrap().to_owned(),
+                        item["streaming"].as_bool(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+
+        // While yielded and still busy before wake-up (up through delivered_reply):
+        let mut live_yielded = source(&rows[..7], &infos, true);
+        live_yielded.mono = Some("Ada");
+        assert_eq!(
+            text_items(&all(&live_yielded)[0]),
+            vec![
+                ("I'll kick off the scan.".into(), None),
+                ("Started the background scan.".into(), None),
+            ],
+            "provider-handoff milestone must not hide the opening sentence, and delivered prose must show while live without streaming flag"
+        );
+
+        // After wake-up adds another tool row and follow-up reply, then settles:
+        let mut settled = source(&rows, &infos, false);
+        settled.mono = Some("Ada");
+        assert_eq!(
+            text_items(&all(&settled)[0]),
+            vec![
+                ("I'll kick off the scan.".into(), None),
+                ("Started the background scan.".into(), None),
+                ("Background scan finished cleanly.".into(), None),
+            ],
+            "delivered prose stays visible after wake-up tools, while ordinary commentary stays hidden"
+        );
     }
 }

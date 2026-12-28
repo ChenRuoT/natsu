@@ -119,6 +119,9 @@ pub enum Event {
     Status(String),
     /// What the turn still waits on after the provider yielded; empty clears it.
     Background(Vec<BackgroundTask>),
+    /// Whether the provider yielded a finished answer while keeping the turn
+    /// open (e.g. waiting on background tasks or pending work).
+    Yielded(bool),
     UsageLimited(crate::usage::Limit),
     Interjection {
         text: String,
@@ -478,6 +481,7 @@ impl Protocol {
                 return Ok(Vec::new());
             }
         }
+        let mut woke = false;
         if self.request.kind == Kind::Claude {
             if v["type"] == "control_cancel_request" {
                 let id = v["request_id"].to_string();
@@ -508,13 +512,20 @@ impl Protocol {
                 self.claude_result_seen = false;
                 self.claude_resume_at = None;
                 self.text_key = None;
+                woke = true;
             }
         }
         let mut activity_events = Vec::new();
+        if woke {
+            activity_events.push(Event::Yielded(false));
+        }
         if self.activity(&v, &mut activity_events) {
             return Ok(activity_events);
         }
-        if let Some(events) = self.steer_response(&v) {
+        if let Some(mut events) = self.steer_response(&v) {
+            if woke {
+                events.insert(0, Event::Yielded(false));
+            }
             return Ok(events);
         }
         let mut started_turn = None;
@@ -1090,6 +1101,7 @@ impl Protocol {
                             events.push(Event::Done);
                             self.done = true;
                         } else {
+                            events.push(Event::Yielded(true));
                             events.push(Event::Status("Waiting for background tasks…".into()));
                         }
                     }
