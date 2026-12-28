@@ -521,6 +521,7 @@ mod tests {
             text,
             first: true,
             sent_at: None,
+            delivered: false,
         };
         store
             .write_rows(
@@ -795,6 +796,7 @@ mod tests {
             text: text.into(),
             first: true,
             sent_at: None,
+            delivered: false,
         };
         store
             .write_rows(
