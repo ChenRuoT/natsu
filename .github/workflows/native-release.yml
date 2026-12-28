@@ -35,8 +35,66 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  preflight:
+    name: Preflight release checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      feed_enabled: ${{ steps.check.outputs.feed_enabled }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate release ref, immutability, and feed secrets
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HAS_FEED_SECRETS: ${{ secrets.NATSU_UPDATER_PRIVATE_KEY != '' && secrets.NATSU_UPDATER_PUBKEY != '' && secrets.R2_PUBLIC_BASE_URL != '' && secrets.R2_ACCOUNT_ID != '' && secrets.R2_BUCKET_NAME != '' && secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_TYPE:-}" != "tag" ]; then
+            echo "::error::Native release must be triggered from a native-v* tag (got ref type '${GITHUB_REF_TYPE:-}', ref '${GITHUB_REF_NAME:-}')." >&2
+            exit 1
+          fi
+          case "${GITHUB_REF_NAME:-}" in
+            native-v*) ;;
+            *)
+              echo "::error::Native release tag must start with 'native-v' (got '${GITHUB_REF_NAME:-}')." >&2
+              exit 1
+              ;;
+          esac
+          VERSION="${GITHUB_REF_NAME#native-v}"
+          node --input-type=module -e 'import { releaseVersion } from "./scripts/package-native.mjs"; releaseVersion(process.argv[1]);' "$VERSION"
+          RELEASE_ERR_FILE="$(mktemp)"
+          trap 'rm -f "$RELEASE_ERR_FILE"' EXIT
+          if IS_DRAFT=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>"$RELEASE_ERR_FILE"); then
+            if [ "$IS_DRAFT" != "true" ]; then
+              echo 'Published releases are immutable. Use a new tag.' >&2
+              exit 1
+            fi
+          elif ! grep -qi 'release not found' "$RELEASE_ERR_FILE"; then
+            cat "$RELEASE_ERR_FILE" >&2
+            exit 1
+          fi
+          if [ "$HAS_FEED_SECRETS" = "true" ]; then
+            FEED_ENABLED=true
+          else
+            FEED_ENABLED=false
+            echo "::warning::Update or R2 secrets are incomplete; building and publishing installers without an update feed."
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "feed_enabled=$FEED_ENABLED" >> "$GITHUB_OUTPUT"
+
   build:
     name: Natsu (${{ matrix.target }})
+    needs: preflight
     strategy:
       fail-fast: false
       matrix:
@@ -92,14 +150,15 @@ jobs:
           save-if: false
       - name: Configure native channel and version
         shell: bash
+        env:
+          NATSU_PREFLIGHT_VERSION: ${{ needs.preflight.outputs.version }}
+          FEED_ENABLED: ${{ needs.preflight.outputs.feed_enabled }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#native-v}"
-          node --input-type=module -e 'import { releaseVersion } from "./scripts/package-native.mjs"; releaseVersion(process.argv[1]);' "$VERSION"
-          echo "NATSU_NATIVE_VERSION=$VERSION" >> "$GITHUB_ENV"
-          # With the update secrets the app checks the signed feed; without
-          # them it is built with automatic updates disabled.
-          if [ -n "$NATSU_UPDATER_PUBKEY" ] && [ -n "$R2_PUBLIC_BASE_URL" ]; then
+          echo "NATSU_NATIVE_VERSION=$NATSU_PREFLIGHT_VERSION" >> "$GITHUB_ENV"
+          # With all update and R2 secrets verified by preflight, the app checks
+          # the signed feed; otherwise it is built with automatic updates disabled.
+          if [ "$FEED_ENABLED" = "true" ]; then
             echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/stable/latest.json" >> "$GITHUB_ENV"
             echo "NATSU_NATIVE_UPDATER_PUBKEY=$NATSU_UPDATER_PUBKEY" >> "$GITHUB_ENV"
           fi
@@ -213,6 +272,7 @@ jobs:
 
   rpm:
     name: Natsu (Enterprise Linux rpm)
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container: almalinux:10
@@ -240,14 +300,15 @@ jobs:
           key: native-release-rpm
           save-if: false
       - name: Configure native rpm channel
+        env:
+          NATSU_PREFLIGHT_VERSION: ${{ needs.preflight.outputs.version }}
+          FEED_ENABLED: ${{ needs.preflight.outputs.feed_enabled }}
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#native-v}"
-          node --input-type=module -e 'import { releaseVersion } from "./scripts/package-native.mjs"; releaseVersion(process.argv[1]);' "$VERSION"
-          echo "NATSU_NATIVE_VERSION=$VERSION" >> "$GITHUB_ENV"
-          # With the update secrets the app checks the signed feed; without
-          # them it is built with automatic updates disabled.
-          if [ -n "$NATSU_UPDATER_PUBKEY" ] && [ -n "$R2_PUBLIC_BASE_URL" ]; then
+          echo "NATSU_NATIVE_VERSION=$NATSU_PREFLIGHT_VERSION" >> "$GITHUB_ENV"
+          # With all update and R2 secrets verified by preflight, the app checks
+          # the signed feed; otherwise it is built with automatic updates disabled.
+          if [ "$FEED_ENABLED" = "true" ]; then
             echo "NATSU_NATIVE_UPDATER_ENDPOINT=${R2_PUBLIC_BASE_URL%/}/stable/latest.json" >> "$GITHUB_ENV"
             echo "NATSU_NATIVE_UPDATER_PUBKEY=$NATSU_UPDATER_PUBKEY" >> "$GITHUB_ENV"
           fi
@@ -268,11 +329,12 @@ jobs:
   # with the relay that lets phones reach it directly (#190).
   host-packages:
     name: Host archives with the phone relay
+    needs: preflight
     uses: ./.github/workflows/host-packages.yml
 
   publish:
     name: Publish Natsu and its update feed
-    needs: [build, rpm, host-packages]
+    needs: [preflight, build, rpm, host-packages]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -300,10 +362,12 @@ jobs:
       # release and the builds have automatic updates disabled.
       - name: Choose feed or installers only
         env:
-          HAS_FEED_SECRETS: ${{ secrets.NATSU_UPDATER_PRIVATE_KEY != '' && secrets.NATSU_UPDATER_PUBKEY != '' && secrets.R2_PUBLIC_BASE_URL != '' && secrets.R2_ACCOUNT_ID != '' && secrets.R2_BUCKET_NAME != '' }}
+          NATSU_PREFLIGHT_VERSION: ${{ needs.preflight.outputs.version }}
+          FEED_ENABLED: ${{ needs.preflight.outputs.feed_enabled }}
         run: |
-          echo "NATSU_NATIVE_VERSION=${GITHUB_REF_NAME#native-v}" >> "$GITHUB_ENV"
-          if [ "$HAS_FEED_SECRETS" = "true" ]; then
+          set -euo pipefail
+          echo "NATSU_NATIVE_VERSION=$NATSU_PREFLIGHT_VERSION" >> "$GITHUB_ENV"
+          if [ "$FEED_ENABLED" = "true" ]; then
             echo "FEED=true" >> "$GITHUB_ENV"
           else
             echo "FEED=false" >> "$GITHUB_ENV"
@@ -333,8 +397,7 @@ jobs:
           NATSU_UPDATER_PRIVATE_KEY_PASSWORD: ${{ secrets.NATSU_UPDATER_PRIVATE_KEY_PASSWORD }}
           NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
           R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-        run: |
-          NATSU_NATIVE_VERSION="${GITHUB_REF_NAME#native-v}" node scripts/native-release.mjs native-dist
+        run: node scripts/native-release.mjs native-dist
       - name: Verify the signed feed and all packages with the native client
         if: env.FEED == 'true'
         env:

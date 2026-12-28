@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { nativeManifest, nativeTargets } from "./native-release.mjs";
 import { releaseVersion } from "./package-native.mjs";
 
@@ -100,4 +102,107 @@ test("versions fit Windows version resources and sort below finals in dpkg and r
   assert.equal(releaseVersion("0.2.0").rpmRelease, "1");
   assert.equal(releaseVersion("0.2.0").prerelease, false);
   assert.equal(releaseVersion("0.2.0-beta.2").prerelease, true);
+});
+
+function extractWorkflowJob(workflow, jobId) {
+  const lines = workflow.replace(/\r\n/g, "\n").split("\n");
+  const start = lines.findIndex((line) => line === `  ${jobId}:`);
+  assert.notEqual(start, -1, `expected job "${jobId}" in native-release.yml`);
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i += 1) {
+    if (/^  [A-Za-z0-9_-]+:\s*$/.test(lines[i])) {
+      end = i;
+      break;
+    }
+  }
+  return lines.slice(start, end).join("\n");
+}
+
+test("native-release.yml gates downstream jobs behind preflight and unifies feed_enabled", () => {
+  const workflowPath = fileURLToPath(
+    new URL("../.github/workflows/native-release.yml", import.meta.url),
+  );
+  const workflow = readFileSync(workflowPath, "utf8").replace(/\r\n/g, "\n");
+
+  const preflight = extractWorkflowJob(workflow, "preflight");
+  assert.match(preflight, /^\s+runs-on:\s*ubuntu-latest$/m);
+  assert.match(preflight, /^\s+timeout-minutes:\s*5$/m);
+  assert.match(preflight, /^\s+contents:\s*read$/m);
+  assert.doesNotMatch(
+    preflight,
+    /\b(contents|id-token|attestations):\s*write\b/,
+  );
+  assert.match(
+    preflight,
+    /^\s+version:\s*\$\{\{\s*steps\.check\.outputs\.version\s*\}\}$/m,
+  );
+  assert.match(
+    preflight,
+    /^\s+feed_enabled:\s*\$\{\{\s*steps\.check\.outputs\.feed_enabled\s*\}\}$/m,
+  );
+  assert.match(preflight, /GITHUB_REF_TYPE/);
+  assert.match(preflight, /native-v\*/);
+  assert.match(preflight, /releaseVersion/);
+  assert.match(
+    preflight,
+    /gh release view "\$GITHUB_REF_NAME" --json isDraft --jq \.isDraft/,
+  );
+  for (const secret of [
+    "NATSU_UPDATER_PRIVATE_KEY",
+    "NATSU_UPDATER_PUBKEY",
+    "R2_PUBLIC_BASE_URL",
+    "R2_ACCOUNT_ID",
+    "R2_BUCKET_NAME",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+  ]) {
+    assert.match(
+      preflight,
+      new RegExp(`secrets\\.${secret}\\s*!=\\s*''`),
+      `preflight must check secrets.${secret}`,
+    );
+  }
+
+  for (const jobId of ["build", "rpm", "host-packages"]) {
+    const job = extractWorkflowJob(workflow, jobId);
+    assert.match(
+      job,
+      /^\s+needs:\s*preflight$/m,
+      `${jobId} must need preflight`,
+    );
+  }
+
+  const build = extractWorkflowJob(workflow, "build");
+  const rpm = extractWorkflowJob(workflow, "rpm");
+  const publish = extractWorkflowJob(workflow, "publish");
+
+  assert.match(
+    publish,
+    /^\s+needs:\s*\[preflight,\s*build,\s*rpm,\s*host-packages\]$/m,
+  );
+
+  for (const [name, job] of [
+    ["build", build],
+    ["rpm", rpm],
+    ["publish", publish],
+  ]) {
+    assert.match(
+      job,
+      /needs\.preflight\.outputs\.version/,
+      `${name} must consume needs.preflight.outputs.version`,
+    );
+    assert.match(
+      job,
+      /needs\.preflight\.outputs\.feed_enabled/,
+      `${name} must consume needs.preflight.outputs.feed_enabled`,
+    );
+  }
+
+  assert.doesNotMatch(build, /if \[ -n "\$NATSU_UPDATER_PUBKEY" \]/);
+  assert.doesNotMatch(rpm, /if \[ -n "\$NATSU_UPDATER_PUBKEY" \]/);
+  assert.doesNotMatch(publish, /HAS_FEED_SECRETS/);
+  assert.match(
+    publish,
+    /IS_DRAFT=\$\(gh release view "\$GITHUB_REF_NAME" --json isDraft --jq \.isDraft\)/,
+  );
 });
