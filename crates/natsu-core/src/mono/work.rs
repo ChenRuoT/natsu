@@ -176,6 +176,42 @@ pub fn command_action(command: &str) -> Option<String> {
     parts.get(2).cloned()
 }
 
+pub(crate) fn native_start(block: &Value) -> Option<i64> {
+    let tool = &block["tool"];
+    if block["role"] != "tool" || !matches!(tool["status"].as_str(), Some("completed" | "success"))
+    {
+        return None;
+    }
+    let input: Value = serde_json::from_str(tool["nativeInput"].as_str()?).ok()?;
+    let start = match tool["nativeName"].as_str()? {
+        "natsu_app:app" | "mcp__natsu_app__app" => input["action"] == "sessions.start",
+        "MCP Tool app" => input["Arguments"]["action"] == "sessions.start",
+        _ => {
+            input["command"]
+                .as_str()
+                .or_else(|| input["cmd"].as_str())
+                .and_then(command_action)
+                .as_deref()
+                == Some("sessions.start")
+        }
+    };
+    if !start {
+        return None;
+    }
+    let mut receipt: Value = serde_json::from_str(tool["detail"].as_str()?).ok()?;
+    if let Some(content) = receipt["content"].as_array() {
+        if receipt["isError"] == true || content.len() != 1 || content[0]["type"] != "text" {
+            return None;
+        }
+        receipt = serde_json::from_str(content[0]["text"].as_str()?).ok()?;
+    }
+    let result = &receipt["result"];
+    if receipt["ok"] != true || result["accepted"] != true {
+        return None;
+    }
+    result["sessionId"].as_i64().filter(|id| *id > 0)
+}
+
 /// One receipt list per source block. Listings supply details for accepted sends
 /// but never create launch cards by themselves (monoSpawnedSessions.ts).
 pub(crate) fn block_launches(blocks: &[Value]) -> Vec<Vec<Value>> {

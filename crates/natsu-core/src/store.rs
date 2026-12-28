@@ -516,8 +516,20 @@ impl Store {
     }
     /// Each session another one started through the app CLI, and its caller.
     pub fn started_links(&self) -> Result<std::collections::HashMap<i64, i64>, String> {
+        self.start_links(false)
+    }
+
+    /// Unlike sidebar grouping, attribution includes hidden Mono callers.
+    pub fn contribution_links(&self) -> Result<std::collections::HashMap<i64, i64>, String> {
+        self.start_links(true)
+    }
+
+    fn start_links(
+        &self,
+        include_hidden: bool,
+    ) -> Result<std::collections::HashMap<i64, i64>, String> {
         let mut links = if self.shared.is_some() {
-            self.shared_started_links()?
+            self.shared_started_links(include_hidden)?
         } else {
             std::collections::HashMap::new()
         };
