@@ -585,6 +585,8 @@ impl SettingsView {
                         tr("▸ Phone access")
                     })
                     .child(div().text_color(content(0.4)).child(summary))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let host = this.host_phones(&toggle);
                         host.open = !host.open;
@@ -1197,10 +1199,12 @@ impl SettingsView {
                                 busy,
                             )
                             .when(!busy, |d| {
-                                d.on_click(cx.listener(move |this, _, _, cx| {
-                                    this.host_phones(&ask).removing = Some(phone_id.clone());
-                                    cx.notify();
-                                }))
+                                d.tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.host_phones(&ask).removing = Some(phone_id.clone());
+                                        cx.notify();
+                                    }))
                             }),
                         ),
                 );

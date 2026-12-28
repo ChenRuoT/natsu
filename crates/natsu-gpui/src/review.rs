@@ -1771,7 +1771,7 @@ impl ReviewPane {
                                 source.editor.as_ref().is_some_and(|e| e.read(cx).dirty),
                                 |d| d.child(div().size(px(6.)).rounded_full().bg(content(0.7))),
                             )
-                            .on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                            .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                                 if std::mem::take(&mut this.skip_tab_click) {
                                     return;
                                 }
@@ -1804,7 +1804,7 @@ impl ReviewPane {
                             .hover(|s| s.bg(content(0.1)))
                             .child(icon("x", 12.))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                            .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.close_tab(ix, cx)
                             })),

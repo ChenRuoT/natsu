@@ -2,12 +2,13 @@
 //! Segmented, Slider, Select and SecondaryButton, at their Tailwind metrics.
 use super::{SettingsView, SliderKind};
 use crate::{
+    focus_nav::{NavOrientation, apply_composite_item},
     popover::{Align, Anchor, AnchorSlot, Side, popover},
     theme::*,
 };
 use gpui::{
-    AnyElement, Context, Div, ElementId, FontWeight, Hsla, MouseButton, MouseDownEvent, Role,
-    SharedString, Stateful, div, prelude::*, px, relative, rgb,
+    AnyElement, Context, Div, ElementId, FontWeight, Hsla, KeyDownEvent, MouseButton,
+    MouseDownEvent, Orientation, Role, SharedString, Stateful, div, prelude::*, px, relative, rgb,
 };
 use natsu_core::i18n::{tr, tr_fmt};
 
@@ -77,11 +78,15 @@ pub(crate) fn secondary_button(
                 content(0.7)
             })
         } else if danger {
-            d.cursor_pointer()
+            d.tab_index(0)
+                .focus_visible(focus_ring)
+                .cursor_pointer()
                 .text_color(rgb(RED))
                 .hover(|s| s.border_color(red(0.4)).bg(red(0.1)))
         } else {
-            d.cursor_pointer()
+            d.tab_index(0)
+                .focus_visible(focus_ring)
+                .cursor_pointer()
                 .text_color(content(0.7))
                 .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
         }
@@ -132,7 +137,9 @@ pub(super) fn icon_action(
         .text_color(content(alpha))
         .when(disabled, |d| d.opacity(0.4))
         .when(!disabled, |d| {
-            d.cursor_pointer()
+            d.tab_index(0)
+                .focus_visible(focus_ring)
+                .cursor_pointer()
                 .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
         })
         .child(
@@ -160,7 +167,9 @@ pub(crate) fn primary_button(
             if disabled {
                 d.opacity(0.4)
             } else {
-                d.cursor_pointer()
+                d.tab_index(0)
+                    .focus_visible(focus_ring)
+                    .cursor_pointer()
                     .hover(move |s| s.bg(content(0.85)).text_color(ink))
             }
         })
@@ -395,7 +404,9 @@ impl SettingsView {
                     .bg(rgb(0xffffff)),
             )
             .when(!disabled, |d| {
-                d.cursor_pointer()
+                d.tab_index(0)
+                    .focus_visible(focus_ring)
+                    .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| change(this, !on, cx)))
             })
             .into_any_element()
@@ -411,10 +422,43 @@ impl SettingsView {
         cx: &mut Context<Self>,
         change: impl Fn(&mut Self, &'static str, &mut Context<Self>) + Clone + 'static,
     ) -> AnyElement {
+        let selected_ix = options
+            .iter()
+            .position(|&(option, _)| option == value)
+            .unwrap_or(0);
+        let handles: Vec<_> = {
+            let mut map = self.segmented_focus.borrow_mut();
+            let nav = map.entry(id).or_default();
+            nav.sync(options.len(), cx);
+            nav.set_active(selected_ix);
+            (0..options.len())
+                .map(|ix| (nav.handle(ix), nav.is_tab_stop(ix)))
+                .collect()
+        };
+        let option_keys: Vec<&'static str> = options.iter().map(|&(k, _)| k).collect();
+        let key_change = change.clone();
         div()
             .id(SharedString::from(format!("segmented-{id}")))
             .role(Role::RadioGroup)
             .aria_label(label)
+            .aria_orientation(Orientation::Horizontal)
+            .tab_group()
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                let next = this
+                    .segmented_focus
+                    .borrow_mut()
+                    .get_mut(id)
+                    .and_then(|nav| {
+                        nav.handle_key_down(NavOrientation::Horizontal, event, window, cx)
+                    });
+                if let Some(next) = next {
+                    if let Some(&option) = option_keys.get(next) {
+                        key_change(this, option, cx);
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .grid()
             .grid_cols(options.len() as u16)
             .flex_shrink_0()
@@ -425,10 +469,11 @@ impl SettingsView {
             .p(px(2.))
             .text_size(px(12.))
             .line_height(px(16.))
-            .children(options.iter().map(|&(option, text)| {
+            .children(options.iter().enumerate().map(|(ix, &(option, text))| {
                 let selected = value == option;
                 let change = change.clone();
-                div()
+                let (handle, is_tab_stop) = handles[ix].clone();
+                let row = div()
                     .id(SharedString::from(format!("segmented-{id}-{option}")))
                     .debug_selector(move || format!("settings-{id}-{option}"))
                     .role(Role::RadioButton)
@@ -451,7 +496,17 @@ impl SettingsView {
                         }
                     })
                     .child(text.to_owned())
-                    .on_click(cx.listener(move |this, _, _, cx| change(this, option, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(nav) = this.segmented_focus.borrow_mut().get_mut(id) {
+                            nav.set_active(ix);
+                        }
+                        change(this, option, cx);
+                    }));
+                if let Some(handle) = handle {
+                    apply_composite_item(row, &handle, is_tab_stop)
+                } else {
+                    row.tab_index(0).focus_visible(focus_ring)
+                }
             }))
             .into_any_element()
     }
@@ -490,6 +545,10 @@ impl SettingsView {
                     .debug_selector(move || format!("settings-slider-{}", kind.id()))
                     .role(Role::Slider)
                     .aria_label(kind.label())
+                    .aria_numeric_value(value as f64)
+                    .aria_min_numeric_value(min as f64)
+                    .aria_max_numeric_value(max as f64)
+                    .aria_numeric_value_step(1.)
                     .min_w_0()
                     .flex_1()
                     .h(px(12.))
@@ -509,14 +568,36 @@ impl SettingsView {
                             .bg(content(1.)),
                     )
                     .when(!disabled, |d| {
-                        d.cursor_pointer().on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                                this.slider_drag = Some(kind);
-                                this.slide(kind, event.position.x, cx);
+                        d.tab_index(0)
+                            .focus_visible(focus_ring)
+                            .cursor_pointer()
+                            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
+                                if event.keystroke.modifiers.modified() {
+                                    return;
+                                }
+                                let current = kind.get(&this.prefs);
+                                let next = match event.keystroke.key.as_str() {
+                                    "left" | "down" => current.saturating_sub(1).max(min),
+                                    "right" | "up" => current.saturating_add(1).min(max),
+                                    "pagedown" => current.saturating_sub(10).max(min),
+                                    "pageup" => current.saturating_add(10).min(max),
+                                    "home" => min,
+                                    "end" => max,
+                                    _ => return,
+                                };
                                 cx.stop_propagation();
-                            }),
-                        )
+                                if next != current {
+                                    this.update(cx, |p| kind.set(p, next));
+                                }
+                            }))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                    this.slider_drag = Some(kind);
+                                    this.slide(kind, event.position.x, cx);
+                                    cx.stop_propagation();
+                                }),
+                            )
                     }),
             )
             .child(
@@ -616,6 +697,8 @@ impl SettingsView {
                     .text_size(px(12.))
                     .line_height(px(16.))
                     .text_color(content(1.))
+                    .tab_index(0)
+                    .focus_visible(focus_ring)
                     .cursor_pointer()
                     .hover(|s| s.border_color(content(0.2)))
                     .child(slot.probe())
@@ -685,6 +768,10 @@ impl SettingsView {
                             .role(Role::ListBoxOption)
                             .aria_label(text.clone())
                             .aria_selected(is_selected)
+                            .when(highlighted, |d| d.aria_active_descendant())
+                            .focusable()
+                            .tab_stop(false)
+                            .focus_visible(focus_ring)
                             .w_full()
                             .flex_shrink_0()
                             .flex()

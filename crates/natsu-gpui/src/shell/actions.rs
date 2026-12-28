@@ -197,6 +197,8 @@ impl Shell {
                     .min_w_0()
                     .child(icon(action.icon(), 12.).text_color(content(0.55)))
                     .child(div().min_w_0().truncate().child(action.name.clone()))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.run_action(&id, window, cx)),
                     )
@@ -207,6 +209,8 @@ impl Shell {
                 .gap(px(6.))
                 .child(icon("play", 12.).text_color(content(0.55)))
                 .child(tr("Actions"))
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(
                     cx.listener(|this, _, window, cx| this.open_action_dialog(None, window, cx)),
                 ),
@@ -219,6 +223,8 @@ impl Shell {
             .when(menu_open, |d| d.bg(content(0.08)).text_color(content(1.)))
             .child(self.actions_anchor.probe())
             .child(icon("chevron-down", 12.).text_color(content(0.55)))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(|this, _, window, cx| {
                 if this.menu_open(&MenuTarget::Actions) {
                     this.close_menu(cx);
@@ -423,6 +429,8 @@ impl Shell {
                     } else {
                         content(0.6)
                     }))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(dialog) = &mut this.action_dialog {
                             dialog.icon = name;

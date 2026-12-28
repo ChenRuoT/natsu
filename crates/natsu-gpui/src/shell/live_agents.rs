@@ -255,6 +255,8 @@ impl Shell {
                                     } else {
                                         format!("{extra} more")
                                     })
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.live_agents_expanded = !this.live_agents_expanded;
                                         this.notify_sidebar(cx);
@@ -398,6 +400,8 @@ impl Shell {
                     .child(div().flex_1().min_w_0().truncate().child(project))
                     .children(elapsed.map(|elapsed| div().flex_shrink_0().child(elapsed))),
             )
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.selected_sessions.clear();
                 this.selection_anchor = Some(id);

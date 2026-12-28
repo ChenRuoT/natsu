@@ -121,6 +121,8 @@ impl FileEditor {
             .when(wrap, |d| d.bg(content(0.15)))
             .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
             .child(tr("Wrap"))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(|this, _, _, cx| this.toggle_word_wrap(cx)))
             .into_any_element()
     }
@@ -158,6 +160,8 @@ impl FileEditor {
                             .when(self.preview == preview, |d| d.bg(content(0.15)))
                             .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
                             .child(tr(label))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if this.preview != preview {
                                     this.toggle_preview(window, cx);

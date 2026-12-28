@@ -1056,6 +1056,8 @@ impl Conversation {
                                     ))
                                     .aria_expanded(models_open)
                                     .child(self.model_anchor.probe())
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.mono_ui.models = None;
                                         this.toggle_menu(ComposerMenu::Model, window, cx)
@@ -1090,6 +1092,8 @@ impl Conversation {
                                     ))
                                     .aria_expanded(self.menu_is(ComposerMenu::Access))
                                     .child(self.access_anchor.probe())
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.toggle_menu(ComposerMenu::Access, window, cx)
                                     }))
@@ -1182,6 +1186,8 @@ impl Conversation {
                         .child(self.mono_ui.setting_anchors[0].probe())
                         .child(icon(glyph, 14.).text_color(content(if open { 1. } else { 0.55 })))
                         .child(div().min_w_0().truncate().child(value))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.toggle_menu(ComposerMenu::Setting(0), window, cx)
                         }))
@@ -1197,6 +1203,8 @@ impl Conversation {
                             &[("state", &(if on { tr("On") } else { tr("Off") }))],
                         ))
                         .child(div().when(!on, |d| d.opacity(0.5)).child(tr("Fast")))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| this.menu_choice("fast", cx)))
                         .into_any_element(),
                 );
@@ -1214,6 +1222,8 @@ impl Conversation {
                                 .when(!on, |d| d.opacity(0.5))
                                 .child(tr_ctx("setting", "Thinking")),
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| this.menu_choice("thinking", cx)))
                         .into_any_element(),
                 );
@@ -1267,6 +1277,8 @@ impl Conversation {
                                 .when(toggle && !on, |d| d.opacity(0.5))
                                 .child(if toggle { control.name.clone() } else { value }),
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if toggle {
                                 this.menu_choice(&toggle_id, cx);
@@ -1336,6 +1348,8 @@ impl Conversation {
                             .text_color(content(0.55))
                             .group_hover("mono-attach", |s| s.text_color(content(1.))),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, _, cx| this.choose_attachments(cx))),
             )
             .child(
@@ -1346,6 +1360,8 @@ impl Conversation {
                             .text_color(content(if self.mono_ui.emoji { 1. } else { 0.55 }))
                             .group_hover("mono-emoji", |s| s.text_color(content(1.))),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, window, cx| {
                         if cfg!(target_os = "macos") {
                             window.focus(&this.input.focus_handle(cx), cx);
@@ -1369,6 +1385,8 @@ impl Conversation {
                                     .rounded_md()
                                     .hover(|s| s.bg(content(0.1)))
                                     .child(emoji)
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.input.update(cx, |i, cx| {
                                             i.replace_text_in_range(None, emoji, window, cx)

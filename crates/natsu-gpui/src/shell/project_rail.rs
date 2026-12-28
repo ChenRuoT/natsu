@@ -22,6 +22,8 @@ enum ProjectRailRow {
 pub(super) struct ProjectRailList {
     state: ListState,
     rows: Vec<ProjectRailRow>,
+    nav: crate::focus_nav::CompositeFocus,
+    nav_rows: Vec<usize>,
     compact: bool,
     bounds: HashMap<String, AnchorSlot>,
     group_bounds: HashMap<String, AnchorSlot>,
@@ -49,6 +51,8 @@ impl ProjectRailList {
         Self {
             state,
             rows: Vec::new(),
+            nav: crate::focus_nav::CompositeFocus::new(),
+            nav_rows: Vec::new(),
             compact: false,
             bounds: HashMap::new(),
             group_bounds: HashMap::new(),
@@ -220,6 +224,7 @@ impl Shell {
                                     cx.notify();
                                 }),
                             )
+                            // focus-exempt: mouse double-click splitter width reset
                             .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
                                 if event.click_count() == 2 {
                                     this.workspace.project_rail_width = 220.;
@@ -317,7 +322,7 @@ impl Shell {
                 )
                 .into_any();
         }
-        self.prepare_project_rail(compact);
+        self.prepare_project_rail(compact, cx);
         let owner = cx.weak_entity();
         let rows = list(self.project_rail_list.state.clone(), move |ix, _, cx| {
             owner
@@ -339,6 +344,22 @@ impl Shell {
             .child(
                 div()
                     .id("project-rail-scroll")
+                    .tab_group()
+                    .aria_orientation(gpui::Orientation::Vertical)
+                    .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                        if let Some(next) = this.project_rail_list.nav.handle_key_down(
+                            crate::focus_nav::NavOrientation::Vertical,
+                            event,
+                            window,
+                            cx,
+                        ) {
+                            if let Some(&row_ix) = this.project_rail_list.nav_rows.get(next) {
+                                this.project_rail_list.state.scroll_to_reveal_item(row_ix);
+                            }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }))
                     .flex_1()
                     .min_h_0()
                     .overflow_hidden()
@@ -349,7 +370,7 @@ impl Shell {
             .child(self.project_rail_footer(compact, cx))
             .into_any_element()
     }
-    fn prepare_project_rail(&mut self, compact: bool) {
+    fn prepare_project_rail(&mut self, compact: bool, cx: &mut Context<Self>) {
         let mut rows = Vec::new();
         if self.workspace.preferences.monos {
             rows.push(ProjectRailRow::Monos);
@@ -420,6 +441,29 @@ impl Shell {
             rows.push(ProjectRailRow::Empty);
         }
         rows.push(ProjectRailRow::Gap);
+        self.project_rail_list.nav_rows = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(ix, row)| {
+                matches!(
+                    row,
+                    ProjectRailRow::Project { .. } | ProjectRailRow::Group(_)
+                )
+                .then_some(ix)
+            })
+            .collect();
+        let selected_nav = self.project_rail_list.nav_rows.iter().position(|&row_ix| {
+            matches!(
+                rows.get(row_ix),
+                Some(ProjectRailRow::Project { path, .. }) if path == &self.workspace.project
+            )
+        });
+        self.project_rail_list
+            .nav
+            .sync(self.project_rail_list.nav_rows.len(), cx);
+        if let Some(sel) = selected_nav {
+            self.project_rail_list.nav.set_active(sel);
+        }
         self.project_rail_list.update(rows, compact);
     }
     fn project_rail_list_row(
@@ -445,7 +489,7 @@ impl Shell {
             ProjectRailRow::Project { path, grouped } => {
                 self.project_rail_row(ix, path, compact, grouped, row_gap, cx)
             }
-            ProjectRailRow::Group(id) => self.project_rail_group_header(id, cx),
+            ProjectRailRow::Group(id) => self.project_rail_group_header(ix, id, cx),
             ProjectRailRow::Gap => div().h(px(8.)).into_any(),
             ProjectRailRow::Empty => div()
                 .px_4()
@@ -553,6 +597,8 @@ impl Shell {
                     .debug_selector(|| "rail-settings".into())
                     .role(Role::Button)
                     .aria_label(tr("Settings"))
+                    .tab_index(0)
+                    .focus_visible(focus_ring)
                     .cursor_pointer()
                     .h(px(32.))
                     .px_2()
@@ -594,6 +640,8 @@ impl Shell {
             .debug_selector(|| "rail-statistics".into())
             .role(Role::Button)
             .aria_label(label)
+            .tab_index(0)
+            .focus_visible(focus_ring)
             .mt_px()
             .cursor_pointer()
             .h(px(32.))
@@ -735,6 +783,8 @@ impl Shell {
                         .group("rail-search")
                         .role(Role::Button)
                         .aria_label(tr("Search"))
+                        .tab_index(0)
+                        .focus_visible(focus_ring)
                         .cursor_pointer()
                         .h(px(32.))
                         .mb(px(2.))
@@ -825,6 +875,8 @@ impl Shell {
                         .when(unread, |d| {
                             d.child(div().size(px(8.)).rounded_full().bg(accent_color()))
                         })
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, w, cx| match label {
                             "Inbox" => this.open_inbox(w, cx),
                             "Notes" => this.open_notes(w, cx),
@@ -927,6 +979,8 @@ impl Shell {
                     .justify_center()
                     .hover(|s| s.bg(content(0.1)))
                     .child(picker_mark)
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, e: &gpui::ClickEvent, w, cx| {
                         if this.menu_open(&MenuTarget::CompactProjectPicker) {
                             this.close_menu(cx);
@@ -1066,7 +1120,12 @@ impl Shell {
             )
             .into_any()
     }
-    fn project_rail_group_header(&mut self, id: String, cx: &mut Context<Self>) -> AnyElement {
+    fn project_rail_group_header(
+        &mut self,
+        row_ix: usize,
+        id: String,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(group) = self
             .workspace
             .project_rail_groups
@@ -1116,6 +1175,23 @@ impl Shell {
                     .role(Role::Button)
                     .aria_label(name.clone())
                     .aria_expanded(!collapsed)
+                    .map(|d| {
+                        let nav_ix = self
+                            .project_rail_list
+                            .nav_rows
+                            .iter()
+                            .position(|&r| r == row_ix);
+                        if let Some((handle, active)) = nav_ix.and_then(|i| {
+                            self.project_rail_list
+                                .nav
+                                .handle(i)
+                                .map(|h| (h, self.project_rail_list.nav.is_tab_stop(i)))
+                        }) {
+                            crate::focus_nav::apply_composite_item(d, &handle, active)
+                        } else {
+                            d.tab_index(0).focus_visible(focus_ring)
+                        }
+                    })
                     .h(px(32.))
                     .px_2()
                     .rounded_md()
@@ -1315,7 +1391,7 @@ impl Shell {
     }
     fn project_rail_row(
         &mut self,
-        ix: usize,
+        row_ix: usize,
         path: String,
         compact: bool,
         grouped: bool,
@@ -1327,7 +1403,7 @@ impl Shell {
             .projects
             .iter()
             .position(|p| p == &path)
-            .unwrap_or(ix);
+            .unwrap_or(row_ix);
         let selected =
             self.workspace.project == path && !self.app_view_open() && !self.mono_active(cx);
         let label = self.project_label(&path);
@@ -1379,6 +1455,23 @@ impl Shell {
                     .aria_label(tr_fmt("Switch project, {label}", &[("label", &label)]))
                     .aria_description(path.clone())
                     .aria_selected(selected)
+                    .map(|d| {
+                        let nav_ix = self
+                            .project_rail_list
+                            .nav_rows
+                            .iter()
+                            .position(|&r| r == row_ix);
+                        if let Some((handle, active)) = nav_ix.and_then(|i| {
+                            self.project_rail_list
+                                .nav
+                                .handle(i)
+                                .map(|h| (h, self.project_rail_list.nav.is_tab_stop(i)))
+                        }) {
+                            crate::focus_nav::apply_composite_item(d, &handle, active)
+                        } else {
+                            d.tab_index(0).focus_visible(focus_ring)
+                        }
+                    })
                     .cursor_pointer()
                     .size_full()
                     .relative()

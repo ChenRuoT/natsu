@@ -799,6 +799,7 @@ pub(crate) struct TranscriptView {
     note_pending: HashSet<usize>,
     note_feedback: HashMap<usize, Result<(), String>>,
     action_anchors: HashMap<(usize, &'static str), AnchorSlot>,
+    action_nav: HashMap<usize, crate::focus_nav::CompositeFocus>,
     hovered_action: Option<(usize, &'static str)>,
     /// Each work phase's tile, its own view so a hover redraws only it.
     phase_tiles: HashMap<usize, Entity<crate::phase_tile::PhaseTile>>,
@@ -1376,6 +1377,8 @@ impl TranscriptView {
                             .when(turn < self.source.len(), |d| {
                                 d.role(Role::Button)
                                     .aria_label(tr("Show activity"))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |_, _, _, cx| {
                                         cx.emit(MonoResponseAction::Activity(turn))
                                     }))
@@ -2149,6 +2152,8 @@ impl TranscriptView {
                                         .text_color(content(0.7))
                                         .hover(|s| s.bg(content(0.08)))
                                         .child(tr("Retry"))
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(cx.listener(move |_, _, _, cx| {
                                             cx.emit(MonoResponseAction::Queue {
                                                 id: retry.clone(),
@@ -2168,6 +2173,8 @@ impl TranscriptView {
                                         .text_color(content(0.7))
                                         .hover(|s| s.bg(content(0.08)))
                                         .child(tr("Discard"))
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(cx.listener(move |_, _, _, cx| {
                                             cx.emit(MonoResponseAction::Queue {
                                                 id: discard.clone(),
@@ -2288,6 +2295,7 @@ impl TranscriptView {
         }
         let (rows, _) = self.response_rows(turn);
         let output = natsu_core::response::prose(&rows);
+        let output_empty = output.is_empty();
         if self.mono {
             return self.mono_actions(turn, output, before_user, cx);
         }
@@ -2301,12 +2309,7 @@ impl TranscriptView {
         let strip_width = if output.is_empty() { 14. } else { 44. }
             + if self.side_question { 0. } else { 52. }
             + if metrics.is_some() { 29. } else { 0. };
-        let mut actions = div()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .flex_shrink_0()
-            .w(px(strip_width));
+        let mut buttons: Vec<gpui::Stateful<gpui::Div>> = Vec::new();
         if !output.is_empty() {
             let copy_label = if copied {
                 tr("Copied")
@@ -2319,7 +2322,7 @@ impl TranscriptView {
                 .or_default()
                 .clone();
             let text = output.clone();
-            actions = actions.child(
+            buttons.push(
                 response_actions::button(
                     turn,
                     "response-copy",
@@ -2356,7 +2359,7 @@ impl TranscriptView {
                 .entry((turn, "note"))
                 .or_default()
                 .clone();
-            actions = actions.child(
+            buttons.push(
                 response_actions::button(
                     turn,
                     "response-note",
@@ -2387,8 +2390,6 @@ impl TranscriptView {
                     }
                 })),
             );
-        } else {
-            actions = actions.child(icon("check", 14.).text_color(content(0.4)));
         }
         for (action, label, glyph, kind) in [
             (
@@ -2414,7 +2415,7 @@ impl TranscriptView {
                 .clone();
             let click_anchor = anchor.clone();
             let active = self.target_action == Some((turn, kind));
-            actions = actions.child(
+            buttons.push(
                 response_actions::button(turn, glyph, label, glyph, active)
                     .aria_expanded(active)
                     .child(anchor.probe())
@@ -2430,6 +2431,53 @@ impl TranscriptView {
                     })),
             );
         }
+        let nav = self.action_nav.entry(turn).or_default();
+        nav.sync(buttons.len(), cx);
+        let decorated_buttons: Vec<_> = buttons
+            .into_iter()
+            .enumerate()
+            .map(|(ix, btn)| {
+                if let Some(handle) = nav.handle(ix) {
+                    crate::focus_nav::apply_composite_item(btn, &handle, nav.is_tab_stop(ix))
+                } else {
+                    btn
+                }
+            })
+            .collect();
+        let mut actions = div()
+            .id(("response-actions", turn))
+            .role(Role::Toolbar)
+            .aria_orientation(gpui::Orientation::Horizontal)
+            .tab_group()
+            .on_key_down(
+                cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                    if this
+                        .action_nav
+                        .get_mut(&turn)
+                        .and_then(|nav| {
+                            nav.handle_key_down(
+                                crate::focus_nav::NavOrientation::Horizontal,
+                                event,
+                                window,
+                                cx,
+                            )
+                        })
+                        .is_some()
+                    {
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }),
+            )
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .flex_shrink_0()
+            .w(px(strip_width));
+        if output_empty {
+            actions = actions.child(icon("check", 14.).text_color(content(0.4)));
+        }
+        actions = actions.children(decorated_buttons);
         if metrics.is_some() {
             let anchor = self
                 .action_anchors
@@ -2627,6 +2675,7 @@ impl TranscriptView {
             note_pending: HashSet::new(),
             note_feedback: HashMap::new(),
             action_anchors: HashMap::new(),
+            action_nav: HashMap::new(),
             hovered_action: None,
             phase_tiles: HashMap::new(),
             work_tiles: HashMap::new(),
@@ -4863,6 +4912,8 @@ impl TranscriptView {
                                     d.role(Role::Link)
                                         .cursor_pointer()
                                         .hover(|s| s.text_color(rgb(0x7dd3fc)))
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(move |event, window, cx| {
                                             if event.click_count() == 1 {
                                                 window.dispatch_action(
@@ -5209,6 +5260,8 @@ impl TranscriptView {
                                 } else {
                                     tr("Show more")
                                 })
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.toggle(message_start, cx);
                                 })),
@@ -5344,6 +5397,8 @@ impl TranscriptView {
                         },
                     ))
                     .when(expandable, |d| d.hover(|s| s.text_color(content(0.8))))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if expandable {
                             this.work_folds.insert(turn, !open);
@@ -5431,6 +5486,8 @@ impl TranscriptView {
                             tile.update(cx, |tile, cx| tile.hover(*hovered, cx));
                         }
                     })
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.toggle_phase(group, !open, cx);
                     }))
@@ -5536,6 +5593,8 @@ impl TranscriptView {
                     } else {
                         summary
                     }))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle(message_start, cx)))
                     .into_any_element()
             }
@@ -5789,6 +5848,8 @@ impl TranscriptView {
                                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.toggle_prompt(message_start, cx)
                                     })),
@@ -6391,6 +6452,8 @@ impl Render for TranscriptView {
                                         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
                                             cx.stop_propagation()
                                         })
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(
                                             cx.listener(|this, _, _, cx| this.jump_to_bottom(cx)),
                                         ),

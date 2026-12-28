@@ -608,6 +608,8 @@ impl Shell {
                 // warms the existing metadata path; it does not open a preview.
                 this.hover_session(id, anchor.clone(), *hovered, false, window, cx);
             }))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     if std::mem::take(&mut this.skip_session_click) {
@@ -955,6 +957,8 @@ impl Shell {
                                     .when(classic || !working, |d| d.child(label)),
                             )
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if !this.rails.open_tasks.remove(&(lead, ix)) {
                                     this.rails.open_tasks.insert((lead, ix));
@@ -1016,6 +1020,8 @@ impl Shell {
                                                 let is_swarm = summary.swarm;
                                                 d.child(
                                                     solid("rail-agent-open", tr("See details"))
+                                                        .tab_index(0)
+                                                        .focus_visible(crate::theme::focus_ring)
                                                         .on_click(cx.listener(
                                                             move |this, _, window, cx| {
                                                                 if is_swarm {
@@ -1034,6 +1040,8 @@ impl Shell {
                                                             "rail-agent-open-tab",
                                                             tr("Open in tab"),
                                                         )
+                                                        .tab_index(0)
+                                                        .focus_visible(crate::theme::focus_ring)
                                                         .on_click(cx.listener(
                                                             move |this, _, window, cx| {
                                                                 this.open_swarm_member_in_tab(
@@ -1047,6 +1055,8 @@ impl Shell {
                                             .when_some(worker.filter(|_| running), |d, worker| {
                                                 d.child(
                                                     solid("rail-agent-cancel", tr("Cancel task"))
+                                                        .tab_index(0)
+                                                        .focus_visible(crate::theme::focus_ring)
                                                         .on_click(cx.listener(
                                                             move |this, _, _, cx| {
                                                                 if let Some(view) =

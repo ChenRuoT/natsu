@@ -51,6 +51,8 @@ impl FileEditor {
                     total > 0 && self.change_index > 0,
                 )
                 .size(px(24.))
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, _, cx| this.step_change(true, cx))),
             )
             .child(
@@ -74,6 +76,8 @@ impl FileEditor {
                     self.change_index + 1 < total,
                 )
                 .size(px(24.))
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, _, cx| this.step_change(false, cx))),
             )
             .into_any_element()

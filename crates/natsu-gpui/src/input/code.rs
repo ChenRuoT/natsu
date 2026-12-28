@@ -477,6 +477,8 @@ impl Input {
                                         .child(option.detail.clone()),
                                 )
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Some(code) = &mut this.code {
                                         code.completion_index = n;
@@ -1130,6 +1132,8 @@ impl Input {
                             true,
                         )
                         .size(px(18.))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(
                             cx.listener(move |_, _, _, cx| cx.emit(CodeAction::Stage(index))),
                         ),
@@ -1143,6 +1147,8 @@ impl Input {
                         true,
                     )
                     .size(px(18.))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(CodeAction::Revert(index)))),
                 )
                 .into_any_element(),

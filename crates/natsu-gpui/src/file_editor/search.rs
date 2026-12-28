@@ -92,6 +92,8 @@ impl FileEditor {
                     true,
                 )
                 .mt(px(3.))
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.replace_open = !this.replace_open;
                     cx.notify();
@@ -113,6 +115,8 @@ impl FileEditor {
                             .child(query)
                             .child(
                                 toggle("match-case", "Aa", tr("Match Case"), self.match_case)
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.match_case = !this.match_case;
                                         this.find_matches(cx);
@@ -120,6 +124,8 @@ impl FileEditor {
                             )
                             .child(
                                 toggle("whole-word", "ab", tr("Match Whole Word"), self.whole_word)
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.whole_word = !this.whole_word;
                                         this.find_matches(cx);
@@ -127,6 +133,8 @@ impl FileEditor {
                             )
                             .child(
                                 toggle("use-regex", ".*", tr("Use Regular Expression"), self.regex)
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.regex = !this.regex;
                                         this.find_matches(cx);
@@ -166,6 +174,8 @@ impl FileEditor {
                                         .text_color(content(0.6))
                                         .hover(|s| s.bg(content(0.1)))
                                         .child(tr("Replace"))
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.replace_matches(false, cx)
                                         })),
@@ -182,6 +192,8 @@ impl FileEditor {
                                         .text_color(content(0.6))
                                         .hover(|s| s.bg(content(0.1)))
                                         .child(tr("All"))
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.replace_matches(true, cx)
                                         })),
@@ -202,6 +214,8 @@ impl FileEditor {
                             "chevron-up",
                             !self.matches.is_empty(),
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| this.step_match(true, cx))),
                     )
                     .child(
@@ -211,11 +225,15 @@ impl FileEditor {
                             "chevron-down",
                             !self.matches.is_empty(),
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| this.step_match(false, cx))),
                     )
                     .child(
                         icon_action("close-find", tr("Close"), "x", true)
                             .size(px(24.))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|this, _, w, cx| this.dismiss_search(w, cx))),
                     ),
             )

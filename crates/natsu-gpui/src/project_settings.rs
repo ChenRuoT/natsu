@@ -345,6 +345,8 @@ impl Render for AppearanceControls {
                                 .justify_center()
                                 .hover(|s| s.bg(content(0.1)))
                                 .child(project_icon(&self.appearance, &self.project, 20.))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| this.choose_logo(cx))),
                         )
                         .child(
@@ -487,6 +489,8 @@ impl Render for AppearanceControls {
                                     })
                                     .hover(|s| s.bg(content(0.08)))
                                     .child(mascot(ix, 12., content(0.75)))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.appearance.mascot = Some(name.into());
                                         this.save(cx);
@@ -733,6 +737,7 @@ impl BackgroundDialog {
                                     cx.notify();
                                 }
                             }))
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.choose_effect(effect, window, cx)
                             }))
@@ -957,6 +962,7 @@ impl BackgroundDialog {
                             .child(self.background.effect.label()),
                     )
                     .child(icon("chevron-down", 14.).text_color(content(0.45)))
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_effect(window, cx)))
                     .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                         if matches!(event.keystroke.key.as_str(), "enter" | "space" | "down") {
@@ -1034,6 +1040,8 @@ impl BackgroundDialog {
                                 .when(self.background.scope == scope, |d| d.bg(content(0.1)))
                                 .hover(|s| s.text_color(content(1.)))
                                 .child(label)
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.background.scope = scope;
                                     this.save(cx);

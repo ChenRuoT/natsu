@@ -154,6 +154,8 @@ fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
+        .tab_index(0)
+        .focus_visible(focus_ring)
         .flex()
         .flex_shrink_0()
         .items_center()
@@ -210,7 +212,7 @@ pub(crate) fn danger_button(
 /// Disables a dialog button without changing its size.
 pub(crate) fn disabled(button: Stateful<Div>, disabled: bool) -> Stateful<Div> {
     if disabled {
-        button.opacity(0.4)
+        button.tab_stop(false).opacity(0.4)
     } else {
         button.cursor_pointer()
     }
@@ -356,6 +358,7 @@ impl Prompt {
             }
             _ => return,
         };
+        window.prevent_default();
         cx.stop_propagation();
         if let Some(ix) = choice {
             cx.emit(PromptResponse(ix));
@@ -378,9 +381,7 @@ impl Render for Prompt {
             };
             button
                 .track_focus(&self.buttons[ix])
-                .border_2()
-                .border_color(gpui::transparent_black())
-                .focus(|s| s.border_color(content(0.8)))
+                .focus(focus_ring)
                 // A label can carry a branch name.
                 .max_w_full()
                 .overflow_hidden()

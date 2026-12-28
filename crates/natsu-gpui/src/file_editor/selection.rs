@@ -205,6 +205,7 @@ impl FileEditor {
                                 .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .child(icon("comment-add", 14.))
                                 .child(tr("Add to chat"))
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     // The menu never mutates the file buffer or copies its contents.
                                     if this.input.read(cx).selection_range() == target.range {

@@ -211,6 +211,8 @@ impl TranscriptView {
                                 .flex_shrink_0()
                                 .cursor_pointer()
                                 .child(tr("Dismiss"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.links.error = None;
                                     cx.notify();

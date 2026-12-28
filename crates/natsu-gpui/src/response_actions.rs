@@ -54,6 +54,8 @@ pub(crate) fn button(
         .id((action, turn))
         .role(Role::Button)
         .aria_label(label.into())
+        .tab_index(0)
+        .focus_visible(focus_ring)
         .group("response-action")
         .flex_shrink_0()
         .size(px(22.))

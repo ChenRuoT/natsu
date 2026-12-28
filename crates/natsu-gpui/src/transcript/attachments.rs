@@ -404,6 +404,7 @@ impl TranscriptView {
             .when_some(source, |d, source| {
                 d.cursor(gpui::CursorStyle::PointingHand)
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         window.dispatch_action(

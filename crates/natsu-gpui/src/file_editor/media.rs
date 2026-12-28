@@ -492,6 +492,8 @@ impl gpui::Render for MediaPreview {
                                 .rounded_md()
                                 .bg(content(0.1))
                                 .child(tr("Retry"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|_, _, _, cx| cx.emit(MediaEvent::Retry))),
                         )
                         .child(
@@ -504,6 +506,8 @@ impl gpui::Render for MediaPreview {
                                 .rounded_md()
                                 .bg(content(0.1))
                                 .child(tr("Open externally"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     cx.open_url(&format!(
                                         "file://{}",
@@ -525,6 +529,8 @@ impl gpui::Render for MediaPreview {
                                 .rounded_md()
                                 .bg(content(0.1))
                                 .child(tr("Reveal"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     let path = PathBuf::from(&this.path);
                                     cx.background_executor()
@@ -544,6 +550,8 @@ impl gpui::Render for MediaPreview {
                                 .rounded_md()
                                 .bg(content(0.1))
                                 .child(tr("Copy path"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(
                                         this.path.clone(),
@@ -610,15 +618,18 @@ impl gpui::Render for MediaPreview {
                             if self.copied { "check" } else { "copy" },
                             true,
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| this.copy_original(cx))),
                     )
                 })
                 .child(
-                    icon_action("image-zoom-out", tr("Zoom out"), "minus", true).on_click(
-                        cx.listener(|this, _, _, cx| {
+                    icon_action("image-zoom-out", tr("Zoom out"), "minus", true)
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(|this, _, _, cx| {
                             this.zoom_at(Some(this.scale() / 1.5), None, cx)
-                        }),
-                    ),
+                        })),
                 )
                 .child(
                     div()
@@ -631,14 +642,17 @@ impl gpui::Render for MediaPreview {
                             self.zoom
                                 .map_or(tr("Fit").into(), |z| format!("{:.0}%", z * 100.)),
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| this.zoom_at(None, None, cx))),
                 )
                 .child(
-                    icon_action("image-zoom-in", tr("Zoom in"), "plus", true).on_click(
-                        cx.listener(|this, _, _, cx| {
+                    icon_action("image-zoom-in", tr("Zoom in"), "plus", true)
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(|this, _, _, cx| {
                             this.zoom_at(Some(this.scale() * 1.5), None, cx)
-                        }),
-                    ),
+                        })),
                 )
             });
         div()

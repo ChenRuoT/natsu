@@ -268,6 +268,8 @@ impl Render for ApprovalNotices {
                                     .flex_col()
                                     .gap_2()
                                     .hover(|s| s.bg(content(0.05)))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |_, _, _, cx| {
                                         cx.emit(Action::OpenSession {
                                             session_id: open_id.clone(),
@@ -377,6 +379,8 @@ impl Render for ApprovalNotices {
                                         .py(px(10.))
                                         .child(
                                             answer("approval-toast-deny", ix, tr("Deny"), false)
+                                                .tab_index(0)
+                                                .focus_visible(crate::theme::focus_ring)
                                                 .on_click(cx.listener(move |_, _, _, cx| {
                                                     cx.emit(Action::Decide {
                                                         session_id: deny_session.clone(),
@@ -392,6 +396,8 @@ impl Render for ApprovalNotices {
                                                 tr("Allow once"),
                                                 true,
                                             )
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
                                             .on_click(
                                                 cx.listener(move |_, _, _, cx| {
                                                     cx.emit(Action::Decide {
@@ -403,6 +409,8 @@ impl Render for ApprovalNotices {
                                             )
                                         } else {
                                             answer("approval-toast-show", ix, tr("Open"), true)
+                                                .tab_index(0)
+                                                .focus_visible(crate::theme::focus_ring)
                                                 .on_click(cx.listener(move |_, _, _, cx| {
                                                     cx.emit(Action::OpenSession {
                                                         session_id: show_session.clone(),

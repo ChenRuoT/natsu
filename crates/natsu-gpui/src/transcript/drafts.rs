@@ -177,6 +177,8 @@ impl TranscriptView {
                                                 .text_color(content(0.55))
                                                 .child(icon("trash", 14.))
                                                 .child(tr("Remove"))
+                                                .tab_index(0)
+                                                .focus_visible(crate::theme::focus_ring)
                                                 .on_click(cx.listener(|_, _, _, cx| {
                                                     cx.emit(ResponseRequest::Draft { send: false })
                                                 })),
@@ -191,6 +193,8 @@ impl TranscriptView {
                                                 .text_color(black(1.))
                                                 .child(tr("Send"))
                                                 .child(icon("send", 14.).text_color(black(1.)))
+                                                .tab_index(0)
+                                                .focus_visible(crate::theme::focus_ring)
                                                 .on_click(cx.listener(|_, _, _, cx| {
                                                     cx.emit(ResponseRequest::Draft { send: true })
                                                 })),

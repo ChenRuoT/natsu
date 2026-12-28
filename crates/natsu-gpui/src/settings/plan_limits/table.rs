@@ -397,6 +397,8 @@ impl PlanLimits {
             .cursor_pointer()
             .hover(|s| s.bg(content(0.1)))
             .child(icon("refresh-cw", 12.).text_color(content(if fetching { 0.9 } else { 0.35 })))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, _, cx| this.refresh_provider(kind, cx)))
     }
 
@@ -433,6 +435,8 @@ impl PlanLimits {
                 } else {
                     mask_email(email)
                 })
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !this.revealed_emails.remove(&account) {
                         this.revealed_emails.insert(account.clone());
@@ -705,6 +709,8 @@ impl PlanLimits {
                     d.hover(|s| s.bg(content(0.05)))
                 }
             })
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, _, cx| {
                 let same = this.selected.as_ref() == Some(&toggle);
                 this.select((!same).then(|| toggle.clone()), cx);
@@ -1000,6 +1006,8 @@ impl PlanLimits {
                         idle.len(),
                         idle_open,
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.idle_open = Some(!idle_open);
                         cx.notify();

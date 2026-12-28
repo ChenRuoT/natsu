@@ -734,30 +734,31 @@ impl Onboarding {
             .children(options.iter().map(|&(option, text)| {
                 let selected = value == option;
                 let change = change.clone();
-                div()
-                    .id(SharedString::from(format!("first-launch-{id}-{option}")))
-                    .debug_selector(move || format!("first-launch-{id}-{option}"))
-                    .role(Role::RadioButton)
-                    .aria_label(text.to_owned())
-                    .aria_selected(selected)
-                    .whitespace_nowrap()
-                    .rounded(px(5.))
-                    .px(px(9.))
-                    .py(px(3.))
-                    .cursor_pointer()
-                    .map(|d| {
-                        if selected {
-                            d.bg(content(0.1)).text_color(content(1.))
-                        } else {
-                            d.text_color(content(0.55))
-                                .hover(|s| s.text_color(content(1.)))
-                        }
-                    })
-                    .child(text.to_owned())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let change = change.clone();
-                        this.change(cx, move |prefs| change(prefs, option));
-                    }))
+                crate::focus_nav::focusable_row(SharedString::from(format!(
+                    "first-launch-{id}-{option}"
+                )))
+                .debug_selector(move || format!("first-launch-{id}-{option}"))
+                .role(Role::RadioButton)
+                .aria_label(text.to_owned())
+                .aria_selected(selected)
+                .whitespace_nowrap()
+                .rounded(px(5.))
+                .px(px(9.))
+                .py(px(3.))
+                .cursor_pointer()
+                .map(|d| {
+                    if selected {
+                        d.bg(content(0.1)).text_color(content(1.))
+                    } else {
+                        d.text_color(content(0.55))
+                            .hover(|s| s.text_color(content(1.)))
+                    }
+                })
+                .child(text.to_owned())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let change = change.clone();
+                    this.change(cx, move |prefs| change(prefs, option));
+                }))
             }))
             .into_any_element()
     }
@@ -799,9 +800,11 @@ impl Onboarding {
                 })
                 .child(glyph)
                 .when_some(to, |d, to| {
-                    d.on_click(cx.listener(move |this, _, _, cx| {
-                        this.change(cx, |prefs| prefs.ui_scale = to)
-                    }))
+                    d.tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.change(cx, |prefs| prefs.ui_scale = to)
+                        }))
                 })
         };
         div()
@@ -880,6 +883,8 @@ impl Onboarding {
                                     .bg(color)
                                     .when(selected, |d| d.border_2().border_color(content(0.85))),
                             )
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let hex = hex.clone();
                                 this.change(cx, |prefs| prefs.accent_color = hex);
@@ -1007,6 +1012,8 @@ impl Onboarding {
                                 .child(checkbox(checked, false))
                                 .child(provider_icon(kind.id(), 16.))
                                 .child(kind.label())
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let visible = this.visible(kind);
                                     this.agent_choices.insert(kind, !visible);
@@ -1140,76 +1147,79 @@ impl Onboarding {
         let busy = self.busy();
         let full = self.chosen.len() >= MAX_PROJECTS;
         if !projects.is_empty() {
-            let rows = projects
-                .iter()
-                .enumerate()
-                .map(|(ix, project)| {
-                    let checked = self.is_chosen(&project.path);
-                    let disabled = busy || (!checked && full);
-                    let path = project.path.clone();
-                    let counts: Vec<String> = [
-                        ("Natsu", project.natsu_sessions),
-                        ("Codex", project.codex_sessions),
-                        ("Claude Code", project.claude_sessions),
-                    ]
-                    .into_iter()
-                    .filter(|(_, count)| *count > 0)
-                    .map(|(provider, count)| {
-                        tr_fmt(
-                            "{provider} · {count}",
-                            &[("provider", &provider), ("count", &count)],
-                        )
-                    })
-                    .collect();
-                    div()
-                        .id(("first-launch-project", ix))
-                        .debug_selector(move || format!("first-launch-project-{ix}"))
-                        .role(Role::CheckBox)
-                        .aria_label(project_name(&project.path))
-                        .aria_toggled(toggled(checked))
-                        .w_full()
-                        .min_w_0()
-                        .py(px(4.))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .when(!disabled, |d| d.cursor_pointer())
-                        .child(checkbox(checked, disabled))
-                        .child(icon("folder-open", 16.).text_color(content(0.7)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(project_name(&project.path))
-                                .child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(content(0.6))
-                                        .truncate()
-                                        .child(project.path.clone()),
-                                )
-                                .when(!counts.is_empty(), |d| {
-                                    d.child(
-                                        div()
-                                            .flex()
-                                            .flex_wrap()
-                                            .gap(px(4.))
-                                            .text_size(px(10.))
-                                            .text_color(content(0.7))
-                                            .children(counts),
-                                    )
-                                }),
-                        )
-                        .when(!disabled, |d| {
-                            d.on_click(
-                                cx.listener(move |this, _, _, cx| this.toggle_project(&path, cx)),
+            let rows =
+                projects
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, project)| {
+                        let checked = self.is_chosen(&project.path);
+                        let disabled = busy || (!checked && full);
+                        let path = project.path.clone();
+                        let counts: Vec<String> = [
+                            ("Natsu", project.natsu_sessions),
+                            ("Codex", project.codex_sessions),
+                            ("Claude Code", project.claude_sessions),
+                        ]
+                        .into_iter()
+                        .filter(|(_, count)| *count > 0)
+                        .map(|(provider, count)| {
+                            tr_fmt(
+                                "{provider} · {count}",
+                                &[("provider", &provider), ("count", &count)],
                             )
                         })
-                        .into_any_element()
-                })
-                .collect();
+                        .collect();
+                        div()
+                            .id(("first-launch-project", ix))
+                            .debug_selector(move || format!("first-launch-project-{ix}"))
+                            .role(Role::CheckBox)
+                            .aria_label(project_name(&project.path))
+                            .aria_toggled(toggled(checked))
+                            .w_full()
+                            .min_w_0()
+                            .py(px(4.))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .when(!disabled, |d| d.cursor_pointer())
+                            .child(checkbox(checked, disabled))
+                            .child(icon("folder-open", 16.).text_color(content(0.7)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(project_name(&project.path))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .text_color(content(0.6))
+                                            .truncate()
+                                            .child(project.path.clone()),
+                                    )
+                                    .when(!counts.is_empty(), |d| {
+                                        d.child(
+                                            div()
+                                                .flex()
+                                                .flex_wrap()
+                                                .gap(px(4.))
+                                                .text_size(px(10.))
+                                                .text_color(content(0.7))
+                                                .children(counts),
+                                        )
+                                    }),
+                            )
+                            .when(!disabled, |d| {
+                                d.tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.toggle_project(&path, cx)
+                                    }))
+                            })
+                            .into_any_element()
+                    })
+                    .collect();
             body.push(list("first-launch-projects", rows));
         }
         if full {
@@ -1313,6 +1323,8 @@ impl Onboarding {
                         .underline()
                         .cursor_pointer()
                         .child(toggle_label)
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.show_import_files = !this.show_import_files;
                             cx.notify();
@@ -1500,6 +1512,8 @@ impl Onboarding {
                             .when(reachable, |d| {
                                 d.cursor_pointer()
                                     .hover(|s| s.bg(content(0.06)))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| this.go(step, cx)))
                             })
                             .child(icon(step.icon(), 16.).text_color(if current {

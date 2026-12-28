@@ -141,6 +141,8 @@ impl Automations {
             })
             .child(label)
             .child(icon("chevron-down", 12.).text_color(content(0.45)))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if matches!(field, Choice::Conversation)
                     && this
@@ -327,6 +329,8 @@ impl Automations {
                     .hover(|s| s.bg(content(0.05)))
                     .child(frequency_anchor.probe())
                     .child(prefix)
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.choice = Some(ChoiceMenu {
                             field: Choice::Schedule(schedule_id.clone()),
@@ -453,6 +457,8 @@ impl Automations {
                     .group_hover("automation-trigger", |s| s.opacity(1.))
                     .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
                     .child(icon("close", 14.))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(editor) = &mut this.editor {
                             editor
@@ -502,6 +508,8 @@ impl Automations {
                         tr("Cancel")
                     },
                 )
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, _, cx| {
                     if let Some(id) = this.selected.clone() {
                         this.select(id, cx);
@@ -522,6 +530,8 @@ impl Automations {
                     },
                 )
                 .child(icon("queue-play", 13.))
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, _, cx| this.run(cx))),
             );
         }
@@ -542,6 +552,8 @@ impl Automations {
             .text_color(background_base())
             .font_weight(gpui::FontWeight::MEDIUM)
             .when(disabled, |d| d.opacity(0.4))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !disabled {
                     this.save(cx);
@@ -593,15 +605,18 @@ impl Automations {
                             .gap(px(8.))
                             .text_size(px(12.))
                             .text_color(content(0.5))
-                            .child(toggle("automation-enabled", draft.enabled).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    if let Some(e) = &mut this.editor {
-                                        e.draft.enabled = !e.draft.enabled;
-                                        e.dirty = true;
-                                    }
-                                    cx.notify();
-                                }),
-                            ))
+                            .child(
+                                toggle("automation-enabled", draft.enabled)
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        if let Some(e) = &mut this.editor {
+                                            e.draft.enabled = !e.draft.enabled;
+                                            e.dirty = true;
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
                             .child(if draft.enabled {
                                 tr("Active")
                             } else {
@@ -745,6 +760,8 @@ impl Automations {
                         .child(icon("plus", 14.))
                         .child(tr("Add Trigger"))
                         .when(triggers.len() >= 20, |d| d.opacity(0.4))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_trigger_menu(window, cx);
                         })),
@@ -804,6 +821,8 @@ impl Automations {
                         d.child(div().text_color(content(0.5)).child(effort))
                     })
                     .child(icon("chevron-down", 12.).text_color(content(0.5)))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, window, cx| this.choose_model(window, cx))),
             );
         for (index, control) in self.model_controls.iter().enumerate().filter(|_| beside) {
@@ -1010,6 +1029,8 @@ impl Automations {
                         },
                         14.,
                     ))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.advanced = !this.advanced;
                         cx.notify();
@@ -1194,6 +1215,8 @@ impl Automations {
                                 .text_color(content(0.55))
                                 .child(duration(run)),
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             if let Some(id) = &session {
                                 cx.emit(Event::OpenSession(id.clone()));

@@ -320,6 +320,8 @@ impl gpui::Render for GitPicker {
                             cx.notify();
                         }
                     }))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| this.pick(ix, cx)))
                     .into_any_element()
             })

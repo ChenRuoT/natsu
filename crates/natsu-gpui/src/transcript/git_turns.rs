@@ -262,6 +262,8 @@ impl TranscriptView {
                     })
                     .when(copied, |d| d.child(tr("Copied")))
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(hash.clone()));
                         let born = Instant::now();
@@ -450,6 +452,8 @@ impl TranscriptView {
                         .child(icon(glyph, 13.).text_color(content(0.6)))
                         .child(label)
                         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(move |_, _, cx| cx.open_url(&url)),
                 )
             });
@@ -509,6 +513,8 @@ impl TranscriptView {
                     (None, None) => d,
                 })
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(move |_, window, cx| {
                     window
                         .dispatch_action(Box::new(crate::file_editor::OpenPath(path.clone())), cx);

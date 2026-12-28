@@ -88,6 +88,8 @@ impl SettingsView {
                     false,
                 )
                 .debug_selector(|| "settings-mono-reset".into())
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.open_management(Target::ResetMono(reset.clone()), window, cx)
                 }))

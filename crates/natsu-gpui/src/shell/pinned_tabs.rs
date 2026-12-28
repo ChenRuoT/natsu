@@ -344,6 +344,8 @@ impl Shell {
                             }
                         }),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.skip_tab_click = false;
                         this.open_title_tab(&open, window, cx);

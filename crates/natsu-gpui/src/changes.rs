@@ -1481,9 +1481,11 @@ impl Changes {
                                 .into_any_element()
                         })
                         .when(!busy, |d| {
-                            d.on_click(cx.listener(|this, _, window, cx| {
-                                this.open_menu(MenuKind::Branch, window, cx)
-                            }))
+                            d.tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_menu(MenuKind::Branch, window, cx)
+                                }))
                         }),
                 )
             })
@@ -1583,14 +1585,16 @@ impl Changes {
                                 icon("wand", 12.).text_color(content(1.)).into_any_element()
                             })
                             .when(generating || can_generate, |d| {
-                                d.on_click(cx.listener(move |this, _, window, cx| {
-                                    if generating {
-                                        this.cancel_generate();
-                                        cx.notify();
-                                    } else {
-                                        this.generate(window, cx);
-                                    }
-                                }))
+                                d.tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        if generating {
+                                            this.cancel_generate();
+                                            cx.notify();
+                                        } else {
+                                            this.generate(window, cx);
+                                        }
+                                    }))
                             }),
                     ),
             )
@@ -1628,9 +1632,11 @@ impl Changes {
                                 tr("Commit")
                             })
                             .when(can_commit, |d| {
-                                d.on_click(cx.listener(|this, _, window, cx| {
-                                    this.commit(false, false, window, cx)
-                                }))
+                                d.tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.commit(false, false, window, cx)
+                                    }))
                             }),
                     )
                     .child(
@@ -1655,9 +1661,11 @@ impl Changes {
                             })
                             .child(icon("chevron-down-2", 14.).text_color(ink))
                             .when(can_open_menu, |d| {
-                                d.on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_menu(MenuKind::Commit, window, cx)
-                                }))
+                                d.tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.open_menu(MenuKind::Commit, window, cx)
+                                    }))
                             }),
                     ),
             )
@@ -1771,7 +1779,9 @@ impl Changes {
                         })
                         .child(div().min_w_0().truncate().child(tr("Publish Branch")))
                         .when(!busy, |d| {
-                            d.on_click(cx.listener(|this, _, window, cx| this.sync(window, cx)))
+                            d.tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(cx.listener(|this, _, window, cx| this.sync(window, cx)))
                         }),
                 )
             })
@@ -1803,7 +1813,9 @@ impl Changes {
                             )
                         })
                         .when(!busy, |d| {
-                            d.on_click(cx.listener(|this, _, window, cx| this.sync(window, cx)))
+                            d.tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(cx.listener(|this, _, window, cx| this.sync(window, cx)))
                         }),
                 )
             })
@@ -1824,9 +1836,11 @@ impl Changes {
                         })
                         .child(tr("Create PR"))
                         .when(enabled, |d| {
-                            d.on_click(
-                                cx.listener(|this, _, window, cx| this.create_pr(window, cx)),
-                            )
+                            d.tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.create_pr(window, cx)),
+                                )
                         }),
                 )
             })
@@ -1855,7 +1869,11 @@ impl Changes {
                         } else {
                             tr("View PR").into()
                         }))
-                        .when(enabled, |d| d.on_click(move |_, _, cx| cx.open_url(&url))),
+                        .when(enabled, |d| {
+                            d.tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(move |_, _, cx| cx.open_url(&url))
+                        }),
                 )
             })
             .into_any_element()
@@ -1957,6 +1975,8 @@ impl Changes {
                                     .text_color(white(1.))
                                     .child(count.to_string()),
                             )
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 match kind {
                                     Kind2::Staged => this.staged_open = !this.staged_open,
@@ -1976,6 +1996,8 @@ impl Changes {
                             if tree { "list-bullet" } else { "folder-tree" },
                             true,
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.view = match this.view {
                                 ChangesView::List => ChangesView::Tree,
@@ -1987,6 +2009,8 @@ impl Changes {
                     )
                     .children(actions.into_iter().map(|(id, label, path)| {
                         icon_action(id, label, path, true)
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, window, cx| match id {
                                 "unstage-all" => this.run_all(FileAction::Unstage, window, cx),
                                 "discard-all" => this.run_all(FileAction::Discard, window, cx),
@@ -2066,6 +2090,8 @@ impl Changes {
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(name.clone()),
                             )
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if !this.collapsed.remove(&key) {
                                     this.collapsed.insert(key.clone());
@@ -2096,9 +2122,11 @@ impl Changes {
                                     !busy,
                                 )
                                 .when(!busy, |d| {
-                                    d.on_click(cx.listener(move |this, _, window, cx| {
-                                        this.run_folder(folder.clone(), stage, window, cx)
-                                    }))
+                                    d.tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.run_folder(folder.clone(), stage, window, cx)
+                                        }))
                                 }),
                             ),
                     )
@@ -2196,15 +2224,17 @@ impl Changes {
                                     }),
                             )
                             .when(can_open, |d| {
-                                d.on_click(cx.listener(move |this, _, _, cx| {
-                                    this.selected = Some((relative.clone(), kind));
-                                    cx.emit(ChangesEvent::OpenDiff {
-                                        cwd: this.cwd.clone(),
-                                        path: Some(open_path.clone()),
-                                        staged: kind == Kind2::Staged,
-                                    });
-                                    cx.notify();
-                                }))
+                                d.tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.selected = Some((relative.clone(), kind));
+                                        cx.emit(ChangesEvent::OpenDiff {
+                                            cwd: this.cwd.clone(),
+                                            path: Some(open_path.clone()),
+                                            staged: kind == Kind2::Staged,
+                                        });
+                                        cx.notify();
+                                    }))
                             }),
                     )
                     .child(
@@ -2227,14 +2257,16 @@ impl Changes {
                                         !busy,
                                     )
                                     .when(!busy, |d| {
-                                        d.on_click(cx.listener(move |this, _, window, cx| {
-                                            this.run_file(
-                                                row_file.clone(),
-                                                FileAction::Discard,
-                                                window,
-                                                cx,
-                                            )
-                                        }))
+                                        d.tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.run_file(
+                                                    row_file.clone(),
+                                                    FileAction::Discard,
+                                                    window,
+                                                    cx,
+                                                )
+                                            }))
                                     }),
                                 )
                             })
@@ -2254,14 +2286,16 @@ impl Changes {
                                     !busy,
                                 )
                                 .when(!busy, |d| {
-                                    d.on_click(cx.listener(move |this, _, window, cx| {
-                                        let action = if kind == Kind2::Staged {
-                                            FileAction::Unstage
-                                        } else {
-                                            FileAction::Stage
-                                        };
-                                        this.run_file(stage_file.clone(), action, window, cx)
-                                    }))
+                                    d.tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            let action = if kind == Kind2::Staged {
+                                                FileAction::Unstage
+                                            } else {
+                                                FileAction::Stage
+                                            };
+                                            this.run_file(stage_file.clone(), action, window, cx)
+                                        }))
                                 }),
                             ),
                     )
@@ -2478,7 +2512,9 @@ impl Changes {
                                         .child(div().min_w_0().truncate().child(base_label))
                                         .child(icon("chevron-down-2", 14.).text_color(content(0.5)))
                                         .when(!submitting, |d| {
-                                            d.cursor_pointer()
+                                            d.tab_index(0)
+                                                .focus_visible(focus_ring)
+                                                .cursor_pointer()
                                                 .hover(|s| s.bg(content(0.08)))
                                                 .on_click(cx.listener(|this, _, window, cx| {
                                                     this.open_pr_base_menu(window, cx)
@@ -2511,11 +2547,13 @@ impl Changes {
                                     .text_color(content(0.85))
                                     .when(submitting, |d| d.opacity(0.4))
                                     .when(!submitting, |d| {
-                                        d.cursor_pointer().hover(|s| s.bg(content(0.12))).on_click(
-                                            cx.listener(|this, _, window, cx| {
+                                        d.tab_index(0)
+                                            .focus_visible(focus_ring)
+                                            .cursor_pointer()
+                                            .hover(|s| s.bg(content(0.12)))
+                                            .on_click(cx.listener(|this, _, window, cx| {
                                                 this.generate_pr_modal_ai(window, cx)
-                                            }),
-                                        )
+                                            }))
                                     })
                                     .child(if generating {
                                         spinner("pr-ai-spin", "loader", 13.)
@@ -2608,12 +2646,15 @@ impl Changes {
                         .items_center()
                         .gap(px(8.))
                         .when(!submitting, |d| {
-                            d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(modal) = &mut this.pr_modal {
-                                    modal.draft = !modal.draft;
-                                    cx.notify();
-                                }
-                            }))
+                            d.tab_index(0)
+                                .focus_visible(focus_ring)
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(modal) = &mut this.pr_modal {
+                                        modal.draft = !modal.draft;
+                                        cx.notify();
+                                    }
+                                }))
                         })
                         .child(
                             div()

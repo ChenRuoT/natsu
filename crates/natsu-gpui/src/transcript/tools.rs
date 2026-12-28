@@ -336,6 +336,8 @@ impl TranscriptView {
                                 .aria_label(tr_fmt("Open {path}", &[("path", &path)]))
                                 .cursor_pointer()
                                 .hover(|style| style.text_color(rgb(0x7dd3fc)))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(move |_, window, cx| {
                                     cx.stop_propagation();
                                     window.dispatch_action(
@@ -402,6 +404,8 @@ impl TranscriptView {
                                                     ))
                                                     .cursor_pointer()
                                                     .hover(|style| style.text_color(rgb(0x7dd3fc)))
+                                                    .tab_index(0)
+                                                    .focus_visible(crate::theme::focus_ring)
                                                     .on_click(move |_, window, cx| {
                                                         cx.stop_propagation();
                                                         window.dispatch_action(
@@ -486,6 +490,8 @@ impl TranscriptView {
                                 }),
                             ),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.toggle_agent_part(toggle_key.clone(), !error_open, start, cx);
                     }))
@@ -537,6 +543,8 @@ impl TranscriptView {
                                             .aria_label(tr_fmt("Open {path}", &[("path", &path)]))
                                             .cursor_pointer()
                                             .hover(|style| style.text_color(rgb(0x7dd3fc)))
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
                                             .on_click(move |_, window, cx| {
                                                 cx.stop_propagation();
                                                 window.dispatch_action(

@@ -938,10 +938,7 @@ fn pill(
     open: bool,
     ink: f32,
 ) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label.into())
+    crate::focus_nav::interactive_row(id, Role::Button, label)
         .aria_expanded(open)
         .cursor_pointer()
         .min_w_0()
@@ -1183,6 +1180,8 @@ impl QuickComposer {
                         .text_color(content(0.6))
                         .hover(|s| s.bg(content(0.15)).text_color(content(1.)))
                         .child(icon("close", 10.))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if ix < this.attachments.len() {
                                 let path = this.attachments.remove(ix);
@@ -1377,6 +1376,8 @@ impl QuickComposer {
                             .when(!can_submit, |d| d.opacity(0.4))
                             .when(can_submit, |d| d.cursor_pointer())
                             .child(if draft { tr("Save draft") } else { tr("Start") })
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|this, _, _, cx| this.launch(false, cx))),
                     ),
             )
@@ -1459,6 +1460,8 @@ impl QuickComposer {
                                     .text_color(content(0.5))
                                     .child(tr(description)),
                             )
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.choose_command(ix, cx);
                                 window.focus(&this.input.focus_handle(cx), cx);
@@ -1528,6 +1531,7 @@ impl QuickComposer {
                             .when(selected, |d| {
                                 d.child(icon("check-2", 14.).text_color(accent_color()))
                             })
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.choose_permission(ix, window, cx)
                             }))
@@ -1614,6 +1618,8 @@ impl QuickComposer {
                                     .text_color(content(0.4))
                                     .child(crate::pickers::pretty_parent(&path)),
                             )
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.choose_project(ix, window, cx)
                             }))
@@ -1662,6 +1668,8 @@ impl QuickComposer {
                             tr("Current checkout"),
                             current,
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.choose_workspace(false, window, cx)
                         })),
@@ -1673,6 +1681,8 @@ impl QuickComposer {
                             tr("New worktree"),
                             new,
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.choose_workspace(true, window, cx)
                         })),
@@ -1776,6 +1786,8 @@ impl QuickComposer {
                                     } else {
                                         content(0.4)
                                     }))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.fast = !this.fast;
                                         cx.notify();
@@ -1812,6 +1824,8 @@ impl QuickComposer {
                                             s.text_color(content(1.))
                                         }),
                                 )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.effort =
                                         crate::conversation::preferred_effort(this.kind.id(), cx);
@@ -2080,7 +2094,7 @@ impl Render for QuickComposer {
                                     .text_color(content(0.35))
                                     .group_hover("quick-close", |s| s.text_color(content(1.))),
                             )
-                            .on_click(cx.listener(|this, _, window, cx| this.dismiss(window, cx))),
+                            .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|this, _, window, cx| this.dismiss(window, cx))),
                     )
                     .child(self.header(cx))
                     .children(self.attachment_chips(cx))
@@ -2184,6 +2198,8 @@ impl Render for QuickComposer {
                                     .hover(|s| s.bg(content(0.08)))
                                     .child(icon("image-add", 14.).text_color(content(0.75)))
                                     .child(tr("Choose files…"))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.choose_files(window, cx)
                                     })),
@@ -2207,6 +2223,8 @@ impl Render for QuickComposer {
                                         .hover(|s| s.bg(content(0.08)))
                                         .child(icon("maximize-2", 14.).text_color(content(0.75)))
                                         .child(tr("Take screenshot…"))
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             this.take_screenshot(window, cx)
                                         })),

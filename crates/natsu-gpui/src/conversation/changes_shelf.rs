@@ -130,6 +130,8 @@ impl Conversation {
                 .hover(|s| s.bg(content(0.1)).text_color(content(0.95)))
                 .child(icon("x", 12.))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, _, cx| this.dismiss_no_git_notice(cx)))
         });
         Some(
@@ -244,6 +246,8 @@ impl Conversation {
                         .child(icon(if open { "chevron-up" } else { "chevron-down" }, 14.)),
                 )
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, _, cx| this.toggle_changes(cx)))
                 .into_any_element(),
         )

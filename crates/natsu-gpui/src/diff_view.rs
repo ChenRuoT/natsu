@@ -904,7 +904,9 @@ impl DiffView {
                     .child(
                         tool_button("previous-hunk", tr("Previous hunk"), "chevron-up", can_prev)
                             .when(can_prev, |d| {
-                                d.on_click(cx.listener(|this, _, _, cx| this.navigate(-1, cx)))
+                                d.tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(|this, _, _, cx| this.navigate(-1, cx)))
                             }),
                     )
                     .child(
@@ -918,10 +920,14 @@ impl DiffView {
                             .child(position),
                     )
                     .child(
-                        tool_button("next-hunk", tr("Next hunk"), "chevron-down", can_next)
-                            .when(can_next, |d| {
-                                d.on_click(cx.listener(|this, _, _, cx| this.navigate(1, cx)))
-                            }),
+                        tool_button("next-hunk", tr("Next hunk"), "chevron-down", can_next).when(
+                            can_next,
+                            |d| {
+                                d.tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(|this, _, _, cx| this.navigate(1, cx)))
+                            },
+                        ),
                     )
                     .child(div().mx_1().h(px(12.)).w(px(1.)).bg(stroke()))
                     .child(
@@ -931,6 +937,8 @@ impl DiffView {
                             "unfold-vertical",
                             true,
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open = this.files.iter().map(|f| f.id.clone()).collect();
                             this.rebuild(cx);
@@ -944,10 +952,12 @@ impl DiffView {
                             !self.open.is_empty(),
                         )
                         .when(!self.open.is_empty(), |d| {
-                            d.on_click(cx.listener(|this, _, _, cx| {
-                                this.open.clear();
-                                this.rebuild(cx);
-                            }))
+                            d.tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.open.clear();
+                                    this.rebuild(cx);
+                                }))
                         }),
                     ),
             )
@@ -1027,6 +1037,8 @@ impl DiffView {
                                 .child(directory),
                         )
                     })
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle(file, cx))),
             )
             .child(diff_counts(f.additions, f.deletions))
@@ -1035,12 +1047,14 @@ impl DiffView {
                     tool_button(("discard-file", file), tr("Discard file"), "undo", !busy).when(
                         !busy,
                         |d| {
-                            d.on_click(cx.listener(move |_, _, window, cx| {
-                                cx.emit(DiffEvent::DiscardFile(
-                                    discard_id.clone(),
-                                    window.window_handle(),
-                                ))
-                            }))
+                            d.tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(cx.listener(move |_, _, window, cx| {
+                                    cx.emit(DiffEvent::DiscardFile(
+                                        discard_id.clone(),
+                                        window.window_handle(),
+                                    ))
+                                }))
                         },
                     ),
                 )
@@ -1050,9 +1064,11 @@ impl DiffView {
                     tool_button(("stage-file", file), tr("Stage file"), "check", !busy).when(
                         !busy,
                         |d| {
-                            d.on_click(cx.listener(move |_, _, _, cx| {
-                                cx.emit(DiffEvent::StageFile(stage_id.clone()))
-                            }))
+                            d.tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.emit(DiffEvent::StageFile(stage_id.clone()))
+                                }))
                         },
                     ),
                 )
@@ -1241,6 +1257,8 @@ impl DiffView {
                                         .hover(|s| s.bg(content(0.12)))
                                         .child(slot.probe())
                                         .child(icon("comment-add", 12.).text_color(content(1.)))
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.open_comment(
                                                 file_ix,
@@ -1270,12 +1288,14 @@ impl DiffView {
                                             .when(!busy, |d| d.hover(|s| s.bg(content(0.12))))
                                             .child(icon("check", 12.).text_color(content(1.)))
                                             .when(!busy, |d| {
-                                                d.on_click(cx.listener(move |_, _, _, cx| {
-                                                    cx.emit(DiffEvent::StageHunk(
-                                                        file_id.clone(),
-                                                        chunk,
-                                                    ))
-                                                }))
+                                                d.tab_index(0)
+                                                    .focus_visible(crate::theme::focus_ring)
+                                                    .on_click(cx.listener(move |_, _, _, cx| {
+                                                        cx.emit(DiffEvent::StageHunk(
+                                                            file_id.clone(),
+                                                            chunk,
+                                                        ))
+                                                    }))
                                             }),
                                     )
                                 })
@@ -1542,6 +1562,8 @@ impl Render for DiffView {
                             .child(
                                 tool_button("cancel-comment", tr("Cancel comment"), "x", true)
                                     .size(px(20.))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.dismiss_comment(window, cx)
                                     })),
@@ -1597,9 +1619,11 @@ impl Render for DiffView {
                                     )
                                     .child(tr("Add to chat"))
                                     .when(can_add, |d| {
-                                        d.on_click(cx.listener(|this, _, window, cx| {
-                                            this.add_comment(window, cx)
-                                        }))
+                                        d.focus_visible(crate::theme::focus_ring).on_click(
+                                            cx.listener(|this, _, window, cx| {
+                                                this.add_comment(window, cx)
+                                            }),
+                                        )
                                     }),
                             ),
                     ),

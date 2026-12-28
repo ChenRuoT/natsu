@@ -564,6 +564,8 @@ impl RightPanel {
                                 this.start_drag(tab, event)
                             }),
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
                                 if std::mem::take(&mut this.skip_click) {

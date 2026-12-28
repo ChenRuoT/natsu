@@ -353,6 +353,8 @@ impl Accounts {
                         "pencil-edit-02",
                     )
                     .size_7()
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.start_edit(
                             kind,
@@ -375,6 +377,8 @@ impl Accounts {
                             "delete-02",
                         )
                         .size_7()
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(
                             move |this, _, window, cx| this.remove(remove.clone(), window, cx),
                         )),
@@ -445,6 +449,8 @@ impl Accounts {
                                             .relative()
                                             .truncate()
                                             .child(masked_text(subtitle, masked))
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 if this.mask_emails && !this.revealed.remove(&key) {
                                                     this.revealed.insert(key.clone());
@@ -578,6 +584,8 @@ impl Accounts {
                         .relative()
                         .truncate()
                         .child(masked_text(email, masked))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.mask_emails && !this.revealed.remove(&key) {
                                 this.revealed.insert(key.clone());
@@ -713,6 +721,8 @@ impl Accounts {
                             ),
                     )
                     .children(active.then(|| icon("check", 14.).text_color(accent(1.))))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.choose(kind, id.clone(), project.clone(), session, cx)
                     })),
@@ -763,6 +773,7 @@ impl Accounts {
                         .when(self.working, |d| d.opacity(0.4))
                         .child(icon("plus", 14.))
                         .child(tr("Add account"))
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if !this.working {
                                 this.start_edit(kind, None, Surface::Footer, window, cx)
@@ -774,6 +785,7 @@ impl Accounts {
                 list_row("manage-provider-accounts", tr("Manage accounts"), 0.45)
                     .mt(px(2.))
                     .child(tr("Manage accounts…"))
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(AccountEvent::Manage))),
             )
             .into_any_element()
@@ -805,6 +817,8 @@ fn back_header(
                 .cursor_pointer()
                 .hover(|s| s.bg(content(0.1)))
                 .child(icon("arrow-left", 14.).text_color(content(0.45)))
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(move |_, window, cx| on_back(window, cx)),
         )
         .child(

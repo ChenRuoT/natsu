@@ -460,17 +460,17 @@ impl VisualView {
                     .child(label.clone())
                     .when(*disabled, |d| d.opacity(0.4).cursor_default())
                     .when(!disabled, |d| {
-                        d.on_click(cx.listener(move |this, _, _, cx| {
-                            this.dispatch(&handler, Value::Null, cx)
-                        }))
-                        .on_key_down(cx.listener(
-                            move |this, event, _, cx| {
+                        d.tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.dispatch(&handler, Value::Null, cx)
+                            }))
+                            .on_key_down(cx.listener(move |this, event, _, cx| {
                                 if activated(event) {
                                     this.dispatch(&keyboard, Value::Null, cx);
                                     cx.stop_propagation();
                                 }
-                            },
-                        ))
+                            }))
                     })
                     .into_any_element()
             }
@@ -521,6 +521,7 @@ impl VisualView {
                             ),
                     )
                     .child(label.clone())
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.dispatch(&handler, json!(next), cx)),
                     )
@@ -666,6 +667,8 @@ impl VisualView {
                                 gpui::Toggled::False
                             })
                             .child(label.clone())
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.dispatch(&handler, json!(i), cx)
                             }))
@@ -779,6 +782,8 @@ impl VisualView {
                                     .border_color(accent_color())
                                     .text_color(content(1.))
                             })
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.dispatch(&handler, json!(i), cx)
                             }))
@@ -1031,6 +1036,8 @@ impl VisualView {
                         )))
                         .aria_label(tr("Reset scene camera"))
                         .child(tr("Reset camera"))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.orbits.remove(&reset_key);
                             cx.notify();

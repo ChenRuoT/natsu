@@ -395,6 +395,8 @@ impl UsageStats {
                 .text_size(px(12.))
                 .child(div().min_w_0().truncate().child(self.model_label(key)))
                 .child(icon("x", 12.))
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.selected = None;
                     this.hover.trend = None;
@@ -503,6 +505,8 @@ impl UsageStats {
                         }
                     })
                     .children(text.chars().map(|ch| div().child(ch.to_string())))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !selected {
                             this.chart = if index == 1 {

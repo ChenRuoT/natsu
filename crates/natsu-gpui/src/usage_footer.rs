@@ -416,6 +416,8 @@ impl UsageFooter {
                     .child(tr("Switch")),
             )
             .child(icon("chevron-right", 12.).text_color(content(0.35)))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(|this, _, window, cx| this.open_accounts(window, cx)))
             .into_any_element()
     }
@@ -710,6 +712,8 @@ impl UsageFooter {
                                 .child(tr("View all plan limits")),
                         )
                         .child(icon("chevron-right", 12.).text_color(content(0.4)))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.dismiss(window, cx);
                             if let Some(center) = crate::accounts::get(cx) {
@@ -774,6 +778,8 @@ impl UsageFooter {
             )
             .children(subtitle.map(|d| d.text_color(content(0.35))))
             .child(icon("chevron-right", 10.).text_color(content(0.55)))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(|this, _, window, cx| this.open_accounts(window, cx)))
             .into_any_element()
     }
@@ -1095,6 +1101,7 @@ impl Render for UsageFooter {
                         )
                     })
                     .child(label)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, window, cx| this.toggle(window, cx)))
                     .on_action(
                         cx.listener(|this, _: &ToggleUsage, window, cx| this.toggle(window, cx)),
@@ -1123,6 +1130,7 @@ impl Render for UsageFooter {
                     .opacity(if fetching { 0.5 } else { 1. })
                     .when(!fetching, |d| d.hover(|s| s.bg(content(0.1))))
                     .child(icon("refresh", 12.))
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, window, cx| this.refresh_now(window, cx)))
                     .on_action(cx.listener(|this, _: &RefreshUsage, window, cx| {
                         this.refresh_now(window, cx)
@@ -1202,6 +1210,8 @@ impl UsageFooter {
             .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
             .child(icon("zap", 11.))
             .child(if active { tr("Awake") } else { mode_label })
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(|_, _, _, cx| {
                 cx.emit(UsageFooterEvent::CycleKeepAwake);
             }))

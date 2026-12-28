@@ -448,6 +448,8 @@ pub(crate) fn row(entity: Entity<Updater>, cx: &App) -> gpui::AnyElement {
             .aria_label(tr("Install the available Natsu update"))
             .cursor_pointer()
             .hover(|s| s.bg(accent_color().opacity(0.2)))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(move |_, _, cx| action.update(cx, |updater, cx| updater.install(cx)));
     }
     div()

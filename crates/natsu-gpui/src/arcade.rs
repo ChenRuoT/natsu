@@ -312,6 +312,8 @@ impl Render for Arcade {
                         .border_1()
                         .border_color(content(if mode == m { 0.4 } else { 0.1 }))
                         .child(tr(m))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.mode = m;
                             cx.notify();
@@ -323,6 +325,8 @@ impl Render for Arcade {
                 .aria_label(tr("Release game"))
                 .cursor_pointer()
                 .child(tr("esc · release"))
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, window, cx| this.release(window, cx)));
             root = root.child(
                 div()
@@ -372,6 +376,8 @@ impl Render for Arcade {
                 } else {
                     tr("[ take control · snake ]")
                 })
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, window, cx| {
                     this.previous = window.focused(cx);
                     this.playing = true;
@@ -400,6 +406,8 @@ impl Render for Arcade {
                                 .size(px(6.))
                                 .bg(content(if index == i { 0.45 } else { 0.15 })),
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.index = i;
                             this.switched = Instant::now();

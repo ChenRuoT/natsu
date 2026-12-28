@@ -648,6 +648,8 @@ impl ResourceMonitor {
                                     } else {
                                         d.cursor_pointer()
                                             .hover(|s| s.bg(red(0.1)).text_color(rgb(RED)))
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.stop_session(id, cx)
                                             }))
@@ -701,6 +703,8 @@ impl ResourceMonitor {
                             &[("count", &rows.len()), ("memory", &format_memory(memory))],
                         )
                     })
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !this.expanded.remove(&id) {
                             this.expanded.insert(id);
@@ -795,6 +799,8 @@ impl ResourceMonitor {
                         } else {
                             d.cursor_pointer()
                                 .hover(|s| s.bg(red(0.1)).text_color(rgb(RED)))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if agent {
                                         this.stop_session(session, cx);
@@ -858,6 +864,7 @@ impl Render for ResourceMonitor {
                     .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
                     .child(icon("circle-alert", 14.).text_color(rgb(AMBER)))
                     .child(tr("High usage"))
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, window, cx| this.open(window, cx)))
                     .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                         if matches!(event.keystroke.key.as_str(), "enter" | "space") {

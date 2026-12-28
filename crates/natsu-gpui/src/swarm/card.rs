@@ -411,6 +411,8 @@ impl SwarmCard {
             buttons.push(
                 quiet_button("swarm-retry", tr("Try again"), !self.busy && !self.pending)
                     .child(tr("Try again"))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, _, cx| {
                         if !this.busy {
                             this.command(SwarmCommand::Retry, cx)
@@ -642,7 +644,7 @@ impl SwarmCard {
                     quiet_button("swarm-open-preferences", tr("Open settings"), true)
                         .h(px(20.))
                         .child(tr("Open settings"))
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(SwarmCommand::OpenPreferences))),
+                        .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|_, _, _, cx| cx.emit(SwarmCommand::OpenPreferences))),
                 )
                 .into_any_element(),
         )
@@ -731,6 +733,8 @@ impl SwarmCard {
                     .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
                     .child(icon("chevron-down", 10.))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.picking = (this.picking != Some(ix)).then_some(ix);
                         cx.notify();
@@ -770,6 +774,8 @@ impl SwarmCard {
                         .hover(|s| s.bg(content(0.06)))
                         .child(provider_icon(&entry.harness, 12.))
                         .child(div().truncate().child(entry.name.clone()))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let next = next.clone();
                             this.picking = None;
@@ -843,6 +849,8 @@ impl SwarmCard {
                                         .child(tr("· waits")),
                                 )
                             })
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if !this.expanded.remove(&ix) {
                                     this.expanded.insert(ix);
@@ -915,6 +923,8 @@ impl SwarmCard {
                             .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
                     })
                     .child(number.to_string())
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.editable() {
                             set(&mut this.proposal, number);

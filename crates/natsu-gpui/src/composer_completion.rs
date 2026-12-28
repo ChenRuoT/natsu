@@ -1035,6 +1035,8 @@ impl Render for Completion {
                                 ),
                         )
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, window, cx| this.pick(ix, window, cx)))
                         .into_any_element()
                 })

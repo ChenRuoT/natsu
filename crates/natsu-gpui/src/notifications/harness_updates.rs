@@ -168,6 +168,8 @@ impl Render for HarnessUpdates {
                     .text_size(px(11.))
                     .text_color(content(0.7))
                     .hover(|s| s.bg(content(0.1)))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| this.start(pending.clone(), cx)))
                     .child(tr("Update all")),
             );
@@ -186,6 +188,8 @@ impl Render for HarnessUpdates {
                 .when(!busy, |el| {
                     el.cursor_pointer()
                         .hover(|s| s.bg(content(0.1)))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| this.dismiss(cx)))
                 })
                 .child(icon("x", 12.)),
@@ -236,11 +240,13 @@ impl Render for HarnessUpdates {
                             .text_size(px(11.))
                             .opacity(if updating { 0.6 } else { 1. })
                             .when(!updating, |el| {
-                                el.cursor_pointer().hover(|s| s.bg(content(0.15))).on_click(
-                                    cx.listener(move |this, _, _, cx| {
+                                el.cursor_pointer()
+                                    .hover(|s| s.bg(content(0.15)))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
                                         this.start(vec![target.clone()], cx)
-                                    }),
-                                )
+                                    }))
                             })
                             .flex()
                             .items_center()

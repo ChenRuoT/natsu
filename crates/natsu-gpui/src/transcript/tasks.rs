@@ -509,6 +509,8 @@ fn agent(
         } else {
             div().size(px(14.)).flex_shrink_0().into_any_element()
         })
+        .tab_index(0)
+        .focus_visible(crate::theme::focus_ring)
         .on_click(cx.listener(move |this, _, _, cx| {
             if has_detail {
                 this.toggle_agent_part(toggle_key.clone(), !open, start, cx);
@@ -814,6 +816,8 @@ fn agent_trail(
                         },
                     ))
                     .hover(|s| s.text_color(content(0.8)))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !inert {
                             this.toggle_agent_part(toggle_key.clone(), !open, start, cx);
@@ -962,6 +966,8 @@ fn agent_step(
                             summary
                         }),
                 )
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.toggle_agent_part(toggle_key.clone(), !open, start, cx)
                 })),

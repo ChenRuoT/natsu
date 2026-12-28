@@ -76,10 +76,13 @@ impl Conversation {
             .items_center()
             .gap(px(8.))
             .when(collapsible, |d| {
-                d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                    this.background.collapsed = !this.background.collapsed;
-                    cx.notify();
-                }))
+                d.cursor_pointer()
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.background.collapsed = !this.background.collapsed;
+                        cx.notify();
+                    }))
             })
             .child(
                 div()

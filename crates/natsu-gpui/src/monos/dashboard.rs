@@ -934,6 +934,8 @@ impl Monos {
                         })
                         .child(when),
                 )
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.route = Some(Route::Habit(id.clone()));
                     cx.notify();
@@ -1010,6 +1012,8 @@ impl Monos {
                         .text_color(content(0.4))
                         .child(relative(doc.created_at, now)),
                 )
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.route = Some(Route::Document(id.clone()));
                     cx.notify();

@@ -134,6 +134,8 @@ impl Render for LinkedActivity {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(LinkedActivityEvent::Acknowledge(session));
                         cx.emit(LinkedActivityEvent::Dismiss(session));
@@ -149,6 +151,8 @@ impl Render for LinkedActivity {
                         .id("open-linked-work-item")
                         .role(Role::Button)
                         .cursor_pointer()
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(LinkedActivityEvent::Acknowledge(session));
                             cx.emit(LinkedActivityEvent::OpenUrl(item_url.clone()));
@@ -219,6 +223,8 @@ impl Render for LinkedActivity {
                     .when(!url.is_empty(), |d| {
                         d.cursor_pointer()
                             .hover(|s| s.bg(content(0.05)))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.emit(LinkedActivityEvent::Acknowledge(session));
                                 cx.emit(LinkedActivityEvent::OpenUrl(url.clone()));
@@ -286,13 +292,14 @@ impl Render for LinkedActivity {
                                     .text_size(px(11.))
                                     .opacity(if busy || !self.can_archive { 0.4 } else { 1. })
                                     .when(!busy && self.can_archive, |d| {
-                                        d.cursor_pointer().on_click(cx.listener(
-                                            move |this, _, _, cx| {
+                                        d.cursor_pointer()
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.cleanup = Some(Cleanup::Archive);
                                                 cx.emit(LinkedActivityEvent::Archive(session));
                                                 cx.notify();
-                                            },
-                                        ))
+                                            }))
                                     })
                                     .child(if self.cleanup == Some(Cleanup::Archive) {
                                         tr("Archiving…")
@@ -311,13 +318,14 @@ impl Render for LinkedActivity {
                                     .text_color(gpui::rgb(0xfca5a5))
                                     .opacity(if busy || !self.can_delete { 0.4 } else { 1. })
                                     .when(!busy && self.can_delete, |d| {
-                                        d.cursor_pointer().on_click(cx.listener(
-                                            move |this, _, _, cx| {
+                                        d.cursor_pointer()
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.cleanup = Some(Cleanup::Delete);
                                                 cx.emit(LinkedActivityEvent::Delete(session));
                                                 cx.notify();
-                                            },
-                                        ))
+                                            }))
                                     })
                                     .child(if self.cleanup == Some(Cleanup::Delete) {
                                         tr("Deleting…")
@@ -356,6 +364,8 @@ impl Render for LinkedActivity {
                         .bg(content(1.))
                         .text_color(ink)
                         .hover(move |s| s.bg(content(0.85)).text_color(ink))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(LinkedActivityEvent::Acknowledge(session));
                             cx.emit(LinkedActivityEvent::AddToChat(session, prompt.clone()));
@@ -376,6 +386,8 @@ impl Render for LinkedActivity {
                         .py(px(4.))
                         .bg(content(0.1))
                         .hover(|s| s.bg(content(0.15)))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(LinkedActivityEvent::Acknowledge(session));
                             if discussion {

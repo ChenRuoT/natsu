@@ -773,6 +773,8 @@ impl SettingsView {
                                         .rounded_full()
                                         .bg(gpui::rgb(0xffffff)),
                                 )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.update(cx, |p| {
                                         p.set_category(
@@ -877,6 +879,8 @@ impl SettingsView {
                                         },
                                         14.,
                                     ))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.notification_state.expanded = if expanded {
                                             None
@@ -1124,6 +1128,8 @@ impl SettingsView {
                                     d.cursor_pointer().hover(|s| s.bg(content(0.05)))
                                 })
                                 .child(date.day().to_string())
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if !disabled {
                                         if let Some(custom) = &mut this.notification_state.custom {

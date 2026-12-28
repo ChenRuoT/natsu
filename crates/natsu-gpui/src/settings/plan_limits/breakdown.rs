@@ -494,6 +494,8 @@ impl PlanLimits {
                             .child(cell(QUOTA))
                             .when(!narrow, |d| d.children(counts(&totals)))
                     })
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.all_rows = !this.all_rows;
                         cx.notify();

@@ -103,6 +103,8 @@ pub(crate) fn tab_button(
         .role(Role::Tab)
         .aria_label(label.text)
         .aria_selected(selected)
+        .tab_index(0)
+        .focus_visible(focus_ring)
         .group(id)
         .cursor_pointer()
         .px(px(6. + 2. * open))

@@ -361,6 +361,8 @@ impl History {
                 true,
                 false,
             )
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx)))
             .into_any_element(),
         ]
@@ -382,6 +384,8 @@ impl History {
                     false,
                 )
                 .debug_selector(|| "history-search".into())
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx))),
             )
             .child(
@@ -394,7 +398,9 @@ impl History {
                     self.loading,
                 )
                 .when(can_refresh, |d| {
-                    d.on_click(cx.listener(|this, _, _, cx| this.load(cx)))
+                    d.tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(|this, _, _, cx| this.load(cx)))
                 }),
             )
     }
@@ -562,6 +568,8 @@ impl History {
                     cx.notify();
                 }
             }))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, _, cx| this.select(ix, cx)));
         if compact {
             // The sidebar is narrow: the lanes never take over half of it,

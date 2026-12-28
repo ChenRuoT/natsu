@@ -117,6 +117,7 @@ pub(crate) struct Monos {
     contributions: HashMap<String, dashboard::Loaded>,
     contributions_loading: HashSet<String>,
     overview_reveal: Option<crate::project_tabs::TabReveal<OverviewTab>>,
+    overview_tabs_nav: std::cell::RefCell<crate::focus_nav::CompositeFocus>,
     route: Option<Route>,
     /// Each Mono's details-panel tab and open page, restored when it is
     /// opened again.
@@ -389,6 +390,7 @@ impl Monos {
             contributions: HashMap::new(),
             contributions_loading: HashSet::new(),
             overview_reveal: None,
+            overview_tabs_nav: Default::default(),
             route: None,
             panel_views: HashMap::new(),
             panel_check: None,
@@ -1657,6 +1659,8 @@ impl Monos {
                         .hover(|s| s.bg(content(0.1)))
                         .child(icon("close", 12.))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             let owner = this.owner.clone();
@@ -1683,6 +1687,8 @@ impl Monos {
                         }
                     }),
                 )
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |this, _, w, cx| {
                     let owner = this.owner.clone();
                     let id = id.clone();

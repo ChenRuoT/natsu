@@ -307,6 +307,7 @@ impl Render for ImageLightbox {
                     }
                 }),
             )
+            // focus-exempt: mouse click propagation stop on zoomable canvas
             .on_click(|_, _, cx| cx.stop_propagation())
             .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
                 if let Some((origin, pointer)) = this.drag {

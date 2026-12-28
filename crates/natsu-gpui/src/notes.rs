@@ -659,6 +659,8 @@ impl Notes {
                         .text_size(px(12.))
                         .hover(|style| style.bg(content(0.08)))
                         .child(tr("No project"))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| this.move_project("~".into(), cx))),
                 )
                 .child(
@@ -685,6 +687,8 @@ impl Notes {
                                         .text_color(content(0.4))
                                         .child(path.clone()),
                                 )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.move_project(path.clone(), cx)
                                 }))
@@ -725,6 +729,8 @@ impl Notes {
                     )
                     .child(icon("chevron-down", 11.)),
             )
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.project_open = !this.project_open;
                 if this.project_open {
@@ -767,6 +773,8 @@ impl Notes {
                             .rounded_sm()
                             .hover(|style| style.bg(content(0.1)))
                             .child(icon("close", 10.))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, _, cx| this.remove_tag(&tag, cx))),
                     )
             }))
@@ -805,6 +813,8 @@ impl Notes {
                             d.opacity(0.4)
                         }
                     })
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if can_add {
                             this.flush(cx);
@@ -836,6 +846,8 @@ impl Notes {
                     .hover(|style| style.bg(content(0.08)))
                     .child(icon("trash", 14.).text_color(danger))
                     .child(tr("Delete"))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, window, cx| this.confirm_delete(window, cx))),
             )
             .when_some(source, |d, source| {
@@ -851,6 +863,8 @@ impl Notes {
                         .text_color(content(0.5))
                         .hover(|style| style.bg(content(0.08)))
                         .child(tr("Source conversation"))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.flush(cx);
                             if this.dirty {
@@ -1191,6 +1205,8 @@ impl gpui::Render for Notes {
                                 .aria_label(tr("Retry saving note"))
                                 .underline()
                                 .child(tr("Retry"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| this.flush(cx))),
                         ),
                 )

@@ -447,6 +447,8 @@ impl Monos {
                                     .child(subtitle),
                             ),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.route = Some(Route::Habit(id.clone()));
                         this.clear_habit_fields();
@@ -491,6 +493,8 @@ impl Monos {
                     move || format!("mono-habit-run{suffix}")
                 })
                 .when(busy, |d| d.opacity(0.35))
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if !busy {
                         this.request_habit(&run, cx);
@@ -511,6 +515,8 @@ impl Monos {
                     let suffix = suffix.clone();
                     move || format!("mono-habit-toggle{suffix}")
                 })
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |this, _, _, cx| this.habit_toggle(&toggle, cx))),
             )
             .child(
@@ -520,6 +526,8 @@ impl Monos {
                     "trash",
                 )
                 .debug_selector(move || format!("mono-habit-delete{suffix}"))
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |this, _, _, cx| this.remove_habit(&remove, cx))),
             )
     }
@@ -769,6 +777,8 @@ impl Monos {
                             .text_color(content(0.4))
                             .child(time),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if detail {
                             if !this.habit_ui.expanded.remove(&key) {
@@ -914,6 +924,8 @@ impl Monos {
                     .px_2()
                     .bg(content(0.1))
                     .when(!ready, |d| d.opacity(0.4))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if ready {
                             this.save_habit(cx);
@@ -1058,6 +1070,7 @@ impl Monos {
                     }
                 }),
             )
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, window, cx| {
                 window.focus(&this.fields[field].focus_handle(cx), cx);
                 this.open_schedule_picker(

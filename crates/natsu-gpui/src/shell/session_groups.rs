@@ -150,6 +150,7 @@ impl Render for FolderSwatches {
                             .border_color(content(0.))
                             .bg(folder_color(ix).unwrap()),
                     )
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = ix;
                         cx.emit(SwatchPicked((ix > 0).then_some(ix)));
@@ -1161,6 +1162,8 @@ impl Shell {
                         cx.open_url(&url);
                     }
                 })
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     cx.open_url(&url);
@@ -1378,6 +1381,8 @@ impl Shell {
                     }),
                 )
             })
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, window, cx| {
                 if std::mem::take(&mut this.skip_folder_click) {
                     return;
@@ -1575,6 +1580,8 @@ impl Shell {
                     }),
                 )
             })
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, window, cx| {
                 if std::mem::take(&mut this.skip_folder_click) {
                     return;
@@ -1685,6 +1692,8 @@ impl Shell {
                         .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
                         .child(icon("plus", 12.))
                         .child(tr("New session"))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.create_in_folder(folder.clone(), cx);
                         })),

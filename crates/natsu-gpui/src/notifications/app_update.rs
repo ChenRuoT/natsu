@@ -87,6 +87,8 @@ impl Render for InstalledUpdateNotice {
                         accent.a = 0.1;
                         s.bg(accent)
                     })
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(AppUpdateEvent::Open(version.clone()))
                     }))
@@ -138,6 +140,8 @@ impl Render for InstalledUpdateNotice {
                     .justify_center()
                     .text_color(content(0.45))
                     .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(AppUpdateEvent::Dismiss)))
                     .child(icon("x", 14.)),
             )
@@ -334,6 +338,8 @@ impl Render for WhatsNew {
                             .flex()
                             .items_center()
                             .justify_center()
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(WhatsNewEvent::Close)))
                             .child(icon("x", 14.)),
                     ),

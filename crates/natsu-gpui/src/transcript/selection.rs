@@ -583,16 +583,19 @@ impl TranscriptView {
             .flex_col()
             .gap(px(2.))
             .child(
-                button("selection-copy", tr("Copy"), "copy").on_click(cx.listener(
-                    move |_, _, _, cx| {
+                button("selection-copy", tr("Copy"), "copy")
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
+                    .on_click(cx.listener(move |_, _, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()))
-                    },
-                )),
+                    })),
             )
             .when(quote, |d| {
                 d.child(
-                    button("selection-chat", tr("Add to chat"), "comment-add").on_click(
-                        cx.listener(move |this, _, window, cx| {
+                    button("selection-chat", tr("Add to chat"), "comment-add")
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(move |this, _, window, cx| {
                             if this.mono {
                                 cx.emit(MonoResponseAction::Quote {
                                     text: text.clone(),
@@ -603,14 +606,15 @@ impl TranscriptView {
                             }
                             this.selection.clear();
                             cx.notify();
-                        }),
-                    ),
+                        })),
                 )
             })
             .when(quote, |d| {
                 d.child(
-                    button("selection-note", tr("Add to notes"), "response-note").on_click(
-                        cx.listener(move |this, _, _, cx| {
+                    button("selection-note", tr("Add to notes"), "response-note")
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(move |this, _, _, cx| {
                             if this.note_pending.insert(turn) {
                                 cx.emit(ResponseRequest::SaveNote {
                                     turn,
@@ -619,8 +623,7 @@ impl TranscriptView {
                                 });
                                 cx.notify()
                             }
-                        }),
-                    ),
+                        })),
                 )
             })
             .when_some(

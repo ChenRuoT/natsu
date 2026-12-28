@@ -57,6 +57,8 @@ impl Automations {
                                 )),
                         ),
                 )
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, _, cx| this.begin(None, cx)))
                 .into_any_element(),
         ];
@@ -144,6 +146,8 @@ impl Automations {
                             ))
                             .child(template.trigger_label.clone()),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(
                         cx.listener(move |this, _, _, cx| this.begin(Some(selected.clone()), cx)),
                     )
@@ -215,6 +219,8 @@ impl Automations {
                                         d.text_color(content(0.55)).hover(|s| s.bg(content(0.08)))
                                     })
                                     .child(label)
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.category = id.into();
                                         cx.notify();

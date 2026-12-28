@@ -3060,7 +3060,7 @@ impl Conversation {
             .child(self.background_shelf(window, cx))
             .child(self.message_queue(window, cx))
             .children(if self.is_remote() { None } else { self.auth_notice(cx) })
-            .when(self.settings.worktree_removed,|d|d.child(div().mb_2().p_3().rounded_lg().border_1().border_color(content(0.1)).flex().items_center().gap_3().text_size(px(12.)).child(div().flex_1().child(tr("Worktree deleted. Select a branch or worktree to continue this conversation."))).child(tool_pill("reattach-worktree",tr("Select worktree")).child(tr("Select worktree")).on_click(cx.listener(|this,_,window,cx|this.open_git(GitMode::Worktree,window,cx))))))
+            .when(self.settings.worktree_removed,|d|d.child(div().mb_2().p_3().rounded_lg().border_1().border_color(content(0.1)).flex().items_center().gap_3().text_size(px(12.)).child(div().flex_1().child(tr("Worktree deleted. Select a branch or worktree to continue this conversation."))).child(tool_pill("reattach-worktree",tr("Select worktree")).child(tr("Select worktree")).tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|this,_,window,cx|this.open_git(GitMode::Worktree,window,cx))))))
             .when_some(self.settings.handoff.clone(), |d, handoff| {
                 d.child(
                     div()
@@ -3082,7 +3082,7 @@ impl Conversation {
                         .child(
                             tool_pill("dismiss-handoff", tr("Dismiss handoff"))
                                 .child(icon("close", 12.))
-                                .on_click(cx.listener(|this, _, _, cx| {
+                                .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|this, _, _, cx| {
                                     this.settings.handoff = None;
                                     this.save_settings(cx);
                                     cx.notify();
@@ -3167,7 +3167,7 @@ impl Conversation {
                                     })
                                     .when(self.menu_is(ComposerMenu::Add), |d| d.bg(content(0.2)))
                                     .child(self.add_anchor.probe())
-                                    .on_click(cx.listener(|this, _, window, cx| {
+                                    .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|this, _, window, cx| {
                                         this.toggle_menu(ComposerMenu::Add, window, cx)
                                     }))
                                     .w(px(26.))
@@ -3212,7 +3212,7 @@ impl Conversation {
                                             ))
                                             .child(self.model_anchor.probe())
                                             .aria_expanded(self.menu_is(ComposerMenu::Model) || self.menu_is(ComposerMenu::Recent) || self.mono_ui.models.is_some())
-                                            .on_click(cx.listener(|this, _, window, cx| {
+                                            .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|this, _, window, cx| {
                                                 this.toggle_menu(ComposerMenu::Model, window, cx)
                                             }))
                                             .on_mouse_down(
@@ -3248,7 +3248,7 @@ impl Conversation {
                                             ))
                                             .aria_expanded(self.menu_is(ComposerMenu::Access))
                                             .child(self.access_anchor.probe())
-                                            .on_click(cx.listener(|this, _, window, cx| {
+                                            .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|this, _, window, cx| {
                                                 this.toggle_menu(ComposerMenu::Access, window, cx)
                                             }))
                                             .child(
@@ -3317,6 +3317,8 @@ impl Conversation {
             .aria_expanded(self.menu_is(ComposerMenu::Workspace))
             .child(self.workspace_anchor.probe())
             .when(dimmed, |d| d.opacity(0.4))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, window, cx| {
                 if enabled {
                     this.refresh_git(cx);
@@ -3402,6 +3404,8 @@ impl Conversation {
                         .max_w(px(256.))
                         .child(self.branch_anchor.probe())
                         .when(dimmed, |d| d.opacity(0.4))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if enabled {
                                 this.open_git(
@@ -3434,6 +3438,8 @@ impl Conversation {
                                     .text_size(px(11.))
                                     .text_color(content(0.6))
                                     .child(notice)
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.dismiss_files_kept(cx);
                                     })),
@@ -3449,6 +3455,8 @@ impl Conversation {
                                 .text_size(px(11.))
                                 .text_color(gpui::rgb(ACCENT))
                                 .child(tr("Replace & edit"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.confirm_edit_turn(window, cx);
                                 })),
@@ -3461,6 +3469,8 @@ impl Conversation {
                                 .text_size(px(11.))
                                 .text_color(content(0.6))
                                 .child(tr("Cancel"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.dismiss_edit_confirm(cx);
                                 })),
@@ -3475,6 +3485,8 @@ impl Conversation {
                                 .text_size(px(11.))
                                 .text_color(content(0.6))
                                 .child(tr("Cancel edit"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.cancel_edit_last_turn(cx);
                                 })),
@@ -3609,6 +3621,8 @@ impl Conversation {
                     }
                 },
             ))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
                 if !enabled {
                     return;

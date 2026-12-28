@@ -141,6 +141,8 @@ pub(super) fn segmented<T: PartialEq + Clone + 'static>(
                     d.child(provider_icon(&provider, 14.))
                 })
                 .child(option.label)
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(move |_, window, cx| change(picked.clone(), window, cx))
         }))
         .into_any_element()
