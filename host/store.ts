@@ -17,6 +17,16 @@ import {
 
 const CACHED_SESSIONS = 32;
 
+/** What a restarted host needs of every session. */
+export type SessionRecovery = {
+  id: string;
+  status: HostSession["status"];
+  updatedAt: number;
+  harness: RemoteProvider;
+  providerSessionId?: string | null;
+  cwd: string;
+};
+
 export class HostStore {
   readonly db: DatabaseSync;
   readonly environmentId: string;
@@ -25,6 +35,12 @@ export class HostStore {
   // served from memory instead of re-parsing whole transcripts. Callers must
   // treat returned values as immutable.
   private cache = new Map<string, HostSession>();
+  /** Sessions `recovery` found without a complete summary, which wait for
+   * `fillSummaries`, with the summary if a list already needed it. A save
+   * writes a newer one, so it takes the session out. */
+  private unfilled = new Map<string, HostSessionSummary | undefined>();
+  /** Sessions whose snapshot could not be read, so each is logged once. */
+  private damaged = new Set<string>();
   /** Told the session ID after every save, so watchers can wake. */
   readonly saved = new Set<(sessionId: string) => void>();
 
@@ -118,32 +134,57 @@ export class HostStore {
     return value;
   }
 
-  private hydrateSummary(row: Record<string, unknown>): HostSessionSummary {
-    const cached = row.summary
-      ? (JSON.parse(String(row.summary)) as HostSessionSummary)
-      : undefined;
-    if (
-      cached?.model &&
-      cached.needsInput !== undefined &&
-      cached.providerSessionId !== undefined &&
-      cached.waiting !== undefined
-    )
-      return cached;
+  /** The session, or undefined when its row is gone or damaged. A damaged row
+   * is logged and kept as it is, so it never affects other sessions. */
+  readable(id: string): HostSession | undefined {
+    const cached = this.cache.get(id);
+    if (cached) return cached;
+    if (this.damaged.has(id)) return undefined;
+    const row = this.db
+      .prepare("SELECT snapshot FROM sessions WHERE id=?")
+      .get(id);
+    if (!row) return undefined;
+    const value = parsed<HostSession>(row.snapshot);
+    if (value?.session?.id === id && Array.isArray(value.session.blocks))
+      return value;
+    this.damaged.add(id);
+    console.error(
+      `Session ${id} is damaged and was skipped. Its data was not changed.`,
+    );
+    return undefined;
+  }
+
+  private hydrateSummary(row: Record<string, unknown>): HostSessionSummary[] {
     const id = String(row.id);
-    const snapshot = this.cache.get(id) ?? this.readSnapshot(id);
-    if (!snapshot) throw new Error("Session not found on this machine");
+    const cached = parsed<HostSessionSummary>(row.summary);
+    if (cached && complete(cached))
+      return cached.status === "running" && this.damaged.has(id)
+        ? // Recovery could not end this turn, but no provider is running it.
+          [{ ...cached, status: "interrupted" }]
+        : [cached];
+    const waiting = this.unfilled.get(id);
+    if (waiting) return [waiting];
+    const snapshot = this.readable(id);
+    if (!snapshot) return [];
     const fresh = summary(snapshot);
+    // After an upgrade every session can need this. A list must not wait for
+    // all those writes; `fillSummaries` makes them.
+    if (this.unfilled.has(id)) this.unfilled.set(id, fresh);
+    else this.writeSummary(id, fresh);
+    return [fresh];
+  }
+
+  private writeSummary(id: string, value: HostSessionSummary): void {
     this.db
       .prepare("UPDATE sessions SET summary=? WHERE id=?")
-      .run(JSON.stringify(fresh), id);
-    return fresh;
+      .run(JSON.stringify(value), id);
   }
 
   summaries(projectId: string): HostSessionSummary[] {
     return this.db
       .prepare("SELECT id, summary FROM sessions WHERE project_id=?")
       .all(projectId)
-      .map((row) => this.hydrateSummary(row))
+      .flatMap((row) => this.hydrateSummary(row))
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
@@ -151,8 +192,52 @@ export class HostStore {
     return this.db
       .prepare("SELECT id, summary FROM sessions")
       .all()
-      .map((row) => this.hydrateSummary(row))
+      .flatMap((row) => this.hydrateSummary(row))
       .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  /** What startup needs of every readable session, newest first, without
+   * loading transcripts. Writes nothing: summaries that are missing, damaged
+   * or from an older host are left for `fillSummaries`. */
+  recovery(): SessionRecovery[] {
+    const fields = this.db.prepare(
+      `SELECT id, snapshot->>'$.status' AS status, snapshot->>'$.updatedAt' AS updatedAt,
+        snapshot->>'$.session.harness' AS harness, snapshot->>'$.session.cwd' AS cwd,
+        snapshot->>'$.session.providerSessionId' AS providerSessionId
+       FROM sessions WHERE id=? AND json_valid(snapshot)`,
+    );
+    return this.db
+      .prepare("SELECT id, summary FROM sessions")
+      .all()
+      .flatMap((row): SessionRecovery[] => {
+        const id = String(row.id);
+        const cached = parsed<HostSessionSummary>(row.summary);
+        if (!cached || !complete(cached)) this.unfilled.set(id, undefined);
+        if (cached && recoverable(cached)) return [cached];
+        const stored = fields.get(id) as SessionRecovery | undefined;
+        if (stored && recoverable(stored)) return [stored];
+        const value = this.readable(id);
+        return value ? [summary(value) as SessionRecovery] : [];
+      })
+      .sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  /** Writes summaries that `recovery` found incomplete, for about `budget` ms.
+   * Returns whether any are left. */
+  fillSummaries(budget: number): boolean {
+    const until = performance.now() + budget;
+    const done: string[] = [];
+    this.transaction(() => {
+      for (const [id, known] of this.unfilled) {
+        const value = known ? undefined : this.readable(id);
+        const fresh = known ?? (value && summary(value));
+        if (fresh) this.writeSummary(id, fresh);
+        done.push(id);
+        if (performance.now() >= until) break;
+      }
+    });
+    for (const id of done) this.unfilled.delete(id);
+    return this.unfilled.size > 0;
   }
 
   sync(id: string, revision?: number): SessionSync {
@@ -179,11 +264,11 @@ export class HostStore {
   sessions(projectId?: string): HostSession[] {
     const rows = projectId
       ? this.db
-          .prepare("SELECT snapshot FROM sessions WHERE project_id=?")
+          .prepare("SELECT id FROM sessions WHERE project_id=?")
           .all(projectId)
-      : this.db.prepare("SELECT snapshot FROM sessions").all();
+      : this.db.prepare("SELECT id FROM sessions").all();
     return rows
-      .map((row) => JSON.parse(String(row.snapshot)) as HostSession)
+      .flatMap((row) => this.readable(String(row.id)) ?? [])
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
@@ -211,6 +296,7 @@ export class HostStore {
         JSON.stringify(value),
         JSON.stringify(summary(value)),
       );
+    this.unfilled.delete(value.session.id);
     this.db
       .prepare("INSERT INTO events VALUES (?, ?, ?)")
       .run(value.session.id, value.revision, JSON.stringify(event));
@@ -266,6 +352,7 @@ export class HostStore {
       this.db.prepare("DELETE FROM events WHERE session_id=?").run(id);
       this.db.prepare("DELETE FROM sessions WHERE id=?").run(id);
       this.cache.delete(id);
+      this.unfilled.delete(id);
     });
   }
 
@@ -366,6 +453,39 @@ export class HostStore {
   close(): void {
     this.db.close();
   }
+}
+
+/** The object in a JSON column, or undefined when it is missing or damaged. */
+function parsed<T>(raw: unknown): T | undefined {
+  try {
+    const value: unknown = JSON.parse(String(raw));
+    return value && typeof value === "object" ? (value as T) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function recoverable(
+  value: Partial<SessionRecovery>,
+): value is SessionRecovery {
+  return (
+    typeof value.id === "string" &&
+    typeof value.status === "string" &&
+    typeof value.updatedAt === "number" &&
+    typeof value.harness === "string" &&
+    typeof value.cwd === "string" &&
+    value.providerSessionId !== undefined
+  );
+}
+
+/** Whether a stored summary has every field this version of the host lists. */
+function complete(value: HostSessionSummary): boolean {
+  return (
+    recoverable(value) &&
+    !!value.model &&
+    value.needsInput !== undefined &&
+    value.waiting !== undefined
+  );
 }
 
 export function summary(value: HostSession): HostSessionSummary {
