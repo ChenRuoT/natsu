@@ -46,11 +46,33 @@ pub(crate) fn spinner_at(fraction: f32) -> gpui::Div {
             }))
         }))
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// How a turn that nobody watched ended. A stopped one is neither.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Done,
+    Failed,
+}
+impl Outcome {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Done => natsu_core::i18n::tr("Done"),
+            Self::Failed => natsu_core::i18n::tr("Failed"),
+        }
+    }
+    /// What a folder shows for several chats: a failure outranks the rest.
+    pub(crate) fn of(outcomes: impl Iterator<Item = Self>) -> Option<Self> {
+        outcomes.max_by_key(|outcome| *outcome == Self::Failed)
+    }
+}
+/// Tailwind red-400, the error colour elsewhere in the app.
+pub(crate) const FAILED: u32 = 0xf87171;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum State {
     Idle,
     Working,
     Done,
+    Failed,
     /// Waiting on an approval or a question.
     Attention,
 }
@@ -115,6 +137,12 @@ impl Render for SessionMark {
                 .role(Role::Image)
                 .aria_label(natsu_core::i18n::tr("Done"))
                 .child(icon("check-circle-2", 14.).text_color(rgb(0x2dd4bf)))
+                .into_any_element(),
+            State::Failed => div()
+                .id("session-failed")
+                .role(Role::Image)
+                .aria_label(Outcome::Failed.label())
+                .child(icon("circle-x", 14.).text_color(rgb(FAILED)))
                 .into_any_element(),
             State::Attention => div()
                 .id("session-attention")

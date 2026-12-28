@@ -98,6 +98,33 @@ fn input_category(kind: approvals::InputKind) -> &'static str {
     }
 }
 
+/// The title, body and in-app sound of the notice for an ended turn.
+fn turn_notice(
+    summary: &Session,
+    outcome: Outcome,
+    body: &str,
+) -> (String, String, Option<crate::sound::Cue>) {
+    let provider = Kind::from_id(&summary.provider).label();
+    let (title, unsaid, cue) = match outcome {
+        Outcome::Done => (
+            summary.title.clone(),
+            format!("{provider} finished"),
+            Some(crate::sound::Cue::Finished),
+        ),
+        Outcome::Failed => (
+            tr_fmt("Failed: {title}", &[("title", &summary.title)]),
+            tr_fmt("{provider} failed", &[("provider", &provider)]),
+            None,
+        ),
+    };
+    let body = if body.trim().is_empty() {
+        unsaid
+    } else {
+        body.to_owned()
+    };
+    (title, body, cue)
+}
+
 impl Shell {
     /// Tracks whether the window is active, which decides how notices are
     /// delivered, and starts native notifications. Runs once, when the shell
@@ -156,8 +183,8 @@ impl Shell {
             return;
         }
         let ended = self.notification_state.responding.remove(&id) && !chat.busy;
-        if !ended
-            || chat.notification_was_cancelled()
+        let outcome = chat.turn_outcome(cx).filter(|_| ended);
+        if outcome.is_none()
             || chat.summary.archived
             || self.orchestration_worker(id)
             || self
@@ -173,13 +200,9 @@ impl Shell {
         }
         let summary = chat.summary.clone();
         let body = chat.notification_reply_body(cx);
-        self.deliver_session_notice(
-            &summary,
-            "agentFinished",
-            &body,
-            Some(crate::sound::Cue::Finished),
-            cx,
-        );
+        if let Some(outcome) = outcome {
+            self.deliver_turn_notice(&summary, outcome, &body, cx);
+        }
     }
 
     pub(super) fn bind_notices(&mut self, cx: &mut Context<Self>) {
@@ -318,14 +341,11 @@ impl Shell {
             self.observations.push(cx.subscribe(
                 &monos,
                 |this, _, event: &crate::monos::NotificationFinished, cx| {
-                    if !event.was_cancelled && !event.habit && !event.summary.archived {
-                        this.deliver_session_notice(
-                            &event.summary,
-                            "agentFinished",
-                            &event.body,
-                            Some(crate::sound::Cue::Finished),
-                            cx,
-                        );
+                    if let Some(outcome) = event.outcome
+                        && !event.habit
+                        && !event.summary.archived
+                    {
+                        this.deliver_turn_notice(&event.summary, outcome, &event.body, cx);
                     }
                 },
             ));
@@ -519,7 +539,7 @@ impl Shell {
             if chat.responding() {
                 self.notification_state.responding.insert(id);
             } else if self.notification_state.responding.remove(&id) && !chat.busy {
-                if !chat.notification_was_cancelled()
+                if let Some(outcome) = chat.turn_outcome(cx)
                     && !chat.summary.archived
                     && !self.orchestration_worker(id)
                     && self.sessions.contains_key(&id)
@@ -528,7 +548,11 @@ impl Shell {
                         .as_ref()
                         .is_some_and(|monos| monos.read(cx).is_mono_session(id))
                 {
-                    completed.push((chat.summary.clone(), chat.notification_reply_body(cx)));
+                    completed.push((
+                        chat.summary.clone(),
+                        outcome,
+                        chat.notification_reply_body(cx),
+                    ));
                 } else {
                     // Ended with no finish to send, as when stopped.
                     quiet.push(id);
@@ -580,14 +604,8 @@ impl Shell {
                 );
             }
         }
-        for (summary, body) in completed {
-            self.deliver_session_notice(
-                &summary,
-                "agentFinished",
-                &body,
-                Some(crate::sound::Cue::Finished),
-                cx,
-            );
+        for (summary, outcome, body) in completed {
+            self.deliver_turn_notice(&summary, outcome, &body, cx);
         }
         let prefs = &self.workspace.preferences;
         self.notification_state.approvals.update(cx, |notices, cx| {
@@ -666,7 +684,29 @@ impl Shell {
         })
     }
 
-    pub(super) fn deliver_session_notice(
+    /// A turn ended. One setting covers both outcomes, here and on phones.
+    fn deliver_turn_notice(
+        &mut self,
+        summary: &Session,
+        outcome: Outcome,
+        body: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let category = "agentFinished";
+        self.notify_mobile(summary, category, body, cx);
+        let (title, body, cue) = turn_notice(summary, outcome, body);
+        self.dispatch_notice(
+            summary,
+            category,
+            Target::Session(summary.id),
+            title,
+            &body,
+            cue,
+            cx,
+        );
+    }
+
+    fn deliver_session_notice(
         &mut self,
         summary: &Session,
         category: &str,
@@ -683,6 +723,7 @@ impl Shell {
                 category => category,
             },
             Target::Session(summary.id),
+            summary.title.clone(),
             body,
             cue,
             cx,
@@ -698,6 +739,7 @@ impl Shell {
                     session_id: id,
                     due_at,
                 },
+                tr("Session reminder").into(),
                 &summary.title,
                 None,
                 cx,
@@ -705,11 +747,13 @@ impl Shell {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn dispatch_notice(
         &mut self,
         summary: &Session,
         category: &str,
         target: Target,
+        title: String,
         body: &str,
         cue: Option<crate::sound::Cue>,
         cx: &mut Context<Self>,
@@ -740,19 +784,10 @@ impl Shell {
             return;
         }
         self.notification_state.sequence = self.notification_state.sequence.wrapping_add(1);
-        let body = if body.trim().is_empty() && category == "agentFinished" {
-            format!("{} finished", Kind::from_id(&summary.provider).label())
-        } else {
-            body.to_owned()
-        };
         let receiver = platform::show(platform::Notification {
             tag: target.tag(self.notification_state.sequence),
-            subtitle: if category == "reminders" {
-                tr("Session reminder").into()
-            } else {
-                summary.title.clone()
-            },
-            body: delivery::clip_body(&body),
+            subtitle: title,
+            body: delivery::clip_body(body),
             sound: prefs.sounds,
         });
         let directory = summary.cwd.clone();
@@ -1685,6 +1720,101 @@ mod whats_new_tests {
         wheel(visual, pane.center());
         wheel(visual, pane.origin + point(px(8.), px(8.)));
         assert_eq!(offset(visual), open_position);
+    }
+
+    #[gpui::test]
+    fn a_turn_that_fails_out_of_view_is_not_shown_or_announced_as_done(cx: &mut TestAppContext) {
+        let (window, background, active) = crate::shell::tests::window(cx);
+        let row = |role: &str, text: &str| natsu_core::transcript::Row {
+            role: role.into(),
+            text: text.into(),
+            first: true,
+            sent_at: None,
+        };
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open(active, w, cx);
+                shell.window_active = false;
+                shell.workspace.preferences.sounds = true;
+                shell.workspace.preferences.notifications = false;
+                shell.notification_state.sounds_enabled = true;
+                shell.notification_state.sounds_enabled_at = 0;
+                let _ = crate::sound::take_played();
+                for (last, outcome, body, sounds) in [
+                    (
+                        vec![row("error", "Rate limited")],
+                        Some(Outcome::Failed),
+                        "Rate limited",
+                        vec![],
+                    ),
+                    (vec![row("error", "Stopped")], None, "", vec![]),
+                    (
+                        vec![row("assistant", "All fixed")],
+                        Some(Outcome::Done),
+                        "All fixed",
+                        vec![crate::sound::Cue::Finished],
+                    ),
+                    // A finished turn without text does not quote the one before.
+                    (
+                        vec![row("assistant", "")],
+                        Some(Outcome::Done),
+                        "",
+                        vec![crate::sound::Cue::Finished],
+                    ),
+                ] {
+                    let mut rows = vec![
+                        row("user", "Earlier"),
+                        row("assistant", "The earlier answer"),
+                        row("user", "Now this"),
+                    ];
+                    rows.extend(last);
+                    let chat = shell.sessions[&background].clone();
+                    chat.update(cx, |chat, cx| {
+                        chat.busy = true;
+                        chat.transcript
+                            .update(cx, |view, cx| view.patch(0, rows, cx));
+                    });
+                    shell.refresh_session_mark(background, cx);
+                    shell.notification_session_changed(background, cx);
+                    chat.update(cx, |chat, _| chat.busy = false);
+                    shell.refresh_session_mark(background, cx);
+                    shell.notification_session_changed(background, cx);
+                    assert_eq!(chat.read(cx).turn_outcome(cx), outcome);
+                    assert_eq!(chat.read(cx).notification_reply_body(cx), body);
+                    assert_eq!(shell.unseen_finished.get(&background).copied(), outcome);
+                    let mark = match outcome {
+                        Some(Outcome::Done) => MarkState::Done,
+                        Some(Outcome::Failed) => MarkState::Failed,
+                        None => MarkState::Idle,
+                    };
+                    assert!(shell.tab_marks[&background].read(cx).state() == mark);
+                    assert!(shell.session_marks[&background].read(cx).state() == mark);
+                    assert_eq!(crate::sound::take_played(), sounds, "{outcome:?}");
+                }
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_failed_turn_has_its_own_notice(cx: &mut TestAppContext) {
+        let (window, id, _) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, _, _| {
+                let mut summary = shell.session_summaries[&id].clone();
+                summary.provider = "claude".into();
+                summary.title = "Fix the build".into();
+                let (title, body, cue) = turn_notice(&summary, Outcome::Failed, "Rate limited");
+                assert_eq!(title, "Failed: Fix the build");
+                assert_eq!(body, "Rate limited");
+                assert_eq!(cue, None);
+                let (_, body, _) = turn_notice(&summary, Outcome::Failed, "");
+                assert!(body.ends_with(" failed"), "{body}");
+                let (title, body, cue) = turn_notice(&summary, Outcome::Done, "");
+                assert_eq!(title, "Fix the build");
+                assert!(body.ends_with(" finished"), "{body}");
+                assert_eq!(cue, Some(crate::sound::Cue::Finished));
+            })
+            .unwrap();
     }
 
     #[gpui::test]

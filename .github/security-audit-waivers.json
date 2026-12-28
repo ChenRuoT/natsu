@@ -102,7 +102,7 @@
       "package": "zbus",
       "advisory": "RUSTSEC-2026-0724",
       "severity": "vulnerability",
-      "reason": "Transitive Linux D-Bus dependency (zbus 4.4.0 via secret-service, zbus 5.19.0 via accesskit_unix/ashpd/atspi/keepawake/notify-rust/oo7); fixing requires semver-breaking upstream upgrades to zbus >=6.9.0.",
+      "reason": "Transitive Linux D-Bus dependency via secret-service 4.0.0 (zbus 4.4.0) and accesskit_unix/ashpd/atspi/keepawake/notify-rust/oo7 (zbus 5.19.0); fixing requires semver-breaking upstream upgrades to zbus >=6.9.0.",
       "expires": "2027-03-31"
     },
     {

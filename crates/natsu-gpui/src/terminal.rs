@@ -135,10 +135,22 @@ pub(crate) struct Terminal {
     selection_scroll: Option<Task<()>>,
     scroll_remainder: f32,
     url_regex: Option<RegexSearch>,
-    /// The pointer over the grid, for underlining the link beneath it.
-    hover: Option<gpui::Point<gpui::Pixels>>,
+    /// The viewport `(line, column)` under the pointer, if inside the grid.
+    hover_cell: Option<(usize, usize)>,
+    /// The resolved link currently under `hover_cell`.
+    hovered_link: Option<Link>,
+    /// Set when grid content, scroll offset, or size changes while hovered.
+    hover_dirty: bool,
     /// The link a plain click pressed; releasing on it opens it.
     pressed_link: Option<Link>,
+    #[cfg(test)]
+    prepaint_count: Cell<usize>,
+    #[cfg(test)]
+    link_scan_count: Cell<usize>,
+    #[cfg(test)]
+    shape_line_count: Cell<usize>,
+    #[cfg(test)]
+    last_prepaint_locks: Cell<usize>,
     /// Text an input method is composing, shown at the cursor until it is
     /// committed and written to the shell.
     marked: Option<String>,
@@ -411,8 +423,18 @@ impl Terminal {
             selection_scroll: None,
             scroll_remainder: 0.,
             url_regex: RegexSearch::new(URL_PATTERN).ok(),
-            hover: None,
+            hover_cell: None,
+            hovered_link: None,
+            hover_dirty: false,
             pressed_link: None,
+            #[cfg(test)]
+            prepaint_count: Cell::new(0),
+            #[cfg(test)]
+            link_scan_count: Cell::new(0),
+            #[cfg(test)]
+            shape_line_count: Cell::new(0),
+            #[cfg(test)]
+            last_prepaint_locks: Cell::new(0),
             marked: None,
             marked_caret: 0,
             cursor_cell: Cell::new(None),
@@ -425,9 +447,11 @@ impl Terminal {
 
     fn on_event(&mut self, event: TermEvent, cx: &mut Context<Self>) {
         match event {
-            TermEvent::Wakeup | TermEvent::MouseCursorDirty | TermEvent::CursorBlinkingChange => {
-                cx.notify()
+            TermEvent::Wakeup => {
+                self.invalidate_hover();
+                cx.notify();
             }
+            TermEvent::MouseCursorDirty | TermEvent::CursorBlinkingChange => cx.notify(),
             TermEvent::PtyWrite(text) => self.write(text.into_bytes()),
             TermEvent::ColorRequest(index, format) => {
                 let colors = *self.term.lock().colors();
@@ -460,6 +484,7 @@ impl Terminal {
                 self.exit_code = status.code();
                 let code = status.code().map(|c| format!(" ({c})")).unwrap_or_default();
                 write_note(&self.term, &format!("\r\n[process exited{code}]"));
+                self.invalidate_hover();
                 self.finish(cx);
             }
             TermEvent::Exit => self.finish(cx),
@@ -509,6 +534,7 @@ impl Terminal {
             term.scroll_display(Scroll::Bottom);
             term.selection = None;
         }
+        self.invalidate_hover();
         self.write(bytes);
         cx.notify();
     }
@@ -523,13 +549,30 @@ impl Terminal {
         }
     }
     /// Fit the grid to the painted area; the PTY learns its new size.
+    #[cfg(test)]
     fn resize(&mut self, columns: usize, lines: usize, cell: Size<gpui::Pixels>) {
         let next = GridSize { columns, lines };
         if next == self.size {
             return;
         }
+        let term_arc = self.term.clone();
+        let mut term = term_arc.lock();
+        self.resize_locked(&mut term, columns, lines, cell);
+    }
+    fn resize_locked(
+        &mut self,
+        term: &mut Term<Listener>,
+        columns: usize,
+        lines: usize,
+        cell: Size<gpui::Pixels>,
+    ) {
+        let next = GridSize { columns, lines };
+        if next == self.size {
+            return;
+        }
         self.size = next;
-        self.term.lock().resize(next);
+        term.resize(next);
+        self.invalidate_hover();
         if let Some(sender) = &self.sender {
             let _ = sender.send(Msg::Resize(WindowSize {
                 num_lines: lines as u16,
@@ -622,20 +665,88 @@ impl Terminal {
             side,
         ))
     }
-    /// The HTTP(S) link under a window position, if the pointer is on a cell.
-    fn link_at(&mut self, position: gpui::Point<gpui::Pixels>) -> Option<Link> {
+    /// The zero-based viewport `(line, column)` strictly inside the grid, if any.
+    fn grid_cell(&self, position: gpui::Point<gpui::Pixels>) -> Option<(usize, usize)> {
         let g = self.geometry.get()?;
         let x = (position.x - g.origin.x) / g.cell.width;
         let y = (position.y - g.origin.y) / g.cell.height;
         if x < 0. || y < 0. || x >= self.size.columns as f32 || y >= self.size.lines as f32 {
             return None;
         }
-        let term = self.term.lock();
+        Some((y as usize, x as usize))
+    }
+    fn invalidate_hover(&mut self) {
+        if self.hover_cell.is_some() {
+            self.hover_dirty = true;
+        }
+    }
+    fn link_at_cell_locked(
+        &mut self,
+        term: &Term<Listener>,
+        line: usize,
+        column: usize,
+    ) -> Option<Link> {
+        if line >= term.screen_lines() || column >= term.columns() {
+            return None;
+        }
         let at = viewport_to_point(
             term.grid().display_offset(),
-            GridPoint::new(y as usize, Column(x as usize)),
+            GridPoint::new(line, Column(column)),
         );
-        link_at(&term, self.url_regex.as_mut()?, at)
+        #[cfg(test)]
+        self.link_scan_count.set(self.link_scan_count.get() + 1);
+        link_at(term, self.url_regex.as_mut()?, at)
+    }
+    /// The HTTP(S) link under a window position, if the pointer is on a cell.
+    fn link_at(&mut self, position: gpui::Point<gpui::Pixels>) -> Option<Link> {
+        let (line, column) = self.grid_cell(position)?;
+        let term_arc = self.term.clone();
+        let term = term_arc.lock();
+        self.link_at_cell_locked(&term, line, column)
+    }
+    fn hover_move(&mut self, position: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        let next_cell = self.grid_cell(position);
+        if next_cell == self.hover_cell && !self.hover_dirty {
+            return;
+        }
+        self.hover_cell = next_cell;
+        let next_link = match next_cell {
+            None => {
+                self.hover_dirty = false;
+                None
+            }
+            Some((line, column)) => {
+                let term_arc = self.term.clone();
+                let term = term_arc.lock();
+                if line < term.screen_lines() && column < term.columns() {
+                    let at = viewport_to_point(
+                        term.grid().display_offset(),
+                        GridPoint::new(line, Column(column)),
+                    );
+                    if !self.hover_dirty
+                        && let Some(current) = self.hovered_link.as_ref()
+                        && current.range.contains(&at)
+                    {
+                        return;
+                    }
+                }
+                self.hover_dirty = false;
+                self.link_at_cell_locked(&term, line, column)
+            }
+        };
+        if next_link != self.hovered_link {
+            self.hovered_link = next_link;
+            cx.notify();
+        }
+    }
+    fn hover_change(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        if !hovered {
+            self.hover_cell = None;
+            self.hover_dirty = false;
+            if self.hovered_link.take().is_some() {
+                cx.notify();
+            }
+        }
     }
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
@@ -751,6 +862,7 @@ impl Terminal {
             {
                 selection.update(at, side);
             }
+            self.invalidate_hover();
             cx.notify();
         }
         true
@@ -799,6 +911,7 @@ impl Terminal {
             self.write(key.repeat(lines.unsigned_abs() as usize));
         } else {
             self.term.lock().scroll_display(Scroll::Delta(lines));
+            self.invalidate_hover();
             cx.notify();
         }
     }
@@ -830,15 +943,10 @@ impl Render for Terminal {
             .size_full()
             .cursor(gpui::CursorStyle::IBeam)
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                if this.hover != Some(event.position) {
-                    this.hover = Some(event.position);
-                    cx.notify();
-                }
+                this.hover_move(event.position, cx);
             }))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !hovered && this.hover.take().is_some() {
-                    cx.notify();
-                }
+                this.hover_change(*hovered, cx);
             }))
             .on_key_down(cx.listener(|this, event, _, cx| this.key_down(event, cx)))
             .on_action(cx.listener(|this, _: &SendTab, _, cx| this.input(b"\t".to_vec(), cx)))
@@ -949,78 +1057,99 @@ impl Element for Grid {
             (((bounds.size.width - px(PADDING * 2.)) / cell_width).floor() as usize).max(2);
         let lines = (((bounds.size.height - px(PADDING)) / line_height).floor() as usize).max(1);
         let cell = size(cell_width, line_height);
-        let (term, link, marked) = self.terminal.update(cx, |t, _| {
-            t.resize(columns, lines, cell);
-            t.geometry.set(Some(Geometry { origin, cell }));
-            let link = t.hover.and_then(|position| t.link_at(position));
-            let marked = t.marked.clone().map(|text| (text, t.marked_caret));
-            (t.term.clone(), link, marked)
-        });
-
-        let term = term.lock();
-        let content = term.renderable_content();
-        let colors = content.colors;
-        let offset = content.display_offset;
-        let selection = content.selection;
-        let mut rows: Vec<Vec<Painting>> = vec![Vec::new(); lines];
-        for indexed in content.display_iter {
-            let cell = indexed.cell;
-            if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-                continue;
-            }
-            let Some(at) = point_to_viewport(offset, indexed.point) else {
-                continue;
-            };
-            if at.line >= lines {
-                continue;
-            }
-            let mut fg = color(cell.fg, colors, true);
-            let mut bg = match cell.bg {
-                AnsiColor::Named(NamedColor::Background) => None,
-                other => Some(color(other, colors, false)),
-            };
-            if cell.flags.contains(Flags::INVERSE) {
-                let back = bg.unwrap_or(rgb(CHAT).into());
-                bg = Some(fg);
-                fg = back;
-            }
-            if cell.flags.intersects(Flags::DIM) {
-                fg.a *= 0.66;
-            }
-            if selection.is_some_and(|s| s.contains(indexed.point)) {
-                bg = Some(selection_fill());
-            }
-            let c = if cell.flags.contains(Flags::HIDDEN) {
-                ' '
-            } else {
-                cell.c
-            };
-            rows[at.line].push((
-                at.column.0,
-                c,
-                Pen {
-                    fg,
-                    bold: cell.flags.contains(Flags::BOLD),
-                    italic: cell.flags.contains(Flags::ITALIC),
-                    underline: cell.flags.intersects(Flags::ALL_UNDERLINES)
-                        || link
-                            .as_ref()
-                            .is_some_and(|link| link.range.contains(&indexed.point)),
-                    strike: cell.flags.contains(Flags::STRIKEOUT),
-                },
-                bg,
-                cell.flags.contains(Flags::WIDE_CHAR),
-            ));
-        }
-        let cursor_point = content.cursor.point;
-        let cursor_shape = content.cursor.shape;
-        let show_cursor = content.mode.contains(TermMode::SHOW_CURSOR);
-        let foreground = color(AnsiColor::Named(NamedColor::Foreground), colors, true);
-        drop(term);
-        let cursor_cell = point_to_viewport(offset, cursor_point)
-            .filter(|at| at.line < lines)
-            .map(|at| (at.line, at.column.0));
-        self.terminal.read(cx).cursor_cell.set(cursor_cell);
+        let (rows, cursor_cell, cursor_shape, show_cursor, foreground, link, marked) =
+            self.terminal.update(cx, |t, _| {
+                #[cfg(test)]
+                t.prepaint_count.set(t.prepaint_count.get() + 1);
+                t.geometry.set(Some(Geometry { origin, cell }));
+                let term_arc = t.term.clone();
+                let mut term = term_arc.lock();
+                #[cfg(test)]
+                t.last_prepaint_locks.set(1);
+                t.resize_locked(&mut term, columns, lines, cell);
+                let link = if t.hover_dirty {
+                    t.hover_dirty = false;
+                    t.hovered_link = t
+                        .hover_cell
+                        .and_then(|(line, column)| t.link_at_cell_locked(&term, line, column));
+                    t.hovered_link.clone()
+                } else {
+                    t.hovered_link.clone()
+                };
+                let content = term.renderable_content();
+                let colors = content.colors;
+                let offset = content.display_offset;
+                let selection = content.selection;
+                let mut rows: Vec<Vec<Painting>> = vec![Vec::new(); lines];
+                for indexed in content.display_iter {
+                    let cell = indexed.cell;
+                    if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                        continue;
+                    }
+                    let Some(at) = point_to_viewport(offset, indexed.point) else {
+                        continue;
+                    };
+                    if at.line >= lines {
+                        continue;
+                    }
+                    let mut fg = color(cell.fg, colors, true);
+                    let mut bg = match cell.bg {
+                        AnsiColor::Named(NamedColor::Background) => None,
+                        other => Some(color(other, colors, false)),
+                    };
+                    if cell.flags.contains(Flags::INVERSE) {
+                        let back = bg.unwrap_or(rgb(CHAT).into());
+                        bg = Some(fg);
+                        fg = back;
+                    }
+                    if cell.flags.intersects(Flags::DIM) {
+                        fg.a *= 0.66;
+                    }
+                    if selection.is_some_and(|s| s.contains(indexed.point)) {
+                        bg = Some(selection_fill());
+                    }
+                    let c = if cell.flags.contains(Flags::HIDDEN) {
+                        ' '
+                    } else {
+                        cell.c
+                    };
+                    rows[at.line].push((
+                        at.column.0,
+                        c,
+                        Pen {
+                            fg,
+                            bold: cell.flags.contains(Flags::BOLD),
+                            italic: cell.flags.contains(Flags::ITALIC),
+                            underline: cell.flags.intersects(Flags::ALL_UNDERLINES)
+                                || link
+                                    .as_ref()
+                                    .is_some_and(|link| link.range.contains(&indexed.point)),
+                            strike: cell.flags.contains(Flags::STRIKEOUT),
+                        },
+                        bg,
+                        cell.flags.contains(Flags::WIDE_CHAR),
+                    ));
+                }
+                let cursor_point = content.cursor.point;
+                let cursor_shape = content.cursor.shape;
+                let show_cursor = content.mode.contains(TermMode::SHOW_CURSOR);
+                let foreground = color(AnsiColor::Named(NamedColor::Foreground), colors, true);
+                drop(term);
+                let cursor_cell = point_to_viewport(offset, cursor_point)
+                    .filter(|at| at.line < lines)
+                    .map(|at| (at.line, at.column.0));
+                t.cursor_cell.set(cursor_cell);
+                let marked = t.marked.clone().map(|text| (text, t.marked_caret));
+                (
+                    rows,
+                    cursor_cell,
+                    cursor_shape,
+                    show_cursor,
+                    foreground,
+                    link,
+                    marked,
+                )
+            });
 
         let mut painted = Painted {
             lines: Vec::new(),
@@ -1100,6 +1229,11 @@ impl Element for Grid {
                         }),
                     };
                     let width = if *wide { cell_width * 2. } else { cell_width };
+                    #[cfg(test)]
+                    {
+                        let counter = &self.terminal.read(cx).shape_line_count;
+                        counter.set(counter.get() + 1);
+                    }
                     let shaped = text_system.shape_line(
                         SharedString::from(text),
                         font_size,
@@ -1347,6 +1481,7 @@ impl gpui::EntityInputHandler for Terminal {
         if self.marked.is_some() {
             // The composition goes where the shell is waiting for input.
             self.term.lock().scroll_display(Scroll::Bottom);
+            self.invalidate_hover();
         }
         cx.notify();
     }
@@ -1868,6 +2003,393 @@ mod tests {
             assert_eq!(terminal.link_at(at(2, 6)), None, "file:// stays inert");
             assert_eq!(terminal.link_at(at(2, 10)), None, "ftp:// stays inert");
             assert_eq!(terminal.link_at(point(px(-4.), px(1.))), None);
+        });
+    }
+
+    struct CachedTerminalHost {
+        terminal: Entity<Terminal>,
+        width: gpui::Pixels,
+        height: gpui::Pixels,
+    }
+    impl Render for CachedTerminalHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(
+                div().w(self.width).h(self.height).child(
+                    self.terminal
+                        .clone()
+                        .cached(gpui::StyleRefinement::default().size_full()),
+                ),
+            )
+        }
+    }
+
+    fn cell_point(
+        g: Geometry,
+        line: usize,
+        column: usize,
+        dx: f32,
+        dy: f32,
+    ) -> gpui::Point<gpui::Pixels> {
+        point(
+            g.origin.x + g.cell.width * column as f32 + px(dx),
+            g.origin.y + g.cell.height * line as f32 + px(dy),
+        )
+    }
+
+    #[gpui::test]
+    fn hover_invalidation_is_gated_on_cell_and_link_changes(cx: &mut gpui::TestAppContext) {
+        let terminal = cx.new(|cx| Terminal::new("/tmp".into(), cx));
+        let notifications = Rc::new(Cell::new(0usize));
+        let notify_counter = notifications.clone();
+        let _observer = cx.update(|cx| {
+            cx.observe(&terminal, move |_, _| {
+                notify_counter.set(notify_counter.get() + 1);
+            })
+        });
+        let (host, visual) = cx.add_window_view(|_, _| CachedTerminalHost {
+            terminal: terminal.clone(),
+            width: px(180.),
+            height: px(120.),
+        });
+        visual.run_until_parked();
+
+        let (g, cols) = terminal.read_with(visual, |t, _| {
+            (
+                t.geometry.get().expect("geometry set after paint"),
+                t.size.columns,
+            )
+        });
+        assert!(
+            (12..30).contains(&cols),
+            "expected wrapped line width, got {cols}"
+        );
+        // Plain text on row 0; wrapped URL spanning rows 1..=2; two adjacent OSC 8 links on row 3.
+        let long_path = "a".repeat(cols.saturating_sub(18).max(4));
+        let wrapped_url = format!("https://example.com/{long_path}");
+        let output = format!(
+            "plain text\r\nsee {wrapped_url} ok\r\n\x1b]8;;https://x.dev\x1b\\docs\x1b]8;;\x1b\\\x1b]8;;https://y.dev\x1b\\api\x1b]8;;\x1b\\"
+        );
+        terminal.update(visual, |t, cx| {
+            write_note(&t.term, &output);
+            t.on_event(TermEvent::Wakeup, cx);
+        });
+        visual.run_until_parked();
+
+        let reset = |visual: &mut gpui::VisualTestContext| {
+            notifications.set(0);
+            terminal.read_with(visual, |t, _| {
+                t.prepaint_count.set(0);
+                t.link_scan_count.set(0);
+                t.shape_line_count.set(0);
+            });
+        };
+        reset(visual);
+
+        // 1. Move onto a non-link cell, then move multiple pixels inside that same cell.
+        visual.simulate_mouse_move(cell_point(g, 0, 1, 1., 2.), None, Modifiers::default());
+        visual.run_until_parked();
+        let scans_after_enter = terminal.read_with(visual, |t, _| t.link_scan_count.get());
+        assert_eq!(scans_after_enter, 1);
+        assert_eq!(notifications.get(), 0, "non-link cell must not notify");
+        assert_eq!(terminal.read_with(visual, |t, _| t.prepaint_count.get()), 0);
+        assert_eq!(
+            terminal.read_with(visual, |t, _| t.shape_line_count.get()),
+            0
+        );
+
+        for dx in [2.0f32, 3.0, 4.0, 5.0] {
+            visual.simulate_mouse_move(cell_point(g, 0, 1, dx, 4.), None, Modifiers::default());
+            visual.run_until_parked();
+        }
+        assert_eq!(
+            terminal.read_with(visual, |t, _| t.link_scan_count.get()),
+            scans_after_enter,
+            "sub-cell pixel movement must not rescan links"
+        );
+        assert_eq!(notifications.get(), 0);
+        assert_eq!(terminal.read_with(visual, |t, _| t.prepaint_count.get()), 0);
+        assert_eq!(
+            terminal.read_with(visual, |t, _| t.shape_line_count.get()),
+            0
+        );
+
+        // 2. Move across several other non-link cells: still zero notifications/prepaints.
+        for col in 2..=6 {
+            visual.simulate_mouse_move(cell_point(g, 0, col, 2., 2.), None, Modifiers::default());
+            visual.run_until_parked();
+        }
+        assert_eq!(notifications.get(), 0);
+        assert_eq!(terminal.read_with(visual, |t, _| t.prepaint_count.get()), 0);
+        assert_eq!(
+            terminal.read_with(visual, |t, _| t.shape_line_count.get()),
+            0
+        );
+
+        // 3. Leave the terminal while no link is hovered: zero notifications/prepaints.
+        visual.simulate_mouse_move(point(px(260.), px(200.)), None, Modifiers::default());
+        visual.run_until_parked();
+        assert_eq!(notifications.get(), 0);
+        assert_eq!(terminal.read_with(visual, |t, _| t.prepaint_count.get()), 0);
+        terminal.read_with(visual, |t, _| {
+            assert_eq!(t.hover_cell, None);
+            assert_eq!(t.hovered_link, None);
+        });
+
+        // 4. Enter the wrapped plain URL: notifies once, prepaints once, locks term once.
+        reset(visual);
+        visual.simulate_mouse_move(cell_point(g, 1, 5, 2., 2.), None, Modifiers::default());
+        visual.run_until_parked();
+        assert_eq!(notifications.get(), 1);
+        terminal.read_with(visual, |t, _| {
+            assert_eq!(t.prepaint_count.get(), 1);
+            assert_eq!(t.last_prepaint_locks.get(), 1);
+            assert_eq!(
+                t.link_scan_count.get(),
+                1,
+                "prepaint must reuse cached link"
+            );
+            assert_eq!(
+                t.hovered_link.as_ref().map(|l| l.uri.as_str()),
+                Some(wrapped_url.as_str())
+            );
+        });
+
+        // Move across multiple pixels and cells of the same wrapped URL (both lines).
+        reset(visual);
+        for (line, col, dx) in [(1, 5, 4.), (1, 6, 2.), (1, 10, 2.), (2, 0, 2.), (2, 3, 2.)] {
+            visual.simulate_mouse_move(
+                cell_point(g, line, col, dx, 2.),
+                None,
+                Modifiers::default(),
+            );
+            visual.run_until_parked();
+        }
+        assert_eq!(
+            notifications.get(),
+            0,
+            "moving within same link must not notify"
+        );
+        terminal.read_with(visual, |t, _| {
+            assert_eq!(t.prepaint_count.get(), 0);
+            assert_eq!(
+                t.link_scan_count.get(),
+                0,
+                "moving within same link must skip link_at"
+            );
+            assert_eq!(t.shape_line_count.get(), 0);
+        });
+
+        // Leave the wrapped URL onto a non-link cell: notifies once.
+        reset(visual);
+        visual.simulate_mouse_move(cell_point(g, 0, 0, 2., 2.), None, Modifiers::default());
+        visual.run_until_parked();
+        assert_eq!(notifications.get(), 1);
+        terminal.read_with(visual, |t, _| {
+            assert_eq!(t.prepaint_count.get(), 1);
+            assert_eq!(t.hovered_link, None);
+        });
+
+        // 5. Enter OSC 8 link, move within it, transition to adjacent OSC 8 link, then leave terminal.
+        reset(visual);
+        visual.simulate_mouse_move(cell_point(g, 3, 1, 2., 2.), None, Modifiers::default());
+        visual.run_until_parked();
+        assert_eq!(notifications.get(), 1);
+        terminal.read_with(visual, |t, _| {
+            assert_eq!(t.prepaint_count.get(), 1);
+            assert_eq!(
+                t.hovered_link.as_ref().map(|l| l.uri.as_str()),
+                Some("https://x.dev")
+            );
+        });
+
+        reset(visual);
+        visual.simulate_mouse_move(cell_point(g, 3, 2, 2., 2.), None, Modifiers::default());
+        visual.run_until_parked();
+        assert_eq!(notifications.get(), 0);
+        assert_eq!(
+            terminal.read_with(visual, |t, _| t.link_scan_count.get()),
+            0
+        );
+
+        // Adjacent OSC 8 link ("api" at columns 4..=6).
+        visual.simulate_mouse_move(cell_point(g, 3, 5, 2., 2.), None, Modifiers::default());
+        visual.run_until_parked();
+        assert_eq!(notifications.get(), 1);
+        terminal.read_with(visual, |t, _| {
+            assert_eq!(t.prepaint_count.get(), 1);
+            assert_eq!(
+                t.hovered_link.as_ref().map(|l| l.uri.as_str()),
+                Some("https://y.dev")
+            );
+        });
+
+        // Leaving the terminal while hovering a link clears hover and notifies once.
+        reset(visual);
+        visual.simulate_mouse_move(point(px(260.), px(200.)), None, Modifiers::default());
+        visual.run_until_parked();
+        assert_eq!(notifications.get(), 1);
+        terminal.read_with(visual, |t, _| {
+            assert_eq!(t.prepaint_count.get(), 1);
+            assert_eq!(t.hover_cell, None);
+            assert_eq!(t.hovered_link, None);
+        });
+        let _ = host;
+    }
+
+    #[gpui::test]
+    fn stationary_hover_refreshes_on_wakeup_scroll_and_resize(cx: &mut gpui::TestAppContext) {
+        let terminal = cx.new(|cx| Terminal::new("/tmp".into(), cx));
+        let (host, visual) = cx.add_window_view(|_, _| CachedTerminalHost {
+            terminal: terminal.clone(),
+            width: px(280.),
+            height: px(90.),
+        });
+        visual.run_until_parked();
+
+        let (g, lines) = terminal.read_with(visual, |t, _| {
+            (t.geometry.get().expect("geometry set"), t.size.lines)
+        });
+        assert!(lines >= 3, "expected at least 3 rows, got {lines}");
+
+        // Put a link on row 0 and hover it.
+        terminal.update(visual, |t, cx| {
+            write_note(&t.term, "https://example.com\r\nplain");
+            t.on_event(TermEvent::Wakeup, cx);
+        });
+        visual.run_until_parked();
+        visual.simulate_mouse_move(cell_point(g, 0, 4, 2., 2.), None, Modifiers::default());
+        visual.run_until_parked();
+        terminal.read_with(visual, |t, _| {
+            assert_eq!(
+                t.hovered_link.as_ref().map(|l| l.uri.as_str()),
+                Some("https://example.com")
+            );
+        });
+
+        // 1. PTY output (Wakeup) scrolls the link off row 0 under the stationary pointer.
+        let filler = "\r\nplain".repeat(lines + 2);
+        terminal.update(visual, |t, cx| {
+            write_note(&t.term, &filler);
+            t.on_event(TermEvent::Wakeup, cx);
+        });
+        visual.run_until_parked();
+        terminal.read_with(visual, |t, _| {
+            assert_eq!(t.hovered_link, None, "wakeup must refresh hovered link");
+            assert_eq!(t.last_prepaint_locks.get(), 1);
+        });
+
+        // 2. Scrolling history back up brings the link back under row 0 col 4.
+        let scroll_lines = terminal.read_with(visual, |t, _| {
+            let term = t.term.lock();
+            term.grid().history_size() as f32
+        });
+        terminal.update(visual, |t, cx| {
+            t.scroll(
+                &ScrollWheelEvent {
+                    position: cell_point(g, 0, 4, 2., 2.),
+                    delta: ScrollDelta::Lines(point(0., scroll_lines)),
+                    modifiers: Modifiers::default(),
+                    touch_phase: gpui::TouchPhase::Moved,
+                },
+                cx,
+            );
+        });
+        visual.run_until_parked();
+        terminal.read_with(visual, |t, _| {
+            assert_eq!(
+                t.hovered_link.as_ref().map(|l| l.uri.as_str()),
+                Some("https://example.com"),
+                "scroll must refresh hovered link"
+            );
+            assert_eq!(t.last_prepaint_locks.get(), 1);
+        });
+
+        // 3. Resizing the terminal narrower than the hovered column clears the link safely.
+        host.update(visual, |h, cx| {
+            h.width = px(40.);
+            cx.notify();
+        });
+        visual.run_until_parked();
+        terminal.read_with(visual, |t, _| {
+            assert_eq!(t.hovered_link, None, "resize must refresh hovered link");
+            assert_eq!(t.last_prepaint_locks.get(), 1);
+        });
+    }
+
+    #[gpui::test]
+    fn pointer_sweep_only_shapes_and_notifies_on_link_transitions(cx: &mut gpui::TestAppContext) {
+        let terminal = cx.new(|cx| Terminal::new("/tmp".into(), cx));
+        let notifications = Rc::new(Cell::new(0usize));
+        let notify_counter = notifications.clone();
+        let _observer = cx.update(|cx| {
+            cx.observe(&terminal, move |_, _| {
+                notify_counter.set(notify_counter.get() + 1);
+            })
+        });
+        let (_host, visual) = cx.add_window_view(|_, _| CachedTerminalHost {
+            terminal: terminal.clone(),
+            width: px(360.),
+            height: px(160.),
+        });
+        visual.run_until_parked();
+
+        let (g, cols) = terminal.read_with(visual, |t, _| {
+            (t.geometry.get().expect("geometry set"), t.size.columns)
+        });
+        terminal.update(visual, |t, cx| {
+            write_note(
+                &t.term,
+                "row 0 without any links at all\r\nvisit https://natsu.dev/docs now\r\nrow 2 plain output\r\nrow 3 plain output",
+            );
+            t.on_event(TermEvent::Wakeup, cx);
+        });
+        visual.run_until_parked();
+
+        notifications.set(0);
+        terminal.read_with(visual, |t, _| {
+            t.prepaint_count.set(0);
+            t.link_scan_count.set(0);
+            t.shape_line_count.set(0);
+        });
+
+        // Sweep across row 0 (no links) and row 1 (one link) in 2px steps.
+        let sweep_width = (g.cell.width.as_f32() * cols.min(34) as f32) as usize;
+        let mut moves = 0usize;
+        for row in [0usize, 1usize] {
+            let y = g.origin.y + g.cell.height * row as f32 + px(4.);
+            for x_offset in (1..sweep_width).step_by(2) {
+                visual.simulate_mouse_move(
+                    point(g.origin.x + px(x_offset as f32), y),
+                    None,
+                    Modifiers::default(),
+                );
+                visual.run_until_parked();
+                moves += 1;
+            }
+        }
+        assert!(
+            moves > 100,
+            "expected a dense pixel sweep, got {moves} moves"
+        );
+        assert_eq!(
+            notifications.get(),
+            2,
+            "sweep over 1 link should notify only on entry and exit"
+        );
+        terminal.read_with(visual, |t, _| {
+            assert_eq!(t.prepaint_count.get(), 2);
+            assert_eq!(t.last_prepaint_locks.get(), 1);
+            assert!(
+                t.link_scan_count.get() < cols * 2,
+                "link_at scans ({}) should skip sub-cell moves and cells within the cached link",
+                t.link_scan_count.get()
+            );
+            // Only the 2 link-transition repaints should have shaped lines (4 populated rows * 2 repaints = ~8-12 runs).
+            assert!(
+                t.shape_line_count.get() <= 16,
+                "expected shape_line only on link entry/exit transitions, got {}",
+                t.shape_line_count.get()
+            );
         });
     }
 
