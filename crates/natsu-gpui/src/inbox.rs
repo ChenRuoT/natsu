@@ -1,6 +1,7 @@
 //! Inbox: the original provider rail and work-item detail surface, backed by
 //! the native adapters and the desktop app's existing credential files.
 mod avatar;
+pub(crate) mod cleanup;
 mod diff;
 mod document;
 mod ui;
@@ -42,6 +43,7 @@ pub(crate) enum Event {
     OpenSession(i64),
     StartSession { item: Box<Item>, prompt: String },
     AddToBoard { item: Box<Item>, prompt: String },
+    CleanUpWorktree(Box<cleanup::Request>),
     ItemsChanged(Vec<Item>),
 }
 
@@ -119,6 +121,7 @@ pub(crate) struct Inbox {
     action_error: Option<String>,
     action_notice: Option<String>,
     confirm_action: Option<String>,
+    cleanup: Option<cleanup::Dialog>,
     resize_start: Option<(f32, f32)>,
     active: bool,
     refresh_queued: bool,
@@ -335,6 +338,7 @@ impl Inbox {
             action_error: None,
             action_notice: None,
             confirm_action: None,
+            cleanup: None,
             resize_start: None,
             active: false,
             refresh_queued: false,
@@ -1043,9 +1047,12 @@ impl Inbox {
                 this.acting = false;
                 match result {
                     Ok(item) => {
-                        this.action_notice = (merging
-                            && !item.state.eq_ignore_ascii_case("merged"))
-                        .then(|| tr("Merge queued or auto-merge enabled.").into());
+                        let merged = item.state.eq_ignore_ascii_case("merged");
+                        this.action_notice = (merging && !merged)
+                            .then(|| tr("Merge queued or auto-merge enabled.").into());
+                        if merging && merged {
+                            this.offer_cleanup(item.clone(), cx);
+                        }
                         if let Some(old) = this
                             .snapshot
                             .items

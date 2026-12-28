@@ -67,11 +67,16 @@ impl ApprovalInstances {
 
 /// An approval's detail as a phone is sent it, and whether that is all of it.
 fn phone_detail(approval: &Approval) -> (&str, bool) {
+    shown_request(approval, MAX_APPROVAL_DETAIL)
+}
+/// At most `limit` bytes of what an approval would allow, and whether that is
+/// all of it: whoever sees less may not allow it there.
+pub(super) fn shown_request(approval: &Approval, limit: usize) -> (&str, bool) {
     let detail = approval.request.as_deref().unwrap_or(&approval.detail);
-    if detail.len() <= MAX_APPROVAL_DETAIL {
+    if detail.len() <= limit {
         return (detail, approval.request.is_some());
     }
-    let end = (0..=MAX_APPROVAL_DETAIL)
+    let end = (0..=limit)
         .rev()
         .find(|&at| detail.is_char_boundary(at))
         .unwrap_or(0);

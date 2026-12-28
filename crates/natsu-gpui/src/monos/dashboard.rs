@@ -112,31 +112,109 @@ pub(super) fn merged_on(items: &[Contribution], day: NaiveDate) -> usize {
 /// What a saved tool call must mention to possibly be a contribution.
 const MENTIONS: [&str; 4] = ["git commit", "git -C", "gh pr", "pull_request"];
 
+// Only the primary and habit conversations are callers. A notification
+// subscription is neither evidence of ownership nor a delegation chain.
+fn callers(mono: &Mono) -> impl Iterator<Item = i64> + '_ {
+    mono.session_id
+        .into_iter()
+        .chain(mono.habit_sessions.iter().copied())
+}
+
+fn owned_launches(mono: &Mono) -> impl Iterator<Item = i64> + '_ {
+    mono.launches
+        .iter()
+        .filter(|l| l.owned)
+        .map(|l| l.session_id)
+}
+
+struct Owner {
+    selected: bool,
+    roots: Vec<i64>,
+    launches: Vec<i64>,
+}
+
+impl Owner {
+    fn new(mono: &Mono, selected: bool) -> Self {
+        Self {
+            selected,
+            roots: callers(mono).collect(),
+            launches: owned_launches(mono).collect(),
+        }
+    }
+}
+
+fn contribution_sessions(store: &Database, owners: Vec<Owner>) -> Vec<i64> {
+    let links = locked(store)
+        .and_then(|db| db.contribution_links())
+        .unwrap_or_default();
+    let mut mine = HashSet::new();
+    let mut others = HashSet::new();
+    for Owner {
+        selected,
+        roots,
+        launches,
+    } in owners
+    {
+        let ids = if selected { &mut mine } else { &mut others };
+        ids.extend(launches.into_iter().filter(|id| !links.contains_key(id)));
+        for caller in roots {
+            ids.insert(caller);
+            ids.extend(
+                links
+                    .iter()
+                    .filter_map(|(&child, &parent)| (parent == caller).then_some(child)),
+            );
+            if let Ok(db) = locked(store)
+                && let Ok(starts) = db.mono_contribution_starts(caller)
+            {
+                ids.extend(starts.into_iter().filter(|id| !links.contains_key(id)));
+            }
+        }
+    }
+    // Ambiguous ownership must never credit the same child to two Monos.
+    let mut sessions: Vec<_> = mine.difference(&others).copied().collect();
+    sessions.sort_unstable();
+    sessions
+}
+
 /// Finds the contributions in a session's saved history, once. Later ones
 /// are recorded as its turns run. Sessions that never ran a matching command
 /// are ruled out by SQLite and never loaded.
 fn scan(store: &Database, session: i64) {
     let key = format!("{SCANNED}{session}");
-    let (rows, cwd, at) = {
+    let (rows, cwd, at, upgrade) = {
         let Ok(store) = locked(store) else { return };
-        if store.setting(&key).ok().flatten().is_some() {
-            return;
-        }
-        if !store.session_mentions(session, &MENTIONS).unwrap_or(true) {
-            let _ = store.save_setting(&key, "1");
-            return;
-        }
-        let Some(summary) = store.mono_session(session).ok().flatten() else {
-            let _ = store.save_setting(&key, "1");
+        let Ok(marker) = store.setting(&key) else {
             return;
         };
-        let mut rows = store.load(session).map(|t| t.rows).unwrap_or_default();
-        if let Ok(Some(before)) = store.history_before(session)
-            && let Ok(page) = store.load_before(session, before, true)
-        {
+        if marker.as_deref() == Some("2") {
+            return;
+        }
+        // v1 already replayed conventional calls. Replaying old amends can
+        // overwrite a newer commit, so only inspect newly supported ACP calls.
+        let upgrade = marker.is_some();
+        let needles: &[&str] = if upgrade { &["CommandLine"] } else { &MENTIONS };
+        if !store.session_mentions(session, needles).unwrap_or(true) {
+            let _ = store.save_setting(&key, "2");
+            return;
+        }
+        let Ok(Some(summary)) = store.mono_session(session) else {
+            return;
+        };
+        let Ok(transcript) = store.load(session) else {
+            return;
+        };
+        let mut rows = transcript.rows;
+        let Ok(before) = store.history_before(session) else {
+            return;
+        };
+        if let Some(before) = before {
+            let Ok(page) = store.load_before(session, before, true) else {
+                return;
+            };
             rows.splice(0..0, page.rows);
         }
-        (rows, summary.cwd, summary.updated_at)
+        (rows, summary.cwd, summary.updated_at, upgrade)
     };
     // Git runs without the store lock.
     let resolved: Vec<_> = rows
@@ -144,7 +222,12 @@ fn scan(store: &Database, session: i64) {
         .filter(|row| row.role == "tool")
         .filter(|row| MENTIONS.iter().any(|w| row.text.contains(w)))
         .filter_map(|row| serde_json::from_str::<natsu_core::tool::ToolCall>(&row.text).ok())
+        .filter(|tool| {
+            !upgrade
+                || (tool.input.contains("CommandLine") && tool.presentation().command.is_none())
+        })
         .flat_map(|tool| contributions::found(&tool))
+        .filter(|found| !upgrade || !found.amend)
         .map(|found| {
             let item = contributions::resolve(&found, session, std::path::Path::new(&cwd), at);
             (item, found.amend)
@@ -152,9 +235,11 @@ fn scan(store: &Database, session: i64) {
         .collect();
     if let Ok(store) = locked(store) {
         for (item, amend) in resolved {
-            let _ = store.record_contribution(&item, amend);
+            if store.record_contribution(&item, amend).is_err() {
+                return;
+            }
         }
-        let _ = store.save_setting(&key, "1");
+        let _ = store.save_setting(&key, "2");
     }
 }
 
@@ -458,14 +543,16 @@ impl Monos {
         let stale = loaded.is_none_or(|l| l.at.elapsed() > FRESH);
         if stale && self.contributions_loading.insert(mono.id.clone()) {
             let landed = loaded.is_none_or(|l| l.landed_checked.elapsed() > LANDED_EVERY);
-            let mut sessions: Vec<i64> = mono.session_id.into_iter().collect();
-            sessions.extend(mono.launches.iter().map(|l| l.session_id));
-            sessions.extend(mono.habit_sessions.iter().copied());
-            sessions.sort_unstable();
-            sessions.dedup();
+            let owners = self
+                .roster
+                .monos
+                .iter()
+                .map(|m| Owner::new(m, m.id == mono.id))
+                .collect();
             let store = self.store.clone();
             let id = mono.id.clone();
             let work = cx.background_executor().spawn(async move {
+                let sessions = contribution_sessions(&store, owners);
                 for session in &sessions {
                     scan(&store, *session);
                 }
@@ -990,6 +1077,91 @@ mod tests {
             additions: 10,
             deletions: 2,
         }
+    }
+
+    #[test]
+    fn mono_contribution_recovers_owned_history_and_excludes_subscriptions() {
+        use natsu_core::{
+            store::Store,
+            tool::{ToolCall, ToolState},
+        };
+        // An in-memory shared store has no native contribution sidecar.
+        let dir = std::env::temp_dir().join(format!("mono-contributions-{}", mono::new_id()));
+        std::fs::create_dir(&dir).unwrap();
+        let mut db = Store::open_natsu(&dir.join("natsu.db")).unwrap();
+        let root = db.create("codex", "/mono").unwrap().id;
+        let child = db.create("codex", "/repo").unwrap().id;
+        let other = db.create("codex", "/repo").unwrap().id;
+        let mut tool = ToolCall::new("start", "natsu_app:app");
+        tool.state = ToolState::Completed;
+        tool.input = serde_json::json!({"action":"sessions.start"}).to_string();
+        let receipt = serde_json::json!({"ok":true,"result":{"accepted":true,"sessionId":child}});
+        tool.output =
+            serde_json::json!({"content":[{"type":"text","text":receipt.to_string()}]}).to_string();
+        let mut rows = db.load(root).unwrap();
+        rows.begin("tool");
+        rows.rows[0].text = serde_json::to_string(&tool).unwrap();
+        db.write_rows(root, 0, &rows.rows).unwrap();
+        assert_eq!(db.mono_contribution_starts(root).unwrap(), vec![child]);
+        let mut tool = ToolCall::new("commit", "other");
+        tool.state = ToolState::Completed;
+        tool.input = serde_json::json!({"CommandLine":"git commit -m fix"}).to_string();
+        tool.output = "[main 3f2a91c] fix".into();
+        rows.rows[0].text = serde_json::to_string(&tool).unwrap();
+        db.write_rows(child, 0, &rows.rows).unwrap();
+        db.save_setting(&format!("{SCANNED}{child}"), "1").unwrap();
+        let store = Arc::new(std::sync::Mutex::new(db));
+        let mut mono = Mono {
+            session_id: Some(root),
+            ..Default::default()
+        };
+        mono.launches.push(natsu_core::mono::Launch {
+            session_id: other,
+            owned: false,
+            cwd: "/repo".into(),
+            harness: "codex".into(),
+            model: None,
+            title: String::new(),
+            completed: false,
+            dismissed: false,
+            notify_on_complete: true,
+            origin_turn: 1,
+        });
+        let sessions = contribution_sessions(&store, vec![Owner::new(&mono, true)]);
+        assert_eq!(sessions.len(), 2);
+        assert!(sessions.contains(&child));
+        assert!(!sessions.contains(&other));
+        scan(&store, child);
+        scan(&store, child);
+        assert_eq!(
+            locked(&store)
+                .unwrap()
+                .contributions(&sessions, 0)
+                .unwrap()
+                .len(),
+            1
+        );
+        locked(&store)
+            .unwrap()
+            .save_started_link(child, other)
+            .unwrap();
+        let second = Mono {
+            habit_sessions: vec![other],
+            ..Default::default()
+        };
+        let sessions = contribution_sessions(
+            &store,
+            vec![Owner::new(&mono, true), Owner::new(&second, false)],
+        );
+        assert_eq!(sessions, vec![root]);
+        let sessions = contribution_sessions(
+            &store,
+            vec![Owner::new(&mono, false), Owner::new(&second, true)],
+        );
+        assert_eq!(sessions.len(), 2);
+        assert!(sessions.contains(&child));
+        drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -92,6 +92,7 @@ This repository houses **three** cooperating surfaces across **two separate Carg
 - **Backend entrypoints**:
   - GPUI Core: `crates/natsu-core/src/git.rs` (including `create_seeded_worktree`), `crates/natsu-core/src/git/naming.rs`, `crates/natsu-core/src/scm.rs`, `crates/natsu-core/src/worktree_management/lifecycle.rs` (spawn/removal reservations wired into `process.rs`, `provider/parked.rs`, `terminal.rs`, and `shell/settings.rs`), `crates/natsu-core/src/store/worktree_removals.rs` (crash-safe `worktree_removals` journal and startup reconciliation), and `crates/natsu-core/src/checkpoint/worker.rs` (worker baselines, whole-checkout scope diffs, and atomic three-way apply).
   - Host: `host/git-worktrees.ts`, `host/git-branches.ts`, `host/workspace.ts`.
+- **Setup for new worktrees** (`crates/natsu-core/src/worktree_hooks.rs`): files to copy, folders to link and commands to run, from `.natsu/worktree.json` and `.worktreeinclude`. The repository writes these files, so nothing in them takes effect before the user allowed the exact list, and a changed list is asked about again. Without permission the worktree is created without them. A remote host does none of it. Format: [docs/worktree-setup.md](docs/worktree-setup.md).
 
 ---
 
@@ -141,6 +142,9 @@ npm audit --package-lock-only --audit-level=high
 npm --prefix mobile audit --package-lock-only --audit-level=high
 npm --prefix scripts/native-editor audit --package-lock-only --audit-level=high
 node scripts/security-audit-npm.mjs  # Runs all 3 npm lockfile audits with .github/security-audit-waivers.json
+
+# CI workflow checks (matches .github/workflows/ci.yml)
+node --test scripts/workflow-timeouts.test.mjs  # Verifies calibrated timeout-minutes on all workflow runner jobs
 ```
 > For `mobile/`, always follow [mobile/AGENTS.md](mobile/AGENTS.md) (`npx expo install`, `npx tsc --noEmit`, `npm run lint` (zero-warning `expo lint --max-warnings 0`), and `npx vitest run --config mobile/vitest.config.ts` from the repository root).
 > Pre-commit hooks: `npm install` runs `scripts/prepare-hooks.mjs`, which installs Lefthook hooks from `lefthook.yml` locally (running strict Biome on staged JS/TS files in `host/`, `scripts/`, and `tests/`, and `rustfmt --check` on staged `.rs` files) while exiting `0` without calling `git` when `CI` is set. Validate `lefthook.yml` edits with `npx lefthook validate`. Git worktrees share these hooks; in a worktree without `node_modules/@biomejs/biome` the Biome step is skipped, so link or install `node_modules` there, or run `npm run lint` before pushing.

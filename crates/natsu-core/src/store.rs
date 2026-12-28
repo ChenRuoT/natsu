@@ -517,8 +517,20 @@ impl Store {
     }
     /// Each session another one started through the app CLI, and its caller.
     pub fn started_links(&self) -> Result<std::collections::HashMap<i64, i64>, String> {
+        self.start_links(false)
+    }
+
+    /// Unlike sidebar grouping, attribution includes hidden Mono callers.
+    pub fn contribution_links(&self) -> Result<std::collections::HashMap<i64, i64>, String> {
+        self.start_links(true)
+    }
+
+    fn start_links(
+        &self,
+        include_hidden: bool,
+    ) -> Result<std::collections::HashMap<i64, i64>, String> {
         let mut links = if self.shared.is_some() {
-            self.shared_started_links()?
+            self.shared_started_links(include_hidden)?
         } else {
             std::collections::HashMap::new()
         };
@@ -1263,12 +1275,16 @@ impl Store {
         self.conn
             .execute_batch("SAVEPOINT natsu_atomic")
             .map_err(|e| e.to_string())?;
+        let cache = self.shared.as_ref().map(shared::ChatCacheRollback::new);
         let mut rollback = Rollback(Some(&self.conn));
         let value = work()?;
         rollback.0 = None;
         if let Err(error) = self.conn.execute_batch("RELEASE natsu_atomic") {
             rollback.0 = Some(&self.conn);
             return Err(error.to_string());
+        }
+        if let Some(cache) = cache {
+            cache.keep();
         }
         Ok(value)
     }

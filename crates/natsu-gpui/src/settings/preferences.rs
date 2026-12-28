@@ -106,7 +106,7 @@ pub(crate) struct Preferences {
     pub favorite_models: Vec<ModelChoice>,
     pub recent_models: Vec<ModelChoice>,
     pub model_picker_tab: Option<String>,
-    /// The last access mode picked in a composer; new chats start with it.
+    /// The access mode new chats start with; `None` is Supervised.
     pub default_access: Option<String>,
     /// Last explicit effort choice for each provider, shared across projects.
     pub provider_efforts: HashMap<String, String>,
@@ -121,6 +121,8 @@ pub(crate) struct Preferences {
     pub show_archived: bool,
     // Keybindings: a changed shortcut, or `None` for a disabled one.
     pub keybindings: HashMap<String, Option<String>>,
+    // Worktree setup the user allowed, by main checkout.
+    pub worktree_hook_trust: HashMap<String, natsu_core::worktree_hooks::HookTrustRecord>,
 }
 
 /// THEME_DARK_LIGHTNESS_DEFAULT, SIDEBAR_OPACITY_DEFAULT and
@@ -222,6 +224,7 @@ impl Default for Preferences {
             mono_menu_bar_icon: true,
             show_archived: false,
             keybindings: HashMap::new(),
+            worktree_hook_trust: HashMap::new(),
         }
     }
 }

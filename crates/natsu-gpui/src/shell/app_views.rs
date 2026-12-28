@@ -319,6 +319,9 @@ impl Shell {
                     inbox::Event::AddToBoard { item, prompt } => {
                         this.add_inbox_item_to_board(item.as_ref().clone(), prompt.clone(), cx);
                     }
+                    inbox::Event::CleanUpWorktree(request) => {
+                        this.clean_up_merged_worktree(request.as_ref().clone(), cx);
+                    }
                     inbox::Event::ItemsChanged(items) => {
                         this.inbox_automation_events(items.clone(), cx)
                     }

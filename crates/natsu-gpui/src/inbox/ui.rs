@@ -2969,6 +2969,10 @@ impl gpui::Render for Inbox {
             .when(self.confirm_action.is_some(), |d| {
                 d.child(self.action_confirmation(cx))
             })
+            .children(
+                self.cleanup_dialog(window, cx)
+                    .map(|dialog| crate::modal::window_overlay(window, dialog)),
+            )
     }
 }
 

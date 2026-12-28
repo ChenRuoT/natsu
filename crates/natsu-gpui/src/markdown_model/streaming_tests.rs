@@ -120,5 +120,108 @@ fn stable_blocks_and_display_trees_are_reused_and_parse_work_stays_in_the_tail()
     parser.set_text(&text);
     assert!(Arc::ptr_eq(&first, &parser.tree.blocks[0]));
     parser.finish_display();
-    assert!(parser.display.is_empty());
+    assert!(parser.full_display.is_none());
+    assert!(parser.mender.repaired.is_empty());
+    assert_eq!(parser.mender.finalized_source, 0);
+}
+
+#[test]
+fn coding_stream_mends_and_parses_linearly_and_preserves_prefix_arc_identity() {
+    let mut full = String::new();
+    for i in 0..80 {
+        full.push_str(&format!(
+            "### Step {i}\nUse `Result<Option<Arc<T>>, E>` and **keep** `<T>` bounded:\n\n```rust\nfn step_{i}<T: Clone>(items: &[T]) -> Vec<T> {{\n    items.iter().cloned().collect()\n}}\n```\n\n- Check `x < y` in `step_{i}`\n- Verify <span>inline</span> stays safe\n\n"
+        ));
+    }
+
+    let mut parser = MarkdownParser::new();
+    let mut cursor = 0;
+    let mut flushes = 0usize;
+    let mut settled_prefix: Option<Vec<Arc<TopBlock>>> = None;
+
+    while cursor < full.len() {
+        let mut next = (cursor + 50).min(full.len());
+        while !full.is_char_boundary(next) {
+            next += 1;
+        }
+        cursor = next;
+        flushes += 1;
+        let slice = &full[..cursor];
+        parser.set_text(slice);
+        let display = parser.display_tree();
+        // Repeated calls without edits must reuse cached pointers.
+        let repeated = parser.display_tree();
+        assert!(
+            display
+                .blocks
+                .iter()
+                .zip(&repeated.blocks)
+                .all(|(a, b)| Arc::ptr_eq(a, b))
+        );
+
+        // Periodically verify exact parity against full-buffer mend_stream.
+        if flushes % 25 == 0 || cursor == full.len() {
+            assert_eq!(
+                content(&display),
+                content(&parse_full(&mend_stream(slice))),
+                "display parity mismatch at byte {cursor}"
+            );
+        }
+
+        // Once the first 8 blocks have settled well behind the active tail,
+        // verify their Arc<TopBlock> pointers stay identical across every flush.
+        if display.blocks.len() >= 14 {
+            match &settled_prefix {
+                None => {
+                    settled_prefix = Some(display.blocks[..8].to_vec());
+                }
+                Some(expected) => {
+                    for (idx, (old, current)) in expected.iter().zip(&display.blocks).enumerate() {
+                        assert!(
+                            Arc::ptr_eq(old, current),
+                            "settled prefix block {idx} lost Arc::ptr_eq at byte {cursor}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    assert!(settled_prefix.is_some());
+    // Full-source repair on ~20 KB with 50 B flushes would mend ~4 MB (>200x).
+    // Incremental mending and tail-only display parsing must stay linear.
+    assert!(
+        parser.mender.mended_bytes < full.len() * 10,
+        "mended {} bytes for {} bytes of input across {flushes} flushes",
+        parser.mender.mended_bytes,
+        full.len()
+    );
+    assert!(
+        parser.display_parsed_bytes < full.len() * 25,
+        "display-parsed {} bytes for {} bytes of input across {flushes} flushes",
+        parser.display_parsed_bytes,
+        full.len()
+    );
+    assert!(
+        parser.parsed_bytes < full.len() * 15,
+        "canonical-parsed {} bytes for {} bytes of input across {flushes} flushes",
+        parser.parsed_bytes,
+        full.len()
+    );
+
+    // Non-append replacement and finish_display must cleanly reset mender state.
+    parser.set_text("Replacement with `inline` and **open");
+    assert_eq!(
+        content(&parser.display_tree()),
+        content(&parse_full(&mend_stream(
+            "Replacement with `inline` and **open"
+        )))
+    );
+    parser.finish_display();
+    assert!(parser.full_display.is_none());
+    assert_eq!(parser.mender.finalized_source, 0);
+    assert_eq!(parser.mender.scanned_source, 0);
+    assert_eq!(parser.mender.finalized_out_len, 0);
+    assert!(parser.mender.finalized_fence.is_none());
+    assert!(parser.mender.repaired.is_empty());
 }

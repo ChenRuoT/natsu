@@ -4,6 +4,9 @@ use super::*;
 use crate::notifications::approvals::{InputKind, PendingInput};
 use natsu_core::i18n::tr;
 
+/// More than the notice has room for, so a longer request is cut here.
+const NOTICE_REQUEST: usize = 1024;
+
 impl Conversation {
     pub(crate) fn notification_was_cancelled(&self) -> bool {
         self.notification_cancelled
@@ -11,10 +14,16 @@ impl Conversation {
     pub(crate) fn pending_notification_inputs(&self, cx: &gpui::App) -> Vec<PendingInput> {
         self.approvals
             .iter()
-            .map(|approval| PendingInput {
-                request_id: approval.id.clone(),
-                kind: InputKind::Approval,
-                label: approval.title.clone(),
+            .map(|approval| {
+                let (request, complete) = mobile::shown_request(approval, NOTICE_REQUEST);
+                PendingInput {
+                    request_id: approval.id.clone(),
+                    kind: InputKind::Approval,
+                    label: approval.title.clone(),
+                    heading: approvals::heading(&approval.title),
+                    request: request.to_owned(),
+                    can_allow: complete && approval.allow_once,
+                }
             })
             .chain(self.questions.iter().map(|(card, _)| {
                 let question = card.read(cx);
@@ -22,6 +31,9 @@ impl Conversation {
                     request_id: question.id().to_owned(),
                     kind: InputKind::Question,
                     label: question.notification_label().to_owned(),
+                    heading: question.notification_label().to_owned(),
+                    request: String::new(),
+                    can_allow: false,
                 }
             }))
             .collect()
@@ -32,12 +44,29 @@ impl Conversation {
         self.input.focus_handle(cx).is_focused(window)
     }
 
+    /// What a notice says about the turn that just ended: its error, or its
+    /// reply.
     pub(crate) fn notification_reply_body(&self, cx: &gpui::App) -> String {
-        self.transcript.read(cx).notification_reply_body()
+        let transcript = self.transcript.read(cx);
+        match transcript.turn_error().or(self.turn_error.as_deref()) {
+            Some(error) => crate::notifications::delivery::clip_body(error),
+            None => transcript.notification_reply_body(),
+        }
     }
 
     pub(crate) fn notification_turn_failed(&self, cx: &gpui::App) -> bool {
-        self.transcript.read(cx).turn_failed()
+        self.turn_error.is_some() || self.transcript.read(cx).turn_error().is_some()
+    }
+
+    /// How the last turn ended, or `None` when it was stopped.
+    pub(crate) fn turn_outcome(&self, cx: &gpui::App) -> Option<Outcome> {
+        if self.notification_cancelled {
+            None
+        } else if self.notification_turn_failed(cx) {
+            Some(Outcome::Failed)
+        } else {
+            (!self.transcript.read(cx).turn_stopped()).then_some(Outcome::Done)
+        }
     }
 
     /// Resolve the exact approval represented by the card, even if a newer

@@ -1,7 +1,7 @@
 //! ChatPage.
 use crate::settings::SettingsView;
 use gpui::{AnyElement, Context};
-use natsu_core::i18n::tr;
+use natsu_core::{agent::AccessMode, i18n::tr};
 
 impl SettingsView {
     pub(super) fn chat_page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -78,10 +78,39 @@ impl SettingsView {
                 )],
             ),
         ];
+        let access = p
+            .default_access
+            .as_deref()
+            .map(AccessMode::from_id)
+            .unwrap_or_default();
         let composer = vec![
             self.row(
-                Some("follow-up"),
+                Some("default-access"),
                 true,
+                tr("New chats start with"),
+                Some(tr("Access for new chats, including those from the quick composer and paired phones. Picking another one in a chat changes only that chat.").into()),
+                vec![self.select(
+                    "default-access",
+                    "New chats start with",
+                    access.id(),
+                    [
+                        AccessMode::ReadOnly,
+                        AccessMode::Supervised,
+                        AccessMode::AutoAcceptEdits,
+                        AccessMode::Auto,
+                        AccessMode::FullAccess,
+                    ]
+                    .into_iter()
+                    .map(|mode| (mode.id().to_owned(), tr(mode.label()).into(), None))
+                    .collect(),
+                    None,
+                    cx,
+                    |this, mode, cx| this.update(cx, |p| p.default_access = Some(mode)),
+                )],
+            ),
+            self.row(
+                Some("follow-up"),
+                false,
                 tr("Follow-up behavior"),
                 Some(tr("Queue follow-ups until the active turn finishes, or steer the active turn immediately.").into()),
                 vec![self.segmented(

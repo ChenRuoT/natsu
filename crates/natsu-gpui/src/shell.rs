@@ -22,6 +22,7 @@ mod image_lightbox_tests;
 mod kanban;
 mod layout;
 mod live_agents;
+mod merged_worktree;
 mod mobile_host;
 mod model_warmup;
 mod mono_panes;
@@ -84,7 +85,7 @@ use crate::{
     response_actions::Transfer,
     right_panel::{PanelEvent, RightPanel},
     runtime::{Database, locked},
-    session_mark::{SessionMark, State as MarkState},
+    session_mark::{Outcome, SessionMark, State as MarkState},
     tab_tile::{Face, NARROW_TAB, TAB_TILE, TAB_TILE_GAP, mark_tile},
     terminal::{Terminal, TerminalEvent},
     theme::*,
@@ -649,7 +650,8 @@ pub(crate) struct Shell {
     notification_state: notifications::State,
     github_star: github_star::State,
     quick: crate::quick_composer::Controller,
-    unseen_finished: HashSet<i64>,
+    /// Chats whose turn ended out of view, and how.
+    unseen_finished: HashMap<i64, Outcome>,
     archiving: HashSet<i64>,
     archive: archive::State,
     archive_shortcut_held: bool,
@@ -777,6 +779,8 @@ pub(crate) struct Shell {
     review_slide: Option<(i64, PaneSlide, Entity<crate::review::ReviewPane>)>,
     /// A session review card's Review, opened beside its pane next frame.
     pending_review: Option<(i64, crate::review::ReviewTab)>,
+    /// Settings > Worktrees was asked for from a chat.
+    pending_worktree_settings: bool,
     pending_composer_focus: Option<i64>,
     review_focused: bool,
     review_drag: bool,
@@ -889,6 +893,7 @@ impl Shell {
         let metadata: Vec<_> = summaries.iter().map(|s| (s.id, s.cwd.clone())).collect();
         let workspace = Workspace::restore(saved.as_deref(), &metadata, &cwd);
         natsu_core::cli::initialize(&workspace.preferences.binary_paths);
+        natsu_core::worktree_hooks::sync_trust_records(&workspace.preferences.worktree_hook_trust);
         crate::swarm::catalog::Preferences::install(
             store.clone(),
             workspace.desktop_preferences_metadata.as_ref(),
@@ -1113,7 +1118,7 @@ impl Shell {
             notification_state,
             github_star: Default::default(),
             quick: Default::default(),
-            unseen_finished: HashSet::new(),
+            unseen_finished: HashMap::new(),
             archiving: HashSet::new(),
             archive: archive::State::default(),
             archive_shortcut_held: false,
@@ -1219,6 +1224,7 @@ impl Shell {
             reviews: HashMap::new(),
             review_slide: None,
             pending_review: None,
+            pending_worktree_settings: false,
             pending_composer_focus: None,
             review_focused: false,
             review_drag: false,
@@ -1497,6 +1503,13 @@ impl Shell {
             }));
         self.observations.push(cx.subscribe(
             &view,
+            |this, _, _: &crate::conversation::OpenWorktreeSettings, cx| {
+                this.pending_worktree_settings = true;
+                cx.notify();
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
             move |this, _, event: &crate::conversation::OpenSessionChanges, cx| {
                 let tab = event.0.clone();
                 // The card's pane takes focus, so its review opens beside it.
@@ -1556,18 +1569,24 @@ impl Shell {
             // only finishing its save, so it must not announce a completed turn.
             self.busy_sessions.remove(&id);
             self.unseen_finished.remove(&id);
-        } else if self.busy_sessions.remove(&id) && !focused && !session.summary.archived {
-            self.unseen_finished.insert(id);
+        } else if self.busy_sessions.remove(&id)
+            && !focused
+            && !session.summary.archived
+            && let Some(outcome) = session.turn_outcome(cx)
+        {
+            self.unseen_finished.insert(id, outcome);
         }
         if focused || session.summary.archived {
             self.unseen_finished.remove(&id);
         }
         let state = if busy {
             MarkState::Working
-        } else if self.unseen_finished.contains(&id) {
-            MarkState::Done
         } else {
-            MarkState::Idle
+            match self.unseen_finished.get(&id) {
+                Some(Outcome::Done) => MarkState::Done,
+                Some(Outcome::Failed) => MarkState::Failed,
+                None => MarkState::Idle,
+            }
         };
         // A blocked turn is still busy, but the tab asks for attention first.
         let attention = session.needs_approval();
@@ -1672,6 +1691,7 @@ impl Shell {
                 settings.handoff = Some(Handoff {
                     from: transfer.from.clone(),
                     brief: response::handoff(&transfer.through),
+                    ..Default::default()
                 });
                 None
             };
@@ -7013,14 +7033,18 @@ impl Shell {
                     .children(self.session_marks.get(&id).cloned())
                     .child(tr("Working…"))
                     .into_any()
-            } else if detailed && self.unseen_finished.contains(&id) {
+            } else if detailed && let Some(outcome) = self.unseen_finished.get(&id) {
+                let (glyph, color) = match outcome {
+                    Outcome::Done => ("check-circle-2", 0x2dd4bf),
+                    Outcome::Failed => ("circle-x", crate::session_mark::FAILED),
+                };
                 div()
                     .flex()
                     .items_center()
                     .gap_1()
-                    .text_color(rgb(0x2dd4bf))
-                    .child(icon("check-circle-2", 14.).text_color(rgb(0x2dd4bf)))
-                    .child(tr("Done"))
+                    .text_color(rgb(color))
+                    .child(icon(glyph, 14.).text_color(rgb(color)))
+                    .child(outcome.label())
                     .into_any()
             } else if session.has_saved_draft() {
                 div()
@@ -7428,12 +7452,12 @@ impl Shell {
                                         session_preview::render(
                                             self.session_metadata(preview.id, cx).summary,
                                             preview.data.as_ref(),
-                                            self.unseen_finished.contains(&preview.id),
+                                            self.unseen_finished.get(&preview.id).copied(),
                                         )
                                     },
                                     |view| {
                                         view.read(cx)
-                                            .preview(self.unseen_finished.contains(&preview.id))
+                                            .preview(self.unseen_finished.get(&preview.id).copied())
                                     },
                                 )),
                         ),
@@ -7736,7 +7760,7 @@ impl Shell {
                 let session = self.session_metadata(id, cx);
                 let lit = session.responding()
                     || session.needs_approval()
-                    || self.unseen_finished.contains(&id);
+                    || self.unseen_finished.contains_key(&id);
                 let title = title(&id);
                 panes.push(TabPane {
                     key: (id, false),
@@ -9077,6 +9101,11 @@ impl Render for Shell {
             self.focus_pane(id, window, cx);
             self.open_review(tab, window, cx);
         }
+        if std::mem::take(&mut self.pending_worktree_settings) {
+            self.open_settings(crate::settings::Section::Worktrees, window, cx);
+            // The notice may have been clicked in a chat's own window.
+            window.activate_window();
+        }
         // Native fullscreen transitions resize the window, which redraws it.
         self.fullscreen = window.is_fullscreen();
         self.window_controls = corner_controls_width(window);
@@ -9634,12 +9663,12 @@ mod tests {
         window
             .update(cx, |shell, window, cx| {
                 assert!(
-                    shell.unseen_finished.contains(&a),
+                    shell.unseen_finished.contains_key(&a),
                     "a reply completed in the background"
                 );
                 shell.open(a, window, cx);
                 assert!(
-                    !shell.unseen_finished.contains(&a),
+                    !shell.unseen_finished.contains_key(&a),
                     "opening it restores the provider mark"
                 );
             })
@@ -13199,7 +13228,7 @@ mod tests {
             bind_keys(cx);
             cx.set_reduce_motion(true);
             cx.set_global(crate::settings::Preferences::default());
-            crate::conversation::remember_access(
+            crate::conversation::set_default_access(
                 natsu_core::agent::AccessMode::from_id("auto"),
                 cx,
             );

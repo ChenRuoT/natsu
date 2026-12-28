@@ -77,7 +77,8 @@ impl Shell {
                 let session = view.read(cx);
                 let running = session.responding();
                 let needs_approval = session.needs_approval();
-                let done = !session.busy && self.unseen_finished.contains(&session_id);
+                let done =
+                    !session.busy && self.unseen_finished.get(&session_id) == Some(&Outcome::Done);
                 let (tool, _, _) = session.transcript.read(cx).live_turn(&session.summary.cwd);
                 statuses.insert(
                     card.id.clone(),
@@ -98,7 +99,7 @@ impl Shell {
                         session_id,
                         running: false,
                         needs_approval: false,
-                        done: self.unseen_finished.contains(&session_id),
+                        done: self.unseen_finished.get(&session_id) == Some(&Outcome::Done),
                         activity: None,
                         provider: Some(summary.provider.clone()),
                         worktree_cwd: self.session_worktrees.get(&session_id).cloned().flatten(),

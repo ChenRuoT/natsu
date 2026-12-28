@@ -1699,7 +1699,7 @@ impl Monos {
                 summary: view.summary.clone(),
                 body: view.notification_reply_body(cx),
                 habit: true,
-                was_cancelled: view.notification_was_cancelled(),
+                outcome: view.turn_outcome(cx),
             }
         };
         cx.emit(completion);

@@ -124,6 +124,10 @@ impl Conversation {
         {
             if let Some(pending) = &mut self.settings.pending_provider_switch {
                 pending.skip_outgoing_recap = true;
+                pending.reason = natsu_core::agent::SwitchReason::QuotaExhausted;
+            }
+            if let Some(handoff) = &mut self.settings.handoff {
+                handoff.reason = natsu_core::agent::SwitchReason::QuotaExhausted;
             }
             self.settings.usage_limit = Some(limit);
             self.save_settings(cx);
@@ -151,13 +155,23 @@ impl Conversation {
             .or_else(|| Limit::from_error(&self.status))
             .or_else(|| {
                 let rows = self.transcript.read(cx).source_rows();
-                let last = rows.last()?;
-                if !matches!(last.role.as_str(), "error" | "system") {
-                    return None;
-                }
+                let role = rows.last()?.role.as_str();
                 let start = rows.iter().rposition(|row| row.first).unwrap_or(0);
                 let text: String = rows[start..].iter().map(|row| row.text.as_str()).collect();
-                Limit::from_error(&text)
+                let limit = match role {
+                    "error" | "system" => Limit::from_error(&text),
+                    // Saved before agy's quota error was told from a reply.
+                    "assistant" if self.summary.provider == Kind::Antigravity.id() => {
+                        usage::antigravity_quota_notice(&text).map(|(_, limit)| limit)
+                    }
+                    _ => None,
+                }?;
+                // "Resets in 4h" counts from when the row was written, which is
+                // not known here. The quota check finds the real time.
+                Some(Limit {
+                    resets_at: None,
+                    ..limit
+                })
             })
     }
     pub(super) fn tick_usage(&mut self, cx: &mut Context<Self>) {
@@ -289,6 +303,19 @@ impl Conversation {
                     return;
                 }
                 if !carried {
+                    let switch_reason = if limited {
+                        natsu_core::agent::SwitchReason::QuotaExhausted
+                    } else if this
+                        .transcript
+                        .read(cx)
+                        .source_rows()
+                        .last()
+                        .is_some_and(|row| row.role == "error")
+                    {
+                        natsu_core::agent::SwitchReason::ProviderError
+                    } else {
+                        natsu_core::agent::SwitchReason::ManualSwitch
+                    };
                     if this.settings.pending_provider_switch.is_none() {
                         this.settings.pending_provider_switch =
                             Some(natsu_core::agent::ProviderSwitch {
@@ -301,7 +328,10 @@ impl Conversation {
                                 fast: this.settings.fast,
                                 service_tier: this.settings.service_tier.clone(),
                                 thinking: this.settings.thinking,
-                                skip_outgoing_recap: limited,
+                                skip_outgoing_recap: limited
+                                    || switch_reason
+                                        != natsu_core::agent::SwitchReason::ManualSwitch,
+                                reason: switch_reason,
                                 account: this.settings.account.clone(),
                                 provider_id: this.summary.provider_id.clone(),
                             });
@@ -316,13 +346,9 @@ impl Conversation {
                                 .and_then(|s| s.reset_provider_id_if(id, expected.as_deref()));
                         })
                         .detach();
-                    this.settings.handoff = Some(natsu_core::agent::Handoff {
-                        from: this.summary.provider.clone(),
-                        brief: natsu_core::response::handoff_with(
-                            this.transcript.read(cx).source_rows(),
-                            &this.session_edits,
-                        ),
-                    });
+                    this.handoff_editor = None;
+                    this.settings.handoff =
+                        Some(this.local_handoff(&this.summary.provider, switch_reason, cx));
                 } else if let Some(id) = &this.summary.provider_id {
                     natsu_core::provider::forget_session(
                         kind,
@@ -699,6 +725,25 @@ mod tests {
                 v.patch(4, vec![row("system", "Network timeout")], cx);
             });
             assert!(view.account_recovery_limit(cx).is_none());
+
+            // A reply is never an error because of the words in it. Only agy's
+            // own quota line, saved as a reply by earlier versions, counts.
+            let about = "Done. The banner now appears when the provider reports quota exceeded.";
+            let agy = "Parser done.\n⚠ Individual quota reached. Resets in 4h36m24s.";
+            for (provider, reply, limited) in [
+                ("claude", about, false),
+                ("claude", agy, false),
+                ("antigravity", about, false),
+                ("antigravity", agy, true),
+            ] {
+                view.summary.provider = provider.into();
+                view.transcript.update(cx, |v, cx| {
+                    v.patch(4, vec![row("assistant", reply)], cx);
+                });
+                let limit = view.account_recovery_limit(cx);
+                assert_eq!(limit.is_some(), limited, "{provider}: {reply}");
+                assert!(limit.is_none_or(|limit| limit.resets_at.is_none()));
+            }
         });
     }
 

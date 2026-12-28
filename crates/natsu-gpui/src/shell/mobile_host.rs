@@ -2852,6 +2852,20 @@ mod tests {
     /// Every phone request there is, so that a new one is covered or has to
     /// say here why it needs no check.
     #[gpui::test]
+    fn a_chat_from_a_phone_follows_the_access_setting(cx: &mut gpui::TestAppContext) {
+        let (window, _, _) = super::super::tests::window(cx);
+        cx.update(|cx| cx.set_global(crate::settings::Preferences::default()));
+        window
+            .update(cx, |shell, _, cx| {
+                let cwd = shell.workspace.project.clone();
+                assert_eq!(shell.mobile_defaults(&cwd, cx).2, AccessMode::Supervised);
+                crate::conversation::set_default_access(AccessMode::Auto, cx);
+                assert_eq!(shell.mobile_defaults(&cwd, cx).2, AccessMode::Auto);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
     fn no_request_reaches_a_host_that_phones_use_directly(cx: &mut gpui::TestAppContext) {
         const EXEMPT: &[&str] = &[
             // Accounts and Monos are this desktop's own.
