@@ -198,6 +198,8 @@ pub(crate) struct Conversation {
     /// The saved card and swarm are read once, when the composer first shows.
     swarm_hydrated: bool,
     status: String,
+    /// The one status shown during a turn; see [`Self::footer_status`].
+    turn_notice: Option<String>,
     loaded: bool,
     history_unloaded: bool,
     history_actions: std::collections::VecDeque<history::HistoryAction>,
@@ -722,6 +724,7 @@ impl Conversation {
             swarm_events: None,
             swarm_hydrated: false,
             status: tr("Loading conversation…").into(),
+            turn_notice: None,
             loaded: false,
             history_unloaded: false,
             history_actions: Default::default(),
@@ -990,9 +993,33 @@ impl Conversation {
     fn send(&mut self, cx: &mut Context<Self>) {
         self.send_follow_up(false, cx);
     }
+    /// The status beside the composer. During a turn `status` follows the
+    /// provider ("Connecting…", "Streaming…") and changes with every update, so
+    /// only what [`Self::show_notice`] set is shown and announced.
+    fn footer_status(&self) -> Option<&str> {
+        if self.loading || self.settings.usage_limit.is_some() {
+            return None;
+        }
+        if self.busy {
+            return self.turn_notice.as_deref();
+        }
+        (!self.status.is_empty() && self.status != "Ready").then_some(self.status.as_str())
+    }
+    /// Tell the user something they must see even during a turn, such as why a
+    /// command did nothing. Provider updates replace `status` but not this; it
+    /// goes away with the next send or turn. `text` must be translated.
+    fn show_notice(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.status = text.into();
+        self.turn_notice = Some(self.status.clone());
+        cx.notify();
+    }
     /// `invert` sends a mid-turn message the opposite way from the follow-up
     /// preference: queued when it steers, steering when it queues.
     fn send_follow_up(&mut self, invert: bool, cx: &mut Context<Self>) {
+        // Compaction runs without controls; its progress stays.
+        if self.controls.is_some() {
+            self.turn_notice = None;
+        }
         if self.is_remote() && self.remote_send_guard(cx) {
             return;
         }
@@ -1565,10 +1592,10 @@ impl Conversation {
                                             })
                                             .is_err()
                                     }) {
-                                        this.status =
-                                            tr("The provider is no longer waiting for this answer")
-                                                .into();
-                                        cx.notify();
+                                        this.show_notice(
+                                            tr("The provider is no longer waiting for this answer"),
+                                            cx,
+                                        );
                                         return;
                                     }
                                     if let Some((card, _)) = this.questions.pop_front() {
@@ -1730,6 +1757,7 @@ impl Conversation {
             self.composer_motion.capture(self.composer_anchor.get());
         }
         self.busy = true;
+        self.turn_notice = None;
         self.stopping = false;
         self.notification_cancelled = false;
         self.turn_error = None;
@@ -3711,26 +3739,21 @@ impl Conversation {
                                 })),
                         )
                     })
-                    .when(
-                        self.status != "Ready"
-                            && !self.busy
-                            && !self.loading
-                            && self.settings.usage_limit.is_none(),
-                        |d| {
-                            d.child(
-                                div()
-                                    .id("provider-status")
-                                    .debug_selector(|| "provider-status".into())
-                                    .role(Role::Status)
-                                    .aria_label(self.status.clone())
-                                    .max_w(px(220.))
-                                    .truncate()
-                                    .text_size(px(11.))
-                                    .text_color(content(0.45))
-                                    .child(self.status.clone()),
-                            )
-                        },
-                    )
+                    .when_some(self.footer_status().map(str::to_owned), |d, status| {
+                        d.child(
+                            div()
+                                .id("provider-status")
+                                .debug_selector(|| "provider-status".into())
+                                .role(Role::Status)
+                                .aria_label(status.clone())
+                                // A notice is a sentence; a cut one loses its point.
+                                .max_w(px(if self.busy { 420. } else { 220. }))
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(content(0.45))
+                                .child(status),
+                        )
+                    })
                     .when(show_context, |d| {
                         d.child(
                             div()
@@ -4985,6 +5008,55 @@ mod menu_tests {
             .unwrap();
         visual.refresh().unwrap();
         assert!(visual.debug_bounds("provider-status").is_some());
+    }
+
+    #[test]
+    fn aria_live_region_defaults_and_overrides_apply_via_gpui_element() {
+        use gpui::{Element, Live};
+
+        let status = div().id("provider-status").role(Role::Status);
+        let mut status_node = gpui::accesskit::Node::new(Role::Status);
+        status.write_a11y_info(&mut status_node);
+        assert_eq!(status_node.live(), Some(Live::Polite));
+
+        let alert = div().id("error-card").role(Role::Alert);
+        let mut alert_node = gpui::accesskit::Node::new(Role::Alert);
+        alert.write_a11y_info(&mut alert_node);
+        assert_eq!(alert_node.live(), Some(Live::Assertive));
+
+        let log = div().id("log-region").role(Role::Log);
+        let mut log_node = gpui::accesskit::Node::new(Role::Log);
+        log.write_a11y_info(&mut log_node);
+        assert_eq!(log_node.live(), Some(Live::Polite));
+
+        let muted_status = div()
+            .id("static-status")
+            .role(Role::Status)
+            .aria_live(Live::Off);
+        let mut muted_status_node = gpui::accesskit::Node::new(Role::Status);
+        muted_status.write_a11y_info(&mut muted_status_node);
+        assert_eq!(muted_status_node.live(), Some(Live::Off));
+
+        let urgent_status = div()
+            .id("urgent-status")
+            .role(Role::Status)
+            .aria_live(Live::Assertive);
+        let mut urgent_status_node = gpui::accesskit::Node::new(Role::Status);
+        urgent_status.write_a11y_info(&mut urgent_status_node);
+        assert_eq!(urgent_status_node.live(), Some(Live::Assertive));
+
+        let muted_log = div()
+            .id("transcript-log")
+            .role(Role::Log)
+            .aria_live(Live::Off);
+        let mut muted_log_node = gpui::accesskit::Node::new(Role::Log);
+        muted_log.write_a11y_info(&mut muted_log_node);
+        assert_eq!(muted_log_node.live(), Some(Live::Off));
+
+        let button = div().id("plain-button").role(Role::Button);
+        let mut button_node = gpui::accesskit::Node::new(Role::Button);
+        button.write_a11y_info(&mut button_node);
+        assert_eq!(button_node.live(), None);
     }
 
     #[gpui::test]

@@ -3,7 +3,7 @@ use crate::{
     runtime::{Database, locked},
     theme::*,
 };
-use gpui::{App, Context, Entity, EventEmitter, Global, Role, div, prelude::*, px};
+use gpui::{App, Context, Entity, EventEmitter, Global, Live, Role, div, prelude::*, px};
 use natsu_core::app_update::{self, Config, Installation, Installed, Update};
 use natsu_core::i18n::{tr, tr_fmt};
 use std::{
@@ -453,6 +453,11 @@ pub(crate) fn row(entity: Entity<Updater>, cx: &App) -> gpui::AnyElement {
     div()
         .id("native-app-update")
         .role(Role::Status)
+        // The percentage would be read out at every step; what comes before and
+        // after the download is announced.
+        .when(state.phase == Phase::Downloading, |d| {
+            d.aria_live(Live::Off)
+        })
         .w_full()
         .min_w_0()
         .child(button)
