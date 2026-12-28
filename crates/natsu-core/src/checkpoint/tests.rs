@@ -1058,3 +1058,269 @@ fn restoring_turns_refuses_files_edited_outside_them_without_touching_any() {
     restore(&["turn-2"]).unwrap();
     assert_eq!(read("a.txt"), "user\n");
 }
+
+#[test]
+fn batched_turn_status_undo_and_restore_preserve_edge_cases() {
+    let f = Fixture::new();
+    f.write(".gitattributes", "*.crlf text eol=crlf\n");
+    f.write("dir with space/a b.txt", "space-orig\n");
+    f.write("日本語/文件.txt", "uni-orig\n");
+    f.write("[glob]*.txt", "glob-orig\n");
+    f.write("line.crlf", "one\r\ntwo\r\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.write("script.sh", "#!/bin/sh\necho orig\n");
+        std::fs::set_permissions(
+            f.repo.join("script.sh"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+        f.write("\"quoted\".txt", "quoted-orig\n");
+        f.write("line\nbreak.txt", "nl-orig\n");
+    }
+    run_git(&f.repo, &["add", "."]).unwrap();
+    run_git(&f.repo, &["commit", "-m", "edge cases"]).unwrap();
+
+    f.store.begin_turn("session", f.cwd(), "t1").unwrap();
+    f.write("dir with space/a b.txt", "space-edit\n");
+    f.write("日本語/文件.txt", "uni-edit\n");
+    f.write("[glob]*.txt", "glob-edit\n");
+    f.write("line.crlf", "one\r\ntwo\r\nthree\r\n");
+    f.write("created with space.txt", "new\n");
+    std::fs::remove_file(f.repo.join("delete.txt")).unwrap();
+    #[cfg(unix)]
+    {
+        f.write("script.sh", "#!/bin/sh\necho edit\n");
+        f.write("\"quoted\".txt", "quoted-edit\n");
+        f.write("line\nbreak.txt", "nl-edit\n");
+    }
+    f.store.finish_turn("session", f.cwd(), "t1").unwrap();
+
+    let status = f.store.status("session", f.cwd()).unwrap();
+    assert!(status.files.iter().all(|file| file.undoable));
+    assert!(status.files.iter().any(|f| f.relative == "line.crlf"));
+    assert!(status
+        .files
+        .iter()
+        .any(|f| f.relative == "dir with space/a b.txt"));
+    assert!(status.files.iter().any(|f| f.relative == "日本語/文件.txt"));
+    assert!(status.files.iter().any(|f| f.relative == "[glob]*.txt"));
+
+    // Turning an executable into non-executable makes it non-undoable without hashing mismatch.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(
+            f.repo.join("script.sh"),
+            std::fs::Permissions::from_mode(0o644),
+        )
+        .unwrap();
+        let mode_status = f.store.status("session", f.cwd()).unwrap();
+        let script = mode_status
+            .files
+            .iter()
+            .find(|f| f.relative == "script.sh")
+            .unwrap();
+        assert!(!script.undoable);
+        std::fs::set_permissions(
+            f.repo.join("script.sh"),
+            std::fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+    }
+
+    // Undo restores all existing files (including CRLF, spaces, Unicode, globs, quotes, newlines)
+    // and removes newly created files.
+    f.store.undo("session", f.cwd(), None).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("dir with space/a b.txt")).unwrap(),
+        "space-orig\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("日本語/文件.txt")).unwrap(),
+        "uni-orig\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("[glob]*.txt")).unwrap(),
+        "glob-orig\n"
+    );
+    assert_eq!(
+        std::fs::read(f.repo.join("line.crlf")).unwrap(),
+        b"one\r\ntwo\r\n"
+    );
+    assert!(!f.repo.join("created with space.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("delete.txt")).unwrap(),
+        "remove me\n"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::read_to_string(f.repo.join("\"quoted\".txt")).unwrap(),
+            "quoted-orig\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(f.repo.join("line\nbreak.txt")).unwrap(),
+            "nl-orig\n"
+        );
+        let mode = std::fs::metadata(f.repo.join("script.sh"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_ne!(mode & 0o111, 0);
+    }
+
+    // Multi-turn restore_before_turns handles the same edge-case paths cleanly.
+    f.store.begin_turn("session", f.cwd(), "t2").unwrap();
+    f.write("dir with space/a b.txt", "t2\n");
+    f.write("日本語/文件.txt", "t2\n");
+    f.write("created-t2.txt", "t2\n");
+    f.store.finish_turn("session", f.cwd(), "t2").unwrap();
+    f.store.begin_turn("session", f.cwd(), "t3").unwrap();
+    f.write("dir with space/a b.txt", "t3\n");
+    f.write("line.crlf", "t3\r\n");
+    f.store.finish_turn("session", f.cwd(), "t3").unwrap();
+    f.store
+        .restore_before_turns("session", f.cwd(), &ids(&["t2", "t3"]))
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("dir with space/a b.txt")).unwrap(),
+        "space-orig\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("日本語/文件.txt")).unwrap(),
+        "uni-orig\n"
+    );
+    assert_eq!(
+        std::fs::read(f.repo.join("line.crlf")).unwrap(),
+        b"one\r\ntwo\r\n"
+    );
+    assert!(!f.repo.join("created-t2.txt").exists());
+}
+
+#[test]
+fn batched_turn_workflows_use_constant_git_subprocesses() {
+    let measure = |count: usize| {
+        let f = Fixture::new();
+        for i in 0..count {
+            f.write(&format!("batch/file_{i:03}.txt"), &format!("orig-{i}\n"));
+        }
+        run_git(&f.repo, &["add", "."]).unwrap();
+        run_git(&f.repo, &["commit", "-m", "seed"]).unwrap();
+
+        f.store.begin_turn("s", f.cwd(), "t1").unwrap();
+        for i in 0..count {
+            f.write(&format!("batch/file_{i:03}.txt"), &format!("edit1-{i}\n"));
+        }
+        f.store.finish_turn("s", f.cwd(), "t1").unwrap();
+
+        let (status, status_spawns) = count_git_spawns(|| f.store.status("s", f.cwd()).unwrap());
+        assert_eq!(status.files.len(), count);
+        assert!(status.files.iter().all(|file| file.undoable));
+
+        // Second turn for multi-turn restore_before_turns.
+        f.store.begin_turn("s", f.cwd(), "t2").unwrap();
+        for i in 0..count {
+            f.write(&format!("batch/file_{i:03}.txt"), &format!("edit2-{i}\n"));
+        }
+        f.store.finish_turn("s", f.cwd(), "t2").unwrap();
+
+        let ((), restore_spawns) = count_git_spawns(|| {
+            f.store
+                .restore_before_turns("s", f.cwd(), &ids(&["t1", "t2"]))
+                .unwrap();
+        });
+        for i in 0..count {
+            assert_eq!(
+                std::fs::read_to_string(f.repo.join(format!("batch/file_{i:03}.txt"))).unwrap(),
+                format!("orig-{i}\n")
+            );
+        }
+
+        // Fresh turn for undo_turn.
+        f.store.begin_turn("s", f.cwd(), "t3").unwrap();
+        for i in 0..count {
+            f.write(&format!("batch/file_{i:03}.txt"), &format!("edit3-{i}\n"));
+        }
+        f.store.finish_turn("s", f.cwd(), "t3").unwrap();
+
+        let (after_undo, undo_spawns) =
+            count_git_spawns(|| f.store.undo("s", f.cwd(), None).unwrap());
+        assert!(after_undo.files.is_empty());
+        for i in 0..count {
+            assert_eq!(
+                std::fs::read_to_string(f.repo.join(format!("batch/file_{i:03}.txt"))).unwrap(),
+                format!("orig-{i}\n")
+            );
+        }
+
+        (status_spawns, undo_spawns, restore_spawns)
+    };
+
+    let (status_10, undo_10, restore_10) = measure(10);
+    let (status_120, undo_120, restore_120) = measure(120);
+
+    assert_eq!(status_10, status_120);
+    assert_eq!(undo_10, undo_120);
+    assert_eq!(restore_10, restore_120);
+    // 1 rev-parse HEAD + 2 diff (--raw, --numstat) + 1 batched hash-object = 4
+    assert!(status_120 <= 6, "status spawns={status_120}");
+    // 1 rev-parse HEAD + 2 raw diffs (1 per turn, no --numstat) + 1 hash-object + 1 restore = 5
+    assert_eq!(restore_120, 5, "restore spawns={restore_120}");
+    assert!(undo_120 <= 15, "undo spawns={undo_120}");
+}
+
+#[test]
+#[ignore = "manual timing of 500-file turn workflows"]
+fn benchmark_batched_500_file_turn_workflows() {
+    let f = Fixture::new();
+    let count = MAX_WORKER_FILES;
+    for i in 0..count {
+        f.write(&format!("bench/file_{i:03}.txt"), &format!("orig-{i}\n"));
+    }
+    run_git(&f.repo, &["add", "."]).unwrap();
+    run_git(&f.repo, &["commit", "-m", "seed 500"]).unwrap();
+
+    f.store.begin_turn("s", f.cwd(), "t1").unwrap();
+    for i in 0..count {
+        f.write(&format!("bench/file_{i:03}.txt"), &format!("turn1-{i}\n"));
+    }
+    f.store.finish_turn("s", f.cwd(), "t1").unwrap();
+
+    let start = std::time::Instant::now();
+    let (status, status_spawns) =
+        count_git_spawns(|| f.store.exclusive(|s| s.status("s", f.cwd())).unwrap());
+    let status_ms = start.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(status.files.len(), count);
+
+    f.store.begin_turn("s", f.cwd(), "t2").unwrap();
+    for i in 0..count {
+        f.write(&format!("bench/file_{i:03}.txt"), &format!("turn2-{i}\n"));
+    }
+    f.store.finish_turn("s", f.cwd(), "t2").unwrap();
+
+    let start = std::time::Instant::now();
+    let ((), restore_spawns) = count_git_spawns(|| {
+        f.store
+            .exclusive(|s| s.restore_before_turns("s", f.cwd(), &ids(&["t1", "t2"])))
+            .unwrap()
+    });
+    let restore_ms = start.elapsed().as_secs_f64() * 1000.0;
+
+    f.store.begin_turn("s", f.cwd(), "t3").unwrap();
+    for i in 0..count {
+        f.write(&format!("bench/file_{i:03}.txt"), &format!("turn3-{i}\n"));
+    }
+    f.store.finish_turn("s", f.cwd(), "t3").unwrap();
+
+    let start = std::time::Instant::now();
+    let (_, undo_spawns) =
+        count_git_spawns(|| f.store.exclusive(|s| s.undo("s", f.cwd(), None)).unwrap());
+    let undo_ms = start.elapsed().as_secs_f64() * 1000.0;
+
+    eprintln!(
+        "500-file turn benchmark: status={status_ms:.1}ms ({status_spawns} git), undo={undo_ms:.1}ms ({undo_spawns} git), restore_turns(2)={restore_ms:.1}ms ({restore_spawns} git)"
+    );
+}
