@@ -400,6 +400,18 @@ impl NativeHost {
 
     /// Remove a member's registered worktree behind the removal journal.
     fn remove_worktree(&mut self, lead_checkout: &str, path: &str) -> Result<(), String> {
+        // Nobody is asked here, so a failed cleanup command does not keep the
+        // worktree; Settings > Worktrees shows it.
+        if let Some(main) = natsu_core::git::worktrees(Path::new(lead_checkout))?.first() {
+            let branch = registered(lead_checkout, path)?.and_then(|tree| tree.branch);
+            if let Err(error) = natsu_core::worktree_hooks::run_cleanup(
+                Path::new(&main.path),
+                Path::new(path),
+                branch.as_deref(),
+            ) {
+                eprintln!("Swarm: {error}");
+            }
+        }
         let _reservation = natsu_core::worktree_management::reserve_removal(Path::new(path))?;
         let snapshot = natsu_core::git::snapshot(Path::new(lead_checkout))?;
         let main = snapshot

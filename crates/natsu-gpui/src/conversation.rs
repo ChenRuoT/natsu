@@ -13,6 +13,7 @@ mod find;
 pub(crate) use find::bind_find;
 mod follow_up;
 pub(crate) mod git_actions;
+mod handoff_summary;
 mod history;
 mod mobile;
 mod mono;
@@ -62,8 +63,10 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
+/// Brief guard after clicking Send so a double-click cannot immediately hit Stop.
+const SEND_STOP_COOLDOWN: Duration = Duration::from_millis(400);
 // Keep empty and docked composers aligned with the transcript column. Below
 // this width the empty session drops its title.
 const COMPOSER_COLUMN: f32 = COLUMN;
@@ -132,6 +135,8 @@ use response_menu::ResponseMenu;
 pub(crate) struct SessionChanged;
 pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
 /// The review card asked to open the session's recorded changes.
+/// The worktree's notice leads to Settings > Worktrees.
+pub(crate) struct OpenWorktreeSettings;
 pub(crate) struct OpenSessionChanges(pub(crate) crate::review::ReviewTab);
 pub(crate) struct Conversation {
     find: Option<find::State>,
@@ -240,6 +245,8 @@ pub(crate) struct Conversation {
     send_morph: std::cell::RefCell<crate::send_morph::Morph>,
     /// ⌘ (Ctrl elsewhere) as last seen, which flips Queue and Steer.
     send_alternate: bool,
+    /// When the Send button was last clicked, to ignore an accidental double-click on Stop.
+    last_send_click: Option<Instant>,
     menu: Option<OpenMenu>,
     add_anchor: AnchorSlot,
     model_anchor: AnchorSlot,
@@ -273,6 +280,9 @@ pub(crate) struct Conversation {
     response_events: Option<Subscription>,
     response_menu: Option<ResponseMenu>,
     response_request: Option<(usize, natsu_core::response::TransferKind, Instant)>,
+    handoff_editor: Option<(Entity<input::Input>, Subscription)>,
+    /// The outgoing agent writing the handoff card's text, once asked to.
+    handoff_summary: Option<handoff_summary::State>,
 }
 impl Drop for Conversation {
     fn drop(&mut self) {
@@ -753,6 +763,7 @@ impl Conversation {
             context_hovered: false,
             send_morph: Default::default(),
             send_alternate: false,
+            last_send_click: None,
             menu: None,
             add_anchor: AnchorSlot::default(),
             model_anchor: AnchorSlot::default(),
@@ -781,6 +792,8 @@ impl Conversation {
             response_events: None,
             response_menu: None,
             response_request: None,
+            handoff_editor: None,
+            handoff_summary: None,
             summary,
             remote_state: remote::State::default(),
             remote_plans: remote_plans::State::default(),
@@ -991,6 +1004,9 @@ impl Conversation {
             return;
         }
         if self.handle_local_command(cx) {
+            return;
+        }
+        if !self.draft_active(cx) && self.hold_for_handoff_summary(cx) {
             return;
         }
         if self.settings.mono.is_some() {
@@ -1297,6 +1313,9 @@ impl Conversation {
             self.settings.orchestrator = false;
         }
         if self.settings.handoff.take().is_some() {
+            self.handoff_editor = None;
+            // A queued message or one from a phone does not wait for it.
+            self.handoff_summary = None;
             self.save_settings(cx);
         }
         let (controls, control_rx) = std::sync::mpsc::channel();
@@ -1414,6 +1433,9 @@ impl Conversation {
                         }
                         if let Some(handoff) = update.handoff {
                             this.settings.pending_provider_switch = None;
+                            if handoff.is_none() {
+                                this.handoff_editor = None;
+                            }
                             this.settings.handoff = handoff;
                             this.save_settings(cx);
                         }
@@ -1608,6 +1630,7 @@ impl Conversation {
                             if !this.is_remote() {
                                 this.detect_usage_limit(cx);
                             }
+                            this.refresh_handoff(cx);
                             this.review
                                 .update(cx, |review, cx| review.set_busy(false, cx));
                             this.follow_ups.ready = false;
@@ -1723,6 +1746,7 @@ impl Conversation {
 impl EventEmitter<SessionChanged> for Conversation {}
 impl EventEmitter<ChooseFolder> for Conversation {}
 impl EventEmitter<OpenSessionChanges> for Conversation {}
+impl EventEmitter<OpenWorktreeSettings> for Conversation {}
 impl EventEmitter<Transfer> for Conversation {}
 impl EventEmitter<composer_features::StartOrchestration> for Conversation {}
 impl EventEmitter<composer_features::StopOrchestration> for Conversation {}
@@ -2465,6 +2489,8 @@ impl Conversation {
                 self.summary.provider_id = pending.provider_id;
                 self.settings.pending_provider_switch = None;
                 self.settings.handoff = None;
+                self.handoff_editor = None;
+                self.handoff_summary = None;
             } else {
                 let has_history = self.busy
                     || self
@@ -2473,6 +2499,21 @@ impl Conversation {
                         .source_rows()
                         .iter()
                         .any(|row| row.is_prompt());
+                let switch_reason = if self.settings.usage_limit.is_some()
+                    || self.account_recovery_limit(cx).is_some()
+                {
+                    natsu_core::agent::SwitchReason::QuotaExhausted
+                } else if self
+                    .transcript
+                    .read(cx)
+                    .source_rows()
+                    .last()
+                    .is_some_and(|row| row.role == "error")
+                {
+                    natsu_core::agent::SwitchReason::ProviderError
+                } else {
+                    natsu_core::agent::SwitchReason::ManualSwitch
+                };
                 if has_history && self.settings.pending_provider_switch.is_none() {
                     self.settings.pending_provider_switch =
                         Some(natsu_core::agent::ProviderSwitch {
@@ -2485,7 +2526,7 @@ impl Conversation {
                             fast: self.settings.fast,
                             service_tier: self.settings.service_tier.clone(),
                             thinking: self.settings.thinking,
-                            skip_outgoing_recap: self.settings.usage_limit.is_some(),
+                            reason: switch_reason,
                             account: self.settings.account.clone(),
                             provider_id: self.summary.provider_id.clone(),
                         });
@@ -2495,13 +2536,12 @@ impl Conversation {
                     .unwrap_or_default();
                 self.summary.provider_id = None;
                 if let Some(pending) = &self.settings.pending_provider_switch {
-                    self.settings.handoff = Some(natsu_core::agent::Handoff {
-                        from: pending.from.clone(),
-                        brief: natsu_core::response::handoff_with(
-                            self.transcript.read(cx).source_rows(),
-                            &self.session_edits,
-                        ),
-                    });
+                    let keep_edited = self.settings.handoff.as_ref().is_some_and(|h| h.edited);
+                    if !keep_edited {
+                        self.settings.handoff =
+                            Some(self.local_handoff(&pending.from, pending.reason, cx));
+                        self.handoff_editor = None;
+                    }
                 }
             }
             self.summary.provider = picked.0.id().into();
@@ -2540,6 +2580,217 @@ impl Conversation {
         self.save_settings(cx);
         cx.emit(SessionChanged);
         true
+    }
+    /// The summary the next agent gets, as the card shows it.
+    fn local_handoff(
+        &self,
+        from: &str,
+        reason: natsu_core::agent::SwitchReason,
+        cx: &gpui::App,
+    ) -> natsu_core::agent::Handoff {
+        natsu_core::agent::Handoff {
+            from: from.into(),
+            brief: natsu_core::response::handoff_with(
+                self.transcript.read(cx).source_rows(),
+                &self.session_edits,
+            ),
+            reason,
+            ..Default::default()
+        }
+    }
+    /// An agent picked while the last turn still ran must get how it ended,
+    /// unless the user is changing the card or closed it.
+    fn refresh_handoff(&mut self, cx: &mut Context<Self>) {
+        if self.settings.pending_provider_switch.is_some()
+            && let Some(shown) = &self.settings.handoff
+            && !shown.edited
+            && !shown.dismissed
+            && self.handoff_editor.is_none()
+        {
+            self.settings.handoff = Some(self.local_handoff(&shown.from, shown.reason, cx));
+            self.save_settings(cx);
+        }
+    }
+    fn toggle_handoff_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.handoff_editor.take().is_some() {
+            window.focus(&self.input.focus_handle(cx), cx);
+            cx.notify();
+            return;
+        }
+        let Some(handoff) = &self.settings.handoff else {
+            return;
+        };
+        let initial = handoff.brief.clone();
+        let editor = cx.new(|cx| {
+            let mut input = input::Input::markdown_editor(tr("Edit handoff brief"), cx);
+            input.set_placeholder(tr("Handoff brief sent to the next agent…"), cx);
+            input.set_font_size(12.);
+            input.set_line_height(18.);
+            input.set_min_height(54.);
+            input.set_max_height(140.);
+            input.set_max_chars(1800);
+            input.set_text(initial, cx);
+            input
+        });
+        let sub = cx.subscribe(&editor, |this, entity, _: &input::Changed, cx| {
+            let text = entity.read(cx).content.to_string();
+            if let Some(handoff) = &mut this.settings.handoff {
+                handoff.brief = text;
+                handoff.edited = true;
+            }
+            // Going back would now lose what the user typed.
+            this.handoff_summary = None;
+            this.save_settings(cx);
+            cx.notify();
+        });
+        window.focus(&editor.focus_handle(cx), cx);
+        self.handoff_editor = Some((editor, sub));
+        cx.notify();
+    }
+    /// Send the next message without any earlier work. The pending switch
+    /// stays: it holds the session that picking the old agent again reopens.
+    fn dismiss_handoff(&mut self, cx: &mut Context<Self>) {
+        if let Some(handoff) = &mut self.settings.handoff {
+            handoff.dismissed = true;
+            handoff.edited = false;
+        }
+        self.handoff_editor = None;
+        self.handoff_summary = None;
+        self.save_settings(cx);
+        cx.notify();
+    }
+    fn handoff_preview_card(
+        &self,
+        handoff: &natsu_core::agent::Handoff,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (reason_label, badge_bg, badge_fg) = match handoff.reason {
+            natsu_core::agent::SwitchReason::QuotaExhausted => (
+                tr("Quota limit"),
+                gpui::hsla(38. / 360., 0.92, 0.50, 0.14),
+                gpui::rgb(0xf59e0b).into(),
+            ),
+            natsu_core::agent::SwitchReason::ProviderError => (
+                tr("Provider error"),
+                gpui::hsla(0.0, 0.84, 0.60, 0.14),
+                gpui::rgb(0xef4444).into(),
+            ),
+            natsu_core::agent::SwitchReason::ManualSwitch => {
+                (tr("Manual switch"), content(0.08), content(0.72))
+            }
+        };
+        let editing = self.handoff_editor.is_some();
+        let brief = handoff.brief.trim();
+        let preview = if brief.is_empty() {
+            tr("No prior summary — your next message will include the switch reason only.")
+                .to_owned()
+        } else {
+            // All of it, as it is sent; a long one scrolls.
+            brief.to_owned()
+        };
+        div()
+            .id("handoff-preview-card")
+            .debug_selector(|| "handoff-preview-card".into())
+            .mb(px(6.))
+            .px(px(12.))
+            .py(px(8.))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(content(0.1))
+            .bg(content(0.04))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .text_size(px(12.))
+            .text_color(content(0.75))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(icon("response-handoff", 14.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(div().truncate().child(tr_fmt(
+                                "Handoff from {provider}",
+                                &[("provider", &Kind::from_id(&handoff.from).label())],
+                            )))
+                            .child(
+                                div()
+                                    .debug_selector(|| "handoff-reason-badge".into())
+                                    .flex_shrink_0()
+                                    .px(px(6.))
+                                    .py(px(1.))
+                                    .rounded(px(5.))
+                                    .bg(badge_bg)
+                                    .text_size(px(11.))
+                                    .text_color(badge_fg)
+                                    .child(reason_label),
+                            ),
+                    )
+                    // The text is about to be replaced while it is written.
+                    .when(!self.writing_handoff_summary(), |header| {
+                        header.child(
+                            tool_pill(
+                                "handoff-edit-toggle",
+                                if editing {
+                                    tr("Done")
+                                } else {
+                                    tr("Edit handoff brief")
+                                },
+                            )
+                            .debug_selector(|| "handoff-edit-toggle".into())
+                            .child(if editing { tr("Done") } else { tr("Edit") })
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
+                                    this.toggle_handoff_editor(window, cx);
+                                },
+                            )),
+                        )
+                    })
+                    .child(
+                        tool_pill("dismiss-handoff", tr("Dismiss handoff"))
+                            .debug_selector(|| "dismiss-handoff".into())
+                            .child(icon("close", 12.))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.dismiss_handoff(cx);
+                            })),
+                    ),
+            )
+            .child(if let Some((editor, _)) = &self.handoff_editor {
+                div()
+                    .debug_selector(|| "handoff-brief-editor".into())
+                    .px(px(8.))
+                    .py(px(6.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(content(0.14))
+                    .bg(content(0.03))
+                    .child(editor.clone())
+                    .into_any_element()
+            } else {
+                div()
+                    .id("handoff-brief-preview")
+                    .debug_selector(|| "handoff-brief-preview".into())
+                    .max_h(px(112.))
+                    .overflow_y_scroll()
+                    .text_size(px(11.5))
+                    .line_height(px(16.))
+                    .text_color(if brief.is_empty() {
+                        content(0.45)
+                    } else {
+                        content(0.65)
+                    })
+                    .child(preview)
+                    .into_any_element()
+            })
+            .children(self.handoff_summary_line(cx))
+            .into_any_element()
     }
     fn menu_is(&self, kind: ComposerMenu) -> bool {
         self.menu.as_ref().is_some_and(|open| open.kind == kind)
@@ -2936,6 +3187,7 @@ impl Conversation {
         }
         self.stopping = true;
         self.busy = false;
+        self.last_send_click = None;
         self.follow_ups.resuming = false;
         self.follow_ups.continuations.clear();
         self.notification_cancelled = true;
@@ -3056,40 +3308,16 @@ impl Conversation {
             .children(self.swarm_card.clone())
             .children(if self.is_remote() { None } else { self.usage_notice(false, cx) })
             .children(self.review_notice(cx))
+            .children(self.worktree_setup_notice(cx))
             .child(self.changes_shelf(window, cx))
             .child(self.background_shelf(window, cx))
             .child(self.message_queue(window, cx))
             .children(if self.is_remote() { None } else { self.auth_notice(cx) })
             .when(self.settings.worktree_removed,|d|d.child(div().mb_2().p_3().rounded_lg().border_1().border_color(content(0.1)).flex().items_center().gap_3().text_size(px(12.)).child(div().flex_1().child(tr("Worktree deleted. Select a branch or worktree to continue this conversation."))).child(tool_pill("reattach-worktree",tr("Select worktree")).child(tr("Select worktree")).on_click(cx.listener(|this,_,window,cx|this.open_git(GitMode::Worktree,window,cx))))))
-            .when_some(self.settings.handoff.clone(), |d, handoff| {
-                d.child(
-                    div()
-                        .mb(px(6.))
-                        .px(px(12.))
-                        .py(px(8.))
-                        .rounded(px(10.))
-                        .bg(content(0.05))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .text_size(px(12.))
-                        .text_color(content(0.7))
-                        .child(icon("response-handoff", 14.))
-                        .child(div().min_w_0().flex_1().child(tr_fmt(
-                            "Handoff from {provider} · Add your next instruction below",
-                            &[("provider", &Kind::from_id(&handoff.from).label())],
-                        )))
-                        .child(
-                            tool_pill("dismiss-handoff", tr("Dismiss handoff"))
-                                .child(icon("close", 12.))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.settings.handoff = None;
-                                    this.save_settings(cx);
-                                    cx.notify();
-                                })),
-                        ),
-                )
-            })
+            .when_some(
+                self.settings.handoff.clone().filter(|h| !h.dismissed),
+                |d, handoff| d.child(self.handoff_preview_card(&handoff, cx)),
+            )
             .when_some(self.git_picker.clone(), |d, picker| {
                 let anchor = if picker.read(cx).mode() == GitMode::Worktree {
                     self.workspace_anchor.clone()
@@ -3614,6 +3842,13 @@ impl Conversation {
                     return;
                 }
                 if busy {
+                    if event.click_count() > 1
+                        || this
+                            .last_send_click
+                            .is_some_and(|at| at.elapsed() < SEND_STOP_COOLDOWN)
+                    {
+                        return;
+                    }
                     this.stop(cx);
                 } else {
                     let modifiers = event.modifiers();
@@ -3622,6 +3857,7 @@ impl Conversation {
                     } else {
                         modifiers.control
                     };
+                    this.last_send_click = Some(Instant::now());
                     this.send_follow_up(alternate, cx);
                 }
             }))
@@ -4318,7 +4554,7 @@ impl Render for Conversation {
 }
 
 // The composer's `h-6.5` toolbar pills share `bg-selection` and its hover.
-fn tool_pill(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
+fn tool_pill(id: &'static str, label: impl Into<SharedString>) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .role(Role::Button)
@@ -5292,6 +5528,168 @@ mod menu_tests {
             .update(cx, |c, _, _| assert!(c.menu.is_none()))
             .unwrap();
         assert!(input_focused(window, cx));
+    }
+
+    #[gpui::test]
+    fn an_agent_picked_during_a_turn_is_shown_how_that_turn_ended(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        window
+            .update(cx, |view, _, cx| {
+                let row = |role: &str, text: &str| natsu_core::transcript::Row {
+                    role: role.into(),
+                    text: text.into(),
+                    first: true,
+                    sent_at: None,
+                };
+                let show =
+                    |view: &mut Conversation, reply: &str, cx: &mut Context<Conversation>| {
+                        let rows = vec![row("user", "Refactor"), row("assistant", reply)];
+                        view.transcript.update(cx, |v, cx| v.patch(0, rows, cx));
+                    };
+                let brief = |view: &Conversation| view.settings.handoff.clone().unwrap().brief;
+                view.summary.provider = "claude".into();
+                view.summary.has_messages = true;
+                view.busy = true;
+                show(view, "Starting", cx);
+                assert!(view.apply_model_pick(&ModelPicked(Kind::Codex, None), cx));
+                assert!(brief(view).contains("Starting"));
+
+                view.busy = false;
+                show(view, "All done", cx);
+                view.refresh_handoff(cx);
+                assert!(brief(view).contains("All done"));
+
+                view.settings.handoff.as_mut().unwrap().edited = true;
+                show(view, "Later", cx);
+                view.refresh_handoff(cx);
+                assert!(brief(view).contains("All done"), "the user's text stays");
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn handoff_preview_card_shows_reason_supports_editing_and_dismissal(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        window
+            .update(cx, |view, _, cx| {
+                view.summary.provider = "antigravity".into();
+                view.summary.provider_id = Some("agy-session".into());
+                view.summary.has_messages = true;
+                view.status = "⚠ Individual quota reached. Resets in 4h36m24s.".into();
+                view.transcript.update(cx, |transcript, cx| {
+                    transcript.patch(
+                        0,
+                        vec![
+                            natsu_core::transcript::Row {
+                                role: "user".into(),
+                                text: "Refactor quota handling".into(),
+                                first: true,
+                                sent_at: None,
+                            },
+                            natsu_core::transcript::Row {
+                                role: "assistant".into(),
+                                text: "Updated usage.rs with reset parser.".into(),
+                                first: true,
+                                sent_at: None,
+                            },
+                            natsu_core::transcript::Row {
+                                role: "error".into(),
+                                text: "⚠ Individual quota reached. Resets in 4h36m24s.".into(),
+                                first: true,
+                                sent_at: None,
+                            },
+                        ],
+                        cx,
+                    );
+                });
+                view.detect_usage_limit(cx);
+                assert!(
+                    view.settings.usage_limit.is_some(),
+                    "detect_usage_limit must arm usage_limit from transcript quota notice"
+                );
+                assert!(view.apply_model_pick(&ModelPicked(Kind::Codex, None), cx));
+                let pending = view
+                    .settings
+                    .pending_provider_switch
+                    .as_ref()
+                    .expect("pending switch must be armed");
+                assert_eq!(
+                    pending.reason,
+                    natsu_core::agent::SwitchReason::QuotaExhausted
+                );
+                let handoff = view
+                    .settings
+                    .handoff
+                    .as_ref()
+                    .expect("handoff brief must be initialized");
+                assert_eq!(
+                    handoff.reason,
+                    natsu_core::agent::SwitchReason::QuotaExhausted
+                );
+                assert!(
+                    handoff
+                        .brief
+                        .contains("Updated usage.rs with reset parser.")
+                );
+                assert!(!handoff.brief.contains("Individual quota reached"));
+                cx.notify();
+            })
+            .unwrap();
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.refresh().unwrap();
+        assert!(visual.debug_bounds("handoff-preview-card").is_some());
+        assert!(visual.debug_bounds("handoff-reason-badge").is_some());
+        // Heading, request, a blank line and the progress: none is cut off.
+        let preview = visual.debug_bounds("handoff-brief-preview").unwrap();
+        assert!(preview.size.height >= px(4. * 16.), "{preview:?}");
+        assert!(visual.debug_bounds("handoff-brief-editor").is_none());
+
+        // Toggle inline editor and edit the handoff brief.
+        window
+            .update(visual, |view, window, cx| {
+                view.toggle_handoff_editor(window, cx);
+                let (editor, _) = view
+                    .handoff_editor
+                    .as_ref()
+                    .expect("editor must open when toggled");
+                editor.update(cx, |input, cx| {
+                    input.set_text("Edited brief: continue with GPUI tests.".into(), cx);
+                });
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+        assert!(visual.debug_bounds("handoff-brief-editor").is_some());
+        window
+            .update(visual, |view, _, _| {
+                let handoff = view.settings.handoff.as_ref().unwrap();
+                assert_eq!(handoff.brief, "Edited brief: continue with GPUI tests.");
+                assert!(handoff.edited);
+            })
+            .unwrap();
+
+        // Closing the card sends no earlier work, and going back to the old
+        // agent still reopens its session.
+        window
+            .update(visual, |view, _, cx| {
+                view.dismiss_handoff(cx);
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+        assert!(visual.debug_bounds("handoff-preview-card").is_none());
+        window
+            .update(visual, |view, _, _| {
+                assert!(view.settings.handoff.as_ref().unwrap().dismissed);
+                assert!(view.handoff_editor.is_none());
+            })
+            .unwrap();
+        window
+            .update(visual, |view, _, cx| {
+                assert!(view.apply_model_pick(&ModelPicked(Kind::Antigravity, None), cx));
+                assert_eq!(view.summary.provider_id.as_deref(), Some("agy-session"));
+                assert!(view.settings.handoff.is_none());
+                assert!(view.settings.pending_provider_switch.is_none());
+            })
+            .unwrap();
     }
 }
 

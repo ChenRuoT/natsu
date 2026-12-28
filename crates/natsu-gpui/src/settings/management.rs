@@ -22,6 +22,8 @@ pub(super) struct Editor {
     pub base: String,
     pub existing: bool,
     pub delete_sessions: bool,
+    /// The cleanup commands failed, so the next try goes without them.
+    pub skip_cleanup: bool,
     pub busy: bool,
     pub error: Option<String>,
     pub editing: bool,
@@ -114,6 +116,7 @@ impl SettingsView {
             base: "HEAD".into(),
             existing: false,
             delete_sessions: false,
+            skip_cleanup: false,
             busy: false,
             error: None,
             editing: false,
@@ -206,6 +209,26 @@ impl SettingsView {
         }
         cx.notify();
     }
+    /// Nothing is deleted yet: show why and offer to delete it all the same.
+    pub(crate) fn worktree_cleanup_failed(&mut self, error: String, cx: &mut Context<Self>) {
+        if let Some(editor) = &mut self.management {
+            editor.skip_cleanup = true;
+        }
+        self.management_finished(Err(error), cx);
+    }
+    /// Remember that the user allowed exactly what `info` lists.
+    pub(super) fn allow_worktree_setup(
+        &mut self,
+        info: &natsu_core::worktree_hooks::WorktreeHookInspection,
+        cx: &mut Context<Self>,
+    ) {
+        let record = info.plan.approval();
+        natsu_core::worktree_hooks::set_trusted(&info.repo_key, record.clone());
+        let key = info.repo_key.clone();
+        self.update(cx, |p| {
+            p.worktree_hook_trust.insert(key, record);
+        });
+    }
     pub(super) fn submit_management(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = &mut self.management else {
             return;
@@ -240,6 +263,7 @@ impl SettingsView {
                 cwd,
                 path: tree.tree.path,
                 delete_sessions: editor.delete_sessions,
+                skip_cleanup: editor.skip_cleanup,
             });
             cx.notify();
             return;
@@ -272,7 +296,11 @@ impl SettingsView {
         .detach();
         cx.notify();
     }
-    pub(super) fn management_form(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn management_form(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(e) = &self.management else {
             return div().into_any_element();
         };
@@ -288,6 +316,7 @@ impl SettingsView {
         let existing = e.existing;
         let base = e.base.clone();
         let deleting = e.delete_sessions;
+        let skip_cleanup = e.skip_cleanup;
         let editing = e.editing;
         let inspection = e.inspection.clone();
         let mut rows = Vec::new();
@@ -556,6 +585,11 @@ impl SettingsView {
                         },
                     ));
                 }
+                if let Some(info) = &self.discovery.worktrees.hook_info
+                    && info.trust_status.needs_approval()
+                {
+                    rows.push(super::pages::worktree_setup::request(info));
+                }
                 rows.push(note(tr_fmt(
                     "Created in {folder}",
                     &[("folder", &self.discovery.worktrees.default_root.display())],
@@ -614,6 +648,17 @@ impl SettingsView {
                         &[("count", &tree.unpushed)],
                     ));
                 }
+                if let Some(info) = &self.discovery.worktrees.hook_info
+                    && !info.plan.config.cleanup.is_empty()
+                {
+                    consequences = consequences.child(if skip_cleanup {
+                        tr("The cleanup commands are skipped this time.")
+                    } else if info.cleanup_trusted {
+                        tr("This repository's cleanup commands run first.")
+                    } else {
+                        tr("This repository's cleanup commands won't run, because you haven't allowed them.")
+                    });
+                }
                 rows.push(consequences.into_any_element());
                 if count > 0 {
                     rows.push(
@@ -645,6 +690,20 @@ impl SettingsView {
                     );
                 }
             }
+        }
+        if matches!(target, Target::Worktree) {
+            // The list to allow can be long. It scrolls between the title and
+            // the buttons, which stay in the window.
+            let height = (window.viewport_size().height - px(220.)).max(px(96.));
+            let form = div()
+                .id("worktree-form")
+                .max_h(height)
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .children(rows.into_iter().map(|row| div().flex_shrink_0().child(row)));
+            rows = vec![form.into_any_element()];
         }
         if let Some(error) = error {
             rows.push(
@@ -721,6 +780,12 @@ impl SettingsView {
                 );
             }
         }
+        let setup = matches!(target, Target::Worktree)
+            .then(|| self.discovery.worktrees.hook_info.clone())
+            .flatten();
+        let unapproved = setup
+            .clone()
+            .filter(|info| info.trust_status.needs_approval());
         let label = match target {
             Target::Cli(_) => tr("Save path"),
             Target::Mcp => {
@@ -737,7 +802,22 @@ impl SettingsView {
                     tr("Create skill")
                 }
             }
-            Target::Worktree => tr("Create worktree"),
+            Target::Worktree => {
+                if busy {
+                    if setup.is_some_and(|info| {
+                        info.trust_status == natsu_core::worktree_hooks::TrustStatus::Trusted
+                            && !info.plan.config.setup.is_empty()
+                    }) {
+                        tr("Running worktree setup…")
+                    } else {
+                        tr("Creating…")
+                    }
+                } else if unapproved.is_some() {
+                    tr("Create without setup")
+                } else {
+                    tr("Create worktree")
+                }
+            }
             Target::ResetMono(_) => {
                 if busy {
                     tr("Resetting…")
@@ -746,32 +826,60 @@ impl SettingsView {
                 }
             }
             Target::DeleteTree(_) => {
-                if deleting {
+                if skip_cleanup {
+                    tr("Delete anyway")
+                } else if deleting {
                     tr("Delete worktree and sessions")
                 } else {
                     tr("Delete worktree")
                 }
             }
         };
-        actions = actions
-            .child(
-                crate::modal::disabled(
-                    crate::modal::ghost_button("cancel-management", tr("Cancel")),
-                    busy,
-                )
-                .on_click(cx.listener(|this, _, window, cx| this.close_management(window, cx))),
+        actions = actions.child(
+            crate::modal::disabled(
+                crate::modal::ghost_button("cancel-management", tr("Cancel")),
+                busy,
             )
-            .child(
-                crate::modal::disabled(
-                    if matches!(target, Target::DeleteTree(_) | Target::ResetMono(_)) {
-                        crate::modal::danger_button("submit-management", label)
-                    } else {
-                        crate::modal::primary_button("submit-management", label)
-                    },
+            .on_click(cx.listener(|this, _, window, cx| this.close_management(window, cx))),
+        );
+        if let Some(info) = unapproved {
+            actions = actions.child(
+                secondary_button(
+                    "allow-and-create-worktree",
+                    tr("Allow and create"),
+                    false,
                     busy,
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.submit_management(cx))),
+                .debug_selector(|| "allow-and-create-worktree".into())
+                .child(tr("Allow and create"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    // Without a name nothing is created, so nothing is allowed.
+                    if this
+                        .management
+                        .as_ref()
+                        .is_none_or(|e| e.busy || e.name.read(cx).content.trim().is_empty())
+                    {
+                        return;
+                    }
+                    this.allow_worktree_setup(&info, cx);
+                    if let Some(info) = this.discovery.worktrees.hook_info.as_mut() {
+                        info.trust_status = natsu_core::worktree_hooks::TrustStatus::Trusted;
+                    }
+                    this.submit_management(cx);
+                })),
             );
+        }
+        actions = actions.child(
+            crate::modal::disabled(
+                if matches!(target, Target::DeleteTree(_) | Target::ResetMono(_)) {
+                    crate::modal::danger_button("submit-management", label)
+                } else {
+                    crate::modal::primary_button("submit-management", label)
+                },
+                busy,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.submit_management(cx))),
+        );
         rows.push(actions.into_any_element());
         div()
             .flex()
@@ -799,7 +907,7 @@ impl SettingsView {
             }
             _ => String::new(),
         };
-        let form = self.management_form(cx);
+        let form = self.management_form(window, cx);
         if let Target::Cli(kind) = target {
             let slot = self
                 .binary_anchors

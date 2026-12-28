@@ -334,6 +334,72 @@ fn parse_github_work_item_details(json: &str) -> Result<GitHubWorkItemDetails, S
     })
 }
 
+/// What a merged pull request was made of, for `merged_worktree`.
+pub(super) fn git_github_merged_pr_for(
+    root: &Path,
+    repo: &str,
+    number: i64,
+) -> Result<crate::merged_worktree::MergedPr, String> {
+    if number <= 0 {
+        return Err("Invalid pull request number".into());
+    }
+    let (owner, name) = split_github_repo(repo)?;
+    let repo = format!("{owner}/{name}");
+    let json = gh_checked(
+        root,
+        &[
+            "pr",
+            "view",
+            &number.to_string(),
+            "--repo",
+            &repo,
+            "--json",
+            "baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner,commits",
+        ],
+    )?;
+    parse_github_merged_pr(&json, repo, number)
+}
+
+fn parse_github_merged_pr(
+    json: &str,
+    repo: String,
+    number: i64,
+) -> Result<crate::merged_worktree::MergedPr, String> {
+    #[derive(Deserialize)]
+    struct Commit {
+        oid: String,
+    }
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Named {
+        name: String,
+        login: String,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Row {
+        base_ref_name: String,
+        head_ref_name: String,
+        head_ref_oid: String,
+        // Null once a fork was deleted.
+        head_repository: Option<Named>,
+        head_repository_owner: Option<Named>,
+        commits: Vec<Commit>,
+    }
+    let row: Row = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    let owner = row.head_repository_owner.unwrap_or_default().login;
+    let name = row.head_repository.unwrap_or_default().name;
+    Ok(crate::merged_worktree::MergedPr {
+        number,
+        repo,
+        head_repo: format!("{owner}/{name}"),
+        branch: row.head_ref_name,
+        base: row.base_ref_name,
+        head: row.head_ref_oid,
+        commits: row.commits.into_iter().map(|commit| commit.oid).collect(),
+    })
+}
+
 const GITHUB_ISSUE_THREAD_QUERY: &str = r#"
 query InboxIssueThread($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
@@ -1347,5 +1413,23 @@ fn git_diff_full_context(root: &Path, base: &str, head: &str) -> Result<(String,
         Ok((String::new(), true))
     } else {
         Ok((output, false))
+    }
+}
+
+#[cfg(test)]
+mod merged_pr_tests {
+    use super::*;
+
+    #[test]
+    fn a_merged_pull_request_keeps_its_head_commits_and_repository() {
+        let json = r#"{"baseRefName":"main","commits":[{"oid":"a1","messageHeadline":"One"},{"oid":"b2"}],
+            "headRefName":"fix","headRefOid":"b2","headRepository":{"id":"R","name":"app"},
+            "headRepositoryOwner":{"id":"U","login":"someone"}}"#;
+        let pr = parse_github_merged_pr(json, "team/app".into(), 7).unwrap();
+        assert_eq!(pr.head_repo, "someone/app");
+        assert_eq!((pr.head.as_str(), pr.branch.as_str()), ("b2", "fix"));
+        assert_eq!(pr.commits, ["a1", "b2"]);
+        let gone = json.replace(r#"{"id":"R","name":"app"}"#, "null");
+        assert!(parse_github_merged_pr(&gone, "team/app".into(), 7).is_ok());
     }
 }
