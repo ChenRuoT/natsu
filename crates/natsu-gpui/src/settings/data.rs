@@ -43,6 +43,7 @@ pub(super) struct ResultTrees {
     pub default_root: PathBuf,
     pub main: String,
     pub error: Option<String>,
+    pub hook_info: Option<natsu_core::worktree_hooks::WorktreeHookInspection>,
 }
 pub(super) fn discover(cwd: &str) -> Discovery {
     // Taken before resolving, so a provider invalidated, retried or rescanned
@@ -102,6 +103,9 @@ pub(super) fn discover(cwd: &str) -> Discovery {
                     data.worktrees.main = main.path.clone();
                     data.worktrees.default_root =
                         natsu_core::worktree_management::default_root(Path::new(&main.path));
+                    data.worktrees.hook_info = Some(natsu_core::worktree_hooks::inspect_repo(
+                        Path::new(&main.path),
+                    ));
                 }
                 data.worktrees.branches = s.branches;
                 data.worktrees.trees = s

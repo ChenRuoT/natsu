@@ -60,10 +60,13 @@ pub fn check(cwd: &Path, path: &Path) -> Result<crate::git::Worktree, String> {
     }
     Ok(tree)
 }
+/// The cleanup commands of the repository are a step of their own before this
+/// (`worktree_hooks::run_cleanup`), so their failure never blocks a removal.
 pub fn remove(cwd: &Path, path: &Path) -> Result<(), String> {
     let tree = check(cwd, path)?;
     crate::provider::discard_worktree(Path::new(&tree.path));
     let target = Path::new(&tree.path);
+    crate::worktree_hooks::unlink_worktree_links(target)?;
     match crate::git::git(cwd, &["worktree", "remove", "--force", "--", &tree.path]) {
         Ok(_) => Ok(()),
         Err(error) => settle_failed_removal(cwd, target, error, &RETRY_DELAYS),
@@ -95,6 +98,7 @@ fn settle_failed_removal(
         match find_registered(cwd, target) {
             // Git already forgot it; only the folder is left behind.
             Ok(None) => {
+                let _ = crate::worktree_hooks::unlink_worktree_links(target);
                 let _ = std::fs::remove_dir_all(target);
             }
             Ok(Some(tree)) => {

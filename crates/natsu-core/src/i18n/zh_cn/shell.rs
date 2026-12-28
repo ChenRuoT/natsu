@@ -389,6 +389,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Add action", "添加操作"),
     ("Agent details: {title}", "Agent 详情：{title}"),
     ("An orchestration is already using this checkout.", "已有编排正在使用此检出。"),
+    ("Failed: {title}", "失败：{title}"),
+    ("{provider} failed", "{provider} 运行失败"),
     ("Approve: {label}", "批准：{label}"),
     ("Archived", "已归档"),
     ("Assignment scope escapes the checkout: {file}", "分配范围超出检出范围：{file}"),

@@ -14,6 +14,7 @@ mod monos;
 mod providers;
 mod skills;
 mod statistics;
+pub(super) mod worktree_setup;
 mod worktrees;
 
 pub(super) use appearance::parse_hex;

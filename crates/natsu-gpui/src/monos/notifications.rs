@@ -10,7 +10,8 @@ pub(crate) struct NotificationFinished {
     pub summary: Session,
     pub body: String,
     pub habit: bool,
-    pub was_cancelled: bool,
+    /// `None` when it was stopped.
+    pub outcome: Option<crate::session_mark::Outcome>,
 }
 impl EventEmitter<NotificationFinished> for Monos {}
 

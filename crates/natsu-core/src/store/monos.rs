@@ -128,6 +128,68 @@ impl Store {
             .optional()
             .map_err(|e| e.to_string())
     }
+    fn mono_block_source(&self, original: &str) -> Result<&'static str, String> {
+        let indexed = super::shared::has_table(&self.conn, "mono_transcripts")?
+            && self
+                .conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM mono_transcripts WHERE session_id=?1)",
+                    [original],
+                    |r| r.get::<_, bool>(0),
+                )
+                .map_err(|e| e.to_string())?;
+        // Return only references and confirmed app receipts from SQLite. A Mono
+        // can have megabytes of prose/tools; none of that crosses this boundary.
+        Ok(if indexed {
+            "SELECT block_json AS block,seq FROM mono_blocks WHERE session_id=?1"
+        } else {
+            "SELECT value AS block,key AS seq FROM sessions,json_each(sessions.blocks_json) WHERE sessions.id=?1"
+        })
+    }
+
+    /// Recover accepted native starts for statistics only. A receipt must
+    /// never grant the caller permission to control the referenced session.
+    pub fn mono_contribution_starts(&self, caller: i64) -> Result<Vec<i64>, String> {
+        let Some(shared) = &self.shared else {
+            return Ok(Vec::new());
+        };
+        let Some(summary) = self.mono_session(caller)? else {
+            return Ok(Vec::new());
+        };
+        // The dashboard refreshes every 30 seconds. Avoid rereading unchanged
+        // historical transcripts for each Mono, especially long habit sessions.
+        if let Some((revision, ids)) = shared.contribution_starts.borrow().get(&caller) {
+            if *revision == summary.updated_at {
+                return Ok(ids.clone());
+            }
+        }
+        let original = self.persisted_session_id(caller)?;
+        let source = self.mono_block_source(&original)?;
+        let mut stmt = self
+            .conn
+            .prepare(&format!(
+                "SELECT block FROM ({source}) WHERE instr(block,'sessions.start')>0
+             AND instr(block,'sessionId')>0 AND json_extract(block,'$.role')='tool'"
+            ))
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([original], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        let mut starts = Vec::new();
+        for row in rows {
+            let block = serde_json::from_str(&row.map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+            if let Some(id) = crate::mono::work::native_start(&block) {
+                starts.push(id);
+            }
+        }
+        shared
+            .contribution_starts
+            .borrow_mut()
+            .insert(caller, (summary.updated_at, starts.clone()));
+        Ok(starts)
+    }
+
     /// Metadata comes from the saved conversation, in both indexed Mono history
     /// and older sessions.blocks_json. No provider rollout is opened here.
     pub fn mono_work(&self, id: i64) -> Result<Option<crate::mono::Work>, String> {
@@ -135,22 +197,7 @@ impl Store {
             return Ok(None);
         }
         let original = self.persisted_session_id(id)?;
-        let indexed = super::shared::has_table(&self.conn, "mono_transcripts")?
-            && self
-                .conn
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM mono_transcripts WHERE session_id=?1)",
-                    [&original],
-                    |r| r.get::<_, bool>(0),
-                )
-                .map_err(|e| e.to_string())?;
-        // Return only references and confirmed app receipts from SQLite. A Mono
-        // can have megabytes of prose/tools; none of that crosses this boundary.
-        let source = if indexed {
-            "SELECT block_json AS block,seq FROM mono_blocks WHERE session_id=?1"
-        } else {
-            "SELECT value AS block,key AS seq FROM sessions,json_each(sessions.blocks_json) WHERE sessions.id=?1"
-        };
+        let source = self.mono_block_source(&original)?;
         let query = format!(
             r#"SELECT json_object('id',json_extract(block,'$.id'),'role',json_extract(block,'$.role'),
             'artifactCards',json_extract(block,'$.artifactCards'),'monoSpawnedSessions',json_extract(block,'$.monoSpawnedSessions'),
@@ -318,7 +365,13 @@ mod tests {
             let child_id = store.persisted_session_id(child.id).unwrap();
             let blocks = json!([
                 {"id":"user","role":"user","text":"Write it","artifactCards":[{"id":"existing-artifact","kind":"html","title":"Original title","summary":"Overview"}],"monoSpawnedSessions":[{"sessionId":child_id,"cwd":"/old-project","title":"Launch title","harness":"claude","model":"opus"}]},
-                {"id":"assistant","role":"assistant","text":"Done"}
+                {"id":"assistant","role":"assistant","text":"Done"},
+                {"id":"start","role":"tool","tool":{"status":"completed","nativeName":"MCP Tool app",
+                    "nativeInput":json!({"Arguments":{"action":"sessions.start"}}).to_string(),
+                    "detail":json!({"ok":true,"result":{"sessionId":child.id,"accepted":true}}).to_string()}},
+                {"id":"send","role":"tool","tool":{"status":"completed","nativeName":"mcp__natsu_app__app",
+                    "nativeInput":json!({"action":"sessions.send","input":{"prompt":"sessions.start"}}).to_string(),
+                    "detail":json!({"ok":true,"result":{"sessionId":123,"accepted":true}}).to_string()}}
             ]);
             store.conn.execute("INSERT INTO notes(id,slug,title,body,tags_json,created_at,updated_at,content_kind,artifact_kind) VALUES('existing-artifact','existing-artifact','Saved title','<h1>Actual HTML</h1>','[]',10,20,'artifact','html')", []).unwrap();
             if indexed {
@@ -350,6 +403,10 @@ mod tests {
                     .unwrap();
             }
             let before = store.shared_blocks(mono.id).unwrap();
+            assert_eq!(
+                store.mono_contribution_starts(mono.id).unwrap(),
+                vec![child.id]
+            );
             let (documents, launches) = store.mono_work(mono.id).unwrap().unwrap();
             assert_eq!(documents.len(), 1);
             assert_eq!(documents[0].title, "Saved title");
