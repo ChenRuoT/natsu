@@ -278,6 +278,12 @@ fn desktop_sidebar_recovers_only_hidden_launches_of_listed_callers_without_histo
     drop(store);
     let original = std::fs::read(&path).unwrap();
     let store = Store::read_natsu(&path).unwrap();
+    let child = handle("app-mono-conversation-task");
+    assert!(!store.started_links().unwrap().contains_key(&child));
+    assert_eq!(
+        store.contribution_links().unwrap()[&child],
+        handle("mono-conversation")
+    );
     let sessions = store.sessions().unwrap();
     let ids: HashSet<_> = sessions
         .iter()
