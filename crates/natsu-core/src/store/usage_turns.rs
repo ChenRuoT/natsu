@@ -320,6 +320,58 @@ mod tests {
     }
 
     #[test]
+    fn turns_are_the_same_without_the_updated_at_index() {
+        let turn = |id: &str, at: i64| {
+            json!({"id":id,"role":"user","startedAt":at,"turnModel":{"harness":"codex","id":"codex:gpt"},
+                "turnMetrics":{"inputTokens":7}})
+        };
+        // Sessions saved at the same moment keep their order either way.
+        let (_dir, store) = store_with(&[
+            (
+                "z",
+                "codex",
+                5_000,
+                json!([turn("z1", 3_000), turn("z0", 10)]),
+            ),
+            ("mono-b", "codex", 5_000, json!([])),
+            ("a", "claude", 5_000, json!([turn("a1", 4_000)])),
+            ("newer", "codex", 9_000, json!([turn("n1", 2_000)])),
+            ("mono-a", "claude", 4_000, json!([])),
+            ("old", "codex", 900, json!([turn("o1", 2_000)])),
+        ]);
+        store
+            .conn
+            .execute_batch(include_str!("shared/mono_schema.sql"))
+            .unwrap();
+        for (session, id) in [("mono-b", "b1"), ("mono-a", "m1"), ("old", "o2")] {
+            store
+                .conn
+                .execute("INSERT INTO mono_transcripts VALUES(?1)", [session])
+                .unwrap();
+            store
+                .conn
+                .execute(
+                    "INSERT INTO mono_blocks(session_id,seq,block_id,block_json,search_text,is_user,is_draft)
+                     VALUES(?1,1,?2,?3,'',1,0)",
+                    rusqlite::params![session, id, turn(id, 2_000).to_string()],
+                )
+                .unwrap();
+        }
+        let indexed: Vec<_> = [0, 1_000, 4_500, 9_001]
+            .map(|since| format!("{:?}", store.usage_turns(since).unwrap()))
+            .into();
+        assert!(indexed[1].contains("m1") && !indexed[1].contains("o1"));
+        store
+            .conn
+            .execute_batch("DROP INDEX sessions_updated_at_idx")
+            .unwrap();
+        let scanned: Vec<_> = [0, 1_000, 4_500, 9_001]
+            .map(|since| format!("{:?}", store.usage_turns(since).unwrap()))
+            .into();
+        assert_eq!(scanned, indexed);
+    }
+
+    #[test]
     fn query_plan_uses_updated_at_and_mono_blocks_user_indexes_without_analyze() {
         let (_dir, store) = store_with(&[]);
         store

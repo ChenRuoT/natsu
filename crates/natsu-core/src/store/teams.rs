@@ -120,9 +120,6 @@ pub(super) fn ensure_shared_schema(
     if COVER_COLUMNS.iter().all(|column| columns.contains(*column)) {
         sql(tx.execute_batch(COVER_INDEX))?;
     }
-    if columns.contains("updated_at") {
-        sql(tx.execute_batch(UPDATED_AT_INDEX))?;
-    }
     // Older native seeds created the index the desktop app drops at v8.
     sql(tx.execute_batch("DROP INDEX IF EXISTS sessions_cwd_updated_idx;"))?;
     if !indexed {
@@ -131,7 +128,24 @@ pub(super) fn ensure_shared_schema(
         // existed. Creating the table here must not skip it.
         sql(index_history(&tx))?;
     }
-    sql(tx.commit())
+    sql(tx.commit())?;
+    if columns.contains("updated_at") {
+        if let Err(error) = create_updated_at_index(conn) {
+            eprintln!("Statistics stay slower until the next launch adds their index: {error}");
+        }
+    }
+    Ok(())
+}
+
+/// The index only saves time, so a failure must not keep the database closed.
+/// It runs on its own, after the required schema is committed, and does not
+/// wait for another connection's write: the next open tries again.
+fn create_updated_at_index(conn: &Connection) -> rusqlite::Result<()> {
+    let wait: u32 = conn.query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
+    conn.busy_timeout(std::time::Duration::ZERO)?;
+    let created = conn.execute_batch(UPDATED_AT_INDEX);
+    conn.busy_timeout(std::time::Duration::from_millis(wait.into()))?;
+    created
 }
 
 /// Native prototype databases keep the same tables beside native_*.

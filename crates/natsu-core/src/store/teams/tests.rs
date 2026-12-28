@@ -250,6 +250,49 @@ fn fresh_and_existing_v19_databases_have_sessions_updated_at_idx() {
     assert_eq!(versions(&conn), vec![(19, 0)]);
 }
 
+#[test]
+fn a_locked_database_opens_without_the_statistics_index_and_gains_it_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("natsu.db");
+    drop(Store::open_natsu(&path).unwrap());
+    // As an earlier version left it: everything but the new index.
+    let writer = Connection::open(&path).unwrap();
+    writer
+        .execute_batch("DROP INDEX sessions_updated_at_idx; BEGIN IMMEDIATE;")
+        .unwrap();
+
+    let started = std::time::Instant::now();
+    let store = Store::open_natsu(&path).unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(4));
+    assert!(!session_indexes(&store.conn).contains("sessions_updated_at_idx"));
+    assert!(store.usage_turns(0).unwrap().is_empty());
+    let wait: i64 = store
+        .conn
+        .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(wait, 5_000, "other writes still wait for a lock");
+    drop(store);
+
+    writer.execute_batch("COMMIT;").unwrap();
+    let store = Store::open_natsu(&path).unwrap();
+    assert!(session_indexes(&store.conn).contains("sessions_updated_at_idx"));
+}
+
+#[test]
+fn a_failed_required_migration_still_refuses_to_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("natsu.db");
+    drop(Store::open_natsu(&path).unwrap());
+    let writer = Connection::open(&path).unwrap();
+    writer
+        .execute_batch("DROP TABLE swarm_runs; BEGIN IMMEDIATE;")
+        .unwrap();
+    let error = Store::open_natsu(&path).err().unwrap();
+    assert!(error.contains("locked"), "{error}");
+    writer.execute_batch("COMMIT;").unwrap();
+    assert!(objects(&Store::open_natsu(&path).unwrap().conn).contains("swarm_runs"));
+}
+
 fn swarm(id: &str, lead: &str, members: Value) -> String {
     json!({"version":1,"id":id,"leadId":lead,"status":"active","members":members}).to_string()
 }
