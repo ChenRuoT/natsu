@@ -25,6 +25,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 /// Only the UI handle and configuration exist until a message or explicit
@@ -46,7 +47,7 @@ pub(super) struct Shared {
     /// Compact per-block metadata for indexed windows, guarded by SQLite
     /// `PRAGMA data_version` and connection change counts. Never stores JSON
     /// payloads, preserving the single-block streaming memory bound.
-    indexed_windows: RefCell<HashMap<i64, IndexedWindowState>>,
+    indexed_windows: RefCell<HashMap<i64, Arc<IndexedWindowState>>>,
     /// Chats whose rows this store may have numbered from their first block.
     /// Indexing one of these must keep that numbering.
     numbered: RefCell<HashSet<i64>>,
@@ -68,6 +69,48 @@ impl Shared {
     #[cfg(test)]
     pub(super) fn extras_db(&self) -> Option<&Connection> {
         self.extras_db.as_ref()
+    }
+}
+
+/// Reading or converting a chat inside a transaction updates what this store
+/// remembers about its blocks. If the transaction does not commit, that memory
+/// describes data that was never saved, and every later save would be refused
+/// as an edit from another window. So it is put back unless `keep` is called.
+pub(super) struct ChatCacheRollback<'a> {
+    shared: &'a Shared,
+    windows: HashMap<i64, Window>,
+    indexed_windows: HashMap<i64, Arc<IndexedWindowState>>,
+    numbered: HashSet<i64>,
+    committed: bool,
+}
+impl<'a> ChatCacheRollback<'a> {
+    pub(super) fn new(shared: &'a Shared) -> Self {
+        Self {
+            shared,
+            windows: shared.windows.borrow().clone(),
+            indexed_windows: shared.indexed_windows.borrow().clone(),
+            numbered: shared.numbered.borrow().clone(),
+            committed: false,
+        }
+    }
+    /// The transaction committed.
+    pub(super) fn keep(mut self) {
+        self.committed = true;
+    }
+}
+impl Drop for ChatCacheRollback<'_> {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.shared
+                .windows
+                .replace(std::mem::take(&mut self.windows));
+            self.shared
+                .indexed_windows
+                .replace(std::mem::take(&mut self.indexed_windows));
+            self.shared
+                .numbered
+                .replace(std::mem::take(&mut self.numbered));
+        }
     }
 }
 
@@ -1009,6 +1052,8 @@ impl Store {
             self.shared_save_agent_preferences(id, settings)?;
         }
         sql(tx.commit())?;
+        #[cfg(test)]
+        after_commit();
         self.new_chats().borrow_mut().remove(&id);
         Ok(())
     }
@@ -1265,6 +1310,8 @@ impl Store {
             return Ok(());
         }
         self.shared_writable()?;
+        let shared = self.shared.as_ref().unwrap();
+        let cache = ChatCacheRollback::new(shared);
         let tx = sql(self.conn.unchecked_transaction())?;
         let mut blocks = self.shared_blocks(id)?;
         if !self.shared_revision_matches(id, &blocks) {
@@ -1275,8 +1322,8 @@ impl Store {
             self.shared_store_blocks(id, &blocks)?;
         }
         sql(tx.commit())?;
+        cache.keep();
         if changed {
-            let shared = self.shared.as_ref().unwrap();
             shared
                 .snapshots
                 .borrow_mut()
@@ -1475,23 +1522,24 @@ impl Store {
             .get(&id)
             .is_none_or(|old| old.matches(blocks))
     }
+    /// A commit of our own leaves `data_version` as the transaction read it, so
+    /// chats that were current before the write still are. Never read it again
+    /// for this: another connection may have committed since, unseen.
     fn shared_advance_cached_versions(
         &self,
         written_id: i64,
-        before_dv: i64,
+        data_version: i64,
         before_changes: u64,
-        after_dv: i64,
         after_changes: u64,
     ) {
         let shared = self.shared.as_ref().unwrap();
         let mut states = shared.indexed_windows.borrow_mut();
         for (&other_id, other) in states.iter_mut() {
             if other_id != written_id
-                && other.data_version == before_dv
+                && other.data_version == data_version
                 && other.total_changes == before_changes
             {
-                other.data_version = after_dv;
-                other.total_changes = after_changes;
+                Arc::make_mut(other).total_changes = after_changes;
             }
         }
     }
@@ -1511,12 +1559,16 @@ impl Store {
                     .snapshots
                     .borrow()
                     .get(&id)
-                    .is_none_or(|old| old.matches(&values));
+                    .is_some_and(|old| old.matches(&values));
+                // Without a loaded revision there is nothing to guard yet.
                 if matches_snapshot {
                     if let Ok(state) =
                         IndexedWindowState::from_loaded(from, data_version, total_changes, &loaded)
                     {
-                        shared.indexed_windows.borrow_mut().insert(id, state);
+                        shared
+                            .indexed_windows
+                            .borrow_mut()
+                            .insert(id, Arc::new(state));
                     }
                 }
                 return Ok(values);
@@ -1663,12 +1715,12 @@ impl Store {
                 .insert(id, HistoryRevision(digest.finalize().into()));
             shared.indexed_windows.borrow_mut().insert(
                 id,
-                IndexedWindowState {
+                Arc::new(IndexedWindowState {
                     from,
                     data_version,
                     total_changes,
                     blocks: meta_blocks,
-                },
+                }),
             );
             return Ok(Transcript { rows });
         }
@@ -1682,16 +1734,12 @@ impl Store {
             .insert(id, HistoryRevision::of(&blocks));
         Ok(Transcript { rows })
     }
+    /// Runs inside the caller's transaction. The caller refreshes what this
+    /// store remembers about the chat, once that transaction commits.
     pub(super) fn shared_store_blocks(&self, id: i64, blocks: &[Value]) -> Result<(), String> {
         let original = self.persisted_session_id(id)?;
         let (has_user, draft) = if let Some(from) = self.shared_window(id, &original)? {
             self.shared_store_indexed_blocks(&original, from, blocks)?;
-            self.shared
-                .as_ref()
-                .unwrap()
-                .indexed_windows
-                .borrow_mut()
-                .remove(&id);
             self.shared_indexed_user_flags(&original)?
         } else {
             let raw = encode(&blocks)?;
@@ -1926,17 +1974,6 @@ impl Store {
                 ],
             )?;
             let next_queue = self.shared_finish_write_metadata(id, &original, rows, message_id)?;
-            self.commit_chat_write(id, tx)?;
-            if let Some(queue) = next_queue {
-                self.shared
-                    .as_ref()
-                    .unwrap()
-                    .queues
-                    .borrow_mut()
-                    .insert(id, queue);
-            }
-            let post_dv = self.shared_data_version()?;
-            let post_changes = self.conn.total_changes();
             let mut new_tail_meta = Vec::with_capacity(next_tail.len());
             let mut row_start = tail_row_offset;
             for (block, seq) in next_tail.iter().zip(stored_seqs) {
@@ -1945,28 +1982,27 @@ impl Store {
                 row_start += meta.row_len;
                 new_tail_meta.push(meta);
             }
-            {
-                let shared = self.shared.as_ref().unwrap();
-                let mut states = shared.indexed_windows.borrow_mut();
-                if let Some(state) = states.get_mut(&id) {
-                    state.blocks.truncate(tail_ix);
-                    state.blocks.extend(new_tail_meta);
-                    state.data_version = post_dv;
-                    state.total_changes = post_changes;
-                }
+            self.commit_chat_write(id, tx)?;
+            // Saved: nothing below may fail, or read the database again.
+            let after_changes = self.conn.total_changes();
+            let shared = self.shared.as_ref().unwrap();
+            if let Some(queue) = next_queue {
+                shared.queues.borrow_mut().insert(id, queue);
             }
-            self.shared_advance_cached_versions(
-                id,
-                data_version,
-                before_changes,
-                post_dv,
-                post_changes,
-            );
+            if let Some(state) = shared.indexed_windows.borrow_mut().get_mut(&id) {
+                let state = Arc::make_mut(state);
+                state.blocks.truncate(tail_ix);
+                state.blocks.extend(new_tail_meta);
+                state.total_changes = after_changes;
+            }
+            self.shared_advance_cached_versions(id, data_version, before_changes, after_changes);
             return Ok(());
         }
 
         // Fallback / blob path: read full window (single pass if indexed) and
         // verify revision before merging.
+        let shared = self.shared.as_ref().unwrap();
+        let cache = ChatCacheRollback::new(shared);
         let indexed_from = self.shared_window(id, &original)?;
         let (loaded_indexed, current) = if let Some(from) = indexed_from {
             let loaded = self.shared_indexed_blocks_with_meta(&original, from, i64::MAX)?;
@@ -2008,51 +2044,42 @@ impl Store {
             Some((from, seqs))
         } else {
             self.shared_store_blocks(id, &next)?;
-            self.shared
-                .as_ref()
-                .unwrap()
-                .windows
-                .borrow()
-                .get(&id)
-                .map(|w| (w.from, (1..=next.len() as i64).collect()))
+            // Growing past the limit just moved the blob into rows, numbered
+            // from its first block.
+            self.shared_indexed(&original)?
+                .then(|| (0, (1..=next.len() as i64).collect()))
         };
+        let state = stored_seqs
+            .map(|(from, seqs): (i64, Vec<i64>)| {
+                IndexedWindowState::from_blocks_with_seqs(
+                    from,
+                    data_version,
+                    before_changes,
+                    &next,
+                    &seqs,
+                )
+            })
+            .transpose()?;
         let next_queue = self.shared_finish_write_metadata(id, &original, rows, message_id)?;
         self.commit_chat_write(id, tx)?;
+        // Saved: nothing below may fail, or read the database again.
+        cache.keep();
+        let after_changes = self.conn.total_changes();
         if let Some(queue) = next_queue {
-            self.shared
-                .as_ref()
-                .unwrap()
-                .queues
-                .borrow_mut()
-                .insert(id, queue);
+            shared.queues.borrow_mut().insert(id, queue);
         }
-        self.shared
-            .as_ref()
-            .unwrap()
+        shared
             .snapshots
             .borrow_mut()
             .insert(id, HistoryRevision::of(&next));
-        let post_dv = self.shared_data_version()?;
-        let post_changes = self.conn.total_changes();
-        if let Some((from, seqs)) = stored_seqs {
-            if let Ok(state) =
-                IndexedWindowState::from_blocks_with_seqs(from, post_dv, post_changes, &next, &seqs)
-            {
-                self.shared
-                    .as_ref()
-                    .unwrap()
-                    .indexed_windows
-                    .borrow_mut()
-                    .insert(id, state);
-            }
+        if let Some(mut state) = state {
+            state.total_changes = after_changes;
+            shared
+                .indexed_windows
+                .borrow_mut()
+                .insert(id, Arc::new(state));
         }
-        self.shared_advance_cached_versions(
-            id,
-            data_version,
-            before_changes,
-            post_dv,
-            post_changes,
-        );
+        self.shared_advance_cached_versions(id, data_version, before_changes, after_changes);
         // The source appRequestId is the durable, transactional receipt.
         Ok(())
     }
@@ -2342,6 +2369,8 @@ impl Store {
     pub(super) fn shared_delete(&self, id: i64) -> Result<(), String> {
         self.shared_writable()?;
         let original = self.persisted_session_id(id)?;
+        let shared = self.shared.as_ref().unwrap();
+        let cache = ChatCacheRollback::new(shared);
         let tx = sql(self.conn.unchecked_transaction())?;
         for (table, column) in [
             ("session_reminders", "session_id"),
@@ -2367,11 +2396,8 @@ impl Store {
                 continue;
             };
             touched_workers.push(handle);
-            let guarded = {
-                let shared = self.shared.as_ref().unwrap();
-                shared.indexed_windows.borrow().contains_key(&handle)
-                    || shared.snapshots.borrow().contains_key(&handle)
-            };
+            let guarded = shared.indexed_windows.borrow().contains_key(&handle)
+                || shared.snapshots.borrow().contains_key(&handle);
             if guarded
                 && self
                     .shared_blocks(handle)
@@ -2389,7 +2415,7 @@ impl Store {
             .conn
             .execute("DELETE FROM sessions WHERE id=?1", [original]))?;
         sql(tx.commit())?;
-        let shared = self.shared.as_ref().unwrap();
+        cache.keep();
         shared.snapshots.borrow_mut().extend(guards);
         shared.snapshots.borrow_mut().remove(&id);
         shared.windows.borrow_mut().remove(&id);
@@ -2628,6 +2654,8 @@ impl Store {
         if previous.revision > state.revision {
             return Ok(());
         }
+        let shared = self.shared.as_ref().unwrap();
+        let cache = ChatCacheRollback::new(shared);
         let tx = sql(self.conn.unchecked_transaction())?;
         self.insert_new_chat(id)?;
         let fields = self.shared_field("queued_messages_json", "'[]'");
@@ -2696,7 +2724,7 @@ impl Store {
         }
         self.shared_store_blocks(id, &blocks)?;
         self.commit_chat_write(id, tx)?;
-        let shared = self.shared.as_ref().unwrap();
+        cache.keep();
         shared
             .snapshots
             .borrow_mut()
@@ -2744,6 +2772,21 @@ fn update_follow_up(value: &mut Value, message: &crate::follow_up::Message) {
 thread_local! {
     static BLOB_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static BLOCK_JSON_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static AFTER_COMMIT: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+}
+
+/// Run `action` right after the next chat write commits, as another process
+/// that was waiting for the database would.
+#[cfg(test)]
+pub(super) fn after_next_commit(action: impl FnOnce() + 'static) {
+    AFTER_COMMIT.with(|slot| *slot.borrow_mut() = Some(Box::new(action)));
+}
+
+#[cfg(test)]
+fn after_commit() {
+    if let Some(action) = AFTER_COMMIT.with(|slot| slot.borrow_mut().take()) {
+        action();
+    }
 }
 
 #[cfg(test)]

@@ -57,16 +57,6 @@ impl Store {
             return Ok(false);
         }
         shared.windows.borrow_mut().insert(id, Window::default());
-        let seqs: Vec<i64> = (1..=blocks.len() as i64).collect();
-        if let Ok(state) = IndexedWindowState::from_blocks_with_seqs(
-            0,
-            self.shared_data_version()?,
-            self.conn.total_changes(),
-            blocks,
-            &seqs,
-        ) {
-            shared.indexed_windows.borrow_mut().insert(id, state);
-        }
         Ok(true)
     }
 
@@ -534,5 +524,306 @@ mod tests {
             store.write_rows(id2, last2, &chat2.rows[last2..]).unwrap();
             assert_eq!(block_json_parses(), 1);
         }
+    }
+
+    #[test]
+    fn a_change_that_lands_right_after_a_save_is_never_overwritten() {
+        // `fallback`: the save itself had to check the whole window first.
+        for fallback in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("natsu.db");
+            let (mut store, id, original, mut chat) = seed_grown_indexed_chat(&path, 25);
+            let other = Store::open_natsu(&path).unwrap();
+            let last = chat.rows.len() - 1;
+            if fallback {
+                let unrelated = other.create("codex", "/other").unwrap().id;
+                other.title(unrelated, "Unrelated").unwrap();
+            }
+            after_next_commit(move || {
+                other
+                    .conn
+                    .execute(
+                        "UPDATE mono_blocks SET block_json=json_set(block_json,'$.future',1) WHERE session_id=?1 AND seq=(SELECT max(seq) FROM mono_blocks WHERE session_id=?1)",
+                        [&original],
+                    )
+                    .unwrap();
+            });
+            chat.rows[last].text.push_str(" saved");
+            store.write_rows(id, last, &chat.rows[last..]).unwrap();
+
+            chat.rows[last].text.push_str(" stale");
+            let error = store.write_rows(id, last, &chat.rows[last..]).unwrap_err();
+            assert!(error.contains("changed in another window"), "{error}");
+            let kept = store.shared_all_blocks(id).unwrap();
+            assert_eq!(kept.last().unwrap()["future"], 1);
+        }
+    }
+
+    #[test]
+    fn saving_one_chat_does_not_hide_a_change_to_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("natsu.db");
+        let (mut store, first, _, mut chat) = seed_grown_indexed_chat(&path, 25);
+        let second = blob(&path, &long(25));
+        let second_id = store.resolve_existing_session_id(&second).unwrap();
+        let mut second_chat = store.load(second_id).unwrap();
+        // Bring both chats up to the same database version.
+        let last = chat.rows.len() - 1;
+        store.write_rows(first, last, &chat.rows[last..]).unwrap();
+        let second_last = second_chat.rows.len() - 1;
+        store
+            .write_rows(second_id, second_last, &second_chat.rows[second_last..])
+            .unwrap();
+
+        let other = Store::open_natsu(&path).unwrap();
+        after_next_commit(move || {
+            other
+                .conn
+                .execute(
+                    "UPDATE mono_blocks SET block_json=json_set(block_json,'$.future',true) WHERE session_id=?1 AND seq=50",
+                    [&second],
+                )
+                .unwrap();
+        });
+        chat.rows[last].text.push_str(" more");
+        store.write_rows(first, last, &chat.rows[last..]).unwrap();
+        second_chat.rows[second_last].text.push_str(" stale");
+        let error = store
+            .write_rows(second_id, second_last, &second_chat.rows[second_last..])
+            .unwrap_err();
+        assert!(error.contains("changed in another window"), "{error}");
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Fault {
+        /// Every statement works and COMMIT itself fails.
+        Commit,
+        /// The file cannot grow, as on a full disk.
+        FullDisk,
+    }
+    /// Make writes fail until `repair`.
+    fn sabotage(store: &Store, fault: Fault) {
+        match fault {
+            Fault::Commit => store
+                .conn
+                .execute_batch(
+                    "PRAGMA foreign_keys=ON;
+                     CREATE TABLE IF NOT EXISTS nowhere(id INTEGER PRIMARY KEY);
+                     CREATE TABLE IF NOT EXISTS unsaved(id REFERENCES nowhere(id) DEFERRABLE INITIALLY DEFERRED);
+                     CREATE TRIGGER refuse_commit AFTER UPDATE ON sessions BEGIN INSERT INTO unsaved VALUES(1); END;",
+                )
+                .unwrap(),
+            Fault::FullDisk => {
+                // Leave no free pages a write could still use.
+                store.conn.execute_batch("VACUUM").unwrap();
+                let pages: i64 = store
+                    .conn
+                    .query_row("PRAGMA page_count", [], |row| row.get(0))
+                    .unwrap();
+                let _: i64 = store
+                    .conn
+                    .query_row(&format!("PRAGMA max_page_count={pages}"), [], |row| {
+                        row.get(0)
+                    })
+                    .unwrap();
+            }
+        }
+    }
+    fn repair(store: &Store, fault: Fault) {
+        match fault {
+            Fault::Commit => store
+                .conn
+                .execute_batch("DROP TRIGGER refuse_commit")
+                .unwrap(),
+            Fault::FullDisk => {
+                let _: i64 = store
+                    .conn
+                    .query_row("PRAGMA max_page_count=1000000", [], |row| row.get(0))
+                    .unwrap();
+            }
+        }
+    }
+    fn refused(result: Result<(), String>, fault: Fault) {
+        let error = result.unwrap_err();
+        let expected = match fault {
+            Fault::Commit => "FOREIGN KEY",
+            Fault::FullDisk => "full",
+        };
+        assert!(error.contains(expected), "{fault:?}: {error}");
+    }
+    /// The chat still saves, cheaply again, and nothing was lost.
+    fn still_saves(store: &mut Store, id: i64, chat: &mut Transcript, path: &Path) {
+        let last = chat.rows.len() - 1;
+        for word in [" one", " two"] {
+            chat.rows[last].text.push_str(word);
+            reset_block_json_parses();
+            store.write_rows(id, last, &chat.rows[last..]).unwrap();
+        }
+        assert_eq!(block_json_parses(), 1);
+        assert_eq!(store.load(id).unwrap().rows, chat.rows);
+        let reopened = Store::read_natsu(path).unwrap();
+        let blocks = reopened.shared_all_blocks(id).unwrap();
+        assert!(blocks::project(&blocks).unwrap().ends_with(&chat.rows));
+    }
+
+    #[test]
+    fn a_failed_streaming_save_can_be_retried() {
+        for fault in [Fault::Commit, Fault::FullDisk] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("natsu.db");
+            let (mut store, id, _, mut chat) = seed_grown_indexed_chat(&path, 25);
+            let last = chat.rows.len() - 1;
+            // Leave only the fast path's record of the newest revision.
+            chat.rows[last].text.push_str(" warm");
+            store.write_rows(id, last, &chat.rows[last..]).unwrap();
+            sabotage(&store, fault);
+            chat.append(&"z".repeat(300_000));
+            for _ in 0..2 {
+                refused(store.write_rows(id, last, &chat.rows[last..]), fault);
+            }
+            repair(&store, fault);
+            store.write_rows(id, last, &chat.rows[last..]).unwrap();
+            still_saves(&mut store, id, &mut chat, &path);
+        }
+    }
+
+    #[test]
+    fn a_failed_turn_receipt_can_be_retried() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("natsu.db");
+        let (mut store, id, _, mut chat) = seed_grown_indexed_chat(&path, 25);
+        let last = chat.rows.len() - 1;
+        chat.rows[last].text.push_str(" warm");
+        store.write_rows(id, last, &chat.rows[last..]).unwrap();
+        // Turns are keyed by the row after their prompt.
+        let turn = chat.rows.iter().rposition(Row::is_prompt).unwrap() + 1;
+        let mut settings = store.agent_settings(id).unwrap().unwrap();
+        settings.turns.insert(
+            turn,
+            crate::agent::TurnInfo {
+                provider: "codex".into(),
+                model: "M".into(),
+                duration_ms: 77,
+                duration_known: true,
+                ..Default::default()
+            },
+        );
+        sabotage(&store, Fault::Commit);
+        refused(store.save_agent_settings(id, &settings), Fault::Commit);
+        repair(&store, Fault::Commit);
+        // Streaming goes on whether or not the receipt is saved again.
+        chat.rows[last].text.push_str(" streamed");
+        store.write_rows(id, last, &chat.rows[last..]).unwrap();
+        store.save_agent_settings(id, &settings).unwrap();
+        still_saves(&mut store, id, &mut chat, &path);
+        let saved = store.agent_settings(id).unwrap().unwrap();
+        assert_eq!(saved.turns[&turn].duration_ms, 77);
+    }
+
+    #[test]
+    fn a_failed_edit_of_an_older_message_can_be_retried() {
+        for retry in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("natsu.db");
+            let (mut store, id, _, mut chat) = seed_grown_indexed_chat(&path, 25);
+            let last = chat.rows.len() - 1;
+            chat.rows[last].text.push_str(" warm");
+            store.write_rows(id, last, &chat.rows[last..]).unwrap();
+            // One of the turns with a saved provider turn.
+            let target = chat
+                .rows
+                .iter()
+                .position(|row| row.text == "Question 11")
+                .unwrap();
+            let edit = store
+                .prepare_edit_turn(id, &chat.rows, Some(target), None)
+                .unwrap();
+            sabotage(&store, Fault::Commit);
+            refused(
+                store.finish_edit_last_turn(id, &edit, "thread-2"),
+                Fault::Commit,
+            );
+            repair(&store, Fault::Commit);
+            // Either the edit is saved after all, or the chat keeps its history.
+            if retry {
+                store.finish_edit_last_turn(id, &edit, "thread-2").unwrap();
+                chat.rows.truncate(target);
+            }
+            still_saves(&mut store, id, &mut chat, &path);
+        }
+    }
+
+    #[test]
+    fn a_failed_conversion_to_rows_can_be_retried() {
+        for fault in [Fault::Commit, Fault::FullDisk] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("natsu.db");
+            let original = blob(&path, &long(17));
+            let mut store = Store::open_natsu(&path).unwrap();
+            let id = store.resolve_existing_session_id(&original).unwrap();
+            let mut chat = store.load(id).unwrap();
+            let from = chat.begin("user");
+            chat.append("Past the limit");
+            chat.begin("assistant");
+            chat.append(&"y".repeat(60_000));
+            sabotage(&store, fault);
+            refused(store.write_rows(id, from, &chat.rows[from..]), fault);
+            assert_ne!(stored(&store, &original), "[]");
+            assert_eq!(store.load(id).unwrap().rows, chat.rows[..from]);
+            repair(&store, fault);
+            store.write_rows(id, from, &chat.rows[from..]).unwrap();
+            assert_eq!(stored(&store, &original), "[]");
+            still_saves(&mut store, id, &mut chat, &path);
+        }
+    }
+
+    #[test]
+    fn a_failed_first_write_does_not_renumber_a_long_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("natsu.db");
+        let blocks = long(25);
+        let original = blob(&path, &blocks);
+        let mut store = Store::open_natsu(&path).unwrap();
+        let id = store.resolve_existing_session_id(&original).unwrap();
+        let draft = crate::follow_up::State {
+            revision: 1,
+            ..Default::default()
+        };
+        // The first thing to read this chat is a write, which converts it.
+        sabotage(&store, Fault::Commit);
+        refused(store.shared_save_follow_ups(id, &draft), Fault::Commit);
+        repair(&store, Fault::Commit);
+        assert_ne!(stored(&store, &original), "[]");
+        let mut chat = store.load(id).unwrap();
+        assert_eq!(chat.rows[0].text, "Question 15");
+        still_saves(&mut store, id, &mut chat, &path);
+        assert_eq!(store.shared_all_blocks(id).unwrap()[..49], blocks[..49]);
+    }
+
+    #[test]
+    fn reading_a_chat_that_was_never_loaded_does_not_guard_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("natsu.db");
+        let original = blob(&path, &long(25));
+        drop({
+            let store = Store::open_natsu(&path).unwrap();
+            let id = store.resolve_existing_session_id(&original).unwrap();
+            store.load(id).unwrap();
+            store
+        });
+        let store = Store::open_natsu(&path).unwrap();
+        let id = store.resolve_existing_session_id(&original).unwrap();
+        let mut settings = store.agent_settings(id).unwrap().unwrap();
+        let other = Store::open_natsu(&path).unwrap();
+        other
+            .conn
+            .execute(
+                "UPDATE mono_blocks SET block_json=json_set(block_json,'$.future',true) WHERE session_id=?1 AND seq=50",
+                [&original],
+            )
+            .unwrap();
+        settings.turns.get_mut(&1).unwrap().duration_ms = 9;
+        store.save_agent_settings(id, &settings).unwrap();
+        assert_eq!(store.shared_all_blocks(id).unwrap()[49]["future"], 1);
     }
 }
