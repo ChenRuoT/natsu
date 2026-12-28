@@ -354,3 +354,122 @@ fn new_chat_first_send_commits_once_even_when_provider_start_fails(cx: &mut Test
     assert_eq!(history.rows[0].text, "first prompt");
     assert!(history.rows.iter().any(|row| row.role == attachments::ROLE));
 }
+
+fn click_button(visual: &mut gpui::VisualTestContext, selector: &'static str, click_count: usize) {
+    visual.refresh().unwrap();
+    let position = visual.debug_bounds(selector).unwrap().center();
+    visual.simulate_mouse_move(position, None, Default::default());
+    visual.simulate_event(gpui::MouseDownEvent {
+        position,
+        button: MouseButton::Left,
+        modifiers: Default::default(),
+        click_count,
+        first_mouse: false,
+    });
+    visual.simulate_event(gpui::MouseUpEvent {
+        position,
+        button: MouseButton::Left,
+        modifiers: Default::default(),
+        click_count,
+    });
+    visual.refresh().unwrap();
+}
+
+#[gpui::test]
+fn double_clicking_send_does_not_immediately_stop_the_turn(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_reduce_motion(true));
+    let window = conversation(cx);
+    let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+    window
+        .update(visual, |view, _, cx| {
+            view.input
+                .update(cx, |input, cx| input.set_text("Hello".into(), cx));
+            cx.notify();
+        })
+        .unwrap();
+
+    // First click sends the message and records the send timestamp.
+    click_button(visual, "send-or-stop", 1);
+    window
+        .update(visual, |view, _, cx| {
+            assert!(view.input.read(cx).content.is_empty());
+            assert!(view.last_send_click.is_some());
+            // Keep the turn running (the synthetic "fixture" provider exits on refresh)
+            // so the button renders in its Stop state at the same position.
+            view.busy = true;
+            view.stopping = false;
+            cx.notify();
+        })
+        .unwrap();
+
+    // Second half of a double-click (click_count = 2) is ignored.
+    click_button(visual, "send-or-stop", 2);
+    window
+        .update(visual, |view, _, _| {
+            assert!(view.busy);
+            assert!(!view.stopping);
+        })
+        .unwrap();
+
+    // A rapid single click still inside the post-send cooldown is also ignored.
+    click_button(visual, "send-or-stop", 1);
+    window
+        .update(visual, |view, _, _| {
+            assert!(view.busy);
+            assert!(!view.stopping);
+        })
+        .unwrap();
+
+    // After the cooldown expires, a double-click (click_count = 2) is still ignored,
+    // while a deliberate single click stops the turn immediately.
+    window
+        .update(visual, |view, _, _| {
+            view.last_send_click = Some(Instant::now() - SEND_STOP_COOLDOWN);
+        })
+        .unwrap();
+    click_button(visual, "send-or-stop", 2);
+    window
+        .update(visual, |view, _, _| {
+            assert!(view.busy);
+            assert!(!view.stopping);
+        })
+        .unwrap();
+
+    click_button(visual, "send-or-stop", 1);
+    window
+        .update(visual, |view, _, _| {
+            assert!(!view.busy);
+            assert!(view.stopping);
+        })
+        .unwrap();
+}
+
+#[gpui::test]
+fn compact_context_shows_wait_status_while_turn_is_running(cx: &mut TestAppContext) {
+    let window = conversation(cx);
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let expected = tr("Wait for the current turn and queued messages before compacting context.");
+    window
+        .update(cx, |view, _, cx| {
+            view.summary.provider = "claude".into();
+            view.summary.provider_id = Some("session-1".into());
+            view.busy = true;
+            view.controls = Some(tx);
+            view.input
+                .update(cx, |input, cx| input.set_text("/compact".into(), cx));
+
+            view.send(cx);
+            assert_eq!(view.status, expected);
+            assert_eq!(view.input.read(cx).content, "/compact");
+
+            // While stopping, /compact also reports the wait status safely.
+            view.busy = false;
+            view.controls = None;
+            view.stopping = true;
+            view.status.clear();
+            view.compact_context(cx);
+            assert_eq!(view.status, expected);
+            assert_eq!(view.input.read(cx).content, "/compact");
+        })
+        .unwrap();
+}

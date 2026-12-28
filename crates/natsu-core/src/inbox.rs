@@ -1198,6 +1198,18 @@ impl Service {
         updated.project_path = item.project_path.clone();
         Ok(updated)
     }
+    /// The local worktree a merged pull request came from, if there is one.
+    pub fn merged_worktree(
+        &self,
+        item: &Item,
+    ) -> Result<Option<crate::merged_worktree::Cleanup>, String> {
+        if item.provider != "github" || item.project_path.is_empty() {
+            return Ok(None);
+        }
+        let project = self.project(item);
+        let pr = github::git_github_merged_pr_for(project, &item.repo, item.number)?;
+        crate::merged_worktree::find(project, &pr)
+    }
 }
 pub(super) fn run_git(root: &Path, args: &[&str]) -> Result<String, String> {
     run_command("git", root, args, true)

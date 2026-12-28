@@ -1321,3 +1321,330 @@ fn new_chat_writes_nothing_until_the_first_message_and_retries_with_the_same_id(
     assert_eq!(restored.worktree_cwd, settings.worktree_cwd);
     assert_eq!(store.load(id).unwrap().rows.len(), 2);
 }
+
+#[test]
+fn search_prefilter_token_extracts_safe_ascii_and_falls_back_when_unsafe() {
+    assert_eq!(search_prefilter_token("Needle").as_deref(), Some("needle"));
+    assert_eq!(search_prefilter_token("CAFÉ").as_deref(), Some("caf"));
+    assert_eq!(
+        search_prefilter_token("CAFÉ and 100%_literal").as_deref(),
+        Some(" and 100%_literal")
+    );
+    assert_eq!(
+        search_prefilter_token("100%_literal").as_deref(),
+        Some("100%_literal")
+    );
+    assert_eq!(
+        search_prefilter_token("\"quoted\"").as_deref(),
+        Some("quoted")
+    );
+    assert_eq!(
+        search_prefilter_token("a\\b\\longer").as_deref(),
+        Some("longer")
+    );
+    assert_eq!(
+        search_prefilter_token("line1\nline22").as_deref(),
+        Some("line22")
+    );
+    assert_eq!(search_prefilter_token("漢字"), None);
+    assert_eq!(search_prefilter_token("É"), None);
+    assert_eq!(search_prefilter_token("\"\\"), None);
+    assert_eq!(search_prefilter_token("\n\t"), None);
+}
+
+#[test]
+fn shared_search_prefilters_non_matching_blob_and_indexed_sessions() {
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("prefilter.db");
+    let store = Store::open_natsu(&path).unwrap();
+    store.conn.execute_batch(DESKTOP_MONO_SCHEMA).unwrap();
+
+    // 40 non-matching blob sessions.
+    for i in 0..40 {
+        let id = store.create("codex", "/project").unwrap().id;
+        store
+            .shared_store_blocks(
+                id,
+                &[
+                    json!({"id":format!("u-{i}"),"role":"user","text":format!("Unrelated prompt {i}")}),
+                    json!({"id":format!("a-{i}"),"role":"assistant","text":format!("Unrelated reply {i}")}),
+                ],
+            )
+            .unwrap();
+    }
+    // 10 non-matching indexed sessions (half empty search_text, half populated).
+    for i in 0..10 {
+        let id = store.create("codex", "/project").unwrap().id;
+        let original = store.persisted_session_id(id).unwrap();
+        store
+            .conn
+            .execute("INSERT INTO mono_transcripts VALUES(?1)", [&original])
+            .unwrap();
+        store
+            .shared_store_blocks(
+                id,
+                &[
+                    json!({"id":format!("mu-{i}"),"role":"user","text":format!("Indexed unrelated {i}")}),
+                    json!({"id":format!("ma-{i}"),"role":"assistant","text":format!("Indexed reply {i}")}),
+                ],
+            )
+            .unwrap();
+        if i % 2 == 0 {
+            store
+                .conn
+                .execute(
+                    "UPDATE mono_blocks SET search_text = LOWER(block_json) WHERE session_id = ?1",
+                    [&original],
+                )
+                .unwrap();
+        }
+    }
+
+    // 1 matching blob session.
+    let match_blob = store.create("codex", "/project").unwrap().id;
+    store
+        .shared_store_blocks(
+            match_blob,
+            &[
+                json!({"id":"mb-u","role":"user","text":"Locate rare_blob_needle_991"}),
+                json!({"id":"mb-a","role":"assistant","text":"Found rare_blob_needle_991"}),
+            ],
+        )
+        .unwrap();
+
+    // 1 matching indexed session (empty search_text, as written by Natsu GPUI).
+    let match_indexed = store.create("codex", "/project").unwrap().id;
+    let match_indexed_orig = store.persisted_session_id(match_indexed).unwrap();
+    store
+        .conn
+        .execute(
+            "INSERT INTO mono_transcripts VALUES(?1)",
+            [&match_indexed_orig],
+        )
+        .unwrap();
+    store
+        .shared_store_blocks(
+            match_indexed,
+            &[
+                json!({"id":"mi-u","role":"user","text":"Locate rare_indexed_needle_772"}),
+                json!({"id":"mi-a","role":"assistant","text":"Found rare_indexed_needle_772"}),
+            ],
+        )
+        .unwrap();
+
+    // 1 matching legacy indexed session with populated Unicode-lowercased search_text.
+    let match_legacy = store.create("codex", "/project").unwrap().id;
+    let match_legacy_orig = store.persisted_session_id(match_legacy).unwrap();
+    store
+        .conn
+        .execute(
+            "INSERT INTO mono_transcripts VALUES(?1)",
+            [&match_legacy_orig],
+        )
+        .unwrap();
+    store
+        .shared_store_blocks(
+            match_legacy,
+            &[json!({"id":"ml-u","role":"user","text":"Legacy indexed café legacy_needle_553"})],
+        )
+        .unwrap();
+    store
+        .conn
+        .execute(
+            "UPDATE mono_blocks SET search_text = 'legacy indexed café legacy_needle_553' WHERE session_id = ?1",
+            [&match_legacy_orig],
+        )
+        .unwrap();
+
+    let reader = store.search_reader().unwrap().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+
+    // Unmatched query decodes zero blobs.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, truncated) = reader
+        .search_sessions("zz_no_such_term_404", cancel.clone())
+        .unwrap();
+    assert!(!truncated);
+    assert!(hits.is_empty());
+    assert_eq!(BLOB_DECODES.with(Cell::get), 0);
+
+    // Rare blob query decodes only the 1 matching blob session.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, truncated) = reader
+        .search_sessions("rare_blob_needle_991", cancel.clone())
+        .unwrap();
+    assert!(!truncated);
+    assert_eq!(hits.len(), 2);
+    assert!(hits.iter().all(|h| matches!(
+        h.target,
+        crate::search::Target::Message { session, .. } if session == match_blob
+    )));
+    assert_eq!(BLOB_DECODES.with(Cell::get), 1);
+
+    // Rare indexed query decodes zero blobs and still finds the indexed session.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, truncated) = reader
+        .search_sessions("rare_indexed_needle_772", cancel.clone())
+        .unwrap();
+    assert!(!truncated);
+    assert_eq!(hits.len(), 2);
+    assert!(hits.iter().all(|h| matches!(
+        h.target,
+        crate::search::Target::Message { session, .. } if session == match_indexed
+    )));
+    assert_eq!(BLOB_DECODES.with(Cell::get), 0);
+
+    // Legacy indexed query with populated search_text decodes zero blobs.
+    BLOB_DECODES.with(|c| c.set(0));
+    let (hits, truncated) = reader.search_sessions("legacy_needle_553", cancel).unwrap();
+    assert!(!truncated);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(
+        hits[0].target,
+        crate::search::Target::Message {
+            session: match_legacy,
+            row: 0
+        }
+    );
+    assert_eq!(BLOB_DECODES.with(Cell::get), 0);
+}
+
+#[test]
+fn shared_search_preserves_unicode_literals_tools_split_rows_and_exclusions() {
+    use std::sync::{atomic::AtomicBool, Arc};
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("shared_search_equiv.db");
+    let store = Store::open_natsu(&path).unwrap();
+    store.conn.execute_batch(DESKTOP_MONO_SCHEMA).unwrap();
+
+    // Blob session: Unicode café, literal 100%_literal, split row (> ROW_BYTES),
+    // reasoning exclusion, tool call match, and pure non-ASCII fallback.
+    let blob_id = store.create("codex", "/project").unwrap().id;
+    store.title(blob_id, "TitleOnlyMatch").unwrap();
+    let long_split = format!(
+        "{}split_boundary_phrase",
+        "a".repeat(crate::transcript::ROW_BYTES - 5)
+    );
+    store
+        .shared_store_blocks(
+            blob_id,
+            &[
+                json!({"id":"b1","role":"user","text":"find the café and 100%_literal plus 漢字"}),
+                json!({"id":"b2","role":"reasoning","text":"hidden_reasoning_only_secret"}),
+                json!({"id":"b3","role":"assistant","text":long_split}),
+                json!({"id":"b4","role":"tool","tool":{
+                    "nativeName":"Read",
+                    "nativeInput":"{\"path\":\"src/tool_café_target.rs\"}",
+                    "detail":"tool_output_marker_88"
+                }}),
+            ],
+        )
+        .unwrap();
+
+    // Indexed session: Unicode café, literal 100%_literal, pure non-ASCII fallback.
+    let idx_id = store.create("codex", "/project").unwrap().id;
+    let idx_orig = store.persisted_session_id(idx_id).unwrap();
+    store
+        .conn
+        .execute("INSERT INTO mono_transcripts VALUES(?1)", [&idx_orig])
+        .unwrap();
+    store
+        .shared_store_blocks(
+            idx_id,
+            &[
+                json!({"id":"i1","role":"user","text":"indexed café and 100%_literal plus 漢字"}),
+                json!({"id":"i2","role":"reasoning","text":"hidden_reasoning_only_secret"}),
+            ],
+        )
+        .unwrap();
+
+    // Archived session: must be excluded from message search.
+    let archived_id = store.create("codex", "/project").unwrap().id;
+    store
+        .shared_store_blocks(
+            archived_id,
+            &[json!({"id":"ar1","role":"user","text":"archived_only_token_321"})],
+        )
+        .unwrap();
+    store.set_archived(archived_id, true).unwrap();
+
+    let reader = store.search_reader().unwrap().unwrap();
+    let cancel = Arc::new(AtomicBool::new(false));
+
+    // Unicode case-folding + literal % and _ across both blob and indexed sessions.
+    let (hits, truncated) = reader
+        .search_sessions("CAFÉ and 100%_literal", cancel.clone())
+        .unwrap();
+    assert!(!truncated);
+    assert_eq!(hits.len(), 2);
+    assert!(hits.iter().any(|h| matches!(
+        h.target,
+        crate::search::Target::Message { session, row: 0 } if session == blob_id
+    )));
+    assert!(hits.iter().any(|h| matches!(
+        h.target,
+        crate::search::Target::Message { session, row: 0 } if session == idx_id
+    )));
+
+    // Wildcards % and _ must match literally, not as LIKE wildcards.
+    assert!(reader
+        .search_sessions("100Xliteral", cancel.clone())
+        .unwrap()
+        .0
+        .is_empty());
+
+    // Pure non-ASCII fallback matches both blob and indexed sessions.
+    let (hits, _) = reader.search_sessions("漢字", cancel.clone()).unwrap();
+    assert_eq!(hits.len(), 2);
+
+    // Split row spanning > ROW_BYTES is rejoined and matched.
+    let (hits, _) = reader
+        .search_sessions("split_boundary_phrase", cancel.clone())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert!(matches!(
+        hits[0].target,
+        crate::search::Target::Message { session, .. } if session == blob_id
+    ));
+
+    // Tool call input and output are searchable.
+    let (hits, _) = reader
+        .search_sessions("tool_café_target.rs", cancel.clone())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    let (hits, _) = reader
+        .search_sessions("tool_output_marker_88", cancel.clone())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+
+    // Reasoning rows and archived sessions are excluded.
+    assert!(reader
+        .search_sessions("hidden_reasoning_only_secret", cancel.clone())
+        .unwrap()
+        .0
+        .is_empty());
+    assert!(reader
+        .search_sessions("archived_only_token_321", cancel.clone())
+        .unwrap()
+        .0
+        .is_empty());
+
+    // Title search still works via crate::search::titles.
+    let (hits, _) = reader
+        .search_sessions("TitleOnlyMatch", cancel.clone())
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].target, crate::search::Target::Conversation(blob_id));
+
+    // Cancellation returns empty and does not break subsequent store operations.
+    assert!(reader
+        .search_sessions("100%_literal", Arc::new(AtomicBool::new(true)))
+        .unwrap()
+        .0
+        .is_empty());
+    let (hits, _) = reader.search_sessions("100%_literal", cancel).unwrap();
+    assert_eq!(hits.len(), 2);
+}
