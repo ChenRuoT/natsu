@@ -121,6 +121,8 @@ pub(crate) struct Preferences {
     pub show_archived: bool,
     // Keybindings: a changed shortcut, or `None` for a disabled one.
     pub keybindings: HashMap<String, Option<String>>,
+    // Worktree setup the user allowed, by main checkout.
+    pub worktree_hook_trust: HashMap<String, natsu_core::worktree_hooks::HookTrustRecord>,
 }
 
 /// THEME_DARK_LIGHTNESS_DEFAULT, SIDEBAR_OPACITY_DEFAULT and
@@ -222,6 +224,7 @@ impl Default for Preferences {
             mono_menu_bar_icon: true,
             show_archived: false,
             keybindings: HashMap::new(),
+            worktree_hook_trust: HashMap::new(),
         }
     }
 }

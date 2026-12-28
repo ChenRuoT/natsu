@@ -132,6 +132,8 @@ use response_menu::ResponseMenu;
 pub(crate) struct SessionChanged;
 pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
 /// The review card asked to open the session's recorded changes.
+/// The worktree's notice leads to Settings > Worktrees.
+pub(crate) struct OpenWorktreeSettings;
 pub(crate) struct OpenSessionChanges(pub(crate) crate::review::ReviewTab);
 pub(crate) struct Conversation {
     find: Option<find::State>,
@@ -1730,6 +1732,7 @@ impl Conversation {
 impl EventEmitter<SessionChanged> for Conversation {}
 impl EventEmitter<ChooseFolder> for Conversation {}
 impl EventEmitter<OpenSessionChanges> for Conversation {}
+impl EventEmitter<OpenWorktreeSettings> for Conversation {}
 impl EventEmitter<Transfer> for Conversation {}
 impl EventEmitter<composer_features::StartOrchestration> for Conversation {}
 impl EventEmitter<composer_features::StopOrchestration> for Conversation {}
@@ -3285,6 +3288,7 @@ impl Conversation {
             .children(self.swarm_card.clone())
             .children(if self.is_remote() { None } else { self.usage_notice(false, cx) })
             .children(self.review_notice(cx))
+            .children(self.worktree_setup_notice(cx))
             .child(self.changes_shelf(window, cx))
             .child(self.background_shelf(window, cx))
             .child(self.message_queue(window, cx))
