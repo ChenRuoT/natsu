@@ -100,7 +100,12 @@ pub fn found(tool: &ToolCall) -> Vec<Found> {
     if let Some(found) = github_tool(tool) {
         return vec![found];
     }
-    let Some(command) = tool.presentation().command else {
+    // ACP run_command can be classified as "other" with no presentation command.
+    let Some(command) = tool
+        .presentation()
+        .command
+        .or_else(|| raw_input(tool)["CommandLine"].as_str().map(str::to_owned))
+    else {
         return Vec::new();
     };
     let mut found = Vec::new();
@@ -351,6 +356,18 @@ mod tests {
         tool.output = output.into();
         tool.state = ToolState::Completed;
         found(&tool)
+    }
+
+    #[test]
+    fn mono_contribution_acp_command_line_requires_success() {
+        let mut tool = ToolCall::new("acp", "other");
+        tool.input = serde_json::json!({"CommandLine":"git -C repo commit -m fix"}).to_string();
+        tool.state = ToolState::Completed;
+        assert!(found(&tool).is_empty());
+        tool.output = "[main 3f2a91c] fix".into();
+        assert_eq!(found(&tool), run("git -C repo commit -m fix", &tool.output));
+        tool.state = ToolState::Failed;
+        assert!(found(&tool).is_empty());
     }
 
     #[test]
