@@ -313,6 +313,8 @@ struct Protocol {
     claude_result_seen: bool,
     claude_after_compaction: bool,
     claude_usage_limit: Option<crate::usage::Limit>,
+    /// agy ended the turn normally, but only to report its spent quota.
+    antigravity_quota: Option<(String, crate::usage::Limit)>,
     claude_resume_at: Option<Instant>,
     follow_up_ready: bool,
     steering: HashMap<String, (crate::follow_up::Message, Instant)>,
@@ -373,6 +375,7 @@ impl Protocol {
             claude_result_seen: false,
             claude_after_compaction: false,
             claude_usage_limit: None,
+            antigravity_quota: None,
             claude_resume_at: None,
             follow_up_ready: false,
             steering: HashMap::new(),
@@ -1789,6 +1792,7 @@ fn run_operation(
         pending.push(Event::SessionId(id));
     }
     let mut stop_confirmed = false;
+    let mut limited = None;
     let result = (|| {
         protocol.probe = probe;
         protocol.compact = compact;
@@ -2007,6 +2011,12 @@ fn run_operation(
                     stop_confirmed = true;
                     return Err("Stopped".into());
                 }
+                // Fail the turn like any other limit, now that its last events
+                // (its token counts) are out.
+                if let Some((error, limit)) = protocol.antigravity_quota.take() {
+                    limited = Some(limit);
+                    return Err(error);
+                }
                 return Ok(protocol.catalog_result.take());
             }
             if command_probe && started.elapsed() > Duration::from_secs(45) {
@@ -2037,7 +2047,7 @@ fn run_operation(
         stop_confirmed = true;
     }
     if result.is_err() && !cancel.load(Ordering::Relaxed) {
-        if let Some(limit) = protocol.claude_usage_limit.take() {
+        if let Some(limit) = limited.or_else(|| protocol.claude_usage_limit.take()) {
             pending.push(Event::UsageLimited(limit));
         }
     }

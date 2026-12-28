@@ -307,6 +307,9 @@ impl Shell {
                     inbox::Event::StartSession { item, prompt } => {
                         this.start_inbox_session(item.as_ref().clone(), prompt.clone(), cx);
                     }
+                    inbox::Event::CleanUpWorktree(request) => {
+                        this.clean_up_merged_worktree(request.as_ref().clone(), cx);
+                    }
                     inbox::Event::ItemsChanged(items) => {
                         this.inbox_automation_events(items.clone(), cx)
                     }

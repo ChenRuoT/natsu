@@ -139,6 +139,14 @@ pub struct Settings {
     pub pending_provider_switch: Option<ProviderSwitch>,
     pub turns: std::collections::HashMap<usize, TurnInfo>,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SwitchReason {
+    QuotaExhausted,
+    ProviderError,
+    #[default]
+    ManualSwitch,
+}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProviderSwitch {
@@ -153,6 +161,7 @@ pub struct ProviderSwitch {
     pub service_tier: Option<String>,
     pub thinking: Option<bool>,
     pub skip_outgoing_recap: bool,
+    pub reason: SwitchReason,
     pub account: crate::accounts::Profile,
     pub provider_id: Option<String>,
 }
@@ -210,10 +219,19 @@ impl TurnInfo {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Handoff {
     pub from: String,
     pub brief: String,
+    #[serde(default)]
+    pub reason: SwitchReason,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edited: bool,
+    /// The user closed the card: the next agent gets their message and nothing
+    /// about the earlier work, not even the history a new session is otherwise
+    /// given.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dismissed: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
