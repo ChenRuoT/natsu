@@ -20,7 +20,7 @@ pub struct HistoryPage {
 /// Where an indexed chat's rows are numbered from.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Window {
-    from: i64,
+    pub(super) from: i64,
     pub(super) older: Older,
 }
 
@@ -102,21 +102,40 @@ impl Store {
         }
         Ok(older)
     }
+    pub(super) fn shared_indexed_blocks_with_meta(
+        &self,
+        original: &str,
+        from: i64,
+        before: i64,
+    ) -> Result<Vec<LoadedIndexedBlock>, String> {
+        let mut query = sql(self.conn.prepare(
+            "SELECT seq, block_json FROM mono_blocks WHERE session_id=?1 AND seq>=?2 AND seq<?3 ORDER BY seq",
+        ))?;
+        let mut records = sql(query.query(params![original, from, before]))?;
+        let mut result = Vec::new();
+        while let Some(record) = sql(records.next())? {
+            let seq: i64 = sql(record.get(0))?;
+            let value = parse_block_json(&sql(record.get::<_, String>(1))?)?;
+            let block_id = value["id"].as_str().unwrap_or("").to_owned();
+            result.push(LoadedIndexedBlock {
+                seq,
+                block_id,
+                value,
+            });
+        }
+        Ok(result)
+    }
     pub(super) fn shared_indexed_blocks(
         &self,
         original: &str,
         from: i64,
         before: i64,
     ) -> Result<Vec<Value>, String> {
-        let mut query = sql(self.conn.prepare(
-            "SELECT block_json FROM mono_blocks WHERE session_id=?1 AND seq>=?2 AND seq<?3 ORDER BY seq",
-        ))?;
-        let mut records = sql(query.query(params![original, from, before]))?;
-        let mut result = Vec::new();
-        while let Some(record) = sql(records.next())? {
-            result.push(parse(&sql(record.get::<_, String>(0))?)?);
-        }
-        Ok(result)
+        Ok(self
+            .shared_indexed_blocks_with_meta(original, from, before)?
+            .into_iter()
+            .map(|entry| entry.value)
+            .collect())
     }
     /// Every block, numbered from the first. Only whole-history readers such as
     /// search use this; row indices it implies are not the window's.

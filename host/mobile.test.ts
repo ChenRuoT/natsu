@@ -1036,6 +1036,74 @@ describe("a project's pages from a directly paired phone", () => {
     );
     turns[0].finish();
   });
+
+  it("batches multi-path stage/unstage and preserves DIFF_FILES and DIFF_CHARS order in project.changes", async () => {
+    const { send, directory, git } = await repository();
+    const until = async (params: object, id: string) => {
+      for (;;) {
+        const reply = await send("project.gitAction", params, id);
+        if (!reply.pending) return reply;
+      }
+    };
+    mkdirSync(join(directory, "batch"), { recursive: true });
+    for (let i = 0; i < 32; i++) {
+      const name = `file-${String(i).padStart(2, "0")}.ts`;
+      writeFileSync(join(directory, "batch", name), `before ${i}\n`);
+    }
+    git("add", ".");
+    git("commit", "-q", "-m", "seed batch");
+
+    for (let i = 0; i < 32; i++) {
+      const name = `file-${String(i).padStart(2, "0")}.ts`;
+      // Make file-00 (~550KB) and file-01 (~550KB) exceed the 1,000,000 char DIFF_CHARS budget
+      // when combined, while file-02..29 still fit in remaining budget and file-30..31 exceed DIFF_FILES.
+      const body =
+        i === 0 || i === 1 ? `${"a".repeat(550_000)}\n` : `after ${i}\n`;
+      writeFileSync(join(directory, "batch", name), body);
+    }
+
+    const { files } = await send("project.changes");
+    expect(files).toHaveLength(32);
+    expect(files.map((f: any) => f.relative)).toEqual(
+      Array.from(
+        { length: 32 },
+        (_, i) => `batch/file-${String(i).padStart(2, "0")}.ts`,
+      ),
+    );
+    // file-00 consumes ~550k of the 1M budget -> has lines.
+    expect(files[0].lines.length).toBeGreaterThan(0);
+    // file-01 needs ~550k > remaining ~450k -> skipped (empty lines).
+    expect(files[1].lines).toEqual([]);
+    // file-02..29 are small and fit in the remaining ~450k budget -> have lines.
+    for (let i = 2; i < 30; i++) {
+      expect(files[i].lines.length).toBeGreaterThan(0);
+    }
+    // file-30 and file-31 are beyond DIFF_FILES (30) -> empty lines.
+    expect(files[30].lines).toEqual([]);
+    expect(files[31].lines).toEqual([]);
+
+    const batchPaths = [
+      "batch/file-02.ts",
+      "batch/file-03.ts",
+      "batch/file-04.ts",
+    ];
+    await expect(
+      until({ action: "stage", paths: [...batchPaths, "../outside.ts"] }, "b0"),
+    ).rejects.toThrow("outside");
+    expect(git("diff", "--cached", "--name-only").trim()).toBe("");
+
+    expect(await until({ action: "stage", paths: batchPaths }, "b1")).toEqual(
+      {},
+    );
+    expect(git("diff", "--cached", "--name-only").trim().split("\n")).toEqual(
+      batchPaths,
+    );
+
+    expect(await until({ action: "unstage", paths: batchPaths }, "b2")).toEqual(
+      {},
+    );
+    expect(git("diff", "--cached", "--name-only").trim()).toBe("");
+  });
 });
 
 describe("notifications", () => {
