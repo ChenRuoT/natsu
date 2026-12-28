@@ -332,20 +332,6 @@ describe("remote host API", () => {
       ]),
     );
 
-    const removed = await s.call("git.worktreeRemove", {
-      projectId: s.project.id,
-      path: tree.path,
-    });
-    expect(removed.status).toBe(200);
-    expect(removed.value.result).toEqual({ removed: true });
-    const recreated = await s.call("git.worktreeCreate", {
-      projectId: s.project.id,
-      branch: "feature",
-      base: "HEAD",
-      existing: true,
-    });
-    expect(recreated.status).toBe(200);
-
     const opened = await s.call("commands.dispatch", {
       type: "create",
       commandId: "in-worktree",

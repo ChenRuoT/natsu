@@ -121,7 +121,7 @@ pub(crate) struct Preferences {
     pub show_archived: bool,
     // Keybindings: a changed shortcut, or `None` for a disabled one.
     pub keybindings: HashMap<String, Option<String>>,
-    // Worktree lifecycle hooks: trusted hook content hashes keyed by canonical repo root.
+    // Worktree setup the user allowed, by main checkout.
     pub worktree_hook_trust: HashMap<String, natsu_core::worktree_hooks::HookTrustRecord>,
 }
 

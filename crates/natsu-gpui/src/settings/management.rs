@@ -22,6 +22,8 @@ pub(super) struct Editor {
     pub base: String,
     pub existing: bool,
     pub delete_sessions: bool,
+    /// The cleanup commands failed, so the next try goes without them.
+    pub skip_cleanup: bool,
     pub busy: bool,
     pub error: Option<String>,
     pub editing: bool,
@@ -114,6 +116,7 @@ impl SettingsView {
             base: "HEAD".into(),
             existing: false,
             delete_sessions: false,
+            skip_cleanup: false,
             busy: false,
             error: None,
             editing: false,
@@ -206,6 +209,26 @@ impl SettingsView {
         }
         cx.notify();
     }
+    /// Nothing is deleted yet: show why and offer to delete it all the same.
+    pub(crate) fn worktree_cleanup_failed(&mut self, error: String, cx: &mut Context<Self>) {
+        if let Some(editor) = &mut self.management {
+            editor.skip_cleanup = true;
+        }
+        self.management_finished(Err(error), cx);
+    }
+    /// Remember that the user allowed exactly what `info` lists.
+    pub(super) fn allow_worktree_setup(
+        &mut self,
+        info: &natsu_core::worktree_hooks::WorktreeHookInspection,
+        cx: &mut Context<Self>,
+    ) {
+        let record = info.plan.approval();
+        natsu_core::worktree_hooks::set_trusted(&info.repo_key, record.clone());
+        let key = info.repo_key.clone();
+        self.update(cx, |p| {
+            p.worktree_hook_trust.insert(key, record);
+        });
+    }
     pub(super) fn submit_management(&mut self, cx: &mut Context<Self>) {
         let Some(editor) = &mut self.management else {
             return;
@@ -240,6 +263,7 @@ impl SettingsView {
                 cwd,
                 path: tree.tree.path,
                 delete_sessions: editor.delete_sessions,
+                skip_cleanup: editor.skip_cleanup,
             });
             cx.notify();
             return;
@@ -288,6 +312,7 @@ impl SettingsView {
         let existing = e.existing;
         let base = e.base.clone();
         let deleting = e.delete_sessions;
+        let skip_cleanup = e.skip_cleanup;
         let editing = e.editing;
         let inspection = e.inspection.clone();
         let mut rows = Vec::new();
@@ -556,80 +581,10 @@ impl SettingsView {
                         },
                     ));
                 }
-                if let Some(info) = self.discovery.worktrees.hook_info.as_ref()
-                    && matches!(
-                        info.trust_status,
-                        natsu_core::worktree_hooks::TrustStatus::Untrusted
-                            | natsu_core::worktree_hooks::TrustStatus::Modified
-                    )
+                if let Some(info) = &self.discovery.worktrees.hook_info
+                    && info.trust_status.needs_approval()
                 {
-                    let prompt_msg = if info.trust_status
-                        == natsu_core::worktree_hooks::TrustStatus::Modified
-                    {
-                        tr(
-                            "Hook commands in .natsu/worktree.json changed since you last trusted them. Review and re-approve before running.",
-                        )
-                    } else {
-                        tr(
-                            "Untrusted hooks detected in .natsu/worktree.json. Review the commands below before trusting them.",
-                        )
-                    };
-                    let mut hook_box = div()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(content(0.14))
-                        .bg(content(0.05))
-                        .p_3()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_size(px(11.5))
-                                .text_color(crate::theme::warning_ink())
-                                .child(prompt_msg),
-                        );
-                    if !info.config.setup.is_empty() {
-                        hook_box = hook_box
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(content(0.65))
-                                    .child(tr("Setup commands")),
-                            )
-                            .children(info.config.setup.iter().map(|cmd| {
-                                div()
-                                    .rounded_md()
-                                    .bg(content(0.06))
-                                    .px_2()
-                                    .py_1()
-                                    .text_size(px(11.))
-                                    .text_color(content(0.85))
-                                    .child(cmd.clone())
-                            }));
-                    }
-                    if !info.config.cleanup.is_empty() {
-                        hook_box = hook_box
-                            .child(
-                                div()
-                                    .text_size(px(11.))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(content(0.65))
-                                    .child(tr("Cleanup commands")),
-                            )
-                            .children(info.config.cleanup.iter().map(|cmd| {
-                                div()
-                                    .rounded_md()
-                                    .bg(content(0.06))
-                                    .px_2()
-                                    .py_1()
-                                    .text_size(px(11.))
-                                    .text_color(content(0.85))
-                                    .child(cmd.clone())
-                            }));
-                    }
-                    rows.push(hook_box.into_any_element());
+                    rows.push(super::pages::worktree_setup::request(info));
                 }
                 rows.push(note(tr_fmt(
                     "Created in {folder}",
@@ -689,16 +644,16 @@ impl SettingsView {
                         &[("count", &tree.unpushed)],
                     ));
                 }
-                if let Some(info) = self.discovery.worktrees.hook_info.as_ref()
-                    && !info.config.cleanup.is_empty()
+                if let Some(info) = &self.discovery.worktrees.hook_info
+                    && !info.plan.config.cleanup.is_empty()
                 {
-                    consequences = consequences.child(
-                        if info.trust_status == natsu_core::worktree_hooks::TrustStatus::Trusted {
-                            tr("Trusted cleanup hooks will run before this worktree is deleted.")
-                        } else {
-                            tr("Untrusted cleanup hooks will be skipped during deletion.")
-                        },
-                    );
+                    consequences = consequences.child(if skip_cleanup {
+                        tr("The cleanup commands are skipped this time.")
+                    } else if info.cleanup_trusted {
+                        tr("This repository's cleanup commands run first.")
+                    } else {
+                        tr("This repository's cleanup commands won't run, because you haven't allowed them.")
+                    });
                 }
                 rows.push(consequences.into_any_element());
                 if count > 0 {
@@ -807,29 +762,12 @@ impl SettingsView {
                 );
             }
         }
-        let untrusted_worktree_hooks = matches!(target, Target::Worktree)
-            && self
-                .discovery
-                .worktrees
-                .hook_info
-                .as_ref()
-                .is_some_and(|info| {
-                    matches!(
-                        info.trust_status,
-                        natsu_core::worktree_hooks::TrustStatus::Untrusted
-                            | natsu_core::worktree_hooks::TrustStatus::Modified
-                    )
-                });
-        let trusted_setup_hooks = matches!(target, Target::Worktree)
-            && self
-                .discovery
-                .worktrees
-                .hook_info
-                .as_ref()
-                .is_some_and(|info| {
-                    info.trust_status == natsu_core::worktree_hooks::TrustStatus::Trusted
-                        && !info.config.setup.is_empty()
-                });
+        let setup = matches!(target, Target::Worktree)
+            .then(|| self.discovery.worktrees.hook_info.clone())
+            .flatten();
+        let unapproved = setup
+            .clone()
+            .filter(|info| info.trust_status.needs_approval());
         let label = match target {
             Target::Cli(_) => tr("Save path"),
             Target::Mcp => {
@@ -848,13 +786,16 @@ impl SettingsView {
             }
             Target::Worktree => {
                 if busy {
-                    if trusted_setup_hooks {
+                    if setup.is_some_and(|info| {
+                        info.trust_status == natsu_core::worktree_hooks::TrustStatus::Trusted
+                            && !info.plan.config.setup.is_empty()
+                    }) {
                         tr("Running worktree setup…")
                     } else {
                         tr("Creating…")
                     }
-                } else if untrusted_worktree_hooks {
-                    tr("Create without hooks")
+                } else if unapproved.is_some() {
+                    tr("Create without setup")
                 } else {
                     tr("Create worktree")
                 }
@@ -867,7 +808,9 @@ impl SettingsView {
                 }
             }
             Target::DeleteTree(_) => {
-                if deleting {
+                if skip_cleanup {
+                    tr("Delete anyway")
+                } else if deleting {
                     tr("Delete worktree and sessions")
                 } else {
                     tr("Delete worktree")
@@ -881,26 +824,21 @@ impl SettingsView {
             )
             .on_click(cx.listener(|this, _, window, cx| this.close_management(window, cx))),
         );
-        if untrusted_worktree_hooks && let Some(info) = self.discovery.worktrees.hook_info.clone() {
-            let key = info.repo_key;
-            let hash = info.hook_hash;
+        if let Some(info) = unapproved {
             actions = actions.child(
                 secondary_button(
-                    "trust-and-create-worktree",
-                    tr("Trust & create worktree"),
+                    "allow-and-create-worktree",
+                    tr("Allow and create"),
                     false,
                     busy,
                 )
-                .child(tr("Trust & create worktree"))
+                .debug_selector(|| "allow-and-create-worktree".into())
+                .child(tr("Allow and create"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if this.management.as_ref().is_some_and(|e| e.busy) {
                         return;
                     }
-                    let record = natsu_core::worktree_hooks::set_trusted_hash(&key, &hash);
-                    let key_copy = key.clone();
-                    this.update(cx, |p| {
-                        p.worktree_hook_trust.insert(key_copy, record);
-                    });
+                    this.allow_worktree_setup(&info, cx);
                     if let Some(info) = this.discovery.worktrees.hook_info.as_mut() {
                         info.trust_status = natsu_core::worktree_hooks::TrustStatus::Trusted;
                     }

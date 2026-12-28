@@ -60,19 +60,16 @@ pub fn check(cwd: &Path, path: &Path) -> Result<crate::git::Worktree, String> {
     }
     Ok(tree)
 }
+/// The cleanup commands of the repository are a step of their own before this
+/// (`worktree_hooks::run_cleanup`), so their failure never blocks a removal.
 pub fn remove(cwd: &Path, path: &Path) -> Result<(), String> {
     let tree = check(cwd, path)?;
     crate::provider::discard_worktree(Path::new(&tree.path));
     let target = Path::new(&tree.path);
-    let main = crate::git::snapshot(cwd)
-        .ok()
-        .and_then(|s| s.worktrees.into_iter().next())
-        .map(|t| PathBuf::from(t.path))
-        .unwrap_or_else(|| cwd.to_path_buf());
-    crate::worktree_hooks::run_cleanup_before_remove(&main, target, tree.branch.as_deref())?;
+    crate::worktree_hooks::unlink_worktree_links(target)?;
     match crate::git::git(cwd, &["worktree", "remove", "--force", "--", &tree.path]) {
         Ok(_) => Ok(()),
-        Err(error) => settle_failed_removal(cwd, &main, target, error, &RETRY_DELAYS),
+        Err(error) => settle_failed_removal(cwd, target, error, &RETRY_DELAYS),
     }
 }
 
@@ -85,7 +82,6 @@ const RETRY_DELAYS: [u64; 5] = [100, 200, 400, 800, 1500];
 /// worktree and its folder is gone.
 fn settle_failed_removal(
     cwd: &Path,
-    main: &Path,
     target: &Path,
     error: String,
     delays: &[u64],
@@ -102,11 +98,10 @@ fn settle_failed_removal(
         match find_registered(cwd, target) {
             // Git already forgot it; only the folder is left behind.
             Ok(None) => {
-                let _ = crate::worktree_hooks::unlink_worktree_links(main, target);
+                let _ = crate::worktree_hooks::unlink_worktree_links(target);
                 let _ = std::fs::remove_dir_all(target);
             }
             Ok(Some(tree)) => {
-                let _ = crate::worktree_hooks::unlink_worktree_links(main, target);
                 let _ = crate::git::git(cwd, &["worktree", "remove", "--force", "--", &tree.path]);
             }
             Err(_) => {}
@@ -145,14 +140,7 @@ mod tests {
         )
         .unwrap();
         std::fs::create_dir_all(path.join("leftover")).unwrap();
-        settle_failed_removal(
-            dir.path(),
-            dir.path(),
-            &path,
-            "Permission denied".into(),
-            &[1, 1],
-        )
-        .unwrap();
+        settle_failed_removal(dir.path(), &path, "Permission denied".into(), &[1, 1]).unwrap();
         assert!(!path.exists());
         let _ = std::fs::remove_dir(default_root(dir.path()));
     }
@@ -162,19 +150,11 @@ mod tests {
         let tree = crate::git::create_named_worktree(dir.path(), "settle-retry").unwrap();
         let path = PathBuf::from(&tree.path);
         // Still registered: the retry removes it through Git.
-        settle_failed_removal(
-            dir.path(),
-            dir.path(),
-            &path,
-            "Permission denied".into(),
-            &[1],
-        )
-        .unwrap();
+        settle_failed_removal(dir.path(), &path, "Permission denied".into(), &[1]).unwrap();
         assert!(!path.exists());
         assert!(find_registered(dir.path(), &path).unwrap().is_none());
         // Nothing to retry with: the original error comes back.
-        let error = settle_failed_removal(dir.path(), dir.path(), dir.path(), "kept".into(), &[])
-            .unwrap_err();
+        let error = settle_failed_removal(dir.path(), dir.path(), "kept".into(), &[]).unwrap_err();
         assert_eq!(error, "kept");
         let _ = std::fs::remove_dir(default_root(dir.path()));
     }

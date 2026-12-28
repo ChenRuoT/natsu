@@ -774,6 +774,8 @@ pub(crate) struct Shell {
     review_slide: Option<(i64, PaneSlide, Entity<crate::review::ReviewPane>)>,
     /// A session review card's Review, opened beside its pane next frame.
     pending_review: Option<(i64, crate::review::ReviewTab)>,
+    /// Settings > Worktrees was asked for from a chat.
+    pending_worktree_settings: bool,
     pending_composer_focus: Option<i64>,
     review_focused: bool,
     review_drag: bool,
@@ -1214,6 +1216,7 @@ impl Shell {
             reviews: HashMap::new(),
             review_slide: None,
             pending_review: None,
+            pending_worktree_settings: false,
             pending_composer_focus: None,
             review_focused: false,
             review_drag: false,
@@ -1489,6 +1492,13 @@ impl Shell {
             .push(cx.subscribe(&view, |this, _, transfer: &Transfer, cx| {
                 this.transfer_response(transfer.clone(), cx)
             }));
+        self.observations.push(cx.subscribe(
+            &view,
+            |this, _, _: &crate::conversation::OpenWorktreeSettings, cx| {
+                this.pending_worktree_settings = true;
+                cx.notify();
+            },
+        ));
         self.observations.push(cx.subscribe(
             &view,
             move |this, _, event: &crate::conversation::OpenSessionChanges, cx| {
@@ -9080,6 +9090,11 @@ impl Render for Shell {
         {
             self.focus_pane(id, window, cx);
             self.open_review(tab, window, cx);
+        }
+        if std::mem::take(&mut self.pending_worktree_settings) {
+            self.open_settings(crate::settings::Section::Worktrees, window, cx);
+            // The notice may have been clicked in a chat's own window.
+            window.activate_window();
         }
         // Native fullscreen transitions resize the window, which redraws it.
         self.fullscreen = window.is_fullscreen();
