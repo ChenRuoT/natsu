@@ -326,7 +326,7 @@ impl Conversation {
             return true;
         }
         if !self.git_actions_ready() {
-            self.status = if self.busy || !self.follow_ups.state.messages.is_empty() {
+            let refusal = if self.busy || !self.follow_ups.state.messages.is_empty() {
                 tr_fmt(
                     "Wait for the current turn and queued messages before /{command}.",
                     &[("command", &action.id())],
@@ -337,7 +337,7 @@ impl Conversation {
                     &[("command", &action.id())],
                 )
             };
-            cx.notify();
+            self.show_notice(refusal, cx);
             return true;
         }
         self.input.update(cx, |input, cx| {
