@@ -1219,9 +1219,9 @@ describe("headless session ownership", () => {
   });
 
   it("repairs a damaged summary and skips only a session that is damaged itself", async () => {
-    const { store, provider, project, ids, expected } = await upgraded(5);
+    const { store, provider, project, ids, expected } = await upgraded(6);
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    const [repairable, lost, shapeless, runningLost, healthy] = ids;
+    const [repairable, lost, shapeless, hollow, runningLost, healthy] = ids;
     const damage = (id: string, column: string, text: string) =>
       store.db
         .prepare(`UPDATE sessions SET ${column}=? WHERE id=?`)
@@ -1232,6 +1232,11 @@ describe("headless session ownership", () => {
     damage(lost, "summary", '{"id":"');
     damage(lost, "snapshot", '{"session":{"secret text');
     damage(shapeless, "snapshot", "{}");
+    damage(
+      hollow,
+      "snapshot",
+      JSON.stringify({ session: { id: hollow, blocks: [null] } }),
+    );
     // Its summary is fine, but the turn it says is running cannot be ended.
     damage(
       runningLost,
@@ -1242,7 +1247,8 @@ describe("headless session ownership", () => {
       }),
     );
     damage(runningLost, "snapshot", "");
-    const before = [lost, shapeless, runningLost].map(row);
+    const unreadable = [lost, shapeless, hollow, runningLost];
+    const before = unreadable.map(row);
 
     // A store that has these rows in no cache, as after a restart.
     const reopened = new HostStore(join(project.cwd, "host.db"));
@@ -1262,7 +1268,8 @@ describe("headless session ownership", () => {
     for (const filled of [false, true]) {
       if (filled) while (reopened.fillSummaries(0));
       const all = listed();
-      expect(all.has(lost) || all.has(shapeless)).toBe(false);
+      for (const id of [lost, shapeless, hollow])
+        expect(all.has(id)).toBe(false);
       for (const id of [healthy, repairable])
         expect(all.get(id)).toEqual(expected.find((entry) => entry.id === id));
       expect(all.get(runningLost)?.status).toBe("interrupted");
@@ -1277,8 +1284,8 @@ describe("headless session ownership", () => {
     ).resolves.toBe("switched");
     // Damaged rows are kept as they were, and each is logged once, without
     // any of its text.
-    expect([lost, shapeless, runningLost].map(row)).toEqual(before);
-    expect(errors).toHaveBeenCalledTimes(3);
+    expect(unreadable.map(row)).toEqual(before);
+    expect(errors).toHaveBeenCalledTimes(4);
     expect(errors.mock.calls.flat().join()).not.toContain("secret");
     errors.mockRestore();
   });

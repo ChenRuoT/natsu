@@ -145,7 +145,11 @@ export class HostStore {
       .get(id);
     if (!row) return undefined;
     const value = parsed<HostSession>(row.snapshot);
-    if (value?.session?.id === id && Array.isArray(value.session.blocks))
+    if (
+      value?.session?.id === id &&
+      Array.isArray(value.session.blocks) &&
+      value.session.blocks.every(Boolean)
+    )
       return value;
     this.damaged.add(id);
     console.error(
