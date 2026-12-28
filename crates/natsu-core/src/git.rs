@@ -334,6 +334,10 @@ pub fn create_worktree(cwd: &Path, base: &str, session: i64) -> Result<PathBuf, 
             commit.trim(),
         ],
     )?;
+    if let Err(error) = crate::worktree_hooks::apply_on_create(main, &path, Some(&name), false) {
+        undo_worktree(cwd, &path, Some(&name));
+        return Err(error);
+    }
     Ok(path)
 }
 
@@ -348,6 +352,16 @@ pub fn create_project_worktree(
     branch: &str,
     base: Option<&str>,
     existing: bool,
+) -> Result<Worktree, String> {
+    create_project_worktree_inner(cwd, branch, base, existing, true)
+}
+
+fn create_project_worktree_inner(
+    cwd: &Path,
+    branch: &str,
+    base: Option<&str>,
+    existing: bool,
+    run_hooks: bool,
 ) -> Result<Worktree, String> {
     if crate::files::remote::is_remote(cwd) {
         return remote::create_worktree(cwd, branch.trim(), base, existing);
@@ -425,6 +439,13 @@ pub fn create_project_worktree(
             ],
         )?;
     }
+    if run_hooks {
+        if let Err(error) = crate::worktree_hooks::apply_on_create(main, &path, Some(branch), false)
+        {
+            undo_worktree(cwd, &path, (!existing).then_some(branch));
+            return Err(error);
+        }
+    }
     snapshot(cwd)?
         .worktrees
         .into_iter()
@@ -494,7 +515,13 @@ pub fn create_seeded_worktree(cwd: &Path, branch: &str) -> Result<Worktree, Stri
     // `cwd`'s, even when `cwd` is one of its folders.
     let top = git(cwd, &["rev-parse", "--show-toplevel"])?;
     let source = PathBuf::from(top.trim());
-    if let Some(tree) = worktrees(cwd)?
+    let trees = worktrees(cwd)?;
+    // The approval, and so the files to copy, are the main checkout's, also
+    // when the lead works in a worktree itself.
+    let main = trees
+        .first()
+        .map_or_else(|| source.clone(), |tree| PathBuf::from(&tree.path));
+    if let Some(tree) = trees
         .into_iter()
         .find(|tree| tree.branch.as_deref() == Some(branch))
     {
@@ -512,15 +539,28 @@ pub fn create_seeded_worktree(cwd: &Path, branch: &str) -> Result<Worktree, Stri
             "The recovery branch {branch} no longer starts at this checkout. Remove or rename it before retrying."
         ));
     }
-    let tree = create_project_worktree(cwd, branch, Some("HEAD"), exists)?;
-    if let Err(error) = copy_checkout_state(&source, Path::new(&tree.path)) {
-        let _ = git(cwd, &["worktree", "remove", "--force", "--", &tree.path]);
-        if !exists {
-            let _ = git(cwd, &["branch", "-D", "--", branch]);
-        }
+    let tree = create_project_worktree_inner(cwd, branch, Some("HEAD"), exists, false)?;
+    let target = Path::new(&tree.path);
+    if let Err(error) = copy_checkout_state(&source, target)
+        .and_then(|()| crate::worktree_hooks::apply_on_create(&main, target, Some(branch), true))
+    {
+        undo_worktree(cwd, target, (!exists).then_some(branch));
         return Err(error);
     }
     Ok(tree)
+}
+
+/// Take back a worktree that could not be set up, and the branch made for it.
+fn undo_worktree(cwd: &Path, path: &Path, branch: Option<&str>) {
+    if crate::worktree_hooks::unlink_worktree_links(path).is_err() {
+        // Git might delete through the link that is left.
+        return;
+    }
+    let path = path.to_string_lossy();
+    let _ = git(cwd, &["worktree", "remove", "--force", "--", &path]);
+    if let Some(branch) = branch {
+        let _ = git(cwd, &["branch", "-D", "--", branch]);
+    }
 }
 
 fn seed_symlink(root: &Path, relative: &str) -> bool {

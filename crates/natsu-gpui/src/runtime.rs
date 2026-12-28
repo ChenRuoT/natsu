@@ -158,7 +158,8 @@ fn run_turn_using(
     let mut turn_receipt: Option<(usize, natsu_core::agent::TurnInfo)> = None;
     let mut mono_fingerprint = None;
     let mut visual_introduction = None;
-    let mut prepared_handoff = None;
+    // A closed handoff card must stay closed when this message never arrives.
+    let mut prepared_handoff = settings.handoff.clone().filter(|handoff| handoff.dismissed);
     let mut handoff_accepted = false;
     // SessionReview's recorded turn: its project and id, once the baseline is taken.
     let mut checkpoint: Option<(String, String)> = None;
@@ -356,7 +357,7 @@ fn run_turn_using(
             )?;
         }
         if let Some(source) = settings.pending_provider_switch.take() {
-            // The turn's first step: the outgoing model's recap can take a while.
+            // The turn's first step.
             let mut transfer =
                 natsu_core::tool::ToolCall::new("provider-handoff", natsu_core::tool::HANDOFF);
             let from = if source.model_label.is_empty() {
@@ -402,16 +403,19 @@ fn run_turn_using(
                     finished: false,
                 },
             )?;
-            let root = locked(&store)?.data_dir().map(std::path::Path::to_path_buf);
-            let prepared = handoff::prepare(
-                summary.id,
-                &source,
-                settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd),
-                &user_request,
-                &transcript.rows[..turn_start],
-                root,
-                cancel.clone(),
-            );
+            let source_cwd = settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd);
+            handoff::forget_source(&source, source_cwd);
+            // The card above the composer showed what this message carries, so
+            // send exactly that, or nothing if the user closed it.
+            let prepared = settings
+                .handoff
+                .clone()
+                .unwrap_or_else(|| natsu_core::agent::Handoff {
+                    from: source.from.clone(),
+                    brief: natsu_core::response::handoff(&transcript.rows[..turn_start]),
+                    reason: source.reason,
+                    ..Default::default()
+                });
             transfer.state = if cancel.load(Ordering::Relaxed) {
                 natsu_core::tool::ToolState::Cancelled
             } else {
@@ -524,38 +528,23 @@ fn run_turn_using(
             } else {
                 String::new()
             };
-            let brief = if provider_id.is_none() && turn_start > 0 {
+            let dismissed = settings.handoff.as_ref().is_some_and(|h| h.dismissed);
+            let brief = if provider_id.is_none() && turn_start > 0 && !dismissed {
                 natsu_core::mono::rotation_brief(&transcript.rows[..turn_start])
             } else {
                 String::new()
             };
-            let prompt = if let Some(handoff) = &settings.handoff {
-                natsu_core::response::wrap_handoff_prompt(&handoff.from, &handoff.brief, &prompt)
-            } else {
-                prompt
-            };
+            let prompt = handoff::with_earlier_work(prompt, settings.handoff.as_ref(), &[]);
             // Outside the hashed context, so the clock never resends it.
             let now = chrono::Local::now().format("%A %-d %B %Y, %H:%M");
             format!("{intro}\n\n{brief}\n\n<local_time>{now}</local_time>\n{prompt}")
-        } else if let Some(handoff) = &settings.handoff {
-            natsu_core::response::wrap_handoff_prompt(&handoff.from, &handoff.brief, &prompt)
-        } else if provider_id.is_none() && turn_start > 0 {
-            let mut history = String::new();
-            for row in transcript.rows[..turn_start]
-                .iter()
-                .rev()
-                .filter(|r| matches!(r.role.as_str(), "user" | "assistant"))
-            {
-                if history.len() + row.text.len() > 32_000 {
-                    break;
-                }
-                history = format!("{}: {}\n\n{history}", row.role, row.text);
-            }
-            format!(
-                "Continue this conversation, using the prior messages as context.\n\n{history}\nCurrent user message:\n{prompt}"
-            )
         } else {
-            prompt
+            let earlier = if provider_id.is_none() {
+                &transcript.rows[..turn_start]
+            } else {
+                &[]
+            };
+            handoff::with_earlier_work(prompt, settings.handoff.as_ref(), earlier)
         };
         let cwd = settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd);
         if settings.mono.is_none()
@@ -1025,7 +1014,7 @@ fn run_turn_using(
         } else {
             // This accepted user message never reached the incoming provider.
             // Carry it with the ready packet when the user continues later.
-            if !user_request.trim().is_empty() {
+            if !user_request.trim().is_empty() && !ready.dismissed {
                 ready
                     .brief
                     .push_str("\n\nAfter the switch, before this message, the user also sent:\n\n");

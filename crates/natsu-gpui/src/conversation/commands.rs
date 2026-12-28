@@ -76,22 +76,26 @@ impl Conversation {
             self.defer_history_action(|this, cx| this.compact_context(cx), cx);
             return;
         }
-        if self.editing_last_turn.pending()
-            || self.stopping
-            || self.attaching
-            || self.input.read(cx).is_composing()
-            || self.account_switching
-            || self.controls.is_some()
-            || self.needs_approval()
-            || !self.questions.is_empty()
-        {
+        if self.input.read(cx).is_composing() {
             return;
         }
-        if self.busy || !self.follow_ups.state.messages.is_empty() {
+        if self.busy
+            || self.stopping
+            || self.controls.is_some()
+            || !self.follow_ups.state.messages.is_empty()
+        {
             self.status =
                 tr("Wait for the current turn and queued messages before compacting context.")
                     .into();
             cx.notify();
+            return;
+        }
+        if self.editing_last_turn.pending()
+            || self.attaching
+            || self.account_switching
+            || self.needs_approval()
+            || !self.questions.is_empty()
+        {
             return;
         }
         let kind = Kind::from_id(&self.summary.provider);

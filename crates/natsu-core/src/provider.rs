@@ -72,6 +72,11 @@ pub use kind::Kind;
 
 const BATCH_BYTES: usize = 64 * 1024;
 const TICK: Duration = Duration::from_millis(16);
+/// How long background text may take, unless its caller allows more.
+const TEXT_LIMIT: Duration = Duration::from_secs(45);
+fn text_timed_out(settings: &Settings, started: Instant) -> bool {
+    settings.text_only && started.elapsed() >= settings.text_limit.unwrap_or(TEXT_LIMIT)
+}
 
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -316,6 +321,8 @@ struct Protocol {
     claude_result_seen: bool,
     claude_after_compaction: bool,
     claude_usage_limit: Option<crate::usage::Limit>,
+    /// agy ended the turn normally, but only to report its spent quota.
+    antigravity_quota: Option<(String, crate::usage::Limit)>,
     claude_resume_at: Option<Instant>,
     follow_up_ready: bool,
     steering: HashMap<String, (crate::follow_up::Message, Instant)>,
@@ -376,6 +383,7 @@ impl Protocol {
             claude_result_seen: false,
             claude_after_compaction: false,
             claude_usage_limit: None,
+            antigravity_quota: None,
             claude_resume_at: None,
             follow_up_ready: false,
             steering: HashMap::new(),
@@ -1455,12 +1463,21 @@ pub fn run_with_controls(
 
 /// A bounded, separate conversation for titles and other background text work.
 /// Never resume the user's conversation or inherit its app capabilities/tools.
-pub fn run_text(mut request: Request, cancel: Arc<AtomicBool>) -> Result<String, String> {
+pub fn run_text(request: Request, cancel: Arc<AtomicBool>) -> Result<String, String> {
+    run_text_within(request, TEXT_LIMIT, cancel)
+}
+/// [`run_text`] for work that may take longer than a title.
+pub fn run_text_within(
+    mut request: Request,
+    limit: Duration,
+    cancel: Arc<AtomicBool>,
+) -> Result<String, String> {
     request.provider_id = None;
     request.cwd = text_cwd(request.kind, request.cwd)?;
     request.settings = Settings {
         account: request.settings.account.clone(),
         text_only: true,
+        text_limit: Some(limit),
         access: AccessMode::ReadOnly,
         effort: (request.kind == Kind::Codex).then(|| "low".into()),
         ..Default::default()
@@ -1801,6 +1818,7 @@ fn run_operation(
         pending.push(Event::SessionId(id));
     }
     let mut stop_confirmed = false;
+    let mut limited = None;
     let result = (|| {
         protocol.probe = probe;
         protocol.compact = compact;
@@ -1880,7 +1898,7 @@ fn run_operation(
                 stop_confirmed = true;
                 return Err("Stopped".into());
             }
-            if protocol.request.settings.text_only && started.elapsed() >= Duration::from_secs(45) {
+            if text_timed_out(&protocol.request.settings, started) {
                 return Err("Background text request timed out".into());
             }
             match rx.recv_timeout(TICK) {
@@ -2019,6 +2037,12 @@ fn run_operation(
                     stop_confirmed = true;
                     return Err("Stopped".into());
                 }
+                // Fail the turn like any other limit, now that its last events
+                // (its token counts) are out.
+                if let Some((error, limit)) = protocol.antigravity_quota.take() {
+                    limited = Some(limit);
+                    return Err(error);
+                }
                 return Ok(protocol.catalog_result.take());
             }
             if command_probe && started.elapsed() > Duration::from_secs(45) {
@@ -2049,7 +2073,7 @@ fn run_operation(
         stop_confirmed = true;
     }
     if result.is_err() && !cancel.load(Ordering::Relaxed) {
-        if let Some(limit) = protocol.claude_usage_limit.take() {
+        if let Some(limit) = limited.or_else(|| protocol.claude_usage_limit.take()) {
             pending.push(Event::UsageLimited(limit));
         }
     }

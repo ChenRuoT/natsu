@@ -1283,12 +1283,16 @@ impl Store {
         self.conn
             .execute_batch("SAVEPOINT natsu_atomic")
             .map_err(|e| e.to_string())?;
+        let cache = self.shared.as_ref().map(shared::ChatCacheRollback::new);
         let mut rollback = Rollback(Some(&self.conn));
         let value = work()?;
         rollback.0 = None;
         if let Err(error) = self.conn.execute_batch("RELEASE natsu_atomic") {
             rollback.0 = Some(&self.conn);
             return Err(error.to_string());
+        }
+        if let Some(cache) = cache {
+            cache.keep();
         }
         Ok(value)
     }

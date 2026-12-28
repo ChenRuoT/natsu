@@ -303,6 +303,30 @@ pub fn second_opinion(from: &str, rows: &[Row]) -> String {
     ];
     limit(&sections.join("\n\n"), 1800)
 }
+/// A reply without the quota error agy may have written at its end.
+fn without_quota_notice(text: &str) -> &str {
+    crate::usage::antigravity_quota_notice(text)
+        .map_or(text, |(start, _)| &text[..start])
+        .trim()
+}
+/// Whether `text` is nothing but an error in a form providers print, so it is
+/// never carried into a handoff. A reply that talks about errors is not one.
+pub fn is_handoff_error_text(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if without_quota_notice(trimmed).is_empty() {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    trimmed.chars().count() <= 300
+        && trimmed.lines().count() <= 3
+        && ["error:", "api error", "transport error", "provider exited"]
+            .iter()
+            .any(|prefix| lower.starts_with(prefix))
+}
+
 pub fn handoff(rows: &[Row]) -> String {
     handoff_with(rows, &[])
 }
@@ -310,23 +334,41 @@ pub fn handoff(rows: &[Row]) -> String {
 /// holds every file the whole chat edited, as full paths.
 pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
     let mut users = Vec::new();
-    let mut user = String::new();
-    for row in rows {
-        if row.role == "user" {
-            if row.first && !user.is_empty() {
-                users.push(std::mem::take(&mut user));
+    let mut assistants = Vec::new();
+    let mut current_role: Option<&str> = None;
+    let mut current_text = String::new();
+    let flush = |role: Option<&str>,
+                 text: &mut String,
+                 users: &mut Vec<String>,
+                 assistants: &mut Vec<String>| {
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            match role {
+                Some("user") => users.push(trimmed.to_owned()),
+                Some("assistant") if !is_handoff_error_text(trimmed) => {
+                    assistants.push(without_quota_notice(trimmed).to_owned());
+                }
+                _ => {}
             }
-            user.push_str(&row.text);
+        }
+        text.clear();
+    };
+    for row in rows {
+        let role = row.role.as_str();
+        if matches!(role, "user" | "assistant") {
+            if current_role != Some(role) || row.first {
+                flush(current_role, &mut current_text, &mut users, &mut assistants);
+                current_role = Some(role);
+            }
+            current_text.push_str(&row.text);
+        } else {
+            flush(current_role, &mut current_text, &mut users, &mut assistants);
+            current_role = None;
         }
     }
-    if !user.is_empty() {
-        users.push(user);
-    }
-    let last = rows
-        .iter()
-        .rposition(|r| r.role == "assistant" && r.first)
-        .unwrap_or(rows.len());
-    let report = prose(&rows[last..]);
+    flush(current_role, &mut current_text, &mut users, &mut assistants);
+
+    let report = assistants.pop().unwrap_or_default();
     let mut files = edited_files(rows);
     let listed: Vec<_> = files.iter().map(|file| file.replace('\\', "/")).collect();
     files.extend(
@@ -341,19 +383,22 @@ pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
             .cloned(),
     );
     files.truncate(40);
-    let mut sections = vec![format!(
-        "## Session so far\n{}",
-        users
-            .iter()
-            .rev()
-            .take(2)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .map(|s| format!("User: {}", limit(s, 240).replace('\n', " ")))
-            .collect::<Vec<_>>()
-            .join("\n")
-    )];
+    let mut sections = Vec::new();
+    if !users.is_empty() {
+        sections.push(format!(
+            "## Session so far\n{}",
+            users
+                .iter()
+                .rev()
+                .take(2)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .map(|s| format!("User: {}", limit(s, 240).replace('\n', " ")))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
     if !report.is_empty() {
         sections.push(format!("Assistant: {}", limit(&report, 500)));
     }
@@ -367,43 +412,45 @@ pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
                 .join("\n")
         ));
     }
-    limit(&sections.join("\n\n"), 1800)
+    limit(&strip_goal_sections(&sections.join("\n\n")), 1800)
 }
 
-pub fn outgoing_handoff_prompt(user_request: &str) -> String {
-    let request = user_request.trim();
-    let request = if request.is_empty() {
-        "(no text)"
-    } else {
-        request
-    };
-    format!(
-        "The user is switching to another coding agent. Their new message will be sent separately — do not repeat it, and do not add a Goal heading.\n\n<user_request>\n{}\n</user_request>\n\nWrite a short recap of this conversation so the next agent can continue. Under 120 words. Plain markdown. No title card. No greeting. Do not paste the whole transcript.\n\nRules:\n- Use only this conversation.\n- Do not run git, do not inspect the working tree, do not read files, do not call tools.\n- Mention files only if this chat edited them.\n- If the chat was a greeting or has no task yet, say that in one sentence. Do not invent work from uncommitted repo files.\n\nInclude only sections that have session-specific content:\n- Session so far (a few bullets, not a transcript)\n- Files edited in this session\n- Suggested next step",
-        limit(request, 1500)
-    )
-}
-
-pub fn choose_handoff_brief(agent: &str, rows: &[Row]) -> String {
-    let agent = strip_goal_sections(agent);
-    if agent.chars().count() >= 40 {
-        limit(&agent, 1800)
-    } else {
-        strip_goal_sections(&handoff(rows))
-    }
-}
-
-pub fn wrap_handoff_prompt(from: &str, brief: &str, user_request: &str) -> String {
+pub fn wrap_handoff_prompt(
+    from: &str,
+    reason: crate::agent::SwitchReason,
+    brief: &str,
+    user_request: &str,
+) -> String {
     let provider = crate::provider::Kind::from_id(from).label();
+    let reason_line = match reason {
+        crate::agent::SwitchReason::QuotaExhausted => {
+            format!(
+                "The previous agent ({provider}) stopped because it reached its usage quota limit."
+            )
+        }
+        crate::agent::SwitchReason::ProviderError => {
+            format!(
+                "The previous agent ({provider}) stopped because it encountered a provider error."
+            )
+        }
+        crate::agent::SwitchReason::ManualSwitch => {
+            format!("The user switched this conversation from {provider}.")
+        }
+    };
     let body = strip_goal_sections(brief);
-    let lead = format!(
-        "You are continuing an existing conversation handed off from {provider}. This is not a new session. Do not say you have no prior context.\n\n{}",
-        user_request.trim()
-    );
+    let body = if is_handoff_error_text(&body) {
+        String::new()
+    } else {
+        body
+    };
+    let user_msg = user_request.trim();
     if body.is_empty() {
-        format!("{lead}\n\nContinue from a {provider} session. Do not invent prior work.")
+        format!(
+            "{reason_line} No summary of prior progress is available. Read the user's message below and respond to it directly without inventing prior work.\n\n<user_message>\n{user_msg}\n</user_message>"
+        )
     } else {
         format!(
-            "{lead}\n\nPrior conversation from {provider} — this is the thread you are joining, not optional background:\n\n<handoff>\n{body}\n</handoff>"
+            "{reason_line} Read the user's message first. If it continues the earlier work, use the handoff summary below. If it asks about something else (including the switch or stoppage itself), answer that directly.\n\n<user_message>\n{user_msg}\n</user_message>\n\nSummary of prior work from {provider}:\n\n<handoff>\n{body}\n</handoff>"
         )
     }
 }
@@ -863,5 +910,159 @@ mod tests {
         assert!(review.contains("## User request\nCheck the footer"));
         assert!(review.contains("## What Codex reported"));
         assert!(!review.contains("Tool output"));
+    }
+
+    #[test]
+    fn handoff_filters_errors_and_quota_notices_and_preserves_prior_progress() {
+        let mut edit = ToolCall::new("edit", "Edit");
+        edit.input = serde_json::json!({"file_path":"src/parser.rs"}).to_string();
+        let transcript = vec![
+            Row {
+                role: "user".into(),
+                text: "Refactor the parser module".into(),
+                first: true,
+                sent_at: None,
+            },
+            Row {
+                role: "tool".into(),
+                text: serde_json::to_string(&edit).unwrap(),
+                first: true,
+                sent_at: None,
+            },
+            Row {
+                role: "assistant".into(),
+                text: "Updated src/parser.rs to stream tokens cleanly.".into(),
+                first: true,
+                sent_at: None,
+            },
+            Row {
+                role: "system".into(),
+                text: "Switched account".into(),
+                first: true,
+                sent_at: None,
+            },
+            Row {
+                role: "error".into(),
+                text: "transport error (ResourceExhausted, HTTP 429)".into(),
+                first: true,
+                sent_at: None,
+            },
+            Row {
+                role: "assistant".into(),
+                text: "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h36m24s.".into(),
+                first: true,
+                sent_at: None,
+            },
+        ];
+        let brief = handoff(&transcript);
+        assert!(
+            brief.contains("User: Refactor the parser module"),
+            "{brief}"
+        );
+        assert!(
+            brief.contains("Updated src/parser.rs to stream tokens cleanly."),
+            "{brief}"
+        );
+        assert!(brief.contains("- src/parser.rs"), "{brief}");
+        assert!(!brief.contains("Individual quota reached"), "{brief}");
+        assert!(!brief.contains("ResourceExhausted"), "{brief}");
+        assert!(!brief.contains("Switched account"), "{brief}");
+        assert!(brief.chars().count() <= 1800);
+
+        // Saved before quota stops were recognised: the error follows progress
+        // in one reply. The progress stays.
+        let mixed = rows(&[
+            ("user", "Refactor the parser module"),
+            (
+                "assistant",
+                "Parser done, lexer next.\n⚠ Individual quota reached. Resets in 1h20m.",
+            ),
+        ]);
+        let brief = handoff(&mixed);
+        assert!(brief.contains("Parser done, lexer next."), "{brief}");
+        assert!(!brief.contains("quota"), "{brief}");
+
+        // A reply about quotas is progress like any other.
+        let about = "Done. The banner now appears when the provider reports quota exceeded.";
+        let brief = handoff(&rows(&[("user", "Add a banner"), ("assistant", about)]));
+        assert!(brief.contains(about), "{brief}");
+
+        // A session with only error/quota rows synthesizes an empty brief.
+        let error_only = rows(&[
+            ("error", "Provider crashed"),
+            ("assistant", "⚠ Individual quota reached. Resets in 1h20m."),
+        ]);
+        assert!(handoff(&error_only).is_empty());
+    }
+
+    #[test]
+    fn wrap_handoff_prompt_includes_switch_reason_and_handles_empty_or_error_briefs() {
+        use crate::agent::SwitchReason;
+
+        let quota = wrap_handoff_prompt(
+            "antigravity",
+            SwitchReason::QuotaExhausted,
+            "## Session so far\nUser: Fix tests\n\nAssistant: Updated auth.rs.",
+            "Why did that stop?",
+        );
+        assert!(quota.contains("Antigravity"), "{quota}");
+        assert!(quota.contains("usage quota limit"), "{quota}");
+        assert!(
+            quota.contains("<user_message>\nWhy did that stop?\n</user_message>"),
+            "{quota}"
+        );
+        assert!(quota.contains("<handoff>\n## Session so far"), "{quota}");
+        assert!(!quota.contains("not optional background"), "{quota}");
+        assert!(
+            !quota.contains("Do not say you have no prior context"),
+            "{quota}"
+        );
+
+        let empty = wrap_handoff_prompt(
+            "antigravity",
+            SwitchReason::ProviderError,
+            "",
+            "Start fresh",
+        );
+        assert!(empty.contains("provider error"), "{empty}");
+        assert!(
+            empty.contains("No summary of prior progress is available"),
+            "{empty}"
+        );
+        assert!(!empty.contains("<handoff>"), "{empty}");
+        assert!(!empty.contains("not optional background"), "{empty}");
+
+        let leaked_error = wrap_handoff_prompt(
+            "antigravity",
+            SwitchReason::QuotaExhausted,
+            "⚠ Individual quota reached. Resets in 3h46m0s.",
+            "Report this bug",
+        );
+        assert!(
+            !leaked_error.contains("Individual quota reached"),
+            "{leaked_error}"
+        );
+        assert!(!leaked_error.contains("<handoff>"), "{leaked_error}");
+
+        let manual = wrap_handoff_prompt(
+            "claude",
+            SwitchReason::ManualSwitch,
+            "Assistant: Ready for review.",
+            "Take a second look",
+        );
+        assert!(
+            manual.contains("switched this conversation from Claude"),
+            "{manual}"
+        );
+        assert!(
+            manual.contains("<handoff>\nAssistant: Ready for review.\n</handoff>"),
+            "{manual}"
+        );
+
+        // Backward compatibility for Handoff deserialization without `reason` or `edited`.
+        let legacy: crate::agent::Handoff =
+            serde_json::from_str(r#"{"from":"claude","brief":"Prior summary"}"#).unwrap();
+        assert_eq!(legacy.reason, SwitchReason::ManualSwitch);
+        assert!(!legacy.edited);
     }
 }
