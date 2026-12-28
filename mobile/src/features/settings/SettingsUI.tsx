@@ -8,6 +8,8 @@ import {
   StyleSheet,
   Text,
   View,
+  type AccessibilityRole,
+  type AccessibilityState,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -74,6 +76,9 @@ export function SettingsRow({
   showChevron = true,
   accessory,
   destructive,
+  accessibilityRole = "button",
+  accessibilityLabel,
+  accessibilityState,
 }: {
   icon?: IconName | ReactElement;
   label: string;
@@ -82,14 +87,18 @@ export function SettingsRow({
   showChevron?: boolean;
   accessory?: ReactNode;
   destructive?: boolean;
+  accessibilityRole?: AccessibilityRole;
+  accessibilityLabel?: string;
+  accessibilityState?: AccessibilityState;
 }) {
   const colors = useColors();
   const styles = useStyles();
   const tint = destructive ? colors.deletions : colors.content;
   return (
     <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityRole={accessibilityRole}
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={accessibilityState}
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >

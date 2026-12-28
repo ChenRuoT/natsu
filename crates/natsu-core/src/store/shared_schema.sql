@@ -35,3 +35,4 @@ CREATE INDEX sessions_legacy_inbox ON sessions(id) WHERE inbox_ask IS NOT NULL;
 CREATE INDEX sessions_cwd_cover_idx ON sessions(cwd,has_user_message,updated_at DESC,id,harness,
  model,runtime_mode,title,provider_session_id,created_at,branch,archived,pinned,
  linked_work_item_json,worktree_cwd,worktree_removed,is_draft,automation_id,sidebar_hidden);
+CREATE INDEX IF NOT EXISTS sessions_updated_at_idx ON sessions(updated_at);

@@ -35,6 +35,11 @@ const TEAM_TABLES: &str = "CREATE TABLE IF NOT EXISTS worktree_removals (
 const LEGACY_INBOX_INDEX: &str = "CREATE INDEX IF NOT EXISTS sessions_legacy_inbox
  ON sessions (id) WHERE inbox_ask IS NOT NULL;";
 
+/// Usage statistics filter `sessions` by `updated_at >= ?1` before reading
+/// `blocks_json` or joining `mono_blocks`.
+const UPDATED_AT_INDEX: &str =
+    "CREATE INDEX IF NOT EXISTS sessions_updated_at_idx ON sessions (updated_at);";
+
 /// Unscoped search pins this index with `INDEXED BY`.
 const COVER_INDEX: &str = "CREATE INDEX IF NOT EXISTS sessions_cwd_cover_idx
    ON sessions (cwd, has_user_message, updated_at DESC, id, harness,
@@ -123,7 +128,24 @@ pub(super) fn ensure_shared_schema(
         // existed. Creating the table here must not skip it.
         sql(index_history(&tx))?;
     }
-    sql(tx.commit())
+    sql(tx.commit())?;
+    if columns.contains("updated_at") {
+        if let Err(error) = create_updated_at_index(conn) {
+            eprintln!("Statistics stay slower until the next launch adds their index: {error}");
+        }
+    }
+    Ok(())
+}
+
+/// The index only saves time, so a failure must not keep the database closed.
+/// It runs on its own, after the required schema is committed, and does not
+/// wait for another connection's write: the next open tries again.
+fn create_updated_at_index(conn: &Connection) -> rusqlite::Result<()> {
+    let wait: u32 = conn.query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
+    conn.busy_timeout(std::time::Duration::ZERO)?;
+    let created = conn.execute_batch(UPDATED_AT_INDEX);
+    conn.busy_timeout(std::time::Duration::from_millis(wait.into()))?;
+    created
 }
 
 /// Native prototype databases keep the same tables beside native_*.
