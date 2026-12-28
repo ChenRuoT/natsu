@@ -3746,7 +3746,8 @@ impl Conversation {
                                 .debug_selector(|| "provider-status".into())
                                 .role(Role::Status)
                                 .aria_label(status.clone())
-                                .max_w(px(220.))
+                                // A notice is a sentence; a cut one loses its point.
+                                .max_w(px(if self.busy { 420. } else { 220. }))
                                 .truncate()
                                 .text_size(px(11.))
                                 .text_color(content(0.45))
