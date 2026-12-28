@@ -216,10 +216,12 @@ impl Shell {
                     cwd,
                     path,
                     delete_sessions,
+                    skip_cleanup,
                 } => this.remove_settings_worktree(
                     cwd.clone(),
                     path.clone(),
                     *delete_sessions,
+                    *skip_cleanup,
                     window,
                     cx,
                 ),
@@ -365,6 +367,9 @@ impl Shell {
             self.invalidate_chrome(cx);
         }
         natsu_core::cli::initialize(&self.workspace.preferences.binary_paths);
+        natsu_core::worktree_hooks::sync_trust_records(
+            &self.workspace.preferences.worktree_hook_trust,
+        );
         self.keep_visible_idle_agents(cx);
         natsu_core::provider::configure_idle_agents(
             self.workspace.preferences.idle_agents as usize,
@@ -475,6 +480,7 @@ impl Shell {
         cwd: String,
         path: String,
         delete_sessions: bool,
+        skip_cleanup: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -509,12 +515,42 @@ impl Shell {
         }
         let check_cwd = cwd.clone();
         let check_path = path.clone();
+        // The cleanup commands come first: nothing is deleted yet when one fails.
         let work = cx.background_executor().spawn(async move {
-            natsu_core::worktree_management::check(Path::new(&check_cwd), Path::new(&check_path))
+            let (cwd, path) = (Path::new(&check_cwd), Path::new(&check_path));
+            let tree = natsu_core::worktree_management::check(cwd, path)?;
+            Ok(if skip_cleanup {
+                Ok(())
+            } else {
+                // The project may be a subfolder or a worktree itself.
+                let snapshot = natsu_core::git::snapshot(cwd)?;
+                let main = snapshot
+                    .worktrees
+                    .first()
+                    .ok_or(tr("No main working copy found"))?;
+                natsu_core::worktree_hooks::run_cleanup(
+                    Path::new(&main.path),
+                    path,
+                    tree.branch.as_deref(),
+                )
+            })
         });
         cx.spawn(async move|this,cx|{
-            let result=work.await;
-            if let Err(e)=result {let _=this.update(cx,|this,cx|this.finish_worktree_action(Err(e),cx));return;}
+            match work.await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => {
+                    let _ = this.update(cx, |this, cx| {
+                        if let Some(view) = &this.settings {
+                            view.update(cx, |v, cx| v.worktree_cleanup_failed(e, cx));
+                        }
+                    });
+                    return;
+                }
+                Err(e) => {
+                    let _ = this.update(cx, |this, cx| this.finish_worktree_action(Err(e), cx));
+                    return;
+                }
+            }
             let pending=match this.update_in(cx,|this,window,cx| {
                 // Recheck before deleting any conversations after the preflight
                 // worker. From here until Git is done no process starts inside it.
@@ -958,3 +994,7 @@ mod tests {
             .unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "worktree_setup_tests.rs"]
+mod worktree_setup_tests;

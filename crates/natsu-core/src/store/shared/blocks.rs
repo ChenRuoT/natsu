@@ -181,7 +181,7 @@ fn metadata_row(role: &str, value: &Value) -> Row {
         sent_at: None,
     }
 }
-fn project_block(block: &Value) -> Result<Vec<Row>, String> {
+pub(super) fn project_block(block: &Value) -> Result<Vec<Row>, String> {
     if block["draft"] == true || (block["internal"] == true && block["role"] != "user") {
         return Ok(Vec::new());
     }
@@ -434,15 +434,38 @@ fn update(old: Option<&Value>, rows: &[Row]) -> Result<Value, String> {
     Ok(block)
 }
 pub(super) fn merge(blocks: &[Value], start: usize, delta: &[Row]) -> Result<Vec<Value>, String> {
-    let mut rows = project(blocks)?;
+    merge_tail(blocks, 0, start, delta)
+}
+
+/// Merge `delta` rows starting at global row index `start` against a suffix
+/// slice `tail` whose first block begins at `tail_row_offset`.
+pub(super) fn merge_tail(
+    tail: &[Value],
+    tail_row_offset: usize,
+    start: usize,
+    delta: &[Row],
+) -> Result<Vec<Value>, String> {
+    if start < tail_row_offset {
+        return Err(
+            "Transcript changed; refusing to overwrite a different conversation revision".into(),
+        );
+    }
+    let local_start = start - tail_row_offset;
+    let mut displayed_blocks = Vec::with_capacity(tail.len());
+    let mut rows = Vec::new();
+    for block in tail {
+        let displayed = project_block(block)?;
+        rows.extend(displayed.iter().cloned());
+        displayed_blocks.push(displayed);
+    }
     let original_len = rows.len();
-    if start > rows.len() {
+    if local_start > rows.len() {
         return Err(
             "Transcript changed; refusing to overwrite a different conversation revision".into(),
         );
     }
     for (ix, row) in delta.iter().enumerate() {
-        if let Some(existing) = rows.get_mut(start + ix) {
+        if let Some(existing) = rows.get_mut(local_start + ix) {
             *existing = row.clone();
         } else {
             rows.push(row.clone());
@@ -459,9 +482,8 @@ pub(super) fn merge(blocks: &[Value], start: usize, delta: &[Row]) -> Result<Vec
         from = to;
     }
     let mut offset = 0;
-    let mut result = Vec::new();
-    for block in blocks {
-        let displayed = project_block(block)?;
+    let mut result = Vec::with_capacity(tail.len());
+    for (block, displayed) in tail.iter().zip(displayed_blocks.iter()) {
         if displayed.is_empty() {
             result.push(block.clone());
             continue;
