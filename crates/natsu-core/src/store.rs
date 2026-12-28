@@ -166,18 +166,23 @@ impl Store {
                 .map_err(|e| e.to_string())?;
             }
         }
-        let has_sent_at = conn
+        let row_columns = conn
             .prepare("PRAGMA table_info(native_rows)")
             .map_err(|e| e.to_string())?
             .query_map([], |row| row.get::<_, String>(1))
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?
-            .iter()
-            .any(|name| name == "sent_at");
-        if !has_sent_at {
+            .map_err(|e| e.to_string())?;
+        if !row_columns.iter().any(|name| name == "sent_at") {
             conn.execute("ALTER TABLE native_rows ADD COLUMN sent_at INTEGER", [])
                 .map_err(|e| e.to_string())?;
+        }
+        if !row_columns.iter().any(|name| name == "delivered") {
+            conn.execute(
+                "ALTER TABLE native_rows ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0",
+                [],
+            )
+            .map_err(|e| e.to_string())?;
         }
         // Older native histories have completion times in their turn receipts.
         // Preserve unknown ages instead of stamping all old conversations now.
@@ -846,7 +851,9 @@ impl Store {
 
         let mut stmt = self
             .conn
-            .prepare("SELECT role,body,first,sent_at FROM native_rows WHERE session_id=? ORDER BY row_ix")
+            .prepare(
+                "SELECT role,body,first,sent_at,delivered FROM native_rows WHERE session_id=? ORDER BY row_ix",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([session], |r| {
@@ -857,6 +864,7 @@ impl Store {
                     sent_at: r
                         .get::<_, Option<i64>>(3)?
                         .and_then(|at| u64::try_from(at).ok()),
+                    delivered: r.get(4)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -906,8 +914,8 @@ impl Store {
         {
             let mut stmt = tx
                 .prepare(
-                    "INSERT INTO native_rows(session_id,row_ix,role,body,first,sent_at) VALUES(?1,?2,?3,?4,?5,?6)
-                ON CONFLICT(session_id,row_ix) DO UPDATE SET body=excluded.body",
+                    "INSERT INTO native_rows(session_id,row_ix,role,body,first,sent_at,delivered) VALUES(?1,?2,?3,?4,?5,?6,?7)
+                ON CONFLICT(session_id,row_ix) DO UPDATE SET body=excluded.body, delivered=excluded.delivered",
                 )
                 .map_err(|e| e.to_string())?;
             for (offset, row) in rows.iter().enumerate() {
@@ -917,7 +925,8 @@ impl Store {
                     row.role,
                     row.text,
                     row.first,
-                    row.sent_at.and_then(|at| i64::try_from(at).ok())
+                    row.sent_at.and_then(|at| i64::try_from(at).ok()),
+                    row.delivered
                 ])
                 .map_err(|e| e.to_string())?;
             }
@@ -1366,6 +1375,7 @@ mod tests {
                     text: "Keep my conversation".into(),
                     first: true,
                     sent_at: None,
+                    delivered: false,
                 }],
             )
             .unwrap();
@@ -1434,6 +1444,7 @@ mod tests {
             text: "Keep this conversation".into(),
             first: true,
             sent_at: None,
+            delivered: false,
         }];
         store.write_rows(session.id, 0, &rows).unwrap();
         store.provider_id(session.id, "resume-this-thread").unwrap();
@@ -1661,5 +1672,33 @@ mod tests {
             store.sessions().unwrap()[0].provider_id.as_deref(),
             Some("thread-1")
         );
+    }
+    #[test]
+    fn delivered_flag_persists_in_native_rows_and_migrates_older_databases() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("legacy-native.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE native_sessions(id INTEGER PRIMARY KEY,title TEXT NOT NULL,provider TEXT NOT NULL,cwd TEXT NOT NULL,provider_id TEXT);
+                CREATE TABLE native_rows(session_id INTEGER NOT NULL,row_ix INTEGER NOT NULL,role TEXT NOT NULL,body TEXT NOT NULL,first INTEGER NOT NULL,PRIMARY KEY(session_id,row_ix));
+                INSERT INTO native_sessions VALUES(1,'Legacy','claude','/project',NULL);
+                INSERT INTO native_rows VALUES(1,0,'user','Run scan',1),(1,1,'assistant','Scan started.',1);",
+            )
+            .unwrap();
+        }
+        let mut store = Store::open(&path).unwrap();
+        let loaded = store.load(1).unwrap();
+        assert_eq!(loaded.rows.len(), 2);
+        assert!(!loaded.rows[1].delivered);
+
+        let mut updated = loaded.rows[1].clone();
+        updated.delivered = true;
+        store.write_rows(1, 1, &[updated]).unwrap();
+        drop(store);
+
+        let reloaded = Store::open(&path).unwrap().load(1).unwrap();
+        assert!(!reloaded.rows[0].delivered);
+        assert!(reloaded.rows[1].delivered);
     }
 }

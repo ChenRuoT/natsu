@@ -12144,6 +12144,7 @@ mod tests {
                     text: "Existing desktop history".into(),
                     first: true,
                     sent_at: Some(123),
+                    delivered: false,
                 }],
             )
             .unwrap();
@@ -12296,6 +12297,7 @@ mod tests {
                     text: "History loaded when the adjacent tab becomes active".into(),
                     first: true,
                     sent_at: None,
+                    delivered: false,
                 }],
             )
             .unwrap();
@@ -13571,6 +13573,7 @@ mod tests {
                                 text: "Streaming output".into(),
                                 first: true,
                                 sent_at: None,
+                                delivered: false,
                             }],
                             cx,
                         )

@@ -516,20 +516,30 @@ pub fn context(
 /// A fresh provider session gets a bounded brief; the saved chat stays whole.
 pub fn rotation_brief(rows: &[Row]) -> String {
     let mut exchanges: Vec<(String, String)> = Vec::new();
+    // How much of the reply was delivered before background work added to it,
+    // and whether the message being read was too.
+    let (mut kept, mut delivered) = (0, false);
     for row in rows {
         if row.is_prompt() {
             if row.first || exchanges.is_empty() {
                 exchanges.push((row.text.clone(), String::new()));
+                (kept, delivered) = (0, false);
             } else if let Some(last) = exchanges.last_mut() {
                 last.0.push_str(&row.text);
             }
         } else if row.role == "assistant" {
             if let Some(last) = exchanges.last_mut() {
                 if row.first {
-                    last.1 = row.text.clone();
-                } else {
-                    last.1.push_str(&row.text);
+                    if delivered {
+                        kept = last.1.len();
+                    }
+                    last.1.truncate(kept);
+                    if kept > 0 {
+                        last.1.push_str("\n\n");
+                    }
+                    delivered = row.delivered;
                 }
+                last.1.push_str(&row.text);
             }
         }
     }

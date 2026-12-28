@@ -401,6 +401,7 @@ mod tests {
             text: json!([{"id":"att-1","path":"/tmp/spec.md","name":"spec.md"}]).to_string(),
             first: true,
             sent_at: None,
+            delivered: false,
         });
         reset_block_json_parses();
         store
@@ -437,6 +438,58 @@ mod tests {
             "spec.md"
         );
         assert_eq!(all_blocks.last().unwrap()["appRequestId"], "req-tail-1");
+    }
+
+    #[test]
+    fn a_reply_delivered_during_background_work_is_saved_once_and_survives_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("natsu.db");
+        let (mut store, id, original, mut chat) = seed_grown_indexed_chat(&path, 25);
+        let turn = chat.begin("user");
+        chat.append("Scan the workspace");
+        let answer = chat.begin("assistant");
+        // Longer than one row, as a real answer is.
+        chat.append(&format!("The scan is running. {}", "z".repeat(20_000)));
+        assert!(chat.rows.len() > answer + 1);
+        store.write_rows(id, turn, &chat.rows[turn..]).unwrap();
+
+        // The provider yields: only the mark changes, on the fast path.
+        chat.rows[answer].delivered = true;
+        reset_block_json_parses();
+        store.write_rows(id, answer, &chat.rows[answer..]).unwrap();
+        assert_eq!(block_json_parses(), 1);
+        // The app may stop here, while the background work still runs.
+        let reopened = Store::open_natsu(&path).unwrap();
+        let saved = reopened.shared_all_blocks(id).unwrap();
+        assert_eq!(blocks::project(&saved).unwrap(), chat.rows);
+        assert_eq!(saved.last().unwrap()["delivered"], true);
+        drop(reopened);
+
+        // It wakes up. The follow-up is another message, streamed over saves.
+        let follow_up = chat.begin("assistant");
+        for part in ["Correction: ", "nothing ", "was found."] {
+            chat.append(part);
+            store
+                .write_rows(id, follow_up, &chat.rows[follow_up..])
+                .unwrap();
+        }
+        drop(store);
+
+        let reopened = Store::open_natsu(&path).unwrap();
+        let saved = reopened.shared_all_blocks(id).unwrap();
+        assert_eq!(blocks::project(&saved).unwrap(), chat.rows);
+        assert_eq!(saved[saved.len() - 2]["delivered"], true);
+        assert!(saved[saved.len() - 1].get("delivered").is_none());
+        // The window a restart shows has both, and only the answer's mark.
+        let window = reopened.load(id).unwrap();
+        let marked: Vec<_> = window.rows.iter().filter(|row| row.delivered).collect();
+        assert_eq!(marked.len(), 1);
+        assert!(marked[0].text.starts_with("The scan is running."));
+        assert_eq!(
+            window.rows.last().unwrap().text,
+            "Correction: nothing was found."
+        );
+        assert_eq!(stored(&reopened, &original), "[]");
     }
 
     #[test]
