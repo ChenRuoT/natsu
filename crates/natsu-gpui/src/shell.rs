@@ -21,6 +21,7 @@ mod idle_agents;
 mod image_lightbox_tests;
 mod layout;
 mod live_agents;
+mod merged_worktree;
 mod mobile_host;
 mod model_warmup;
 mod mono_panes;

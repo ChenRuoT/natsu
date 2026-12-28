@@ -20,6 +20,7 @@ pub mod i18n;
 pub mod inbox;
 pub mod instance;
 pub mod keep_awake;
+pub mod merged_worktree;
 pub mod mobile;
 pub mod mono;
 pub mod notes;
