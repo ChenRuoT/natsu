@@ -37,6 +37,7 @@ use crate::{
     },
     response_actions::{Request as ResponseRequest, Transfer},
     runtime::{Database, TurnInput, locked, run_turn},
+    session_mark::Outcome,
     theme::*,
     transcript::TranscriptView,
 };
@@ -95,6 +96,8 @@ const ACCESS_MODES: &[(&str, &str, &str, &str)] = &[
         "shield-alert",
     ),
 ];
+/// The access menu's last line.
+const ACCESS_FOR_NEW_CHATS: &str = "access-default";
 // Tailwind v4 accents the composer menus tint their icons with.
 const YELLOW_300: u32 = 0xffdf20;
 const SKY_300: u32 = 0x74d4ff;
@@ -199,6 +202,8 @@ pub(crate) struct Conversation {
     /// The UI is idle; serialize the next launch behind the worker's last save.
     stopping: bool,
     notification_cancelled: bool,
+    /// Why the last turn failed here, also when it wrote no error row.
+    turn_error: Option<String>,
     /// The store's saved-draft flag, until the conversation loads its own.
     pub(crate) draft_hint: bool,
     /// The provider model for the next turn; `None` uses its configured default.
@@ -408,7 +413,7 @@ impl Conversation {
         self.loaded
             .then(|| (self.model_label(), self.branch.clone()))
     }
-    pub(crate) fn preview(&self, done: bool) -> AnyElement {
+    pub(crate) fn preview(&self, outcome: Option<Outcome>) -> AnyElement {
         let kind = Kind::from_id(&self.summary.provider);
         let model = self.resolved_model.as_deref().or(self.model.as_deref());
         let name = self
@@ -484,17 +489,21 @@ impl Conversation {
                                 gpui::rgb(0xfbbf24).into()
                             } else if self.responding() {
                                 accent_color()
-                            } else if done {
-                                gpui::rgb(0x34d399).into()
                             } else {
-                                content(0.45)
+                                match outcome {
+                                    Some(Outcome::Done) => gpui::rgb(0x34d399).into(),
+                                    Some(Outcome::Failed) => {
+                                        gpui::rgb(crate::session_mark::FAILED).into()
+                                    }
+                                    None => content(0.45),
+                                }
                             })
                             .child(if self.needs_approval() {
                                 tr("Needs approval").to_owned()
                             } else if self.busy {
                                 tr("Working…").to_owned()
-                            } else if done {
-                                tr("Done").to_owned()
+                            } else if let Some(outcome) = outcome {
+                                outcome.label().to_owned()
                             } else if self.loading {
                                 tr("Loading…").to_owned()
                             } else {
@@ -712,6 +721,7 @@ impl Conversation {
             busy: false,
             stopping: false,
             notification_cancelled: false,
+            turn_error: None,
             draft_hint: false,
             model: std::env::var(format!("NATSU_{}_MODEL", summary.provider.to_uppercase())).ok(),
             resolved_model: None,
@@ -1588,6 +1598,11 @@ impl Conversation {
                             this.summary.updated_at = natsu_core::time::now_ms();
                             this.busy = false;
                             this.stopping = false;
+                            // "Ready · …" reports a problem after a finished turn.
+                            this.turn_error = (!stopping
+                                && !this.notification_cancelled
+                                && !this.status.starts_with("Ready"))
+                            .then(|| this.status.clone());
                             this.clear_background();
                             if this.is_remote() {
                                 this.refresh_remote_snapshot(cx);
@@ -1697,6 +1712,7 @@ impl Conversation {
         self.busy = true;
         self.stopping = false;
         self.notification_cancelled = false;
+        self.turn_error = None;
         self.review
             .update(cx, |review, cx| review.set_busy(true, cx));
         self.follow_ups.ready = false;
@@ -2204,7 +2220,10 @@ impl Conversation {
         }
         if let Some(mode) = id.strip_prefix("access:") {
             self.settings.access = AccessMode::from_id(mode);
-            remember_access(self.settings.access, cx);
+        } else if id == ACCESS_FOR_NEW_CHATS {
+            set_default_access(self.settings.access, cx);
+            cx.notify();
+            return;
         } else if let Some(effort) = id.strip_prefix("effort:") {
             self.set_effort_choice(effort, cx);
         } else if let Some(tier) = id.strip_prefix("tier:") {
@@ -3014,7 +3033,22 @@ impl Conversation {
                 MenuStyle::Recent,
             ),
             ComposerMenu::Access => {
-                let items = self.mono_access_options();
+                let mut items = self.mono_access_options();
+                // A Mono's access says nothing about coding chats.
+                if self.settings.mono.is_none() {
+                    let default = default_access(cx);
+                    items.push(MenuItem::Separator);
+                    items.push(
+                        MenuAction::new(ACCESS_FOR_NEW_CHATS, tr("Use for new chats too"))
+                            .icon("message-square")
+                            .description(tr_fmt(
+                                "New chats start with {access}.",
+                                &[("access", &tr(default.label()))],
+                            ))
+                            .checked(default == self.settings.access)
+                            .into(),
+                    );
+                }
                 (tr("Access"), items, 288., MenuStyle::Access)
             }
             ComposerMenu::Setting(ix) => self.mono_setting_menu(ix),
@@ -3905,14 +3939,15 @@ fn perf_prompt(cx: &mut Context<Conversation>) {
     .detach();
 }
 
-/// The access mode the last composer pick left as the default for new chats.
+/// The access mode new chats start with, as set in Settings or by the access
+/// menu's last line. Picking a mode in a chat does not change it.
 pub(crate) fn default_access(cx: &gpui::App) -> AccessMode {
     cx.try_global::<crate::settings::Preferences>()
         .and_then(|prefs| prefs.default_access.as_deref())
         .map(AccessMode::from_id)
         .unwrap_or_default()
 }
-pub(crate) fn remember_access(mode: AccessMode, cx: &mut gpui::App) {
+pub(crate) fn set_default_access(mode: AccessMode, cx: &mut gpui::App) {
     if cx.has_global::<crate::settings::Preferences>() {
         cx.update_global::<crate::settings::Preferences, _>(|prefs, _| {
             prefs.default_access = Some(mode.id().into());
@@ -4887,10 +4922,11 @@ mod menu_tests {
     }
 
     #[gpui::test]
-    fn picked_access_becomes_the_default_for_new_chats(cx: &mut TestAppContext) {
+    fn picked_access_stays_in_its_chat_until_it_is_set_for_new_ones(cx: &mut TestAppContext) {
         let store = Store::open(Path::new(":memory:")).unwrap();
         let first = store.create("codex", "/work").unwrap();
         let second = store.create("codex", "/work").unwrap();
+        let third = store.create("codex", "/work").unwrap();
         let store = Arc::new(Mutex::new(store));
         cx.update(|cx| cx.set_global(crate::settings::Preferences::default()));
         let window = cx.update(|cx| {
@@ -4902,17 +4938,24 @@ mod menu_tests {
         window
             .update(cx, |c, _, cx| {
                 assert_eq!(c.settings.access, AccessMode::Supervised);
-                c.menu_choice("access:auto", cx);
+                c.menu_choice("access:full-access", cx);
+                assert_eq!(c.settings.access, AccessMode::FullAccess);
+                // A Mono's own picker.
+                c.mono_access(AccessMode::Auto, cx);
+                assert_eq!(c.settings.access, AccessMode::Auto);
             })
             .unwrap();
         cx.update(|cx| {
-            assert_eq!(
-                cx.global::<crate::settings::Preferences>()
-                    .default_access
-                    .as_deref(),
-                Some("auto")
-            );
-            let next = cx.new(|cx| Conversation::new(second, store, cx));
+            assert_eq!(default_access(cx), AccessMode::Supervised);
+            let next = cx.new(|cx| Conversation::new(second, store.clone(), cx));
+            assert_eq!(next.read(cx).settings.access, AccessMode::Supervised);
+        });
+        window
+            .update(cx, |c, _, cx| c.menu_choice(ACCESS_FOR_NEW_CHATS, cx))
+            .unwrap();
+        cx.update(|cx| {
+            assert_eq!(default_access(cx), AccessMode::Auto);
+            let next = cx.new(|cx| Conversation::new(third, store, cx));
             assert_eq!(next.read(cx).settings.access, AccessMode::Auto);
         });
     }
@@ -4934,6 +4977,7 @@ mod menu_tests {
                 c.apply_model_pick(&ModelPicked(Kind::Codex, Some("gpt-6.1-sol".into())), cx);
                 assert_eq!(c.settings.effort.as_deref(), Some("xhigh"));
                 c.menu_choice("access:auto", cx);
+                c.menu_choice(ACCESS_FOR_NEW_CHATS, cx);
                 let encoded =
                     serde_json::to_string(cx.global::<crate::settings::Preferences>()).unwrap();
                 let restored: crate::settings::Preferences =

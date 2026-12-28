@@ -83,7 +83,7 @@ use crate::{
     response_actions::Transfer,
     right_panel::{PanelEvent, RightPanel},
     runtime::{Database, locked},
-    session_mark::{SessionMark, State as MarkState},
+    session_mark::{Outcome, SessionMark, State as MarkState},
     tab_tile::{Face, NARROW_TAB, TAB_TILE, TAB_TILE_GAP, mark_tile},
     terminal::{Terminal, TerminalEvent},
     theme::*,
@@ -648,7 +648,8 @@ pub(crate) struct Shell {
     notification_state: notifications::State,
     github_star: github_star::State,
     quick: crate::quick_composer::Controller,
-    unseen_finished: HashSet<i64>,
+    /// Chats whose turn ended out of view, and how.
+    unseen_finished: HashMap<i64, Outcome>,
     archiving: HashSet<i64>,
     archive: archive::State,
     archive_shortcut_held: bool,
@@ -1109,7 +1110,7 @@ impl Shell {
             notification_state,
             github_star: Default::default(),
             quick: Default::default(),
-            unseen_finished: HashSet::new(),
+            unseen_finished: HashMap::new(),
             archiving: HashSet::new(),
             archive: archive::State::default(),
             archive_shortcut_held: false,
@@ -1548,18 +1549,24 @@ impl Shell {
             // only finishing its save, so it must not announce a completed turn.
             self.busy_sessions.remove(&id);
             self.unseen_finished.remove(&id);
-        } else if self.busy_sessions.remove(&id) && !focused && !session.summary.archived {
-            self.unseen_finished.insert(id);
+        } else if self.busy_sessions.remove(&id)
+            && !focused
+            && !session.summary.archived
+            && let Some(outcome) = session.turn_outcome(cx)
+        {
+            self.unseen_finished.insert(id, outcome);
         }
         if focused || session.summary.archived {
             self.unseen_finished.remove(&id);
         }
         let state = if busy {
             MarkState::Working
-        } else if self.unseen_finished.contains(&id) {
-            MarkState::Done
         } else {
-            MarkState::Idle
+            match self.unseen_finished.get(&id) {
+                Some(Outcome::Done) => MarkState::Done,
+                Some(Outcome::Failed) => MarkState::Failed,
+                None => MarkState::Idle,
+            }
         };
         // A blocked turn is still busy, but the tab asks for attention first.
         let attention = session.needs_approval();
@@ -7007,14 +7014,18 @@ impl Shell {
                     .children(self.session_marks.get(&id).cloned())
                     .child(tr("Working…"))
                     .into_any()
-            } else if detailed && self.unseen_finished.contains(&id) {
+            } else if detailed && let Some(outcome) = self.unseen_finished.get(&id) {
+                let (glyph, color) = match outcome {
+                    Outcome::Done => ("check-circle-2", 0x2dd4bf),
+                    Outcome::Failed => ("circle-x", crate::session_mark::FAILED),
+                };
                 div()
                     .flex()
                     .items_center()
                     .gap_1()
-                    .text_color(rgb(0x2dd4bf))
-                    .child(icon("check-circle-2", 14.).text_color(rgb(0x2dd4bf)))
-                    .child(tr("Done"))
+                    .text_color(rgb(color))
+                    .child(icon(glyph, 14.).text_color(rgb(color)))
+                    .child(outcome.label())
                     .into_any()
             } else if session.has_saved_draft() {
                 div()
@@ -7422,12 +7433,12 @@ impl Shell {
                                         session_preview::render(
                                             self.session_metadata(preview.id, cx).summary,
                                             preview.data.as_ref(),
-                                            self.unseen_finished.contains(&preview.id),
+                                            self.unseen_finished.get(&preview.id).copied(),
                                         )
                                     },
                                     |view| {
                                         view.read(cx)
-                                            .preview(self.unseen_finished.contains(&preview.id))
+                                            .preview(self.unseen_finished.get(&preview.id).copied())
                                     },
                                 )),
                         ),
@@ -7730,7 +7741,7 @@ impl Shell {
                 let session = self.session_metadata(id, cx);
                 let lit = session.responding()
                     || session.needs_approval()
-                    || self.unseen_finished.contains(&id);
+                    || self.unseen_finished.contains_key(&id);
                 let title = title(&id);
                 panes.push(TabPane {
                     key: (id, false),
@@ -9628,12 +9639,12 @@ mod tests {
         window
             .update(cx, |shell, window, cx| {
                 assert!(
-                    shell.unseen_finished.contains(&a),
+                    shell.unseen_finished.contains_key(&a),
                     "a reply completed in the background"
                 );
                 shell.open(a, window, cx);
                 assert!(
-                    !shell.unseen_finished.contains(&a),
+                    !shell.unseen_finished.contains_key(&a),
                     "opening it restores the provider mark"
                 );
             })
@@ -13193,7 +13204,7 @@ mod tests {
             bind_keys(cx);
             cx.set_reduce_motion(true);
             cx.set_global(crate::settings::Preferences::default());
-            crate::conversation::remember_access(
+            crate::conversation::set_default_access(
                 natsu_core::agent::AccessMode::from_id("auto"),
                 cx,
             );

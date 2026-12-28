@@ -2061,7 +2061,7 @@ mod tests {
         std::fs::write(&new, "changed while deciding").unwrap();
         window.update(cx, |pane, _, cx| pane.refresh(cx)).unwrap();
         cx.run_until_parked();
-        cx.simulate_prompt_answer("Delete");
+        cx.simulate_prompt_answer("Delete file");
         cx.run_until_parked();
         assert_eq!(
             std::fs::read_to_string(&new).unwrap(),
@@ -2078,7 +2078,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&tracked).unwrap().trim(), "edit1");
         repo.git(&["diff", "--quiet", "--", "a.txt"]);
         discard("new.txt", cx);
-        cx.simulate_prompt_answer("Delete");
+        cx.simulate_prompt_answer("Delete file");
         cx.run_until_parked();
         assert!(!new.exists());
         assert_eq!(

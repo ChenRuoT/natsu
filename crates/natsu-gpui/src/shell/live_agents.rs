@@ -16,7 +16,8 @@ struct LiveAgent {
     started_at: Option<u64>,
     duration_ms: Option<u64>,
     needs_approval: bool,
-    done: bool,
+    /// How its turn ended; `None` while it works.
+    outcome: Option<Outcome>,
 }
 
 /// liveAgents.ts's formatLiveElapsed.
@@ -62,8 +63,8 @@ impl Shell {
                     return None;
                 }
                 let view = self.sessions.get(id)?.read(cx);
-                let done = !view.busy && self.unseen_finished.contains(id);
-                if view.summary.archived || !(view.responding() || done) {
+                let outcome = self.unseen_finished.get(id).copied().filter(|_| !view.busy);
+                if view.summary.archived || !(view.responding() || outcome.is_some()) {
                     return None;
                 }
                 let (tool, started_at, duration_ms) =
@@ -76,20 +77,26 @@ impl Shell {
                     title: view.display_title(),
                     activity: if needs_approval {
                         tr("Need approval").into()
-                    } else if done {
-                        tr("Done").into()
+                    } else if let Some(outcome) = outcome {
+                        outcome.label().into()
                     } else {
                         tool.unwrap_or_else(|| tr("Working").into())
                     },
                     started_at,
-                    duration_ms: duration_ms.filter(|_| done),
+                    duration_ms: duration_ms.filter(|_| outcome.is_some()),
                     needs_approval,
-                    done,
+                    outcome,
                 })
             })
             .collect();
         // compareLiveAgents: approvals first, finished last, then oldest first.
-        agents.sort_by_key(|a| (!a.needs_approval, a.done, a.started_at.unwrap_or(u64::MAX)));
+        agents.sort_by_key(|a| {
+            (
+                !a.needs_approval,
+                a.outcome.is_some(),
+                a.started_at.unwrap_or(u64::MAX),
+            )
+        });
         agents
     }
 
@@ -103,12 +110,15 @@ impl Shell {
         };
         let shown = !agents.is_empty();
         self.live_marks
-            .retain(|id, _| shown && agents.iter().any(|a| a.id == *id && !a.done));
-        let ticking = shown && agents.iter().any(|a| !a.done && a.started_at.is_some());
+            .retain(|id, _| shown && agents.iter().any(|a| a.id == *id && a.outcome.is_none()));
+        let ticking = shown
+            && agents
+                .iter()
+                .any(|a| a.outcome.is_none() && a.started_at.is_some());
         let now = natsu_core::time::now_ms();
         self.live_next_change = agents
             .iter()
-            .filter(|a| !a.done)
+            .filter(|a| a.outcome.is_none())
             .filter_map(|a| a.started_at)
             .map(|at| next_label_change(now.saturating_sub(at)))
             .min()
@@ -264,7 +274,7 @@ impl Shell {
     ) -> AnyElement {
         let id = agent.id;
         let project = self.project_label(&agent.cwd);
-        let elapsed = if agent.done {
+        let elapsed = if agent.outcome.is_some() {
             agent.duration_ms.map(live_elapsed)
         } else {
             agent
@@ -277,10 +287,14 @@ impl Shell {
             icon("alert-circle", 12.)
                 .text_color(rgb(AMBER))
                 .into_any_element()
-        } else if agent.done {
-            icon("check", 12.)
-                .text_color(rgb(EMERALD))
-                .into_any_element()
+        } else if let Some(outcome) = agent.outcome {
+            match outcome {
+                Outcome::Done => icon("check", 12.).text_color(rgb(EMERALD)),
+                Outcome::Failed => {
+                    icon("circle-x", 12.).text_color(rgb(crate::session_mark::FAILED))
+                }
+            }
+            .into_any_element()
         } else {
             let provider = agent.provider.clone();
             let mark = self
@@ -359,10 +373,12 @@ impl Shell {
                     .line_height(px(14.))
                     .text_color(if agent.needs_approval {
                         rgb(AMBER).into()
-                    } else if agent.done {
-                        rgb(EMERALD).into()
                     } else {
-                        content(0.5)
+                        match agent.outcome {
+                            Some(Outcome::Done) => rgb(EMERALD).into(),
+                            Some(Outcome::Failed) => rgb(crate::session_mark::FAILED).into(),
+                            None => content(0.5),
+                        }
                     })
                     .child(status)
                     .child(div().min_w_0().truncate().child(agent.activity)),
@@ -429,8 +445,9 @@ mod tests {
                 assert!(shell.live_agents_preview(cx).is_some());
                 shell.sessions[&a].update(cx, |s, _| s.busy = false);
                 assert!(shell.live_agents_preview(cx).is_none());
-                shell.unseen_finished.insert(a);
+                shell.unseen_finished.insert(a, Outcome::Failed);
                 assert!(shell.live_agents_preview(cx).is_some());
+                assert_eq!(shell.live_agents(cx)[0].activity, "Failed");
                 shell.unseen_finished.clear();
                 shell.sessions[&a].update(cx, |s, cx| {
                     s.busy = true;
@@ -519,7 +536,7 @@ mod tests {
                     s.push_test_approval("req-1", "Approve tool?", cx);
                 });
                 shell.sessions[&m2].update(cx, |s, _| s.busy = false);
-                shell.unseen_finished.insert(m2);
+                shell.unseen_finished.insert(m2, Outcome::Done);
 
                 let extra_1 = add_session(shell, "/other-project", "Other 1", cx);
                 let extra_2 = add_session(shell, "/other-project", "Other 2", cx);
@@ -529,7 +546,7 @@ mod tests {
                     s.push_test_approval("req-2", "Need approval", cx);
                 });
                 shell.sessions[&extra_2].update(cx, |s, _| s.busy = true);
-                shell.unseen_finished.insert(extra_3);
+                shell.unseen_finished.insert(extra_3, Outcome::Done);
 
                 let agents = shell.live_agents(cx);
                 let ids: Vec<i64> = agents.iter().map(|a| a.id).collect();
@@ -604,7 +621,7 @@ mod tests {
                 shell.workspace.sidebar_activity_visible = true;
                 shell.sessions[&m1].update(cx, |s, _| s.busy = true);
                 shell.sessions[&m2].update(cx, |s, _| s.busy = false);
-                shell.unseen_finished.insert(m2);
+                shell.unseen_finished.insert(m2, Outcome::Done);
                 shell.sessions[&standalone].update(cx, |s, _| s.busy = true);
                 let ids: Vec<i64> = shell.live_agents(cx).into_iter().map(|a| a.id).collect();
                 assert_eq!(ids, vec![standalone]);
