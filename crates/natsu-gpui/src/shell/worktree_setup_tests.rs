@@ -40,6 +40,8 @@ fn git(cwd: &Path, args: &[&str]) {
 /// A repository that copies `.env` and has `config`, open in a window with
 /// Settings > Worktrees.
 fn fixture(config: &str, cx: &mut TestAppContext) -> Fixture {
+    // The checkouts are real, so the app watches them on a thread of its own.
+    cx.executor().allow_parking();
     cx.update(|cx| {
         input::bind(cx);
         crate::popover::bind(cx);
@@ -56,7 +58,7 @@ fn fixture(config: &str, cx: &mut TestAppContext) -> Fixture {
     git(&project, &["commit", "-qm", "Fixture"]);
     std::fs::write(project.join(".env"), "KEY=synthetic\n").unwrap();
     let project = project.to_string_lossy().into_owned();
-    let store = Store::open(&root.join("native.db")).unwrap();
+    let store = Store::open(Path::new(":memory:")).unwrap();
     let summary = store.create("codex", &project).unwrap();
     let session = summary.id;
     let mut state = Workspace::default();
