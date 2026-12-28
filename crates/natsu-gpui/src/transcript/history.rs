@@ -555,8 +555,8 @@ mod tests {
 
     fn long_mono(turns: usize) -> Vec<Row> {
         (0..turns).flat_map(|turn| [
-            Row { role: "user".into(), text: format!("Question {turn}"), first: true, sent_at: Some(turn as u64) },
-            Row { role: "assistant".into(), text: format!("Answer **{turn}**.\n\nA second paragraph with [a link](https://example.com)."), first: true, sent_at: None },
+            Row { role: "user".into(), text: format!("Question {turn}"), first: true, sent_at: Some(turn as u64), delivered: false },
+            Row { role: "assistant".into(), text: format!("Answer **{turn}**.\n\nA second paragraph with [a link](https://example.com)."), first: true, sent_at: None, delivered: false },
         ]).collect()
     }
 
@@ -835,12 +835,14 @@ mod tests {
                 text: "Find the needle".into(),
                 first: true,
                 sent_at: Some(7),
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "needle answer\n\nsecond paragraph".into(),
                 first: true,
                 sent_at: Some(8),
+                delivered: false,
             },
         ]
     }
@@ -907,6 +909,7 @@ mod tests {
             text,
             first: true,
             sent_at: None,
+            delivered: false,
         };
         let tool_row = |id: &str| {
             let mut call = ToolCall::new(id, "Bash");

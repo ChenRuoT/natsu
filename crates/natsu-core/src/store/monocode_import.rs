@@ -214,7 +214,7 @@ fn import_sessions(
                 session.get::<_, Option<bool>>(11)?.unwrap_or(false), session.get::<_, Option<String>>(18)?])?;
         let id = tx.last_insert_rowid();
         {
-            let mut insert = tx.prepare("INSERT INTO native_rows(session_id,row_ix,role,body,first,sent_at) VALUES(?1,?2,?3,?4,?5,?6)")?;
+            let mut insert = tx.prepare("INSERT INTO native_rows(session_id,row_ix,role,body,first,sent_at,delivered) VALUES(?1,?2,?3,?4,?5,?6,?7)")?;
             for (ix, row) in transcript.rows.iter().enumerate() {
                 insert.execute(params![
                     id,
@@ -222,7 +222,8 @@ fn import_sessions(
                     row.role,
                     row.text,
                     row.first,
-                    row.sent_at.map(|at| at.min(i64::MAX as u64) as i64)
+                    row.sent_at.map(|at| at.min(i64::MAX as u64) as i64),
+                    row.delivered
                 ])?;
             }
         }
@@ -347,6 +348,7 @@ fn transcript(blocks: &[Value]) -> rusqlite::Result<Transcript> {
         // Imported history must not acquire today's send time.
         if let Some(row) = transcript.rows.iter_mut().rev().find(|r| r.first) {
             row.sent_at = block["sentAt"].as_u64().or(block["startedAt"].as_u64());
+            row.delivered = block["delivered"].as_bool().unwrap_or(false);
         }
     }
     Ok(transcript)

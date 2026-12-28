@@ -452,6 +452,7 @@ mod tests {
                                     text: format!("Saved answer {i}"),
                                     first: true,
                                     sent_at: None,
+                                    delivered: false,
                                 }],
                             )
                             .unwrap();

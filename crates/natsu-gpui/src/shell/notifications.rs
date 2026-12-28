@@ -1668,6 +1668,7 @@ mod whats_new_tests {
                     text: "A message in the history".into(),
                     first: true,
                     sent_at: None,
+                    delivered: false,
                 })
                 .collect();
             view.patch(0, rows, cx);
@@ -1730,6 +1731,7 @@ mod whats_new_tests {
             text: text.into(),
             first: true,
             sent_at: None,
+            delivered: false,
         };
         window
             .update(cx, |shell, w, cx| {
