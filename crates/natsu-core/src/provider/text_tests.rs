@@ -80,3 +80,17 @@ fn background_titles_reject_tools_and_reap_on_cancellation() {
     cancel.store(true, Ordering::Relaxed);
     assert!(task.join().unwrap().unwrap_err().contains("Stopped"));
 }
+
+#[test]
+fn background_text_stops_at_the_limit_its_caller_gave() {
+    let (_dir, request) = fixture("cancel");
+    let started = Instant::now();
+    let error = run_text_within(
+        request,
+        Duration::from_millis(300),
+        Arc::new(AtomicBool::new(false)),
+    )
+    .unwrap_err();
+    assert!(error.contains("timed out"), "{error}");
+    assert!(started.elapsed() < Duration::from_secs(8));
+}

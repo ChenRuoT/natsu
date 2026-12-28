@@ -92,6 +92,7 @@ impl Conversation {
             || self.pending_search.is_some()
             || self.response_request.is_some()
             || self.response_menu.is_some()
+            || self.writing_handoff_summary()
         {
             return false;
         }

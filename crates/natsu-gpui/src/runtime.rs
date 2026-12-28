@@ -353,7 +353,7 @@ fn run_turn_using(
             )?;
         }
         if let Some(source) = settings.pending_provider_switch.take() {
-            // The turn's first step: the outgoing model's recap can take a while.
+            // The turn's first step.
             let mut transfer =
                 natsu_core::tool::ToolCall::new("provider-handoff", natsu_core::tool::HANDOFF);
             let from = if source.model_label.is_empty() {
@@ -398,24 +398,19 @@ fn run_turn_using(
                     finished: false,
                 },
             )?;
-            let root = locked(&store)?.data_dir().map(std::path::Path::to_path_buf);
             let source_cwd = settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd);
+            handoff::forget_source(&source, source_cwd);
             // The card above the composer showed what this message carries, so
             // send exactly that, or nothing if the user closed it.
-            let prepared = if let Some(shown) = settings.handoff.clone() {
-                handoff::forget_source(&source, source_cwd);
-                shown
-            } else {
-                handoff::prepare(
-                    summary.id,
-                    &source,
-                    source_cwd,
-                    &user_request,
-                    &transcript.rows[..turn_start],
-                    root,
-                    cancel.clone(),
-                )
-            };
+            let prepared = settings
+                .handoff
+                .clone()
+                .unwrap_or_else(|| natsu_core::agent::Handoff {
+                    from: source.from.clone(),
+                    brief: natsu_core::response::handoff(&transcript.rows[..turn_start]),
+                    reason: source.reason,
+                    ..Default::default()
+                });
             transfer.state = if cancel.load(Ordering::Relaxed) {
                 natsu_core::tool::ToolState::Cancelled
             } else {
