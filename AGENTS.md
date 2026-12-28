@@ -92,6 +92,7 @@ This repository houses **three** cooperating surfaces across **two separate Carg
 - **Backend entrypoints**:
   - GPUI Core: `crates/natsu-core/src/git.rs` (including `create_seeded_worktree`), `crates/natsu-core/src/git/naming.rs`, `crates/natsu-core/src/scm.rs`, `crates/natsu-core/src/worktree_management/lifecycle.rs` (spawn/removal reservations wired into `process.rs`, `provider/parked.rs`, `terminal.rs`, and `shell/settings.rs`), `crates/natsu-core/src/store/worktree_removals.rs` (crash-safe `worktree_removals` journal and startup reconciliation), and `crates/natsu-core/src/checkpoint/worker.rs` (worker baselines, whole-checkout scope diffs, and atomic three-way apply).
   - Host: `host/git-worktrees.ts`, `host/git-branches.ts`, `host/workspace.ts`.
+- **Setup for new worktrees** (`crates/natsu-core/src/worktree_hooks.rs`): files to copy, folders to link and commands to run, from `.natsu/worktree.json` and `.worktreeinclude`. The repository writes these files, so nothing in them takes effect before the user allowed the exact list, and a changed list is asked about again. Without permission the worktree is created without them. A remote host does none of it. Format: [docs/worktree-setup.md](docs/worktree-setup.md).
 
 ---
 

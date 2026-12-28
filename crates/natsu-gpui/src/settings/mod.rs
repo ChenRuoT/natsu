@@ -17,6 +17,8 @@ mod skill_document;
 pub(crate) mod usage_stats;
 pub(crate) use palettes::{PALETTES, palette};
 pub(crate) mod widgets;
+#[cfg(test)]
+mod worktree_test_access;
 
 pub(crate) use keymap::apply as apply_keybindings;
 pub(crate) use model::Section;
@@ -124,6 +126,8 @@ pub(crate) enum SettingsEvent {
         cwd: String,
         path: String,
         delete_sessions: bool,
+        /// Delete it without the repository's cleanup commands.
+        skip_cleanup: bool,
     },
     ResetMono(String),
     MonoSidebar(String, bool, bool),

@@ -152,6 +152,61 @@ impl Conversation {
         )
     }
 
+    /// This chat's worktree was made without what its repository asks for.
+    pub(super) fn worktree_setup_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::settings::widgets::secondary_button;
+        use natsu_core::worktree_hooks::{Attention, attention, dismiss_attention};
+        if self.settings.worktree_removed {
+            return None;
+        }
+        let path = std::path::PathBuf::from(self.settings.worktree_cwd.as_ref()?);
+        let message = match attention(&path)? {
+            Attention::NeedsApproval => tr(
+                "Files, links and commands this repository sets up for new worktrees were skipped here, because you haven't allowed them. You can allow them for later worktrees.",
+            ),
+            Attention::Incomplete => {
+                tr("Part of this repository's worktree setup didn't work here.")
+            }
+        };
+        Some(
+            div()
+                .id("worktree-setup-notice")
+                .debug_selector(|| "worktree-setup-notice".into())
+                .role(Role::Status)
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(12.))
+                .text_color(content(0.7))
+                .px_3()
+                .py_1()
+                .child(div().flex_1().min_w_0().child(message))
+                .child(
+                    secondary_button(
+                        "worktree-setup-open",
+                        tr("Open Settings > Worktrees"),
+                        false,
+                        false,
+                    )
+                    .debug_selector(|| "worktree-setup-open".into())
+                    .child(tr("Open Settings > Worktrees"))
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        cx.emit(super::OpenWorktreeSettings);
+                    })),
+                )
+                .child(
+                    secondary_button("worktree-setup-dismiss", tr("Dismiss"), false, false)
+                        .debug_selector(|| "worktree-setup-dismiss".into())
+                        .child(icon("x", 12.))
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            dismiss_attention(&path);
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
     /// The turn's totals while the pill has something to show.
     fn change_totals(&self, cx: &gpui::App) -> Option<(usize, i64, i64)> {
         if self.busy || self.is_remote() || self.settings.worktree_removed {

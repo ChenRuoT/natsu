@@ -230,6 +230,9 @@ impl SettingsView {
             );
         }
         if ready {
+            if let Some(info) = self.discovery.worktrees.hook_info.clone() {
+                page.extend(self.worktree_setup_card(info, cx));
+            }
             page.push(note(tr_fmt(
                 "New worktrees are created in {folder}.",
                 &[("folder", &self.discovery.worktrees.default_root.display())],
