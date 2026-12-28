@@ -144,39 +144,153 @@ pub fn stage_chunk(original: &str, current: &str, chunk: usize) -> Option<String
 
 /// diffComment.ts's `diffCommentLocation`: `path:line`.
 pub fn comment_location(path: &str, line: &Line) -> String {
-    let number = if line.kind == LineKind::Del {
-        line.old_number
-    } else {
-        line.new_number
-    };
-    match number {
-        Some(n) => format!("{path}:{n}"),
-        None => path.to_owned(),
+    comment_range_location(path, std::slice::from_ref(line))
+}
+
+/// Formats a comment location for a contiguous slice of diff lines:
+/// `path:line` for a single line, `path:start-end` for a multi-line range.
+pub fn comment_range_location(path: &str, lines: &[Line]) -> String {
+    if lines.is_empty() {
+        return path.to_owned();
     }
+    let all_deleted = lines.iter().all(|l| l.kind == LineKind::Del);
+    let (start, end) = if all_deleted {
+        (
+            lines.iter().find_map(|l| l.old_number),
+            lines.iter().rev().find_map(|l| l.old_number),
+        )
+    } else {
+        let new_start = lines.iter().find_map(|l| l.new_number);
+        let new_end = lines.iter().rev().find_map(|l| l.new_number);
+        if new_start.is_some() {
+            (new_start, new_end)
+        } else {
+            (
+                lines.iter().find_map(|l| l.old_number),
+                lines.iter().rev().find_map(|l| l.old_number),
+            )
+        }
+    };
+    match (start, end) {
+        (Some(s), Some(e)) if s == e => format!("{path}:{s}"),
+        (Some(s), Some(e)) => format!("{path}:{s}-{e}"),
+        (Some(s), None) => format!("{path}:{s}"),
+        _ => path.to_owned(),
+    }
+}
+
+fn deleted_marker(lines: &[Line]) -> &'static str {
+    if lines.len() == 1 && lines[0].kind == LineKind::Del {
+        " (deleted line)"
+    } else if !lines.is_empty() && lines.iter().all(|l| l.kind == LineKind::Del) {
+        " (deleted lines)"
+    } else {
+        ""
+    }
+}
+
+fn quote_diff_lines(lines: &[Line]) -> String {
+    lines
+        .iter()
+        .map(|line| {
+            let marker = match line.kind {
+                LineKind::Add => "+",
+                LineKind::Del => "-",
+                _ => " ",
+            };
+            format!("> {marker}{}", line.text)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// formatDiffComment: a quoted line and the comment, for the composer.
 pub fn format_comment(path: &str, line: &Line, comment: &str) -> String {
+    format_range_comment(path, std::slice::from_ref(line), comment, false)
+}
+
+/// Says that a location and its code no longer match the file.
+const OUTDATED: &str =
+    " (outdated: the code changed after this comment was written; the line numbers and code are from then)";
+
+/// Formats a comment attached to one or more contiguous diff lines. `outdated`:
+/// the lines are no longer in the file as quoted.
+pub fn format_range_comment(path: &str, lines: &[Line], comment: &str, outdated: bool) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
     let body = comment.replace("\r\n", "\n").replace('\r', "\n");
     let body = body.trim();
     if body.is_empty() {
         return String::new();
     }
-    let marker = match line.kind {
-        LineKind::Add => "+",
-        LineKind::Del => "-",
-        _ => " ",
-    };
-    let deleted = if line.kind == LineKind::Del {
-        " (deleted line)"
+    let deleted = deleted_marker(lines);
+    let location = comment_range_location(path, lines).replace('`', "\\`");
+    let quoted = quote_diff_lines(lines);
+    let outdated = if outdated { OUTDATED } else { "" };
+    format!("Diff comment on `{location}`{deleted}{outdated}:\n\n{quoted}\n\n{body}")
+}
+
+/// One queued diff review annotation to include in a batched prompt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DiffComment<'a> {
+    pub path: &'a str,
+    pub lines: &'a [Line],
+    pub body: &'a str,
+    /// The lines are no longer in the file as quoted.
+    pub outdated: bool,
+}
+
+/// Groups queued diff annotations by file path and joins them into one
+/// deterministic Markdown prompt block for the chat composer.
+pub fn format_comment_batch(comments: &[DiffComment<'_>]) -> String {
+    let mut groups: Vec<(&str, Vec<(&DiffComment<'_>, String)>)> = Vec::new();
+    for item in comments {
+        if item.lines.is_empty() {
+            continue;
+        }
+        let normalized = item.body.replace("\r\n", "\n").replace('\r', "\n");
+        let trimmed = normalized.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let body = trimmed.to_owned();
+        if let Some((_, list)) = groups.iter_mut().find(|(path, _)| *path == item.path) {
+            list.push((item, body));
+        } else {
+            groups.push((item.path, vec![(item, body)]));
+        }
+    }
+    if groups.is_empty() {
+        return String::new();
+    }
+    let total: usize = groups.iter().map(|(_, items)| items.len()).sum();
+    let files = groups.len();
+    let ann_word = if total == 1 {
+        "annotation"
     } else {
-        ""
+        "annotations"
     };
-    let location = comment_location(path, line).replace('`', "\\`");
-    format!(
-        "Diff comment on `{location}`{deleted}:\n\n> {marker}{}\n\n{body}",
-        line.text
-    )
+    let file_word = if files == 1 { "file" } else { "files" };
+    let mut sections = Vec::with_capacity(groups.len() + 1);
+    sections.push(format!(
+        "Diff review comments ({total} {ann_word} across {files} {file_word}):"
+    ));
+    for (path, items) in groups {
+        let escaped_path = path.replace('`', "\\`");
+        let mut block = format!("### `{escaped_path}`");
+        for (item, body) in items {
+            let location = comment_range_location(item.path, item.lines).replace('`', "\\`");
+            let deleted = deleted_marker(item.lines);
+            let quoted = quote_diff_lines(item.lines);
+            let outdated = if item.outdated { OUTDATED } else { "" };
+            block.push_str(&format!(
+                "\n\n- `{location}`{deleted}{outdated}:\n{quoted}\n\n{body}"
+            ));
+        }
+        sections.push(block);
+    }
+    sections.join("\n\n")
 }
 
 /// Monospace columns: tab stops of 4, wide CJK and emoji 2, marks 0.
@@ -637,6 +751,160 @@ mod tests {
             "Diff comment on `src/a\\`b.rs:4` (deleted line):\n\n> -let x = 1;\n\nwhy?"
         );
         assert_eq!(format_comment("a", &line, "  "), "");
+    }
+    #[test]
+    fn comments_format_multiline_ranges_and_deleted_ranges() {
+        let added_range = vec![
+            Line {
+                kind: LineKind::Add,
+                text: "let x = 1;".into(),
+                old_number: None,
+                new_number: Some(10),
+                chunk: Some(0),
+            },
+            Line {
+                kind: LineKind::Add,
+                text: "let y = 2;".into(),
+                old_number: None,
+                new_number: Some(11),
+                chunk: Some(0),
+            },
+        ];
+        assert_eq!(
+            comment_range_location("src/lib.rs", &added_range),
+            "src/lib.rs:10-11"
+        );
+        assert_eq!(
+            format_range_comment("src/lib.rs", &added_range, "Combine these.", false),
+            "Diff comment on `src/lib.rs:10-11`:\n\n> +let x = 1;\n> +let y = 2;\n\nCombine these."
+        );
+
+        let deleted_range = vec![
+            Line {
+                kind: LineKind::Del,
+                text: "old_a();".into(),
+                old_number: Some(4),
+                new_number: None,
+                chunk: Some(0),
+            },
+            Line {
+                kind: LineKind::Del,
+                text: "old_b();".into(),
+                old_number: Some(5),
+                new_number: None,
+                chunk: Some(0),
+            },
+        ];
+        assert_eq!(
+            comment_range_location("src/lib.rs", &deleted_range),
+            "src/lib.rs:4-5"
+        );
+        assert_eq!(
+            format_range_comment("src/lib.rs", &deleted_range, "Keep these.", false),
+            "Diff comment on `src/lib.rs:4-5` (deleted lines):\n\n> -old_a();\n> -old_b();\n\nKeep these."
+        );
+        assert_eq!(format_range_comment("src/lib.rs", &[], "Empty", false), "");
+        assert_eq!(
+            format_range_comment("src/lib.rs", &deleted_range, "Keep these.", true),
+            format!(
+                "Diff comment on `src/lib.rs:4-5` (deleted lines){OUTDATED}:\n\n> -old_a();\n> -old_b();\n\nKeep these."
+            )
+        );
+    }
+    #[test]
+    fn comment_batch_groups_by_file_in_deterministic_order() {
+        let a_lines_1 = vec![
+            Line {
+                kind: LineKind::Add,
+                text: "let x = 1;".into(),
+                old_number: None,
+                new_number: Some(10),
+                chunk: Some(0),
+            },
+            Line {
+                kind: LineKind::Add,
+                text: "let y = 2;".into(),
+                old_number: None,
+                new_number: Some(11),
+                chunk: Some(0),
+            },
+        ];
+        let a_lines_2 = vec![Line {
+            kind: LineKind::Del,
+            text: "old_call();".into(),
+            old_number: Some(25),
+            new_number: None,
+            chunk: Some(1),
+        }];
+        let b_lines = vec![Line {
+            kind: LineKind::Context,
+            text: "return ok;".into(),
+            old_number: Some(4),
+            new_number: Some(4),
+            chunk: None,
+        }];
+        let batch = format_comment_batch(&[
+            DiffComment {
+                path: "src/a.rs",
+                lines: &a_lines_1,
+                body: "Combine bindings.",
+                outdated: false,
+            },
+            DiffComment {
+                path: "src/b.rs",
+                lines: &b_lines,
+                body: "Handle error case.",
+                outdated: false,
+            },
+            DiffComment {
+                path: "src/a.rs",
+                lines: &a_lines_2,
+                body: "  Why removed?\r\n",
+                outdated: false,
+            },
+            DiffComment {
+                path: "src/ignored.rs",
+                lines: &b_lines,
+                body: "   ",
+                outdated: false,
+            },
+        ]);
+        let expected = "\
+Diff review comments (3 annotations across 2 files):
+
+### `src/a.rs`
+
+- `src/a.rs:10-11`:
+> +let x = 1;
+> +let y = 2;
+
+Combine bindings.
+
+- `src/a.rs:25` (deleted line):
+> -old_call();
+
+Why removed?
+
+### `src/b.rs`
+
+- `src/b.rs:4`:
+>  return ok;
+
+Handle error case.";
+        assert_eq!(batch, expected);
+        assert_eq!(format_comment_batch(&[]), "");
+        let outdated = format_comment_batch(&[DiffComment {
+            path: "src/b.rs",
+            lines: &b_lines,
+            body: "Handle error case.",
+            outdated: true,
+        }]);
+        assert!(
+            outdated.contains(&format!(
+                "- `src/b.rs:4`{OUTDATED}:\n>  return ok;\n\nHandle"
+            )),
+            "{outdated}"
+        );
     }
     #[test]
     fn columns_count_tabs_and_wide_characters() {

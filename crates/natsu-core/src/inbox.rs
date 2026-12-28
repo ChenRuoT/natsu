@@ -6,6 +6,7 @@ pub use media::png as media_png;
 pub mod azure_devops;
 pub use avatar::png as avatar_png;
 mod github;
+mod http;
 mod pages;
 pub use pages::GitHubPages;
 pub mod gitlab;
@@ -16,10 +17,114 @@ use crate::{desktop_preferences::DesktopPreferences, session_groups::WorkItem, s
 use chrono::{Datelike, Local, TimeZone};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
     path::{Path, PathBuf},
     process::Command,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
 };
+
+/// How many requests one provider's refresh has open at a time.
+pub(super) const MAX_CONCURRENT_REQUESTS: usize = 4;
+
+pub(super) fn map_bounded<T, R, F>(items: Vec<T>, max_concurrency: usize, work: F) -> Vec<R>
+where
+    T: Send,
+    R: Send,
+    F: Fn(T) -> R + Sync,
+{
+    let total = items.len();
+    if total == 0 {
+        return Vec::new();
+    }
+    let workers = max_concurrency.max(1).min(total);
+    if workers == 1 {
+        return items.into_iter().map(work).collect();
+    }
+    let queue = Mutex::new(items.into_iter().enumerate().collect::<VecDeque<_>>());
+    let collected = Mutex::new(Vec::with_capacity(total));
+    let work_ref = &work;
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                let mut local = Vec::new();
+                loop {
+                    let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+                    let Some((index, item)) = next else {
+                        break;
+                    };
+                    local.push((index, work_ref(item)));
+                }
+                collected
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .extend(local);
+            });
+        }
+    });
+    let mut entries = collected.into_inner().unwrap_or_else(|e| e.into_inner());
+    entries.sort_by_key(|(index, _)| *index);
+    entries.into_iter().map(|(_, value)| value).collect()
+}
+
+pub(super) fn try_map_bounded<T, R, E, F>(
+    items: Vec<T>,
+    max_concurrency: usize,
+    work: F,
+) -> Result<Vec<R>, E>
+where
+    T: Send,
+    R: Send,
+    E: Send,
+    F: Fn(T) -> Result<R, E> + Sync,
+{
+    let total = items.len();
+    if total == 0 {
+        return Ok(Vec::new());
+    }
+    let workers = max_concurrency.max(1).min(total);
+    if workers == 1 {
+        return items.into_iter().map(work).collect();
+    }
+    let queue = Mutex::new(items.into_iter().enumerate().collect::<VecDeque<_>>());
+    let failed = AtomicBool::new(false);
+    let collected = Mutex::new(Vec::with_capacity(total));
+    let work_ref = &work;
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                let mut local = Vec::new();
+                loop {
+                    if failed.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let next = queue.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
+                    let Some((index, item)) = next else {
+                        break;
+                    };
+                    let result = work_ref(item);
+                    if result.is_err() {
+                        failed.store(true, Ordering::Relaxed);
+                    }
+                    local.push((index, result));
+                }
+                collected
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .extend(local);
+            });
+        }
+    });
+    let mut entries = collected.into_inner().unwrap_or_else(|e| e.into_inner());
+    entries.sort_by_key(|(index, _)| *index);
+    let mut output = Vec::with_capacity(entries.len());
+    for (_, result) in entries {
+        output.push(result?);
+    }
+    Ok(output)
+}
 
 pub const PROVIDERS: [&str; 5] = ["github", "linear", "jira", "gitlab", "azuredevops"];
 pub fn provider_label(provider: &str) -> &'static str {
@@ -593,20 +698,129 @@ pub struct Service {
 fn repo_checkouts<'a>(
     projects: &'a [PathBuf],
     cwd: &Path,
-    mut repos: impl FnMut(&Path) -> Option<Vec<String>>,
+    repos: impl Fn(&Path) -> Option<Vec<String>> + Sync,
 ) -> Vec<(&'a PathBuf, String)> {
     let mut ordered = projects.iter().collect::<Vec<_>>();
     ordered.sort_by_key(|project| project.as_path() != cwd);
+    let resolved = map_bounded(ordered, MAX_CONCURRENT_REQUESTS, |project| {
+        (project, repos(project).unwrap_or_default())
+    });
     let mut visited = HashSet::new();
     let mut checkouts = vec![];
-    for project in ordered {
-        for repo in repos(project).unwrap_or_default() {
+    for (project, project_repos) in resolved {
+        for repo in project_repos {
             if visited.insert(repo.to_lowercase()) {
                 checkouts.push((project, repo));
             }
         }
     }
     checkouts
+}
+
+struct ProviderOutcome {
+    provider: &'static str,
+    connection: Option<Status>,
+    items: Vec<Item>,
+    error: Option<String>,
+    github: Option<GitHubPages>,
+    linear_teams: Option<Vec<OptionRow>>,
+    jira_projects: Option<Vec<OptionRow>>,
+}
+
+impl ProviderOutcome {
+    fn new(provider: &'static str) -> Self {
+        Self {
+            provider,
+            connection: None,
+            items: Vec::new(),
+            error: None,
+            github: None,
+            linear_teams: None,
+            jira_projects: None,
+        }
+    }
+}
+
+fn list_providers_with(fetch: impl Fn(&'static str) -> ProviderOutcome + Sync) -> Snapshot {
+    let outcomes = map_bounded(PROVIDERS.to_vec(), PROVIDERS.len(), fetch);
+    let mut snapshot = Snapshot::default();
+    for outcome in outcomes {
+        if let Some(status) = outcome.connection {
+            snapshot.connections.insert(outcome.provider.into(), status);
+        }
+        if let Some(teams) = outcome.linear_teams {
+            snapshot.linear_teams = teams;
+        }
+        if let Some(projects) = outcome.jira_projects {
+            snapshot.jira_projects = projects;
+        }
+        match outcome.error {
+            Some(error) => {
+                if outcome.provider == "github" {
+                    snapshot.github = GitHubPages::default();
+                }
+                snapshot.errors.insert(outcome.provider.into(), error);
+            }
+            None => {
+                if let Some(github) = outcome.github {
+                    snapshot.github = github;
+                }
+                snapshot.items.extend(outcome.items);
+            }
+        }
+    }
+    snapshot.items.sort_by(|a, b| {
+        b.updated_ms()
+            .cmp(&a.updated_ms())
+            .then_with(|| a.title.cmp(&b.title))
+    });
+    let mut seen = HashSet::new();
+    snapshot.items.retain(|i| seen.insert(i.key()));
+    snapshot
+}
+/// Fetch the issues and pull requests of each checkout, in order. With
+/// `pr_statuses` the pull requests take one request per status. Each of those is
+/// a task of its own here, so that the limit counts every request.
+fn fetch_checkouts(
+    checkouts: &[(&PathBuf, String)],
+    pr_statuses: &[&'static str],
+    limit: u32,
+    fetch: impl Fn(&str, &'static str, Option<&'static str>) -> Result<Vec<Item>, String> + Sync,
+) -> Result<Vec<Item>, String> {
+    let mut requests = vec![("issue", None)];
+    if pr_statuses.is_empty() {
+        requests.push(("pr", None));
+    }
+    requests.extend(pr_statuses.iter().map(|status| ("pr", Some(*status))));
+    let tasks = checkouts
+        .iter()
+        .flat_map(|(project, repo)| {
+            requests
+                .iter()
+                .map(move |request| (project, repo, *request))
+        })
+        .collect();
+    let mut batches = try_map_bounded(
+        tasks,
+        MAX_CONCURRENT_REQUESTS,
+        |(project, repo, (kind, status))| {
+            let mut rows = fetch(repo, kind, status)?;
+            for row in &mut rows {
+                row.project_path = project.to_string_lossy().into_owned();
+            }
+            Ok::<_, String>(rows)
+        },
+    )?;
+    if !pr_statuses.is_empty() {
+        // The statuses of a repository become one list, newest first.
+        for repo in batches.chunks_mut(requests.len()) {
+            let mut prs: Vec<Item> = repo[1..].iter_mut().flat_map(std::mem::take).collect();
+            prs.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            prs.truncate(limit as usize);
+            repo[1] = prs;
+        }
+    }
+    Ok(batches.into_iter().flatten().collect())
 }
 fn convert<T: Serialize, U: DeserializeOwned>(value: T) -> Result<U, String> {
     serde_json::from_value(serde_json::to_value(value).map_err(|e| e.to_string())?)
@@ -666,75 +880,132 @@ impl Service {
         }
     }
     pub fn list(&self, projects: &[PathBuf], state: &ViewState) -> Snapshot {
-        let mut snapshot = Snapshot::default();
         let limit = if state.filters.fetch_state() == "all" {
             100
         } else {
             40
         };
-        for provider in PROVIDERS {
-            let status = match self.status(provider) {
-                Ok(status) => status,
-                Err(error) => {
-                    snapshot.errors.insert(provider.into(), error);
-                    continue;
-                }
-            };
-            let connected = status.connected;
-            snapshot.connections.insert(provider.into(), status);
-            if !connected {
-                continue;
+        list_providers_with(|provider| self.list_provider(provider, projects, state, limit))
+    }
+
+    fn list_provider(
+        &self,
+        provider: &'static str,
+        projects: &[PathBuf],
+        state: &ViewState,
+        limit: u32,
+    ) -> ProviderOutcome {
+        let mut outcome = ProviderOutcome::new(provider);
+        let status = match self.status(provider) {
+            Ok(status) => status,
+            Err(error) => {
+                outcome.error = Some(error);
+                return outcome;
             }
-            let result: Result<Vec<Item>, String> = (|| {
-                if provider == "linear" {
-                    let teams = linear::linear_list_teams(self.data_dir.clone())?;
-                    let visible = teams
-                        .iter()
-                        .filter(|t| !state.hidden_linear_teams.contains(&t.id))
-                        .map(|t| t.id.clone())
-                        .collect::<Vec<_>>();
-                    snapshot.linear_teams = convert(teams)?;
-                    if !state.hidden_linear_teams.is_empty() && visible.is_empty() {
-                        return Ok(vec![]);
-                    }
-                    return convert(linear::linear_list_issues(
+        };
+        let connected = status.connected;
+        outcome.connection = Some(status);
+        if !connected {
+            return outcome;
+        }
+        let result: Result<Vec<Item>, String> = (|| {
+            if provider == "linear" {
+                let (teams, issues) = if state.hidden_linear_teams.is_empty() {
+                    std::thread::scope(|scope| {
+                        let teams_handle =
+                            scope.spawn(|| linear::linear_list_teams(self.data_dir.clone()));
+                        let issues_handle = scope.spawn(|| {
+                            linear::linear_list_issues(
+                                self.data_dir.clone(),
+                                state.filters.assigned_to_me,
+                                state.filters.fetch_state().into(),
+                                vec![],
+                                Some(limit),
+                            )
+                        });
+                        let teams = teams_handle
+                            .join()
+                            .unwrap_or_else(|_| Err("Linear teams task panicked".into()));
+                        let issues = issues_handle
+                            .join()
+                            .unwrap_or_else(|_| Err("Linear issues task panicked".into()));
+                        (teams, Some(issues))
+                    })
+                } else {
+                    (linear::linear_list_teams(self.data_dir.clone()), None)
+                };
+                let teams = teams?;
+                let visible = teams
+                    .iter()
+                    .filter(|t| !state.hidden_linear_teams.contains(&t.id))
+                    .map(|t| t.id.clone())
+                    .collect::<Vec<_>>();
+                outcome.linear_teams = Some(convert(teams)?);
+                if !state.hidden_linear_teams.is_empty() && visible.is_empty() {
+                    return Ok(vec![]);
+                }
+                let issues = match issues {
+                    Some(result) => result?,
+                    None => linear::linear_list_issues(
                         self.data_dir.clone(),
                         state.filters.assigned_to_me,
                         state.filters.fetch_state().into(),
-                        if state.hidden_linear_teams.is_empty() {
-                            vec![]
-                        } else {
-                            visible
-                        },
+                        visible,
                         Some(limit),
-                    )?);
+                    )?,
+                };
+                return convert(issues);
+            }
+            if provider == "jira" {
+                let (jira_projects, issues) = if state.hidden_jira_projects.is_empty() {
+                    std::thread::scope(|scope| {
+                        let projects_handle =
+                            scope.spawn(|| jira::jira_list_projects(self.data_dir.clone()));
+                        let issues_handle = scope.spawn(|| {
+                            jira::jira_list_issues(
+                                self.data_dir.clone(),
+                                state.filters.assigned_to_me,
+                                state.filters.fetch_state().into(),
+                                vec![],
+                                Some(limit),
+                            )
+                        });
+                        let jira_projects = projects_handle
+                            .join()
+                            .unwrap_or_else(|_| Err("Jira projects task panicked".into()));
+                        let issues = issues_handle
+                            .join()
+                            .unwrap_or_else(|_| Err("Jira issues task panicked".into()));
+                        (jira_projects, Some(issues))
+                    })
+                } else {
+                    (jira::jira_list_projects(self.data_dir.clone()), None)
+                };
+                let jira_projects = jira_projects?;
+                let visible = jira_projects
+                    .iter()
+                    .filter(|p| !state.hidden_jira_projects.contains(&p.id))
+                    .map(|p| p.id.clone())
+                    .collect::<Vec<_>>();
+                outcome.jira_projects = Some(convert(jira_projects)?);
+                if !state.hidden_jira_projects.is_empty() && visible.is_empty() {
+                    return Ok(vec![]);
                 }
-                if provider == "jira" {
-                    let projects = jira::jira_list_projects(self.data_dir.clone())?;
-                    let visible = projects
-                        .iter()
-                        .filter(|p| !state.hidden_jira_projects.contains(&p.id))
-                        .map(|p| p.id.clone())
-                        .collect::<Vec<_>>();
-                    snapshot.jira_projects = convert(projects)?;
-                    if !state.hidden_jira_projects.is_empty() && visible.is_empty() {
-                        return Ok(vec![]);
-                    }
-                    return convert(jira::jira_list_issues(
+                let issues = match issues {
+                    Some(result) => result?,
+                    None => jira::jira_list_issues(
                         self.data_dir.clone(),
                         state.filters.assigned_to_me,
                         state.filters.fetch_state().into(),
-                        if state.hidden_jira_projects.is_empty() {
-                            vec![]
-                        } else {
-                            visible
-                        },
+                        visible,
                         Some(limit),
-                    )?);
-                }
-                let mut items = Vec::new();
-                if state.filters.assigned_to_me && provider != "github" {
-                    for kind in ["issue", "pr"] {
+                    )?,
+                };
+                return convert(issues);
+            }
+            if state.filters.assigned_to_me && provider != "github" {
+                let batches =
+                    try_map_bounded(vec!["issue", "pr"], MAX_CONCURRENT_REQUESTS, |kind| {
                         let rows: Vec<Item> = if provider == "gitlab" {
                             convert(gitlab::gitlab_list_todos(
                                 self.data_dir.clone(),
@@ -748,86 +1019,96 @@ impl Service {
                                 Some(limit),
                             )?)?
                         };
-                        items.extend(rows.into_iter().map(|mut item| {
-                            item.provider = provider.into();
-                            item
-                        }));
-                    }
-                    return Ok(items);
-                }
-                let checkouts = repo_checkouts(projects, &self.cwd, |project| {
-                    match provider {
-                        "github" => github::git_github_repositories_for(project),
-                        "gitlab" => gitlab::gitlab_repo(
-                            self.data_dir.clone(),
-                            project.to_string_lossy().into_owned(),
+                        Ok::<Vec<Item>, String>(
+                            rows.into_iter()
+                                .map(|mut item| {
+                                    item.provider = provider.into();
+                                    item
+                                })
+                                .collect(),
                         )
-                        .map(|r| vec![r]),
-                        _ => azure_devops::azure_devops_repo(
-                            self.data_dir.clone(),
-                            project.to_string_lossy().into_owned(),
-                        )
-                        .map(|r| vec![r]),
-                    }
-                    .ok()
-                });
-                for (project, repo) in checkouts {
-                    for kind in ["issue", "pr"] {
-                        let rows: Vec<Item> = match provider {
-                            "github" => {
-                                items.extend(snapshot.github.first(
-                                    project,
-                                    &repo,
-                                    kind,
-                                    &state.filters,
-                                    limit,
-                                )?);
-                                continue;
-                            }
-                            "gitlab" => convert(gitlab::gitlab_list_work_items(
-                                self.data_dir.clone(),
-                                project.to_string_lossy().into_owned(),
-                                kind.into(),
-                                false,
-                                state.filters.fetch_state().into(),
-                                Some(limit),
-                            )?)?,
-                            _ => convert(azure_devops::azure_devops_list_work_items(
-                                self.data_dir.clone(),
-                                project.to_string_lossy().into_owned(),
-                                kind.into(),
-                                false,
-                                state.filters.fetch_state().into(),
-                                Some(limit),
-                            )?)?,
-                        };
-                        items.extend(rows.into_iter().map(|mut item| {
-                            item.provider = provider.into();
-                            item.project_path = project.to_string_lossy().into_owned();
-                            item
-                        }));
-                    }
+                    })?;
+                return Ok(batches.into_iter().flatten().collect());
+            }
+            let checkouts = repo_checkouts(projects, &self.cwd, |project| {
+                match provider {
+                    "github" => github::git_github_repositories_for(project),
+                    "gitlab" => gitlab::gitlab_repo(
+                        self.data_dir.clone(),
+                        project.to_string_lossy().into_owned(),
+                    )
+                    .map(|r| vec![r]),
+                    _ => azure_devops::azure_devops_repo(
+                        self.data_dir.clone(),
+                        project.to_string_lossy().into_owned(),
+                    )
+                    .map(|r| vec![r]),
                 }
-                Ok(items)
-            })();
-            match result {
-                Ok(items) => snapshot.items.extend(items),
-                Err(error) => {
-                    if provider == "github" {
-                        snapshot.github = GitHubPages::default();
-                    }
-                    snapshot.errors.insert(provider.into(), error);
+                .ok()
+            });
+            if provider == "github" {
+                let mut github_pages = GitHubPages::default();
+                let items = github_pages.first_all(&checkouts, &state.filters, limit)?;
+                outcome.github = Some(github_pages);
+                return Ok(items);
+            }
+            self.list_checkouts(provider, &checkouts, state.filters.fetch_state(), limit)
+        })();
+        match result {
+            Ok(items) => outcome.items = items,
+            Err(error) => {
+                if provider == "github" {
+                    outcome.github = None;
                 }
+                outcome.error = Some(error);
             }
         }
-        snapshot.items.sort_by(|a, b| {
-            b.updated_ms()
-                .cmp(&a.updated_ms())
-                .then_with(|| a.title.cmp(&b.title))
-        });
-        let mut seen = HashSet::new();
-        snapshot.items.retain(|i| seen.insert(i.key()));
-        snapshot
+        outcome
+    }
+    /// The issues and pull requests of each GitLab or Azure DevOps checkout.
+    fn list_checkouts(
+        &self,
+        provider: &'static str,
+        checkouts: &[(&PathBuf, String)],
+        fetch_state: &str,
+        limit: u32,
+    ) -> Result<Vec<Item>, String> {
+        let statuses: &[&str] = if provider == "azuredevops" && fetch_state == "all" {
+            &azure_devops::ALL_PR_STATUSES
+        } else {
+            &[]
+        };
+        let mut items = fetch_checkouts(checkouts, statuses, limit, |repo, kind, status| {
+            let (app, repo) = (self.data_dir.clone(), repo.to_owned());
+            match (provider, status) {
+                (_, Some(status)) => convert(azure_devops::azure_devops_list_prs_with_status(
+                    app,
+                    repo,
+                    status,
+                    limit * 2,
+                )?),
+                ("gitlab", _) => convert(gitlab::gitlab_list_work_items_for_repo(
+                    app,
+                    repo,
+                    kind.into(),
+                    false,
+                    fetch_state.into(),
+                    Some(limit),
+                )?),
+                _ => convert(azure_devops::azure_devops_list_work_items_for_repo(
+                    app,
+                    repo,
+                    kind.into(),
+                    false,
+                    fetch_state.into(),
+                    Some(limit),
+                )?),
+            }
+        })?;
+        for item in &mut items {
+            item.provider = provider.into();
+        }
+        Ok(items)
     }
     pub fn details(&self, item: &Item) -> Result<Details, String> {
         match item.provider.as_str() {
@@ -1179,5 +1460,350 @@ mod notification_tests {
                 "from {cwd:?}: {checkouts:?}"
             );
         }
+    }
+
+    #[test]
+    fn map_bounded_enforces_cap_and_preserves_input_order() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        let active = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let inputs: Vec<usize> = (0..10).collect();
+        let outputs = map_bounded(inputs.clone(), 3, |i| {
+            let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            // Reverse sleep so later items finish earlier if unordered.
+            std::thread::sleep(Duration::from_millis(((10 - i) * 4) as u64));
+            active.fetch_sub(1, Ordering::SeqCst);
+            i * 2
+        });
+        let observed_peak = peak.load(Ordering::SeqCst);
+        assert!(
+            observed_peak >= 2,
+            "expected parallel execution, peak was {observed_peak}"
+        );
+        assert!(
+            observed_peak <= 3,
+            "peak concurrency {observed_peak} exceeded cap 3"
+        );
+        assert_eq!(
+            outputs,
+            inputs.into_iter().map(|i| i * 2).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn requests_per_status_stay_within_the_limit_and_merge_per_repository() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        let projects: Vec<PathBuf> = (0..5)
+            .map(|i| PathBuf::from(format!("/work/app-{i}")))
+            .collect();
+        let checkouts: Vec<(&PathBuf, String)> = projects
+            .iter()
+            .enumerate()
+            .map(|(i, project)| (project, i.to_string()))
+            .collect();
+        let (open, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let requests = AtomicUsize::new(0);
+        let list = |statuses: &[&'static str], limit| {
+            fetch_checkouts(&checkouts, statuses, limit, |repo, kind, status| {
+                requests.fetch_add(1, Ordering::SeqCst);
+                let now = open.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(now, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(20));
+                open.fetch_sub(1, Ordering::SeqCst);
+                // Later statuses hold newer pull requests.
+                let at = status.map_or(0, |status| {
+                    1 + azure_devops::ALL_PR_STATUSES
+                        .iter()
+                        .position(|known| *known == status)
+                        .unwrap()
+                });
+                let mut row = item(repo.parse::<i64>().unwrap() * 10 + at as i64, "azuredevops");
+                row.kind = kind.into();
+                row.updated_at = format!("2026-10-21T1{at}:00:00Z");
+                Ok(vec![row])
+            })
+            .unwrap()
+        };
+
+        let all = list(&azure_devops::ALL_PR_STATUSES, 2);
+        assert_eq!(requests.load(Ordering::SeqCst), 5 * 4);
+        let peak = peak.load(Ordering::SeqCst);
+        assert!((2..=MAX_CONCURRENT_REQUESTS).contains(&peak), "peak {peak}");
+        // An issue, then the two newest pull requests of any status.
+        let numbers: Vec<_> = all.iter().map(|item| item.number).collect();
+        let expected: Vec<i64> = (0..5)
+            .flat_map(|repo| [0, 3, 2].map(|at| repo * 10 + at))
+            .collect();
+        assert_eq!(numbers, expected);
+        for (item, repo) in all.iter().zip((0..5).flat_map(|repo| [repo; 3])) {
+            assert_eq!(Path::new(&item.project_path), projects[repo]);
+        }
+
+        let open_only = list(&[], 2);
+        assert_eq!(requests.load(Ordering::SeqCst), 5 * 4 + 5 * 2);
+        assert_eq!(open_only.len(), 5 * 2);
+    }
+
+    #[test]
+    fn repo_checkouts_runs_concurrently_with_deterministic_cwd_first_dedup() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        let active_cwd = PathBuf::from("/work/app-active");
+        let other_checkout = PathBuf::from("/work/app-other");
+        let extra_projects: Vec<PathBuf> = (0..4)
+            .map(|i| PathBuf::from(format!("/work/extra-{i}")))
+            .collect();
+        let mut projects = vec![other_checkout.clone(), active_cwd.clone()];
+        projects.extend(extra_projects.clone());
+
+        let active = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let calls = Mutex::new(HashMap::<PathBuf, usize>::new());
+
+        let checkouts = repo_checkouts(&projects, &active_cwd, |project| {
+            *calls
+                .lock()
+                .unwrap()
+                .entry(project.to_path_buf())
+                .or_default() += 1;
+            let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            // Make active_cwd slower than other_checkout to prove dedup order
+            // does not depend on completion order.
+            let delay_ms = if project == active_cwd.as_path() {
+                60
+            } else {
+                25
+            };
+            std::thread::sleep(Duration::from_millis(delay_ms));
+            active.fetch_sub(1, Ordering::SeqCst);
+
+            if project == active_cwd.as_path() || project == other_checkout.as_path() {
+                Some(vec!["Acme/App".into()])
+            } else {
+                Some(vec![format!(
+                    "Acme/{}",
+                    project.file_name().unwrap().to_string_lossy()
+                )])
+            }
+        });
+
+        let observed_peak = peak.load(Ordering::SeqCst);
+        assert!(
+            observed_peak >= 2,
+            "expected concurrent repo_checkouts, peak was {observed_peak}"
+        );
+        assert!(
+            observed_peak <= MAX_CONCURRENT_REQUESTS,
+            "peak concurrency {observed_peak} exceeded cap {MAX_CONCURRENT_REQUESTS}"
+        );
+        // Single remote lookup per project.
+        let calls = calls.into_inner().unwrap();
+        assert_eq!(calls.len(), projects.len());
+        for project in &projects {
+            assert_eq!(calls.get(project), Some(&1));
+        }
+        // Active cwd must win deduplication over other_checkout despite being slower.
+        assert_eq!(checkouts.len(), 5);
+        assert_eq!(checkouts[0], (&active_cwd, "Acme/App".to_string()));
+    }
+
+    #[test]
+    fn list_providers_runs_concurrently_isolates_errors_and_matches_sequential() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        let make_outcome = |provider: &'static str, delay_ms: u64| -> ProviderOutcome {
+            if delay_ms > 0 {
+                std::thread::sleep(Duration::from_millis(delay_ms));
+            }
+            let mut outcome = ProviderOutcome::new(provider);
+            outcome.connection = Some(Status {
+                connected: true,
+                ..Default::default()
+            });
+            match provider {
+                "github" => {
+                    let mut gh_item = item(10, "github");
+                    gh_item.title = "B".into();
+                    gh_item.updated_at = "2026-10-21T12:00:00Z".into();
+                    outcome.items.push(gh_item);
+                }
+                "linear" => {
+                    outcome.linear_teams = Some(vec![OptionRow {
+                        id: "team-1".into(),
+                        name: "Core".into(),
+                        key: "COR".into(),
+                    }]);
+                    let mut lin_item = item(20, "linear");
+                    lin_item.title = "A".into();
+                    lin_item.updated_at = "2026-10-21T12:00:00Z".into();
+                    outcome.items.push(lin_item);
+                }
+                "jira" => {
+                    outcome.error = Some("Jira timed out".into());
+                }
+                "gitlab" => {
+                    let mut gl_item = item(30, "gitlab");
+                    gl_item.title = "Older".into();
+                    gl_item.updated_at = "2026-10-21T09:00:00Z".into();
+                    outcome.items.push(gl_item);
+                }
+                "azuredevops" => {
+                    let mut ado_item = item(40, "azuredevops");
+                    ado_item.title = "Newest".into();
+                    ado_item.updated_at = "2026-10-21T15:00:00Z".into();
+                    outcome.items.push(ado_item);
+                }
+                _ => {}
+            }
+            outcome
+        };
+
+        let active = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let snapshot = list_providers_with(|provider| {
+            let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            let out = make_outcome(provider, 35);
+            active.fetch_sub(1, Ordering::SeqCst);
+            out
+        });
+
+        let observed_peak = peak.load(Ordering::SeqCst);
+        assert!(
+            observed_peak >= 2,
+            "expected concurrent provider execution, peak was {observed_peak}"
+        );
+        assert_eq!(snapshot.connections.len(), PROVIDERS.len());
+        assert_eq!(
+            snapshot.errors.get("jira").map(String::as_str),
+            Some("Jira timed out")
+        );
+        assert_eq!(snapshot.errors.len(), 1);
+        assert_eq!(snapshot.linear_teams.len(), 1);
+        // Sorted by updated_ms DESC, then title ASC.
+        assert_eq!(
+            snapshot
+                .items
+                .iter()
+                .map(|i| (i.provider.as_str(), i.title.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("azuredevops", "Newest"),
+                ("linear", "A"),
+                ("github", "B"),
+                ("gitlab", "Older"),
+            ]
+        );
+    }
+
+    #[test]
+    fn multi_provider_multi_repo_refresh_benchmark_beats_sequential_baseline() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
+
+        let projects: Vec<PathBuf> = (0..4)
+            .map(|i| PathBuf::from(format!("/work/repo-{i}")))
+            .collect();
+        let cwd = projects[0].clone();
+        let step_delay = Duration::from_millis(20);
+
+        // Sequential baseline: 5 providers in sequence, each scanning 4 projects
+        // and fetching 2 kinds per repo sequentially (plus redundant remote lookup
+        // per kind for GitLab/ADO as before).
+        let seq_start = Instant::now();
+        let mut seq_items = Vec::new();
+        for provider in PROVIDERS {
+            if is_tracker(provider) {
+                std::thread::sleep(step_delay);
+                std::thread::sleep(step_delay);
+                seq_items.push(item(1, provider));
+            } else {
+                let mut repos = Vec::new();
+                for project in &projects {
+                    std::thread::sleep(step_delay);
+                    repos.push((
+                        project,
+                        format!("org/{}", project.file_name().unwrap().to_string_lossy()),
+                    ));
+                }
+                for (idx, (_project, _repo)) in repos.iter().enumerate() {
+                    for kind in ["issue", "pr"] {
+                        if provider == "gitlab" || provider == "azuredevops" {
+                            // Previous redundant git config lookup per kind.
+                            std::thread::sleep(step_delay);
+                        }
+                        std::thread::sleep(step_delay);
+                        let mut row = item((idx as i64) + 1, provider);
+                        row.kind = kind.into();
+                        seq_items.push(row);
+                    }
+                }
+            }
+        }
+        let seq_elapsed = seq_start.elapsed();
+
+        // Concurrent implementation: all 5 providers in parallel, bounded concurrent
+        // repo_checkouts (single-pass remote lookup), and bounded concurrent (repo, kind).
+        let remote_lookups = AtomicUsize::new(0);
+        let par_start = Instant::now();
+        let par_snapshot = list_providers_with(|provider| {
+            let mut outcome = ProviderOutcome::new(provider);
+            outcome.connection = Some(Status {
+                connected: true,
+                ..Default::default()
+            });
+            if is_tracker(provider) {
+                std::thread::scope(|scope| {
+                    let meta = scope.spawn(|| std::thread::sleep(step_delay));
+                    let issues = scope.spawn(|| {
+                        std::thread::sleep(step_delay);
+                        vec![item(1, provider)]
+                    });
+                    meta.join().unwrap();
+                    outcome.items = issues.join().unwrap();
+                });
+                return outcome;
+            }
+            let checkouts = repo_checkouts(&projects, &cwd, |project| {
+                remote_lookups.fetch_add(1, Ordering::SeqCst);
+                std::thread::sleep(step_delay);
+                Some(vec![format!(
+                    "org/{}",
+                    project.file_name().unwrap().to_string_lossy()
+                )])
+            });
+            let mut tasks = Vec::with_capacity(checkouts.len() * 2);
+            for (idx, (project, repo)) in checkouts.iter().enumerate() {
+                for kind in ["issue", "pr"] {
+                    tasks.push((idx, *project, repo.clone(), kind));
+                }
+            }
+            let fetched = try_map_bounded(tasks, MAX_CONCURRENT_REQUESTS, |(idx, _, _, kind)| {
+                std::thread::sleep(step_delay);
+                let mut row = item((idx as i64) + 1, provider);
+                row.kind = kind.into();
+                Ok::<Item, String>(row)
+            })
+            .unwrap();
+            outcome.items = fetched;
+            outcome
+        });
+        let par_elapsed = par_start.elapsed();
+
+        // Single-pass remote lookup: 3 repo-based providers * 4 projects = 12 (not 12 + 2*4*2 = 28).
+        assert_eq!(remote_lookups.load(Ordering::SeqCst), 3 * projects.len());
+        assert_eq!(par_snapshot.items.len(), seq_items.len());
+        assert!(
+            par_elapsed * 3 < seq_elapsed,
+            "expected concurrent refresh ({par_elapsed:?}) to be at least 3x faster than sequential baseline ({seq_elapsed:?})"
+        );
     }
 }

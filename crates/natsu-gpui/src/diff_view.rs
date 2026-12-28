@@ -6,7 +6,7 @@
 use crate::{
     file_icons::file_type_icon,
     input::{self, Input},
-    popover::{AnchorSlot, Side, popover},
+    popover::{Align, AnchorSlot, Side, popover},
     right_panel::{DIFF_ADD, DIFF_DEL, format_integer, stroke, tabular},
     syntax::{HighlightRequest, HighlightSpan},
     theme::*,
@@ -26,6 +26,9 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
+
+mod drafts;
+pub(crate) use drafts::{DraftKey, DraftOwner, forget, unsent};
 
 pub(crate) const FILE_HEADER: f32 = 40.;
 const LINE: f32 = 20.;
@@ -269,16 +272,56 @@ fn highlight_file(path: &str, blocks: &[Block]) -> Option<Vec<Vec<Vec<HighlightS
     Some(out)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LineSelection {
+    file: usize,
+    block: usize,
+    anchor_row: usize,
+    end_row: usize,
+}
+impl LineSelection {
+    fn start_row(self) -> usize {
+        self.anchor_row.min(self.end_row)
+    }
+    fn last_row(self) -> usize {
+        self.anchor_row.max(self.end_row)
+    }
+    fn contains(self, row: usize) -> bool {
+        row >= self.start_row() && row <= self.last_row()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct QueuedAnnotation {
+    pub(crate) id: u64,
+    pub(crate) file_id: SharedString,
+    pub(crate) path: String,
+    pub(crate) lines: Vec<Line>,
+    pub(crate) body: String,
+    /// The code changed and could not be found again; `lines` are the old ones.
+    pub(crate) stale: bool,
+    /// The lines' text was in one place only when last seen.
+    sole: bool,
+    pub(crate) anchor_row: Option<usize>,
+}
+
 struct Comment {
+    file_id: SharedString,
     path: String,
-    line: Line,
+    lines: Vec<Line>,
+    stale: bool,
+    sole: bool,
+    anchor_row: Option<usize>,
     anchor: AnchorSlot,
     input: gpui::Entity<Input>,
+    editing_id: Option<u64>,
     _events: Vec<Subscription>,
 }
 
 pub(crate) struct DiffView {
     files: Vec<DiffFile>,
+    /// False until the first file list arrives, also after `unload`.
+    files_known: bool,
     by_id: HashMap<SharedString, usize>,
     open: HashSet<SharedString>,
     known: HashSet<SharedString>,
@@ -309,9 +352,19 @@ pub(crate) struct DiffView {
     overview_hovered: bool,
     /// The axis this wheel gesture scrolls, and when it last moved.
     wheel_axis: Option<(bool, std::time::Instant)>,
+    selection: Option<LineSelection>,
+    selection_drag: bool,
+    last_clicked_row: Option<(usize, usize, usize)>,
     comment: Option<Comment>,
+    /// Whose comments `queued` are, and for which diff.
+    draft_key: Option<DraftKey>,
+    queued: Vec<QueuedAnnotation>,
+    next_annotation_id: u64,
+    queue_open: bool,
+    queue_anchor: AnchorSlot,
     action_slots: HashMap<usize, AnchorSlot>,
     focus: FocusHandle,
+    _release: Subscription,
 }
 impl EventEmitter<DiffEvent> for DiffView {}
 impl Focusable for DiffView {
@@ -333,6 +386,7 @@ impl DiffView {
         });
         Self {
             files: Vec::new(),
+            files_known: false,
             by_id: HashMap::new(),
             open: HashSet::new(),
             known: HashSet::new(),
@@ -361,10 +415,26 @@ impl DiffView {
             overview_bounds: AnchorSlot::default(),
             overview_hovered: false,
             wheel_axis: None,
+            selection: None,
+            selection_drag: false,
+            last_clicked_row: None,
             comment: None,
+            draft_key: None,
+            queued: Vec::new(),
+            next_annotation_id: 1,
+            queue_open: false,
+            queue_anchor: AnchorSlot::default(),
             action_slots: HashMap::new(),
             focus: cx.focus_handle(),
+            _release: Self::register(cx),
         }
+    }
+
+    /// Another diff is about to load here. Until it does, nothing is known
+    /// about the lines that comments are on.
+    pub(crate) fn unload(&mut self, cx: &mut Context<Self>) {
+        self.set_files(Vec::new(), cx);
+        self.files_known = false;
     }
 
     /// New file models. Folds a user made survive; files that appear open.
@@ -374,7 +444,11 @@ impl DiffView {
                 .iter()
                 .zip(&self.files)
                 .all(|(a, b)| a.id == b.id && a.same_content(b));
+        let first = !std::mem::replace(&mut self.files_known, true);
         if unchanged {
+            if first {
+                self.reconcile_queue();
+            }
             return;
         }
         let ids: HashSet<SharedString> = files.iter().map(|f| f.id.clone()).collect();
@@ -484,6 +558,11 @@ impl DiffView {
         self.max_columns = columns;
         self.number_width = (digits as f32 * 8. + 12.).max(36.);
         self.hovered = None;
+        self.selection = None;
+        self.selection_drag = false;
+        self.last_clicked_row = None;
+        self.reconcile_queue();
+        self.reconcile_comment();
         self.list.reset(self.rows.len());
         if self.pending.is_some() {
             self.apply_pending(cx);
@@ -793,59 +872,471 @@ impl DiffView {
         tokens.as_ref()?.get(block)?.get(line).map(Vec::as_slice)
     }
 
-    fn open_comment(
+    fn clamp_row_to_hunk(&self, anchor_row: usize, target_row: usize) -> usize {
+        let Some(anchor) = self.rows.get(anchor_row) else {
+            return anchor_row;
+        };
+        let RowKind::Line {
+            block: anchor_block,
+            ..
+        } = anchor.kind
+        else {
+            return anchor_row;
+        };
+        if self.rows.is_empty() {
+            return anchor_row;
+        }
+        let target_row = target_row.min(self.rows.len() - 1);
+        if target_row == anchor_row {
+            return anchor_row;
+        }
+        let anchor_file = anchor.file;
+        let mut last_valid = anchor_row;
+        if target_row > anchor_row {
+            for (ix, row) in self
+                .rows
+                .iter()
+                .enumerate()
+                .take(target_row + 1)
+                .skip(anchor_row + 1)
+            {
+                if row.file == anchor_file
+                    && matches!(row.kind, RowKind::Line { block, .. } if block == anchor_block)
+                {
+                    last_valid = ix;
+                } else {
+                    break;
+                }
+            }
+        } else {
+            for (ix, row) in self.rows[target_row..anchor_row].iter().enumerate().rev() {
+                if row.file == anchor_file
+                    && matches!(row.kind, RowKind::Line { block, .. } if block == anchor_block)
+                {
+                    last_valid = target_row + ix;
+                } else {
+                    break;
+                }
+            }
+        }
+        last_valid
+    }
+
+    fn lines_for_row_range(&self, start_row: usize, end_row: usize) -> Vec<Line> {
+        let (from, to) = (start_row.min(end_row), start_row.max(end_row));
+        let mut out = Vec::new();
+        for ix in from..=to {
+            let Some(row) = self.rows.get(ix) else {
+                break;
+            };
+            if let RowKind::Line { block, line, .. } = row.kind
+                && let Some(l) = self
+                    .files
+                    .get(row.file)
+                    .and_then(|f| f.blocks.get(block))
+                    .and_then(|b| b.lines().get(line))
+            {
+                out.push(l.clone());
+            }
+        }
+        out
+    }
+
+    fn row_at_position_y(&self, y: Pixels) -> Option<usize> {
+        if self.rows.is_empty() {
+            return None;
+        }
+        let bounds = self.viewport.get()?;
+        let content_y = ((y - bounds.top()).as_f32() + self.top_px()).max(0.);
+        let ix = self
+            .offsets
+            .partition_point(|o| *o <= content_y)
+            .saturating_sub(1);
+        Some(ix.min(self.rows.len() - 1))
+    }
+
+    fn start_line_selection(
         &mut self,
-        file: usize,
-        line: Line,
         row: usize,
+        shift: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let path = self.files[file].path.clone();
-        let anchor = self.action_slots.get(&row).cloned().unwrap_or_default();
+        let Some(r) = self.rows.get(row) else {
+            return;
+        };
+        let RowKind::Line { block, .. } = r.kind else {
+            return;
+        };
+        let file = r.file;
+        if shift
+            && let Some((prev_file, prev_block, anchor_row)) = self
+                .last_clicked_row
+                .or_else(|| self.selection.map(|s| (s.file, s.block, s.anchor_row)))
+            && prev_file == file
+            && prev_block == block
+        {
+            let clamped = self.clamp_row_to_hunk(anchor_row, row);
+            let sel = LineSelection {
+                file,
+                block,
+                anchor_row,
+                end_row: clamped,
+            };
+            self.selection = Some(sel);
+            self.selection_drag = false;
+            self.open_comment_for_selection(sel, window, cx);
+            return;
+        }
+        self.selection = Some(LineSelection {
+            file,
+            block,
+            anchor_row: row,
+            end_row: row,
+        });
+        self.selection_drag = true;
+        self.last_clicked_row = Some((file, block, row));
+        cx.notify();
+    }
+
+    fn update_line_selection_drag(&mut self, y: Pixels, cx: &mut Context<Self>) {
+        if !self.selection_drag {
+            return;
+        }
+        let Some(sel) = self.selection else {
+            return;
+        };
+        let Some(target) = self.row_at_position_y(y) else {
+            return;
+        };
+        let clamped = self.clamp_row_to_hunk(sel.anchor_row, target);
+        if clamped != sel.end_row {
+            self.selection = Some(LineSelection {
+                end_row: clamped,
+                ..sel
+            });
+            cx.notify();
+        }
+    }
+
+    fn finish_line_selection_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.selection_drag {
+            return;
+        }
+        self.selection_drag = false;
+        if let Some(sel) = self.selection {
+            self.open_comment_for_selection(sel, window, cx);
+        }
+    }
+
+    fn open_comment_for_selection(
+        &mut self,
+        sel: LineSelection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let lines = self.lines_for_row_range(sel.start_row(), sel.last_row());
+        if lines.is_empty() {
+            return;
+        }
+        self.open_comment_range(
+            sel.file,
+            lines,
+            Some(sel.last_row()),
+            None,
+            String::new(),
+            window,
+            cx,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn open_comment_range(
+        &mut self,
+        file: usize,
+        lines: Vec<Line>,
+        row: Option<usize>,
+        editing_id: Option<u64>,
+        initial_body: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(f) = self.files.get(file) else {
+            return;
+        };
+        let file_id = f.id.clone();
+        let path = f.path.clone();
+        let anchor = row
+            .and_then(|r| self.action_slots.get(&r).cloned())
+            .unwrap_or_else(|| self.queue_anchor.clone());
+        self.open_comment_popover(
+            file_id,
+            path,
+            lines,
+            row,
+            anchor,
+            editing_id,
+            initial_body,
+            window,
+            cx,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn open_comment_popover(
+        &mut self,
+        file_id: SharedString,
+        path: String,
+        lines: Vec<Line>,
+        anchor_row: Option<usize>,
+        anchor: AnchorSlot,
+        editing_id: Option<u64>,
+        initial_body: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let input = cx.new(|cx| {
             let mut input = Input::commit_message(cx);
             input.set_placeholder(tr("Leave a comment…"), cx);
+            if !initial_body.is_empty() {
+                input.set_text(initial_body, cx);
+            }
             input
         });
         let focus = input.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
+        let is_editing = editing_id.is_some();
         let events = vec![
             cx.subscribe(&input, |_, _, _: &input::Changed, cx| cx.notify()),
             cx.subscribe_in(
                 &input,
                 window,
-                |this, _, _: &input::Submitted, window, cx| this.add_comment(window, cx),
+                move |this, _, _: &input::Submitted, window, cx| {
+                    if is_editing {
+                        this.save_edited_annotation(window, cx);
+                    } else {
+                        this.send_comment_now(window, cx);
+                    }
+                },
             ),
         ];
+        self.queue_open = false;
         self.comment = Some(Comment {
+            file_id,
             path,
-            line,
+            lines,
+            stale: false,
+            sole: false,
+            anchor_row,
             anchor,
             input,
+            editing_id,
             _events: events,
         });
+        self.reconcile_comment();
         cx.notify();
     }
-    fn add_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+
+    fn open_edit_annotation(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ann) = self.queued.iter().find(|a| a.id == id).cloned() else {
+            return;
+        };
+        let anchor = ann
+            .anchor_row
+            .and_then(|r| self.action_slots.get(&r).cloned())
+            .unwrap_or_else(|| self.queue_anchor.clone());
+        self.open_comment_popover(
+            ann.file_id,
+            ann.path,
+            ann.lines,
+            ann.anchor_row,
+            anchor,
+            Some(ann.id),
+            ann.body,
+            window,
+            cx,
+        );
+    }
+
+    fn send_comment_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(comment) = &self.comment else {
             return;
         };
-        let text = diff::format_comment(
+        let text = diff::format_range_comment(
             &comment.path,
-            &comment.line,
+            &comment.lines,
             &comment.input.read(cx).content,
+            comment.stale,
         );
         if text.is_empty() {
             return;
         }
         self.comment = None;
+        self.selection = None;
         window.focus(&self.focus, cx);
         cx.emit(DiffEvent::Comment(text));
         cx.notify();
     }
+
+    fn queue_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(comment) = &self.comment else {
+            return;
+        };
+        if comment.editing_id.is_some() {
+            self.save_edited_annotation(window, cx);
+            return;
+        }
+        let body = comment
+            .input
+            .read(cx)
+            .content
+            .replace("\r\n", "\n")
+            .replace('\r', "\n");
+        let body = body.trim().to_owned();
+        if body.is_empty() || comment.lines.is_empty() {
+            return;
+        }
+        let id = self.next_annotation_id;
+        self.next_annotation_id += 1;
+        let ann = QueuedAnnotation {
+            id,
+            file_id: comment.file_id.clone(),
+            path: comment.path.clone(),
+            lines: comment.lines.clone(),
+            body,
+            stale: comment.stale,
+            sole: comment.sole,
+            anchor_row: comment.anchor_row,
+        };
+        self.queued.push(ann);
+        self.comment = None;
+        self.selection = None;
+        self.reconcile_queue();
+        self.share_queue(cx);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn save_edited_annotation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(comment) = &self.comment else {
+            return;
+        };
+        let Some(edit_id) = comment.editing_id else {
+            return;
+        };
+        let body = comment
+            .input
+            .read(cx)
+            .content
+            .replace("\r\n", "\n")
+            .replace('\r', "\n");
+        let body = body.trim().to_owned();
+        if body.is_empty() {
+            return;
+        }
+        if let Some(ann) = self.queued.iter_mut().find(|a| a.id == edit_id) {
+            ann.body = body;
+        }
+        self.share_queue(cx);
+        self.comment = None;
+        self.selection = None;
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn remove_annotation(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.queued.retain(|a| a.id != id);
+        if self.comment.as_ref().and_then(|c| c.editing_id) == Some(id) {
+            self.comment = None;
+        }
+        if self.queued.is_empty() {
+            self.queue_open = false;
+        }
+        self.share_queue(cx);
+        cx.notify();
+    }
+
+    fn clear_queue(&mut self, cx: &mut Context<Self>) {
+        self.queued.clear();
+        self.queue_open = false;
+        if self
+            .comment
+            .as_ref()
+            .is_some_and(|c| c.editing_id.is_some())
+        {
+            self.comment = None;
+        }
+        self.share_queue(cx);
+        cx.notify();
+    }
+
+    fn ordered_queue_indices(&self) -> Vec<usize> {
+        let mut indices: Vec<usize> = (0..self.queued.len()).collect();
+        indices.sort_by(|&a, &b| {
+            let ann_a = &self.queued[a];
+            let ann_b = &self.queued[b];
+            let file = |ann: &QueuedAnnotation| {
+                self.file_of(&ann.file_id, &ann.path).unwrap_or(usize::MAX)
+            };
+            let (file_a, file_b) = (file(ann_a), file(ann_b));
+            let line_num = |ann: &QueuedAnnotation| {
+                ann.lines
+                    .first()
+                    .and_then(|l| {
+                        if l.kind == LineKind::Del {
+                            l.old_number
+                        } else {
+                            l.new_number.or(l.old_number)
+                        }
+                    })
+                    .unwrap_or(u32::MAX)
+            };
+            (file_a, &ann_a.path, line_num(ann_a), ann_a.id).cmp(&(
+                file_b,
+                &ann_b.path,
+                line_num(ann_b),
+                ann_b.id,
+            ))
+        });
+        indices
+    }
+
+    fn send_all_annotations(&mut self, cx: &mut Context<Self>) {
+        let order = self.ordered_queue_indices();
+        let batch: Vec<diff::DiffComment<'_>> = order
+            .into_iter()
+            .map(|i| {
+                let ann = &self.queued[i];
+                diff::DiffComment {
+                    path: &ann.path,
+                    lines: &ann.lines,
+                    body: &ann.body,
+                    outdated: ann.stale,
+                }
+            })
+            .collect();
+        let text = diff::format_comment_batch(&batch);
+        if text.is_empty() {
+            return;
+        }
+        self.queued.clear();
+        self.queue_open = false;
+        if self
+            .comment
+            .as_ref()
+            .is_some_and(|c| c.editing_id.is_some())
+        {
+            self.comment = None;
+        }
+        self.share_queue(cx);
+        cx.emit(DiffEvent::Comment(text));
+        cx.notify();
+    }
+
     fn dismiss_comment(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.comment.take().is_some() {
+        let had_comment = self.comment.take().is_some();
+        let had_selection = self.selection.take().is_some();
+        if had_comment || had_selection {
             window.focus(&self.focus, cx);
             cx.notify();
         }
@@ -867,6 +1358,11 @@ impl DiffView {
         };
         let can_prev = total > 0 && current.is_some_and(|c| c > 0);
         let can_next = total > 0 && current.is_none_or(|c| c + 1 < total);
+        let queued_count = self.queued.len();
+        let has_queued = queued_count > 0;
+        let any_stale = self.queued.iter().any(|a| a.stale);
+        let accent = accent_color();
+        let target = self.target();
         div()
             .id("diff-tools")
             .role(Role::Toolbar)
@@ -900,7 +1396,99 @@ impl DiffView {
                     .flex_shrink_0()
                     .flex()
                     .items_center()
-                    .gap(px(2.))
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .id("diff-review-queue")
+                            .role(Role::Button)
+                            .aria_label(tr("Review queue"))
+                            .h(px(24.))
+                            .px(px(6.))
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .rounded_md()
+                            .when(self.queue_open || has_queued, |d| {
+                                d.bg(accent.opacity(0.14))
+                            })
+                            .hover(|s| s.bg(content(0.08)))
+                            .child(self.queue_anchor.probe())
+                            .child(icon("queue-list", 13.).text_color(if has_queued {
+                                accent
+                            } else {
+                                content(0.45)
+                            }))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .font_features(tabular())
+                                    .text_color(if has_queued {
+                                        content(0.95)
+                                    } else {
+                                        content(0.45)
+                                    })
+                                    .child(queued_count.to_string()),
+                            )
+                            .when(any_stale, |d| {
+                                d.child(icon("alert-circle", 11.).text_color(warning_ink()))
+                            })
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.queue_open = !this.queue_open;
+                                cx.notify();
+                            })),
+                    )
+                    .when(has_queued, |d| {
+                        d.child(
+                            div()
+                                .id("clear-review-queue")
+                                .role(Role::Button)
+                                .aria_label(tr("Clear all"))
+                                .h(px(24.))
+                                .px(px(7.))
+                                .flex()
+                                .items_center()
+                                .rounded_md()
+                                .text_size(px(11.))
+                                .text_color(content(0.6))
+                                .hover(|s| s.bg(content(0.06)).text_color(content(0.95)))
+                                .child(tr("Clear all"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.confirm_clear(window, cx)
+                                })),
+                        )
+                        .child(
+                            div()
+                                .id("send-all-annotations")
+                                .role(Role::Button)
+                                .aria_label(target.all())
+                                .h(px(24.))
+                                .px(px(8.))
+                                .flex()
+                                .items_center()
+                                .gap(px(5.))
+                                .rounded_md()
+                                .bg(content(1.))
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(crate::theme::background_base())
+                                .hover(|s| s.opacity(0.85))
+                                .child(
+                                    icon(target.icon(), 12.)
+                                        .text_color(crate::theme::background_base()),
+                                )
+                                .child(target.all())
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.send_all_annotations(cx)),
+                                ),
+                        )
+                    })
+                    .child(div().mx_1().h(px(12.)).w(px(1.)).bg(stroke()))
                     .child(
                         tool_button("previous-hunk", tr("Previous hunk"), "chevron-up", can_prev)
                             .when(can_prev, |d| {
@@ -1147,6 +1735,13 @@ impl DiffView {
                     None
                 };
                 let hovered = self.hovered == Some(ix);
+                let selected = self.selection.is_some_and(|s| s.contains(ix));
+                let row_annotations: Vec<(u64, bool)> = self
+                    .queued
+                    .iter()
+                    .filter(|a| a.anchor_row == Some(ix))
+                    .map(|a| (a.id, a.stale))
+                    .collect();
                 let busy = self.busy_id.as_ref() == Some(&file.id);
                 let text = expand_tabs(&l.text).into_owned();
                 let styles: Vec<_> = self
@@ -1165,8 +1760,6 @@ impl DiffView {
                     })
                     .collect();
                 let number = if removed { l.old_number } else { l.new_number };
-                let comment_line = l.clone();
-                let file_ix = row.file;
                 let file_id = file.id.clone();
                 let slot = self.action_slots.entry(ix).or_default().clone();
                 let gutter_ink = ink.unwrap_or(content(0.4));
@@ -1189,7 +1782,10 @@ impl DiffView {
                     .w_full()
                     .flex()
                     .line_height(px(LINE))
-                    .when_some(ink, |d, ink| d.bg(ink.opacity(0.06)))
+                    .when(selected, |d| d.bg(accent.opacity(0.14)))
+                    .when(!selected, |d| {
+                        d.when_some(ink, |d, ink| d.bg(ink.opacity(0.06)))
+                    })
                     .on_hover(cx.listener(move |this, hovering: &bool, _, cx| {
                         let next = if *hovering {
                             Some(ix)
@@ -1210,14 +1806,40 @@ impl DiffView {
                             .flex_shrink_0()
                             .flex()
                             .text_color(gutter_ink)
+                            .child(slot.probe())
                             .child(
                                 div()
                                     .w(px(3.))
                                     .flex_shrink_0()
-                                    .when_some(ink, |d, ink| d.bg(ink.opacity(0.55))),
+                                    .when(selected, |d| d.bg(accent))
+                                    .when(!selected, |d| {
+                                        d.when_some(ink, |d, ink| d.bg(ink.opacity(0.55)))
+                                    }),
                             )
-                            .child(numbers(l.old_number, hovered))
-                            .child(numbers(l.new_number, false))
+                            .child(
+                                div()
+                                    .id(("diff-gutter-nums", ix))
+                                    .w(px(number_width * 2.))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .cursor(gpui::CursorStyle::PointingHand)
+                                    .child(numbers(l.old_number, hovered))
+                                    .child(numbers(l.new_number, false))
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(
+                                            move |this, event: &MouseDownEvent, window, cx| {
+                                                cx.stop_propagation();
+                                                this.start_line_selection(
+                                                    ix,
+                                                    event.modifiers.shift,
+                                                    window,
+                                                    cx,
+                                                );
+                                            },
+                                        ),
+                                    ),
+                            )
                             .child(
                                 div()
                                     .w(px(24.))
@@ -1255,19 +1877,21 @@ impl DiffView {
                                         .justify_center()
                                         .rounded(px(3.))
                                         .hover(|s| s.bg(content(0.12)))
-                                        .child(slot.probe())
                                         .child(icon("comment-add", 12.).text_color(content(1.)))
-                                        .tab_index(0)
-                                        .focus_visible(crate::theme::focus_ring)
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.open_comment(
-                                                file_ix,
-                                                comment_line.clone(),
-                                                ix,
-                                                window,
-                                                cx,
-                                            )
-                                        })),
+                                        .on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(
+                                                move |this, event: &MouseDownEvent, window, cx| {
+                                                    cx.stop_propagation();
+                                                    this.start_line_selection(
+                                                        ix,
+                                                        event.modifiers.shift,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                },
+                                            ),
+                                        ),
                                 )
                                 .when_some(stage, |d, chunk| {
                                     d.child(
@@ -1320,7 +1944,60 @@ impl DiffView {
                                     .text_size(px(CODE_SIZE))
                                     .text_color(content(0.92))
                                     .child(StyledText::new(text).with_highlights(styles)),
-                            ),
+                            )
+                            .when(!row_annotations.is_empty(), |d| {
+                                let count = row_annotations.len();
+                                let first_id = row_annotations[0].0;
+                                let any_stale = row_annotations.iter().any(|(_, s)| *s);
+                                let badge_ink = if any_stale { warning_ink() } else { accent };
+                                d.child(
+                                    div()
+                                        .id(("diff-queued-badge", ix))
+                                        .role(Role::Button)
+                                        .aria_label(SharedString::from(tr_fmt(
+                                            "{count} queued",
+                                            &[("count", &count)],
+                                        )))
+                                        .absolute()
+                                        .right_2()
+                                        .top(px(1.))
+                                        .h(px(LINE - 2.))
+                                        .px(px(6.))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .rounded_full()
+                                        .bg(badge_ink.opacity(0.18))
+                                        .border_1()
+                                        .border_color(badge_ink.opacity(0.35))
+                                        .text_size(px(10.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(badge_ink)
+                                        .hover(|s| s.bg(badge_ink.opacity(0.28)))
+                                        .child(
+                                            icon(
+                                                if any_stale {
+                                                    "alert-circle"
+                                                } else {
+                                                    "message-square"
+                                                },
+                                                10.,
+                                            )
+                                            .text_color(badge_ink),
+                                        )
+                                        .child(count.to_string())
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            if count == 1 {
+                                                this.open_edit_annotation(first_id, window, cx);
+                                            } else {
+                                                this.queue_open = true;
+                                                cx.notify();
+                                            }
+                                        })),
+                                )
+                            }),
                     )
                     .into_any_element()
             }
@@ -1522,15 +2199,18 @@ impl Render for DiffView {
         let weak = cx.weak_entity();
         let sticky = self.sticky_header(cx);
         let comment = self.comment.as_ref().map(|c| {
-            let location = diff::comment_location(&c.path, &c.line);
+            let location = drafts::location(&c.path, &c.lines);
             let can_add = !c.input.read(cx).content.trim().is_empty();
+            let editing_id = c.editing_id;
+            let target = self.target();
+            let is_stale = c.stale;
             popover(
                 "diff-comment",
                 crate::popover::Anchor::Slot(c.anchor.clone()),
             )
             .side(Side::Right)
             .gap(6.)
-            .width(320.)
+            .width(340.)
             .padding(8.)
             .on_dismiss({
                 let weak = cx.weak_entity();
@@ -1549,16 +2229,24 @@ impl Render for DiffView {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family(crate::fonts::mono())
-                                    .text_size(px(11.))
-                                    .text_color(content(0.55))
-                                    .child(location),
-                            )
+                            .child(location.text_color(content(0.55)))
+                            .when(is_stale, |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(3.))
+                                        .px(px(5.))
+                                        .py(px(1.))
+                                        .rounded_sm()
+                                        .bg(warning_ink().opacity(0.14))
+                                        .text_size(px(10.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(warning_ink())
+                                        .child(icon("alert-circle", 10.).text_color(warning_ink()))
+                                        .child(tr("Stale")),
+                                )
+                            })
                             .child(
                                 tool_button("cancel-comment", tr("Cancel comment"), "x", true)
                                     .size(px(20.))
@@ -1588,7 +2276,7 @@ impl Render for DiffView {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .gap_3()
+                            .gap_2()
                             .child(div().text_size(px(10.)).text_color(content(0.35)).child(
                                 if cfg!(target_os = "macos") {
                                     tr("⌘↩ to add")
@@ -1596,37 +2284,356 @@ impl Render for DiffView {
                                     tr("Ctrl+↩ to add")
                                 },
                             ))
-                            .child(
+                            .child(if let Some(id) = editing_id {
                                 div()
-                                    .id("add-comment")
-                                    .role(Role::Button)
-                                    .aria_label(tr("Add to chat"))
-                                    .h(px(28.))
                                     .flex()
                                     .items_center()
                                     .gap(px(6.))
-                                    .px(px(10.))
-                                    .rounded_md()
-                                    .bg(content(1.))
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(crate::theme::background_base())
-                                    .when(!can_add, |d| d.opacity(0.4))
-                                    .when(can_add, |d| d.hover(|s| s.opacity(0.8)))
                                     .child(
-                                        icon("comment-add", 14.)
-                                            .text_color(crate::theme::background_base()),
+                                        div()
+                                            .id("remove-queued-comment")
+                                            .role(Role::Button)
+                                            .aria_label(tr("Remove"))
+                                            .h(px(28.))
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(4.))
+                                            .px(px(8.))
+                                            .rounded_md()
+                                            .border_1()
+                                            .border_color(stroke())
+                                            .text_size(px(12.))
+                                            .text_color(content(0.75))
+                                            .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
+                                            .child(icon("trash", 12.).text_color(content(0.7)))
+                                            .child(tr("Remove"))
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                this.remove_annotation(id, cx);
+                                            })),
                                     )
-                                    .child(tr("Add to chat"))
-                                    .when(can_add, |d| {
-                                        d.focus_visible(crate::theme::focus_ring).on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.add_comment(window, cx)
+                                    .child(
+                                        div()
+                                            .id("save-queued-comment")
+                                            .role(Role::Button)
+                                            .aria_label(tr("Save"))
+                                            .h(px(28.))
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(5.))
+                                            .px(px(10.))
+                                            .rounded_md()
+                                            .bg(content(1.))
+                                            .text_size(px(12.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(crate::theme::background_base())
+                                            .when(!can_add, |d| d.opacity(0.4))
+                                            .when(can_add, |d| d.hover(|s| s.opacity(0.8)))
+                                            .child(tr("Save"))
+                                            .when(can_add, |d| {
+                                                d.tab_index(0)
+                                                    .focus_visible(crate::theme::focus_ring)
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.save_edited_annotation(window, cx)
+                                                    }))
                                             }),
-                                        )
-                                    }),
-                            ),
+                                    )
+                            } else {
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(
+                                        div()
+                                            .id("send-comment-now")
+                                            .role(Role::Button)
+                                            .aria_label(target.one())
+                                            .h(px(28.))
+                                            .flex()
+                                            .items_center()
+                                            .px(px(9.))
+                                            .rounded_md()
+                                            .border_1()
+                                            .border_color(stroke())
+                                            .text_size(px(12.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(content(0.85))
+                                            .when(!can_add, |d| d.opacity(0.4))
+                                            .when(can_add, |d| {
+                                                d.hover(|s| {
+                                                    s.bg(content(0.08)).text_color(content(1.))
+                                                })
+                                                .tab_index(0)
+                                                .focus_visible(crate::theme::focus_ring)
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.send_comment_now(window, cx)
+                                                }))
+                                            })
+                                            .child(target.one()),
+                                    )
+                                    .child(
+                                        div()
+                                            .id("add-to-review")
+                                            .role(Role::Button)
+                                            .aria_label(tr("Add to review"))
+                                            .h(px(28.))
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(5.))
+                                            .px(px(10.))
+                                            .rounded_md()
+                                            .bg(content(1.))
+                                            .text_size(px(12.))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(crate::theme::background_base())
+                                            .when(!can_add, |d| d.opacity(0.4))
+                                            .when(can_add, |d| {
+                                                d.hover(|s| s.opacity(0.8))
+                                                    .tab_index(0)
+                                                    .focus_visible(crate::theme::focus_ring)
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.queue_comment(window, cx)
+                                                    }))
+                                            })
+                                            .child(
+                                                icon("comment-add", 13.)
+                                                    .text_color(crate::theme::background_base()),
+                                            )
+                                            .child(tr("Add to review")),
+                                    )
+                            }),
                     ),
+            )
+        });
+        let queue_popover = self.queue_open.then(|| {
+            let order = self.ordered_queue_indices();
+            let target = self.target();
+            let has_queued = !order.is_empty();
+            popover(
+                "diff-review-queue-popover",
+                crate::popover::Anchor::Slot(self.queue_anchor.clone()),
+            )
+            .side(Side::Bottom)
+            .align(Align::End)
+            .gap(6.)
+            .width(360.)
+            .max_height(420.)
+            .padding(8.)
+            .on_dismiss({
+                let weak = cx.weak_entity();
+                move |_, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.queue_open = false;
+                        cx.notify();
+                    });
+                }
+            })
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .px(px(2.))
+                            .child(
+                                div()
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(content(0.9))
+                                    .child(tr("Queued annotations")),
+                            )
+                            .child(
+                                tool_button("close-queue-popover", tr("Close"), "x", true)
+                                    .size(px(20.))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.queue_open = false;
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(if !has_queued {
+                        div()
+                            .py_4()
+                            .text_center()
+                            .text_size(px(12.))
+                            .text_color(content(0.45))
+                            .child(tr("No queued annotations"))
+                            .into_any_element()
+                    } else {
+                        div()
+                            .id("diff-review-queue-list")
+                            .max_h(px(300.))
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .children(order.into_iter().map(|i| {
+                                let ann = &self.queued[i];
+                                let ann_id = ann.id;
+                                let stale = ann.stale;
+                                let location = drafts::location(&ann.path, &ann.lines);
+                                let preview = ann.body.clone();
+                                div()
+                                    .id(("queued-item", ann_id as usize))
+                                    .p_2()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(if stale {
+                                        warning_ink().opacity(0.4)
+                                    } else {
+                                        stroke()
+                                    })
+                                    .bg(content(0.03))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .gap(px(6.))
+                                            .child(location.text_color(content(0.75)))
+                                            .when(stale, |d| {
+                                                d.child(
+                                                    div()
+                                                        .flex_shrink_0()
+                                                        .flex()
+                                                        .items_center()
+                                                        .gap(px(3.))
+                                                        .px(px(5.))
+                                                        .py(px(1.))
+                                                        .rounded_sm()
+                                                        .bg(warning_ink().opacity(0.14))
+                                                        .text_size(px(10.))
+                                                        .font_weight(FontWeight::MEDIUM)
+                                                        .text_color(warning_ink())
+                                                        .child(
+                                                            icon("alert-circle", 10.)
+                                                                .text_color(warning_ink()),
+                                                        )
+                                                        .child(tr("Stale")),
+                                                )
+                                            })
+                                            .child(
+                                                tool_button(
+                                                    ("edit-queued", ann_id as usize),
+                                                    tr("Edit annotation"),
+                                                    "pencil-edit",
+                                                    true,
+                                                )
+                                                .size(px(20.))
+                                                .tab_index(0)
+                                                .focus_visible(crate::theme::focus_ring)
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.open_edit_annotation(
+                                                            ann_id, window, cx,
+                                                        );
+                                                    },
+                                                )),
+                                            )
+                                            .child(
+                                                tool_button(
+                                                    ("remove-queued", ann_id as usize),
+                                                    tr("Remove annotation"),
+                                                    "trash",
+                                                    true,
+                                                )
+                                                .size(px(20.))
+                                                .tab_index(0)
+                                                .focus_visible(crate::theme::focus_ring)
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.remove_annotation(ann_id, cx);
+                                                })),
+                                            ),
+                                    )
+                                    .when(stale, |d| {
+                                        d.child(
+                                            div()
+                                                .text_size(px(10.))
+                                                .text_color(warning_ink().opacity(0.9))
+                                                .child(tr(
+                                                    "The code changed. This comment goes out marked as outdated, with the code it was written on.",
+                                                )),
+                                        )
+                                    })
+                                    .child(
+                                        div()
+                                            .text_size(px(12.))
+                                            .text_color(content(0.85))
+                                            .child(preview),
+                                    )
+                            }))
+                            .into_any_element()
+                    })
+                    .when(has_queued, |d| {
+                        d.child(
+                            div()
+                                .pt_1()
+                                .border_t_1()
+                                .border_color(stroke())
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .id("popover-clear-queue")
+                                        .role(Role::Button)
+                                        .aria_label(tr("Clear all"))
+                                        .h(px(26.))
+                                        .px(px(8.))
+                                        .flex()
+                                        .items_center()
+                                        .rounded_md()
+                                        .text_size(px(11.))
+                                        .text_color(content(0.65))
+                                        .hover(|s| {
+                                            s.bg(content(0.06)).text_color(content(0.95))
+                                        })
+                                        .child(tr("Clear all"))
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
+                                        .on_click(
+                                            cx.listener(|this, _, window, cx| this.confirm_clear(window, cx)),
+                                        ),
+                                )
+                                .child(
+                                    div()
+                                        .id("popover-send-all")
+                                        .role(Role::Button)
+                                        .aria_label(target.all())
+                                        .h(px(26.))
+                                        .px(px(10.))
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(5.))
+                                        .rounded_md()
+                                        .bg(content(1.))
+                                        .text_size(px(11.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(crate::theme::background_base())
+                                        .hover(|s| s.opacity(0.85))
+                                        .child(
+                                            icon(target.icon(), 12.)
+                                                .text_color(crate::theme::background_base()),
+                                        )
+                                        .child(target.all())
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.send_all_annotations(cx)
+                                        })),
+                                ),
+                        )
+                    }),
             )
         });
         div()
@@ -1650,7 +2657,14 @@ impl Render for DiffView {
                     }
                 }),
             )
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if this.selection_drag {
+                    if event.pressed_button == Some(MouseButton::Left) {
+                        this.update_line_selection_drag(event.position.y, cx);
+                    } else {
+                        this.finish_line_selection_drag(window, cx);
+                    }
+                }
                 if this.overview_drag.is_some() {
                     if event.pressed_button == Some(MouseButton::Left) {
                         this.overview_scroll(event.position.y, cx);
@@ -1676,7 +2690,10 @@ impl Render for DiffView {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, _, window, cx| {
+                    if this.selection_drag {
+                        this.finish_line_selection_drag(window, cx);
+                    }
                     if this.overview_drag.take().is_some() {
                         cx.notify();
                     }
@@ -1687,7 +2704,10 @@ impl Render for DiffView {
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, _, window, cx| {
+                    if this.selection_drag {
+                        this.finish_line_selection_drag(window, cx);
+                    }
                     if this.overview_drag.take().is_some() | this.thumb_drag.take().is_some() {
                         cx.notify();
                     }
@@ -1747,6 +2767,7 @@ impl Render for DiffView {
             )
             .child(self.horizontal_bar(cx))
             .children(comment)
+            .children(queue_popover)
             .into_any_element()
     }
 }
@@ -1983,5 +3004,587 @@ mod tests {
             RowKind::Notice(t) if t.as_ref() == "Binary file changed")
         );
         assert_eq!(expand_tabs("\tab\tc"), "    ab  c");
+    }
+
+    #[gpui::test]
+    fn shift_click_selects_multiline_range_and_clamps_to_hunk(cx: &mut gpui::TestAppContext) {
+        let original: String = (1..=30).map(|i| format!("line {i}\n")).collect();
+        let current = original
+            .replace("line 5\n", "LINE 5\n")
+            .replace("line 25\n", "LINE 25\n");
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| cx.new(DiffView::new))
+                .unwrap()
+        });
+        window
+            .update(cx, |view, window, cx| {
+                view.set_files(
+                    vec![
+                        file("a.rs", &original, &current),
+                        file("b.rs", "old\n", "new\n"),
+                    ],
+                    cx,
+                );
+                let hunk0_rows: Vec<usize> = view
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| {
+                        r.file == 0 && matches!(r.kind, RowKind::Line { block: 1, .. })
+                    })
+                    .map(|(ix, _)| ix)
+                    .collect();
+                assert!(hunk0_rows.len() >= 4);
+                let start_row = hunk0_rows[0];
+                let end_row = hunk0_rows[3];
+                view.start_line_selection(start_row, false, window, cx);
+                view.finish_line_selection_drag(window, cx);
+                view.start_line_selection(end_row, true, window, cx);
+                let sel = view.selection.expect("range selection active");
+                assert_eq!(sel.start_row(), start_row);
+                assert_eq!(sel.last_row(), end_row);
+                let comment = view.comment.as_ref().expect("comment popover open");
+                assert_eq!(comment.anchor_row, Some(end_row));
+                assert_eq!(comment.lines.len(), 4);
+                // Clamping across hunk or file boundaries stays inside hunk 0.
+                let clamped = view.clamp_row_to_hunk(start_row, view.rows.len() - 1);
+                assert_eq!(clamped, *hunk0_rows.last().unwrap());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn review_queue_supports_multi_file_batch_edit_remove_and_dispatch(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let emitted: Rc<std::cell::RefCell<Vec<String>>> = Rc::default();
+        let emitted_sub = emitted.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                let view = cx.new(DiffView::new);
+                cx.subscribe(&view, move |_, event: &DiffEvent, _| {
+                    if let DiffEvent::Comment(text) = event {
+                        emitted_sub.borrow_mut().push(text.clone());
+                    }
+                })
+                .detach();
+                view
+            })
+            .unwrap()
+        });
+        window
+            .update(cx, |view, window, cx| {
+                view.set_files(
+                    vec![
+                        file("a.rs", "alpha\nbeta\ngamma\n", "alpha\nBETA\nGAMMA\n"),
+                        file("b.rs", "one\ntwo\n", "one\nTWO\n"),
+                    ],
+                    cx,
+                );
+                let file0_lines: Vec<usize> = view
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| r.file == 0 && matches!(r.kind, RowKind::Line { .. }))
+                    .map(|(ix, _)| ix)
+                    .collect();
+                let file1_lines: Vec<usize> = view
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, r)| r.file == 1 && matches!(r.kind, RowKind::Line { .. }))
+                    .map(|(ix, _)| ix)
+                    .collect();
+                // Queue a multi-line range on file 0.
+                view.start_line_selection(file0_lines[1], false, window, cx);
+                view.finish_line_selection_drag(window, cx);
+                view.start_line_selection(file0_lines[2], true, window, cx);
+                view.comment
+                    .as_ref()
+                    .unwrap()
+                    .input
+                    .update(cx, |input, cx| input.set_text("Initial note".into(), cx));
+                view.queue_comment(window, cx);
+
+                // Queue two annotations on file 1.
+                view.start_line_selection(file1_lines[0], false, window, cx);
+                view.finish_line_selection_drag(window, cx);
+                view.comment
+                    .as_ref()
+                    .unwrap()
+                    .input
+                    .update(cx, |input, cx| input.set_text("Keep me".into(), cx));
+                view.queue_comment(window, cx);
+
+                view.start_line_selection(file1_lines[1], false, window, cx);
+                view.finish_line_selection_drag(window, cx);
+                view.comment
+                    .as_ref()
+                    .unwrap()
+                    .input
+                    .update(cx, |input, cx| input.set_text("Drop me".into(), cx));
+                view.queue_comment(window, cx);
+
+                assert_eq!(view.queued.len(), 3);
+
+                // Collapse and re-expand file 0; queued annotations survive and re-anchor.
+                view.toggle(0, cx);
+                assert_eq!(view.queued.len(), 3);
+                assert!(!view.queued[0].stale);
+                assert!(view.queued[0].anchor_row.is_none());
+                view.toggle(0, cx);
+                assert!(!view.queued[0].stale);
+                assert!(view.queued[0].anchor_row.is_some());
+
+                // Edit the first annotation and remove the third.
+                let first_id = view.queued[0].id;
+                let third_id = view.queued[2].id;
+                view.open_edit_annotation(first_id, window, cx);
+                view.comment
+                    .as_ref()
+                    .unwrap()
+                    .input
+                    .update(cx, |input, cx| input.set_text("Edited note".into(), cx));
+                view.save_edited_annotation(window, cx);
+                view.remove_annotation(third_id, cx);
+                assert_eq!(view.queued.len(), 2);
+
+                // Dispatch full batch via DiffEvent::Comment.
+                view.send_all_annotations(cx);
+                assert!(view.queued.is_empty());
+            })
+            .unwrap();
+        let events = emitted.borrow();
+        assert_eq!(events.len(), 1);
+        assert!(events[0].contains("2 annotations across 2 files"));
+        assert!(events[0].contains("### `/r/a.rs`"));
+        assert!(events[0].contains("Edited note"));
+        assert!(events[0].contains("### `/r/b.rs`"));
+        assert!(events[0].contains("Keep me"));
+        assert!(!events[0].contains("Drop me"));
+    }
+
+    #[gpui::test]
+    fn send_now_dispatches_single_line_immediately_without_queueing(cx: &mut gpui::TestAppContext) {
+        let emitted: Rc<std::cell::RefCell<Vec<String>>> = Rc::default();
+        let emitted_sub = emitted.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                let view = cx.new(DiffView::new);
+                cx.subscribe(&view, move |_, event: &DiffEvent, _| {
+                    if let DiffEvent::Comment(text) = event {
+                        emitted_sub.borrow_mut().push(text.clone());
+                    }
+                })
+                .detach();
+                view
+            })
+            .unwrap()
+        });
+        window
+            .update(cx, |view, window, cx| {
+                view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+                let line_row = view
+                    .rows
+                    .iter()
+                    .position(|r| matches!(r.kind, RowKind::Line { .. }))
+                    .unwrap();
+                view.start_line_selection(line_row, false, window, cx);
+                view.finish_line_selection_drag(window, cx);
+                view.comment
+                    .as_ref()
+                    .unwrap()
+                    .input
+                    .update(cx, |input, cx| input.set_text("Quick note".into(), cx));
+                view.send_comment_now(window, cx);
+                assert!(view.queued.is_empty());
+                assert!(view.comment.is_none());
+            })
+            .unwrap();
+        let events = emitted.borrow();
+        assert_eq!(events.len(), 1);
+        assert!(events[0].contains("Diff comment on `/r/a.rs:1`"));
+        assert!(events[0].contains("Quick note"));
+    }
+
+    #[gpui::test]
+    fn set_files_refresh_preserves_matching_and_marks_stale_annotations(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| cx.new(DiffView::new))
+                .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        window
+            .update(visual, |view, window, cx| {
+                view.set_files(
+                    vec![
+                        file("keep.rs", "a\nb\nc\n", "a\nB\nc\n"),
+                        file("gone.rs", "x\ny\n", "x\nY\n"),
+                    ],
+                    cx,
+                );
+                let keep_row = view
+                    .rows
+                    .iter()
+                    .position(|r| r.file == 0 && matches!(r.kind, RowKind::Line { .. }))
+                    .unwrap();
+                let gone_row = view
+                    .rows
+                    .iter()
+                    .position(|r| r.file == 1 && matches!(r.kind, RowKind::Line { .. }))
+                    .unwrap();
+
+                view.start_line_selection(keep_row, false, window, cx);
+                view.finish_line_selection_drag(window, cx);
+                view.comment
+                    .as_ref()
+                    .unwrap()
+                    .input
+                    .update(cx, |input, cx| input.set_text("Still valid".into(), cx));
+                view.queue_comment(window, cx);
+
+                view.start_line_selection(gone_row, false, window, cx);
+                view.finish_line_selection_drag(window, cx);
+                view.comment
+                    .as_ref()
+                    .unwrap()
+                    .input
+                    .update(cx, |input, cx| input.set_text("Will go stale".into(), cx));
+                view.queue_comment(window, cx);
+
+                // Refresh diff: keep.rs still has matching line 1, gone.rs is removed.
+                view.set_files(vec![file("keep.rs", "a\nb\nc\nd\n", "a\nB\nc\nD\n")], cx);
+                assert_eq!(view.queued.len(), 2);
+                assert!(!view.queued[0].stale);
+                assert!(view.queued[0].anchor_row.is_some());
+                assert!(view.queued[1].stale);
+                assert!(view.queued[1].anchor_row.is_none());
+                view.queue_open = true;
+                cx.notify();
+            })
+            .unwrap();
+        // Rendering with both attached and stale annotations must not panic.
+        visual.run_until_parked();
+    }
+
+    /// A window with one diff view, and what it sent.
+    fn commented(
+        cx: &mut gpui::TestAppContext,
+    ) -> (
+        gpui::WindowHandle<DiffView>,
+        Rc<std::cell::RefCell<Vec<String>>>,
+    ) {
+        let sent: Rc<std::cell::RefCell<Vec<String>>> = Rc::default();
+        let log = sent.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                let view = cx.new(DiffView::new);
+                cx.subscribe(&view, move |_, event: &DiffEvent, _| {
+                    if let DiffEvent::Comment(text) = event {
+                        log.borrow_mut().push(text.clone());
+                    }
+                })
+                .detach();
+                view
+            })
+            .unwrap()
+        });
+        (window, sent)
+    }
+    /// Queue a comment on the new line that reads `code`.
+    fn queue_on(
+        view: &mut DiffView,
+        code: &str,
+        note: &str,
+        window: &mut Window,
+        cx: &mut Context<DiffView>,
+    ) {
+        let row = view
+            .rows
+            .iter()
+            .position(|row| match row.kind {
+                RowKind::Line { block, line, .. } => {
+                    let line = &view.files[row.file].blocks[block].lines()[line];
+                    line.kind != LineKind::Del && line.text == code
+                }
+                _ => false,
+            })
+            .unwrap();
+        view.start_line_selection(row, false, window, cx);
+        view.finish_line_selection_drag(window, cx);
+        view.comment
+            .as_ref()
+            .unwrap()
+            .input
+            .update(cx, |input, cx| input.set_text(note.into(), cx));
+        view.queue_comment(window, cx);
+    }
+    fn key(owner: DraftOwner) -> Option<DraftKey> {
+        Some(DraftKey {
+            owner,
+            source: "changes".into(),
+        })
+    }
+    fn notes(view: &DiffView) -> Vec<&str> {
+        view.queued.iter().map(|q| q.body.as_str()).collect()
+    }
+
+    #[gpui::test]
+    fn queued_comments_belong_to_their_owner(cx: &mut gpui::TestAppContext) {
+        let (window, sent) = commented(cx);
+        let a = key(DraftOwner::Session(1));
+        let b = key(DraftOwner::Session(2));
+        let mono = key(DraftOwner::Mono("m".into()));
+        window
+            .update(cx, |view, window, cx| {
+                view.set_draft_key(a.clone(), cx);
+                view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+                queue_on(view, "TWO", "for chat A", window, cx);
+                // The same view, reused by chat B and by a Mono.
+                view.set_draft_key(None, cx);
+                assert!(view.queued.is_empty());
+            })
+            .unwrap();
+        cx.update(|cx| assert_eq!(unsent(cx), 1, "a closed diff's comments still count"));
+        window
+            .update(cx, |view, window, cx| {
+                view.set_draft_key(b.clone(), cx);
+                assert!(view.queued.is_empty());
+                view.send_all_annotations(cx);
+                queue_on(view, "TWO", "for chat B", window, cx);
+                view.set_draft_key(mono.clone(), cx);
+                assert!(view.queued.is_empty());
+                view.set_draft_key(a.clone(), cx);
+                assert_eq!(notes(view), ["for chat A"]);
+                assert!(view.queued[0].anchor_row.is_some());
+                view.send_all_annotations(cx);
+            })
+            .unwrap();
+        // Deleting chat B deletes its comments.
+        cx.update(|cx| {
+            assert_eq!(unsent(cx), 1);
+            forget(&DraftOwner::Session(2), cx);
+            assert_eq!(unsent(cx), 0);
+        });
+        window
+            .update(cx, |view, _, cx| {
+                view.set_draft_key(b.clone(), cx);
+                assert!(view.queued.is_empty());
+            })
+            .unwrap();
+        let sent = sent.borrow();
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].contains("for chat A") && !sent[0].contains("chat B"));
+    }
+
+    #[gpui::test]
+    fn views_of_one_diff_share_their_comments(cx: &mut gpui::TestAppContext) {
+        // A file's editor keeps such a view hidden behind it.
+        let a = key(DraftOwner::Session(1));
+        let hidden = cx.new(DiffView::new);
+        hidden.update(cx, |view, cx| view.set_draft_key(a.clone(), cx));
+        let (window, _) = commented(cx);
+        window
+            .update(cx, |view, window, cx| {
+                view.set_draft_key(a.clone(), cx);
+                view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+                queue_on(view, "TWO", "first", window, cx);
+                queue_on(view, "one", "second", window, cx);
+                view.remove_annotation(view.queued[1].id, cx);
+            })
+            .unwrap();
+        hidden.read_with(cx, |view, _| assert_eq!(notes(view), ["first"]));
+        cx.update(|cx| assert_eq!(unsent(cx), 1, "counted once"));
+        // Closing one of them and opening the diff again brings them back.
+        window
+            .update(cx, |view, _, cx| {
+                view.set_draft_key(None, cx);
+                assert!(view.queued.is_empty());
+                view.set_draft_key(a.clone(), cx);
+                assert_eq!(notes(view), ["first"]);
+                assert!(!view.queued[0].stale);
+                view.send_all_annotations(cx);
+            })
+            .unwrap();
+        hidden.read_with(cx, |view, _| assert!(view.queued.is_empty()));
+        cx.update(|cx| assert_eq!(unsent(cx), 0));
+    }
+
+    #[gpui::test]
+    fn a_dropped_view_leaves_its_comments_to_the_next_one(cx: &mut gpui::TestAppContext) {
+        let a = key(DraftOwner::Session(1));
+        let first = cx.new(DiffView::new);
+        first.update(cx, |view, cx| {
+            view.set_draft_key(a.clone(), cx);
+            view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+            view.queue_for_test("kept");
+        });
+        cx.update(|_| drop(first));
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(unsent(cx), 1));
+        let next = cx.new(DiffView::new);
+        next.update(cx, |view, cx| {
+            view.set_draft_key(a.clone(), cx);
+            assert_eq!(notes(view), ["kept"]);
+            // Nothing is known about the lines before the diff is read.
+            assert!(!view.queued[0].stale);
+            view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+            assert!(!view.queued[0].stale && view.queued[0].anchor_row.is_some());
+        });
+    }
+
+    #[gpui::test]
+    fn moved_lines_get_their_new_numbers_and_changed_ones_are_sent_as_outdated(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (window, sent) = commented(cx);
+        window
+            .update(cx, |view, window, cx| {
+                let old = "one\ntwo\nthree\n";
+                view.set_files(
+                    vec![file(
+                        "a.rs",
+                        old,
+                        "one\nlet moved = 2;\nlet edited = 3;\n}\n",
+                    )],
+                    cx,
+                );
+                queue_on(view, "let moved = 2;", "moved", window, cx);
+                queue_on(view, "let edited = 3;", "edited", window, cx);
+                queue_on(view, "}", "brace", window, cx);
+                // Two lines come in above; one commented line is rewritten, and
+                // the brace could now be either of two.
+                view.set_files(
+                    vec![file(
+                        "a.rs",
+                        old,
+                        "one\nnew a\n}\nlet moved = 2;\nlet edited = 33;\n}\n",
+                    )],
+                    cx,
+                );
+                let state: Vec<_> = view
+                    .queued
+                    .iter()
+                    .map(|q| (q.stale, q.lines[0].new_number))
+                    .collect();
+                assert_eq!(state, [(false, Some(4)), (true, Some(3)), (true, Some(4))]);
+                view.send_all_annotations(cx);
+            })
+            .unwrap();
+        let sent = sent.borrow();
+        let item = |note: &str| {
+            sent[0]
+                .split("\n- ")
+                .find(|part| part.contains(note))
+                .unwrap()
+        };
+        assert!(item("\nmoved").contains("a.rs:4`") || item("moved").starts_with("`/r/a.rs:4`"));
+        assert!(!item("let moved").contains("outdated"));
+        let edited = item("let edited = 3;");
+        assert!(edited.starts_with("`/r/a.rs:3` (outdated"), "{edited}");
+        assert!(edited.contains("edited"));
+        assert!(item("brace").contains("(outdated"));
+    }
+
+    #[gpui::test]
+    fn a_comment_being_written_is_marked_outdated_too(cx: &mut gpui::TestAppContext) {
+        let (window, sent) = commented(cx);
+        window
+            .update(cx, |view, window, cx| {
+                view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+                let row = view.rows.len() - 1;
+                view.start_line_selection(row, false, window, cx);
+                view.finish_line_selection_drag(window, cx);
+                let input = view.comment.as_ref().unwrap().input.clone();
+                input.update(cx, |input, cx| input.set_text("why?".into(), cx));
+                view.set_files(vec![file("a.rs", "one\ntwo\n", "one\n2\n")], cx);
+                view.send_comment_now(window, cx);
+            })
+            .unwrap();
+        let sent = sent.borrow();
+        assert!(
+            sent[0].contains("(outdated") && sent[0].contains("> +TWO"),
+            "{sent:?}"
+        );
+    }
+
+    #[gpui::test]
+    fn clearing_the_queue_asks_and_cancel_keeps_it(cx: &mut gpui::TestAppContext) {
+        let (window, _) = commented(cx);
+        window
+            .update(cx, |view, window, cx| {
+                view.set_files(vec![file("a.rs", "one\ntwo\n", "one\nTWO\n")], cx);
+                queue_on(view, "TWO", "note", window, cx);
+            })
+            .unwrap();
+        for (answer, left) in [("Cancel", 1), ("Clear all", 0)] {
+            window
+                .update(cx, |view, window, cx| view.confirm_clear(window, cx))
+                .unwrap();
+            assert_eq!(cx.pending_prompt().unwrap().0, "Clear all annotations?");
+            cx.simulate_prompt_answer(answer);
+            cx.run_until_parked();
+            window
+                .update(cx, |view, _, _| assert_eq!(view.queued.len(), left))
+                .unwrap();
+        }
+    }
+
+    #[gpui::test]
+    fn buttons_say_where_a_comment_goes(cx: &mut gpui::TestAppContext) {
+        let (window, _) = commented(cx);
+        window
+            .update(cx, |view, _, cx| {
+                let mut labels = |owner| {
+                    view.set_draft_key(key(owner), cx);
+                    (view.target().one(), view.target().all())
+                };
+                assert_eq!(
+                    labels(DraftOwner::Session(1)),
+                    ("Add to chat", "Add all to chat")
+                );
+                assert_eq!(
+                    labels(DraftOwner::Mono("m".into())),
+                    ("Send now", "Send all annotations")
+                );
+                assert_eq!(
+                    labels(DraftOwner::Inbox("pr".into())),
+                    ("Add to comment", "Add all to comment")
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_long_path_keeps_its_line_numbers(cx: &mut gpui::TestAppContext) {
+        struct Row(Vec<Line>);
+        impl Render for Row {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .debug_selector(|| "row".into())
+                    .w(px(200.))
+                    .flex()
+                    .child(drafts::location(&"very/long/folder/".repeat(12), &self.0))
+            }
+        }
+        let lines = diff::build_unified_file("one\ntwo\n", "one\nTWO\n", 3).blocks[0]
+            .lines()
+            .iter()
+            .filter(|line| line.kind == LineKind::Add)
+            .cloned()
+            .collect::<Vec<_>>();
+        assert!(!lines.is_empty());
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| cx.new(|_| Row(lines)))
+                .unwrap()
+        });
+        let cx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        cx.refresh().unwrap();
+        let row = cx.debug_bounds("row").unwrap();
+        let numbers = cx.debug_bounds("diff-comment-lines").unwrap();
+        assert!(numbers.size.width > px(5.));
+        assert!(numbers.right() <= row.right() + px(0.5));
     }
 }

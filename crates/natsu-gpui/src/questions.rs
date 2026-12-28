@@ -261,11 +261,21 @@ impl QuestionCard {
                 };
                 self.highlighted = Some(next);
             }
-            "enter" | "space" => match self.highlighted {
+            "space" => match self.highlighted {
                 Some(h) if h < count => self.choose(ix, h, cx),
-                _ if self.answered(ix, cx) => self.advance(cx),
                 _ => return,
             },
+            "enter" => {
+                if self.request.items[ix].multiple && self.answered(ix, cx) {
+                    self.advance(cx);
+                } else {
+                    match self.highlighted {
+                        Some(h) if h < count => self.choose(ix, h, cx),
+                        _ if self.answered(ix, cx) => self.advance(cx),
+                        _ => return,
+                    }
+                }
+            }
             "left" if ix > 0 => self.go(ix - 1, cx),
             "right" if ix < self.reached => self.go(ix + 1, cx),
             "tab" if self.request.items[ix].allow_custom => {
@@ -924,5 +934,75 @@ mod tests {
         click(visual, "question-skip");
         click(visual, "question-skip");
         assert_eq!(*replies.borrow(), vec![None]);
+    }
+    #[gpui::test]
+    fn multiselect_space_toggles_and_enter_submits_while_single_enter_advances(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, replies, _events) = card(cx);
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        window
+            .update(visual, |card, window, cx| {
+                window.focus(&card.focus_handle(cx), cx);
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+
+        // Single-select: highlight with Down, then Enter selects and advances.
+        visual.simulate_keystrokes("down enter");
+        visual.refresh().unwrap();
+        window
+            .update(visual, |card, _, cx| {
+                assert_eq!(card.step, 1);
+                assert_eq!(card.answers(cx)[0], vec!["First"]);
+            })
+            .unwrap();
+        assert!(replies.borrow().is_empty());
+
+        // Multiselect with no selection yet: Enter ticks the highlighted row without submitting.
+        visual.simulate_keystrokes("down enter");
+        visual.refresh().unwrap();
+        window
+            .update(visual, |card, _, _| {
+                assert_eq!(card.selected[1], vec!["A"]);
+            })
+            .unwrap();
+        assert!(replies.borrow().is_empty());
+
+        // Number key ticks a second option; Space toggles it off and back on without submitting.
+        visual.simulate_keystrokes("2");
+        visual.refresh().unwrap();
+        window
+            .update(visual, |card, _, _| {
+                assert_eq!(card.selected[1], vec!["A", "B"]);
+            })
+            .unwrap();
+        visual.simulate_keystrokes("space");
+        visual.refresh().unwrap();
+        window
+            .update(visual, |card, _, _| {
+                assert_eq!(card.selected[1], vec!["A"]);
+            })
+            .unwrap();
+        assert!(replies.borrow().is_empty());
+        visual.simulate_keystrokes("space");
+        visual.refresh().unwrap();
+        window
+            .update(visual, |card, _, _| {
+                assert_eq!(card.selected[1], vec!["A", "B"]);
+            })
+            .unwrap();
+        assert!(replies.borrow().is_empty());
+
+        // Enter submits the answered multiselect question instead of unticking the highlighted row.
+        visual.simulate_keystrokes("enter");
+        visual.refresh().unwrap();
+        assert_eq!(
+            *replies.borrow(),
+            vec![Some(vec![
+                vec!["First".to_owned()],
+                vec!["A".to_owned(), "B".to_owned()]
+            ])]
+        );
     }
 }

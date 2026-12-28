@@ -2109,8 +2109,10 @@ impl Shell {
     ) -> Entity<crate::review::ReviewPane> {
         use crate::review::ReviewEvent;
         let git = self.git.clone();
+        let owner = crate::diff_view::DraftOwner::Session(self.workspace.session_for_pane(id));
         let review = cx.new(|cx| {
             let mut pane = crate::review::ReviewPane::new(git, state, cx);
+            pane.owned_by(owner, cx);
             pane.pane_draggable = true;
             pane
         });
@@ -12204,6 +12206,7 @@ mod tests {
                     text: "Existing desktop history".into(),
                     first: true,
                     sent_at: Some(123),
+                    delivered: false,
                 }],
             )
             .unwrap();
@@ -12356,6 +12359,7 @@ mod tests {
                     text: "History loaded when the adjacent tab becomes active".into(),
                     first: true,
                     sent_at: None,
+                    delivered: false,
                 }],
             )
             .unwrap();
@@ -13631,6 +13635,7 @@ mod tests {
                                 text: "Streaming output".into(),
                                 first: true,
                                 sent_at: None,
+                                delivered: false,
                             }],
                             cx,
                         )

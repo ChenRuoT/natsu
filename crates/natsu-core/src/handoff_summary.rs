@@ -151,6 +151,7 @@ mod tests {
             text: text.into(),
             first,
             sent_at: None,
+            delivered: false,
         }
     }
 

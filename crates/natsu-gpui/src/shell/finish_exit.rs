@@ -121,7 +121,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.finish_exit.is_none() || self.unsaved_files(cx) {
+        if self.finish_exit.is_none() || self.unsaved_work(cx) {
             return false;
         }
         self.hide_until_finished(window, cx);
@@ -180,7 +180,7 @@ impl Shell {
 
     fn check_finished(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let left = self.work_left(cx);
-        let unsaved = self.unsaved_files(cx);
+        let unsaved = self.unsaved_work(cx);
         let open = cx.active_window();
         let here = open.is_some_and(|open| {
             open == window.window_handle() || self.detached.iter().any(|chat| open == **chat)
@@ -352,8 +352,7 @@ impl Shell {
                                             .debug_selector(|| "finish-exit-leave".into())
                                             .child(leave)
                                             .on_click(cx.listener(|this, _, window, cx| {
-                                                if this.unsaved_files(cx) || this.work_left(cx) > 0
-                                                {
+                                                if this.unsaved_work(cx) || this.work_left(cx) > 0 {
                                                     this.request_quit(window, cx)
                                                 } else {
                                                     this.leave_now(window, cx)

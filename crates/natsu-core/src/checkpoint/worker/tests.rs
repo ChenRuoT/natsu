@@ -480,3 +480,242 @@ fn a_seeded_worktree_from_a_subfolder_keeps_repository_paths() {
         crate::files::path_key(&tree.path)
     );
 }
+
+#[test]
+fn batched_worker_sync_and_apply_preserve_edge_cases() {
+    let temp = tempfile::tempdir().unwrap();
+    let worker = temp.path().join("worker");
+    let lead = temp.path().join("lead");
+    fs::create_dir_all(worker.join("dir with space")).unwrap();
+    git(&worker, &["init"]);
+    git(&worker, &["config", "core.autocrlf", "false"]);
+    fs::write(worker.join(".gitattributes"), "*.crlf text eol=crlf\n").unwrap();
+    fs::write(worker.join("dir with space/a b.txt"), "space-head\n").unwrap();
+    fs::write(worker.join("日本語.txt"), "uni-head\n").unwrap();
+    fs::write(worker.join("line.crlf"), "line1\nline2\n").unwrap();
+    fs::write(
+        worker.join("huge.bin"),
+        vec![b'x'; (MAX_TEXT_FILE_BYTES as usize) + 16],
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::write(worker.join("run.sh"), "#!/bin/sh\necho head\n").unwrap();
+        fs::set_permissions(worker.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink("日本語.txt", worker.join("link.txt")).unwrap();
+    }
+    commit(&worker, "init");
+    git(
+        temp.path(),
+        &[
+            "clone",
+            "-c",
+            "core.autocrlf=false",
+            &text(&worker),
+            &text(&lead),
+        ],
+    );
+
+    let store = Store::new(temp.path().join("checkpoints"));
+    let (from, to) = (text(&worker), text(&lead));
+    store.worker_baseline("w", &from).unwrap();
+
+    // Advance lead HEAD on an unrelated file so `worker_head != lead_head` exercises
+    // batched `ls-tree` on both roots during `worker_apply`.
+    fs::write(lead.join("unrelated.txt"), "lead commit\n").unwrap();
+    commit(&lead, "lead advance");
+
+    fs::write(worker.join("dir with space/a b.txt"), "space-worker\n").unwrap();
+    fs::write(worker.join("日本語.txt"), "uni-worker\n").unwrap();
+    fs::write(worker.join("line.crlf"), "line1\r\nline2\r\nline3\r\n").unwrap();
+    fs::write(worker.join("created.txt"), "new-file\n").unwrap();
+    #[cfg(unix)]
+    fs::write(worker.join("run.sh"), "#!/bin/sh\necho worker\n").unwrap();
+
+    let changed = store.worker_sync("w", &from).unwrap();
+    assert!(changed.contains(&"dir with space/a b.txt".to_string()));
+    assert!(changed.contains(&"日本語.txt".to_string()));
+    assert!(changed.contains(&"line.crlf".to_string()));
+    assert!(changed.contains(&"created.txt".to_string()));
+
+    // Verify CRLF filter expanded the stored HEAD snapshot (14 bytes, not 12).
+    let stored_crlf = fs::read(store.worker_dir("w").join("files/line.crlf")).unwrap();
+    assert_eq!(stored_crlf, b"line1\r\nline2\r\n");
+
+    let applied = store.worker_apply("w", &from, &to).unwrap();
+    assert_eq!(applied.files, changed);
+    assert_eq!(read(lead.join("dir with space/a b.txt")), "space-worker\n");
+    assert_eq!(read(lead.join("日本語.txt")), "uni-worker\n");
+    assert_eq!(
+        fs::read(lead.join("line.crlf")).unwrap(),
+        b"line1\r\nline2\r\nline3\r\n"
+    );
+    assert_eq!(read(lead.join("created.txt")), "new-file\n");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(read(lead.join("run.sh")), "#!/bin/sh\necho worker\n");
+        let mode = fs::metadata(lead.join("run.sh"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_ne!(mode & 0o111, 0);
+    }
+
+    // Oversized file in HEAD must be marked Skipped and refused on apply.
+    fs::write(worker.join("huge.bin"), "shrunk\n").unwrap();
+    store.worker_sync("w", &from).unwrap();
+    assert!(store
+        .worker_apply("w", &from, &to)
+        .unwrap_err()
+        .contains("cannot be checkpointed"));
+}
+
+#[test]
+fn batched_worker_workflows_use_constant_git_subprocesses() {
+    let measure = |count: usize| {
+        let temp = tempfile::tempdir().unwrap();
+        let worker = temp.path().join("worker");
+        let lead = temp.path().join("lead");
+        fs::create_dir_all(worker.join("src")).unwrap();
+        git(&worker, &["init"]);
+        git(&worker, &["config", "core.autocrlf", "false"]);
+        for i in 0..count {
+            fs::write(
+                worker.join(format!("src/f_{i:03}.txt")),
+                format!("head-{i}\n"),
+            )
+            .unwrap();
+        }
+        commit(&worker, "init");
+        git(
+            temp.path(),
+            &[
+                "clone",
+                "-c",
+                "core.autocrlf=false",
+                &text(&worker),
+                &text(&lead),
+            ],
+        );
+        // Make lead files differ byte-for-byte via CRLF while staying Git-clean,
+        // and advance lead HEAD on an unrelated file so `worker_apply` runs
+        // `ls-tree` on both roots + `diff --name-only` on lead.
+        git(&lead, &["config", "core.autocrlf", "true"]);
+        fs::write(lead.join("unrelated.txt"), "lead\n").unwrap();
+        commit(&lead, "lead advance");
+        for i in 0..count {
+            fs::write(
+                lead.join(format!("src/f_{i:03}.txt")),
+                format!("head-{i}\r\n"),
+            )
+            .unwrap();
+        }
+
+        let store = Store::new(temp.path().join("checkpoints"));
+        let (from, to) = (text(&worker), text(&lead));
+        store.worker_baseline("w", &from).unwrap();
+
+        for i in 0..count {
+            fs::write(
+                worker.join(format!("src/f_{i:03}.txt")),
+                format!("worker-{i}\n"),
+            )
+            .unwrap();
+        }
+
+        let (changed, sync_spawns) =
+            super::super::count_git_spawns(|| store.worker_sync("w", &from).unwrap());
+        assert_eq!(changed.len(), count);
+
+        let (applied, apply_spawns) =
+            super::super::count_git_spawns(|| store.worker_apply("w", &from, &to).unwrap());
+        assert_eq!(applied.files.len(), count);
+        assert_eq!(applied.already_applied, 0);
+        assert_eq!(read(lead.join("src/f_000.txt")), "worker-0\n");
+
+        (sync_spawns, apply_spawns)
+    };
+
+    let (sync_10, apply_10) = measure(10);
+    let (sync_500, apply_500) = measure(MAX_WORKER_FILES);
+
+    // 500 short paths fit in a single 16 KB chunk, so subprocess counts stay identical and O(1).
+    assert_eq!(sync_10, sync_500);
+    assert_eq!(apply_10, apply_500);
+    // worker_sync: head + prefix + 1 ls-tree -l + 1 cat-file --batch = 4
+    assert!(sync_500 <= 6, "sync spawns={sync_500}");
+    // worker_apply: worker head + lead head + 1 lead ls-tree + 1 lead diff + 1 worker ls-tree = 5
+    assert!(apply_500 <= 7, "apply spawns={apply_500}");
+}
+
+#[test]
+#[ignore = "manual timing of 500-file worker workflows"]
+fn benchmark_batched_500_file_worker_workflows() {
+    let temp = tempfile::tempdir().unwrap();
+    let worker = temp.path().join("worker");
+    let lead = temp.path().join("lead");
+    let count = MAX_WORKER_FILES;
+    fs::create_dir_all(worker.join("src")).unwrap();
+    git(&worker, &["init"]);
+    git(&worker, &["config", "core.autocrlf", "false"]);
+    for i in 0..count {
+        fs::write(
+            worker.join(format!("src/f_{i:03}.txt")),
+            format!("head-{i}\n"),
+        )
+        .unwrap();
+    }
+    commit(&worker, "init");
+    git(
+        temp.path(),
+        &[
+            "clone",
+            "-c",
+            "core.autocrlf=false",
+            &text(&worker),
+            &text(&lead),
+        ],
+    );
+    git(&lead, &["config", "core.autocrlf", "true"]);
+    fs::write(lead.join("unrelated.txt"), "lead\n").unwrap();
+    commit(&lead, "lead advance");
+    for i in 0..count {
+        fs::write(
+            lead.join(format!("src/f_{i:03}.txt")),
+            format!("head-{i}\r\n"),
+        )
+        .unwrap();
+    }
+
+    let store = Store::new(temp.path().join("checkpoints"));
+    let (from, to) = (text(&worker), text(&lead));
+    store.worker_baseline("w", &from).unwrap();
+    for i in 0..count {
+        fs::write(
+            worker.join(format!("src/f_{i:03}.txt")),
+            format!("worker-{i}\n"),
+        )
+        .unwrap();
+    }
+
+    let start = std::time::Instant::now();
+    let (changed, sync_spawns) =
+        super::super::count_git_spawns(|| store.exclusive(|s| s.worker_sync("w", &from)).unwrap());
+    let sync_ms = start.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(changed.len(), count);
+
+    let start = std::time::Instant::now();
+    let (applied, apply_spawns) = super::super::count_git_spawns(|| {
+        store
+            .exclusive(|s| s.worker_apply("w", &from, &to))
+            .unwrap()
+    });
+    let apply_ms = start.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(applied.files.len(), count);
+
+    eprintln!(
+        "500-file worker benchmark: worker_sync={sync_ms:.1}ms ({sync_spawns} git), worker_apply={apply_ms:.1}ms ({apply_spawns} git)"
+    );
+}

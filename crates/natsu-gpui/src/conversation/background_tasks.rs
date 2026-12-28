@@ -388,4 +388,49 @@ mod tests {
         assert_eq!(elapsed(3_660_000), "1h 01m");
         assert_eq!(first_line("\n  npm run dev\nsecond"), "npm run dev");
     }
+
+    #[gpui::test]
+    fn mono_view_renders_background_shelf_only_when_tasks_are_active(cx: &mut TestAppContext) {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let summary = store.create("claude", "/tmp").unwrap();
+        let window = cx.update(|cx| {
+            cx.set_reduce_motion(true);
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    let mut view = Conversation::new(summary, Arc::new(Mutex::new(store)), cx);
+                    view.loaded = true;
+                    view.summary.has_messages = true;
+                    view.settings.mono = Some(natsu_core::agent::MonoContext {
+                        mono: Default::default(),
+                        root: "/tmp".into(),
+                        executable: "/tmp/natsu".into(),
+                    });
+                    view
+                })
+            })
+            .unwrap()
+        });
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        visual.refresh().unwrap();
+        assert!(visual.debug_bounds("mono-composer").is_some());
+        assert!(
+            visual.debug_bounds("background-tasks-header").is_none(),
+            "no shelf when no background tasks are running"
+        );
+
+        window
+            .update(visual, |view, _, cx| {
+                view.set_background(vec![task("grep", false)], cx);
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+        let shelf = visual
+            .debug_bounds("background-tasks-header")
+            .expect("Mono view must render background_shelf when tasks are running");
+        let composer = visual.debug_bounds("mono-composer").unwrap();
+        assert!(
+            shelf.bottom() <= composer.top() + px(16.),
+            "background shelf should sit above the Mono composer"
+        );
+    }
 }

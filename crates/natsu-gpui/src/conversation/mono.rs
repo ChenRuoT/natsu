@@ -286,6 +286,7 @@ impl Conversation {
             text: value.to_string(),
             first: true,
             sent_at: self.transcript.read(cx).source_rows()[index].sent_at,
+            delivered: false,
         };
         locked(&self.store)?.write_rows(self.summary.id, index, std::slice::from_ref(&row))?;
         self.transcript
@@ -820,6 +821,7 @@ impl Conversation {
                     .child(self.approval_shelf(window, cx))
                     .child({
                         let composer = div()
+                            .child(self.background_shelf(window, cx))
                             .child(self.mono_composer_box(window, cx))
                             .child(self.mono_composer_tools(cx))
                             .into_any_element();
