@@ -778,6 +778,14 @@ impl ReviewPane {
             .get(self.state.active)
             .and_then(|s| s.editor.clone())
     }
+    /// The active diff, once its files are loaded.
+    #[cfg(test)]
+    pub(crate) fn loaded_diff(&self) -> Option<Entity<DiffView>> {
+        self.sources
+            .get(self.state.active)
+            .filter(|s| s.files.is_some())
+            .map(|s| s.view.clone())
+    }
     pub(crate) fn navigate_file(&mut self, line: usize, column: usize, cx: &mut Context<Self>) {
         if let Some(editor) = self
             .sources

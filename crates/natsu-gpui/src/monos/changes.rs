@@ -396,6 +396,20 @@ impl Monos {
         }
     }
 
+    /// Opens the selected project's changes as "Open all changes" does.
+    #[cfg(test)]
+    pub(super) fn open_all_changes(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<crate::review::ReviewPane> {
+        let mono = self.current().unwrap().clone();
+        self.ensure_changes(&mono, window, cx);
+        let root = self.project_changes.selected[&mono.id].clone();
+        self.open_change_review(&(mono.id, root.clone()), &root, None, false, cx);
+        self.review.clone().unwrap()
+    }
+
     fn open_change_review(
         &mut self,
         key: &(String, String),
@@ -467,7 +481,9 @@ impl Monos {
                     staged: Some(staged),
                 },
                 cx,
-            )
+            );
+            // A hidden pane never loads its diff.
+            view.set_visible(true, cx);
         });
         self.project_changes.surfaces.get_mut(key).unwrap().review = Some(review.clone());
         self.review = Some(review);
