@@ -117,6 +117,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("This provider account was removed. Choose another account before retrying the side question.", "该提供方账号已被移除，请先选择其他账号再重试此旁支提问。"),
     ("No models are available.", "没有可用的模型。"),
     ("New question", "新问题"),
+    ("{question}, {status}", "{question}，{status}"),
     ("Discard new question", "放弃新问题"),
     ("Side questions", "旁支提问"),
     ("New side question", "新建旁支提问"),

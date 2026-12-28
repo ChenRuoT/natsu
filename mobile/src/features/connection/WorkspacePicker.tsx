@@ -23,6 +23,7 @@ import { useT } from "@/i18n/i18n";
 import { GradualBlur } from "@/ui/GradualBlur";
 import { Icon } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
+import { monoStatusLabelKey } from "@/ui/StatusIndicator";
 import { withAlpha, radii, themedStyles, useColors } from "@/ui/theme";
 import { useConnection } from "./ConnectionProvider";
 import { connectionStyleSheet } from "./ConnectScreen";
@@ -117,23 +118,31 @@ export function WorkspacePicker({
 
         {monos.length ? (
           <Section title={t("workspace.workspacePicker.sectionMonos")} editing={editing}>
-            {monos.map((mono) => (
-              <PickCard
-                key={mono.id}
-                editing={editing}
-                label={mono.name}
-                selected={draft.monoIds.includes(mono.id)}
-                onPress={() => toggle("monoIds", mono.id)}
-                icon={
-                  <MonoMascot
-                    name={mono.mascot}
-                    color={mono.color}
-                    status={mono.status}
-                    size={24}
-                  />
-                }
-              />
-            ))}
+            {monos.map((mono) => {
+              const statusLabel = t(monoStatusLabelKey(mono.status));
+              return (
+                <PickCard
+                  key={mono.id}
+                  editing={editing}
+                  label={mono.name}
+                  detail={statusLabel}
+                  accessibilityLabel={t("workspace.workspacePicker.monoLabel", {
+                    name: mono.name,
+                    status: statusLabel,
+                  })}
+                  selected={draft.monoIds.includes(mono.id)}
+                  onPress={() => toggle("monoIds", mono.id)}
+                  icon={
+                    <MonoMascot
+                      name={mono.mascot}
+                      color={mono.color}
+                      status={mono.status}
+                      size={24}
+                    />
+                  }
+                />
+              );
+            })}
           </Section>
         ) : null}
         {connection.catalog.projects.length ? (
@@ -260,12 +269,16 @@ function Section({
 
 function PickCard({
   label,
+  detail,
+  accessibilityLabel,
   icon,
   selected,
   editing,
   onPress,
 }: {
   label: string;
+  detail?: string;
+  accessibilityLabel?: string;
   icon: ReactElement;
   selected: boolean;
   editing: boolean;
@@ -273,11 +286,16 @@ function PickCard({
 }) {
   const colors = useColors();
   const styles = useStyles();
+  const accessibleLabel = accessibilityLabel ?? label;
   if (editing)
     return (
       <SettingsRow
         icon={icon}
         label={label}
+        value={detail}
+        accessibilityRole="checkbox"
+        accessibilityLabel={accessibleLabel}
+        accessibilityState={{ checked: selected }}
         showChevron={false}
         accessory={
           selected ? (
@@ -290,7 +308,7 @@ function PickCard({
   return (
     <Pressable
       accessibilityRole="checkbox"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibleLabel}
       accessibilityState={{ checked: selected }}
       onPress={onPress}
       style={({ pressed }) => [
