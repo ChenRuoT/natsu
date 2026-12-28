@@ -41,6 +41,7 @@ pub(super) struct Shared {
     extras: RefCell<BTreeMap<String, String>>,
     extras_db: Option<Connection>,
     snapshots: RefCell<HashMap<i64, HistoryRevision>>,
+    pub(super) contribution_starts: RefCell<HashMap<i64, (u64, Vec<i64>)>>,
     /// Where each block-indexed chat's row numbering starts.
     windows: RefCell<HashMap<i64, Window>>,
     /// Chats whose rows this store may have numbered from their first block.
@@ -358,6 +359,7 @@ impl Store {
                 extras: RefCell::new(extras),
                 extras_db,
                 snapshots: RefCell::new(HashMap::new()),
+                contribution_starts: RefCell::default(),
                 windows: RefCell::new(HashMap::new()),
                 numbered: RefCell::default(),
                 queues: RefCell::new(HashMap::new()),
@@ -1692,7 +1694,10 @@ impl Store {
         }
         Ok(out)
     }
-    pub(super) fn shared_started_links(&self) -> Result<HashMap<i64, i64>, String> {
+    pub(super) fn shared_started_links(
+        &self,
+        include_hidden: bool,
+    ) -> Result<HashMap<i64, i64>, String> {
         let mut query = sql(self.conn.prepare(&format!(
             "SELECT id,{} FROM sessions",
             self.shared_field("sidebar_hidden", "0")
@@ -1708,7 +1713,15 @@ impl Store {
             .collect();
         rows.iter()
             .filter_map(|(id, hidden)| {
-                started_caller(id, if *hidden { &shown } else { &ids }).map(|caller| (id, caller))
+                started_caller(
+                    id,
+                    if *hidden && !include_hidden {
+                        &shown
+                    } else {
+                        &ids
+                    },
+                )
+                .map(|caller| (id, caller))
             })
             .map(|(id, caller)| Ok((self.shared_register(id)?, self.shared_register(caller)?)))
             .collect()
