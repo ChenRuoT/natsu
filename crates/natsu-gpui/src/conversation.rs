@@ -3712,8 +3712,8 @@ impl Conversation {
                         )
                     })
                     .when(
-                        self.status != "Ready"
-                            && !self.busy
+                        !self.status.is_empty()
+                            && self.status != "Ready"
                             && !self.loading
                             && self.settings.usage_limit.is_none(),
                         |d| {
@@ -4985,6 +4985,65 @@ mod menu_tests {
             .unwrap();
         visual.refresh().unwrap();
         assert!(visual.debug_bounds("provider-status").is_some());
+        // Busy status updates (such as /compact) keep #provider-status mounted.
+        window
+            .update(visual, |c, _, cx| {
+                c.busy = true;
+                c.status = tr("Compacting context…").into();
+                cx.notify();
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+        assert!(visual.debug_bounds("provider-status").is_some());
+    }
+
+    #[test]
+    fn aria_live_region_defaults_and_overrides_apply_via_gpui_element() {
+        use gpui::{Element, Live};
+
+        let status = div().id("provider-status").role(Role::Status);
+        let mut status_node = gpui::accesskit::Node::new(Role::Status);
+        status.write_a11y_info(&mut status_node);
+        assert_eq!(status_node.live(), Some(Live::Polite));
+
+        let alert = div().id("error-card").role(Role::Alert);
+        let mut alert_node = gpui::accesskit::Node::new(Role::Alert);
+        alert.write_a11y_info(&mut alert_node);
+        assert_eq!(alert_node.live(), Some(Live::Assertive));
+
+        let log = div().id("log-region").role(Role::Log);
+        let mut log_node = gpui::accesskit::Node::new(Role::Log);
+        log.write_a11y_info(&mut log_node);
+        assert_eq!(log_node.live(), Some(Live::Polite));
+
+        let muted_status = div()
+            .id("static-status")
+            .role(Role::Status)
+            .aria_live(Live::Off);
+        let mut muted_status_node = gpui::accesskit::Node::new(Role::Status);
+        muted_status.write_a11y_info(&mut muted_status_node);
+        assert_eq!(muted_status_node.live(), Some(Live::Off));
+
+        let urgent_status = div()
+            .id("urgent-status")
+            .role(Role::Status)
+            .aria_live(Live::Assertive);
+        let mut urgent_status_node = gpui::accesskit::Node::new(Role::Status);
+        urgent_status.write_a11y_info(&mut urgent_status_node);
+        assert_eq!(urgent_status_node.live(), Some(Live::Assertive));
+
+        let muted_log = div()
+            .id("transcript-log")
+            .role(Role::Log)
+            .aria_live(Live::Off);
+        let mut muted_log_node = gpui::accesskit::Node::new(Role::Log);
+        muted_log.write_a11y_info(&mut muted_log_node);
+        assert_eq!(muted_log_node.live(), Some(Live::Off));
+
+        let button = div().id("plain-button").role(Role::Button);
+        let mut button_node = gpui::accesskit::Node::new(Role::Button);
+        button.write_a11y_info(&mut button_node);
+        assert_eq!(button_node.live(), None);
     }
 
     #[gpui::test]

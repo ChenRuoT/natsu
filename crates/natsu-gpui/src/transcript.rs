@@ -6310,6 +6310,7 @@ impl Render for TranscriptView {
             .on_mouse_up(gpui::MouseButton::Left, cx.listener(Self::finish_selection))
             .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(Self::finish_selection))
             .role(Role::Log)
+            .aria_live(gpui::Live::Off)
             .aria_label(if self.document {
                 tr("Note body")
             } else {

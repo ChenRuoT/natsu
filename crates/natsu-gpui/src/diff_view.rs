@@ -2514,13 +2514,17 @@ impl Render for DiffView {
                                             ),
                                     )
                                     .when(stale, |d| {
+                                        let notice = tr(
+                                            "The code changed. This comment goes out marked as outdated, with the code it was written on.",
+                                        );
                                         d.child(
                                             div()
+                                                .id(("stale-annotation-status", ann_id as usize))
+                                                .role(Role::Status)
+                                                .aria_label(notice)
                                                 .text_size(px(10.))
                                                 .text_color(warning_ink().opacity(0.9))
-                                                .child(tr(
-                                                    "The code changed. This comment goes out marked as outdated, with the code it was written on.",
-                                                )),
+                                                .child(notice),
                                         )
                                     })
                                     .child(

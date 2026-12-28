@@ -1343,6 +1343,18 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Set the live region politeness level for this element.
+    ///
+    /// When not explicitly set, [`accesskit::Role::Alert`] defaults to
+    /// [`accesskit::Live::Assertive`], and [`accesskit::Role::Status`] and
+    /// [`accesskit::Role::Log`] default to [`accesskit::Live::Polite`].
+    /// Pass [`accesskit::Live::Off`] to suppress live announcements on a node
+    /// with one of those roles.
+    fn aria_live(mut self, live: accesskit::Live) -> Self {
+        self.interactivity().aria.live = Some(live);
+        self
+    }
+
     /// Set the keyboard shortcut(s) that activate this element, announced by
     /// assistive technology (maps to AccessKit's `keyboard_shortcut`).
     ///
@@ -2107,6 +2119,7 @@ pub(crate) struct AriaProperties {
     pub(crate) author_id: Option<SharedString>,
     pub(crate) label: Option<SharedString>,
     pub(crate) description: Option<SharedString>,
+    pub(crate) live: Option<accesskit::Live>,
     pub(crate) keyshortcuts: Option<SharedString>,
     pub(crate) selected: Option<bool>,
     pub(crate) expanded: Option<bool>,
@@ -3560,6 +3573,17 @@ impl Interactivity {
         }
         if let Some(description) = &self.aria.description {
             node.set_description(description.to_string());
+        }
+        if let Some(live) = self.aria.live {
+            node.set_live(live);
+        } else {
+            match self.override_role.unwrap_or_else(|| node.role()) {
+                accesskit::Role::Alert => node.set_live(accesskit::Live::Assertive),
+                accesskit::Role::Status | accesskit::Role::Log => {
+                    node.set_live(accesskit::Live::Polite)
+                }
+                _ => {}
+            }
         }
         if let Some(keyshortcuts) = &self.aria.keyshortcuts {
             node.set_keyboard_shortcut(keyshortcuts.to_string());
@@ -5309,6 +5333,70 @@ mod tests {
         assert_eq!(node.min_numeric_value(), Some(6.0));
         assert_eq!(node.max_numeric_value(), Some(72.0));
         assert_eq!(node.numeric_value_step(), Some(1.0));
+    }
+
+    #[test]
+    fn test_write_a11y_info_live_region_defaults_and_overrides() {
+        let mut status_el = div().id("status").role(accesskit::Role::Status);
+        let mut status_node = accesskit::Node::new(accesskit::Role::Status);
+        status_el.interactivity().write_a11y_info(&mut status_node);
+        assert_eq!(status_node.live(), Some(accesskit::Live::Polite));
+
+        let mut alert_el = div().id("alert").role(accesskit::Role::Alert);
+        let mut alert_node = accesskit::Node::new(accesskit::Role::Alert);
+        alert_el.interactivity().write_a11y_info(&mut alert_node);
+        assert_eq!(alert_node.live(), Some(accesskit::Live::Assertive));
+
+        let mut log_el = div().id("log").role(accesskit::Role::Log);
+        let mut log_node = accesskit::Node::new(accesskit::Role::Log);
+        log_el.interactivity().write_a11y_info(&mut log_node);
+        assert_eq!(log_node.live(), Some(accesskit::Live::Polite));
+
+        // Falls back to node.role() when override_role is not set on Interactivity.
+        let interactivity = Interactivity::default();
+        let mut fallback_node = accesskit::Node::new(accesskit::Role::Alert);
+        interactivity.write_a11y_info(&mut fallback_node);
+        assert_eq!(fallback_node.live(), Some(accesskit::Live::Assertive));
+
+        // Non-live roles remain unset by default.
+        let mut button_el = div().id("btn").role(accesskit::Role::Button);
+        let mut button_node = accesskit::Node::new(accesskit::Role::Button);
+        button_el.interactivity().write_a11y_info(&mut button_node);
+        assert_eq!(button_node.live(), None);
+
+        // Explicit .aria_live(...) overrides default mapping.
+        let mut muted_status = div()
+            .id("static-status")
+            .role(accesskit::Role::Status)
+            .aria_live(accesskit::Live::Off);
+        let mut muted_status_node = accesskit::Node::new(accesskit::Role::Status);
+        muted_status
+            .interactivity()
+            .write_a11y_info(&mut muted_status_node);
+        assert_eq!(muted_status_node.live(), Some(accesskit::Live::Off));
+
+        let mut assertive_status = div()
+            .id("urgent-status")
+            .role(accesskit::Role::Status)
+            .aria_live(accesskit::Live::Assertive);
+        let mut assertive_status_node = accesskit::Node::new(accesskit::Role::Status);
+        assertive_status
+            .interactivity()
+            .write_a11y_info(&mut assertive_status_node);
+        assert_eq!(
+            assertive_status_node.live(),
+            Some(accesskit::Live::Assertive)
+        );
+
+        let mut muted_log = div()
+            .id("transcript-log")
+            .role(accesskit::Role::Log)
+            .aria_live(accesskit::Live::Off);
+        let mut muted_log_node = accesskit::Node::new(accesskit::Role::Log);
+        muted_log
+            .interactivity()
+            .write_a11y_info(&mut muted_log_node);
+        assert_eq!(muted_log_node.live(), Some(accesskit::Live::Off));
     }
 
     /// Two focusable, clickable elements ("a" and "b") used to exercise the
