@@ -5545,6 +5545,7 @@ mod menu_tests {
                     text: text.into(),
                     first: true,
                     sent_at: None,
+                    delivered: false,
                 };
                 let show =
                     |view: &mut Conversation, reply: &str, cx: &mut Context<Conversation>| {
@@ -5590,18 +5591,21 @@ mod menu_tests {
                                 text: "Refactor quota handling".into(),
                                 first: true,
                                 sent_at: None,
+                                delivered: false,
                             },
                             natsu_core::transcript::Row {
                                 role: "assistant".into(),
                                 text: "Updated usage.rs with reset parser.".into(),
                                 first: true,
                                 sent_at: None,
+                                delivered: false,
                             },
                             natsu_core::transcript::Row {
                                 role: "error".into(),
                                 text: "⚠ Individual quota reached. Resets in 4h36m24s.".into(),
                                 first: true,
                                 sent_at: None,
+                                delivered: false,
                             },
                         ],
                         cx,
