@@ -353,6 +353,7 @@ impl Monos {
                 };
                 let draft = flag(&input, "draft", false);
                 let request = call.request_id.clone();
+                let caller = call.session;
                 self.call_work(
                     call,
                     target,
@@ -384,6 +385,7 @@ impl Monos {
                         db.title(summary.id, &summary.title)?;
                         db.configure_agent(summary.id, &provider, &settings)?;
                         db.prepare_app_prompt(summary.id, &request, &prompt)?;
+                        db.save_started_link(summary.id, caller)?;
                         summary.has_messages = true;
                         Ok((
                             json!({"sessionId":summary.id,"accepted":true,"project":project}),

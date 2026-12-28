@@ -106,7 +106,7 @@ pub(crate) struct Preferences {
     pub favorite_models: Vec<ModelChoice>,
     pub recent_models: Vec<ModelChoice>,
     pub model_picker_tab: Option<String>,
-    /// The last access mode picked in a composer; new chats start with it.
+    /// The access mode new chats start with; `None` is Supervised.
     pub default_access: Option<String>,
     /// Last explicit effort choice for each provider, shared across projects.
     pub provider_efforts: HashMap<String, String>,

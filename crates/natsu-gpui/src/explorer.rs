@@ -884,8 +884,12 @@ impl Explorer {
             } else {
                 tr_fmt("Delete “{label}”?", &[("label", &label)])
             },
-            None,
-            &crate::modal::confirm_buttons(tr("OK")),
+            Some(tr("This does not go to the recycle bin.")),
+            &crate::modal::confirm_buttons(if is_dir {
+                tr("Delete folder")
+            } else {
+                tr("Delete file")
+            }),
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
@@ -1789,5 +1793,55 @@ mod changed_range_tests {
         assert_eq!(changed_range(&old, &new), (1, 4, 2));
         assert_eq!(changed_range(&old, &old), (5, 5, 5));
         assert_eq!(changed_range::<i32>(&[], &[1]), (0, 0, 1));
+    }
+}
+
+#[cfg(test)]
+mod delete_tests {
+    use super::*;
+    use gpui::{TestAppContext, VisualTestContext};
+
+    #[gpui::test]
+    fn delete_then_enter_keeps_the_file(cx: &mut TestAppContext) {
+        let root =
+            std::env::temp_dir().join(format!("natsu-explorer-delete-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("keep.txt");
+        std::fs::write(&file, "keep").unwrap();
+        cx.update(|cx| {
+            super::bind(cx);
+            cx.set_prompt_builder(crate::modal::prompt_builder);
+            cx.set_reduce_motion(true);
+        });
+        let project = root.to_string_lossy().replace('\\', "/");
+        let path = format!("{project}/keep.txt");
+        let window = cx.add_window(|window, cx| {
+            let git = cx.new(|cx| ProjectGit::new(project, cx));
+            Explorer::new(git, window, cx)
+        });
+        window
+            .update(cx, |explorer, window, cx| {
+                explorer.set_enabled(true, cx);
+                explorer.selected = Some(path);
+                window.focus(&explorer.focus, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        for (keys, kept) in [
+            ("delete enter", true),
+            ("delete escape", true),
+            ("delete tab enter", false),
+        ] {
+            for key in keys.split(' ') {
+                visual.simulate_keystrokes(key);
+                visual.run_until_parked();
+            }
+            assert_eq!(file.exists(), kept, "{keys}");
+            window
+                .update(visual, |_, window, _| assert!(!window.has_active_prompt()))
+                .unwrap();
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
