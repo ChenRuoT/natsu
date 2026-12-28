@@ -15,6 +15,7 @@ pub mod files;
 pub mod follow_up;
 pub mod git;
 pub mod github_star;
+pub mod handoff_summary;
 pub mod harness_updates;
 pub mod i18n;
 pub mod inbox;

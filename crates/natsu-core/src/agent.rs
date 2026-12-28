@@ -96,6 +96,9 @@ pub struct Settings {
     /// Isolated background text jobs; never persisted as conversation settings.
     #[serde(skip)]
     pub text_only: bool,
+    /// How long such a job may take, when not the default.
+    #[serde(skip)]
+    pub text_limit: Option<std::time::Duration>,
     /// Transport-only context (for example selected MCP servers). The raw user
     /// message remains the transcript and queue label.
     #[serde(skip)]
@@ -160,7 +163,6 @@ pub struct ProviderSwitch {
     pub fast: bool,
     pub service_tier: Option<String>,
     pub thinking: Option<bool>,
-    pub skip_outgoing_recap: bool,
     pub reason: SwitchReason,
     pub account: crate::accounts::Profile,
     pub provider_id: Option<String>,
