@@ -3,15 +3,15 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
-use std::time::Duration;
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::http::{Body, Client};
+
 const DEFAULT_LIMIT: u32 = 40;
-const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+static HTTP: Client = Client::new(0);
 const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
 /// Per-file content cap for hunk generation; larger files stay listed.
 const MAX_DIFF_FILE_BYTES: usize = 512 * 1024;
@@ -211,6 +211,25 @@ pub fn azure_devops_list_work_items_for_repo(
         &state,
         limit.unwrap_or(DEFAULT_LIMIT),
     )
+}
+
+/// The "all" view asks for each status on its own. Abandoned PRs surface there
+/// too, like closed GitHub PRs.
+pub(super) const ALL_PR_STATUSES: [&str; 3] = ["active", "completed", "abandoned"];
+
+/// One status of a repository's pull requests, for a caller that runs several
+/// repositories side by side and merges the statuses itself.
+pub(super) fn azure_devops_list_prs_with_status(
+    app: PathBuf,
+    repo: String,
+    status: &str,
+    limit: u32,
+) -> Result<Vec<AzureDevOpsWorkItem>, String> {
+    let config = require_config(&app)?;
+    let repo = validate_repo(&repo)?;
+    let (project, repo_name) = split_repo(&repo)?;
+    let repo = format!("{project}/{repo_name}");
+    azure_fetch_prs(&config, &project, &repo_name, &repo, status, limit, None)
 }
 
 pub fn azure_devops_list_todos(
@@ -528,12 +547,12 @@ fn azure_list_prs_all_with(
     limit: u32,
     fetch: impl Fn(&str, u32) -> Result<Vec<AzureDevOpsWorkItem>, String> + Sync,
 ) -> Result<Vec<AzureDevOpsWorkItem>, String> {
-    // Abandoned PRs surface through the "all" view too, like closed GitHub PRs.
-    let statuses = vec!["active", "completed", "abandoned"];
     let fetch_limit = limit * 2;
-    let batches = super::try_map_bounded(statuses, super::MAX_CONCURRENT_REQUESTS, |status| {
-        fetch(status, fetch_limit)
-    })?;
+    let batches = super::try_map_bounded(
+        ALL_PR_STATUSES.to_vec(),
+        super::MAX_CONCURRENT_REQUESTS,
+        |status| fetch(status, fetch_limit),
+    )?;
     let mut items = Vec::new();
     for mut batch in batches {
         items.append(&mut batch);
@@ -649,7 +668,7 @@ fn azure_query_wit_ids(
     limit: u32,
 ) -> Result<Vec<i64>, String> {
     let path = format!("/_apis/wit/wiql?$top={limit}&api-version={API_VERSION}");
-    let response = azure_post_json(config, &path, json!({ "query": wiql }))?;
+    let response = azure_post_query(config, &path, json!({ "query": wiql }))?;
     let relations = response
         .value
         .get("workItems")
@@ -1553,35 +1572,53 @@ fn basic_auth(token: &str) -> String {
 }
 
 fn azure_get(config: &AzureDevOpsConfig, path: &str) -> Result<AzureResponse, String> {
+    read_azure_response(azure_send_get(config, path))
+}
+
+#[allow(clippy::result_large_err)]
+fn azure_send_get(config: &AzureDevOpsConfig, path: &str) -> Result<ureq::Response, ureq::Error> {
     let url = format!("{}{}", config.url.trim_end_matches('/'), path);
-    let agent = azure_agent();
-    read_azure_response(
+    HTTP.read(&[&config.url, &config.token], Body::Empty, |agent| {
         agent
             .get(&url)
             .set("Authorization", &basic_auth(&config.token))
             .set("Accept", "application/json")
             .set("User-Agent", USER_AGENT)
-            .call(),
-    )
+    })
 }
 
+/// Post a comment, or anything else that changes something.
 fn azure_post_json(
     config: &AzureDevOpsConfig,
     path: &str,
     body: Value,
 ) -> Result<AzureResponse, String> {
-    let url = format!("{}{}", config.url.trim_end_matches('/'), path);
     let payload = serde_json::to_string(&body).map_err(|error| error.to_string())?;
-    let agent = azure_agent();
-    read_azure_response(
-        agent
-            .post(&url)
-            .set("Authorization", &basic_auth(&config.token))
-            .set("Accept", "application/json")
-            .set("Content-Type", "application/json")
-            .set("User-Agent", USER_AGENT)
-            .send_string(&payload),
-    )
+    read_azure_response(HTTP.write(Body::Json(&payload), |agent| {
+        azure_post(agent, config, path)
+    }))
+}
+
+/// Run a query that Azure DevOps takes as a POST. It changes nothing.
+fn azure_post_query(
+    config: &AzureDevOpsConfig,
+    path: &str,
+    body: Value,
+) -> Result<AzureResponse, String> {
+    let payload = serde_json::to_string(&body).map_err(|error| error.to_string())?;
+    read_azure_response(HTTP.read(
+        &[&config.url, &config.token],
+        Body::Json(&payload),
+        |agent| azure_post(agent, config, path),
+    ))
+}
+
+fn azure_post(agent: &ureq::Agent, config: &AzureDevOpsConfig, path: &str) -> ureq::Request {
+    agent
+        .post(&format!("{}{}", config.url.trim_end_matches('/'), path))
+        .set("Authorization", &basic_auth(&config.token))
+        .set("Accept", "application/json")
+        .set("User-Agent", USER_AGENT)
 }
 
 fn azure_current_user_id(config: &AzureDevOpsConfig) -> Result<String, String> {
@@ -1607,16 +1644,6 @@ fn azure_current_user_id(config: &AzureDevOpsConfig) -> Result<String, String> {
     Ok(id)
 }
 
-fn azure_agent() -> &'static ureq::Agent {
-    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    AGENT.get_or_init(|| {
-        ureq::AgentBuilder::new()
-            .timeout(HTTP_TIMEOUT)
-            .redirects(0)
-            .build()
-    })
-}
-
 fn read_azure_response(
     result: Result<ureq::Response, ureq::Error>,
 ) -> Result<AzureResponse, String> {
@@ -1633,15 +1660,8 @@ fn read_azure_response(
 
 /// Raw-bytes variant for file content, which is not necessarily UTF-8 JSON.
 fn azure_get_bytes(config: &AzureDevOpsConfig, path: &str) -> Result<(Vec<u8>, bool), String> {
-    let url = format!("{}{}", config.url.trim_end_matches('/'), path);
-    let agent = azure_agent();
     let (bytes, status, truncated) = read_azure_bytes(
-        agent
-            .get(&url)
-            .set("Authorization", &basic_auth(&config.token))
-            .set("Accept", "application/json")
-            .set("User-Agent", USER_AGENT)
-            .call(),
+        azure_send_get(config, path),
         // One byte past the cap is enough to flag the content as too large
         // without buffering an unbounded blob.
         Some(MAX_DIFF_FILE_BYTES),
@@ -2083,11 +2103,6 @@ mod tests {
     }
 
     #[test]
-    fn azure_agent_reuses_shared_pool() {
-        assert!(std::ptr::eq(azure_agent(), azure_agent()));
-    }
-
-    #[test]
     fn azure_list_prs_all_fetches_statuses_concurrently_and_sorts_deterministically() {
         let active = AtomicUsize::new(0);
         let peak = AtomicUsize::new(0);
@@ -2095,7 +2110,7 @@ mod tests {
             assert_eq!(fetch_limit, 6);
             let now = active.fetch_add(1, Ordering::SeqCst) + 1;
             peak.fetch_max(now, Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(35));
+            std::thread::sleep(std::time::Duration::from_millis(35));
             active.fetch_sub(1, Ordering::SeqCst);
             Ok(match status {
                 "active" => vec![

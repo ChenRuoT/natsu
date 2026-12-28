@@ -6,6 +6,7 @@ pub use media::png as media_png;
 pub mod azure_devops;
 pub use avatar::png as avatar_png;
 mod github;
+mod http;
 mod pages;
 pub use pages::GitHubPages;
 pub mod gitlab;
@@ -25,6 +26,7 @@ use std::{
     },
 };
 
+/// How many requests one provider's refresh has open at a time.
 pub(super) const MAX_CONCURRENT_REQUESTS: usize = 4;
 
 pub(super) fn map_bounded<T, R, F>(items: Vec<T>, max_concurrency: usize, work: F) -> Vec<R>
@@ -776,6 +778,50 @@ fn list_providers_with(fetch: impl Fn(&'static str) -> ProviderOutcome + Sync) -
     snapshot.items.retain(|i| seen.insert(i.key()));
     snapshot
 }
+/// Fetch the issues and pull requests of each checkout, in order. With
+/// `pr_statuses` the pull requests take one request per status. Each of those is
+/// a task of its own here, so that the limit counts every request.
+fn fetch_checkouts(
+    checkouts: &[(&PathBuf, String)],
+    pr_statuses: &[&'static str],
+    limit: u32,
+    fetch: impl Fn(&str, &'static str, Option<&'static str>) -> Result<Vec<Item>, String> + Sync,
+) -> Result<Vec<Item>, String> {
+    let mut requests = vec![("issue", None)];
+    if pr_statuses.is_empty() {
+        requests.push(("pr", None));
+    }
+    requests.extend(pr_statuses.iter().map(|status| ("pr", Some(*status))));
+    let tasks = checkouts
+        .iter()
+        .flat_map(|(project, repo)| {
+            requests
+                .iter()
+                .map(move |request| (project, repo, *request))
+        })
+        .collect();
+    let mut batches = try_map_bounded(
+        tasks,
+        MAX_CONCURRENT_REQUESTS,
+        |(project, repo, (kind, status))| {
+            let mut rows = fetch(repo, kind, status)?;
+            for row in &mut rows {
+                row.project_path = project.to_string_lossy().into_owned();
+            }
+            Ok::<_, String>(rows)
+        },
+    )?;
+    if !pr_statuses.is_empty() {
+        // The statuses of a repository become one list, newest first.
+        for repo in batches.chunks_mut(requests.len()) {
+            let mut prs: Vec<Item> = repo[1..].iter_mut().flat_map(std::mem::take).collect();
+            prs.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            prs.truncate(limit as usize);
+            repo[1] = prs;
+        }
+    }
+    Ok(batches.into_iter().flatten().collect())
+}
 fn convert<T: Serialize, U: DeserializeOwned>(value: T) -> Result<U, String> {
     serde_json::from_value(serde_json::to_value(value).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())
@@ -1006,45 +1052,7 @@ impl Service {
                 outcome.github = Some(github_pages);
                 return Ok(items);
             }
-            let mut tasks = Vec::with_capacity(checkouts.len() * 2);
-            for (project, repo) in &checkouts {
-                for kind in ["issue", "pr"] {
-                    tasks.push((*project, repo.clone(), kind));
-                }
-            }
-            let fetch_state = state.filters.fetch_state();
-            let batches =
-                try_map_bounded(tasks, MAX_CONCURRENT_REQUESTS, |(project, repo, kind)| {
-                    let rows: Vec<Item> = match provider {
-                        "gitlab" => convert(gitlab::gitlab_list_work_items_for_repo(
-                            self.data_dir.clone(),
-                            repo,
-                            kind.into(),
-                            false,
-                            fetch_state.into(),
-                            Some(limit),
-                        )?)?,
-                        _ => convert(azure_devops::azure_devops_list_work_items_for_repo(
-                            self.data_dir.clone(),
-                            repo,
-                            kind.into(),
-                            false,
-                            fetch_state.into(),
-                            Some(limit),
-                        )?)?,
-                    };
-                    let project_path = project.to_string_lossy().into_owned();
-                    Ok::<Vec<Item>, String>(
-                        rows.into_iter()
-                            .map(|mut item| {
-                                item.provider = provider.into();
-                                item.project_path = project_path.clone();
-                                item
-                            })
-                            .collect(),
-                    )
-                })?;
-            Ok(batches.into_iter().flatten().collect())
+            self.list_checkouts(provider, &checkouts, state.filters.fetch_state(), limit)
         })();
         match result {
             Ok(items) => outcome.items = items,
@@ -1056,6 +1064,51 @@ impl Service {
             }
         }
         outcome
+    }
+    /// The issues and pull requests of each GitLab or Azure DevOps checkout.
+    fn list_checkouts(
+        &self,
+        provider: &'static str,
+        checkouts: &[(&PathBuf, String)],
+        fetch_state: &str,
+        limit: u32,
+    ) -> Result<Vec<Item>, String> {
+        let statuses: &[&str] = if provider == "azuredevops" && fetch_state == "all" {
+            &azure_devops::ALL_PR_STATUSES
+        } else {
+            &[]
+        };
+        let mut items = fetch_checkouts(checkouts, statuses, limit, |repo, kind, status| {
+            let (app, repo) = (self.data_dir.clone(), repo.to_owned());
+            match (provider, status) {
+                (_, Some(status)) => convert(azure_devops::azure_devops_list_prs_with_status(
+                    app,
+                    repo,
+                    status,
+                    limit * 2,
+                )?),
+                ("gitlab", _) => convert(gitlab::gitlab_list_work_items_for_repo(
+                    app,
+                    repo,
+                    kind.into(),
+                    false,
+                    fetch_state.into(),
+                    Some(limit),
+                )?),
+                _ => convert(azure_devops::azure_devops_list_work_items_for_repo(
+                    app,
+                    repo,
+                    kind.into(),
+                    false,
+                    fetch_state.into(),
+                    Some(limit),
+                )?),
+            }
+        })?;
+        for item in &mut items {
+            item.provider = provider.into();
+        }
+        Ok(items)
     }
     pub fn details(&self, item: &Item) -> Result<Details, String> {
         match item.provider.as_str() {
@@ -1438,6 +1491,62 @@ mod notification_tests {
             outputs,
             inputs.into_iter().map(|i| i * 2).collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn requests_per_status_stay_within_the_limit_and_merge_per_repository() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        let projects: Vec<PathBuf> = (0..5)
+            .map(|i| PathBuf::from(format!("/work/app-{i}")))
+            .collect();
+        let checkouts: Vec<(&PathBuf, String)> = projects
+            .iter()
+            .enumerate()
+            .map(|(i, project)| (project, i.to_string()))
+            .collect();
+        let (open, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let requests = AtomicUsize::new(0);
+        let list = |statuses: &[&'static str], limit| {
+            fetch_checkouts(&checkouts, statuses, limit, |repo, kind, status| {
+                requests.fetch_add(1, Ordering::SeqCst);
+                let now = open.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(now, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(20));
+                open.fetch_sub(1, Ordering::SeqCst);
+                // Later statuses hold newer pull requests.
+                let at = status.map_or(0, |status| {
+                    1 + azure_devops::ALL_PR_STATUSES
+                        .iter()
+                        .position(|known| *known == status)
+                        .unwrap()
+                });
+                let mut row = item(repo.parse::<i64>().unwrap() * 10 + at as i64, "azuredevops");
+                row.kind = kind.into();
+                row.updated_at = format!("2026-10-21T1{at}:00:00Z");
+                Ok(vec![row])
+            })
+            .unwrap()
+        };
+
+        let all = list(&azure_devops::ALL_PR_STATUSES, 2);
+        assert_eq!(requests.load(Ordering::SeqCst), 5 * 4);
+        let peak = peak.load(Ordering::SeqCst);
+        assert!((2..=MAX_CONCURRENT_REQUESTS).contains(&peak), "peak {peak}");
+        // An issue, then the two newest pull requests of any status.
+        let numbers: Vec<_> = all.iter().map(|item| item.number).collect();
+        let expected: Vec<i64> = (0..5)
+            .flat_map(|repo| [0, 3, 2].map(|at| repo * 10 + at))
+            .collect();
+        assert_eq!(numbers, expected);
+        for (item, repo) in all.iter().zip((0..5).flat_map(|repo| [repo; 3])) {
+            assert_eq!(Path::new(&item.project_path), projects[repo]);
+        }
+
+        let open_only = list(&[], 2);
+        assert_eq!(requests.load(Ordering::SeqCst), 5 * 4 + 5 * 2);
+        assert_eq!(open_only.len(), 5 * 2);
     }
 
     #[test]
