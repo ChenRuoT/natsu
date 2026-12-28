@@ -556,6 +556,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Nothing was deleted.", "未删除任何内容。"),
     ("This worktree is locked, so it can't be deleted. Unlock it with “git worktree unlock” first.", "此工作树已锁定，无法删除。请先使用“git worktree unlock”解锁。"),
     ("This worktree is locked, so it can't be deleted: {reason}. Unlock it with “git worktree unlock” first.", "此工作树已锁定，无法删除：{reason}。请先使用“git worktree unlock”解锁。"),
+    ("One commit was not in the pull request. It may exist only on this computer.", "有 1 个提交不在此拉取请求中，可能只存在于这台电脑上。"),
     ("{count} commits were not in the pull request. They may exist only on this computer.", "有 {count} 个提交不在此拉取请求中，可能只存在于这台电脑上。"),
     ("Delete these commits permanently", "永久删除这些提交"),
     ("Uncommitted changes and untracked files", "未提交的更改和未跟踪的文件"),

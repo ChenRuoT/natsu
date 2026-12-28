@@ -184,7 +184,10 @@ mod tests {
                 let db = locked(&store).unwrap();
                 ["fix", "other"].map(|name| {
                     let summary = db.create("codex", repo.to_str().unwrap()).unwrap();
-                    let path = dir.join(name).to_string_lossy().into_owned();
+                    // As Git writes it, which the app saves too.
+                    let trees = natsu_core::git::worktrees(&repo).unwrap();
+                    let tree = trees.iter().find(|t| t.branch.as_deref() == Some(name));
+                    let path = tree.unwrap().path.clone();
                     let settings = natsu_core::agent::Settings {
                         worktree_cwd: Some(path.clone()),
                         ..Default::default()

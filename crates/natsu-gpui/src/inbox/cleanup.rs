@@ -289,10 +289,15 @@ impl Inbox {
             warning()
                 .child(list(
                     "merged-worktree-commits",
-                    tr_fmt(
-                        "{count} commits were not in the pull request. They may exist only on this computer.",
-                        &[("count", &shown.commits.len())],
-                    ),
+                    if shown.commits.len() == 1 {
+                        tr("One commit was not in the pull request. It may exist only on this computer.")
+                            .to_owned()
+                    } else {
+                        tr_fmt(
+                            "{count} commits were not in the pull request. They may exist only on this computer.",
+                            &[("count", &shown.commits.len())],
+                        )
+                    },
                     &shown.commits,
                 ))
                 .when(asks, |d| {
@@ -388,7 +393,7 @@ impl Inbox {
                 .debug_selector(|| "merged-worktree-archive".into())
                 .on_click(cx.listener(|this, _, _, cx| this.delete_worktree(true, cx))),
             );
-        let card = crate::modal::card().w(px(460.)).child(
+        let card = crate::modal::card().w(px(540.)).child(
             crate::modal::card_body()
                 .child(crate::modal::title(tr("Delete the merged worktree?")))
                 .child(
