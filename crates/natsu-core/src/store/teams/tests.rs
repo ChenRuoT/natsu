@@ -200,10 +200,54 @@ fn read_only_and_pre_v19_databases_are_left_unchanged() {
         .unwrap();
     let store = Store::open_natsu(&path).unwrap();
     assert!(!objects(&conn).contains("swarm_runs"));
+    assert!(!objects(&conn).contains("sessions_updated_at_idx"));
     assert!(store
         .save_swarm("s", "lead", r#"{"id":"s","leadId":"lead"}"#)
         .unwrap_err()
         .contains("too old"));
+}
+
+fn index_columns(conn: &Connection, index: &str) -> Vec<String> {
+    conn.prepare(&format!("PRAGMA index_info({index})"))
+        .unwrap()
+        .query_map([], |row| row.get(2))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn session_indexes(conn: &Connection) -> HashSet<String> {
+    conn.prepare("PRAGMA index_list(sessions)")
+        .unwrap()
+        .query_map([], |row| row.get(1))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+#[test]
+fn fresh_and_existing_v19_databases_have_sessions_updated_at_idx() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let fresh_path = dir.path().join("fresh.db");
+    let fresh = Store::open_natsu(&fresh_path).unwrap();
+    assert!(session_indexes(&fresh.conn).contains("sessions_updated_at_idx"));
+    assert_eq!(
+        index_columns(&fresh.conn, "sessions_updated_at_idx"),
+        vec!["updated_at"]
+    );
+    assert_eq!(versions(&fresh.conn), vec![(19, 0)]);
+
+    let v19_path = dir.path().join("v19.db");
+    let conn = tauri_v19_without_teams(&v19_path);
+    assert!(!session_indexes(&conn).contains("sessions_updated_at_idx"));
+    let _upgraded = Store::open_natsu(&v19_path).unwrap();
+    assert!(session_indexes(&conn).contains("sessions_updated_at_idx"));
+    assert_eq!(
+        index_columns(&conn, "sessions_updated_at_idx"),
+        vec!["updated_at"]
+    );
+    assert_eq!(versions(&conn), vec![(19, 0)]);
 }
 
 fn swarm(id: &str, lead: &str, members: Value) -> String {

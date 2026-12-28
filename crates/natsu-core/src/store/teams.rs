@@ -35,6 +35,11 @@ const TEAM_TABLES: &str = "CREATE TABLE IF NOT EXISTS worktree_removals (
 const LEGACY_INBOX_INDEX: &str = "CREATE INDEX IF NOT EXISTS sessions_legacy_inbox
  ON sessions (id) WHERE inbox_ask IS NOT NULL;";
 
+/// Usage statistics filter `sessions` by `updated_at >= ?1` before reading
+/// `blocks_json` or joining `mono_blocks`.
+const UPDATED_AT_INDEX: &str =
+    "CREATE INDEX IF NOT EXISTS sessions_updated_at_idx ON sessions (updated_at);";
+
 /// Unscoped search pins this index with `INDEXED BY`.
 const COVER_INDEX: &str = "CREATE INDEX IF NOT EXISTS sessions_cwd_cover_idx
    ON sessions (cwd, has_user_message, updated_at DESC, id, harness,
@@ -114,6 +119,9 @@ pub(super) fn ensure_shared_schema(
     }
     if COVER_COLUMNS.iter().all(|column| columns.contains(*column)) {
         sql(tx.execute_batch(COVER_INDEX))?;
+    }
+    if columns.contains("updated_at") {
+        sql(tx.execute_batch(UPDATED_AT_INDEX))?;
     }
     // Older native seeds created the index the desktop app drops at v8.
     sql(tx.execute_batch("DROP INDEX IF EXISTS sessions_cwd_updated_idx;"))?;
