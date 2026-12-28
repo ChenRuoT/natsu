@@ -25,6 +25,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap, HashSet},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 /// Only the UI handle and configuration exist until a message or explicit
@@ -44,6 +45,10 @@ pub(super) struct Shared {
     pub(super) contribution_starts: RefCell<HashMap<i64, (u64, Vec<i64>)>>,
     /// Where each block-indexed chat's row numbering starts.
     windows: RefCell<HashMap<i64, Window>>,
+    /// Compact per-block metadata for indexed windows, guarded by SQLite
+    /// `PRAGMA data_version` and connection change counts. Never stores JSON
+    /// payloads, preserving the single-block streaming memory bound.
+    indexed_windows: RefCell<HashMap<i64, Arc<IndexedWindowState>>>,
     /// Chats whose rows this store may have numbered from their first block.
     /// Indexing one of these must keep that numbering.
     numbered: RefCell<HashSet<i64>>,
@@ -65,6 +70,48 @@ impl Shared {
     #[cfg(test)]
     pub(super) fn extras_db(&self) -> Option<&Connection> {
         self.extras_db.as_ref()
+    }
+}
+
+/// Reading or converting a chat inside a transaction updates what this store
+/// remembers about its blocks. If the transaction does not commit, that memory
+/// describes data that was never saved, and every later save would be refused
+/// as an edit from another window. So it is put back unless `keep` is called.
+pub(super) struct ChatCacheRollback<'a> {
+    shared: &'a Shared,
+    windows: HashMap<i64, Window>,
+    indexed_windows: HashMap<i64, Arc<IndexedWindowState>>,
+    numbered: HashSet<i64>,
+    committed: bool,
+}
+impl<'a> ChatCacheRollback<'a> {
+    pub(super) fn new(shared: &'a Shared) -> Self {
+        Self {
+            shared,
+            windows: shared.windows.borrow().clone(),
+            indexed_windows: shared.indexed_windows.borrow().clone(),
+            numbered: shared.numbered.borrow().clone(),
+            committed: false,
+        }
+    }
+    /// The transaction committed.
+    pub(super) fn keep(mut self) {
+        self.committed = true;
+    }
+}
+impl Drop for ChatCacheRollback<'_> {
+    fn drop(&mut self) {
+        if !self.committed {
+            self.shared
+                .windows
+                .replace(std::mem::take(&mut self.windows));
+            self.shared
+                .indexed_windows
+                .replace(std::mem::take(&mut self.indexed_windows));
+            self.shared
+                .numbered
+                .replace(std::mem::take(&mut self.numbered));
+        }
     }
 }
 
@@ -137,6 +184,175 @@ impl HistoryRevision {
     fn matches(&self, blocks: &[Value]) -> bool {
         *self == Self::of(blocks)
     }
+    fn block_hash(block: &Value) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        Self::push(&mut hash, block);
+        hash.finalize().into()
+    }
+}
+
+pub(super) struct LoadedIndexedBlock {
+    pub(super) seq: i64,
+    pub(super) block_id: String,
+    pub(super) value: Value,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct IndexedBlockMeta {
+    pub(super) seq: i64,
+    pub(super) block_id: String,
+    pub(super) row_start: usize,
+    pub(super) row_len: usize,
+    pub(super) hash: [u8; 32],
+    pub(super) is_user: bool,
+    pub(super) is_draft: bool,
+    pub(super) is_handoff: bool,
+}
+
+impl IndexedBlockMeta {
+    fn from_block(
+        seq: i64,
+        block_id: String,
+        row_start: usize,
+        block: &Value,
+    ) -> Result<Self, String> {
+        let row_len = blocks::project_block(block)?.len();
+        Ok(Self {
+            seq,
+            block_id,
+            row_start,
+            row_len,
+            hash: HistoryRevision::block_hash(block),
+            is_user: block["role"] == "user",
+            is_draft: block["draft"] == true,
+            is_handoff: block["role"] == "handoff",
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct IndexedWindowState {
+    pub(super) from: i64,
+    pub(super) data_version: i64,
+    pub(super) total_changes: u64,
+    pub(super) blocks: Vec<IndexedBlockMeta>,
+}
+
+impl IndexedWindowState {
+    fn total_rows(&self) -> usize {
+        self.blocks
+            .last()
+            .map_or(0, |last| last.row_start + last.row_len)
+    }
+
+    fn matches_blocks(&self, blocks: &[Value]) -> bool {
+        self.blocks.len() == blocks.len()
+            && self
+                .blocks
+                .iter()
+                .zip(blocks)
+                .all(|(meta, block)| meta.hash == HistoryRevision::block_hash(block))
+    }
+
+    pub(super) fn from_blocks_with_seqs(
+        from: i64,
+        data_version: i64,
+        total_changes: u64,
+        blocks: &[Value],
+        seqs: &[i64],
+    ) -> Result<Self, String> {
+        let mut entries = Vec::with_capacity(blocks.len());
+        let mut row_start = 0;
+        for (block, &seq) in blocks.iter().zip(seqs) {
+            let block_id = block["id"].as_str().unwrap_or("").to_owned();
+            let meta = IndexedBlockMeta::from_block(seq, block_id, row_start, block)?;
+            row_start += meta.row_len;
+            entries.push(meta);
+        }
+        Ok(Self {
+            from,
+            data_version,
+            total_changes,
+            blocks: entries,
+        })
+    }
+
+    fn from_loaded(
+        from: i64,
+        data_version: i64,
+        total_changes: u64,
+        loaded: &[LoadedIndexedBlock],
+    ) -> Result<Self, String> {
+        let mut entries = Vec::with_capacity(loaded.len());
+        let mut row_start = 0;
+        for entry in loaded {
+            let meta = IndexedBlockMeta::from_block(
+                entry.seq,
+                entry.block_id.clone(),
+                row_start,
+                &entry.value,
+            )?;
+            row_start += meta.row_len;
+            entries.push(meta);
+        }
+        Ok(Self {
+            from,
+            data_version,
+            total_changes,
+            blocks: entries,
+        })
+    }
+
+    fn tail_index(&self, start: usize, delta: &[Row], message_id: Option<&str>) -> usize {
+        if self.blocks.is_empty() {
+            return 0;
+        }
+        let total_rows = self.total_rows();
+        let mut tail_ix = if start == total_rows {
+            let mut ix = self.blocks.len() - 1;
+            if !delta.is_empty() && !delta[0].first {
+                while ix > 0 && self.blocks[ix].row_len == 0 {
+                    ix -= 1;
+                }
+            }
+            ix
+        } else {
+            let mut ix = self
+                .blocks
+                .partition_point(|b| b.row_start + b.row_len <= start);
+            if ix >= self.blocks.len() {
+                ix = self.blocks.len() - 1;
+            }
+            if !delta.is_empty() && !delta[0].first && ix > 0 && self.blocks[ix].row_start == start
+            {
+                if let Some(prev) = self.blocks[..ix].iter().rposition(|b| b.row_len > 0) {
+                    ix = prev;
+                }
+            }
+            ix
+        };
+        if let Some(message) = message_id {
+            if let Some(draft_ix) = self.blocks[..tail_ix]
+                .iter()
+                .position(|b| b.is_draft && b.block_id == message)
+            {
+                tail_ix = draft_ix;
+            }
+            let tail_has_prompt = self.blocks[tail_ix..]
+                .iter()
+                .any(|b| b.is_user && !b.is_draft)
+                || delta.iter().any(|r| r.role == "user");
+            if !tail_has_prompt {
+                if let Some(prompt_ix) = self.blocks[..tail_ix]
+                    .iter()
+                    .rposition(|b| b.is_user && !b.is_draft)
+                {
+                    tail_ix = prompt_ix;
+                }
+            }
+        }
+        tail_ix
+    }
 }
 
 fn sql<T>(result: rusqlite::Result<T>) -> Result<T, String> {
@@ -144,6 +360,11 @@ fn sql<T>(result: rusqlite::Result<T>) -> Result<T, String> {
 }
 fn parse<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T, String> {
     serde_json::from_str(raw).map_err(|e| e.to_string())
+}
+pub(super) fn parse_block_json(raw: &str) -> Result<Value, String> {
+    #[cfg(test)]
+    BLOCK_JSON_PARSES.with(|count| count.set(count.get() + 1));
+    parse(raw)
 }
 /// Desktop app CLI requests name children `app-<caller>-<request>`.
 /// Both parts can contain hyphens, so the longest existing caller wins.
@@ -361,6 +582,7 @@ impl Store {
                 snapshots: RefCell::new(HashMap::new()),
                 contribution_starts: RefCell::default(),
                 windows: RefCell::new(HashMap::new()),
+                indexed_windows: RefCell::new(HashMap::new()),
                 numbered: RefCell::default(),
                 queues: RefCell::new(HashMap::new()),
                 account_source: RefCell::new(None),
@@ -832,6 +1054,8 @@ impl Store {
             self.shared_save_agent_preferences(id, settings)?;
         }
         sql(tx.commit())?;
+        #[cfg(test)]
+        after_commit();
         self.new_chats().borrow_mut().remove(&id);
         Ok(())
     }
@@ -1088,17 +1312,11 @@ impl Store {
             return Ok(());
         }
         self.shared_writable()?;
+        let shared = self.shared.as_ref().unwrap();
+        let cache = ChatCacheRollback::new(shared);
         let tx = sql(self.conn.unchecked_transaction())?;
         let mut blocks = self.shared_blocks(id)?;
-        if self
-            .shared
-            .as_ref()
-            .unwrap()
-            .snapshots
-            .borrow()
-            .get(&id)
-            .is_some_and(|revision| !revision.matches(&blocks))
-        {
+        if !self.shared_revision_matches(id, &blocks) {
             return Err("This conversation changed in another window. Reopen it before saving; its data was preserved.".into());
         }
         let changed = self.shared_apply_turns(id, &mut blocks, turns)?;
@@ -1106,13 +1324,13 @@ impl Store {
             self.shared_store_blocks(id, &blocks)?;
         }
         sql(tx.commit())?;
+        cache.keep();
         if changed {
-            self.shared
-                .as_ref()
-                .unwrap()
+            shared
                 .snapshots
                 .borrow_mut()
                 .insert(id, HistoryRevision::of(&blocks));
+            shared.indexed_windows.borrow_mut().remove(&id);
         }
         Ok(())
     }
@@ -1283,12 +1501,81 @@ impl Store {
         BLOB_DECODES.with(|count| count.set(count.get() + 1));
         parse(&raw)
     }
+    pub(super) fn shared_data_version(&self) -> Result<i64, String> {
+        sql(self
+            .conn
+            .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0)))
+    }
+    fn shared_revision_matches(&self, id: i64, blocks: &[Value]) -> bool {
+        let shared = self.shared.as_ref().unwrap();
+        if let Some(state) = shared.indexed_windows.borrow().get(&id) {
+            if shared
+                .windows
+                .borrow()
+                .get(&id)
+                .is_some_and(|w| w.from == state.from)
+            {
+                return state.matches_blocks(blocks);
+            }
+        }
+        shared
+            .snapshots
+            .borrow()
+            .get(&id)
+            .is_none_or(|old| old.matches(blocks))
+    }
+    /// A commit of our own leaves `data_version` as the transaction read it, so
+    /// chats that were current before the write still are. Never read it again
+    /// for this: another connection may have committed since, unseen.
+    fn shared_advance_cached_versions(
+        &self,
+        written_id: i64,
+        data_version: i64,
+        before_changes: u64,
+        after_changes: u64,
+    ) {
+        let shared = self.shared.as_ref().unwrap();
+        let mut states = shared.indexed_windows.borrow_mut();
+        for (&other_id, other) in states.iter_mut() {
+            if other_id != written_id
+                && other.data_version == data_version
+                && other.total_changes == before_changes
+            {
+                Arc::make_mut(other).total_changes = after_changes;
+            }
+        }
+    }
     /// The blocks whose rows this store numbers: an indexed Mono's window, or
     /// the whole history of one stored as a blob.
     pub(super) fn shared_blocks(&self, id: i64) -> Result<Vec<Value>, String> {
         let original = self.persisted_session_id(id)?;
         if let Some(from) = self.shared_window(id, &original)? {
-            self.shared_indexed_blocks(&original, from, i64::MAX)
+            let data_version = self.shared_data_version()?;
+            let total_changes = self.conn.total_changes();
+            let loaded = self.shared_indexed_blocks_with_meta(&original, from, i64::MAX)?;
+            let shared = self.shared.as_ref().unwrap();
+            let should_cache = !shared.indexed_windows.borrow().contains_key(&id);
+            if should_cache {
+                let values: Vec<Value> = loaded.iter().map(|e| e.value.clone()).collect();
+                let matches_snapshot = shared
+                    .snapshots
+                    .borrow()
+                    .get(&id)
+                    .is_some_and(|old| old.matches(&values));
+                // Without a loaded revision there is nothing to guard yet.
+                if matches_snapshot {
+                    if let Ok(state) =
+                        IndexedWindowState::from_loaded(from, data_version, total_changes, &loaded)
+                    {
+                        shared
+                            .indexed_windows
+                            .borrow_mut()
+                            .insert(id, Arc::new(state));
+                    }
+                }
+                return Ok(values);
+            }
+            Ok(loaded.into_iter().map(|entry| entry.value).collect())
         } else {
             self.shared_blob_blocks(&original)
         }
@@ -1384,30 +1671,59 @@ impl Store {
             // Project one source block at a time. A long Mono must not retain
             // a second complete JSON history alongside its display rows.
             // The scalar count and the rows share one SQLite read snapshot.
+            let data_version = self.shared_data_version()?;
+            let total_changes = self.conn.total_changes();
             let mut query = sql(self.conn.prepare(
-                "SELECT block_json,(SELECT count(*) FROM mono_blocks WHERE session_id=?1 AND seq>=?2)
+                "SELECT seq,block_json,(SELECT count(*) FROM mono_blocks WHERE session_id=?1 AND seq>=?2)
                  FROM mono_blocks WHERE session_id=?1 AND seq>=?2 ORDER BY seq",
             ))?;
             let mut records = sql(query.query(params![original, from]))?;
             let mut rows = Vec::new();
+            let mut meta_blocks = Vec::new();
             let mut digest = HistoryRevision::start(0);
             let mut first = true;
+            let mut row_start = 0;
             while let Some(record) = sql(records.next())? {
                 if first {
-                    digest = HistoryRevision::start(sql(record.get::<_, i64>(1))? as usize);
+                    let count = sql(record.get::<_, i64>(2))? as usize;
+                    digest = HistoryRevision::start(count);
+                    meta_blocks.reserve(count);
                     first = false;
                 }
-                let raw: String = sql(record.get(0))?;
-                let block: Value = parse(&raw)?;
+                let seq: i64 = sql(record.get(0))?;
+                let raw: String = sql(record.get(1))?;
+                let block: Value = parse_block_json(&raw)?;
+                let block_id = block["id"].as_str().unwrap_or("").to_owned();
                 HistoryRevision::push(&mut digest, &block);
-                rows.extend(blocks::project(std::slice::from_ref(&block))?);
+                let projected = blocks::project_block(&block)?;
+                let row_len = projected.len();
+                meta_blocks.push(IndexedBlockMeta {
+                    seq,
+                    block_id,
+                    row_start,
+                    row_len,
+                    hash: HistoryRevision::block_hash(&block),
+                    is_user: block["role"] == "user",
+                    is_draft: block["draft"] == true,
+                    is_handoff: block["role"] == "handoff",
+                });
+                row_start += row_len;
+                rows.extend(projected);
             }
-            self.shared
-                .as_ref()
-                .unwrap()
+            let shared = self.shared.as_ref().unwrap();
+            shared
                 .snapshots
                 .borrow_mut()
                 .insert(id, HistoryRevision(digest.finalize().into()));
+            shared.indexed_windows.borrow_mut().insert(
+                id,
+                Arc::new(IndexedWindowState {
+                    from,
+                    data_version,
+                    total_changes,
+                    blocks: meta_blocks,
+                }),
+            );
             return Ok(Transcript { rows });
         }
         let blocks = self.shared_blocks(id)?;
@@ -1420,17 +1736,13 @@ impl Store {
             .insert(id, HistoryRevision::of(&blocks));
         Ok(Transcript { rows })
     }
+    /// Runs inside the caller's transaction. The caller refreshes what this
+    /// store remembers about the chat, once that transaction commits.
     pub(super) fn shared_store_blocks(&self, id: i64, blocks: &[Value]) -> Result<(), String> {
         let original = self.persisted_session_id(id)?;
         let (has_user, draft) = if let Some(from) = self.shared_window(id, &original)? {
             self.shared_store_indexed_blocks(&original, from, blocks)?;
-            // Blocks before the window count too, and were never read.
-            sql(self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM mono_blocks WHERE session_id=?1 AND is_user=1),
-                 EXISTS(SELECT 1 FROM mono_blocks WHERE session_id=?1 AND is_user=1 AND is_draft=1)",
-                [&original],
-                |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
-            ))?
+            self.shared_indexed_user_flags(&original)?
         } else {
             let raw = encode(&blocks)?;
             if raw.len() < index::LONG || !self.shared_index_grown(id, &original, blocks)? {
@@ -1451,6 +1763,15 @@ impl Store {
             ],
         )
     }
+    fn shared_indexed_user_flags(&self, original: &str) -> Result<(bool, bool), String> {
+        // Blocks before the window count too, and were never read.
+        sql(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM mono_blocks WHERE session_id=?1 AND is_user=1),
+             EXISTS(SELECT 1 FROM mono_blocks WHERE session_id=?1 AND is_user=1 AND is_draft=1)",
+            [original],
+            |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
+        ))
+    }
     /// Replace the window's blocks, from sequence `from` on. Earlier blocks are
     /// outside every row index this store handed out, so they stay untouched.
     fn shared_store_indexed_blocks(
@@ -1458,28 +1779,34 @@ impl Store {
         original: &str,
         from: i64,
         blocks: &[Value],
-    ) -> Result<(), String> {
-        let mut query = sql(self.conn.prepare(
-            "SELECT seq,block_id,block_json FROM mono_blocks WHERE session_id=?1 AND seq>=?2 ORDER BY seq",
-        ))?;
-        let mut old = HashMap::new();
-        // New blocks always land inside the window, after everything stored.
-        let first = from.max(1);
-        let mut max_seq = sql(self.conn.query_row(
+    ) -> Result<Vec<i64>, String> {
+        let loaded = self.shared_indexed_blocks_with_meta(original, from, i64::MAX)?;
+        let max_seq = sql(self.conn.query_row(
             "SELECT coalesce(max(seq),0) FROM mono_blocks WHERE session_id=?1",
             [original],
             |row| row.get::<_, i64>(0),
-        ))?
-        .max(first - 1);
-        for row in sql(query.query_map(params![original, from], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        }))? {
-            let (seq, id, raw) = sql(row)?;
-            old.insert(id, (seq, parse::<Value>(&raw)?));
+        ))?;
+        self.shared_store_indexed_tail(original, from, loaded, blocks, true, false, max_seq)
+    }
+    /// Single-pass tail-scoped upsert into `mono_blocks` and `mono_turns` using
+    /// already-loaded tail entries, avoiding a second SELECT/parse pass and only
+    /// touching `mono_turns` for newly inserted or changed blocks.
+    #[allow(clippy::too_many_arguments)]
+    fn shared_store_indexed_tail(
+        &self,
+        original: &str,
+        from_seq: i64,
+        loaded: Vec<LoadedIndexedBlock>,
+        blocks: &[Value],
+        is_window_start: bool,
+        prev_was_handoff: bool,
+        max_seq: i64,
+    ) -> Result<Vec<i64>, String> {
+        let mut old = HashMap::with_capacity(loaded.len());
+        let first = from_seq.max(1);
+        let mut max_seq = max_seq.max(first - 1);
+        for entry in loaded {
+            old.insert(entry.block_id, (entry.seq, entry.value));
         }
         let retained: HashSet<_> = blocks.iter().filter_map(|b| b["id"].as_str()).collect();
         if retained.len() != blocks.len() {
@@ -1503,11 +1830,11 @@ impl Store {
             // and block identities survive, in one enclosing transaction.
             sql(self.conn.execute(
                 "DELETE FROM mono_turns WHERE session_id=?1 AND seq>=?2",
-                params![original, from],
+                params![original, from_seq],
             ))?;
             sql(self.conn.execute(
                 "DELETE FROM mono_blocks WHERE session_id=?1 AND seq>=?2",
-                params![original, from],
+                params![original, from_seq],
             ))?;
             old.clear();
             max_seq = first - 1;
@@ -1525,7 +1852,9 @@ impl Store {
                 }
             }
         }
-        let mut after_handoff = false;
+        let mut after_handoff = prev_was_handoff;
+        let mut prev_changed = false;
+        let mut seqs = Vec::with_capacity(blocks.len());
         for (ix, block) in blocks.iter().enumerate() {
             let id = block["id"].as_str().unwrap();
             let (seq, changed) = match old.get(id) {
@@ -1543,19 +1872,22 @@ impl Store {
                     search_text=excluded.search_text,is_user=excluded.is_user,is_draft=excluded.is_draft",
                     params![original,seq,id,encode(block)?,block["role"]=="user",block["draft"]==true]))?;
             }
-            if ix == 0
-                || after_handoff
-                || (block["role"] == "user" && block["internal"] != true)
-                || block.get("monoHabit").is_some()
+            if (changed || resequence || prev_changed)
+                && ((is_window_start && ix == 0)
+                    || after_handoff
+                    || (block["role"] == "user" && block["internal"] != true)
+                    || block.get("monoHabit").is_some())
             {
                 sql(self.conn.execute(
                     "INSERT OR IGNORE INTO mono_turns(session_id,seq) VALUES(?1,?2)",
                     params![original, seq],
                 ))?;
             }
+            prev_changed = changed;
             after_handoff = block["role"] == "handoff";
+            seqs.push(seq);
         }
-        Ok(())
+        Ok(seqs)
     }
     pub(super) fn shared_write_rows(
         &self,
@@ -1566,17 +1898,122 @@ impl Store {
     ) -> Result<(), String> {
         self.shared_writable()?;
         let tx = sql(self.conn.unchecked_transaction())?;
+        let before_changes = self.conn.total_changes();
         self.insert_new_chat(id)?;
-        let current = self.shared_blocks(id)?;
-        if self
-            .shared
-            .as_ref()
-            .unwrap()
-            .snapshots
-            .borrow()
-            .get(&id)
-            .is_some_and(|old| !old.matches(&current))
+        let original = self.persisted_session_id(id)?;
+        let data_version = self.shared_data_version()?;
+
+        let fast_plan = {
+            let shared = self.shared.as_ref().unwrap();
+            let windows = shared.windows.borrow();
+            let states = shared.indexed_windows.borrow();
+            states.get(&id).and_then(|state| {
+                let window_matches = windows.get(&id).is_some_and(|w| w.from == state.from);
+                if window_matches
+                    && state.data_version == data_version
+                    && state.total_changes == before_changes
+                {
+                    let total_rows = state.total_rows();
+                    let tail_ix = state.tail_index(start, rows, message_id);
+                    let tail_seq = state
+                        .blocks
+                        .get(tail_ix)
+                        .map_or(state.from.max(1), |b| b.seq);
+                    let tail_row_offset = state.blocks.get(tail_ix).map_or(0, |b| b.row_start);
+                    let prev_was_handoff = tail_ix > 0 && state.blocks[tail_ix - 1].is_handoff;
+                    let max_seq = state.blocks.last().map_or(state.from.max(1) - 1, |b| b.seq);
+                    Some((
+                        total_rows,
+                        tail_ix,
+                        tail_seq,
+                        tail_row_offset,
+                        prev_was_handoff,
+                        max_seq,
+                    ))
+                } else {
+                    None
+                }
+            })
+        };
+
+        if let Some((total_rows, tail_ix, tail_seq, tail_row_offset, prev_was_handoff, max_seq)) =
+            fast_plan
         {
+            if start > total_rows {
+                return Err(
+                    "Transcript changed; refusing to overwrite a different conversation revision"
+                        .into(),
+                );
+            }
+            let loaded = self.shared_indexed_blocks_with_meta(&original, tail_seq, i64::MAX)?;
+            let tail_values: Vec<Value> = loaded.iter().map(|e| e.value.clone()).collect();
+            let mut next_tail = blocks::merge_tail(&tail_values, tail_row_offset, start, rows)?;
+            if let Some(message) = message_id {
+                if let Some(prompt) = next_tail
+                    .iter_mut()
+                    .rev()
+                    .find(|b| b["role"] == "user" && b["draft"] != true)
+                {
+                    prompt["appRequestId"] = json!(message);
+                }
+                next_tail.retain(|b| !(b["draft"] == true && b["id"].as_str() == Some(message)));
+            }
+            let stored_seqs = self.shared_store_indexed_tail(
+                &original,
+                tail_seq,
+                loaded,
+                &next_tail,
+                tail_ix == 0,
+                prev_was_handoff,
+                max_seq,
+            )?;
+            let (has_user, draft) = self.shared_indexed_user_flags(&original)?;
+            self.shared_patch(
+                id,
+                &[
+                    ("has_user_message", json!(has_user)),
+                    ("is_draft", json!(draft)),
+                ],
+            )?;
+            let next_queue = self.shared_finish_write_metadata(id, &original, rows, message_id)?;
+            let mut new_tail_meta = Vec::with_capacity(next_tail.len());
+            let mut row_start = tail_row_offset;
+            for (block, seq) in next_tail.iter().zip(stored_seqs) {
+                let block_id = block["id"].as_str().unwrap_or("").to_owned();
+                let meta = IndexedBlockMeta::from_block(seq, block_id, row_start, block)?;
+                row_start += meta.row_len;
+                new_tail_meta.push(meta);
+            }
+            self.commit_chat_write(id, tx)?;
+            // Saved: nothing below may fail, or read the database again.
+            let after_changes = self.conn.total_changes();
+            let shared = self.shared.as_ref().unwrap();
+            if let Some(queue) = next_queue {
+                shared.queues.borrow_mut().insert(id, queue);
+            }
+            if let Some(state) = shared.indexed_windows.borrow_mut().get_mut(&id) {
+                let state = Arc::make_mut(state);
+                state.blocks.truncate(tail_ix);
+                state.blocks.extend(new_tail_meta);
+                state.total_changes = after_changes;
+            }
+            self.shared_advance_cached_versions(id, data_version, before_changes, after_changes);
+            return Ok(());
+        }
+
+        // Fallback / blob path: read full window (single pass if indexed) and
+        // verify revision before merging.
+        let shared = self.shared.as_ref().unwrap();
+        let cache = ChatCacheRollback::new(shared);
+        let indexed_from = self.shared_window(id, &original)?;
+        let (loaded_indexed, current) = if let Some(from) = indexed_from {
+            let loaded = self.shared_indexed_blocks_with_meta(&original, from, i64::MAX)?;
+            let values: Vec<Value> = loaded.iter().map(|e| e.value.clone()).collect();
+            (Some(loaded), values)
+        } else {
+            (None, self.shared_blob_blocks(&original)?)
+        };
+        if !self.shared_revision_matches(id, &current) {
             return Err("This conversation changed in another window. Reopen it before saving; its data was preserved.".into());
         }
         let mut next = blocks::merge(&current, start, rows)?;
@@ -1590,13 +2027,77 @@ impl Store {
             }
             next.retain(|b| !(b["draft"] == true && b["id"].as_str() == Some(message)));
         }
-        self.shared_store_blocks(id, &next)?;
+        let stored_seqs = if let (Some(from), Some(loaded)) = (indexed_from, loaded_indexed) {
+            let max_seq = sql(self.conn.query_row(
+                "SELECT coalesce(max(seq),0) FROM mono_blocks WHERE session_id=?1",
+                [&original],
+                |row| row.get::<_, i64>(0),
+            ))?;
+            let seqs = self
+                .shared_store_indexed_tail(&original, from, loaded, &next, true, false, max_seq)?;
+            let (has_user, draft) = self.shared_indexed_user_flags(&original)?;
+            self.shared_patch(
+                id,
+                &[
+                    ("has_user_message", json!(has_user)),
+                    ("is_draft", json!(draft)),
+                ],
+            )?;
+            Some((from, seqs))
+        } else {
+            self.shared_store_blocks(id, &next)?;
+            // Growing past the limit just moved the blob into rows, numbered
+            // from its first block.
+            self.shared_indexed(&original)?
+                .then(|| (0, (1..=next.len() as i64).collect()))
+        };
+        let state = stored_seqs
+            .map(|(from, seqs): (i64, Vec<i64>)| {
+                IndexedWindowState::from_blocks_with_seqs(
+                    from,
+                    data_version,
+                    before_changes,
+                    &next,
+                    &seqs,
+                )
+            })
+            .transpose()?;
+        let next_queue = self.shared_finish_write_metadata(id, &original, rows, message_id)?;
+        self.commit_chat_write(id, tx)?;
+        // Saved: nothing below may fail, or read the database again.
+        cache.keep();
+        let after_changes = self.conn.total_changes();
+        if let Some(queue) = next_queue {
+            shared.queues.borrow_mut().insert(id, queue);
+        }
+        shared
+            .snapshots
+            .borrow_mut()
+            .insert(id, HistoryRevision::of(&next));
+        if let Some(mut state) = state {
+            state.total_changes = after_changes;
+            shared
+                .indexed_windows
+                .borrow_mut()
+                .insert(id, Arc::new(state));
+        }
+        self.shared_advance_cached_versions(id, data_version, before_changes, after_changes);
+        // The source appRequestId is the durable, transactional receipt.
+        Ok(())
+    }
+    fn shared_finish_write_metadata(
+        &self,
+        id: i64,
+        original: &str,
+        rows: &[Row],
+        message_id: Option<&str>,
+    ) -> Result<Option<String>, String> {
         let mut next_queue = None;
         if let Some(message) = message_id {
             let field = self.shared_field("queued_messages_json", "'[]'");
             let raw: String = sql(self.conn.query_row(
                 &format!("SELECT {field} FROM sessions WHERE id=?1"),
-                [self.persisted_session_id(id)?],
+                [original],
                 |r| r.get(0),
             ))?;
             let mut queued: Vec<Value> = parse(&raw)?;
@@ -1605,27 +2106,10 @@ impl Store {
             self.shared_patch(id, &[("queued_messages_json", json!(encoded))])?;
             next_queue = Some(encoded);
         }
-
         if !rows.is_empty() {
             self.shared_patch(id, &[("updated_at", json!(crate::time::now_ms()))])?;
         }
-        self.commit_chat_write(id, tx)?;
-        if let Some(queue) = next_queue {
-            self.shared
-                .as_ref()
-                .unwrap()
-                .queues
-                .borrow_mut()
-                .insert(id, queue);
-        }
-        self.shared
-            .as_ref()
-            .unwrap()
-            .snapshots
-            .borrow_mut()
-            .insert(id, HistoryRevision::of(&next));
-        // The source appRequestId is the durable, transactional receipt.
-        Ok(())
+        Ok(next_queue)
     }
     pub(super) fn shared_reset_provider_id_if(
         &self,
@@ -1898,6 +2382,8 @@ impl Store {
     pub(super) fn shared_delete(&self, id: i64) -> Result<(), String> {
         self.shared_writable()?;
         let original = self.persisted_session_id(id)?;
+        let shared = self.shared.as_ref().unwrap();
+        let cache = ChatCacheRollback::new(shared);
         let tx = sql(self.conn.unchecked_transaction())?;
         for (table, column) in [
             ("session_reminders", "session_id"),
@@ -1917,22 +2403,19 @@ impl Store {
         // in step with the database keeps a current revision guard, so its
         // next save is not refused as an edit from another window.
         let mut in_step = Vec::new();
+        let mut touched_workers = Vec::new();
         for worker in self.transcript_workers(&original)? {
             let Some(handle) = self.resolve_existing_session_id(&worker) else {
                 continue;
             };
-            let guard = self
-                .shared
-                .as_ref()
-                .unwrap()
-                .snapshots
-                .borrow()
-                .get(&handle)
-                .copied();
-            if guard.is_some_and(|guard| {
-                self.shared_blocks(handle)
-                    .is_ok_and(|blocks| guard.matches(&blocks))
-            }) {
+            touched_workers.push(handle);
+            let guarded = shared.indexed_windows.borrow().contains_key(&handle)
+                || shared.snapshots.borrow().contains_key(&handle);
+            if guarded
+                && self
+                    .shared_blocks(handle)
+                    .is_ok_and(|blocks| self.shared_revision_matches(handle, &blocks))
+            {
                 in_step.push(handle);
             }
         }
@@ -1945,10 +2428,17 @@ impl Store {
             .conn
             .execute("DELETE FROM sessions WHERE id=?1", [original]))?;
         sql(tx.commit())?;
-        let shared = self.shared.as_ref().unwrap();
+        cache.keep();
         shared.snapshots.borrow_mut().extend(guards);
         shared.snapshots.borrow_mut().remove(&id);
         shared.windows.borrow_mut().remove(&id);
+        {
+            let mut indexed = shared.indexed_windows.borrow_mut();
+            indexed.remove(&id);
+            for handle in touched_workers {
+                indexed.remove(&handle);
+            }
+        }
         shared.numbered.borrow_mut().remove(&id);
         shared.queues.borrow_mut().remove(&id);
         shared.new_chats.borrow_mut().remove(&id);
@@ -2177,6 +2667,8 @@ impl Store {
         if previous.revision > state.revision {
             return Ok(());
         }
+        let shared = self.shared.as_ref().unwrap();
+        let cache = ChatCacheRollback::new(shared);
         let tx = sql(self.conn.unchecked_transaction())?;
         self.insert_new_chat(id)?;
         let fields = self.shared_field("queued_messages_json", "'[]'");
@@ -2221,15 +2713,7 @@ impl Store {
             ],
         )?;
         let mut blocks = self.shared_blocks(id)?;
-        if self
-            .shared
-            .as_ref()
-            .unwrap()
-            .snapshots
-            .borrow()
-            .get(&id)
-            .is_some_and(|old| !old.matches(&blocks))
-        {
+        if !self.shared_revision_matches(id, &blocks) {
             return Err("This conversation changed in another window. Reopen it before saving; its data was preserved.".into());
         }
 
@@ -2253,18 +2737,13 @@ impl Store {
         }
         self.shared_store_blocks(id, &blocks)?;
         self.commit_chat_write(id, tx)?;
-        self.shared
-            .as_ref()
-            .unwrap()
+        cache.keep();
+        shared
             .snapshots
             .borrow_mut()
             .insert(id, HistoryRevision::of(&blocks));
-        self.shared
-            .as_ref()
-            .unwrap()
-            .queues
-            .borrow_mut()
-            .insert(id, encode(&messages)?);
+        shared.indexed_windows.borrow_mut().remove(&id);
+        shared.queues.borrow_mut().insert(id, encode(&messages)?);
         self.shared_save_setting(&format!("follow-up:{id}"), &encode(state)?)
     }
 }
@@ -2305,6 +2784,32 @@ fn update_follow_up(value: &mut Value, message: &crate::follow_up::Message) {
 #[cfg(test)]
 thread_local! {
     static BLOB_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static BLOCK_JSON_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static AFTER_COMMIT: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+}
+
+/// Run `action` right after the next chat write commits, as another process
+/// that was waiting for the database would.
+#[cfg(test)]
+pub(super) fn after_next_commit(action: impl FnOnce() + 'static) {
+    AFTER_COMMIT.with(|slot| *slot.borrow_mut() = Some(Box::new(action)));
+}
+
+#[cfg(test)]
+fn after_commit() {
+    if let Some(action) = AFTER_COMMIT.with(|slot| slot.borrow_mut().take()) {
+        action();
+    }
+}
+
+#[cfg(test)]
+pub(super) fn reset_block_json_parses() {
+    BLOCK_JSON_PARSES.with(|count| count.set(0));
+}
+
+#[cfg(test)]
+pub(super) fn block_json_parses() -> usize {
+    BLOCK_JSON_PARSES.with(std::cell::Cell::get)
 }
 
 #[cfg(test)]
