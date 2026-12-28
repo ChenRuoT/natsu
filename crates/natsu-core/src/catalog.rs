@@ -7,9 +7,10 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     io::{BufRead, BufReader, Read, Write},
     process::{Command, Stdio},
-    sync::mpsc,
+    sync::{mpsc, Arc, Mutex, OnceLock},
     thread,
     time::{Duration, Instant},
 };
@@ -617,6 +618,41 @@ fn send(out: &mut impl Write, v: Value) -> Result<(), String> {
         .and_then(|_| out.flush())
         .map_err(|e| e.to_string())
 }
+fn codex_probe_lock(account: &crate::accounts::Profile) -> Arc<Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<crate::accounts::Profile, Arc<Mutex<()>>>>> =
+        OnceLock::new();
+    let mut locks = LOCKS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    locks.entry(account.clone()).or_default().clone()
+}
+
+fn with_codex_probe_guard<T>(
+    account: &crate::accounts::Profile,
+    run: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    if is_auth_in_progress(Kind::Codex, account) {
+        return Err("Codex sign-in is in progress".into());
+    }
+    let lock = codex_probe_lock(account);
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if is_auth_in_progress(Kind::Codex, account) {
+        return Err("Codex sign-in is in progress".into());
+    }
+    run()
+}
+
+fn json_rpc_error_message(error: &Value) -> String {
+    error
+        .get("message")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|message| !message.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| error.to_string())
+}
+
 /// Read-only account probes use the same bounded, supervised app-server transport.
 pub fn codex_request(
     account: &crate::accounts::Profile,
@@ -626,6 +662,20 @@ pub fn codex_request(
     query_provider(Kind::Codex, method, params, account).map(|value| value["result"].clone())
 }
 fn query_provider(
+    kind: Kind,
+    method: &str,
+    params: Value,
+    account: &crate::accounts::Profile,
+) -> Result<Value, String> {
+    if kind == Kind::Codex {
+        with_codex_probe_guard(account, || {
+            query_provider_inner(kind, method, params, account)
+        })
+    } else {
+        query_provider_inner(kind, method, params, account)
+    }
+}
+fn query_provider_inner(
     kind: Kind,
     method: &str,
     params: Value,
@@ -743,8 +793,8 @@ fn query_provider(
                     request_deadline = Instant::now() + Duration::from_secs(12);
                 }
                 if v["id"] == 2 {
-                    if v.get("error").is_some_and(|error| !error.is_null()) {
-                        return Err(v["error"].to_string());
+                    if let Some(error) = v.get("error").filter(|error| !error.is_null()) {
+                        return Err(json_rpc_error_message(error));
                     }
                     if method == "model/list" {
                         catalog_rows.extend(
@@ -872,5 +922,134 @@ mod tests {
         assert_eq!(rows[0].controls.len(), 2);
         assert_eq!(rows[0].controls[0].current, "false");
         assert_eq!(rows[0].controls[1].choices[1], ("1m".into(), "1M".into()));
+    }
+
+    #[test]
+    fn json_rpc_error_message_prefers_message_and_falls_back_to_raw_error() {
+        let with_message = json!({
+            "code": -32000,
+            "message": "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again."
+        });
+        assert_eq!(
+            json_rpc_error_message(&with_message),
+            "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again."
+        );
+
+        let missing_message = json!({"code": -32000, "data": "refresh_token_reused"});
+        assert_eq!(
+            json_rpc_error_message(&missing_message),
+            missing_message.to_string()
+        );
+
+        let blank_message = json!({"code": -32000, "message": "   "});
+        assert_eq!(
+            json_rpc_error_message(&blank_message),
+            blank_message.to_string()
+        );
+    }
+
+    #[test]
+    fn codex_probe_guard_serializes_same_profile_and_allows_other_profiles_in_parallel() {
+        use std::path::Path;
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Barrier,
+        };
+
+        let root = Path::new("/fixture-codex-probe-guard");
+        let profile_a = crate::accounts::Profile::new("probe-a", root);
+        let profile_b = crate::accounts::Profile::new("probe-b", root);
+
+        // Same profile: two concurrent probes must serialize (max concurrency == 1).
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+
+        let p1 = profile_a.clone();
+        let a1 = active.clone();
+        let m1 = max_active.clone();
+        let t1 = thread::spawn(move || {
+            with_codex_probe_guard(&p1, || {
+                let now = a1.fetch_add(1, Ordering::SeqCst) + 1;
+                m1.fetch_max(now, Ordering::SeqCst);
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                a1.fetch_sub(1, Ordering::SeqCst);
+                Ok("first")
+            })
+        });
+
+        entered_rx.recv().unwrap();
+
+        let p2 = profile_a.clone();
+        let a2 = active.clone();
+        let m2 = max_active.clone();
+        let t2 = thread::spawn(move || {
+            with_codex_probe_guard(&p2, || {
+                let now = a2.fetch_add(1, Ordering::SeqCst) + 1;
+                m2.fetch_max(now, Ordering::SeqCst);
+                a2.fetch_sub(1, Ordering::SeqCst);
+                Ok("second")
+            })
+        });
+
+        thread::sleep(Duration::from_millis(25));
+        assert_eq!(max_active.load(Ordering::SeqCst), 1);
+        release_tx.send(()).unwrap();
+
+        assert_eq!(t1.join().unwrap().unwrap(), "first");
+        assert_eq!(t2.join().unwrap().unwrap(), "second");
+        assert_eq!(max_active.load(Ordering::SeqCst), 1);
+
+        // Different profiles: probes must not block each other.
+        let barrier = Arc::new(Barrier::new(2));
+        let b1 = barrier.clone();
+        let pa = profile_a.clone();
+        let ta = thread::spawn(move || {
+            with_codex_probe_guard(&pa, || {
+                b1.wait();
+                Ok(())
+            })
+        });
+        let b2 = barrier.clone();
+        let pb = profile_b.clone();
+        let tb = thread::spawn(move || {
+            with_codex_probe_guard(&pb, || {
+                b2.wait();
+                Ok(())
+            })
+        });
+        ta.join().unwrap().unwrap();
+        tb.join().unwrap().unwrap();
+    }
+
+    #[test]
+    fn codex_probe_guard_skips_probes_while_auth_is_in_progress() {
+        use std::path::Path;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let root = Path::new("/fixture-codex-auth-skip");
+        let signing_in = crate::accounts::Profile::new("auth-a", root);
+        let other = crate::accounts::Profile::new("auth-b", root);
+
+        let _auth = begin_auth(Kind::Codex, &signing_in);
+        let ran = AtomicBool::new(false);
+        let err = with_codex_probe_guard(&signing_in, || {
+            ran.store(true, Ordering::SeqCst);
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(!ran.load(Ordering::SeqCst));
+        assert!(err.contains("sign-in is in progress"));
+
+        // Unrelated profile is unaffected by `signing_in`'s auth guard.
+        let other_ran = AtomicBool::new(false);
+        with_codex_probe_guard(&other, || {
+            other_ran.store(true, Ordering::SeqCst);
+            Ok(())
+        })
+        .unwrap();
+        assert!(other_ran.load(Ordering::SeqCst));
     }
 }
