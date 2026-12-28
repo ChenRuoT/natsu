@@ -1,6 +1,7 @@
 //! Native adapter of the original Tauri Inbox provider. Network parsing and secret-file formats remain identical.
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -258,8 +259,13 @@ fn jira_authorization(config: &JiraConfig) -> String {
     format!("Basic {encoded}")
 }
 
+fn jira_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build())
+}
+
 fn jira_get(config: &JiraConfig, path: &str) -> Result<Value, String> {
-    let agent = ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build();
+    let agent = jira_agent();
     let result = agent
         .get(&format!("{}{path}", config.site))
         .set("Authorization", &jira_authorization(config))
@@ -269,7 +275,7 @@ fn jira_get(config: &JiraConfig, path: &str) -> Result<Value, String> {
 }
 
 fn jira_post(config: &JiraConfig, path: &str, body: &Value) -> Result<Value, String> {
-    let agent = ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build();
+    let agent = jira_agent();
     let payload = serde_json::to_string(body).map_err(|error| error.to_string())?;
     let result = agent
         .post(&format!("{}{path}", config.site))
@@ -912,5 +918,15 @@ fn write_secret_file(path: &Path, value: &str) -> Result<(), String> {
     #[cfg(not(unix))]
     {
         fs::write(path, value).map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn jira_agent_reuses_shared_pool() {
+        assert!(std::ptr::eq(jira_agent(), jira_agent()));
     }
 }

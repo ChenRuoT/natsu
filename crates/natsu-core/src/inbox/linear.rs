@@ -2,6 +2,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -289,9 +290,14 @@ fn linear_authorization(token: &str) -> String {
         .to_string()
 }
 
+fn linear_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build())
+}
+
 fn graphql_with_token(token: &str, query: &str, variables: Value) -> Result<Value, String> {
     let authorization = linear_authorization(token);
-    let agent = ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build();
+    let agent = linear_agent();
     let payload = serde_json::to_string(&json!({ "query": query, "variables": variables }))
         .map_err(|error| error.to_string())?;
     let result = agent
@@ -691,5 +697,15 @@ fn write_secret_file(path: &std::path::Path, token: &str) -> Result<(), String> 
     #[cfg(not(unix))]
     {
         fs::write(path, token).map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linear_agent_reuses_shared_pool() {
+        assert!(std::ptr::eq(linear_agent(), linear_agent()));
     }
 }

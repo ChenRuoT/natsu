@@ -3,6 +3,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -182,6 +183,26 @@ pub fn azure_devops_list_work_items(
 ) -> Result<Vec<AzureDevOpsWorkItem>, String> {
     let config = require_config(&app)?;
     let repo = azure_devops_repo_for(&expand_home(&cwd), &config.url)?;
+    azure_devops_list_work_items_for(
+        &config,
+        &repo,
+        &kind,
+        assigned_to_me,
+        &state,
+        limit.unwrap_or(DEFAULT_LIMIT),
+    )
+}
+
+pub fn azure_devops_list_work_items_for_repo(
+    app: PathBuf,
+    repo: String,
+    kind: String,
+    assigned_to_me: bool,
+    state: String,
+    limit: Option<u32>,
+) -> Result<Vec<AzureDevOpsWorkItem>, String> {
+    let config = require_config(&app)?;
+    let repo = validate_repo(&repo)?;
     azure_devops_list_work_items_for(
         &config,
         &repo,
@@ -488,43 +509,38 @@ fn azure_list_prs_for(
     let repo = format!("{project}/{repo_name}");
     let reviewer = assigned_user_id.map(str::trim).filter(|id| !id.is_empty());
     if state.trim().eq_ignore_ascii_case("all") {
-        let mut active = azure_fetch_prs(
-            config,
-            project,
-            repo_name,
-            &repo,
-            "active",
-            limit * 2,
-            reviewer,
-        )?;
-        let mut completed = azure_fetch_prs(
-            config,
-            project,
-            repo_name,
-            &repo,
-            "completed",
-            limit * 2,
-            reviewer,
-        )?;
-        // Abandoned PRs surface through the "all" view too, like closed GitHub PRs.
-        let mut abandoned = azure_fetch_prs(
-            config,
-            project,
-            repo_name,
-            &repo,
-            "abandoned",
-            limit * 2,
-            reviewer,
-        )?;
-        let mut items = Vec::new();
-        items.append(&mut active);
-        items.append(&mut completed);
-        items.append(&mut abandoned);
-        items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-        items.truncate(limit as usize);
-        return Ok(items);
+        return azure_list_prs_all_with(limit, |status, fetch_limit| {
+            azure_fetch_prs(
+                config,
+                project,
+                repo_name,
+                &repo,
+                status,
+                fetch_limit,
+                reviewer,
+            )
+        });
     }
     azure_fetch_prs(config, project, repo_name, &repo, "active", limit, reviewer)
+}
+
+fn azure_list_prs_all_with(
+    limit: u32,
+    fetch: impl Fn(&str, u32) -> Result<Vec<AzureDevOpsWorkItem>, String> + Sync,
+) -> Result<Vec<AzureDevOpsWorkItem>, String> {
+    // Abandoned PRs surface through the "all" view too, like closed GitHub PRs.
+    let statuses = vec!["active", "completed", "abandoned"];
+    let fetch_limit = limit * 2;
+    let batches = super::try_map_bounded(statuses, super::MAX_CONCURRENT_REQUESTS, |status| {
+        fetch(status, fetch_limit)
+    })?;
+    let mut items = Vec::new();
+    for mut batch in batches {
+        items.append(&mut batch);
+    }
+    items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    items.truncate(limit as usize);
+    Ok(items)
 }
 
 fn azure_fetch_prs(
@@ -1591,11 +1607,14 @@ fn azure_current_user_id(config: &AzureDevOpsConfig) -> Result<String, String> {
     Ok(id)
 }
 
-fn azure_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout(HTTP_TIMEOUT)
-        .redirects(0)
-        .build()
+fn azure_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout(HTTP_TIMEOUT)
+            .redirects(0)
+            .build()
+    })
 }
 
 fn read_azure_response(
@@ -2040,4 +2059,86 @@ fn expand_home(input: &str) -> PathBuf {
             .join(rest);
     }
     PathBuf::from(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn pr_item(number: i64, state: &str, updated_at: &str) -> AzureDevOpsWorkItem {
+        AzureDevOpsWorkItem {
+            kind: "pr".into(),
+            number,
+            title: format!("PR #{number}"),
+            url: format!("https://dev.azure.com/org/proj/_git/repo/pullrequest/{number}"),
+            state: state.into(),
+            updated_at: updated_at.into(),
+            labels: vec![],
+            assignees: vec![],
+            draft: false,
+            repo: "proj/repo".into(),
+            attention_reason: String::new(),
+        }
+    }
+
+    #[test]
+    fn azure_agent_reuses_shared_pool() {
+        assert!(std::ptr::eq(azure_agent(), azure_agent()));
+    }
+
+    #[test]
+    fn azure_list_prs_all_fetches_statuses_concurrently_and_sorts_deterministically() {
+        let active = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let items = azure_list_prs_all_with(3, |status, fetch_limit| {
+            assert_eq!(fetch_limit, 6);
+            let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(35));
+            active.fetch_sub(1, Ordering::SeqCst);
+            Ok(match status {
+                "active" => vec![
+                    pr_item(1, "open", "2026-10-21T10:00:00Z"),
+                    pr_item(4, "open", "2026-10-21T13:00:00Z"),
+                ],
+                "completed" => vec![pr_item(2, "merged", "2026-10-21T12:00:00Z")],
+                "abandoned" => vec![pr_item(3, "closed", "2026-10-21T11:00:00Z")],
+                other => panic!("unexpected status {other}"),
+            })
+        })
+        .unwrap();
+        assert!(
+            peak.load(Ordering::SeqCst) >= 2,
+            "expected concurrent PR status fetches, peak was {}",
+            peak.load(Ordering::SeqCst)
+        );
+        assert_eq!(
+            items.iter().map(|i| i.number).collect::<Vec<_>>(),
+            vec![4, 2, 3]
+        );
+    }
+
+    #[test]
+    fn azure_devops_list_work_items_for_repo_rejects_invalid_repo_without_git_lookup() {
+        let dir = tempfile::tempdir().unwrap();
+        write_config(
+            dir.path(),
+            &AzureDevOpsConfig {
+                url: "https://dev.azure.com/myorg".into(),
+                token: "test-token".into(),
+            },
+        )
+        .unwrap();
+        let err = azure_devops_list_work_items_for_repo(
+            dir.path().to_path_buf(),
+            "not-a-valid-repo".into(),
+            "issue".into(),
+            false,
+            "open".into(),
+            Some(10),
+        )
+        .unwrap_err();
+        assert_eq!(err, "Invalid Azure DevOps repository");
+    }
 }

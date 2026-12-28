@@ -2,6 +2,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -160,6 +161,26 @@ pub fn gitlab_list_work_items(
 ) -> Result<Vec<GitlabWorkItem>, String> {
     let config = require_config(&app)?;
     let repo = gitlab_repo_for(&expand_home(&cwd), &config.url)?;
+    gitlab_list_work_items_for(
+        &config,
+        &repo,
+        &kind,
+        assigned_to_me,
+        &state,
+        limit.unwrap_or(DEFAULT_LIMIT),
+    )
+}
+
+pub fn gitlab_list_work_items_for_repo(
+    app: PathBuf,
+    repo: String,
+    kind: String,
+    assigned_to_me: bool,
+    state: String,
+    limit: Option<u32>,
+) -> Result<Vec<GitlabWorkItem>, String> {
+    let config = require_config(&app)?;
+    let repo = validate_repo(&repo)?;
     gitlab_list_work_items_for(
         &config,
         &repo,
@@ -796,11 +817,14 @@ fn gitlab_post_form(
     )
 }
 
-fn gitlab_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout(HTTP_TIMEOUT)
-        .redirects(0)
-        .build()
+fn gitlab_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::AgentBuilder::new()
+            .timeout(HTTP_TIMEOUT)
+            .redirects(0)
+            .build()
+    })
 }
 
 fn read_gitlab_response(
@@ -1086,4 +1110,37 @@ fn expand_home(input: &str) -> PathBuf {
             .join(rest);
     }
     PathBuf::from(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gitlab_agent_reuses_shared_pool() {
+        assert!(std::ptr::eq(gitlab_agent(), gitlab_agent()));
+    }
+
+    #[test]
+    fn gitlab_list_work_items_for_repo_rejects_invalid_repo_without_git_lookup() {
+        let dir = tempfile::tempdir().unwrap();
+        write_config(
+            dir.path(),
+            &GitlabConfig {
+                url: "https://gitlab.example.com".into(),
+                token: "test-token".into(),
+            },
+        )
+        .unwrap();
+        let err = gitlab_list_work_items_for_repo(
+            dir.path().to_path_buf(),
+            "../invalid".into(),
+            "issue".into(),
+            false,
+            "open".into(),
+            Some(10),
+        )
+        .unwrap_err();
+        assert_eq!(err, "Invalid GitLab project");
+    }
 }
