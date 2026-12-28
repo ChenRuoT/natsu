@@ -2,8 +2,8 @@ use super::*;
 use crate::popover::{Align, Anchor, popover};
 use gpui::{
     Animation, AnimationExt, AnyElement, ClipboardItem, CursorStyle, Div, FontWeight, Hsla,
-    MouseButton, Pixels, Role, SharedString, Stateful, Window, canvas, div, list, prelude::*, px,
-    rgb,
+    MouseButton, Pixels, Role, SharedString, Stateful, Toggled, Window, canvas, div, list,
+    prelude::*, px, rgb,
 };
 use natsu_core::i18n::{tr, tr_fmt};
 
@@ -2653,10 +2653,16 @@ impl Inbox {
             ]
             .into_iter()
             .map(|(name, label, description)| {
+                let selected = self.merge_action == name;
                 div()
                     .id(format!("inbox-merge-{name}"))
                     .role(Role::MenuItemRadio)
                     .aria_label(label)
+                    .aria_toggled(if selected {
+                        Toggled::True
+                    } else {
+                        Toggled::False
+                    })
                     .w_full()
                     .px(px(8.))
                     .py(px(8.))
@@ -2666,13 +2672,7 @@ impl Inbox {
                     .gap(px(8.))
                     .cursor_pointer()
                     .hover(|s| s.bg(content(0.08)))
-                    .child(div().mt(px(4.)).size(px(6.)).rounded_full().bg(
-                        if self.merge_action == name {
-                            accent_color()
-                        } else {
-                            content(0.2)
-                        },
-                    ))
+                    .child(crate::status_indicator::radio_indicator(selected, 12.).mt(px(2.)))
                     .child(
                         div()
                             .min_w_0()

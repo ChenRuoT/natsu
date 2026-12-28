@@ -1,7 +1,6 @@
 //! modeCommands.tsx's inline icon, tinted command name and first-line spacing.
 //! The editor keeps the original `/command` bytes for clipboard, IME and edits.
 use super::*;
-use natsu_core::i18n::tr;
 
 // A 1.5-em blank replaces the slash when shaping. Its byte mapping is shared by
 // hit testing, selection, caret movement and IME geometry; wrapped lines retain
@@ -115,8 +114,8 @@ impl Input {
     /// The compact composer in BtwSheet; Enter sends and Shift+Enter adds a line.
     pub(crate) fn side_question(cx: &mut Context<Self>) -> Self {
         let mut input = Self::new(cx);
-        input.label = tr("By-the-way question").into();
-        input.placeholder = tr("Ask a side question…").into();
+        input.label = super::LocalizedText::Key("By-the-way question");
+        input.placeholder = super::LocalizedText::Key("Ask a side question…");
         // `rows={1}`: the side composer has no workspace bar under it.
         input.min_height = 22.;
         input.height = 22.;
@@ -166,9 +165,9 @@ impl Input {
             );
         }
         let text = if self.content.is_empty() {
-            &self.placeholder
+            self.placeholder()
         } else {
-            &self.content
+            self.content.clone()
         };
         let layout = self.display_layout();
         let display = match layout.command {
@@ -176,7 +175,7 @@ impl Input {
                 format!("{ICON_SLOT}{}", &text[1..]).into()
             }
             Some(command) => format!("{ICON_SLOT}{} {text}", command.mode.name()).into(),
-            None => text.clone(),
+            None => text,
         };
         (layout.apply(display), layout)
     }

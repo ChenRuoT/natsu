@@ -335,6 +335,7 @@ Connect another computer using an SSH forward to the loopback port.`);
       { mode: 0o600 },
     );
     mobileRelay.start();
+    engine.fillSummaries();
     process.once("SIGTERM", () => {
       void stop();
     });

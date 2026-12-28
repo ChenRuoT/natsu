@@ -115,9 +115,9 @@ impl WorkspaceTabs {
 
 pub(super) fn session_search(cx: &mut Context<Shell>) -> Entity<input::Input> {
     cx.new(|cx| {
-        let mut input = input::Input::field(
-            tr("Search conversations"),
-            tr("Search conversations..."),
+        let mut input = input::Input::localized_field(
+            "Search conversations",
+            "Search conversations...",
             content(0.35),
             cx,
         );

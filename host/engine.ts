@@ -258,6 +258,9 @@ export function parseCommand(input: unknown): HostCommand {
   throw new Error("Unsupported command");
 }
 
+const FILL_MS = 20;
+const FILL_PAUSE_MS = 20;
+
 export class HostEngine {
   /** Told once a turn has ended and its session is saved. */
   readonly settledTurns = new Set<
@@ -284,6 +287,7 @@ export class HostEngine {
   >();
   private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private closing = false;
+  private fillTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     readonly store: HostStore,
@@ -292,8 +296,10 @@ export class HostEngine {
   ) {
     // Provider dispatch is not transactional with SQLite. Never replay a send
     // automatically after a crash; its external effects may already exist.
-    for (const value of store.sessions()) {
-      if (value.status === "running") {
+    for (const session of store.recovery()) {
+      if (session.status === "running") {
+        const value = store.readable(session.id);
+        if (!value) continue;
         this.save(
           this.settled(
             value,
@@ -304,13 +310,29 @@ export class HostEngine {
           { type: "interrupted" },
         );
       }
-      if (value.session.providerSessionId)
-        this.provider(value.session.harness).bind(
-          value.session.id,
-          value.session.providerSessionId,
-          value.session.cwd,
+      if (session.providerSessionId)
+        this.provider(session.harness).bind(
+          session.id,
+          session.providerSessionId,
+          session.cwd,
         );
     }
+  }
+
+  /** Completes the summaries an older host left, in short steps between which
+   * requests are answered. Start it once the host is listening. */
+  fillSummaries(): void {
+    if (this.closing) return;
+    this.fillTimer = setTimeout(() => {
+      try {
+        if (this.store.fillSummaries(FILL_MS)) this.fillSummaries();
+      } catch (error) {
+        console.error(
+          "Could not update session summaries; the next start tries again:",
+          error instanceof Error ? error.message : "unknown error",
+        );
+      }
+    }, FILL_PAUSE_MS);
   }
 
   async openProject(path: string) {
@@ -1051,6 +1073,7 @@ export class HostEngine {
 
   async close(): Promise<void> {
     this.closing = true;
+    clearTimeout(this.fillTimer);
     for (const timer of this.retryTimers.values()) clearTimeout(timer);
     this.retryTimers.clear();
     await Promise.all(
