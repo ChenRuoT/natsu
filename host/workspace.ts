@@ -19,7 +19,9 @@ import type {
 import type {
   GitChangedFile,
   GitDiffIndex,
+  GitDiskVersion,
   GitFileDiff,
+  GitFileDiffVersion,
 } from "./shared/platform/workspaceTypes";
 
 const exec = promisify(execFile);
@@ -729,6 +731,120 @@ async function gitBlob(root: string, spec: string) {
       tooLarge: String(error).includes("maxBuffer"),
     };
   }
+}
+
+const NS_PER_SEC = 1_000_000_000n;
+
+function splitUnixNs(ns: bigint): [number, number] {
+  let sec = ns / NS_PER_SEC;
+  let nsec = ns % NS_PER_SEC;
+  if (nsec < 0n) {
+    sec -= 1n;
+    nsec += NS_PER_SEC;
+  }
+  return [Number(sec), Number(nsec)];
+}
+
+async function statDiskVersion(
+  filePath: string,
+): Promise<GitDiskVersion | null> {
+  try {
+    const info = await stat(filePath, { bigint: true });
+    const disk: GitDiskVersion = {
+      len: Number(info.size),
+      modifiedNs: info.mtimeNs.toString(),
+      createdNs: info.birthtimeNs > 0n ? info.birthtimeNs.toString() : null,
+    };
+    if (process.platform !== "win32") {
+      const [ctime, ctimeNsec] = splitUnixNs(info.ctimeNs);
+      disk.dev = Number(info.dev);
+      disk.ino = Number(info.ino);
+      disk.ctime = ctime;
+      disk.ctimeNsec = ctimeNsec;
+    }
+    return disk;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
+    throw error;
+  }
+}
+
+export async function hostFileDiffVersions(
+  root: string,
+  head: unknown,
+  files: unknown,
+): Promise<Record<string, GitFileDiffVersion>> {
+  if (head != null && typeof head !== "string")
+    throw new Error("Invalid HEAD revision");
+  if (!Array.isArray(files)) throw new Error("Invalid file list");
+
+  const entries: Array<{
+    relative: string;
+    normalized: string;
+    absPath: string;
+    staged: boolean;
+    unstaged: boolean;
+  }> = [];
+  for (const item of files) {
+    if (!item || typeof item !== "object" || Array.isArray(item))
+      throw new Error("Invalid file entry");
+    const record = item as Record<string, unknown>;
+    if (typeof record.relative !== "string")
+      throw new Error("Invalid workspace path");
+    const absPath = workspacePath(root, record.relative);
+    const normalized = relative(root, absPath).split(sep).join("/");
+    entries.push({
+      relative: record.relative,
+      normalized,
+      absPath,
+      staged: record.staged === true,
+      unstaged: record.unstaged === true,
+    });
+  }
+  if (entries.length === 0) return {};
+
+  const listing = await git(
+    root,
+    ["ls-files", "--stage", "-z", "--", "."],
+    16 * 1024 * 1024,
+  );
+  const index = new Map<string, string>();
+  for (const record of listing.split("\0")) {
+    const tab = record.indexOf("\t");
+    if (tab === -1) continue;
+    const version = record.slice(0, tab);
+    const path = record.slice(tab + 1);
+    index.set(path, `${index.get(path) ?? ""}${version}\n`);
+  }
+
+  const normalizedHead = head ?? null;
+  const unstagedDisk = await Promise.all(
+    entries.map((entry) =>
+      entry.unstaged ? statDiskVersion(entry.absPath) : Promise.resolve(null),
+    ),
+  );
+
+  const versions: Record<string, GitFileDiffVersion> = {};
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const indexed = index.get(entry.normalized) ?? "";
+    if (entry.staged) {
+      versions[`staged:${entry.relative}`] = {
+        index: indexed,
+        head: normalizedHead,
+        disk: null,
+      };
+    }
+    if (entry.unstaged) {
+      versions[`unstaged:${entry.relative}`] = {
+        index: indexed,
+        head: null,
+        disk: unstagedDisk[i],
+      };
+    }
+  }
+  return versions;
 }
 
 export async function hostFileDiff(

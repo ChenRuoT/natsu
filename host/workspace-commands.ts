@@ -39,6 +39,7 @@ import {
   createHostPath,
   existingPath,
   hostFileDiff,
+  hostFileDiffVersions,
   hostGitAction,
   hostGitIndex,
   indexHostFiles,
@@ -70,6 +71,7 @@ export const WORKSPACE_COMMANDS = [
   "git_diff_files",
   "git_diff_stats",
   "git_file_diff",
+  "git_file_diff_versions",
   "git_stage_contents",
   "git_stage_file",
   "git_unstage_file",
@@ -175,6 +177,8 @@ export class WorkspaceCommands {
         }));
       case "git_file_diff":
         return this.gitFileDiff(input.cwd, input.relative, input.staged);
+      case "git_file_diff_versions":
+        return this.gitFileDiffVersions(input.cwd, input.head, input.files);
       case "git_stage_contents":
         return this.gitAction(
           input.cwd,
@@ -547,6 +551,14 @@ export class WorkspaceCommands {
 
   private async gitFileDiff(cwd: unknown, relative: unknown, staged: unknown) {
     return hostFileDiff(await this.gitRoot(cwd), relative, staged === true);
+  }
+
+  private async gitFileDiffVersions(
+    cwd: unknown,
+    head: unknown,
+    files: unknown,
+  ) {
+    return hostFileDiffVersions(await this.gitRoot(cwd), head, files);
   }
 
   private async gitAction(

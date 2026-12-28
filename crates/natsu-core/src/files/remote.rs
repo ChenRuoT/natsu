@@ -22,6 +22,19 @@ pub fn run_remote_command(command: &str, args: Value) -> Result<Value, String> {
     })
 }
 
+#[cfg(test)]
+pub(crate) fn run_with(
+    command: &str,
+    args: Value,
+    request: impl FnOnce(&str, Value) -> Result<Value, String>,
+) -> Result<Value, String> {
+    let (environment, args) = host_arguments(command, args)?;
+    let result =
+        request(&environment, json!({"command":command,"args":args})).map_err(workspace_error)?;
+    Ok(client_result(command, &environment, &args, result))
+}
+
+#[cfg(not(test))]
 fn run_with(
     command: &str,
     args: Value,
@@ -73,6 +86,7 @@ fn host_arguments(command: &str, args: Value) -> Result<(String, Value), String>
             | "git_diff_files"
             | "git_diff_stats"
             | "git_file_diff"
+            | "git_file_diff_versions"
             | "git_stage_contents"
             | "git_stage_file"
             | "git_unstage_file"
@@ -314,5 +328,39 @@ mod tests {
             )["worktrees"][0]["path"],
             "remote://linux/trees/one"
         );
+    }
+
+    #[test]
+    fn routes_git_file_diff_versions_and_maps_unsupported_command_to_outdated() {
+        let payload = json!({
+            "cwd": "remote://linux/home/code",
+            "head": "abc123",
+            "files": [{"relative": "src/a.rs", "staged": true, "unstaged": true}],
+        });
+        let result = run_with("git_file_diff_versions", payload.clone(), |env, params| {
+            assert_eq!(env, "linux");
+            assert_eq!(
+                params,
+                json!({
+                    "command": "git_file_diff_versions",
+                    "args": {
+                        "cwd": "/home/code",
+                        "head": "abc123",
+                        "files": [{"relative": "src/a.rs", "staged": true, "unstaged": true}],
+                    }
+                })
+            );
+            Ok(json!({
+                "staged:src/a.rs": {"index": "100644 deadbeef 0\n", "head": "abc123", "disk": null}
+            }))
+        })
+        .unwrap();
+        assert_eq!(result["staged:src/a.rs"]["head"], "abc123");
+
+        let error = run_with("git_file_diff_versions", payload, |_, _| {
+            Err("Unsupported workspace command".into())
+        })
+        .unwrap_err();
+        assert_eq!(error, OUTDATED);
     }
 }

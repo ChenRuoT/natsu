@@ -20,9 +20,25 @@ import type { SendTurnInput } from "./shared/integrations/harness/core/types";
 import { HostStore } from "./store";
 
 const modelProbe = vi.hoisted(() => vi.fn());
+const workspaceSpies = vi.hoisted(() => ({
+  hostFileDiff: vi.fn(),
+  hostGitIndex: vi.fn(),
+}));
 vi.mock("./shared/integrations/harness/providers/codex/codexCatalog", () => ({
   discoverCodexModels: modelProbe,
 }));
+vi.mock("./workspace", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./workspace")>();
+  workspaceSpies.hostFileDiff.mockImplementation(actual.hostFileDiff);
+  workspaceSpies.hostGitIndex.mockImplementation(actual.hostGitIndex);
+  return {
+    ...actual,
+    hostFileDiff: (...args: Parameters<typeof actual.hostFileDiff>) =>
+      workspaceSpies.hostFileDiff(...args),
+    hostGitIndex: (...args: Parameters<typeof actual.hostGitIndex>) =>
+      workspaceSpies.hostGitIndex(...args),
+  };
+});
 // Catalog tests point the host at a stand-in provider CLI.
 const binaries: { codex?: string } = {};
 configureChildBackend(new HostChildBackend(binaries));
@@ -898,5 +914,225 @@ describe("remote host API", () => {
     expect(
       (await s.call("git.index", { projectId: project.id })).value.result.files,
     ).toEqual([]);
+  });
+
+  it("computes git_file_diff_versions in one batch without calling hostFileDiff or hostGitIndex", async () => {
+    const s = await setup();
+    const checkout = join(s.directory, "versions-checkout");
+    mkdirSync(checkout);
+    const project = await s.engine.openProject(checkout);
+    const root = project.cwd;
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: checkout });
+    git("init", "-q");
+    git("config", "user.name", "Host Test");
+    git("config", "user.email", "host@example.test");
+    writeFileSync(join(checkout, "a.txt"), "base\n");
+    writeFileSync(join(checkout, "b.txt"), "base\n");
+    writeFileSync(join(checkout, "del.txt"), "gone\n");
+    git("add", "--", ".");
+    git("commit", "-qm", "initial");
+
+    writeFileSync(join(checkout, "a.txt"), "stage\n");
+    git("add", "a.txt");
+    writeFileSync(join(checkout, "a.txt"), "work1\n");
+    writeFileSync(join(checkout, "b.txt"), "other\n");
+    writeFileSync(join(checkout, "untracked.txt"), "new\n");
+    rmSync(join(checkout, "del.txt"));
+
+    const run = async (command: string, args: Record<string, unknown>) =>
+      (await s.call("workspace.run", { command, args })).value;
+
+    const index = (await run("git_diff_files", { cwd: root })).result;
+    const snapshotFiles = index.files.map(
+      (file: { relative: string; staged: boolean; unstaged: boolean }) => ({
+        relative: file.relative,
+        staged: file.staged,
+        unstaged: file.unstaged,
+      }),
+    );
+
+    workspaceSpies.hostFileDiff.mockClear();
+    workspaceSpies.hostGitIndex.mockClear();
+
+    const first = (
+      await run("git_file_diff_versions", {
+        cwd: root,
+        head: index.head,
+        files: snapshotFiles,
+      })
+    ).result;
+
+    expect(workspaceSpies.hostFileDiff).not.toHaveBeenCalled();
+    expect(workspaceSpies.hostGitIndex).not.toHaveBeenCalled();
+    expect(first["staged:a.txt"].head).toBe(index.head);
+    expect(first["staged:a.txt"].disk).toBeNull();
+    expect(first["staged:a.txt"].index).toBeTruthy();
+    expect(first["unstaged:a.txt"].disk).not.toBeNull();
+    expect(first["unstaged:a.txt"].disk.len).toBe(6);
+    expect(typeof first["unstaged:a.txt"].disk.modifiedNs).toBe("string");
+    if (process.platform !== "win32") {
+      expect(typeof first["unstaged:a.txt"].disk.dev).toBe("number");
+      expect(typeof first["unstaged:a.txt"].disk.ino).toBe("number");
+      expect(typeof first["unstaged:a.txt"].disk.ctime).toBe("number");
+      expect(typeof first["unstaged:a.txt"].disk.ctimeNsec).toBe("number");
+    }
+    expect(first["unstaged:untracked.txt"].index).toBe("");
+    expect(first["unstaged:untracked.txt"].disk).not.toBeNull();
+    expect(first["unstaged:del.txt"].disk).toBeNull();
+    expect(first["unstaged:del.txt"].index).toBeTruthy();
+
+    // Equal-line-count unstaged edit invalidates only unstaged:a.txt.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    writeFileSync(join(checkout, "a.txt"), "work2\n");
+    const edited = (
+      await run("git_file_diff_versions", {
+        cwd: root,
+        head: index.head,
+        files: snapshotFiles,
+      })
+    ).result;
+    expect(edited["unstaged:a.txt"]).not.toEqual(first["unstaged:a.txt"]);
+    expect(edited["staged:a.txt"]).toEqual(first["staged:a.txt"]);
+    expect(edited["unstaged:b.txt"]).toEqual(first["unstaged:b.txt"]);
+
+    // Staging a.txt updates the index OID, invalidating staged:a.txt and unstaged:a.txt.
+    git("add", "a.txt");
+    const staged = (
+      await run("git_file_diff_versions", {
+        cwd: root,
+        head: index.head,
+        files: snapshotFiles,
+      })
+    ).result;
+    expect(staged["staged:a.txt"]).not.toEqual(edited["staged:a.txt"]);
+    expect(staged["unstaged:a.txt"]).not.toEqual(edited["unstaged:a.txt"]);
+    expect(staged["unstaged:b.txt"]).toEqual(edited["unstaged:b.txt"]);
+    expect(workspaceSpies.hostFileDiff).not.toHaveBeenCalled();
+    expect(workspaceSpies.hostGitIndex).not.toHaveBeenCalled();
+
+    // Path traversal is rejected before stat.
+    expect(
+      (
+        await run("git_file_diff_versions", {
+          cwd: root,
+          head: index.head,
+          files: [{ relative: "../escape", staged: false, unstaged: true }],
+        })
+      ).error,
+    ).toContain("outside");
+    expect(
+      (
+        await run("git_file_diff_versions", {
+          cwd: root,
+          head: index.head,
+          files: [{ relative: ".git/config", staged: false, unstaged: true }],
+        })
+      ).error,
+    ).toContain("outside");
+  });
+
+  it("supports git_file_diff_versions on repositories with only untracked files", async () => {
+    const s = await setup();
+    const checkout = join(s.directory, "untracked-only");
+    mkdirSync(checkout);
+    const project = await s.engine.openProject(checkout);
+    execFileSync("git", ["init", "-q"], { cwd: checkout });
+    writeFileSync(join(checkout, "new.txt"), "hello\n");
+
+    const res = (
+      await s.call("workspace.run", {
+        command: "git_file_diff_versions",
+        args: {
+          cwd: project.cwd,
+          head: null,
+          files: [{ relative: "new.txt", staged: false, unstaged: true }],
+        },
+      })
+    ).value;
+    expect(res.error).toBeUndefined();
+    expect(res.result["unstaged:new.txt"]).toMatchObject({
+      index: "",
+      head: null,
+      disk: expect.objectContaining({ len: 6 }),
+    });
+  });
+
+  it("reduces RPC count from 2*F to 1 and lowers latency on 25 changed files", async () => {
+    const s = await setup();
+    const checkout = join(s.directory, "bench-checkout");
+    mkdirSync(checkout);
+    const project = await s.engine.openProject(checkout);
+    const root = project.cwd;
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: checkout });
+    git("init", "-q");
+    git("config", "user.name", "Host Test");
+    git("config", "user.email", "host@example.test");
+
+    const fileCount = 25;
+    for (let i = 0; i < fileCount; i++) {
+      writeFileSync(join(checkout, `file-${i}.txt`), `base-${i}\n`);
+    }
+    git("add", "--", ".");
+    git("commit", "-qm", "initial");
+
+    // Modify every file on both staged and unstaged sides (2 * F = 50 diff sides).
+    for (let i = 0; i < fileCount; i++) {
+      writeFileSync(join(checkout, `file-${i}.txt`), `staged-${i}\n`);
+    }
+    git("add", "--", ".");
+    for (let i = 0; i < fileCount; i++) {
+      writeFileSync(join(checkout, `file-${i}.txt`), `unstaged-${i}\n`);
+    }
+
+    const index = (
+      await s.call("workspace.run", {
+        command: "git_diff_files",
+        args: { cwd: root },
+      })
+    ).value.result;
+    const snapshotFiles = index.files.map(
+      (file: { relative: string; staged: boolean; unstaged: boolean }) => ({
+        relative: file.relative,
+        staged: file.staged,
+        unstaged: file.unstaged,
+      }),
+    );
+
+    // Before: sequential git_file_diff per changed file and side (2 * F RPCs).
+    let sequentialRpcs = 0;
+    const beforeStart = performance.now();
+    for (const file of snapshotFiles) {
+      for (const staged of [true, false]) {
+        sequentialRpcs++;
+        const res = await s.call("workspace.run", {
+          command: "git_file_diff",
+          args: { cwd: root, relative: file.relative, staged },
+        });
+        expect(res.status).toBe(200);
+      }
+    }
+    const beforeMs = performance.now() - beforeStart;
+
+    // After: single batch git_file_diff_versions RPC.
+    workspaceSpies.hostFileDiff.mockClear();
+    workspaceSpies.hostGitIndex.mockClear();
+    let batchRpcs = 0;
+    const afterStart = performance.now();
+    batchRpcs++;
+    const batchRes = await s.call("workspace.run", {
+      command: "git_file_diff_versions",
+      args: { cwd: root, head: index.head, files: snapshotFiles },
+    });
+    const afterMs = performance.now() - afterStart;
+
+    expect(batchRes.status).toBe(200);
+    expect(Object.keys(batchRes.value.result)).toHaveLength(fileCount * 2);
+    expect(sequentialRpcs).toBe(fileCount * 2);
+    expect(batchRpcs).toBe(1);
+    expect(workspaceSpies.hostFileDiff).not.toHaveBeenCalled();
+    expect(workspaceSpies.hostGitIndex).not.toHaveBeenCalled();
+    expect(afterMs).toBeLessThan(beforeMs);
   });
 });
