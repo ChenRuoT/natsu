@@ -32,6 +32,26 @@ impl List {
             limit,
         )?)
     }
+    fn read_with(
+        mut self,
+        fetch: impl FnOnce(&List, u32) -> Result<Vec<Item>, String>,
+    ) -> Result<(Vec<Item>, Option<List>), String> {
+        // Probe one row beyond the boundary so an exactly full last page
+        // does not retain a misleading "more" button.
+        let mut rows = fetch(&self, self.limit.saturating_add(1))?;
+        for row in &mut rows {
+            row.provider = "github".into();
+            row.project_path = self.project.to_string_lossy().into_owned();
+        }
+        let next = if rows.len() > self.limit as usize {
+            rows.truncate(self.limit as usize);
+            self.limit = self.limit.saturating_add(100);
+            Some(self)
+        } else {
+            None
+        };
+        Ok((rows, next))
+    }
 }
 
 /// Older rows are display-only. The notification tracker and badge count
@@ -43,43 +63,57 @@ pub struct GitHubPages {
 }
 
 impl GitHubPages {
-    pub(super) fn first(
+    pub(super) fn first_all(
         &mut self,
-        project: &Path,
-        repo: &str,
-        kind: &str,
+        checkouts: &[(&PathBuf, String)],
         filters: &Filters,
         limit: u32,
     ) -> Result<Vec<Item>, String> {
-        self.read(
-            List {
-                project: project.into(),
-                repo: repo.into(),
-                kind: kind.into(),
-                assigned: filters.assigned_to_me,
-                state: filters.fetch_state().into(),
-                limit,
-            },
-            List::fetch,
-        )
+        self.first_all_with(checkouts, filters, limit, List::fetch)
+    }
+
+    fn first_all_with(
+        &mut self,
+        checkouts: &[(&PathBuf, String)],
+        filters: &Filters,
+        limit: u32,
+        fetch: impl Fn(&List, u32) -> Result<Vec<Item>, String> + Sync,
+    ) -> Result<Vec<Item>, String> {
+        let mut lists = Vec::with_capacity(checkouts.len() * 2);
+        let state = filters.fetch_state();
+        for (project, repo) in checkouts {
+            for kind in ["issue", "pr"] {
+                lists.push(List {
+                    project: (*project).clone(),
+                    repo: repo.clone(),
+                    kind: kind.into(),
+                    assigned: filters.assigned_to_me,
+                    state: state.into(),
+                    limit,
+                });
+            }
+        }
+        let results = try_map_bounded(lists, MAX_CONCURRENT_REQUESTS, |list| {
+            list.read_with(&fetch)
+        })?;
+        let mut items = Vec::new();
+        for (rows, next) in results {
+            items.extend(rows);
+            if let Some(next) = next {
+                self.more.push(next);
+            }
+        }
+        Ok(items)
     }
 
     fn read(
         &mut self,
-        mut list: List,
+        list: List,
         fetch: impl FnOnce(&List, u32) -> Result<Vec<Item>, String>,
     ) -> Result<Vec<Item>, String> {
-        // Probe one row beyond the boundary so an exactly full last page
-        // does not retain a misleading "more" button.
-        let mut rows = fetch(&list, list.limit.saturating_add(1))?;
-        for row in &mut rows {
-            row.provider = "github".into();
-            row.project_path = list.project.to_string_lossy().into_owned();
-        }
-        if rows.len() > list.limit as usize {
-            rows.truncate(list.limit as usize);
-            list.limit = list.limit.saturating_add(100);
-            self.more.push(list);
+        let (rows, next) = list.read_with(fetch)?;
+        if let Some(next) = next {
+            self.more.push(next);
         }
         Ok(rows)
     }
@@ -251,5 +285,85 @@ mod tests {
         let mut last = GitHubPages::default();
         assert_eq!(last.read(exact, rows).unwrap().len(), 41);
         assert!(!last.has_more(&Filters::default()));
+    }
+
+    #[test]
+    fn first_all_fetches_concurrently_within_cap_and_matches_sequential() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        let projects: Vec<PathBuf> = (0..3)
+            .map(|i| PathBuf::from(format!("/work/app-{i}")))
+            .collect();
+        let checkouts: Vec<(&PathBuf, String)> = projects
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p, format!("org/app-{i}")))
+            .collect();
+        let filters = Filters {
+            status: StatusFilter {
+                open: true,
+                ..Default::default()
+            },
+            assigned_to_me: true,
+            ..Default::default()
+        };
+
+        let mut sequential_pages = GitHubPages::default();
+        let mut sequential_items = Vec::new();
+        for (project, repo) in &checkouts {
+            for kind in ["issue", "pr"] {
+                sequential_items.extend(
+                    sequential_pages
+                        .read(
+                            List {
+                                project: (*project).clone(),
+                                repo: repo.clone(),
+                                kind: kind.into(),
+                                assigned: filters.assigned_to_me,
+                                state: filters.fetch_state().into(),
+                                limit: 40,
+                            },
+                            rows,
+                        )
+                        .unwrap(),
+                );
+            }
+        }
+
+        let active = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let mut concurrent_pages = GitHubPages::default();
+        let concurrent_items = concurrent_pages
+            .first_all_with(&checkouts, &filters, 40, |list, limit| {
+                let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                peak.fetch_max(now, Ordering::SeqCst);
+                std::thread::sleep(Duration::from_millis(30));
+                active.fetch_sub(1, Ordering::SeqCst);
+                rows(list, limit)
+            })
+            .unwrap();
+
+        let observed_peak = peak.load(Ordering::SeqCst);
+        assert!(
+            observed_peak >= 2,
+            "expected concurrent GitHub fetches, peak was {observed_peak}"
+        );
+        assert!(
+            observed_peak <= MAX_CONCURRENT_REQUESTS,
+            "peak concurrency {observed_peak} exceeded cap {MAX_CONCURRENT_REQUESTS}"
+        );
+        assert_eq!(concurrent_items, sequential_items);
+        assert_eq!(concurrent_pages.more.len(), sequential_pages.more.len());
+        for (left, right) in concurrent_pages
+            .more
+            .iter()
+            .zip(sequential_pages.more.iter())
+        {
+            assert_eq!(
+                (&left.project, &left.repo, &left.kind, left.limit),
+                (&right.project, &right.repo, &right.kind, right.limit)
+            );
+        }
     }
 }
