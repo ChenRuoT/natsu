@@ -1060,11 +1060,16 @@ mod tests {
         // Work the agent is still doing in the foreground is not background.
         assert_eq!(tick(&mut p), None);
 
-        p.frame(
-            json!({"type":"result","result":"Started it."}),
-            &mut Vec::new(),
-        )
-        .unwrap();
+        let result_events = p
+            .frame(
+                json!({"type":"result","result":"Started it."}),
+                &mut Vec::new(),
+            )
+            .unwrap();
+        assert!(
+            result_events.contains(&Event::Yielded(true)),
+            "yielding with background tasks must emit Event::Yielded(true)"
+        );
         let tasks = tick(&mut p).unwrap();
         assert_eq!(tasks.len(), 2);
         assert_eq!(tasks[0].description, "Start dev server");
@@ -1077,6 +1082,17 @@ mod tests {
         assert_eq!(
             tasks.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
             ["dev"]
+        );
+
+        let wake_events = p
+            .frame(
+                json!({"type":"stream_event","event":{"type":"message_start"}}),
+                &mut Vec::new(),
+            )
+            .unwrap();
+        assert!(
+            wake_events.contains(&Event::Yielded(false)),
+            "waking up for a follow-up must emit Event::Yielded(false)"
         );
 
         p.frame(
