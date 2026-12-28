@@ -2669,11 +2669,8 @@ impl Conversation {
             tr("No prior summary — your next message will include the switch reason only.")
                 .to_owned()
         } else {
-            let mut lines = brief.lines().take(3).collect::<Vec<_>>().join("\n");
-            if brief.lines().count() > 3 {
-                lines.push('…');
-            }
-            lines
+            // All of it, as it is sent; a long one scrolls.
+            brief.to_owned()
         };
         div()
             .id("handoff-preview-card")
@@ -2757,7 +2754,10 @@ impl Conversation {
                     .into_any_element()
             } else {
                 div()
+                    .id("handoff-brief-preview")
                     .debug_selector(|| "handoff-brief-preview".into())
+                    .max_h(px(112.))
+                    .overflow_y_scroll()
                     .text_size(px(11.5))
                     .line_height(px(16.))
                     .text_color(if brief.is_empty() {
@@ -5608,7 +5608,9 @@ mod menu_tests {
         visual.refresh().unwrap();
         assert!(visual.debug_bounds("handoff-preview-card").is_some());
         assert!(visual.debug_bounds("handoff-reason-badge").is_some());
-        assert!(visual.debug_bounds("handoff-brief-preview").is_some());
+        // Heading, request, a blank line and the progress: none is cut off.
+        let preview = visual.debug_bounds("handoff-brief-preview").unwrap();
+        assert!(preview.size.height >= px(4. * 16.), "{preview:?}");
         assert!(visual.debug_bounds("handoff-brief-editor").is_none());
 
         // Toggle inline editor and edit the handoff brief.
