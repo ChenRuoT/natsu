@@ -249,7 +249,7 @@ pub(crate) fn overlay(
 }
 
 /// The action returns 0, cancellation returns 1, in every language.
-pub(crate) fn confirm_buttons(action: &'static str) -> [PromptButton; 2] {
+pub(crate) fn confirm_buttons(action: impl Into<SharedString>) -> [PromptButton; 2] {
     [
         PromptButton::new(action),
         PromptButton::cancel(natsu_core::i18n::tr("Cancel")),
@@ -273,6 +273,7 @@ pub(crate) fn prompt_builder(
         detail: detail.map(|d| d.to_owned().into()),
         actions: actions.to_vec(),
         focus: cx.focus_handle(),
+        buttons: actions.iter().map(|_| cx.focus_handle()).collect(),
     });
     handle.with_view(view, window, cx)
 }
@@ -283,11 +284,18 @@ pub(crate) struct Prompt {
     detail: Option<SharedString>,
     actions: Vec<PromptButton>,
     focus: FocusHandle,
+    /// One per action, for Tab and Return.
+    buttons: Vec<FocusHandle>,
 }
 impl EventEmitter<PromptResponse> for Prompt {}
 impl Focusable for Prompt {
+    /// What has the focus when the prompt opens: Cancel, when an answer would
+    /// destroy something.
     fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+        self.cancel()
+            .filter(|_| self.destructive())
+            .map_or(&self.focus, |ix| &self.buttons[ix])
+            .clone()
     }
 }
 impl Prompt {
@@ -307,10 +315,45 @@ impl Prompt {
         // Critical confirmations use the danger style, single-button alerts do not.
         self.level == PromptLevel::Critical && self.actions.len() > 1
     }
-    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    /// The answers from left to right: Cancel first, the default one last.
+    fn order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.actions.len()).collect();
+        order.sort_by_key(|ix| (!self.actions[*ix].is_cancel(), std::cmp::Reverse(*ix)));
+        order
+    }
+    /// Moves the focus along the buttons, and never out of the prompt.
+    fn focus_button(&self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let order = self.order();
+        let len = order.len();
+        if len == 0 {
+            return;
+        }
+        let at = order
+            .iter()
+            .position(|ix| self.buttons[*ix].is_focused(window));
+        let next = match (at, back) {
+            (Some(at), false) => (at + 1) % len,
+            (Some(at), true) => (at + len - 1) % len,
+            (None, false) => 0,
+            (None, true) => len - 1,
+        };
+        window.focus(&self.buttons[order[next]], cx);
+        cx.notify();
+    }
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let choice = match event.keystroke.key.as_str() {
             "escape" => self.cancel(),
-            "enter" => self.default(),
+            // Return presses the focused button. Without one it gives the
+            // default answer, but never one that destroys something.
+            "enter" => self
+                .buttons
+                .iter()
+                .position(|button| button.is_focused(window))
+                .or_else(|| self.default().filter(|_| !self.destructive())),
+            "tab" => {
+                self.focus_button(event.keystroke.modifiers.shift, window, cx);
+                None
+            }
             _ => return,
         };
         cx.stop_propagation();
@@ -322,10 +365,7 @@ impl Prompt {
 impl Render for Prompt {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let default = self.default();
-        // Cancel sits on the left; the default answer is the rightmost.
-        let mut order: Vec<usize> = (0..self.actions.len()).collect();
-        order.sort_by_key(|ix| (!self.actions[*ix].is_cancel(), std::cmp::Reverse(*ix)));
-        let buttons = order.into_iter().map(|ix| {
+        let buttons = self.order().into_iter().map(|ix| {
             let action = &self.actions[ix];
             let label = action.label().clone();
             let id = ("prompt-action", ix);
@@ -337,6 +377,13 @@ impl Render for Prompt {
                 primary_button(id, label)
             };
             button
+                .track_focus(&self.buttons[ix])
+                .border_2()
+                .border_color(gpui::transparent_black())
+                .focus(|s| s.border_color(content(0.8)))
+                // A label can carry a branch name.
+                .max_w_full()
+                .overflow_hidden()
                 .cursor_pointer()
                 .on_click(cx.listener(move |_, _, _, cx| cx.emit(PromptResponse(ix))))
         });
@@ -347,7 +394,7 @@ impl Render for Prompt {
                 .when_some(self.detail.clone(), |d, detail| {
                     d.child(body(detail).mt(px(6.)))
                 })
-                .child(actions().children(buttons)),
+                .child(actions().flex_wrap().children(buttons)),
         );
         div()
             .size_full()
@@ -361,6 +408,20 @@ impl Render for Prompt {
                     cx.emit(PromptResponse(ix));
                 }
             }))
+            // The workspace binds Tab too, and would move the focus behind the
+            // prompt.
+            .on_action(
+                cx.listener(|this, _: &crate::shell::FocusNext, window, cx| {
+                    cx.stop_propagation();
+                    this.focus_button(false, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::shell::FocusPrevious, window, cx| {
+                    cx.stop_propagation();
+                    this.focus_button(true, window, cx);
+                }),
+            )
             .on_key_down(cx.listener(Self::key))
             .child(overlay("prompt", card, {
                 let entity = cx.weak_entity();
@@ -400,7 +461,16 @@ mod tests {
         let window = cx.add_window(|_, _| gpui::Empty);
         let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
         for (cancel, action) in [("取消", "删除"), ("取消", "重置"), ("Cancel", "Reset")] {
-            for (input, expected) in [("escape", 0), ("outside", 0), ("enter", 1), ("click", 1)] {
+            // Return presses the focused button, which is Cancel until Tab.
+            for (input, expected) in [
+                ("escape", 0),
+                ("outside", 0),
+                ("enter", 0),
+                ("tab enter", 1),
+                ("tab shift-tab enter", 0),
+                ("tab tab enter", 0),
+                ("click", 1),
+            ] {
                 let mut answer = window
                     .update(visual, |_, window, cx| {
                         window.prompt(

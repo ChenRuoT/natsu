@@ -1,5 +1,9 @@
 //! Hover cards for unopened sessions do not construct conversation entities.
-use crate::{pickers::cached_model_name, theme::*};
+use crate::{
+    pickers::cached_model_name,
+    session_mark::{FAILED, Outcome},
+    theme::*,
+};
 use gpui::{AnyElement, FontWeight, div, prelude::*, px};
 use natsu_core::i18n::tr;
 use natsu_core::{
@@ -11,7 +15,7 @@ use std::path::Path;
 pub(super) fn render(
     summary: &Session,
     data: Option<&SessionPreviewData>,
-    done: bool,
+    outcome: Option<Outcome>,
 ) -> AnyElement {
     let model = data
         .and_then(|data| data.model.as_deref())
@@ -56,18 +60,17 @@ pub(super) fn render(
                     div()
                         .flex_shrink_0()
                         .text_size(px(11.))
-                        .text_color(if done {
-                            gpui::rgb(0x34d399).into()
-                        } else {
-                            content(0.45)
+                        .text_color(match outcome {
+                            Some(Outcome::Done) => gpui::rgb(0x34d399).into(),
+                            Some(Outcome::Failed) => gpui::rgb(FAILED).into(),
+                            None => content(0.45),
                         })
-                        .child(if done {
-                            tr("Done").to_owned()
-                        } else {
-                            natsu_core::time::relative(
+                        .child(match outcome {
+                            Some(outcome) => outcome.label().to_owned(),
+                            None => natsu_core::time::relative(
                                 summary.updated_at,
                                 natsu_core::time::now_ms(),
-                            )
+                            ),
                         }),
                 ),
         )

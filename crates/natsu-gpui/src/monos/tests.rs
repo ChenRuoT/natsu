@@ -1172,6 +1172,15 @@ fn app_actions_are_project_scoped_and_mutation_retries_are_idempotent(cx: &mut T
     cx.update(|cx| {
         let m = s.manager.read(cx);
         assert_eq!(m.roster.get(&s.id).unwrap().launches.len(), 1);
+        assert_eq!(
+            locked(&s.store)
+                .unwrap()
+                .started_links()
+                .unwrap()
+                .get(&child)
+                .copied(),
+            m.roster.get(&s.id).unwrap().session_id
+        );
         let owner = m.owner.upgrade().unwrap();
         let view = owner.read(cx).mono_session_entity(child).unwrap();
         assert!(view.read(cx).has_saved_draft());

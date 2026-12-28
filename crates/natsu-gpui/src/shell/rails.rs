@@ -740,11 +740,15 @@ impl Shell {
                 .children(self.session_marks.get(&id).cloned())
                 .child(tr("Working..."))
                 .into_any_element()
-        } else if self.unseen_finished.contains(&id) {
+        } else if let Some(outcome) = self.unseen_finished.get(&id) {
+            let (glyph, color) = match outcome {
+                Outcome::Done => ("check", 0x34d399),
+                Outcome::Failed => ("circle-x", crate::session_mark::FAILED),
+            };
             status
-                .text_color(rgb(0x34d399))
-                .child(icon("check", 12.))
-                .child(tr("Done"))
+                .text_color(rgb(color))
+                .child(icon(glyph, 12.))
+                .child(outcome.label())
                 .into_any_element()
         } else if session.has_saved_draft() {
             status

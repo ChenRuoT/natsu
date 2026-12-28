@@ -78,13 +78,14 @@ pub(crate) struct BlockTree {
 pub(crate) struct MarkdownParser {
     source: String,
     tree: BlockTree,
-    display: Vec<(Arc<TopBlock>, BlockTree)>,
+    mender: IncrementalMender,
     full_display: Option<DisplayCache>,
-    display_full: bool,
     display_dirty: bool,
     full_only: bool,
     #[cfg(test)]
     parsed_bytes: usize,
+    #[cfg(test)]
+    display_parsed_bytes: usize,
 }
 impl MarkdownParser {
     pub fn new() -> Self {
@@ -96,14 +97,10 @@ impl MarkdownParser {
         }
         let append = text.starts_with(&self.source);
         self.display_dirty = true;
-        // The display mender treats raw HTML as prose and can observe fence
-        // markers that the canonical parser hides inside HTML. Preserve that
-        // whole-source context instead of repairing those blocks separately.
-        self.display_full = if append {
-            self.display_full || text[self.source.len()..].contains(['<', '`'])
-        } else {
-            text.contains(['<', '`'])
-        };
+        if !append {
+            self.mender.reset();
+            self.full_display = None;
+        }
         // Reference definitions can change links anywhere in the document.
         // Check the new bytes (including a split `]:`) and use a full parse
         // for that uncommon case, including definitions inside containers.
@@ -143,83 +140,130 @@ impl MarkdownParser {
         self.tree
             .blocks
             .extend(parse_at(&text[boundary..], boundary, false).blocks);
-        // Display repairs flush at blank lines, not Markdown block borders.
-        // Adjacent blocks may therefore share one synthetic closer.
-        self.display_full |= self.tree.blocks.windows(2).any(|pair| {
-            let between = &text[pair[0].range.start..pair[1].range.start];
-            between[between.trim_end().len()..].matches('\n').count() < 2
-        });
-        self.display.truncate(
-            self.tree
-                .blocks
-                .iter()
-                .zip(&self.display)
-                .take_while(|(block, (old, _))| Arc::ptr_eq(block, old))
-                .count(),
-        );
     }
     pub fn tree(&self) -> &BlockTree {
         &self.tree
     }
     pub fn display_tree(&mut self) -> BlockTree {
-        if self.full_only || self.display_full {
-            if !self.display_dirty {
-                return self
-                    .full_display
-                    .as_ref()
-                    .map_or_else(|| self.tree.clone(), |display| display.tree.clone());
-            }
-            self.display_dirty = false;
-            self.display = Vec::new();
-            let repaired = mend_stream(&self.source);
-            if repaired == self.source {
-                self.full_display = None;
-                return self.tree.clone();
-            }
-            let display = self.full_display.get_or_insert_with(|| DisplayCache {
-                source: self.source.clone(),
-                tree: self.tree.clone(),
-            });
-            display.set_text(repaired);
-            // Unrepaired prefix blocks share canonical storage, including on
-            // the next commit when its closing marker has finally arrived.
-            for (display, canonical) in display.tree.blocks.iter_mut().zip(&self.tree.blocks) {
-                if !Arc::ptr_eq(display, canonical) && display == canonical {
-                    *display = canonical.clone();
-                }
-            }
-            return display.tree.clone();
+        if !self.display_dirty {
+            return self
+                .full_display
+                .as_ref()
+                .map_or_else(|| self.tree.clone(), |display| display.tree.clone());
         }
-        self.full_display = None;
-        for (index, block) in self.tree.blocks.iter().enumerate().skip(self.display.len()) {
-            let end = self
-                .tree
-                .blocks
-                .get(index + 1)
-                .map_or(self.source.len(), |next| next.range.start);
-            let source = &self.source[block.range.start..end];
-            let repaired = mend_stream(source);
-            let display = if repaired == source {
-                BlockTree {
-                    blocks: vec![block.clone()],
-                }
-            } else {
-                parse_full(&repaired)
-            };
-            self.display.push((block.clone(), display));
+        self.display_dirty = false;
+        let (repaired, divergence) = self.mender.update(&self.source);
+        let display = self.full_display.get_or_insert_with(DisplayCache::default);
+        let (kept, _parsed) = display.set_text(repaired, divergence, self.full_only);
+        #[cfg(test)]
+        {
+            self.display_parsed_bytes += _parsed;
         }
-        BlockTree {
-            blocks: self
-                .display
-                .iter()
-                .flat_map(|(_, tree)| tree.blocks.iter().cloned())
-                .collect(),
+        // Unrepaired blocks at or after the reparsed tail boundary share
+        // canonical storage, including once a closing marker arrives, while
+        // settled prefix blocks retain their existing `Arc<TopBlock>` identity.
+        for (display, canonical) in display
+            .tree
+            .blocks
+            .iter_mut()
+            .skip(kept)
+            .zip(self.tree.blocks.iter().skip(kept))
+        {
+            if !Arc::ptr_eq(display, canonical) && display == canonical {
+                *display = canonical.clone();
+            }
         }
+        display.tree.clone()
     }
     pub fn finish_display(&mut self) {
-        self.display = Vec::new();
         self.full_display = None;
+        self.mender.reset();
         self.display_dirty = true;
+    }
+}
+
+/// Stateful incremental mender that mirrors `mend_stream`'s line-level state
+/// machine while finalizing completed blank-line-delimited prose blocks and
+/// fence lines so each flush only repairs the active tail.
+#[derive(Default)]
+struct IncrementalMender {
+    finalized_source: usize,
+    scanned_source: usize,
+    finalized_out_len: usize,
+    finalized_fence: Option<(u8, usize)>,
+    repaired: String,
+    #[cfg(test)]
+    mended_bytes: usize,
+}
+impl IncrementalMender {
+    fn reset(&mut self) {
+        self.finalized_source = 0;
+        self.scanned_source = 0;
+        self.finalized_out_len = 0;
+        self.finalized_fence = None;
+        self.repaired.clear();
+    }
+    fn update(&mut self, source: &str) -> (&str, usize) {
+        let divergence = self.finalized_out_len;
+        self.repaired.truncate(self.finalized_out_len);
+        while let Some(rel_nl) = source[self.scanned_source..].find('\n') {
+            let line_start = self.scanned_source;
+            let line_end = line_start + rel_nl + 1;
+            let line = &source[line_start..line_end];
+            self.scanned_source = line_end;
+            let fence_line = parse_fence_line(line);
+            if let Some((opened, count)) = self.finalized_fence {
+                self.repaired.push_str(line);
+                #[cfg(test)]
+                {
+                    self.mended_bytes += line.len();
+                }
+                if let Some((marker, width, rest)) = fence_line
+                    && marker == opened
+                    && width >= count
+                    && rest.trim().is_empty()
+                {
+                    self.finalized_fence = None;
+                }
+                self.finalized_source = line_end;
+                self.finalized_out_len = self.repaired.len();
+            } else if let Some((marker, width, _)) = fence_line {
+                let prose = &source[self.finalized_source..line_start];
+                if !prose.is_empty() {
+                    #[cfg(test)]
+                    {
+                        self.mended_bytes += prose.len();
+                    }
+                    self.repaired.push_str(&mend_prose(prose));
+                }
+                self.repaired.push_str(line);
+                #[cfg(test)]
+                {
+                    self.mended_bytes += line.len();
+                }
+                self.finalized_fence = Some((marker, width));
+                self.finalized_source = line_end;
+                self.finalized_out_len = self.repaired.len();
+            } else if line.trim().is_empty() {
+                let prose = &source[self.finalized_source..line_end];
+                #[cfg(test)]
+                {
+                    self.mended_bytes += prose.len();
+                }
+                self.repaired.push_str(&mend_prose(prose));
+                self.finalized_source = line_end;
+                self.finalized_out_len = self.repaired.len();
+            }
+        }
+        let tail = &source[self.finalized_source..];
+        if !tail.is_empty() {
+            #[cfg(test)]
+            {
+                self.mended_bytes += tail.len();
+            }
+            mend_tail_into(tail, self.finalized_fence, &mut self.repaired);
+        }
+        (&self.repaired, divergence)
     }
 }
 
@@ -227,59 +271,60 @@ impl MarkdownParser {
 /// Keep the prefix before that edit and preserve whole-source fence context.
 #[derive(Default)]
 struct DisplayCache {
-    source: String,
     tree: BlockTree,
 }
 impl DisplayCache {
-    fn set_text(&mut self, text: String) {
-        if self.source == text {
-            return;
-        }
-        let common = self
-            .source
-            .bytes()
-            .zip(text.bytes())
-            .take_while(|(a, b)| a == b)
-            .count();
+    fn set_text(&mut self, text: &str, common: usize, full_only: bool) -> (usize, usize) {
         let prefix = self
             .tree
             .blocks
             .partition_point(|block| block.range.end <= common);
-        let boundary = if text.contains("]:") || self.source.contains("]:") || prefix < 3 {
+        let boundary = if full_only || prefix < 3 {
             0
         } else {
             let at = self.tree.blocks[prefix - 3].range.start;
             text[..at].rfind('\n').map_or(0, |at| at + 1)
         };
         self.tree.blocks.retain(|block| block.range.end <= boundary);
+        let kept = self.tree.blocks.len();
+        let parsed = text.len() - boundary;
         self.tree
             .blocks
             .extend(parse_at(&text[boundary..], boundary, false).blocks);
-        self.source = text;
+        (kept, parsed)
     }
 }
 
-// streamingMarkdown.ts / remend: repair prose blocks while leaving literal
-// fences untouched. Repairs affect only the display tree, never stored text.
-fn mend_stream(source: &str) -> String {
-    let mut out = String::with_capacity(source.len() + 32);
+fn parse_fence_line(line: &str) -> Option<(u8, usize, &str)> {
+    let trimmed = line.trim_start_matches(' ');
+    let indent = line.len() - trimmed.len();
+    let marker = trimmed.as_bytes().first().copied().unwrap_or(0);
+    let width = trimmed.bytes().take_while(|b| *b == marker).count();
+    if indent <= 3 && matches!(marker, b'`' | b'~') && width >= 3 {
+        Some((marker, width, &trimmed[width..]))
+    } else {
+        None
+    }
+}
+
+fn mend_tail_into(source: &str, mut fence: Option<(u8, usize)>, out: &mut String) {
     let mut prose = String::new();
-    let mut fence = None;
     for line in source.split_inclusive('\n') {
-        let trimmed = line.trim_start_matches(' ');
-        let indent = line.len() - trimmed.len();
-        let marker = trimmed.as_bytes().first().copied().unwrap_or(0);
-        let width = trimmed.bytes().take_while(|b| *b == marker).count();
-        let is_fence = indent <= 3 && matches!(marker, b'`' | b'~') && width >= 3;
+        let fence_line = parse_fence_line(line);
         if let Some((opened, count)) = fence {
             out.push_str(line);
-            if is_fence && marker == opened && width >= count && trimmed[width..].trim().is_empty()
+            if let Some((marker, width, rest)) = fence_line
+                && marker == opened
+                && width >= count
+                && rest.trim().is_empty()
             {
                 fence = None;
             }
-        } else if is_fence {
-            out.push_str(&mend_prose(&prose));
-            prose.clear();
+        } else if let Some((marker, width, _)) = fence_line {
+            if !prose.is_empty() {
+                out.push_str(&mend_prose(&prose));
+                prose.clear();
+            }
             out.push_str(line);
             fence = Some((marker, width));
         } else {
@@ -290,7 +335,17 @@ fn mend_stream(source: &str) -> String {
             }
         }
     }
-    out.push_str(&mend_prose(&prose));
+    if !prose.is_empty() {
+        out.push_str(&mend_prose(&prose));
+    }
+}
+
+// streamingMarkdown.ts / remend: repair prose blocks while leaving literal
+// fences untouched. Repairs affect only the display tree, never stored text.
+#[cfg(test)]
+fn mend_stream(source: &str) -> String {
+    let mut out = String::with_capacity(source.len() + 32);
+    mend_tail_into(source, None, &mut out);
     out
 }
 fn mend_prose(source: &str) -> String {

@@ -1,6 +1,6 @@
 //! Permission requests use the queued-message shelf and its upward reveal.
 use super::*;
-use natsu_core::i18n::tr;
+use natsu_core::i18n::{tr, tr_fmt};
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -22,6 +22,29 @@ impl State {
     }
 }
 
+/// The question a request puts, in the user's language. Providers' titles are
+/// English and mostly name a tool; one that says something else stays as it is.
+pub(super) fn heading(title: &str) -> String {
+    let asked = title
+        .strip_prefix("Allow ")
+        .and_then(|rest| rest.strip_suffix('?'));
+    let tool = asked.unwrap_or(title);
+    match tool.to_ascii_lowercase().as_str() {
+        "this command" | "bash" | "powershell" | "shell" | "command" | "execute" => {
+            tr("Run a command?").into()
+        }
+        "file changes" | "edit" | "multiedit" | "write" | "notebookedit" | "patch"
+        | "apply_patch" => tr("Change files?").into(),
+        "additional permissions" => tr("Allow additional permissions?").into(),
+        "this tool" => tr("Use a tool?").into(),
+        _ if asked.is_some() && !tool.contains(char::is_whitespace) => {
+            tr_fmt("Use {tool}?", &[("tool", &tool)])
+        }
+        _ if asked.is_some() => tr_fmt("Allow “{action}”?", &[("action", &tool)]),
+        _ => title.into(),
+    }
+}
+
 impl Conversation {
     pub(super) fn approval_shelf(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let width = self.composer_anchor.get().map(|bounds| bounds.size.width);
@@ -34,6 +57,10 @@ impl Conversation {
         };
         let mut ink = shell_fill();
         ink.a = 1.;
+        let heading = heading(&approval.title);
+        // The provider's request in full, or the little it said.
+        let request = approval.request.as_ref().unwrap_or(&approval.detail);
+        let waiting = self.approvals.len();
         let deny_id = approval.id.clone();
         let session_id = approval.id.clone();
         let allow_id = approval.id.clone();
@@ -73,7 +100,7 @@ impl Conversation {
         // The question and its answers share one row; any detail follows below.
         let card = composer_shelf::card("approval-request", self.classic_layout)
             .role(Role::Group)
-            .aria_label(approval.title.clone())
+            .aria_label(heading.clone())
             .child(
                 div()
                     .debug_selector(|| "approval-header".into())
@@ -88,16 +115,37 @@ impl Conversation {
                             .flex_1()
                             .py_1()
                             .text_color(content(0.75))
-                            .child(approval.title.clone()),
+                            .child(heading),
                     )
+                    .when(waiting > 1, |d| {
+                        let count = tr_fmt(
+                            "{current} of {total}",
+                            &[("current", &1), ("total", &waiting)],
+                        );
+                        d.child(
+                            div()
+                                .debug_selector({
+                                    let count = count.clone();
+                                    move || format!("approval-count-{count}")
+                                })
+                                .flex_shrink_0()
+                                .text_size(px(12.))
+                                .text_color(content(0.45))
+                                .child(count),
+                        )
+                    })
                     .child(actions),
             )
-            .when(!approval.detail.is_empty(), |card| {
+            .when(!request.is_empty(), |card| {
                 card.child(
                     div()
                         .id("approval-detail")
+                        .debug_selector({
+                            let request = request.clone();
+                            move || format!("approval-request-{request}")
+                        })
                         .role(Role::Label)
-                        .aria_label(approval.detail.clone())
+                        .aria_label(request.clone())
                         .border_t_1()
                         .border_color(content(0.05))
                         .py_1()
@@ -107,7 +155,7 @@ impl Conversation {
                         .text_size(px(12.))
                         .line_height(px(18.))
                         .text_color(content(0.75))
-                        .child(approval.detail.clone()),
+                        .child(request.clone()),
                 )
             });
         let card_width = (width.unwrap_or_default() - px(16.)).max(px(0.));
@@ -247,6 +295,70 @@ mod tests {
         visual.refresh().unwrap();
         assert!(visual.debug_bounds("approval-shelf").unwrap().size.height > px(60.));
         assert_eq!(visual.debug_bounds("composer-box").unwrap(), input);
+    }
+
+    #[test]
+    fn headings_ask_in_words_and_keep_a_providers_own_question() {
+        for (title, shown) in [
+            ("Allow Bash?", "Run a command?"),
+            ("Allow this command?", "Run a command?"),
+            ("bash", "Run a command?"),
+            ("Allow Edit?", "Change files?"),
+            ("Allow file changes?", "Change files?"),
+            ("Allow WebFetch?", "Use WebFetch?"),
+            ("Allow Fetch a page?", "Allow “Fetch a page”?"),
+            ("Deploy to production", "Deploy to production"),
+        ] {
+            assert_eq!(heading(title), shown);
+        }
+    }
+
+    #[gpui::test]
+    fn the_whole_request_and_the_queue_are_shown_before_allowing(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        cx.update(|cx| cx.set_reduce_motion(true));
+        window
+            .update(cx, |view, _, cx| {
+                let mut first = request("first", true);
+                first.title = "Allow Bash?".into();
+                first.detail = "{\"command\":\"rm \u{202e}x\"}".into();
+                first.request = Some("rm \\u202ex".into());
+                let mut second = request("second", true);
+                second.request = Some("x".repeat(2 * 1024));
+                let mut third = request("third", true);
+                third.allow_once = false;
+                third.request = Some("ls".into());
+                let unknown = request("unknown", true);
+                view.approvals.extend([first, second, third, unknown]);
+                cx.notify();
+                let pending = view.pending_notification_inputs(cx);
+                assert_eq!(pending[0].heading, "Run a command?");
+                assert_eq!(pending[0].request, "rm \\u202ex");
+                // Cut short, only allowed for good, and not said by the provider.
+                assert_eq!(
+                    pending.iter().map(|p| p.can_allow).collect::<Vec<_>>(),
+                    [true, false, false, false]
+                );
+                assert!(pending[1].request.len() <= 1024);
+                assert_eq!(pending[3].request, "git status --short");
+            })
+            .unwrap();
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        visual.refresh().unwrap();
+        assert!(
+            visual
+                .debug_bounds("approval-request-rm \\u202ex")
+                .is_some()
+        );
+        assert!(visual.debug_bounds("approval-count-1 of 4").is_some());
+        window
+            .update(visual, |view, _, cx| {
+                view.approvals.truncate(1);
+                cx.notify();
+            })
+            .unwrap();
+        visual.refresh().unwrap();
+        assert!(visual.debug_bounds("approval-count-1 of 4").is_none());
     }
 
     #[gpui::test]

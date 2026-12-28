@@ -1245,7 +1245,11 @@ impl Shell {
         let approval = sessions
             .iter()
             .any(|id| self.session_metadata(*id, cx).needs_approval());
-        let done = sessions.iter().any(|id| self.unseen_finished.contains(id));
+        let outcome = Outcome::of(
+            sessions
+                .iter()
+                .filter_map(|id| self.unseen_finished.get(id).copied()),
+        );
         let group = SharedString::from(format!("group-row-{key}"));
         let toggle_key = key.to_string();
         let menu_key = key.to_string();
@@ -1348,8 +1352,13 @@ impl Shell {
                     .when(!expanded && approval, |d| {
                         d.child(icon("circle-alert", 12.).text_color(rgb(0xfbbf24)))
                     })
-                    .when(!expanded && !approval && done, |d| {
-                        d.child(icon("check-circle-2", 12.).text_color(rgb(0x2dd4bf)))
+                    .when_some(outcome.filter(|_| !expanded && !approval), |d, outcome| {
+                        d.child(match outcome {
+                            Outcome::Done => icon("check-circle-2", 12.).text_color(rgb(0x2dd4bf)),
+                            Outcome::Failed => {
+                                icon("circle-x", 12.).text_color(rgb(crate::session_mark::FAILED))
+                            }
+                        })
                     })
                     .child(sessions.len().to_string()),
             )
@@ -1423,7 +1432,11 @@ impl Shell {
             .find(|id| self.session_metadata(**id, cx).responding())
             .and_then(|id| self.session_marks.get(id))
             .cloned();
-        let done = sessions.iter().any(|id| self.unseen_finished.contains(id));
+        let outcome = Outcome::of(
+            sessions
+                .iter()
+                .filter_map(|id| self.unseen_finished.get(id).copied()),
+        );
         let group = SharedString::from(format!("classic-group-row-{key}"));
         let toggle_key = key.to_owned();
         let menu_key = key.to_owned();
@@ -1535,9 +1548,16 @@ impl Shell {
                         d.child(icon("circle-alert", 12.).text_color(rgb(0xfbbf24)))
                     })
                     .when(!expanded && !approval && busy, |d| d.children(busy_mark))
-                    .when(!expanded && !approval && !busy && done, |d| {
-                        d.child(icon("check", 12.).text_color(rgb(0x34d399)))
-                    })
+                    .when_some(
+                        outcome.filter(|_| !expanded && !approval && !busy),
+                        |d, outcome| {
+                            d.child(match outcome {
+                                Outcome::Done => icon("check", 12.).text_color(rgb(0x34d399)),
+                                Outcome::Failed => icon("circle-x", 12.)
+                                    .text_color(rgb(crate::session_mark::FAILED)),
+                            })
+                        },
+                    )
                     .child(sessions.len().to_string()),
             )
             .children(bounds.map(|slot| slot.probe().into_any_element()))

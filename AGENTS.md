@@ -141,6 +141,9 @@ npm audit --package-lock-only --audit-level=high
 npm --prefix mobile audit --package-lock-only --audit-level=high
 npm --prefix scripts/native-editor audit --package-lock-only --audit-level=high
 node scripts/security-audit-npm.mjs  # Runs all 3 npm lockfile audits with .github/security-audit-waivers.json
+
+# CI workflow checks (matches .github/workflows/ci.yml)
+node --test scripts/workflow-timeouts.test.mjs  # Verifies calibrated timeout-minutes on all workflow runner jobs
 ```
 > For `mobile/`, always follow [mobile/AGENTS.md](mobile/AGENTS.md) (`npx expo install`, `npx tsc --noEmit`, `npm run lint` (zero-warning `expo lint --max-warnings 0`), and `npx vitest run --config mobile/vitest.config.ts` from the repository root).
 > Pre-commit hooks: `npm install` runs `scripts/prepare-hooks.mjs`, which installs Lefthook hooks from `lefthook.yml` locally (running strict Biome on staged JS/TS files in `host/`, `scripts/`, and `tests/`, and `rustfmt --check` on staged `.rs` files) while exiting `0` without calling `git` when `CI` is set. Validate `lefthook.yml` edits with `npx lefthook validate`. Git worktrees share these hooks; in a worktree without `node_modules/@biomejs/biome` the Biome step is skipped, so link or install `node_modules` there, or run `npm run lint` before pushing.

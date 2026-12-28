@@ -99,6 +99,14 @@
     },
     {
       "lockfile": "crates/natsu-gpui/Cargo.lock",
+      "package": "zbus",
+      "advisory": "RUSTSEC-2026-0724",
+      "severity": "vulnerability",
+      "reason": "Transitive Linux D-Bus dependency via secret-service 4.0.0 (zbus 4.4.0) and accesskit_unix/ashpd/atspi/keepawake/notify-rust/oo7 (zbus 5.19.0); fixing requires semver-breaking upstream upgrades to zbus >=6.9.0.",
+      "expires": "2027-03-31"
+    },
+    {
+      "lockfile": "crates/natsu-gpui/Cargo.lock",
       "package": "heapless",
       "advisory": "RUSTSEC-2026-0574",
       "severity": "unsound",

@@ -61,6 +61,7 @@ jobs:
             arch: x86_64
             kind: windows
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     env:
       NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
       R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
@@ -73,21 +74,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Exclude Cargo and workspace from Windows Defender
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
-          try {
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $cargoHome -ErrorAction Stop
-          } catch {
-            Write-Warning "Could not add Windows Defender exclusions: $_"
-          }
-          try {
-            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction Stop
-          } catch {
-            Write-Warning "Could not disable Windows Defender real-time monitoring: $_"
-          }
       - uses: ./.github/actions/setup-rust
         with:
           targets: ${{ matrix.target }}
@@ -228,6 +214,7 @@ jobs:
   rpm:
     name: Natsu (Enterprise Linux rpm)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     container: almalinux:10
     env:
       NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
@@ -287,21 +274,11 @@ jobs:
     name: Publish Natsu and its update feed
     needs: [build, rpm, host-packages]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: write
       id-token: write
       attestations: write
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      NATSU_UPDATER_PRIVATE_KEY: ${{ secrets.NATSU_UPDATER_PRIVATE_KEY }}
-      NATSU_UPDATER_PRIVATE_KEY_PASSWORD: ${{ secrets.NATSU_UPDATER_PRIVATE_KEY_PASSWORD }}
-      NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
-      R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
-      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: auto
-      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-      R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -322,9 +299,11 @@ jobs:
       # only the installers are attached to the GitHub
       # release and the builds have automatic updates disabled.
       - name: Choose feed or installers only
+        env:
+          HAS_FEED_SECRETS: ${{ secrets.NATSU_UPDATER_PRIVATE_KEY != '' && secrets.NATSU_UPDATER_PUBKEY != '' && secrets.R2_PUBLIC_BASE_URL != '' && secrets.R2_ACCOUNT_ID != '' && secrets.R2_BUCKET_NAME != '' }}
         run: |
           echo "NATSU_NATIVE_VERSION=${GITHUB_REF_NAME#native-v}" >> "$GITHUB_ENV"
-          if [ -n "$NATSU_UPDATER_PRIVATE_KEY" ] && [ -n "$NATSU_UPDATER_PUBKEY" ] && [ -n "$R2_PUBLIC_BASE_URL" ] && [ -n "$R2_ACCOUNT_ID" ] && [ -n "$R2_BUCKET_NAME" ]; then
+          if [ "$HAS_FEED_SECRETS" = "true" ]; then
             echo "FEED=true" >> "$GITHUB_ENV"
           else
             echo "FEED=false" >> "$GITHUB_ENV"
@@ -344,12 +323,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libdbus-1-dev pkg-config
+      - name: Build native update signer
+        if: env.FEED == 'true'
+        run: cargo build --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --example sign_native_update --profile native-dev
       - name: Sign all update packages and the native manifest
         if: env.FEED == 'true'
+        env:
+          NATSU_UPDATER_PRIVATE_KEY: ${{ secrets.NATSU_UPDATER_PRIVATE_KEY }}
+          NATSU_UPDATER_PRIVATE_KEY_PASSWORD: ${{ secrets.NATSU_UPDATER_PRIVATE_KEY_PASSWORD }}
+          NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
+          R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
         run: |
           NATSU_NATIVE_VERSION="${GITHUB_REF_NAME#native-v}" node scripts/native-release.mjs native-dist
       - name: Verify the signed feed and all packages with the native client
         if: env.FEED == 'true'
+        env:
+          NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY }}
         run: cargo run --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-core --example verify_native_update --profile native-dev -- native-dist
       - name: Generate desktop installer checksums
         shell: bash
@@ -380,6 +369,12 @@ jobs:
             native-dist/*.exe
       - name: Publish release assets
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
           MARK_LATEST: ${{ inputs.mark_latest }}
         run: |
           set -euo pipefail
