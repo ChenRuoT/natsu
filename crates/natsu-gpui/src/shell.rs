@@ -2037,7 +2037,7 @@ impl Shell {
                     if let Some(id) = this.workspace.active
                         && let Some(view) = this.ensure_session(id, cx)
                     {
-                        let element = element.clone();
+                        let element = element.as_ref().clone();
                         view.update(cx, |conv, cx| conv.stage_picked_element(element, cx));
                         this.chat_hidden_off(id, cx);
                         this.pending_composer_focus = Some(id);

@@ -8,6 +8,7 @@ use gpui::{Bounds, Pixels, Window};
 
 #[derive(Clone, Debug)]
 pub(crate) struct WebViewConfig {
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub worktree_key: String,
     pub ephemeral: bool,
 }
@@ -21,7 +22,9 @@ pub(crate) enum WebViewEvent {
         can_go_forward: bool,
     },
     Loading(bool),
-    Picked(PickedElement),
+    #[cfg_attr(windows, allow(dead_code))]
+    Picked(Box<PickedElement>),
+    #[cfg_attr(windows, allow(dead_code))]
     PickerExited,
 }
 

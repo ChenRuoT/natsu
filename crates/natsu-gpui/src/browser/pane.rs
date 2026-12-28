@@ -19,7 +19,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 pub(crate) enum BrowserEvent {
-    ElementPicked(PickedElement),
+    ElementPicked(Box<PickedElement>),
     StateChanged,
 }
 
@@ -282,7 +282,7 @@ impl BrowserPane {
                     }
                 }
                 WebViewEvent::Picked(element) => {
-                    self.handle_picked_element(element, cx);
+                    self.handle_picked_element(*element, cx);
                 }
                 WebViewEvent::PickerExited => {
                     self.picker_active = false;
@@ -305,7 +305,7 @@ impl BrowserPane {
         if element.url.trim().is_empty() {
             element.url = self.active_url();
         }
-        cx.emit(BrowserEvent::ElementPicked(element));
+        cx.emit(BrowserEvent::ElementPicked(Box::new(element)));
         cx.notify();
     }
 
@@ -1034,7 +1034,7 @@ mod tests {
         cx.update(|_, cx| {
             cx.subscribe(&pane, move |_, event: &BrowserEvent, _| {
                 if let BrowserEvent::ElementPicked(el) = event {
-                    picked_sink.borrow_mut().push(el.clone());
+                    picked_sink.borrow_mut().push(el.as_ref().clone());
                 }
             })
             .detach();

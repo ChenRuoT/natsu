@@ -7,6 +7,7 @@ use crate::browser::state::{ElementBounds, PickedElement};
 use serde::Deserialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg_attr(windows, allow(dead_code))]
 static PICK_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 /// JavaScript injected on demand when Element Picker mode is toggled ON.
@@ -225,12 +226,14 @@ pub(crate) const PICKER_DEACTIVATE_JS: &str = r#"(function () {
   if (label && label.parentNode) label.parentNode.removeChild(label);
 })();"#;
 
+#[cfg_attr(windows, allow(dead_code))]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PickerBridgeMessage {
-    Picked(PickedElement),
+    Picked(Box<PickedElement>),
     Exited,
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum RawPickerMessage {
@@ -250,6 +253,7 @@ enum RawPickerMessage {
 }
 
 /// Parses a JSON message posted from the injected Element Picker script.
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn parse_picker_message(raw_json: &str) -> Option<PickerBridgeMessage> {
     let parsed: RawPickerMessage = serde_json::from_str(raw_json).ok()?;
     match parsed {
@@ -261,7 +265,7 @@ pub(crate) fn parse_picker_message(raw_json: &str) -> Option<PickerBridgeMessage
             bbox,
         } => {
             let seq = PICK_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-            Some(PickerBridgeMessage::Picked(PickedElement {
+            Some(PickerBridgeMessage::Picked(Box::new(PickedElement {
                 id: format!("dom-{seq}"),
                 url,
                 tag,
@@ -270,7 +274,7 @@ pub(crate) fn parse_picker_message(raw_json: &str) -> Option<PickerBridgeMessage
                 bbox,
                 note: None,
                 screenshot_path: None,
-            }))
+            })))
         }
         RawPickerMessage::Exited => Some(PickerBridgeMessage::Exited),
     }
