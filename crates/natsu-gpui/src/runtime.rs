@@ -164,6 +164,7 @@ fn run_turn_using(
     // SessionReview's recorded turn: its project and id, once the baseline is taken.
     let mut checkpoint: Option<(String, String)> = None;
     let mut created_worktree = None;
+    let initial_worktree_cwd = settings.worktree_cwd.clone();
     let mut context = locked(&store)
         .ok()
         .and_then(|s| s.context_usage(summary.id).ok().flatten())
@@ -1141,7 +1142,16 @@ fn run_turn_using(
             && let (Some(at), Some(session)) = (info.started_at, &provider_id)
             && let Ok(home) = account.home(Kind::Claude)
         {
-            info.subagents = natsu_core::usage::subagents::claude(&home, session, at);
+            let turn_cwd = created_worktree
+                .as_deref()
+                .or(initial_worktree_cwd.as_deref())
+                .unwrap_or(&summary.cwd);
+            info.subagents = natsu_core::usage::subagents::claude(
+                &home,
+                session,
+                at,
+                Some(std::path::Path::new(turn_cwd)),
+            );
         }
         if info.provider == Kind::Antigravity.id()
             && let (Some(metrics), Some(session)) = (&mut info.metrics, &provider_id)
