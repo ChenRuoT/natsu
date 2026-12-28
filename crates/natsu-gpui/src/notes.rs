@@ -1226,7 +1226,11 @@ fn relative_time(at: i64) -> String {
         3600..86400 => format!("{}h", seconds / 3600),
         86400..604800 => format!("{}d", seconds / 86400),
         _ => chrono::DateTime::from_timestamp_millis(at)
-            .map(|date| date.format("%b %-d").to_string())
+            .map(|date| {
+                date.with_timezone(&chrono::Local)
+                    .format("%b %-d")
+                    .to_string()
+            })
             .unwrap_or_default(),
     }
 }

@@ -1466,21 +1466,15 @@ impl Monos {
                             .child(avatar::avatar(&mono.mascot, mono.color, state, 16., true))
                             .when(original, |d| {
                                 d.child(
-                                    div()
-                                        .absolute()
-                                        .right(px(-2.))
-                                        .top(px(-2.))
-                                        .size(px(6.))
-                                        .rounded_full()
-                                        .border_1()
-                                        .border_color(rgb(crate::right_panel::BACKGROUND_BASE))
-                                        .bg(if state == "working" {
-                                            rgb(mono.color).into()
-                                        } else if state == "needs-you" {
-                                            accent_color()
-                                        } else {
-                                            content(0.3)
-                                        }),
+                                    crate::status_indicator::mono_status_badge(
+                                        state,
+                                        mono.color,
+                                        rgb(crate::right_panel::BACKGROUND_BASE).into(),
+                                        8.,
+                                    )
+                                    .absolute()
+                                    .right(px(-2.))
+                                    .top(px(-2.)),
                                 )
                             }),
                     )

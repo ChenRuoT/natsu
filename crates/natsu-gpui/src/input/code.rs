@@ -163,8 +163,8 @@ impl Input {
         input.code.as_mut().unwrap().wrap = cx
             .try_global::<crate::settings::Preferences>()
             .is_none_or(|p| p.file_word_wrap);
-        input.label = tr("File editor").into();
-        input.placeholder = "".into();
+        input.label = super::LocalizedText::Key("File editor");
+        input.placeholder = super::LocalizedText::Custom("".into());
         input.font_size = 12.5;
         input.line_height = 20.;
         input.secondary_submit = true;

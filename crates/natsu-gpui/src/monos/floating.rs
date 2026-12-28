@@ -43,22 +43,6 @@ fn header_button(
         .size(px(28.))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
-fn status_label(state: &str) -> &'static str {
-    match state {
-        "working" => tr("Working"),
-        "needs-you" => tr("Needs you"),
-        _ => tr("Idle"),
-    }
-}
-/// MonoStatusDot and MonoStatus's dot: accent when it needs you, the Mono's
-/// color while it works, grey at rest.
-fn status_fill(state: &str, color: u32) -> gpui::Hsla {
-    match state {
-        "working" => rgb(color).into(),
-        "needs-you" => accent_color(),
-        _ => content(0.3),
-    }
-}
 impl Floating {
     fn select(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = id.clone();
@@ -150,7 +134,13 @@ impl Floating {
                         div()
                             .id(SharedString::from(format!("floating-mono-button-{id}")))
                             .role(Role::Button)
-                            .aria_label(mono.label())
+                            .aria_label(tr_fmt(
+                                "{mono}, {state}",
+                                &[
+                                    ("mono", &mono.label()),
+                                    ("state", &crate::status_indicator::mono_status_label(&state)),
+                                ],
+                            ))
                             .size(px(32.))
                             .rounded_lg()
                             .flex()
@@ -159,7 +149,7 @@ impl Floating {
                             .cursor_pointer()
                             .when(!selected, |d| d.opacity(0.4).hover(|s| s.opacity(1.)))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .child(avatar::avatar(&mono.mascot, mono.color, "idle", 28., true))
+                            .child(avatar::avatar(&mono.mascot, mono.color, &state, 28., true))
                             .tab_index(0)
                             .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -169,15 +159,15 @@ impl Floating {
                             })),
                     )
                     .child(
-                        div()
-                            .absolute()
-                            .top(px(2.))
-                            .right(px(10.))
-                            .size(px(8.))
-                            .rounded_full()
-                            .border_1()
-                            .border_color(shell_fill())
-                            .bg(status_fill(&state, mono.color)),
+                        crate::status_indicator::mono_status_badge(
+                            &state,
+                            mono.color,
+                            shell_fill(),
+                            10.,
+                        )
+                        .absolute()
+                        .top(px(1.))
+                        .right(px(9.)),
                     )
             }))
             .child(
@@ -268,14 +258,13 @@ impl Floating {
                             .text_size(px(11.))
                             .line_height(px(14.))
                             .text_color(content(0.45))
-                            .child(
-                                div()
-                                    .size(px(8.))
-                                    .flex_shrink_0()
-                                    .rounded_full()
-                                    .bg(status_fill(state, mono.color)),
-                            )
-                            .child(status_label(state)),
+                            .child(crate::status_indicator::mono_status_badge(
+                                state,
+                                mono.color,
+                                shell_fill(),
+                                9.,
+                            ))
+                            .child(crate::status_indicator::mono_status_label(state)),
                     ),
             )
             .when(busy, |d| {
