@@ -51,6 +51,11 @@ pub(crate) fn command<T: DeserializeOwned>(command: &str, args: Value) -> Result
         .map_err(|error| format!("Invalid remote workspace response: {error}"))
 }
 
+/// Whether the host is too old to know the command it was sent.
+pub(crate) fn is_outdated(error: &str) -> bool {
+    error == OUTDATED
+}
+
 fn workspace_error(error: String) -> String {
     let lower = error.to_ascii_lowercase();
     if [

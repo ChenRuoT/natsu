@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { request } from "node:http";
@@ -18,6 +19,7 @@ import type { RemoteProvider } from "./shared/features/connections/model/protoco
 import { configureChildBackend } from "./shared/integrations/harness/core/child";
 import type { SendTurnInput } from "./shared/integrations/harness/core/types";
 import { HostStore } from "./store";
+import { MAX_DIFF_VERSION_FILES } from "./workspace";
 
 const modelProbe = vi.hoisted(() => vi.fn());
 const workspaceSpies = vi.hoisted(() => ({
@@ -1030,6 +1032,88 @@ describe("remote host API", () => {
         })
       ).error,
     ).toContain("outside");
+  });
+
+  it("never looks outside the project for git_file_diff_versions", async () => {
+    const s = await setup();
+    const checkout = join(s.directory, "linked-checkout");
+    const outside = join(s.directory, "outside");
+    mkdirSync(join(checkout, "inside"), { recursive: true });
+    mkdirSync(outside);
+    writeFileSync(join(outside, "secret.txt"), "x".repeat(12_345));
+    writeFileSync(join(checkout, "inside", "own.txt"), "own\n");
+    const project = await s.engine.openProject(checkout);
+    execFileSync("git", ["init", "-q"], { cwd: checkout });
+    // A junction needs no extra rights on Windows; elsewhere it is a symlink.
+    symlinkSync(outside, join(checkout, "external"), "junction");
+    symlinkSync(join(checkout, "inside"), join(checkout, "near"), "junction");
+    const versions = async (relative: string) =>
+      (
+        await s.call("workspace.run", {
+          command: "git_file_diff_versions",
+          args: {
+            cwd: project.cwd,
+            head: null,
+            files: [{ relative, staged: false, unstaged: true }],
+          },
+        })
+      ).value;
+
+    // A file behind the link is refused, and a missing one looks the same.
+    for (const name of ["secret.txt", "missing.txt", "no/such/folder.txt"]) {
+      const refused = await versions(`external/${name}`);
+      expect(refused.error).toContain("outside");
+      expect(refused.result).toBeUndefined();
+    }
+    // The link itself belongs to the project, what it leads to does not.
+    const link = (await versions("external")).result["unstaged:external"].disk;
+    writeFileSync(join(outside, "another.txt"), "changes the folder\n");
+    utimesSync(outside, new Date(1_000_000), new Date(1_000_000));
+    expect(link).not.toBeNull();
+    expect(
+      (await versions("external")).result["unstaged:external"].disk,
+    ).toEqual(link);
+    if (process.platform !== "win32") {
+      symlinkSync(join(outside, "secret.txt"), join(checkout, "file-link"));
+      const file = (await versions("file-link")).result["unstaged:file-link"];
+      expect(file.disk.len).not.toBe(12_345);
+    }
+
+    // Links within the project and missing files work as before.
+    expect(
+      (await versions("near/own.txt")).result["unstaged:near/own.txt"].disk.len,
+    ).toBe(4);
+    for (const name of ["gone.txt", "gone/deep/file.txt", "inside/own.txt/x"])
+      expect((await versions(name)).result[`unstaged:${name}`].disk).toBeNull();
+  });
+
+  it("limits how many files one git_file_diff_versions request may name", async () => {
+    const s = await setup();
+    const checkout = join(s.directory, "many-files");
+    mkdirSync(checkout);
+    const project = await s.engine.openProject(checkout);
+    execFileSync("git", ["init", "-q"], { cwd: checkout });
+    const run = async (count: number) =>
+      (
+        await s.call("workspace.run", {
+          command: "git_file_diff_versions",
+          args: {
+            cwd: project.cwd,
+            head: null,
+            files: Array.from({ length: count }, (_, i) => ({
+              relative: `file-${i}.txt`,
+              staged: false,
+              unstaged: true,
+            })),
+          },
+        })
+      ).value;
+    expect(
+      Object.keys((await run(MAX_DIFF_VERSION_FILES)).result),
+    ).toHaveLength(MAX_DIFF_VERSION_FILES);
+    expect((await run(MAX_DIFF_VERSION_FILES + 1)).error).toContain(
+      "Too many files",
+    );
   });
 
   it("supports git_file_diff_versions on repositories with only untracked files", async () => {

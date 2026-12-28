@@ -207,36 +207,94 @@ impl From<RemoteFileDiffVersion> for FileDiffVersion {
     }
 }
 
+/// The most files the host accepts in one request (`MAX_DIFF_VERSION_FILES` in
+/// `host/workspace.ts`).
+pub(super) const REMOTE_VERSION_FILES: usize = 1000;
+
+type RemoteRequest<'a> =
+    &'a mut dyn FnMut(&str, serde_json::Value) -> Result<serde_json::Value, String>;
+
 pub(super) fn remote_file_diff_versions(
     cwd: &Path,
     snapshot: &DiffIndex,
-    request: impl FnOnce(&str, serde_json::Value) -> Result<serde_json::Value, String>,
+    request: RemoteRequest,
 ) -> Result<HashMap<String, FileDiffVersion>, String> {
-    let files: Vec<_> = snapshot
-        .files
-        .iter()
-        .map(|file| {
+    let mut versions = HashMap::new();
+    for files in snapshot.files.chunks(REMOTE_VERSION_FILES) {
+        let raw = match request(
+            "git_file_diff_versions",
             json!({
-                "relative": file.relative,
-                "staged": file.staged,
-                "unstaged": file.unstaged,
-            })
-        })
-        .collect();
-    let raw = request(
-        "git_file_diff_versions",
-        json!({
-            "cwd": cwd,
-            "head": snapshot.head,
-            "files": files,
-        }),
-    )?;
-    let parsed: HashMap<String, RemoteFileDiffVersion> = serde_json::from_value(raw)
-        .map_err(|error| format!("Invalid remote workspace response: {error}"))?;
-    Ok(parsed
-        .into_iter()
-        .map(|(key, value)| (key, value.into()))
-        .collect())
+                "cwd": cwd,
+                "head": snapshot.head,
+                "files": files
+                    .iter()
+                    .map(|file| {
+                        json!({
+                            "relative": file.relative,
+                            "staged": file.staged,
+                            "unstaged": file.unstaged,
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+            }),
+        ) {
+            Err(error) if remote_workspace::is_outdated(&error) => {
+                return remote_diff_fingerprints(cwd, snapshot, request);
+            }
+            raw => raw?,
+        };
+        let mut parsed: HashMap<String, RemoteFileDiffVersion> = serde_json::from_value(raw)
+            .map_err(|error| format!("Invalid remote workspace response: {error}"))?;
+        for file in files {
+            for (side, _) in changed_sides(file) {
+                let key = format!("{side}:{}", file.relative);
+                let version = parsed.remove(&key).ok_or_else(|| {
+                    format!("Invalid remote workspace response: no version for {key}")
+                })?;
+                versions.insert(key, version.into());
+            }
+        }
+    }
+    Ok(versions)
+}
+
+fn changed_sides(file: &ChangedFile) -> impl Iterator<Item = (&'static str, bool)> {
+    [
+        file.staged.then_some(("staged", true)),
+        file.unstaged.then_some(("unstaged", false)),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// Versions from a host without `git_file_diff_versions`, which exposes no
+/// index object IDs. Fingerprint the bounded diff contents so equal line counts
+/// cannot hide an external host edit.
+fn remote_diff_fingerprints(
+    cwd: &Path,
+    snapshot: &DiffIndex,
+    request: RemoteRequest,
+) -> Result<HashMap<String, FileDiffVersion>, String> {
+    use sha2::{Digest, Sha256};
+    let mut versions = HashMap::new();
+    for file in &snapshot.files {
+        for (side, staged) in changed_sides(file) {
+            let diff = request(
+                "git_file_diff",
+                json!({"cwd":cwd,"relative":file.relative,"staged":staged}),
+            )?;
+            let bytes = serde_json::to_vec(&diff).map_err(|error| error.to_string())?;
+            versions.insert(
+                format!("{side}:{}", file.relative),
+                FileDiffVersion {
+                    index: format!("{:x}", Sha256::digest(bytes)),
+                    head: snapshot.head.clone(),
+                    disk: None,
+                },
+            );
+        }
+    }
+    Ok(versions)
 }
 
 pub fn file_diff_versions(
@@ -244,7 +302,7 @@ pub fn file_diff_versions(
     snapshot: &DiffIndex,
 ) -> Result<HashMap<String, FileDiffVersion>, String> {
     if remote_workspace::is_remote(cwd) {
-        return remote_file_diff_versions(cwd, snapshot, remote_workspace::run_remote_command);
+        return remote_file_diff_versions(cwd, snapshot, &mut remote_workspace::run_remote_command);
     }
     let root = expand_home(cwd);
     let listing = git_run(&root, &["ls-files", "--stage", "-z", "--", "."])

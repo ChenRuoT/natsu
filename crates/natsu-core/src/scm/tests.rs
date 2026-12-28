@@ -1183,7 +1183,7 @@ fn remote_file_diff_versions_sends_one_batch_rpc_and_deserializes_metadata() {
     };
 
     let mut calls = Vec::new();
-    let versions = review::remote_file_diff_versions(cwd, &snapshot, |command, args| {
+    let versions = review::remote_file_diff_versions(cwd, &snapshot, &mut |command, args| {
         calls.push(command.to_string());
         remote_workspace::run_with(command, args, |env, params| {
             assert_eq!(env, "linux");
@@ -1228,7 +1228,7 @@ fn remote_file_diff_versions_sends_one_batch_rpc_and_deserializes_metadata() {
     assert_eq!(versions.len(), 50);
 
     // Equal-line-count unstaged edit (only ctimeNsec/modifiedNs changes) invalidates unstaged side.
-    let edited = review::remote_file_diff_versions(cwd, &snapshot, |command, args| {
+    let edited = review::remote_file_diff_versions(cwd, &snapshot, &mut |command, args| {
         remote_workspace::run_with(command, args, |_, _| {
             let mut map = serde_json::Map::new();
             for i in 0..25 {
@@ -1283,29 +1283,137 @@ fn remote_file_diff_versions_sends_one_batch_rpc_and_deserializes_metadata() {
     assert_eq!(versions["unstaged:file-2.rs"], edited["unstaged:file-2.rs"]);
 }
 
-#[test]
-fn remote_file_diff_versions_returns_error_on_older_host_unsupported_command() {
-    let cwd = Path::new("remote://linux/home/code");
-    let snapshot = DiffIndex {
+fn remote_snapshot(count: usize) -> DiffIndex {
+    DiffIndex {
         head: Some("deadbeef".into()),
-        files: vec![ChangedFile {
-            path: "remote://linux/home/code/a.rs".into(),
-            relative: "a.rs".into(),
-            status: "modified".into(),
-            additions: 1,
-            deletions: 0,
-            staged: false,
-            unstaged: true,
-        }],
+        files: (0..count)
+            .map(|i| ChangedFile {
+                path: format!("remote://linux/home/code/{i}.rs"),
+                relative: format!("{i}.rs"),
+                status: "modified".into(),
+                additions: 1,
+                deletions: 1,
+                staged: i % 2 == 0,
+                unstaged: true,
+            })
+            .collect(),
         ..Default::default()
-    };
+    }
+}
 
-    let result = review::remote_file_diff_versions(cwd, &snapshot, |command, args| {
-        remote_workspace::run_with(command, args, |_, _| {
-            Err("Unsupported workspace command".into())
+/// A host's reply to `git_file_diff_versions`, one entry per changed side.
+fn versions_reply(files: &[serde_json::Value]) -> serde_json::Map<String, serde_json::Value> {
+    let mut map = serde_json::Map::new();
+    for file in files {
+        for side in ["staged", "unstaged"] {
+            if file[side] == true {
+                map.insert(
+                    format!("{side}:{}", file["relative"].as_str().unwrap()),
+                    json!({"index": "100644 oid 0\n", "head": null, "disk": null}),
+                );
+            }
+        }
+    }
+    map
+}
+
+#[test]
+fn an_older_host_still_reports_edits_that_keep_the_line_count() {
+    let cwd = Path::new("remote://linux/home/code");
+    let snapshot = remote_snapshot(2);
+    let mut calls = Vec::new();
+    let mut read = |contents: &str| {
+        review::remote_file_diff_versions(cwd, &snapshot, &mut |command, args| {
+            remote_workspace::run_with(command, args, |env, params| {
+                assert_eq!(env, "linux");
+                let (command, args) = (params["command"].as_str().unwrap(), &params["args"]);
+                calls.push(command.to_string());
+                if command != "git_file_diff" {
+                    return Err("Unsupported workspace command".into());
+                }
+                assert_eq!(args["cwd"], "/home/code");
+                let current = if args["relative"] == "1.rs" && args["staged"] == false {
+                    contents
+                } else {
+                    "same\n"
+                };
+                Ok(json!({
+                    "path": args["relative"], "relative": args["relative"],
+                    "status": "modified", "original": "base\n", "current": current,
+                    "binary": false, "tooLarge": false,
+                }))
+            })
         })
-    });
-    assert!(result.is_err());
-    // Callers in git_status.rs and review.rs convert Err to None via `.ok()`.
-    assert!(result.ok().is_none());
+        .unwrap()
+    };
+    let first = read("one\n");
+    let again = read("one\n");
+    let edited = read("two\n");
+    assert_eq!(first, again);
+    assert_eq!(first.len(), 3);
+    assert_ne!(first["unstaged:1.rs"], edited["unstaged:1.rs"]);
+    assert_eq!(first["staged:0.rs"], edited["staged:0.rs"]);
+    assert_eq!(first["unstaged:0.rs"], edited["unstaged:0.rs"]);
+    assert_eq!(
+        calls[..4],
+        [
+            "git_file_diff_versions",
+            "git_file_diff",
+            "git_file_diff",
+            "git_file_diff"
+        ]
+    );
+}
+
+#[test]
+fn only_an_older_host_gets_the_file_by_file_requests() {
+    let mut calls = 0;
+    let error = review::remote_file_diff_versions(
+        Path::new("remote://linux/home/code"),
+        &remote_snapshot(2),
+        &mut |command, args| {
+            calls += 1;
+            remote_workspace::run_with(command, args, |_, _| {
+                Err("Path is outside the workspace".into())
+            })
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error, "Path is outside the workspace");
+    assert_eq!(calls, 1);
+}
+
+#[test]
+fn long_change_lists_are_requested_in_parts_without_losing_a_file() {
+    let cwd = Path::new("remote://linux/home/code");
+    let count = review::REMOTE_VERSION_FILES * 2 + 5;
+    let snapshot = remote_snapshot(count);
+    let mut parts = Vec::new();
+    let versions = review::remote_file_diff_versions(cwd, &snapshot, &mut |_, args| {
+        let files = args["files"].as_array().unwrap();
+        parts.push(files.len());
+        Ok(versions_reply(files).into())
+    })
+    .unwrap();
+    assert_eq!(
+        parts,
+        [
+            review::REMOTE_VERSION_FILES,
+            review::REMOTE_VERSION_FILES,
+            5
+        ]
+    );
+    assert_eq!(versions.len(), count + count.div_ceil(2));
+    for file in &snapshot.files {
+        assert!(versions.contains_key(&format!("unstaged:{}", file.relative)));
+    }
+
+    // A reply that leaves a file out is an error, not a file that never changes.
+    let error = review::remote_file_diff_versions(cwd, &remote_snapshot(3), &mut |_, args| {
+        let mut reply = versions_reply(args["files"].as_array().unwrap());
+        reply.remove("unstaged:1.rs");
+        Ok(reply.into())
+    })
+    .unwrap_err();
+    assert!(error.contains("no version for unstaged:1.rs"), "{error}");
 }

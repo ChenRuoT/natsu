@@ -10,7 +10,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type {
   ProjectSearchMatch,
@@ -938,11 +938,58 @@ function splitUnixNs(ns: bigint): [number, number] {
   return [Number(sec), Number(nsec)];
 }
 
-async function statDiskVersion(
-  filePath: string,
-): Promise<GitDiskVersion | null> {
+function isMissing(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+/**
+ * The file `input` names, held to the same rule as reading it: nothing outside
+ * the workspace is looked at, so not even whether a file exists there shows.
+ * A link that leads outside stands for itself. Null when nothing is there.
+ */
+async function versionedPath(
+  root: string,
+  input: string,
+): Promise<{ path: string; link: boolean } | null> {
+  const path = workspacePath(root, input);
+  let parent = dirname(path);
+  let missing = false;
+  while (parent !== root) {
+    try {
+      await existingPath(root, parent);
+      break;
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+      missing = true;
+      parent = dirname(parent);
+    }
+  }
+  if (missing) return null;
   try {
-    const info = await stat(filePath, { bigint: true });
+    if (!(await lstat(path)).isSymbolicLink())
+      return { path: await existingPath(root, path), link: false };
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+  return existingPath(root, path).then(
+    (actual) => ({ path: actual, link: false }),
+    () => ({ path, link: true }),
+  );
+}
+
+/** Keeps a 64-bit ID exact as a JSON number; only its changes matter. */
+const jsonId = (id: bigint) => Number(BigInt.asUintN(53, id));
+
+async function statDiskVersion(
+  root: string,
+  input: string,
+): Promise<GitDiskVersion | null> {
+  const file = await versionedPath(root, input);
+  if (!file) return null;
+  try {
+    const info = await (file.link ? lstat : stat)(file.path, { bigint: true });
     const disk: GitDiskVersion = {
       len: Number(info.size),
       modifiedNs: info.mtimeNs.toString(),
@@ -950,18 +997,20 @@ async function statDiskVersion(
     };
     if (process.platform !== "win32") {
       const [ctime, ctimeNsec] = splitUnixNs(info.ctimeNs);
-      disk.dev = Number(info.dev);
-      disk.ino = Number(info.ino);
+      disk.dev = jsonId(info.dev);
+      disk.ino = jsonId(info.ino);
       disk.ctime = ctime;
       disk.ctimeNsec = ctimeNsec;
     }
     return disk;
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT" || code === "ENOTDIR") return null;
+    if (isMissing(error)) return null;
     throw error;
   }
 }
+
+/** Clients send longer lists in parts of this size (`scm/review.rs`). */
+export const MAX_DIFF_VERSION_FILES = 1000;
 
 export async function hostFileDiffVersions(
   root: string,
@@ -971,11 +1020,14 @@ export async function hostFileDiffVersions(
   if (head != null && typeof head !== "string")
     throw new Error("Invalid HEAD revision");
   if (!Array.isArray(files)) throw new Error("Invalid file list");
+  if (files.length > MAX_DIFF_VERSION_FILES)
+    throw new Error(
+      `Too many files in one request (at most ${MAX_DIFF_VERSION_FILES})`,
+    );
 
   const entries: Array<{
     relative: string;
     normalized: string;
-    absPath: string;
     staged: boolean;
     unstaged: boolean;
   }> = [];
@@ -990,7 +1042,6 @@ export async function hostFileDiffVersions(
     entries.push({
       relative: record.relative,
       normalized,
-      absPath,
       staged: record.staged === true,
       unstaged: record.unstaged === true,
     });
@@ -1012,10 +1063,11 @@ export async function hostFileDiffVersions(
   }
 
   const normalizedHead = head ?? null;
-  const unstagedDisk = await Promise.all(
-    entries.map((entry) =>
-      entry.unstaged ? statDiskVersion(entry.absPath) : Promise.resolve(null),
-    ),
+  const unstagedDisk = await mapWithConcurrency(
+    entries,
+    HOST_CONCURRENCY,
+    async (entry) =>
+      entry.unstaged ? statDiskVersion(root, entry.relative) : null,
   );
 
   const versions: Record<string, GitFileDiffVersion> = {};
