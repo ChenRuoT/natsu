@@ -2,14 +2,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::http::{Body, Client};
+
 const DEFAULT_GITLAB_URL: &str = "https://gitlab.com";
 const DEFAULT_LIMIT: u32 = 40;
-const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+static HTTP: Client = Client::new(0);
 const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
 const USER_AGENT: &str = "Natsu";
 
@@ -160,6 +161,26 @@ pub fn gitlab_list_work_items(
 ) -> Result<Vec<GitlabWorkItem>, String> {
     let config = require_config(&app)?;
     let repo = gitlab_repo_for(&expand_home(&cwd), &config.url)?;
+    gitlab_list_work_items_for(
+        &config,
+        &repo,
+        &kind,
+        assigned_to_me,
+        &state,
+        limit.unwrap_or(DEFAULT_LIMIT),
+    )
+}
+
+pub fn gitlab_list_work_items_for_repo(
+    app: PathBuf,
+    repo: String,
+    kind: String,
+    assigned_to_me: bool,
+    state: String,
+    limit: Option<u32>,
+) -> Result<Vec<GitlabWorkItem>, String> {
+    let config = require_config(&app)?;
+    let repo = validate_repo(&repo)?;
     gitlab_list_work_items_for(
         &config,
         &repo,
@@ -331,7 +352,7 @@ fn gitlab_mr_diff_for(
         "/projects/{}/merge_requests/{number}/diffs?per_page=100",
         encode_path_component(repo)
     );
-    match gitlab_get_request(config, &path).call() {
+    match gitlab_send_get(config, &path) {
         // Older self-hosted GitLab versions expose /changes but not /diffs.
         // Match the HTTP status so permission and transport errors still surface.
         Err(ureq::Error::Status(404, _)) => {
@@ -766,17 +787,19 @@ struct GitlabResponse {
 }
 
 fn gitlab_get(config: &GitlabConfig, path: &str) -> Result<GitlabResponse, String> {
-    read_gitlab_response(gitlab_get_request(config, path).call())
+    read_gitlab_response(gitlab_send_get(config, path))
 }
 
-fn gitlab_get_request(config: &GitlabConfig, path: &str) -> ureq::Request {
+#[allow(clippy::result_large_err)]
+fn gitlab_send_get(config: &GitlabConfig, path: &str) -> Result<ureq::Response, ureq::Error> {
     let url = format!("{}/api/v4{}", config.url.trim_end_matches('/'), path);
-    let agent = gitlab_agent();
-    agent
-        .get(&url)
-        .set("PRIVATE-TOKEN", &config.token)
-        .set("Accept", "application/json")
-        .set("User-Agent", USER_AGENT)
+    HTTP.read(&[&config.url, &config.token], Body::Empty, |agent| {
+        agent
+            .get(&url)
+            .set("PRIVATE-TOKEN", &config.token)
+            .set("Accept", "application/json")
+            .set("User-Agent", USER_AGENT)
+    })
 }
 
 fn gitlab_post_form(
@@ -785,22 +808,13 @@ fn gitlab_post_form(
     fields: &[(&str, &str)],
 ) -> Result<GitlabResponse, String> {
     let url = format!("{}/api/v4{}", config.url.trim_end_matches('/'), path);
-    let agent = gitlab_agent();
-    read_gitlab_response(
+    read_gitlab_response(HTTP.write(Body::Form(fields), |agent| {
         agent
             .post(&url)
             .set("PRIVATE-TOKEN", &config.token)
             .set("Accept", "application/json")
             .set("User-Agent", USER_AGENT)
-            .send_form(fields),
-    )
-}
-
-fn gitlab_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout(HTTP_TIMEOUT)
-        .redirects(0)
-        .build()
+    }))
 }
 
 fn read_gitlab_response(
@@ -1086,4 +1100,92 @@ fn expand_home(input: &str) -> PathBuf {
             .join(rest);
     }
     PathBuf::from(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::http::testing::{one_at_a_time, Reply, Server};
+    use super::*;
+
+    fn config(server: &Server) -> GitlabConfig {
+        GitlabConfig {
+            url: server.url.clone(),
+            token: "test-token".into(),
+        }
+    }
+
+    #[test]
+    fn a_refresh_survives_a_connection_the_server_dropped() {
+        let _turn = one_at_a_time();
+        let server = Server::start(|seen| match seen.turn {
+            0 => Reply::Json("[]"),
+            _ => Reply::Close,
+        });
+        for _ in 0..3 {
+            let items = gitlab_list_work_items_for(
+                &config(&server),
+                "group/app",
+                "issue",
+                false,
+                "open",
+                5,
+            );
+            assert!(items.unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_comment_the_server_never_confirmed_is_posted_once() {
+        let _turn = one_at_a_time();
+        let server = Server::start(|seen| match seen.line.split(' ').next() {
+            Some("POST") => Reply::Close,
+            _ => Reply::Json("[]"),
+        });
+        let config = config(&server);
+        gitlab_get(&config, "/user").unwrap();
+        assert!(gitlab_post_form(&config, "/notes", &[("body", "Hello")]).is_err());
+        let posts = server.seen();
+        let posts = posts.iter().filter(|seen| seen.line.starts_with("POST"));
+        assert_eq!(posts.count(), 1);
+    }
+
+    #[test]
+    fn the_token_never_follows_a_redirect() {
+        let _turn = one_at_a_time();
+        let other = Server::start(|_| Reply::Json("[]"));
+        let target = format!("{}/stolen", other.url);
+        // The second request also goes through the retry on a new connection.
+        let server = Server::start(move |seen| match (seen.connection, seen.turn) {
+            (0, 0) => Reply::Json("[]"),
+            (0, _) => Reply::Close,
+            _ => Reply::Redirect(target.clone()),
+        });
+        gitlab_get(&config(&server), "/user").unwrap();
+        assert!(gitlab_get(&config(&server), "/user").is_err());
+        assert_eq!(server.seen().len(), 3);
+        assert!(other.seen().is_empty());
+    }
+
+    #[test]
+    fn gitlab_list_work_items_for_repo_rejects_invalid_repo_without_git_lookup() {
+        let dir = tempfile::tempdir().unwrap();
+        write_config(
+            dir.path(),
+            &GitlabConfig {
+                url: "https://gitlab.example.com".into(),
+                token: "test-token".into(),
+            },
+        )
+        .unwrap();
+        let err = gitlab_list_work_items_for_repo(
+            dir.path().to_path_buf(),
+            "../invalid".into(),
+            "issue".into(),
+            false,
+            "open".into(),
+            Some(10),
+        )
+        .unwrap_err();
+        assert_eq!(err, "Invalid GitLab project");
+    }
 }

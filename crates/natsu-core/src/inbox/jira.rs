@@ -1,13 +1,14 @@
 //! Native adapter of the original Tauri Inbox provider. Network parsing and secret-file formats remain identical.
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+use super::http::{Body, Client};
+
+static HTTP: Client = Client::new(5);
 const DEFAULT_LIMIT: u32 = 40;
 const COMMENT_LIMIT: u32 = 50;
 const ISSUE_FIELDS: [&str; 6] = [
@@ -167,7 +168,7 @@ pub fn jira_list_issues(
     };
     let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, 100);
     let jql = issue_jql(assigned_to_me, &state, &project_ids);
-    let data = jira_post(
+    let data = jira_query(
         &config,
         "/rest/api/3/search/jql",
         &json!({ "jql": jql, "maxResults": limit, "fields": ISSUE_FIELDS }),
@@ -259,25 +260,41 @@ fn jira_authorization(config: &JiraConfig) -> String {
 }
 
 fn jira_get(config: &JiraConfig, path: &str) -> Result<Value, String> {
-    let agent = ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build();
-    let result = agent
-        .get(&format!("{}{path}", config.site))
-        .set("Authorization", &jira_authorization(config))
-        .set("Accept", "application/json")
-        .call();
-    read_jira_response(result)
+    let authorization = jira_authorization(config);
+    read_jira_response(
+        HTTP.read(&[&config.site, &authorization], Body::Empty, |agent| {
+            agent
+                .get(&format!("{}{path}", config.site))
+                .set("Authorization", &authorization)
+                .set("Accept", "application/json")
+        }),
+    )
 }
 
+/// Post a comment, or anything else that changes something.
 fn jira_post(config: &JiraConfig, path: &str, body: &Value) -> Result<Value, String> {
-    let agent = ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build();
     let payload = serde_json::to_string(body).map_err(|error| error.to_string())?;
-    let result = agent
+    read_jira_response(HTTP.write(Body::Json(&payload), |agent| {
+        jira_post_request(agent, config, path)
+    }))
+}
+
+/// Run a search that Jira takes as a POST. It changes nothing.
+fn jira_query(config: &JiraConfig, path: &str, body: &Value) -> Result<Value, String> {
+    let payload = serde_json::to_string(body).map_err(|error| error.to_string())?;
+    let authorization = jira_authorization(config);
+    read_jira_response(HTTP.read(
+        &[&config.site, &authorization],
+        Body::Json(&payload),
+        |agent| jira_post_request(agent, config, path),
+    ))
+}
+
+fn jira_post_request(agent: &ureq::Agent, config: &JiraConfig, path: &str) -> ureq::Request {
+    agent
         .post(&format!("{}{path}", config.site))
         .set("Authorization", &jira_authorization(config))
         .set("Accept", "application/json")
-        .set("Content-Type", "application/json")
-        .send_string(&payload);
-    read_jira_response(result)
 }
 
 fn read_jira_response(result: Result<ureq::Response, ureq::Error>) -> Result<Value, String> {
@@ -912,5 +929,54 @@ fn write_secret_file(path: &Path, value: &str) -> Result<(), String> {
     #[cfg(not(unix))]
     {
         fs::write(path, value).map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::http::testing::{one_at_a_time, Reply, Server};
+    use super::*;
+
+    fn config(server: &Server) -> JiraConfig {
+        JiraConfig {
+            site: server.url.clone(),
+            email: "test@example.invalid".into(),
+            token: "test-token".into(),
+        }
+    }
+
+    #[test]
+    fn a_search_is_repeated_on_a_new_connection_but_a_comment_is_not() {
+        let _turn = one_at_a_time();
+        let server = Server::start(|seen| match (seen.turn, seen.line.as_str()) {
+            (0, "POST /search" | "GET /myself") => Reply::Json("{}"),
+            _ => Reply::Close,
+        });
+        let config = config(&server);
+        jira_get(&config, "/myself").unwrap();
+        jira_query(&config, "/search", &json!({})).unwrap();
+        assert!(jira_post(&config, "/comment", &json!({})).is_err());
+        let lines: Vec<_> = server.seen().into_iter().map(|seen| seen.line).collect();
+        assert_eq!(
+            lines,
+            [
+                "GET /myself",
+                "POST /search",
+                "POST /search",
+                "POST /comment"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_redirect_does_not_get_the_credentials() {
+        let _turn = one_at_a_time();
+        let other = Server::start(|_| Reply::Json("{}"));
+        let target = format!("{}/elsewhere", other.url);
+        let server = Server::start(move |_| Reply::Redirect(target.clone()));
+        jira_get(&config(&server), "/myself").unwrap();
+        assert!(server.seen()[0].header("authorization").is_some());
+        assert_eq!(other.seen().len(), 1);
+        assert_eq!(other.seen()[0].header("authorization"), None);
     }
 }

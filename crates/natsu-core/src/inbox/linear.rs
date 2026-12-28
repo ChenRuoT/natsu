@@ -2,13 +2,14 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use super::http::{Body, Client};
+
 const LINEAR_API: &str = "https://api.linear.app/graphql";
-const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+static HTTP: Client = Client::new(5);
 const DEFAULT_LIMIT: u32 = 40;
 
 #[derive(Serialize)]
@@ -187,7 +188,7 @@ pub fn linear_issue_comment(
     if !parent.is_empty() {
         input.insert("parentId".into(), json!(parent));
     }
-    let data = graphql_with_token(
+    let data = graphql_mutation(
         &token,
         COMMENT_CREATE_MUTATION,
         json!({ "input": Value::Object(input) }),
@@ -289,16 +290,33 @@ fn linear_authorization(token: &str) -> String {
         .to_string()
 }
 
+/// Run a query. It changes nothing, although GraphQL sends it as a POST.
 fn graphql_with_token(token: &str, query: &str, variables: Value) -> Result<Value, String> {
-    let authorization = linear_authorization(token);
-    let agent = ureq::AgentBuilder::new().timeout(HTTP_TIMEOUT).build();
-    let payload = serde_json::to_string(&json!({ "query": query, "variables": variables }))
-        .map_err(|error| error.to_string())?;
-    let result = agent
+    let payload = graphql_payload(query, variables)?;
+    read_linear_response(
+        HTTP.read(&[LINEAR_API, token], Body::Json(&payload), |agent| {
+            linear_request(agent, token)
+        }),
+    )
+}
+
+fn graphql_mutation(token: &str, query: &str, variables: Value) -> Result<Value, String> {
+    let payload = graphql_payload(query, variables)?;
+    read_linear_response(HTTP.write(Body::Json(&payload), |agent| linear_request(agent, token)))
+}
+
+fn graphql_payload(query: &str, variables: Value) -> Result<String, String> {
+    serde_json::to_string(&json!({ "query": query, "variables": variables }))
+        .map_err(|error| error.to_string())
+}
+
+fn linear_request(agent: &ureq::Agent, token: &str) -> ureq::Request {
+    agent
         .post(LINEAR_API)
-        .set("Authorization", &authorization)
-        .set("Content-Type", "application/json")
-        .send_string(&payload);
+        .set("Authorization", &linear_authorization(token))
+}
+
+fn read_linear_response(result: Result<ureq::Response, ureq::Error>) -> Result<Value, String> {
     let response = match result {
         Ok(response) => response,
         Err(ureq::Error::Status(401, _)) | Err(ureq::Error::Status(403, _)) => {
