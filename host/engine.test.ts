@@ -918,6 +918,194 @@ describe("headless session ownership", () => {
     await recovered.close();
   });
 
+  it("recovers running sessions and binds idle sessions from summaries without loading idle snapshots", async () => {
+    const { engine, store, provider, project, id: runningId } = await setup();
+    const idleBoundId = (
+      await engine.command({
+        type: "create",
+        commandId: "create-idle-bound",
+        projectId: project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      })
+    ).sessionId;
+    const idleUnboundId = (
+      await engine.command({
+        type: "create",
+        commandId: "create-idle-unbound",
+        projectId: project.id,
+        harness: "claude",
+        model: "claude:test",
+        runtimeMode: "supervised",
+      })
+    ).sessionId;
+
+    const runningValue = store.session(runningId);
+    store.save(
+      {
+        ...runningValue,
+        revision: runningValue.revision + 1,
+        status: "running",
+        runId: "running-old-run",
+        session: {
+          ...runningValue.session,
+          busy: true,
+          providerSessionId: "running-provider-id",
+          blocks: [
+            {
+              id: "running-turn",
+              role: "user",
+              text: "Work",
+              startedAt: runningValue.updatedAt - 1_500,
+            },
+          ],
+        },
+      },
+      { type: "accepted" },
+    );
+
+    const idleBoundValue = store.session(idleBoundId);
+    store.save(
+      {
+        ...idleBoundValue,
+        revision: idleBoundValue.revision + 1,
+        session: {
+          ...idleBoundValue.session,
+          providerSessionId: "idle-provider-id",
+        },
+      },
+      { type: "session.test" },
+    );
+
+    vi.mocked(provider.bind).mockClear();
+    vi.mocked(provider.send).mockClear();
+    const sessionsSpy = vi.spyOn(store, "sessions");
+    const allSummariesSpy = vi.spyOn(store, "allSummaries");
+    const sessionSpy = vi.spyOn(store, "session");
+
+    const recovered = new HostEngine(store, {
+      codex: provider,
+      claude: provider,
+    });
+    try {
+      expect(sessionsSpy).not.toHaveBeenCalled();
+      expect(allSummariesSpy).toHaveBeenCalledTimes(1);
+      expect(sessionSpy).toHaveBeenCalledTimes(1);
+      expect(sessionSpy).toHaveBeenCalledWith(runningId);
+      expect(provider.send).not.toHaveBeenCalled();
+      expect(provider.bind).toHaveBeenCalledTimes(2);
+      expect(provider.bind).toHaveBeenCalledWith(
+        runningId,
+        "running-provider-id",
+        runningValue.session.cwd,
+      );
+      expect(provider.bind).toHaveBeenCalledWith(
+        idleBoundId,
+        "idle-provider-id",
+        idleBoundValue.session.cwd,
+      );
+      expect(provider.bind).not.toHaveBeenCalledWith(
+        idleUnboundId,
+        expect.anything(),
+        expect.anything(),
+      );
+
+      sessionSpy.mockRestore();
+      const settledRunning = store.session(runningId);
+      expect(settledRunning.status).toBe("interrupted");
+      expect(settledRunning.session.busy).toBe(false);
+      expect(settledRunning.session.blocks.at(-1)).toMatchObject({
+        role: "system",
+        text: "Host restarted. This turn was interrupted; inspect its work before continuing.",
+      });
+    } finally {
+      await recovered.close();
+    }
+  });
+
+  it("recovers sessions and backfills summaries when legacy rows have NULL summary or missing cwd", async () => {
+    const { engine, store, provider, project, id: runningId } = await setup();
+    const legacyCwdId = (
+      await engine.command({
+        type: "create",
+        commandId: "create-legacy-cwd",
+        projectId: project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      })
+    ).sessionId;
+
+    const runningValue = store.session(runningId);
+    store.save(
+      {
+        ...runningValue,
+        revision: runningValue.revision + 1,
+        status: "running",
+        runId: "legacy-run",
+        session: {
+          ...runningValue.session,
+          busy: true,
+          providerSessionId: "null-summary-provider",
+        },
+      },
+      { type: "accepted" },
+    );
+    store.db
+      .prepare("UPDATE sessions SET summary = NULL WHERE id = ?")
+      .run(runningId);
+
+    const legacyCwdValue = store.session(legacyCwdId);
+    store.save(
+      {
+        ...legacyCwdValue,
+        revision: legacyCwdValue.revision + 1,
+        session: {
+          ...legacyCwdValue.session,
+          providerSessionId: "legacy-cwd-provider",
+        },
+      },
+      { type: "session.test" },
+    );
+    const legacySummary = {
+      ...store.summaries(project.id).find((s) => s.id === legacyCwdId)!,
+    };
+    delete legacySummary.cwd;
+    store.db
+      .prepare("UPDATE sessions SET summary = ? WHERE id = ?")
+      .run(JSON.stringify(legacySummary), legacyCwdId);
+
+    vi.mocked(provider.bind).mockClear();
+    const recovered = new HostEngine(store, {
+      codex: provider,
+      claude: provider,
+    });
+    try {
+      expect(store.session(runningId).status).toBe("interrupted");
+      const repairedRow = store.db
+        .prepare("SELECT summary FROM sessions WHERE id = ?")
+        .get(runningId)!;
+      expect(JSON.parse(String(repairedRow.summary))).toMatchObject({
+        id: runningId,
+        status: "interrupted",
+        providerSessionId: "null-summary-provider",
+      });
+      expect(provider.bind).toHaveBeenCalledWith(
+        runningId,
+        "null-summary-provider",
+        runningValue.session.cwd,
+      );
+      expect(provider.bind).toHaveBeenCalledWith(
+        legacyCwdId,
+        "legacy-cwd-provider",
+        legacyCwdValue.session.cwd,
+      );
+    } finally {
+      await recovered.close();
+    }
+  });
+
   it("retries a failed event write and settles the stopped turn", async () => {
     const { engine, store, turns, id } = await setup();
     await engine.command({

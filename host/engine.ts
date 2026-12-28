@@ -292,8 +292,10 @@ export class HostEngine {
   ) {
     // Provider dispatch is not transactional with SQLite. Never replay a send
     // automatically after a crash; its external effects may already exist.
-    for (const value of store.sessions()) {
-      if (value.status === "running") {
+    for (const summary of store.allSummaries()) {
+      let value: HostSession | undefined;
+      if (summary.status === "running") {
+        value = store.session(summary.id);
         this.save(
           this.settled(
             value,
@@ -304,12 +306,17 @@ export class HostEngine {
           { type: "interrupted" },
         );
       }
-      if (value.session.providerSessionId)
-        this.provider(value.session.harness).bind(
-          value.session.id,
-          value.session.providerSessionId,
-          value.session.cwd,
+      if (summary.providerSessionId) {
+        const cwd =
+          summary.cwd ??
+          value?.session.cwd ??
+          store.session(summary.id).session.cwd;
+        this.provider(summary.harness).bind(
+          summary.id,
+          summary.providerSessionId,
+          cwd,
         );
+      }
     }
   }
 
