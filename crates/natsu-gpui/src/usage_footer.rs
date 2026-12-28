@@ -369,10 +369,13 @@ impl UsageFooter {
     }
     fn login_view(&self, cx: &App) -> bool {
         let state = &self.cache[index(self.kind)];
+        let auth_error = state
+            .error
+            .as_ref()
+            .is_some_and(|e| e.unavailable || usage::is_auth_failure(&e.message));
         natsu_core::accounts::login_arguments(self.kind, natsu_core::accounts::AuthAction::SignIn)
             .is_some()
-            && state.snapshot.as_ref().is_none_or(|s| s.windows.is_empty())
-            && (state.error.as_ref().is_some_and(|e| e.unavailable)
+            && (auth_error
                 || crate::accounts::get(cx).is_some_and(|center| {
                     center
                         .read(cx)
@@ -619,7 +622,9 @@ impl UsageFooter {
                                 } else if self.claude_auth() == Some(usage::ClaudeAuth::OauthToken)
                                 {
                                     tr("Signed in with a Claude token. Refresh to read its quota.")
-                                } else if state.error.as_ref().is_some_and(|e| e.unavailable) {
+                                } else if state.error.as_ref().is_some_and(|e| {
+                                    e.unavailable || usage::is_auth_failure(&e.message)
+                                }) {
                                     tr("Not connected")
                                 } else {
                                     tr("Usage unavailable")
@@ -981,11 +986,16 @@ impl Render for UsageFooter {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = &self.cache[index(self.kind)];
         let now = usage::now_ms();
-        // A snapshot without windows has nothing to show in the chip.
-        let label = if let Some(snapshot) = state
-            .snapshot
+        let auth_error = state
+            .error
             .as_ref()
-            .filter(|snapshot| !snapshot.windows.is_empty())
+            .is_some_and(|e| e.unavailable || usage::is_auth_failure(&e.message));
+        // A snapshot without windows has nothing to show in the chip.
+        let label = if !auth_error
+            && let Some(snapshot) = state
+                .snapshot
+                .as_ref()
+                .filter(|snapshot| !snapshot.windows.is_empty())
         {
             snapshot
                 .windows
@@ -999,18 +1009,18 @@ impl Render for UsageFooter {
                 })
                 .collect::<Vec<_>>()
                 .join(" · ")
-        } else if let Some(auth) = self.claude_auth() {
+        } else if !auth_error && let Some(auth) = self.claude_auth() {
             tr(auth.label()).into()
         } else if state.fetching || state.error.is_none() {
             "···".into()
-        } else if state.error.as_ref().is_some_and(|e| e.unavailable) {
+        } else if auth_error {
             tr("not connected").into()
         } else {
             tr("usage unavailable").into()
         };
-        let description = state
-            .snapshot
-            .as_ref()
+        let description = (!auth_error)
+            .then_some(state.snapshot.as_ref())
+            .flatten()
             .filter(|s| !s.windows.is_empty() || s.claude_auth.is_none())
             .map(|s| {
                 s.windows
@@ -1025,13 +1035,18 @@ impl Render for UsageFooter {
                     .collect::<Vec<_>>()
                     .join(" · ")
             })
-            .or_else(|| self.claude_auth().map(|auth| tr(auth.label()).into()))
+            .or_else(|| {
+                (!auth_error)
+                    .then(|| self.claude_auth())
+                    .flatten()
+                    .map(|auth| tr(auth.label()).into())
+            })
             .or_else(|| state.error.as_ref().map(|e| error_text(&e.message)))
             .unwrap_or_else(|| tr("Loading usage").into());
         let fetching = state.fetching;
-        let tightest = state
-            .snapshot
-            .as_ref()
+        let tightest = (!auth_error)
+            .then_some(state.snapshot.as_ref())
+            .flatten()
             .and_then(|s| s.windows.iter().map(|w| w.used_percent).reduce(f64::max));
         let weak = cx.weak_entity();
         let classic = self.classic;
@@ -1320,5 +1335,57 @@ mod tests {
         assert!(state.snapshot.is_none());
         state.complete(Ok(Snapshot::default()));
         assert!(state.error.is_none());
+    }
+
+    #[gpui::test]
+    fn login_view_opens_on_codex_auth_expiry_even_with_stale_windows(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let store = std::sync::Arc::new(std::sync::Mutex::new(
+            natsu_core::store::Store::open(std::path::Path::new(":memory:")).unwrap(),
+        ));
+        cx.update(|cx| crate::accounts::install(store, cx));
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| UsageFooter::new(Kind::Codex, cx))
+            })
+            .unwrap()
+        });
+        let stale_snapshot = Snapshot {
+            windows: vec![usage::Window {
+                used_percent: 25.,
+                minutes: 10080,
+                resets_at: None,
+            }],
+            updated_at: usage::now_ms(),
+            ..Default::default()
+        };
+        window
+            .update(cx, |footer, _, cx| {
+                // Ordinary transient network error with stale snapshot stays on snapshot banner.
+                footer.cache[0].snapshot = Some(stale_snapshot.clone());
+                footer.cache[0].error = Some(FetchError {
+                    message: "Offline".into(),
+                    unavailable: false,
+                });
+                assert!(!footer.login_view(cx));
+
+                // Auth-expiry error opens the login recovery view even if stale windows remain.
+                footer.cache[0].snapshot = Some(stale_snapshot.clone());
+                footer.cache[0].error = Some(FetchError {
+                    message: "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.".into(),
+                    unavailable: false,
+                });
+                assert!(footer.login_view(cx));
+
+                // Unavailable error with residual snapshot also opens login recovery view.
+                footer.cache[0].snapshot = Some(stale_snapshot);
+                footer.cache[0].error = Some(FetchError {
+                    message: "Sign in with codex login, then refresh usage.".into(),
+                    unavailable: true,
+                });
+                assert!(footer.login_view(cx));
+            })
+            .unwrap();
     }
 }
