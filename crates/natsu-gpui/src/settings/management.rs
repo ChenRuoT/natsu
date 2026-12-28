@@ -296,7 +296,11 @@ impl SettingsView {
         .detach();
         cx.notify();
     }
-    pub(super) fn management_form(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn management_form(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(e) = &self.management else {
             return div().into_any_element();
         };
@@ -687,6 +691,20 @@ impl SettingsView {
                 }
             }
         }
+        if matches!(target, Target::Worktree) {
+            // The list to allow can be long. It scrolls between the title and
+            // the buttons, which stay in the window.
+            let height = (window.viewport_size().height - px(220.)).max(px(96.));
+            let form = div()
+                .id("worktree-form")
+                .max_h(height)
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .children(rows.into_iter().map(|row| div().flex_shrink_0().child(row)));
+            rows = vec![form.into_any_element()];
+        }
         if let Some(error) = error {
             rows.push(
                 div()
@@ -835,7 +853,12 @@ impl SettingsView {
                 .debug_selector(|| "allow-and-create-worktree".into())
                 .child(tr("Allow and create"))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.management.as_ref().is_some_and(|e| e.busy) {
+                    // Without a name nothing is created, so nothing is allowed.
+                    if this
+                        .management
+                        .as_ref()
+                        .is_none_or(|e| e.busy || e.name.read(cx).content.trim().is_empty())
+                    {
                         return;
                     }
                     this.allow_worktree_setup(&info, cx);
@@ -884,7 +907,7 @@ impl SettingsView {
             }
             _ => String::new(),
         };
-        let form = self.management_form(cx);
+        let form = self.management_form(window, cx);
         if let Target::Cli(kind) = target {
             let slot = self
                 .binary_anchors

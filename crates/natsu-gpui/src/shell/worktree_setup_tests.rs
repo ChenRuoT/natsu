@@ -175,6 +175,36 @@ fn nothing_is_copied_until_the_listed_files_are_allowed(cx: &mut TestAppContext)
     f.view(cx, |view, _, cx| view.test_show_worktrees(&f.project, cx));
     f.name_new_worktree("changed", cx);
     assert!(shown(f.window, "allow-and-create-worktree", cx));
+    f.view(cx, |view, window, cx| view.test_cancel(window, cx));
+
+    // Without a name nothing is created, so nothing is allowed either.
+    let allowed = |cx: &mut TestAppContext| {
+        f.window
+            .update(cx, |shell, _, _| {
+                shell.workspace.preferences.worktree_hook_trust.clone()
+            })
+            .unwrap()
+    };
+    let before = allowed(cx);
+    f.name_new_worktree("", cx);
+    click(f.window, "allow-and-create-worktree", cx);
+    assert_eq!(allowed(cx), before);
+}
+
+#[gpui::test]
+fn a_long_list_leaves_the_buttons_in_a_small_window(cx: &mut TestAppContext) {
+    let commands: Vec<_> = (0..60).map(|n| format!("echo {n}")).collect();
+    let config = serde_json::json!({"setup": commands, "cleanup": commands});
+    let f = fixture(&config.to_string(), cx);
+    f.name_new_worktree("long", cx);
+    let visual = &mut VisualTestContext::from_window(f.window.into(), cx);
+    // The smallest window Natsu allows.
+    visual.simulate_resize(gpui::size(px(820.), px(520.)));
+    visual.run_until_parked();
+    let dialog = visual.debug_bounds("settings-management-dialog").unwrap();
+    let button = visual.debug_bounds("allow-and-create-worktree").unwrap();
+    assert!(dialog.top() >= px(0.), "{dialog:?}");
+    assert!(button.bottom() <= px(520.), "{button:?}");
 }
 
 #[gpui::test]
