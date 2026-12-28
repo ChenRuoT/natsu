@@ -947,6 +947,7 @@ mod native_tests {
                             text: "Changed streaming tail".into(),
                             first: true,
                             sent_at: None,
+                            delivered: false,
                         }],
                         cx,
                     );

@@ -311,6 +311,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Quote response", "引用回复"),
     ("Show activity", "显示活动"),
     ("Typing…", "正在输入…"),
+    ("Waiting for background tasks…", "正在等待后台任务…"),
     ("Copy message", "复制消息"),
     ("Edit message", "编辑消息"),
     ("Replace & edit", "替换并编辑"),

@@ -272,6 +272,7 @@ mod tests {
             text: text.into(),
             first: true,
             sent_at: None,
+            delivered: false,
         }
     }
 
