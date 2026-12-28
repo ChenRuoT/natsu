@@ -509,7 +509,8 @@ impl Changes {
     /// confirmNative: Tauri's `ask` with the OK label it was given.
     fn confirm(
         message: String,
-        ok: &'static str,
+        detail: Option<&str>,
+        ok: impl Into<gpui::SharedString>,
         level: PromptLevel,
         window: &mut Window,
         cx: &mut App,
@@ -517,7 +518,7 @@ impl Changes {
         let answer = window.prompt(
             level,
             &message,
-            None,
+            detail,
             &[
                 gpui::PromptButton::ok(ok),
                 gpui::PromptButton::cancel(tr("Cancel")),
@@ -616,8 +617,9 @@ impl Changes {
                     &[("name", &name)],
                 )
             },
+            untracked.then(|| tr("This does not go to the recycle bin.")),
             if untracked {
-                tr("Delete")
+                tr("Delete file")
             } else {
                 tr("Discard")
             },
@@ -676,10 +678,23 @@ impl Changes {
                 &[("count", &n)],
             )
         };
+        let detail = if untracked_only {
+            Some(tr("This does not go to the recycle bin."))
+        } else if unstaged
+            .iter()
+            .any(|&file| index.files[file].status == "untracked")
+        {
+            Some(tr(
+                "Untracked files are deleted and do not go to the recycle bin.",
+            ))
+        } else {
+            None
+        };
         let ask = Self::confirm(
             message,
+            detail,
             if untracked_only {
-                tr("Delete")
+                tr("Delete file")
             } else {
                 tr("Discard")
             },
@@ -825,42 +840,51 @@ impl Changes {
     fn on_default(index: Option<&DiffIndex>) -> bool {
         index.is_some_and(|i| i.branch.is_some() && i.branch == i.default_branch)
     }
+    /// What to ask before publishing from the default branch, and the button
+    /// that does it.
+    fn default_branch_question(create_pr: bool, branch: &str) -> (String, String) {
+        let branch = [("branch", &branch as &dyn std::fmt::Display)];
+        if create_pr {
+            (
+                tr_fmt(
+                    "Create a pull request from default branch \"{branch}\"?",
+                    &branch,
+                ),
+                tr_fmt("Create pull request from {branch}", &branch),
+            )
+        } else {
+            (
+                tr_fmt("Push to default branch \"{branch}\"?", &branch),
+                tr_fmt("Push to {branch}", &branch),
+            )
+        }
+    }
     fn commit(&mut self, push: bool, create_pr: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.can_commit(cx) {
             return;
         }
         let index = self.index(cx);
-        let mut questions = Vec::new();
+        let mut questions: Vec<(String, gpui::SharedString, PromptLevel)> = Vec::new();
         if (push || create_pr)
             && Self::on_default(index.as_ref())
             && let Some(branch) = index.as_ref().and_then(|i| i.branch.clone())
         {
-            questions.push((
-                if create_pr {
-                    tr_fmt(
-                        "Create a pull request from default branch \"{branch}\"?",
-                        &[("branch", &branch)],
-                    )
-                } else {
-                    tr_fmt(
-                        "Push to default branch \"{branch}\"?",
-                        &[("branch", &branch)],
-                    )
-                },
-                tr("OK"),
-            ));
+            let (question, ok) = Self::default_branch_question(create_pr, &branch);
+            // Both commit and push at once.
+            questions.push((question, ok.into(), PromptLevel::Critical));
         }
         if self.amend.is_some() && index.as_ref().is_some_and(|i| i.head_pushed) {
             questions.push((
                 tr("Amend a commit that is already pushed? Natsu cannot push the result. You will need a force push from the terminal.").into(),
-                tr("Amend"),
+                tr("Amend").into(),
+                PromptLevel::Warning,
             ));
         }
         self.menu = None;
         cx.spawn_in(window, async move |this, cx| {
-            for (question, ok) in questions {
+            for (question, ok, level) in questions {
                 let Ok(ask) = this.update_in(cx, |_, window, cx| {
-                    Self::confirm(question, ok, PromptLevel::Warning, window, cx)
+                    Self::confirm(question, None, ok, level, window, cx)
                 }) else {
                     return;
                 };
@@ -1255,21 +1279,19 @@ impl Changes {
             .as_ref()
             .is_some_and(|i| i.ahead > 0 || i.upstream.is_none());
         let question = Self::on_default(index.as_ref()).then(|| {
-            tr_fmt(
-                "Create a pull request from default branch \"{branch}\"?",
-                &[(
-                    "branch",
-                    &index
-                        .as_ref()
-                        .and_then(|i| i.branch.clone())
-                        .unwrap_or_default(),
-                )],
+            Self::default_branch_question(
+                true,
+                index
+                    .as_ref()
+                    .and_then(|i| i.branch.as_deref())
+                    .unwrap_or_default(),
             )
         });
         cx.spawn_in(window, async move |this, cx| {
-            if let Some(question) = question {
+            if let Some((question, ok)) = question {
                 let Ok(ask) = this.update_in(cx, |_, window, cx| {
-                    Self::confirm(question, tr("OK"), PromptLevel::Warning, window, cx)
+                    // The form that follows is what publishes.
+                    Self::confirm(question, None, ok, PromptLevel::Warning, window, cx)
                 }) else {
                     return;
                 };
@@ -2780,6 +2802,39 @@ mod tests {
                 assert_eq!(request, changes.pr_request);
             })
             .unwrap();
+    }
+    #[gpui::test]
+    async fn publishing_from_the_default_branch_is_named_and_not_the_default_answer(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(|cx| cx.set_prompt_builder(crate::modal::prompt_builder));
+        let window = cx.add_window(|_, _| gpui::Empty);
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        for (create_pr, label) in [
+            (false, "Push to main"),
+            (true, "Create pull request from main"),
+        ] {
+            let (question, ok) = Changes::default_branch_question(create_pr, "main");
+            assert_eq!(ok, label);
+            for (keys, pushed) in [("enter", false), ("tab enter", true)] {
+                let answer = window
+                    .update(visual, |_, window, cx| {
+                        Changes::confirm(
+                            question.clone(),
+                            None,
+                            ok.clone(),
+                            PromptLevel::Critical,
+                            window,
+                            cx,
+                        )
+                    })
+                    .unwrap();
+                visual.run_until_parked();
+                visual.simulate_keystrokes(keys);
+                visual.run_until_parked();
+                assert_eq!(answer.await, pushed, "{label}: {keys}");
+            }
+        }
     }
     fn f(relative: &str, status: &str) -> ChangedFile {
         ChangedFile {

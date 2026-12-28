@@ -615,6 +615,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     // Notifications settings (notification_preferences.rs).
     ("Pull requests / Merge requests", "拉取请求 / 合并请求"),
     ("Issues and Linear tasks", "议题和 Linear 任务"),
+    ("New chats start with", "新会话的默认访问权限"),
+    ("Access for new chats, including those from the quick composer and paired phones. Picking another one in a chat changes only that chat.", "新会话使用的访问权限，包括从快速输入框和已配对手机发起的会话。在某个会话中另选时只影响该会话。"),
     ("Agent finished", "Agent 已完成"),
     ("Agent approvals and questions", "Agent 的审批和提问"),
     ("Reminders", "提醒"),

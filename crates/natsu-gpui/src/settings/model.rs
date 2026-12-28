@@ -461,6 +461,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "worked for collapse tool calls reply inline expanded history turns",
     ),
     (
+        "default-access",
+        Section::Chat,
+        "New chats start with",
+        "access permission mode default supervised read-only auto full approve",
+    ),
+    (
         "follow-up",
         Section::Chat,
         "Follow-up behavior",
