@@ -140,7 +140,9 @@ fn include_patterns_select_the_same_files_as_git() {
             repo.write(file, "x");
         }
     }
-    let ignore_case = repo.git(&["config", "--type=bool", "core.ignorecase"]) == "true\n";
+    // Unset on Linux, where asking for it is an error.
+    let ignore_case = crate::git::git(&repo.root, &["config", "--type=bool", "core.ignorecase"])
+        .is_ok_and(|value| value.trim() == "true");
     for patterns in [
         ".env",
         ".env*",
