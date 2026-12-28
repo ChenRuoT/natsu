@@ -27,4 +27,10 @@ For a local Antigravity session, the desktop footer shows the tightest 5-hour an
 
 DeepSeek Harness asks for approval only when an action leaves its sandbox (by default, anything outside the workspace). Edits inside the project run without asking in every mode, Supervised included; Full access also approves the escalations. Its titles are generated in an empty scratch directory, and it has no side conversations (`/btw`), because dsh has no read-only mode.
 
+## Switching agents in a chat
+
+Pick another agent in the composer of a chat that already has messages, and a **Handoff** card shows what the new agent will be told: your last two requests, the start of the last reply and the files the chat edited. Natsu puts this together itself, without asking an agent. You can edit it, close it to send only your message, or pick the old agent again to undo the switch.
+
+For long work, **Write summary** on the card has the previous agent write a fuller one, with decisions, their reasons and what is left. It uses that agent's quota, so it only runs when you ask. The agent reads the saved chat (tool calls without their output) in a separate run without tools; its own session stays as it was. The text appears on the card for you to check before you send, and **Use the previous text** brings back what was there. The button is missing while the agent is still working, after it ran out of quota, and for Antigravity, Devin, fx and Hermes, which Natsu can't run without tools.
+
 To run Natsu from a checkout, see [building from source](building.md). Return to the [README](../README.md) for project overview and setup.

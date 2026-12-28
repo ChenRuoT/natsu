@@ -540,11 +540,195 @@ export async function createHostPath(
   return relative(root, path).split(sep).join("/");
 }
 
+export const HOST_CONCURRENCY = 8;
+export const MAX_GIT_PATH_CHUNK_COUNT = 200;
+export const MAX_GIT_PATH_CHUNK_BYTES = 16_384;
+
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  const results = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: limit }, async () => {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await worker(items[index], index);
+      }
+    }),
+  );
+  return results;
+}
+
+export function chunkGitPaths(
+  paths: readonly string[],
+  maxBytes = MAX_GIT_PATH_CHUNK_BYTES,
+  maxCount = MAX_GIT_PATH_CHUNK_COUNT,
+): string[][] {
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  let currentBytes = 0;
+  for (const path of paths) {
+    // Account for quoting and separating space on Windows CreateProcess command lines.
+    const itemBytes = Buffer.byteLength(path, "utf8") + 3;
+    if (
+      current.length > 0 &&
+      (current.length >= maxCount || currentBytes + itemBytes > maxBytes)
+    ) {
+      chunks.push(current);
+      current = [];
+      currentBytes = 0;
+    }
+    current.push(path);
+    currentBytes += itemBytes;
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
+
+async function runChunkedGitPaths(
+  root: string,
+  prefixArgs: string[],
+  paths: readonly string[],
+): Promise<void> {
+  for (const chunk of chunkGitPaths(paths)) {
+    await git(root, [...prefixArgs, "--", ...chunk]);
+  }
+}
+
 function statusName(code: string): string {
   if (code === "??") return "untracked";
   if (code.includes("D")) return "deleted";
   if (code.includes("A") || code.includes("?")) return "added";
   return "modified";
+}
+
+type GitStatusEntry = {
+  code: string;
+  relative: string;
+  status: string;
+  staged: boolean;
+  unstaged: boolean;
+};
+
+function parsePorcelainStatus(statusText: string): GitStatusEntry[] {
+  const parts = statusText.split("\0");
+  const entries: GitStatusEntry[] = [];
+  for (let index = 0; index < parts.length; index++) {
+    const item = parts[index];
+    if (!item || item.length < 4) continue;
+    const code = item.slice(0, 2);
+    const path = item.slice(3);
+    if (code.includes("R") || code.includes("C")) index++;
+    entries.push({
+      code,
+      relative: path,
+      status: statusName(code),
+      staged: code[0] !== " " && code !== "??",
+      unstaged: code[1] !== " " || code === "??",
+    });
+  }
+  return entries;
+}
+
+function resolveDefaultBranch(
+  defaultText: string,
+  remoteText: string,
+  originRefsText: string,
+): string {
+  let defaultBranch = defaultText.trim().replace(/^origin\//, "");
+  if (!defaultBranch && remoteText.trim()) {
+    const originRefs = new Set(originRefsText.split(/\r?\n/).filter(Boolean));
+    if (originRefs.has("refs/remotes/origin/main")) defaultBranch = "main";
+    else if (originRefs.has("refs/remotes/origin/master"))
+      defaultBranch = "master";
+  }
+  return defaultBranch;
+}
+
+async function hostGitFileStatus(
+  root: string,
+  relativePath: string,
+): Promise<GitStatusEntry | undefined> {
+  const statusText = await git(root, [
+    "--literal-pathspecs",
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all",
+    "--",
+    relativePath,
+  ]).catch((error) => {
+    if (String(error).includes("not a git repository")) return "";
+    throw error;
+  });
+  return parsePorcelainStatus(statusText).find(
+    (entry) => entry.relative === relativePath,
+  );
+}
+
+async function hostGitUpstream(root: string): Promise<string | null> {
+  const upstreamText = await git(root, [
+    "rev-parse",
+    "--abbrev-ref",
+    "--symbolic-full-name",
+    "@{upstream}",
+  ]).catch(() => "");
+  return upstreamText.trim() || null;
+}
+
+export async function hostGitAheadCount(root: string): Promise<number> {
+  const [upstreamText, countsText] = await Promise.all([
+    git(root, [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{upstream}",
+    ]).catch(() => ""),
+    git(root, [
+      "rev-list",
+      "--left-right",
+      "--count",
+      "@{upstream}...HEAD",
+    ]).catch(() => ""),
+  ]);
+  if (upstreamText.trim()) {
+    const [, ahead] = countsText.trim().split(/\s+/).map(Number);
+    return ahead || 0;
+  }
+  const [remoteText, defaultText, originRefsText] = await Promise.all([
+    git(root, ["remote", "get-url", "origin"]).catch(() => ""),
+    git(root, [
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+    ]).catch(() => ""),
+    git(root, [
+      "for-each-ref",
+      "--format=%(refname)",
+      "refs/remotes/origin/main",
+      "refs/remotes/origin/master",
+    ]).catch(() => ""),
+  ]);
+  const defaultBranch = resolveDefaultBranch(
+    defaultText,
+    remoteText,
+    originRefsText,
+  );
+  if (!defaultBranch) return 0;
+  const fallback = await git(root, [
+    "rev-list",
+    "--left-right",
+    "--count",
+    `origin/${defaultBranch}...HEAD`,
+  ]).catch(() => "");
+  const [, ahead] = fallback.trim().split(/\s+/).map(Number);
+  return ahead || 0;
 }
 
 export async function hostGitIndex(root: string): Promise<GitDiffIndex> {
@@ -581,6 +765,8 @@ export async function hostGitIndex(root: string): Promise<GitDiffIndex> {
     upstreamText,
     countsText,
     defaultText,
+    originRefsText,
+    headPushedText,
   ] = await Promise.all([
     git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => ""),
     git(root, ["rev-parse", "--verify", "HEAD"]).catch(() => ""),
@@ -612,56 +798,27 @@ export async function hostGitIndex(root: string): Promise<GitDiffIndex> {
       "--short",
       "refs/remotes/origin/HEAD",
     ]).catch(() => ""),
+    git(root, [
+      "for-each-ref",
+      "--format=%(refname)",
+      "refs/remotes/origin/main",
+      "refs/remotes/origin/master",
+    ]).catch(() => ""),
+    git(root, [
+      "for-each-ref",
+      "--count=1",
+      "--contains",
+      "HEAD",
+      "refs/remotes",
+    ]).catch(() => ""),
   ]);
   let [behind, ahead] = countsText.trim().split(/\s+/).map(Number);
-  let defaultBranch = defaultText.trim().replace(/^origin\//, "");
-  if (!defaultBranch && remoteText.trim()) {
-    for (const name of ["main", "master"]) {
-      const exists = await git(root, [
-        "rev-parse",
-        "--verify",
-        `refs/remotes/origin/${name}`,
-      ]).then(
-        () => true,
-        () => false,
-      );
-      if (exists) {
-        defaultBranch = name;
-        break;
-      }
-    }
-  }
-  if (!upstreamText.trim() && defaultBranch) {
-    const fallback = await git(root, [
-      "rev-list",
-      "--left-right",
-      "--count",
-      `origin/${defaultBranch}...HEAD`,
-    ]).catch(() => "");
-    [behind, ahead] = fallback.trim().split(/\s+/).map(Number);
-  }
-  const headPushed = Boolean(
-    (
-      await git(root, [
-        "for-each-ref",
-        "--count=1",
-        "--contains",
-        "HEAD",
-        "refs/remotes",
-      ]).catch(() => "")
-    ).trim(),
+  const defaultBranch = resolveDefaultBranch(
+    defaultText,
+    remoteText,
+    originRefsText,
   );
-  const aheadOfDefault = defaultBranch
-    ? Number(
-        (
-          await git(root, [
-            "rev-list",
-            "--count",
-            `origin/${defaultBranch}..HEAD`,
-          ]).catch(() => "0")
-        ).trim(),
-      ) || 0
-    : 0;
+  const headPushed = Boolean(headPushedText.trim());
   const counts = new Map<string, { additions: number; deletions: number }>();
   for (const line of numstat.split("\n")) {
     const match = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
@@ -671,38 +828,74 @@ export async function hostGitIndex(root: string): Promise<GitDiffIndex> {
         deletions: Number(match[2]) || 0,
       });
   }
-  const parts = statusText.split("\0");
-  const files: GitChangedFile[] = [];
-  for (let index = 0; index < parts.length; index++) {
-    const item = parts[index];
-    if (!item || item.length < 4) continue;
-    const code = item.slice(0, 2);
-    const path = item.slice(3);
-    if (code.includes("R") || code.includes("C")) index++;
-    const count = counts.get(path) ?? { additions: 0, deletions: 0 };
-    if (code === "??") {
-      try {
-        const info = await lstat(resolve(root, path));
-        if (info.size <= MAX_FILE && info.isFile()) {
-          const content = await readFile(resolve(root, path), "utf8");
-          count.additions = content
-            ? content.split("\n").length - Number(content.endsWith("\n"))
-            : 0;
+  const parsedEntries = parsePorcelainStatus(statusText);
+  const untrackedEntries = parsedEntries.filter((entry) => entry.code === "??");
+
+  const [fallbackText, aheadOfDefaultText, untrackedCounts] = await Promise.all(
+    [
+      !upstreamText.trim() && defaultBranch
+        ? git(root, [
+            "rev-list",
+            "--left-right",
+            "--count",
+            `origin/${defaultBranch}...HEAD`,
+          ]).catch(() => "")
+        : Promise.resolve(""),
+      defaultBranch
+        ? git(root, [
+            "rev-list",
+            "--count",
+            `origin/${defaultBranch}..HEAD`,
+          ]).catch(() => "0")
+        : Promise.resolve("0"),
+      mapWithConcurrency(untrackedEntries, HOST_CONCURRENCY, async (entry) => {
+        try {
+          const fullPath = resolve(root, entry.relative);
+          const info = await lstat(fullPath);
+          if (info.size <= MAX_FILE && info.isFile()) {
+            const content = await readFile(fullPath, "utf8");
+            return content
+              ? content.split("\n").length - Number(content.endsWith("\n"))
+              : 0;
+          }
+        } catch {
+          /* a file may change during refresh */
         }
-      } catch {
-        /* a file may change during refresh */
-      }
-    }
-    files.push({
-      path,
-      relative: path,
-      status: statusName(code),
-      additions: count.additions,
-      deletions: count.deletions,
-      staged: code[0] !== " " && code !== "??",
-      unstaged: code[1] !== " " || code === "??",
-    });
+        return 0;
+      }),
+    ],
+  );
+  if (!upstreamText.trim() && defaultBranch) {
+    [behind, ahead] = fallbackText.trim().split(/\s+/).map(Number);
   }
+  const aheadOfDefault = defaultBranch
+    ? Number(aheadOfDefaultText.trim()) || 0
+    : 0;
+
+  const untrackedAdditions = new Map<string, number>();
+  for (let index = 0; index < untrackedEntries.length; index++) {
+    untrackedAdditions.set(
+      untrackedEntries[index].relative,
+      untrackedCounts[index],
+    );
+  }
+
+  const files: GitChangedFile[] = parsedEntries.map((entry) => {
+    const count = counts.get(entry.relative) ?? { additions: 0, deletions: 0 };
+    const additions =
+      entry.code === "??"
+        ? (untrackedAdditions.get(entry.relative) ?? 0)
+        : count.additions;
+    return {
+      path: entry.relative,
+      relative: entry.relative,
+      status: entry.status,
+      additions,
+      deletions: count.deletions,
+      staged: entry.staged,
+      unstaged: entry.unstaged,
+    };
+  });
   files.sort((a, b) => a.relative.localeCompare(b.relative));
   return {
     branch: branchText.trim() || null,
@@ -859,28 +1052,25 @@ export async function hostFileDiff(
   const file =
     known?.relative === relativePath
       ? known
-      : (await hostGitIndex(root)).files.find(
-          (entry) => entry.relative === relativePath,
-        );
+      : await hostGitFileStatus(root, relativePath);
   if (!file) throw new Error("File has no uncommitted changes");
-  const original = await gitBlob(
-    root,
-    `${staged ? "HEAD" : ""}:${relativePath}`,
-  );
-  const current = staged
-    ? await gitBlob(root, `:${relativePath}`)
-    : await readHostFile(root, relativePath).then(
-        (text) => ({ text, binary: false, tooLarge: false }),
-        (error) => {
-          if (file.status === "deleted")
-            return { text: "", binary: false, tooLarge: false };
-          if (String(error).includes("too large"))
-            return { text: "", binary: false, tooLarge: true };
-          if (String(error).includes("Binary file"))
-            return { text: "", binary: true, tooLarge: false };
-          throw error;
-        },
-      );
+  const [original, current] = await Promise.all([
+    gitBlob(root, `${staged ? "HEAD" : ""}:${relativePath}`),
+    staged
+      ? gitBlob(root, `:${relativePath}`)
+      : readHostFile(root, relativePath).then(
+          (text) => ({ text, binary: false, tooLarge: false }),
+          (error) => {
+            if (file.status === "deleted")
+              return { text: "", binary: false, tooLarge: false };
+            if (String(error).includes("too large"))
+              return { text: "", binary: false, tooLarge: true };
+            if (String(error).includes("Binary file"))
+              return { text: "", binary: true, tooLarge: false };
+            throw error;
+          },
+        ),
+  ]);
   return {
     path: relativePath,
     relative: relativePath,
@@ -899,10 +1089,17 @@ export async function hostGitAction(
   message?: unknown,
   contents?: unknown,
 ) {
-  const discard = async (file: GitChangedFile) => {
+  const discard = async (file: { relative: string; status: string }) => {
     const path = relative(root, workspacePath(root, file.relative));
     if (file.status === "untracked") await rm(resolve(root, path));
-    else await git(root, ["restore", "--worktree", "--", path]);
+    else
+      await git(root, [
+        "--literal-pathspecs",
+        "restore",
+        "--worktree",
+        "--",
+        path,
+      ]);
   };
   switch (action) {
     case "stageContents": {
@@ -935,12 +1132,17 @@ export async function hostGitAction(
     }
     case "stage":
     case "unstage": {
-      const path = relative(root, workspacePath(root, input));
-      await git(
+      const rawPaths = Array.isArray(input) ? input : [input];
+      if (rawPaths.length === 0) return;
+      const paths = rawPaths.map((item) =>
+        relative(root, workspacePath(root, item)),
+      );
+      await runChunkedGitPaths(
         root,
         action === "stage"
-          ? ["--literal-pathspecs", "add", "--", path]
-          : ["--literal-pathspecs", "restore", "--staged", "--", path],
+          ? ["--literal-pathspecs", "add"]
+          : ["--literal-pathspecs", "restore", "--staged"],
+        paths,
       );
       return;
     }
@@ -954,19 +1156,49 @@ export async function hostGitAction(
       const path = relative(root, workspacePath(root, input))
         .split(sep)
         .join("/");
-      const file = (await hostGitIndex(root)).files.find(
-        (entry) => entry.relative === path && entry.unstaged,
-      );
-      if (!file) throw new Error("File has no changes to discard");
+      const file = await hostGitFileStatus(root, path);
+      if (!file || !file.unstaged)
+        throw new Error("File has no changes to discard");
       await discard(file);
       return;
     }
-    case "discardAll":
-      for (const file of (await hostGitIndex(root)).files.filter(
+    case "discardAll": {
+      const statusText = await git(root, [
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+      ]).catch((error) => {
+        if (String(error).includes("not a git repository")) return "";
+        throw error;
+      });
+      const unstaged = parsePorcelainStatus(statusText).filter(
         (entry) => entry.unstaged,
-      ))
-        await discard(file);
+      );
+      if (unstaged.length === 0) return;
+      const untrackedPaths: string[] = [];
+      const trackedPaths: string[] = [];
+      for (const file of unstaged) {
+        const validated = workspacePath(root, file.relative);
+        if (file.status === "untracked") untrackedPaths.push(validated);
+        else trackedPaths.push(relative(root, validated));
+      }
+      await Promise.all([
+        trackedPaths.length > 0
+          ? runChunkedGitPaths(
+              root,
+              ["--literal-pathspecs", "restore", "--worktree"],
+              trackedPaths,
+            )
+          : Promise.resolve(),
+        untrackedPaths.length > 0
+          ? mapWithConcurrency(untrackedPaths, HOST_CONCURRENCY, (path) =>
+              rm(path),
+            )
+          : Promise.resolve(),
+      ]);
       return;
+    }
     case "commit": {
       if (
         typeof message !== "string" ||
@@ -981,7 +1213,7 @@ export async function hostGitAction(
       await git(root, ["push", "-u", "origin", "HEAD"], undefined, SLOW_GIT_MS);
       return;
     case "sync":
-      if ((await hostGitIndex(root)).upstream) {
+      if (await hostGitUpstream(root)) {
         await git(root, ["pull", "--no-edit", "--ff"], undefined, SLOW_GIT_MS);
         await git(root, ["push"], undefined, SLOW_GIT_MS);
       } else

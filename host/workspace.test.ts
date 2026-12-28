@@ -11,9 +11,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import {
+  chunkGitPaths,
   createHostPath,
   hostFileDiff,
   hostGitAction,
+  hostGitAheadCount,
   hostGitIndex,
   listHostFiles,
   readHostFile,
@@ -347,4 +349,171 @@ it("stages selected host diff content without replacing the working file", async
   await expect(
     hostGitAction(root, "stageContents", "../escape", undefined, "x"),
   ).rejects.toThrow("outside");
+});
+
+it("chunks Git pathspecs by byte length and path count for Windows command-line limits", () => {
+  expect(chunkGitPaths([])).toEqual([]);
+  expect(
+    chunkGitPaths(["a.ts", "b.ts", "c.ts", "d.ts", "e.ts"], 1000, 2),
+  ).toEqual([["a.ts", "b.ts"], ["c.ts", "d.ts"], ["e.ts"]]);
+  // Each "abcd" is 4 bytes + 3 bytes overhead = 7 bytes; maxBytes = 15 fits 2 items (14 <= 15).
+  expect(chunkGitPaths(["abcd", "efgh", "ijkl"], 15, 100)).toEqual([
+    ["abcd", "efgh"],
+    ["ijkl"],
+  ]);
+  // Multi-byte UTF-8 path still makes forward progress even when larger than maxBytes.
+  expect(chunkGitPaths(["日本語ファイル.ts", "a.ts"], 10, 100)).toEqual([
+    ["日本語ファイル.ts"],
+    ["a.ts"],
+  ]);
+});
+
+it("computes identical hostFileDiff without known for modified, added, deleted, binary, and oversized files", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-workspace-diff-")),
+  );
+  roots.push(root);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  git("init", "-q");
+  git("config", "core.autocrlf", "false");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+  writeFileSync(join(root, "mod.ts"), "old\n");
+  writeFileSync(join(root, "deleted.ts"), "gone\n");
+  writeFileSync(join(root, "clean.ts"), "clean\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+
+  writeFileSync(join(root, "mod.ts"), "new\n");
+  writeFileSync(join(root, "added.ts"), "staged-new\n");
+  git("add", "added.ts");
+  writeFileSync(join(root, "untracked.ts"), "untracked\n");
+  rmSync(join(root, "deleted.ts"));
+  writeFileSync(join(root, "bin.dat"), Buffer.from([0, 1, 2, 3]));
+  writeFileSync(join(root, "big.txt"), "x".repeat(1024 * 1024 + 64));
+
+  const index = await hostGitIndex(root);
+  const byRelative = new Map(
+    index.files.map((entry) => [entry.relative, entry]),
+  );
+  const cases: Array<[string, boolean]> = [
+    ["mod.ts", false],
+    ["added.ts", true],
+    ["untracked.ts", false],
+    ["deleted.ts", false],
+    ["bin.dat", false],
+    ["big.txt", false],
+  ];
+  for (const [rel, staged] of cases) {
+    const known = byRelative.get(rel);
+    expect(known).toBeDefined();
+    expect(await hostFileDiff(root, rel, staged)).toEqual(
+      await hostFileDiff(root, rel, staged, known),
+    );
+  }
+  expect(await hostFileDiff(root, "bin.dat", false)).toMatchObject({
+    binary: true,
+    tooLarge: false,
+  });
+  expect(await hostFileDiff(root, "big.txt", false)).toMatchObject({
+    binary: false,
+    tooLarge: true,
+  });
+  await expect(hostFileDiff(root, "clean.ts", false)).rejects.toThrow(
+    "File has no uncommitted changes",
+  );
+  await expect(hostFileDiff(root, "../outside.ts", false)).rejects.toThrow(
+    "outside",
+  );
+  await expect(hostFileDiff(root, ".git/config", false)).rejects.toThrow(
+    "outside",
+  );
+});
+
+it("batches multi-path stage/unstage, validates all paths upfront, and batches discardAll", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-workspace-batch-")),
+  );
+  roots.push(root);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  git("init", "-q");
+  git("config", "core.autocrlf", "false");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+  writeFileSync(join(root, "a.ts"), "a0\n");
+  writeFileSync(join(root, "b.ts"), "b0\n");
+  writeFileSync(join(root, "c.ts"), "c0\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+
+  writeFileSync(join(root, "a.ts"), "a1\n");
+  writeFileSync(join(root, "b.ts"), "b1\n");
+  rmSync(join(root, "c.ts"));
+  writeFileSync(join(root, "u1.ts"), "u1\n");
+  writeFileSync(join(root, "u2.ts"), "u2\n");
+
+  await hostGitAction(root, "stage", []);
+  await expect(
+    hostGitAction(root, "stage", ["a.ts", "../outside.ts"]),
+  ).rejects.toThrow("outside");
+  await expect(
+    hostGitAction(root, "stage", ["a.ts", ".git/config"]),
+  ).rejects.toThrow("outside");
+  // Validation rejects before any partial staging happens.
+  expect((await hostGitIndex(root)).files.some((file) => file.staged)).toBe(
+    false,
+  );
+
+  await hostGitAction(root, "stage", ["a.ts", "b.ts", "u1.ts"]);
+  let index = await hostGitIndex(root);
+  expect(
+    index.files.filter((file) => file.staged).map((file) => file.relative),
+  ).toEqual(["a.ts", "b.ts", "u1.ts"]);
+
+  await hostGitAction(root, "unstage", ["a.ts", "b.ts", "u1.ts"]);
+  index = await hostGitIndex(root);
+  expect(index.files.some((file) => file.staged)).toBe(false);
+
+  await hostGitAction(root, "discardAll");
+  expect((await hostGitIndex(root)).files).toEqual([]);
+  expect(await readHostFile(root, "a.ts")).toBe("a0\n");
+  expect(await readHostFile(root, "b.ts")).toBe("b0\n");
+  expect(await readHostFile(root, "c.ts")).toBe("c0\n");
+});
+
+it("computes targeted ahead count and syncs using upstream probe", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-workspace-ahead-")),
+  );
+  const remote = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-workspace-ahead-remote-")),
+  );
+  roots.push(root, remote);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  execFileSync("git", ["init", "--bare", "-q"], { cwd: remote });
+  git("init", "-q", "-b", "main");
+  git("config", "core.autocrlf", "false");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+  writeFileSync(join(root, "app.ts"), "v1\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+  git("remote", "add", "origin", remote);
+  git("push", "-u", "origin", "HEAD");
+  expect(await hostGitAheadCount(root)).toBe(0);
+
+  writeFileSync(join(root, "app.ts"), "v2\n");
+  git("add", "app.ts");
+  git("commit", "-qm", "second");
+  expect(await hostGitAheadCount(root)).toBe(1);
+
+  await hostGitAction(root, "sync");
+  expect(await hostGitAheadCount(root)).toBe(0);
+
+  // Feature branch without upstream falls back to origin/main.
+  git("checkout", "-qb", "feature");
+  writeFileSync(join(root, "app.ts"), "v3\n");
+  git("add", "app.ts");
+  git("commit", "-qm", "feature commit");
+  expect(await hostGitAheadCount(root)).toBe(1);
 });

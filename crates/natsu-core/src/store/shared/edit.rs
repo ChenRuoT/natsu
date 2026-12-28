@@ -220,6 +220,8 @@ impl Store {
         provider_id: &str,
     ) -> Result<(), String> {
         self.shared_writable()?;
+        let shared = self.shared.as_ref().unwrap();
+        let cache = ChatCacheRollback::new(shared);
         let tx = sql(self.conn.unchecked_transaction())?;
         self.validate_edit_last_turn(id, edit)?;
         let blocks = edit
@@ -253,12 +255,12 @@ impl Store {
         }
         self.save_context_usage(id, &Default::default())?;
         sql(tx.commit())?;
-        self.shared
-            .as_ref()
-            .unwrap()
+        cache.keep();
+        shared
             .snapshots
             .borrow_mut()
             .insert(id, HistoryRevision::of(next));
+        shared.indexed_windows.borrow_mut().remove(&id);
         Ok(())
     }
 }
