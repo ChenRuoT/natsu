@@ -53,23 +53,9 @@ pub(super) struct State {
     antigravity_load: bool,
     /// dsh's `initialize` said the active model takes inline images.
     dsh_images: bool,
-    /// Whether any tool call occurred during the current prompt turn.
-    had_tool_call: bool,
-}
-
-/// Detect a provider quota-stop message emitted as ordinary assistant text on an
-/// ACP `end_turn` response. Restricted to short terminal notices without tool
-/// calls or fenced code blocks so normal coding discussions about quotas are
-/// never misclassified.
-fn acp_quota_stop_limit(text: &str, had_tool_call: bool) -> Option<crate::usage::Limit> {
-    if had_tool_call || text.contains("```") {
-        return None;
-    }
-    let trimmed = text.trim();
-    if trimmed.is_empty() || trimmed.chars().count() > 400 || trimmed.lines().count() > 4 {
-        return None;
-    }
-    crate::usage::Limit::from_error(trimmed)
+    /// agy's quota error, held back until the next update shows whether it
+    /// ended the turn or was part of the reply after all.
+    held_quota: Option<(String, crate::usage::Limit)>,
 }
 
 /// Antigravity and DeepSeek Harness share one ACP dialect for session reopening,
@@ -1131,16 +1117,18 @@ impl Protocol {
                     self.acp.stage = Stage::Background;
                     self.acp.background_poll = None;
                 } else {
-                    let is_end_turn = result["stopReason"]
-                        .as_str()
-                        .is_none_or(|reason| reason == "end_turn");
-                    if is_end_turn && !self.acp.cancelling {
-                        let key = format!("acp-{}", self.acp.message);
-                        let text = self.emitted.get(&key).map(String::as_str).unwrap_or("");
-                        if let Some(limit) = acp_quota_stop_limit(text, self.acp.had_tool_call) {
-                            events.push(Event::UsageLimited(limit));
-                        }
+                    if !self.acp.cancelling
+                        && result["stopReason"]
+                            .as_str()
+                            .is_none_or(|reason| reason == "end_turn")
+                    {
+                        self.antigravity_quota = self
+                            .acp
+                            .held_quota
+                            .take()
+                            .map(|(text, limit)| (text.trim().to_owned(), limit));
                     }
+                    self.release_held_quota(&mut events);
                     self.done = true;
                     events.push(Event::Done);
                 }
@@ -1157,6 +1145,12 @@ impl Protocol {
         }
         events.append(&mut self.acp.notices);
         Ok(events)
+    }
+    fn release_held_quota(&mut self, events: &mut Vec<Event>) {
+        if let Some((text, _)) = self.acp.held_quota.take() {
+            let key = format!("acp-{}", self.acp.message);
+            self.text(&key, &text, false, events);
+        }
     }
     fn apply_config_options(&mut self, options: &Value, events: &mut Vec<Event>) {
         let Some(config) = options.as_array() else {
@@ -1213,18 +1207,44 @@ impl Protocol {
         ) {
             self.timing.seen(self.timing.at);
         }
+        if matches!(
+            kind,
+            "agent_message_chunk"
+                | "agent_message"
+                | "agent_thought_chunk"
+                | "agent_thought"
+                | "tool_call"
+                | "tool_call_update"
+                | "tool_call_content_chunk"
+        ) {
+            // The turn went on, so this was not the error that ends it.
+            self.release_held_quota(events);
+        }
         match kind {
-            "agent_message_chunk" | "agent_message" => self.text(
-                &format!("acp-{}", self.acp.message),
-                &content_text(&update["content"]),
-                kind == "agent_message",
-                events,
-            ),
+            "agent_message_chunk" | "agent_message" => {
+                let mut text = content_text(&update["content"]);
+                if self.request.kind == Kind::Antigravity && kind == "agent_message_chunk" {
+                    if let Some((start, limit)) = crate::usage::antigravity_quota_notice(&text) {
+                        // Its leading newline alone is no reply.
+                        let at = if text[..start].trim().is_empty() {
+                            0
+                        } else {
+                            start
+                        };
+                        self.acp.held_quota = Some((text.split_off(at), limit));
+                    }
+                }
+                self.text(
+                    &format!("acp-{}", self.acp.message),
+                    &text,
+                    kind == "agent_message",
+                    events,
+                );
+            }
             "agent_thought_chunk" | "agent_thought" => {
                 events.push(Event::Reasoning(content_text(&update["content"])))
             }
             "tool_call" | "tool_call_update" | "tool_call_content_chunk" => {
-                self.acp.had_tool_call = true;
                 let tool = update
                     .get("toolCall")
                     .or_else(|| update.get("tool_call"))
@@ -2355,68 +2375,119 @@ fn a() {}
             assert_eq!(last(&mut out)["result"]["outcome"]["optionId"], "no");
         }
     }
-    #[test]
-    fn antigravity_end_turn_quota_message_emits_usage_limited_with_reset() {
-        let mut p = protocol(Kind::Antigravity);
-        let mut out = Vec::new();
-        p.acp_session(&mut out).unwrap();
-        let new = last(&mut out);
-        p.frame(json!({"id":new["id"],"result":{"sessionId":"s"}}), &mut out)
-            .unwrap();
-        let prompt_id = loop {
-            let request = last(&mut out);
+    fn update(update: Value) -> Value {
+        json!({"method":"session/update","params":{"update":update}})
+    }
+    fn chunk(text: &str) -> Value {
+        update(json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}))
+    }
+    /// Start a prompt and return its request ID.
+    fn prompted(p: &mut Protocol, out: &mut Vec<u8>) -> Value {
+        p.acp_session(out).unwrap();
+        loop {
+            let request = last(out);
             if request["method"] == "session/prompt" {
-                break request["id"].clone();
+                return request["id"].clone();
             }
-            p.frame(json!({"id":request["id"],"result":{}}), &mut out)
+            p.frame(json!({"id":request["id"],"result":{"sessionId":"s"}}), out)
                 .unwrap();
-        };
-        let chunk = p
-            .frame(
-                json!({
-                    "method": "session/update",
-                    "params": {
-                        "update": {
-                            "sessionUpdate": "agent_message_chunk",
-                            "content": {
-                                "type": "text",
-                                "text": "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h36m24s.\n"
-                            }
-                        }
-                    }
-                }),
-                &mut out,
-            )
-            .unwrap();
-        assert!(chunk.iter().any(|e| matches!(e, Event::Text(_))));
-        let done = p
-            .frame(
-                json!({"id": prompt_id, "result": {"stopReason": "end_turn"}}),
-                &mut out,
-            )
-            .unwrap();
-        let limit = done
+        }
+    }
+    fn text(events: &[Event]) -> String {
+        events
             .iter()
-            .find_map(|e| match e {
-                Event::UsageLimited(limit) => Some(limit),
+            .filter_map(|event| match event {
+                Event::Text(text) => Some(text.as_str()),
                 _ => None,
             })
-            .expect("quota reached end_turn must emit Event::UsageLimited");
-        assert!(limit.resets_at.is_some());
-        assert_eq!(done.last(), Some(&Event::Done));
+            .collect()
     }
+    const QUOTA: &str = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h36m24s.\n";
+
     #[test]
-    fn acp_quota_detection_ignores_discussions_with_code_blocks_or_tool_calls() {
-        assert!(acp_quota_stop_limit(
-            "Here is how we handle `Individual quota reached`:\n```rust\nlet ok = true;\n```",
-            false
-        )
-        .is_none());
-        assert!(acp_quota_stop_limit("⚠ Individual quota reached. Resets in 1h.", true).is_none());
-        let long_discussion = format!(
-            "Individual quota reached is a message returned by Antigravity. {}",
-            "Let's discuss how to handle it cleanly across providers. ".repeat(10)
+    fn antigravity_quota_stop_in_the_middle_of_a_long_task_is_a_limit_not_a_reply() {
+        let mut p = protocol(Kind::Antigravity);
+        let mut out = Vec::new();
+        let prompt = prompted(&mut p, &mut out);
+        let mut events = p.frame(chunk("Reading the parser."), &mut out).unwrap();
+        for status in ["pending", "completed"] {
+            events.extend(
+                p.frame(
+                    update(json!({"sessionUpdate":"tool_call","toolCallId":"t","title":"Read","kind":"read","status":status})),
+                    &mut out,
+                )
+                .unwrap(),
+            );
+        }
+        events.extend(p.frame(chunk(QUOTA), &mut out).unwrap());
+        events.extend(
+            p.frame(
+                json!({"id":prompt,"result":{"stopReason":"end_turn","usage":{"inputTokens":7,"outputTokens":3}}}),
+                &mut out,
+            )
+            .unwrap(),
         );
-        assert!(acp_quota_stop_limit(&long_discussion, false).is_none());
+        assert_eq!(text(&events), "Reading the parser.");
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, Event::Metrics(_))));
+        assert_eq!(events.last(), Some(&Event::Done));
+        let (error, limit) = p.antigravity_quota.unwrap();
+        assert_eq!(error, QUOTA.trim());
+        let left = limit.resets_at.unwrap() - crate::usage::now_ms();
+        assert!((16_580_000..=16_584_000).contains(&left), "{left}");
+    }
+
+    #[test]
+    fn a_quota_line_that_does_not_end_antigravitys_turn_stays_in_the_reply() {
+        let mut p = protocol(Kind::Antigravity);
+        let mut out = Vec::new();
+        let prompt = prompted(&mut p, &mut out);
+        let mut events = p.frame(chunk(QUOTA), &mut out).unwrap();
+        assert_eq!(text(&events), "", "held until the turn goes on or ends");
+        events.extend(
+            p.frame(chunk("That line is what agy prints."), &mut out)
+                .unwrap(),
+        );
+        events.extend(
+            p.frame(
+                json!({"id":prompt,"result":{"stopReason":"end_turn"}}),
+                &mut out,
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            text(&events),
+            format!("{QUOTA}That line is what agy prints.")
+        );
+        assert!(p.antigravity_quota.is_none());
+    }
+
+    #[test]
+    fn ordinary_replies_about_quotas_are_never_a_limit() {
+        let reply = "Done. The banner now appears when the provider reports quota exceeded.";
+        for kind in Kind::ALL.into_iter().filter(|kind| kind.is_acp()) {
+            for text_sent in [reply, QUOTA] {
+                if kind == Kind::Antigravity && text_sent == QUOTA {
+                    continue;
+                }
+                let mut p = protocol(kind);
+                let mut out = Vec::new();
+                p.acp.session = "s".into();
+                p.acp_send(Stage::Prompt, "session/prompt", json!({}), &mut out)
+                    .unwrap();
+                let prompt = last(&mut out)["id"].clone();
+                let mut events = p.frame(chunk(text_sent), &mut out).unwrap();
+                events.extend(
+                    p.frame(
+                        json!({"id":prompt,"result":{"stopReason":"end_turn"}}),
+                        &mut out,
+                    )
+                    .unwrap(),
+                );
+                assert_eq!(text(&events), text_sent, "{kind:?}");
+                assert!(p.antigravity_quota.is_none(), "{kind:?}");
+            }
+        }
     }
 }

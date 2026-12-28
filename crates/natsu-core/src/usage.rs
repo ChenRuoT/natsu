@@ -279,6 +279,22 @@ impl Limit {
                 .is_some_and(|at| now >= at.saturating_add(30_000))
     }
 }
+/// Where agy's quota error starts in a reply, and the limit it reports. agy
+/// ends the turn normally and writes the error itself, as a last line `⚠ …`.
+/// Prose about quotas, however short, is not that line.
+pub fn antigravity_quota_notice(text: &str) -> Option<(usize, Limit)> {
+    let trimmed = text.trim_end();
+    let start = trimmed.rfind('\n').map_or(0, |at| at + 1);
+    let error = trimmed[start..].strip_prefix("⚠ ")?;
+    static EXHAUSTED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let limit = Limit::from_error(error).or_else(|| {
+        EXHAUSTED
+            .get_or_init(|| regex::Regex::new(r"(?i)resource_?exhausted").unwrap())
+            .is_match(error)
+            .then(Limit::default)
+    })?;
+    Some((start, limit))
+}
 /// Parses relative reset countdowns such as `Resets in 4h36m24s` or
 /// `Resets in 33m41s` into an epoch-millisecond timestamp relative to `now_ms`.
 pub fn parse_resets_in(message: &str, now_ms: i64) -> Option<i64> {
@@ -829,6 +845,20 @@ mod tests {
             Some(500_000 + (33 * 60 + 41) * 1_000)
         );
         assert_eq!(parse_resets_in("No reset time here", 500_000), None);
+        for (reply, start) in [
+            ("\n⚠ Individual quota reached. Resets in 33m41s.\n", 1),
+            ("Read 12 files.\n⚠ RESOURCE_EXHAUSTED (code 429)", 15),
+        ] {
+            assert_eq!(antigravity_quota_notice(reply).unwrap().0, start, "{reply}");
+        }
+        for reply in [
+            "Done. The banner now appears when the provider reports quota exceeded.",
+            "⚠ Two tests are still failing.",
+            "⚠ Individual quota reached.\nThat is the line agy prints.",
+            "agy prints `⚠ Individual quota reached.`",
+        ] {
+            assert!(antigravity_quota_notice(reply).is_none(), "{reply}");
+        }
         assert!(Limit::from_error("429: rate limit exceeded, retry in 3 seconds").is_none());
         assert!(Limit::from_error("Network timeout").is_none());
     }

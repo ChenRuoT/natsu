@@ -156,7 +156,8 @@ fn run_turn_using(
     let mut turn_receipt: Option<(usize, natsu_core::agent::TurnInfo)> = None;
     let mut mono_fingerprint = None;
     let mut visual_introduction = None;
-    let mut prepared_handoff = None;
+    // A closed handoff card must stay closed when this message never arrives.
+    let mut prepared_handoff = settings.handoff.clone().filter(|handoff| handoff.dismissed);
     let mut handoff_accepted = false;
     // SessionReview's recorded turn: its project and id, once the baseline is taken.
     let mut checkpoint: Option<(String, String)> = None;
@@ -398,26 +399,17 @@ fn run_turn_using(
                 },
             )?;
             let root = locked(&store)?.data_dir().map(std::path::Path::to_path_buf);
-            let switch_cwd = if source.cwd.is_empty() {
-                settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd)
-            } else {
-                source.cwd.as_str()
-            };
-            let prepared = if let Some(edited) = settings.handoff.as_ref().filter(|h| h.edited) {
-                if let Some(id) = &source.provider_id {
-                    provider::forget_session(
-                        Kind::from_id(&source.from),
-                        id,
-                        &source.account.id,
-                        std::path::Path::new(switch_cwd),
-                    );
-                }
-                edited.clone()
+            let source_cwd = settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd);
+            // The card above the composer showed what this message carries, so
+            // send exactly that, or nothing if the user closed it.
+            let prepared = if let Some(shown) = settings.handoff.clone() {
+                handoff::forget_source(&source, source_cwd);
+                shown
             } else {
                 handoff::prepare(
                     summary.id,
                     &source,
-                    settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd),
+                    source_cwd,
                     &user_request,
                     &transcript.rows[..turn_start],
                     root,
@@ -535,48 +527,23 @@ fn run_turn_using(
             } else {
                 String::new()
             };
-            let brief = if provider_id.is_none() && turn_start > 0 {
+            let dismissed = settings.handoff.as_ref().is_some_and(|h| h.dismissed);
+            let brief = if provider_id.is_none() && turn_start > 0 && !dismissed {
                 natsu_core::mono::rotation_brief(&transcript.rows[..turn_start])
             } else {
                 String::new()
             };
-            let prompt = if let Some(handoff) = &settings.handoff {
-                natsu_core::response::wrap_handoff_prompt(
-                    &handoff.from,
-                    handoff.reason,
-                    &handoff.brief,
-                    &prompt,
-                )
-            } else {
-                prompt
-            };
+            let prompt = handoff::with_earlier_work(prompt, settings.handoff.as_ref(), &[]);
             // Outside the hashed context, so the clock never resends it.
             let now = chrono::Local::now().format("%A %-d %B %Y, %H:%M");
             format!("{intro}\n\n{brief}\n\n<local_time>{now}</local_time>\n{prompt}")
-        } else if let Some(handoff) = &settings.handoff {
-            natsu_core::response::wrap_handoff_prompt(
-                &handoff.from,
-                handoff.reason,
-                &handoff.brief,
-                &prompt,
-            )
-        } else if provider_id.is_none() && turn_start > 0 {
-            let mut history = String::new();
-            for row in transcript.rows[..turn_start]
-                .iter()
-                .rev()
-                .filter(|r| matches!(r.role.as_str(), "user" | "assistant"))
-            {
-                if history.len() + row.text.len() > 32_000 {
-                    break;
-                }
-                history = format!("{}: {}\n\n{history}", row.role, row.text);
-            }
-            format!(
-                "Continue this conversation, using the prior messages as context.\n\n{history}\nCurrent user message:\n{prompt}"
-            )
         } else {
-            prompt
+            let earlier = if provider_id.is_none() {
+                &transcript.rows[..turn_start]
+            } else {
+                &[]
+            };
+            handoff::with_earlier_work(prompt, settings.handoff.as_ref(), earlier)
         };
         let cwd = settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd);
         if settings.mono.is_none()
@@ -1020,7 +987,7 @@ fn run_turn_using(
         } else {
             // This accepted user message never reached the incoming provider.
             // Carry it with the ready packet when the user continues later.
-            if !user_request.trim().is_empty() {
+            if !user_request.trim().is_empty() && !ready.dismissed {
                 ready
                     .brief
                     .push_str("\n\nAfter the switch, before this message, the user also sent:\n\n");
@@ -1117,36 +1084,6 @@ fn run_turn_using(
             ),
         };
         (start, transcript.rows[start..].to_vec(), error)
-    } else if !cancelled && usage_limit.is_some() {
-        let mut notice = String::new();
-        for (ix, row) in transcript.rows.iter_mut().enumerate().skip(turn_start) {
-            if row.role == "assistant" {
-                row.role = "error".into();
-                notice.push_str(&row.text);
-                final_start = final_start.min(ix);
-            }
-        }
-        if final_start < transcript.rows.len() {
-            pending.changed(final_start);
-        }
-        let notice = notice.trim().to_owned();
-        let status = pending
-            .flush(
-                &store,
-                summary.id,
-                &transcript,
-                &context,
-                std::time::Instant::now(),
-            )
-            .map(|_| {
-                if notice.is_empty() {
-                    "Usage limit reached".into()
-                } else {
-                    notice
-                }
-            })
-            .unwrap_or_else(|error| tr_fmt("Saving failed: {error}", &[("error", &error)]));
-        (final_start, transcript.rows[final_start..].to_vec(), status)
     } else {
         if final_start < transcript.rows.len() {
             pending.changed(final_start);

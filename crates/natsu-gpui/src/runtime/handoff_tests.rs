@@ -139,6 +139,11 @@ for line in sys.stdin:
     elif method == 'session/new':
         send({'jsonrpc': '2.0', 'id': value['id'], 'result': {'sessionId': 'agy-session-1'}})
     elif method == 'session/prompt':
+        for update in [
+            {'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': 'Parser done, lexer next.'}},
+            {'sessionUpdate': 'tool_call', 'toolCallId': 't', 'title': 'Read', 'kind': 'read', 'status': 'completed'},
+        ]:
+            send({'jsonrpc': '2.0', 'method': 'session/update', 'params': {'update': update}})
         send({
             'jsonrpc': '2.0',
             'method': 'session/update',
@@ -205,10 +210,16 @@ for line in sys.stdin:
     assert!(limit.resets_at.is_some());
     assert!(final_update.status.contains("Individual quota reached"));
     let saved = locked(&store).unwrap().load(session).unwrap();
-    assert!(
-        saved.rows.iter().all(|row| row.role != "assistant"),
-        "quota notice must not be saved as an assistant reply: {:?}",
-        saved.rows
+    let replies: Vec<_> = saved
+        .rows
+        .iter()
+        .filter(|row| row.role == "assistant")
+        .map(|row| row.text.as_str())
+        .collect();
+    assert_eq!(
+        replies,
+        ["Parser done, lexer next."],
+        "only the notice is an error"
     );
     assert!(
         saved
@@ -220,8 +231,8 @@ for line in sys.stdin:
     );
 }
 
-#[test]
-fn quota_switch_bypasses_outgoing_recap_and_edited_handoff_is_preserved() {
+/// Run the first message after a switch and return what the new provider got.
+fn prompt_after_switch(handoff: natsu_core::agent::Handoff) -> String {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "natsu-runtime-handoff-edit-{}-{}",
         std::process::id(),
@@ -263,9 +274,14 @@ for line in sys.stdin:
     .unwrap();
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
 
-    // 1. User-edited handoff brief takes effect verbatim with its switch reason.
-    let store = Store::open_natsu(&fixture.0.join("sessions.db")).unwrap();
+    let mut store = Store::open_natsu(&fixture.0.join("sessions.db")).unwrap();
     let summary = store.create("codex", fixture.0.to_str().unwrap()).unwrap();
+    let mut earlier = Transcript::default();
+    earlier.begin("user");
+    earlier.append("Original request");
+    earlier.begin("assistant");
+    earlier.append("Original progress");
+    store.write_rows(summary.id, 0, &earlier.rows).unwrap();
     let store = Arc::new(Mutex::new(store));
     let worker_store = store.clone();
     let (updates, receive) = async_channel::bounded(64);
@@ -278,12 +294,7 @@ for line in sys.stdin:
                 prompt: "Continue from my edited brief".into(),
                 settings: Settings {
                     text_only: true,
-                    handoff: Some(natsu_core::agent::Handoff {
-                        from: "antigravity".into(),
-                        brief: "Custom user-edited summary of parser work.".into(),
-                        reason: natsu_core::agent::SwitchReason::QuotaExhausted,
-                        edited: true,
-                    }),
+                    handoff: Some(handoff),
                     pending_provider_switch: Some(natsu_core::agent::ProviderSwitch {
                         from: "antigravity".into(),
                         model_label: "Antigravity".into(),
@@ -311,14 +322,46 @@ for line in sys.stdin:
         }
     }
     worker.join().unwrap();
-    let prompt = std::fs::read_to_string(&captured_prompt).unwrap();
-    assert!(prompt.contains("usage quota limit"), "{prompt}");
-    assert!(
-        prompt.contains("Custom user-edited summary of parser work."),
-        "{prompt}"
-    );
-    assert!(
-        prompt.contains("<user_message>\nContinue from my edited brief\n</user_message>"),
-        "{prompt}"
-    );
+    std::fs::read_to_string(&captured_prompt).unwrap()
+}
+
+#[test]
+fn the_new_provider_gets_exactly_the_brief_the_card_showed() {
+    use natsu_core::agent::{Handoff, SwitchReason};
+    for (edited, reason, says) in [
+        (true, SwitchReason::QuotaExhausted, "usage quota limit"),
+        (false, SwitchReason::ManualSwitch, "The user switched"),
+    ] {
+        let prompt = prompt_after_switch(Handoff {
+            from: "antigravity".into(),
+            brief: "Summary of parser work.".into(),
+            reason,
+            edited,
+            ..Default::default()
+        });
+        assert!(prompt.contains(says), "{prompt}");
+        assert!(
+            prompt.contains("<handoff>\nSummary of parser work.\n</handoff>"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("<user_message>\nContinue from my edited brief\n</user_message>"),
+            "{prompt}"
+        );
+        assert!(!prompt.contains("Original progress"), "{prompt}");
+    }
+}
+
+#[test]
+fn a_closed_handoff_card_sends_nothing_about_the_earlier_work() {
+    let prompt = prompt_after_switch(natsu_core::agent::Handoff {
+        from: "antigravity".into(),
+        brief: "Summary of parser work.".into(),
+        dismissed: true,
+        ..Default::default()
+    });
+    assert!(prompt.contains("Continue from my edited brief"), "{prompt}");
+    for earlier in ["Summary of parser", "Original", "handoff", "Antigravity"] {
+        assert!(!prompt.contains(earlier), "{earlier}: {prompt}");
+    }
 }

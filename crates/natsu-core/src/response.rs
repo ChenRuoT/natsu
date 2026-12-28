@@ -303,33 +303,28 @@ pub fn second_opinion(from: &str, rows: &[Row]) -> String {
     ];
     limit(&sections.join("\n\n"), 1800)
 }
-/// Returns true when `text` looks like a short provider error or quota notice
-/// rather than valid assistant progress, so it is never carried into a handoff.
+/// A reply without the quota error agy may have written at its end.
+fn without_quota_notice(text: &str) -> &str {
+    crate::usage::antigravity_quota_notice(text)
+        .map_or(text, |(start, _)| &text[..start])
+        .trim()
+}
+/// Whether `text` is nothing but an error in a form providers print, so it is
+/// never carried into a handoff. A reply that talks about errors is not one.
 pub fn is_handoff_error_text(text: &str) -> bool {
     let trimmed = text.trim();
-    if trimmed.is_empty() || trimmed.contains("```") {
+    if trimmed.is_empty() {
         return false;
     }
-    let chars = trimmed.chars().count();
-    let lines = trimmed.lines().count();
-    if chars <= 400 && lines <= 4 && crate::usage::Limit::from_error(trimmed).is_some() {
+    if without_quota_notice(trimmed).is_empty() {
         return true;
     }
-    if chars <= 400 && lines <= 4 && trimmed.starts_with('⚠') {
-        return true;
-    }
-    if chars <= 300 && lines <= 3 {
-        let lower = trimmed.to_ascii_lowercase();
-        if lower.starts_with("error:")
-            || lower.starts_with("api error")
-            || lower.starts_with("transport error")
-            || lower.starts_with("provider exited")
-            || lower.contains("resource_exhausted")
-        {
-            return true;
-        }
-    }
-    false
+    let lower = trimmed.to_ascii_lowercase();
+    trimmed.chars().count() <= 300
+        && trimmed.lines().count() <= 3
+        && ["error:", "api error", "transport error", "provider exited"]
+            .iter()
+            .any(|prefix| lower.starts_with(prefix))
 }
 
 pub fn handoff(rows: &[Row]) -> String {
@@ -351,7 +346,7 @@ pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
             match role {
                 Some("user") => users.push(trimmed.to_owned()),
                 Some("assistant") if !is_handoff_error_text(trimmed) => {
-                    assistants.push(trimmed.to_owned());
+                    assistants.push(without_quota_notice(trimmed).to_owned());
                 }
                 _ => {}
             }
@@ -417,7 +412,7 @@ pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
                 .join("\n")
         ));
     }
-    limit(&sections.join("\n\n"), 1800)
+    limit(&strip_goal_sections(&sections.join("\n\n")), 1800)
 }
 
 pub fn outgoing_handoff_prompt(user_request: &str) -> String {
@@ -438,7 +433,7 @@ pub fn choose_handoff_brief(agent: &str, rows: &[Row]) -> String {
     if agent.chars().count() >= 40 && !is_handoff_error_text(&agent) {
         limit(&agent, 1800)
     } else {
-        strip_goal_sections(&handoff(rows))
+        handoff(rows)
     }
 }
 
@@ -999,6 +994,25 @@ mod tests {
             "{chosen}"
         );
         assert!(!chosen.contains("Individual quota reached"), "{chosen}");
+
+        // Saved before quota stops were recognised: the error follows progress
+        // in one reply. The progress stays.
+        let mixed = rows(&[
+            ("user", "Refactor the parser module"),
+            (
+                "assistant",
+                "Parser done, lexer next.\n⚠ Individual quota reached. Resets in 1h20m.",
+            ),
+        ]);
+        let brief = handoff(&mixed);
+        assert!(brief.contains("Parser done, lexer next."), "{brief}");
+        assert!(!brief.contains("quota"), "{brief}");
+
+        // A reply about quotas is progress like any other.
+        let about = "Done. The banner now appears when the provider reports quota exceeded.";
+        let brief = handoff(&rows(&[("user", "Add a banner"), ("assistant", about)]));
+        assert!(brief.contains(about), "{brief}");
+        assert_eq!(choose_handoff_brief(about, &[]), about);
 
         // A session with only error/quota rows synthesizes an empty brief.
         let error_only = rows(&[

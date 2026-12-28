@@ -116,7 +116,12 @@ impl Conversation {
         cx.notify();
     }
     pub(super) fn detect_usage_limit(&mut self, cx: &mut Context<Self>) {
-        if let Some(limit) = self.account_recovery_limit(cx) {
+        if let Some(limit) = self
+            .settings
+            .usage_limit
+            .clone()
+            .or_else(|| Limit::from_error(&self.status))
+        {
             if let Some(pending) = &mut self.settings.pending_provider_switch {
                 pending.skip_outgoing_recap = true;
                 pending.reason = natsu_core::agent::SwitchReason::QuotaExhausted;
@@ -150,24 +155,23 @@ impl Conversation {
             .or_else(|| Limit::from_error(&self.status))
             .or_else(|| {
                 let rows = self.transcript.read(cx).source_rows();
-                let last = rows.last()?;
-                let role = last.role.as_str();
-                if !matches!(role, "error" | "system" | "assistant") {
-                    return None;
-                }
+                let role = rows.last()?.role.as_str();
                 let start = rows.iter().rposition(|row| row.first).unwrap_or(0);
                 let text: String = rows[start..].iter().map(|row| row.text.as_str()).collect();
-                if role == "assistant" {
-                    let trimmed = text.trim();
-                    if trimmed.contains("```")
-                        || trimmed.chars().count() > 400
-                        || trimmed.lines().count() > 4
-                    {
-                        return None;
+                let limit = match role {
+                    "error" | "system" => Limit::from_error(&text),
+                    // Saved before agy's quota error was told from a reply.
+                    "assistant" if self.summary.provider == Kind::Antigravity.id() => {
+                        usage::antigravity_quota_notice(&text).map(|(_, limit)| limit)
                     }
-                    return Limit::from_error(trimmed);
-                }
-                Limit::from_error(&text)
+                    _ => None,
+                }?;
+                // "Resets in 4h" counts from when the row was written, which is
+                // not known here. The quota check finds the real time.
+                Some(Limit {
+                    resets_at: None,
+                    ..limit
+                })
             })
     }
     pub(super) fn tick_usage(&mut self, cx: &mut Context<Self>) {
@@ -342,15 +346,9 @@ impl Conversation {
                                 .and_then(|s| s.reset_provider_id_if(id, expected.as_deref()));
                         })
                         .detach();
-                    this.settings.handoff = Some(natsu_core::agent::Handoff {
-                        from: this.summary.provider.clone(),
-                        brief: natsu_core::response::handoff_with(
-                            this.transcript.read(cx).source_rows(),
-                            &this.session_edits,
-                        ),
-                        reason: switch_reason,
-                        edited: false,
-                    });
+                    this.handoff_editor = None;
+                    this.settings.handoff =
+                        Some(this.local_handoff(&this.summary.provider, switch_reason, cx));
                 } else if let Some(id) = &this.summary.provider_id {
                     natsu_core::provider::forget_session(
                         kind,
@@ -727,6 +725,25 @@ mod tests {
                 v.patch(4, vec![row("system", "Network timeout")], cx);
             });
             assert!(view.account_recovery_limit(cx).is_none());
+
+            // A reply is never an error because of the words in it. Only agy's
+            // own quota line, saved as a reply by earlier versions, counts.
+            let about = "Done. The banner now appears when the provider reports quota exceeded.";
+            let agy = "Parser done.\n⚠ Individual quota reached. Resets in 4h36m24s.";
+            for (provider, reply, limited) in [
+                ("claude", about, false),
+                ("claude", agy, false),
+                ("antigravity", about, false),
+                ("antigravity", agy, true),
+            ] {
+                view.summary.provider = provider.into();
+                view.transcript.update(cx, |v, cx| {
+                    v.patch(4, vec![row("assistant", reply)], cx);
+                });
+                let limit = view.account_recovery_limit(cx);
+                assert_eq!(limit.is_some(), limited, "{provider}: {reply}");
+                assert!(limit.is_none_or(|limit| limit.resets_at.is_none()));
+            }
         });
     }
 

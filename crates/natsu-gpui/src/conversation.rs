@@ -1614,6 +1614,7 @@ impl Conversation {
                             if !this.is_remote() {
                                 this.detect_usage_limit(cx);
                             }
+                            this.refresh_handoff(cx);
                             this.review
                                 .update(cx, |review, cx| review.set_busy(false, cx));
                             this.follow_ups.ready = false;
@@ -2521,16 +2522,9 @@ impl Conversation {
                 if let Some(pending) = &self.settings.pending_provider_switch {
                     let keep_edited = self.settings.handoff.as_ref().is_some_and(|h| h.edited);
                     if !keep_edited {
+                        self.settings.handoff =
+                            Some(self.local_handoff(&pending.from, pending.reason, cx));
                         self.handoff_editor = None;
-                        self.settings.handoff = Some(natsu_core::agent::Handoff {
-                            from: pending.from.clone(),
-                            brief: natsu_core::response::handoff_with(
-                                self.transcript.read(cx).source_rows(),
-                                &self.session_edits,
-                            ),
-                            reason: pending.reason,
-                            edited: false,
-                        });
                     }
                 }
             }
@@ -2571,6 +2565,36 @@ impl Conversation {
         cx.emit(SessionChanged);
         true
     }
+    /// The summary the next agent gets, as the card shows it.
+    fn local_handoff(
+        &self,
+        from: &str,
+        reason: natsu_core::agent::SwitchReason,
+        cx: &gpui::App,
+    ) -> natsu_core::agent::Handoff {
+        natsu_core::agent::Handoff {
+            from: from.into(),
+            brief: natsu_core::response::handoff_with(
+                self.transcript.read(cx).source_rows(),
+                &self.session_edits,
+            ),
+            reason,
+            ..Default::default()
+        }
+    }
+    /// An agent picked while the last turn still ran must get how it ended,
+    /// unless the user is changing the card or closed it.
+    fn refresh_handoff(&mut self, cx: &mut Context<Self>) {
+        if self.settings.pending_provider_switch.is_some()
+            && let Some(shown) = &self.settings.handoff
+            && !shown.edited
+            && !shown.dismissed
+            && self.handoff_editor.is_none()
+        {
+            self.settings.handoff = Some(self.local_handoff(&shown.from, shown.reason, cx));
+            self.save_settings(cx);
+        }
+    }
     fn toggle_handoff_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.handoff_editor.take().is_some() {
             window.focus(&self.input.focus_handle(cx), cx);
@@ -2608,9 +2632,13 @@ impl Conversation {
         self.handoff_editor = Some((editor, sub));
         cx.notify();
     }
+    /// Send the next message without any earlier work. The pending switch
+    /// stays: it holds the session that picking the old agent again reopens.
     fn dismiss_handoff(&mut self, cx: &mut Context<Self>) {
-        self.settings.handoff = None;
-        self.settings.pending_provider_switch = None;
+        if let Some(handoff) = &mut self.settings.handoff {
+            handoff.dismissed = true;
+            handoff.edited = false;
+        }
         self.handoff_editor = None;
         self.save_settings(cx);
         cx.notify();
@@ -3262,9 +3290,10 @@ impl Conversation {
             .child(self.message_queue(window, cx))
             .children(if self.is_remote() { None } else { self.auth_notice(cx) })
             .when(self.settings.worktree_removed,|d|d.child(div().mb_2().p_3().rounded_lg().border_1().border_color(content(0.1)).flex().items_center().gap_3().text_size(px(12.)).child(div().flex_1().child(tr("Worktree deleted. Select a branch or worktree to continue this conversation."))).child(tool_pill("reattach-worktree",tr("Select worktree")).child(tr("Select worktree")).on_click(cx.listener(|this,_,window,cx|this.open_git(GitMode::Worktree,window,cx))))))
-            .when_some(self.settings.handoff.clone(), |d, handoff| {
-                d.child(self.handoff_preview_card(&handoff, cx))
-            })
+            .when_some(
+                self.settings.handoff.clone().filter(|h| !h.dismissed),
+                |d, handoff| d.child(self.handoff_preview_card(&handoff, cx)),
+            )
             .when_some(self.git_picker.clone(), |d, picker| {
                 let anchor = if picker.read(cx).mode() == GitMode::Worktree {
                     self.workspace_anchor.clone()
@@ -5470,12 +5499,51 @@ mod menu_tests {
     }
 
     #[gpui::test]
+    fn an_agent_picked_during_a_turn_is_shown_how_that_turn_ended(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        window
+            .update(cx, |view, _, cx| {
+                let row = |role: &str, text: &str| natsu_core::transcript::Row {
+                    role: role.into(),
+                    text: text.into(),
+                    first: true,
+                    sent_at: None,
+                };
+                let show =
+                    |view: &mut Conversation, reply: &str, cx: &mut Context<Conversation>| {
+                        let rows = vec![row("user", "Refactor"), row("assistant", reply)];
+                        view.transcript.update(cx, |v, cx| v.patch(0, rows, cx));
+                    };
+                let brief = |view: &Conversation| view.settings.handoff.clone().unwrap().brief;
+                view.summary.provider = "claude".into();
+                view.summary.has_messages = true;
+                view.busy = true;
+                show(view, "Starting", cx);
+                assert!(view.apply_model_pick(&ModelPicked(Kind::Codex, None), cx));
+                assert!(brief(view).contains("Starting"));
+
+                view.busy = false;
+                show(view, "All done", cx);
+                view.refresh_handoff(cx);
+                assert!(brief(view).contains("All done"));
+
+                view.settings.handoff.as_mut().unwrap().edited = true;
+                show(view, "Later", cx);
+                view.refresh_handoff(cx);
+                assert!(brief(view).contains("All done"), "the user's text stays");
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
     fn handoff_preview_card_shows_reason_supports_editing_and_dismissal(cx: &mut TestAppContext) {
         let window = conversation(cx);
         window
             .update(cx, |view, _, cx| {
                 view.summary.provider = "antigravity".into();
+                view.summary.provider_id = Some("agy-session".into());
                 view.summary.has_messages = true;
+                view.status = "⚠ Individual quota reached. Resets in 4h36m24s.".into();
                 view.transcript.update(cx, |transcript, cx| {
                     transcript.patch(
                         0,
@@ -5573,7 +5641,8 @@ mod menu_tests {
             })
             .unwrap();
 
-        // Dismissing clears both settings.handoff and pending_provider_switch.
+        // Closing the card sends no earlier work, and going back to the old
+        // agent still reopens its session.
         window
             .update(visual, |view, _, cx| {
                 view.dismiss_handoff(cx);
@@ -5583,9 +5652,16 @@ mod menu_tests {
         assert!(visual.debug_bounds("handoff-preview-card").is_none());
         window
             .update(visual, |view, _, _| {
+                assert!(view.settings.handoff.as_ref().unwrap().dismissed);
+                assert!(view.handoff_editor.is_none());
+            })
+            .unwrap();
+        window
+            .update(visual, |view, _, cx| {
+                assert!(view.apply_model_pick(&ModelPicked(Kind::Antigravity, None), cx));
+                assert_eq!(view.summary.provider_id.as_deref(), Some("agy-session"));
                 assert!(view.settings.handoff.is_none());
                 assert!(view.settings.pending_provider_switch.is_none());
-                assert!(view.handoff_editor.is_none());
             })
             .unwrap();
     }

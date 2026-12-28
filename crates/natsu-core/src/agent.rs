@@ -219,7 +219,7 @@ impl TurnInfo {
         }
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Handoff {
     pub from: String,
     pub brief: String,
@@ -227,6 +227,11 @@ pub struct Handoff {
     pub reason: SwitchReason,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub edited: bool,
+    /// The user closed the card: the next agent gets their message and nothing
+    /// about the earlier work, not even the history a new session is otherwise
+    /// given.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dismissed: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
