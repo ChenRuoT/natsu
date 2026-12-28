@@ -144,8 +144,157 @@ struct DiskVersion {
     len: u64,
     modified: Option<SystemTime>,
     created: Option<SystemTime>,
-    #[cfg(unix)]
-    identity: (u64, u64, i64, i64),
+    identity: Option<(u64, u64, i64, i64)>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteDiskVersion {
+    len: u64,
+    modified_ns: Option<String>,
+    created_ns: Option<String>,
+    dev: Option<u64>,
+    ino: Option<u64>,
+    ctime: Option<i64>,
+    ctime_nsec: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteFileDiffVersion {
+    index: String,
+    head: Option<String>,
+    disk: Option<RemoteDiskVersion>,
+}
+
+fn system_time_from_unix_ns(ns: &str) -> Option<SystemTime> {
+    let ns: i128 = ns.parse().ok()?;
+    if ns >= 0 {
+        let secs = u64::try_from(ns / 1_000_000_000).ok()?;
+        let nanos = (ns % 1_000_000_000) as u32;
+        UNIX_EPOCH.checked_add(std::time::Duration::new(secs, nanos))
+    } else {
+        let abs = ns.checked_neg()?;
+        let secs = u64::try_from(abs / 1_000_000_000).ok()?;
+        let nanos = (abs % 1_000_000_000) as u32;
+        UNIX_EPOCH.checked_sub(std::time::Duration::new(secs, nanos))
+    }
+}
+
+impl From<RemoteFileDiffVersion> for FileDiffVersion {
+    fn from(remote: RemoteFileDiffVersion) -> Self {
+        Self {
+            index: remote.index,
+            head: remote.head,
+            disk: remote.disk.map(|disk| DiskVersion {
+                len: disk.len,
+                modified: disk
+                    .modified_ns
+                    .as_deref()
+                    .and_then(system_time_from_unix_ns),
+                created: disk
+                    .created_ns
+                    .as_deref()
+                    .and_then(system_time_from_unix_ns),
+                identity: match (disk.dev, disk.ino, disk.ctime, disk.ctime_nsec) {
+                    (Some(dev), Some(ino), Some(ctime), Some(ctime_nsec)) => {
+                        Some((dev, ino, ctime, ctime_nsec))
+                    }
+                    _ => None,
+                },
+            }),
+        }
+    }
+}
+
+/// The most files the host accepts in one request (`MAX_DIFF_VERSION_FILES` in
+/// `host/workspace.ts`).
+pub(super) const REMOTE_VERSION_FILES: usize = 1000;
+
+type RemoteRequest<'a> =
+    &'a mut dyn FnMut(&str, serde_json::Value) -> Result<serde_json::Value, String>;
+
+pub(super) fn remote_file_diff_versions(
+    cwd: &Path,
+    snapshot: &DiffIndex,
+    request: RemoteRequest,
+) -> Result<HashMap<String, FileDiffVersion>, String> {
+    let mut versions = HashMap::new();
+    for files in snapshot.files.chunks(REMOTE_VERSION_FILES) {
+        let raw = match request(
+            "git_file_diff_versions",
+            json!({
+                "cwd": cwd,
+                "head": snapshot.head,
+                "files": files
+                    .iter()
+                    .map(|file| {
+                        json!({
+                            "relative": file.relative,
+                            "staged": file.staged,
+                            "unstaged": file.unstaged,
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+            }),
+        ) {
+            Err(error) if remote_workspace::is_outdated(&error) => {
+                return remote_diff_fingerprints(cwd, snapshot, request);
+            }
+            raw => raw?,
+        };
+        let mut parsed: HashMap<String, RemoteFileDiffVersion> = serde_json::from_value(raw)
+            .map_err(|error| format!("Invalid remote workspace response: {error}"))?;
+        for file in files {
+            for (side, _) in changed_sides(file) {
+                let key = format!("{side}:{}", file.relative);
+                let version = parsed.remove(&key).ok_or_else(|| {
+                    format!("Invalid remote workspace response: no version for {key}")
+                })?;
+                versions.insert(key, version.into());
+            }
+        }
+    }
+    Ok(versions)
+}
+
+fn changed_sides(file: &ChangedFile) -> impl Iterator<Item = (&'static str, bool)> {
+    [
+        file.staged.then_some(("staged", true)),
+        file.unstaged.then_some(("unstaged", false)),
+    ]
+    .into_iter()
+    .flatten()
+}
+
+/// Versions from a host without `git_file_diff_versions`, which exposes no
+/// index object IDs. Fingerprint the bounded diff contents so equal line counts
+/// cannot hide an external host edit.
+fn remote_diff_fingerprints(
+    cwd: &Path,
+    snapshot: &DiffIndex,
+    request: RemoteRequest,
+) -> Result<HashMap<String, FileDiffVersion>, String> {
+    use sha2::{Digest, Sha256};
+    let mut versions = HashMap::new();
+    for file in &snapshot.files {
+        for (side, staged) in changed_sides(file) {
+            let diff = request(
+                "git_file_diff",
+                json!({"cwd":cwd,"relative":file.relative,"staged":staged}),
+            )?;
+            let bytes = serde_json::to_vec(&diff).map_err(|error| error.to_string())?;
+            versions.insert(
+                format!("{side}:{}", file.relative),
+                FileDiffVersion {
+                    index: format!("{:x}", Sha256::digest(bytes)),
+                    head: snapshot.head.clone(),
+                    disk: None,
+                },
+            );
+        }
+    }
+    Ok(versions)
 }
 
 pub fn file_diff_versions(
@@ -153,32 +302,7 @@ pub fn file_diff_versions(
     snapshot: &DiffIndex,
 ) -> Result<HashMap<String, FileDiffVersion>, String> {
     if remote_workspace::is_remote(cwd) {
-        // The host exposes no index object IDs. Fingerprint the bounded diff
-        // contents so equal line counts cannot hide an external host edit.
-        use sha2::{Digest, Sha256};
-        let mut versions = HashMap::new();
-        for file in &snapshot.files {
-            for staged in [true, false] {
-                if if staged { !file.staged } else { !file.unstaged } {
-                    continue;
-                }
-                let diff = file_diff(cwd, &file.relative, staged)?;
-                let bytes = serde_json::to_vec(&diff).map_err(|error| error.to_string())?;
-                versions.insert(
-                    format!(
-                        "{}:{}",
-                        if staged { "staged" } else { "unstaged" },
-                        file.relative
-                    ),
-                    FileDiffVersion {
-                        index: format!("{:x}", Sha256::digest(bytes)),
-                        head: snapshot.head.clone(),
-                        disk: None,
-                    },
-                );
-            }
-        }
-        return Ok(versions);
+        return remote_file_diff_versions(cwd, snapshot, &mut remote_workspace::run_remote_command);
     }
     let root = expand_home(cwd);
     let listing = git_run(&root, &["ls-files", "--stage", "-z", "--", "."])
@@ -213,10 +337,16 @@ pub fn file_diff_versions(
                     len: meta.len(),
                     modified: meta.modified().ok(),
                     created: meta.created().ok(),
-                    #[cfg(unix)]
                     identity: {
-                        use std::os::unix::fs::MetadataExt;
-                        (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec())
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::MetadataExt;
+                            Some((meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()))
+                        }
+                        #[cfg(not(unix))]
+                        {
+                            None
+                        }
                     },
                 }),
                 Err(error) if error.kind() == ErrorKind::NotFound => None,
