@@ -26,12 +26,12 @@ pre-commit:
         - "crates/natsu-host-link/**/*.rs"
       run: rustfmt --edition 2021 --check {staged_files}
     mobile-lint:
-      # Hooks are shared by every worktree, and a new worktree has no mobile ESLint
-      # until mobile/node_modules is linked or installed. CI still checks what is skipped here.
+      # Only mobile/src: `expo lint`, which CI runs, checks nothing else here. Like
+      # Biome above, this waits until mobile/node_modules is linked or installed.
       root: "mobile/"
       skip:
         - run: test ! -e mobile/node_modules/.bin/eslint
       glob:
-        - "*.{js,mjs,cjs,jsx,ts,tsx}"
-        - "**/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "mobile/src/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "mobile/src/**/*.{js,mjs,cjs,jsx,ts,tsx}"
       run: npx --no-install eslint --max-warnings 0 --no-warn-ignored {staged_files}
