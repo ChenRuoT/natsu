@@ -1333,6 +1333,8 @@ struct Carried {
 
 /// `fresh` with each carried file put back as it was before the session's
 /// pending work: its earlier blob, or absent when the session created it.
+/// Files the session created go first, because a folder of them may stand where
+/// a file was, or the other way round.
 fn overlay_baseline(
     root: &Path,
     fresh: &str,
@@ -1352,16 +1354,34 @@ fn overlay_baseline(
         )
     };
     run(&["read-tree", fresh])?;
+    for (relative, _) in files.iter().filter(|(_, blob)| blob.is_none()) {
+        run(&["update-index", "--force-remove", "--", relative])?;
+    }
+    // Unlike the other arguments, `--cacheinfo` takes a path from the top of
+    // the repository, and the workspace can be a folder inside it.
+    let prefix =
+        String::from_utf8(run(&["rev-parse", "--show-prefix"])?).map_err(|e| e.to_string())?;
+    let prefix = prefix.trim_end_matches(['\r', '\n']);
     for (relative, blob) in files {
-        match blob {
-            Some(blob) => run(&[
-                "update-index",
-                "--add",
-                "--cacheinfo",
-                &format!("{},{},{relative}", blob.mode, blob.oid),
-            ])?,
-            None => run(&["update-index", "--force-remove", "--", relative])?,
-        };
+        let Some(blob) = blob else { continue };
+        if let Err(error) = run(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("{},{},{prefix}{relative}", blob.mode, blob.oid),
+        ]) {
+            // A file that is not part of the pending work, because the user kept
+            // or added it, can need the place as a folder or as a file. It
+            // stays, so this one cannot be put back and is no longer pending.
+            let listed = run(&["ls-files", "--cached", "-z", "--", top_folder(relative)])?;
+            if !listed
+                .split(|byte| *byte == 0)
+                .filter_map(|path| std::str::from_utf8(path).ok())
+                .any(|other| is_below(other, relative) || is_below(relative, other))
+            {
+                return Err(error);
+            }
+        }
     }
     let durable = [
         "-c",
@@ -1388,6 +1408,16 @@ fn overlay_baseline(
     ]
     .concat())?;
     Ok(commit.trim().to_string())
+}
+
+fn top_folder(relative: &str) -> &str {
+    relative.split('/').next().unwrap_or(relative)
+}
+
+/// Whether `path` needs `folder` to be a folder.
+fn is_below(path: &str, folder: &str) -> bool {
+    path.strip_prefix(folder)
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 fn changes(root: &Path, turn: &RecordedTurn) -> Result<Vec<Change>, String> {
@@ -1546,6 +1576,8 @@ fn git_paths(root: &Path, args: &[&str]) -> Result<HashSet<String>, String> {
 
 enum WorktreeEntry {
     Missing,
+    /// No file, but a folder of that name.
+    Folder,
     File {
         mode: &'static str,
         oid: Option<String>,
@@ -1681,6 +1713,7 @@ fn inspect_worktree(
                 }
                 WorktreeEntry::File { mode, oid: None }
             }
+            Ok(meta) if meta.is_dir() => WorktreeEntry::Folder,
             _ => WorktreeEntry::Other,
         };
         entries.insert(relative.to_string(), entry);
@@ -1726,6 +1759,13 @@ fn restorable_with(entries: &HashMap<String, WorktreeEntry>, change: &Change) ->
     {
         return false;
     }
+    // A file replaced by a folder is gone as recorded. `restore_changes` checks
+    // what is in the folder before it removes anything.
+    if change.after.is_none()
+        && matches!(entries.get(&change.relative), Some(WorktreeEntry::Folder))
+    {
+        return true;
+    }
     worktree_matches(entries, &change.relative, change.after.as_ref())
 }
 
@@ -1743,6 +1783,9 @@ fn restore_changes<'a>(
         .partition(|change| change.before.is_some());
     let removed: HashSet<&str> = to_remove.iter().map(|c| c.relative.as_str()).collect();
     // Git would delete a file that stands where it needs a folder.
+    // It would also delete a folder that stands where it needs a file, with
+    // everything in it, so only the files removed below may be in there.
+    let mut folders = Vec::new();
     for change in &to_restore {
         if let Some(file) = file_in_place_of_folder(root, &change.relative) {
             if !removed.contains(file) {
@@ -1751,10 +1794,21 @@ fn restore_changes<'a>(
                     change.relative
                 ));
             }
+        } else if is_folder(&root.join(&change.relative)) {
+            if let Some(other) = file_in_folder(root, &change.relative, &removed)? {
+                return Err(format!(
+                    "Cannot undo {}: {} is now a folder and {other} would be deleted",
+                    change.relative, change.relative
+                ));
+            }
+            folders.push(root.join(&change.relative));
         }
     }
     for change in to_remove {
         std::fs::remove_file(root.join(&change.relative)).map_err(|e| e.to_string())?;
+    }
+    for folder in folders {
+        remove_empty_folders(&folder).map_err(|e| e.to_string())?;
     }
     let (attributes, files): (Vec<&str>, Vec<&str>) = to_restore
         .iter()
@@ -1810,6 +1864,44 @@ fn file_in_place_of_folder<'a>(root: &Path, relative: &'a str) -> Option<&'a str
         }
     }
     None
+}
+
+/// Whether `path` itself is a folder, and not a link to one.
+fn is_folder(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir())
+}
+
+/// The first thing in the folder `relative`, other than folders, that is not
+/// one of `expected`. Unlike a checkpoint it also finds what Git ignores.
+fn file_in_folder(
+    root: &Path,
+    relative: &str,
+    expected: &HashSet<&str>,
+) -> Result<Option<String>, String> {
+    for entry in std::fs::read_dir(root.join(relative)).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = format!("{relative}/{}", entry.file_name().to_string_lossy());
+        let other = if is_folder(&entry.path()) {
+            file_in_folder(root, &path, expected)?
+        } else {
+            (!expected.contains(path.as_str())).then_some(path)
+        };
+        if other.is_some() {
+            return Ok(other);
+        }
+    }
+    Ok(None)
+}
+
+/// Removes a folder that holds nothing but folders. Fails if a file is left.
+fn remove_empty_folders(folder: &Path) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
+        if is_folder(&path) {
+            remove_empty_folders(&path)?;
+        }
+    }
+    std::fs::remove_dir(folder)
 }
 
 fn read_blob(root: &Path, blob: Option<&Blob>) -> Result<FileState, String> {

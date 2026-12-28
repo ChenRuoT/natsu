@@ -18,6 +18,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Earliest reset", "最早重置"),
     ("Plan limits overview", "套餐限额概览"),
     ("Critical", "严重"),
+    ("Warning", "警告"),
     ("Ahead", "偏快"),
     ("Under pace", "余量充足"),
     ("On pace", "节奏均衡"),

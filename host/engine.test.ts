@@ -918,6 +918,378 @@ describe("headless session ownership", () => {
     await recovered.close();
   });
 
+  it("recovers running sessions and binds idle sessions from summaries without loading idle snapshots", async () => {
+    const { engine, store, provider, project, id: runningId } = await setup();
+    const idleBoundId = (
+      await engine.command({
+        type: "create",
+        commandId: "create-idle-bound",
+        projectId: project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      })
+    ).sessionId;
+    const idleUnboundId = (
+      await engine.command({
+        type: "create",
+        commandId: "create-idle-unbound",
+        projectId: project.id,
+        harness: "claude",
+        model: "claude:test",
+        runtimeMode: "supervised",
+      })
+    ).sessionId;
+
+    const runningValue = store.session(runningId);
+    store.save(
+      {
+        ...runningValue,
+        revision: runningValue.revision + 1,
+        status: "running",
+        runId: "running-old-run",
+        session: {
+          ...runningValue.session,
+          busy: true,
+          providerSessionId: "running-provider-id",
+          blocks: [
+            {
+              id: "running-turn",
+              role: "user",
+              text: "Work",
+              startedAt: runningValue.updatedAt - 1_500,
+            },
+          ],
+        },
+      },
+      { type: "accepted" },
+    );
+
+    const idleBoundValue = store.session(idleBoundId);
+    store.save(
+      {
+        ...idleBoundValue,
+        revision: idleBoundValue.revision + 1,
+        session: {
+          ...idleBoundValue.session,
+          providerSessionId: "idle-provider-id",
+        },
+      },
+      { type: "session.test" },
+    );
+
+    vi.mocked(provider.bind).mockClear();
+    vi.mocked(provider.send).mockClear();
+    const readableSpy = vi.spyOn(store, "readable");
+
+    const recovered = new HostEngine(store, {
+      codex: provider,
+      claude: provider,
+    });
+    try {
+      expect(readableSpy.mock.calls).toEqual([[runningId]]);
+      expect(provider.send).not.toHaveBeenCalled();
+      expect(provider.bind).toHaveBeenCalledTimes(2);
+      expect(provider.bind).toHaveBeenCalledWith(
+        runningId,
+        "running-provider-id",
+        runningValue.session.cwd,
+      );
+      expect(provider.bind).toHaveBeenCalledWith(
+        idleBoundId,
+        "idle-provider-id",
+        idleBoundValue.session.cwd,
+      );
+      expect(provider.bind).not.toHaveBeenCalledWith(
+        idleUnboundId,
+        expect.anything(),
+        expect.anything(),
+      );
+
+      const settledRunning = store.session(runningId);
+      expect(settledRunning.status).toBe("interrupted");
+      expect(settledRunning.session.busy).toBe(false);
+      expect(settledRunning.session.blocks.at(-1)).toMatchObject({
+        role: "system",
+        text: "Host restarted. This turn was interrupted; inspect its work before continuing.",
+      });
+    } finally {
+      await recovered.close();
+    }
+  });
+
+  it("recovers sessions and backfills summaries when legacy rows have NULL summary or missing cwd", async () => {
+    const { engine, store, provider, project, id: runningId } = await setup();
+    const legacyCwdId = (
+      await engine.command({
+        type: "create",
+        commandId: "create-legacy-cwd",
+        projectId: project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      })
+    ).sessionId;
+
+    const runningValue = store.session(runningId);
+    store.save(
+      {
+        ...runningValue,
+        revision: runningValue.revision + 1,
+        status: "running",
+        runId: "legacy-run",
+        session: {
+          ...runningValue.session,
+          busy: true,
+          providerSessionId: "null-summary-provider",
+        },
+      },
+      { type: "accepted" },
+    );
+    store.db
+      .prepare("UPDATE sessions SET summary = NULL WHERE id = ?")
+      .run(runningId);
+
+    const legacyCwdValue = store.session(legacyCwdId);
+    store.save(
+      {
+        ...legacyCwdValue,
+        revision: legacyCwdValue.revision + 1,
+        session: {
+          ...legacyCwdValue.session,
+          providerSessionId: "legacy-cwd-provider",
+        },
+      },
+      { type: "session.test" },
+    );
+    const legacySummary = {
+      ...store.summaries(project.id).find((s) => s.id === legacyCwdId)!,
+    };
+    delete legacySummary.cwd;
+    store.db
+      .prepare("UPDATE sessions SET summary = ? WHERE id = ?")
+      .run(JSON.stringify(legacySummary), legacyCwdId);
+
+    vi.mocked(provider.bind).mockClear();
+    const recovered = new HostEngine(store, {
+      codex: provider,
+      claude: provider,
+    });
+    try {
+      expect(store.session(runningId).status).toBe("interrupted");
+      const repairedRow = store.db
+        .prepare("SELECT summary FROM sessions WHERE id = ?")
+        .get(runningId)!;
+      expect(JSON.parse(String(repairedRow.summary))).toMatchObject({
+        id: runningId,
+        status: "interrupted",
+        providerSessionId: "null-summary-provider",
+      });
+      expect(provider.bind).toHaveBeenCalledWith(
+        runningId,
+        "null-summary-provider",
+        runningValue.session.cwd,
+      );
+      expect(provider.bind).toHaveBeenCalledWith(
+        legacyCwdId,
+        "legacy-cwd-provider",
+        legacyCwdValue.session.cwd,
+      );
+    } finally {
+      await recovered.close();
+    }
+  });
+
+  /** Sessions as a host left them that wrote no complete summaries. */
+  async function upgraded(count: number) {
+    const base = await setup();
+    const { engine, store, project } = base;
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const { sessionId } = await engine.command({
+        type: "create",
+        commandId: `create-${i}`,
+        projectId: project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      });
+      const value = store.session(sessionId);
+      store.save(
+        {
+          ...value,
+          revision: value.revision + 1,
+          updatedAt: 1_000 + i,
+          session: { ...value.session, providerSessionId: `provider-${i}` },
+        },
+        { type: "session.test" },
+      );
+      ids.push(sessionId);
+    }
+    const expected = store.allSummaries();
+    store.db.exec("UPDATE sessions SET summary = NULL");
+    const raw = (id: string) =>
+      store.db.prepare("SELECT summary FROM sessions WHERE id=?").get(id)
+        ?.summary as string | null | undefined;
+    return { ...base, ids, expected, raw };
+  }
+
+  it("fills missing summaries after startup, in steps, without holding up lists", async () => {
+    const { store, provider, ids, expected, raw } = await upgraded(12);
+    vi.mocked(provider.bind).mockClear();
+    const reopened = new HostEngine(store, { codex: provider });
+    cleanups.push(() => reopened.close());
+    // Startup binds every session and writes nothing.
+    expect(provider.bind).toHaveBeenCalledTimes(ids.length);
+    expect(ids.map(raw)).toEqual(ids.map(() => null));
+
+    // Lists are complete before, during and after, whoever writes the summary.
+    expect(store.allSummaries()).toEqual(expected);
+    expect(ids.map(raw)).toEqual(ids.map(() => null));
+    expect(store.fillSummaries(0)).toBe(true);
+    expect(ids.filter((id) => raw(id)).length).toBeLessThanOrEqual(1);
+    expect(store.allSummaries()).toEqual(expected);
+
+    reopened.fillSummaries();
+    await vi.waitFor(() => expect(ids.every(raw)).toBe(true));
+    const byId = new Map(expected.map((entry) => [entry.id, entry]));
+    for (const id of ids) expect(JSON.parse(raw(id)!)).toEqual(byId.get(id));
+    expect(store.fillSummaries(0)).toBe(false);
+  });
+
+  it("never replaces a newer summary while filling old ones", async () => {
+    const { store, provider, project, ids, raw } = await upgraded(4);
+    const reopened = new HostEngine(store, { codex: provider });
+    cleanups.push(() => reopened.close());
+    // A list keeps the old summaries in memory until they are written.
+    store.summaries(project.id);
+    reopened.updateSession(ids[0], { title: "Renamed", pinned: true });
+    store.deleteSession(ids[1]);
+    // A change that fails is rolled back and leaves the old state.
+    vi.spyOn(store, "save").mockImplementationOnce((value, event) => {
+      vi.mocked(store.save).mockRestore();
+      store.save(value, event);
+      throw new Error("disk full");
+    });
+    expect(() => reopened.updateSession(ids[2], { title: "Lost" })).toThrow(
+      "disk full",
+    );
+    while (store.fillSummaries(0));
+    const titles = new Map(
+      store.summaries(project.id).map((entry) => [entry.id, entry.title]),
+    );
+    expect(titles.get(ids[0])).toBe("Renamed");
+    expect(JSON.parse(raw(ids[0])!)).toMatchObject({
+      title: "Renamed",
+      pinned: true,
+    });
+    expect(titles.has(ids[1])).toBe(false);
+    expect(raw(ids[1])).toBeUndefined();
+    expect(titles.get(ids[2])).toBe(store.session(ids[2]).session.title);
+    expect(titles.get(ids[2])).not.toBe("Lost");
+    expect(raw(ids[3])).toBeTruthy();
+  });
+
+  it("stops filling summaries when the host closes and resumes on the next start", async () => {
+    const { store, provider, ids, raw } = await upgraded(3);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const closed = new HostEngine(store, { codex: provider });
+    closed.fillSummaries();
+    await closed.close();
+    closed.fillSummaries();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(ids.map(raw)).toEqual(ids.map(() => null));
+
+    // A failed write is reported and leaves the host running.
+    const failing = new HostEngine(store, { codex: provider });
+    cleanups.push(() => failing.close());
+    store.db.exec(
+      "CREATE TRIGGER refuse BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    failing.fillSummaries();
+    await vi.waitFor(() => expect(errors).toHaveBeenCalledTimes(1));
+    expect(store.allSummaries().length).toBeGreaterThanOrEqual(ids.length);
+    store.db.exec("DROP TRIGGER refuse");
+
+    const next = new HostEngine(store, { codex: provider });
+    cleanups.push(() => next.close());
+    next.fillSummaries();
+    await vi.waitFor(() => expect(ids.every(raw)).toBe(true));
+    errors.mockRestore();
+  });
+
+  it("repairs a damaged summary and skips only a session that is damaged itself", async () => {
+    const { store, provider, project, ids, expected } = await upgraded(6);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const [repairable, lost, shapeless, hollow, runningLost, healthy] = ids;
+    const damage = (id: string, column: string, text: string) =>
+      store.db
+        .prepare(`UPDATE sessions SET ${column}=? WHERE id=?`)
+        .run(text, id);
+    const row = (id: string) =>
+      store.db.prepare("SELECT * FROM sessions WHERE id=?").get(id);
+    damage(repairable, "summary", '{"id":"');
+    damage(lost, "summary", '{"id":"');
+    damage(lost, "snapshot", '{"session":{"secret text');
+    damage(shapeless, "snapshot", "{}");
+    damage(
+      hollow,
+      "snapshot",
+      JSON.stringify({ session: { id: hollow, blocks: [null] } }),
+    );
+    // Its summary is fine, but the turn it says is running cannot be ended.
+    damage(
+      runningLost,
+      "summary",
+      JSON.stringify({
+        ...expected.find((entry) => entry.id === runningLost),
+        status: "running",
+      }),
+    );
+    damage(runningLost, "snapshot", "");
+    const unreadable = [lost, shapeless, hollow, runningLost];
+    const before = unreadable.map(row);
+
+    // A store that has these rows in no cache, as after a restart.
+    const reopened = new HostStore(join(project.cwd, "host.db"));
+    cleanups.push(() => reopened.close());
+    vi.mocked(provider.bind).mockClear();
+    const engine = new HostEngine(reopened, { codex: provider });
+    cleanups.push(() => engine.close());
+    expect(
+      vi
+        .mocked(provider.bind)
+        .mock.calls.map(([id]) => id)
+        .sort(),
+    ).toEqual([healthy, repairable].sort());
+
+    const listed = () =>
+      new Map(reopened.summaries(project.id).map((entry) => [entry.id, entry]));
+    for (const filled of [false, true]) {
+      if (filled) while (reopened.fillSummaries(0));
+      const all = listed();
+      for (const id of [lost, shapeless, hollow])
+        expect(all.has(id)).toBe(false);
+      for (const id of [healthy, repairable])
+        expect(all.get(id)).toEqual(expected.find((entry) => entry.id === id));
+      expect(all.get(runningLost)?.status).toBe("interrupted");
+      expect(reopened.sessions(project.id).map((v) => v.session.id)).toEqual(
+        expect.arrayContaining([healthy, repairable]),
+      );
+    }
+    expect(JSON.parse(String(row(repairable)!.summary)).id).toBe(repairable);
+    // A branch switch is not blocked by the turn nobody is running.
+    await expect(
+      engine.withIdleProject(project.id, async () => "switched"),
+    ).resolves.toBe("switched");
+    // Damaged rows are kept as they were, and each is logged once, without
+    // any of its text.
+    expect(unreadable.map(row)).toEqual(before);
+    expect(errors).toHaveBeenCalledTimes(4);
+    expect(errors.mock.calls.flat().join()).not.toContain("secret");
+    errors.mockRestore();
+  });
+
   it("retries a failed event write and settles the stopped turn", async () => {
     const { engine, store, turns, id } = await setup();
     await engine.command({
