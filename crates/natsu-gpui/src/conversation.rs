@@ -62,8 +62,10 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
+/// Brief guard after clicking Send so a double-click cannot immediately hit Stop.
+const SEND_STOP_COOLDOWN: Duration = Duration::from_millis(400);
 // Keep empty and docked composers aligned with the transcript column. Below
 // this width the empty session drops its title.
 const COMPOSER_COLUMN: f32 = COLUMN;
@@ -240,6 +242,8 @@ pub(crate) struct Conversation {
     send_morph: std::cell::RefCell<crate::send_morph::Morph>,
     /// ⌘ (Ctrl elsewhere) as last seen, which flips Queue and Steer.
     send_alternate: bool,
+    /// When the Send button was last clicked, to ignore an accidental double-click on Stop.
+    last_send_click: Option<Instant>,
     menu: Option<OpenMenu>,
     add_anchor: AnchorSlot,
     model_anchor: AnchorSlot,
@@ -753,6 +757,7 @@ impl Conversation {
             context_hovered: false,
             send_morph: Default::default(),
             send_alternate: false,
+            last_send_click: None,
             menu: None,
             add_anchor: AnchorSlot::default(),
             model_anchor: AnchorSlot::default(),
@@ -2936,6 +2941,7 @@ impl Conversation {
         }
         self.stopping = true;
         self.busy = false;
+        self.last_send_click = None;
         self.follow_ups.resuming = false;
         self.follow_ups.continuations.clear();
         self.notification_cancelled = true;
@@ -3614,6 +3620,13 @@ impl Conversation {
                     return;
                 }
                 if busy {
+                    if event.click_count() > 1
+                        || this
+                            .last_send_click
+                            .is_some_and(|at| at.elapsed() < SEND_STOP_COOLDOWN)
+                    {
+                        return;
+                    }
                     this.stop(cx);
                 } else {
                     let modifiers = event.modifiers();
@@ -3622,6 +3635,7 @@ impl Conversation {
                     } else {
                         modifiers.control
                     };
+                    this.last_send_click = Some(Instant::now());
                     this.send_follow_up(alternate, cx);
                 }
             }))
