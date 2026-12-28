@@ -224,10 +224,17 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           components: ${{ matrix.name == 'macOS' && needs.changes.outputs.core != 'true' && 'rustfmt, clippy' || 'clippy' }}
+      - name: Normalize vendor gpui-pre timestamps
+        env:
+          VENDOR_GPUI_HASH: ${{ hashFiles('vendor/gpui-pre*/**') }}
+        run: node scripts/normalize-vendor-mtime.mjs
       - uses: Swatinem/rust-cache@v2
+        env:
+          VENDOR_GPUI_HASH: ${{ hashFiles('vendor/gpui-pre*/**') }}
         with:
           workspaces: crates/natsu-gpui
           key: native-desktop-${{ matrix.name }}-v2
+          env-vars: VENDOR_GPUI_HASH
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
@@ -272,10 +279,17 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           components: rustfmt, clippy
+      - name: Normalize vendor gpui-pre timestamps
+        env:
+          VENDOR_GPUI_HASH: ${{ hashFiles('vendor/gpui-pre*/**') }}
+        run: node scripts/normalize-vendor-mtime.mjs
       - uses: Swatinem/rust-cache@v2
+        env:
+          VENDOR_GPUI_HASH: ${{ hashFiles('vendor/gpui-pre*/**') }}
         with:
           workspaces: crates/natsu-gpui
           key: native-desktop-linux
+          env-vars: VENDOR_GPUI_HASH
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@v2
         with:
@@ -314,10 +328,17 @@ jobs:
         run: |
           'RUSTFLAGS=-C target-feature=+crt-static' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           'CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe' | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Normalize vendor gpui-pre timestamps
+        env:
+          VENDOR_GPUI_HASH: ${{ hashFiles('vendor/gpui-pre*/**') }}
+        run: node scripts/normalize-vendor-mtime.mjs
       - uses: Swatinem/rust-cache@v2
+        env:
+          VENDOR_GPUI_HASH: ${{ hashFiles('vendor/gpui-pre*/**') }}
         with:
           workspaces: crates/natsu-gpui
           shared-key: native-release-x86_64-pc-windows-msvc
+          env-vars: VENDOR_GPUI_HASH
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Warm Windows release dependencies
         run: cargo build --locked --manifest-path crates/natsu-gpui/Cargo.toml -p natsu-gpui --target x86_64-pc-windows-msvc --release

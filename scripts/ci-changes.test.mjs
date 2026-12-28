@@ -162,6 +162,7 @@ test("native: windows_release_cache triggers on dependency or native workflow ch
     "crates/natsu-core/Cargo.toml",
     "crates/mobile-link/Cargo.toml",
     "vendor/gpui-pre/src/lib.rs",
+    "scripts/normalize-vendor-mtime.mjs",
     "rust-toolchain.toml",
     ".github/workflows/native.yml",
     ".github/workflows/native-release.yml",
