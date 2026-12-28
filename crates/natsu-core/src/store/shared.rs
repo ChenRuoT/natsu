@@ -168,6 +168,27 @@ pub(super) fn has_table(conn: &Connection, table: &str) -> Result<bool, String> 
         |r| r.get(0),
     ))
 }
+/// Extracts the longest ASCII substring safe to match case-insensitively
+/// against raw JSON using SQLite `instr(LOWER(...), ?)`.
+///
+/// Non-ASCII characters (which SQLite `LOWER()` does not fold and JSON may
+/// escape as `\uXXXX`), JSON-escaped characters (`"` and `\`), and ASCII
+/// control bytes split the query. Returning `None` triggers a full candidate
+/// scan so no valid match is ever dropped.
+fn search_prefilter_token(query: &str) -> Option<String> {
+    query
+        .split(|c: char| !c.is_ascii() || c < ' ' || c == '\x7f' || c == '"' || c == '\\')
+        .filter(|part| !part.is_empty())
+        .max_by_key(|part| part.len())
+        .map(str::to_ascii_lowercase)
+}
+enum SearchCandidates {
+    /// Session IDs matching the SQLite pre-filter, mapped to whether they are
+    /// indexed in `mono_blocks` (`true`) or stored in `sessions.blocks_json` (`false`).
+    Filtered(HashMap<String, bool>),
+    /// Safe fallback when no ASCII pre-filter token can be derived from the query.
+    All { indexed: HashSet<String> },
+}
 /// Clock slack between a prompt's send time and its run's start.
 const START_SLACK_MS: u64 = 1_000;
 /// A prompt's run start. No run starts before its prompt was sent: an earlier
@@ -2039,6 +2060,80 @@ impl Store {
             Ok(out)
         })
     }
+    fn shared_search_candidates(
+        &self,
+        query: &str,
+        has_mono_blocks: bool,
+    ) -> Result<SearchCandidates, String> {
+        let Some(token) = search_prefilter_token(query) else {
+            let mut indexed = HashSet::new();
+            if has_mono_blocks {
+                let mut stmt = sql(self.conn.prepare("SELECT session_id FROM mono_transcripts"))?;
+                let rows = sql(stmt.query_map([], |r| r.get::<_, String>(0)))?;
+                for row in rows {
+                    indexed.insert(sql(row)?);
+                }
+            }
+            return Ok(SearchCandidates::All { indexed });
+        };
+
+        let shared = self.shared.as_ref().unwrap();
+        let not_archived = if shared.has_column("archived") {
+            "s.archived = 0"
+        } else {
+            "1 = 1"
+        };
+        let has_user = shared.has_column("has_user_message");
+        let has_blob_messages = if has_user {
+            "s.has_user_message != 0"
+        } else {
+            "s.blocks_json != '[]'"
+        };
+
+        let mut candidates = HashMap::new();
+        if has_mono_blocks {
+            let query_lower = query.to_lowercase();
+            let has_indexed_messages = if has_user {
+                " AND s.has_user_message != 0"
+            } else {
+                ""
+            };
+            let mut stmt = sql(self.conn.prepare(&format!(
+                "SELECT s.id, 0 FROM sessions s \
+                 WHERE {not_archived} AND {has_blob_messages} \
+                   AND s.id NOT IN (SELECT session_id FROM mono_transcripts) \
+                   AND instr(LOWER(s.blocks_json), ?1) > 0 \
+                 UNION ALL \
+                 SELECT mt.session_id, 1 \
+                 FROM mono_transcripts mt \
+                 INNER JOIN sessions s ON s.id = mt.session_id \
+                 WHERE {not_archived}{has_indexed_messages} \
+                   AND EXISTS ( \
+                     SELECT 1 FROM mono_blocks mb \
+                     WHERE mb.session_id = mt.session_id \
+                       AND (instr(LOWER(mb.block_json), ?1) > 0 OR instr(mb.search_text, ?2) > 0) \
+                   )"
+            )))?;
+            let rows = sql(stmt.query_map(params![&token, &query_lower], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
+            }))?;
+            for row in rows {
+                let (id, is_indexed) = sql(row)?;
+                candidates.insert(id, is_indexed);
+            }
+        } else {
+            let mut stmt = sql(self.conn.prepare(&format!(
+                "SELECT s.id FROM sessions s \
+                 WHERE {not_archived} AND {has_blob_messages} \
+                   AND instr(LOWER(s.blocks_json), ?1) > 0"
+            )))?;
+            let rows = sql(stmt.query_map([&token], |r| r.get::<_, String>(0)))?;
+            for row in rows {
+                candidates.insert(sql(row)?, false);
+            }
+        }
+        Ok(SearchCandidates::Filtered(candidates))
+    }
     pub(super) fn shared_search(
         &self,
         query: &str,
@@ -2057,49 +2152,71 @@ impl Store {
             let summaries = self.shared_sessions_where(true)?;
             let mut hits = Vec::new();
             let mut truncated = false;
-            'sessions: for summary in summaries.iter().filter(|s| !s.archived && s.has_messages) {
+            if summaries.iter().any(|s| !s.archived && s.has_messages) {
                 if cancel.load(Ordering::Acquire) {
                     return Ok((Vec::new(), false));
                 }
-                let rows = blocks::project(&self.shared_all_blocks(summary.id)?)?;
-                let mut ix = 0;
-                while ix < rows.len() {
+                let has_mono_blocks = has_table(&self.conn, "mono_transcripts")?
+                    && has_table(&self.conn, "mono_blocks")?;
+                let candidates = self.shared_search_candidates(query, has_mono_blocks)?;
+                'sessions: for summary in summaries.iter().filter(|s| !s.archived && s.has_messages)
+                {
                     if cancel.load(Ordering::Acquire) {
                         return Ok((Vec::new(), false));
                     }
-                    let from = ix;
-                    let mut text = String::new();
-                    loop {
-                        let body = &rows[ix].text;
-                        let mut end = body
-                            .len()
-                            .min((2 * 1024 * 1024usize).saturating_sub(text.len()));
-                        while !body.is_char_boundary(end) {
-                            end -= 1;
-                        }
-                        text.push_str(&body[..end]);
-                        truncated |= end < body.len();
-                        ix += 1;
-                        if ix == rows.len() || rows[ix].first {
-                            break;
-                        }
+                    let original = self.persisted_session_id(summary.id)?;
+                    let is_indexed = match &candidates {
+                        SearchCandidates::Filtered(map) => match map.get(&original) {
+                            Some(&is_indexed) => is_indexed,
+                            None => continue,
+                        },
+                        SearchCandidates::All { indexed } => indexed.contains(&original),
+                    };
+                    let blocks = if is_indexed {
+                        self.shared_indexed_blocks(&original, 0, i64::MAX)?
+                    } else {
+                        self.shared_blob_blocks(&original)?
+                    };
+                    let rows = blocks::project(&blocks)?;
+                    let mut ix = 0;
+                    while ix < rows.len() {
                         if cancel.load(Ordering::Acquire) {
                             return Ok((Vec::new(), false));
                         }
-                    }
-                    if let Some(hit) = crate::search::message_hit(
-                        summary,
-                        from,
-                        &rows[from].role,
-                        &text,
-                        query,
-                        false,
-                    ) {
-                        hits.push(hit);
-                    }
-                    if hits.len() >= 400 {
-                        truncated = true;
-                        break 'sessions;
+                        let from = ix;
+                        let mut text = String::new();
+                        loop {
+                            let body = &rows[ix].text;
+                            let mut end = body
+                                .len()
+                                .min((2 * 1024 * 1024usize).saturating_sub(text.len()));
+                            while !body.is_char_boundary(end) {
+                                end -= 1;
+                            }
+                            text.push_str(&body[..end]);
+                            truncated |= end < body.len();
+                            ix += 1;
+                            if ix == rows.len() || rows[ix].first {
+                                break;
+                            }
+                            if cancel.load(Ordering::Acquire) {
+                                return Ok((Vec::new(), false));
+                            }
+                        }
+                        if let Some(hit) = crate::search::message_hit(
+                            summary,
+                            from,
+                            &rows[from].role,
+                            &text,
+                            query,
+                            false,
+                        ) {
+                            hits.push(hit);
+                        }
+                        if hits.len() >= 400 {
+                            truncated = true;
+                            break 'sessions;
+                        }
                     }
                 }
             }
