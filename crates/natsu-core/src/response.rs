@@ -415,28 +415,6 @@ pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
     limit(&strip_goal_sections(&sections.join("\n\n")), 1800)
 }
 
-pub fn outgoing_handoff_prompt(user_request: &str) -> String {
-    let request = user_request.trim();
-    let request = if request.is_empty() {
-        "(no text)"
-    } else {
-        request
-    };
-    format!(
-        "The user is switching to another coding agent. Their new message will be sent separately — do not repeat it, and do not add a Goal heading.\n\n<user_request>\n{}\n</user_request>\n\nWrite a short recap of this conversation so the next agent can continue. Under 120 words. Plain markdown. No title card. No greeting. Do not paste the whole transcript.\n\nRules:\n- Use only this conversation.\n- Do not run git, do not inspect the working tree, do not read files, do not call tools.\n- Mention files only if this chat edited them.\n- If the chat was a greeting or has no task yet, say that in one sentence. Do not invent work from uncommitted repo files.\n\nInclude only sections that have session-specific content:\n- Session so far (a few bullets, not a transcript)\n- Files edited in this session\n- Suggested next step",
-        limit(request, 1500)
-    )
-}
-
-pub fn choose_handoff_brief(agent: &str, rows: &[Row]) -> String {
-    let agent = strip_goal_sections(agent);
-    if agent.chars().count() >= 40 && !is_handoff_error_text(&agent) {
-        limit(&agent, 1800)
-    } else {
-        handoff(rows)
-    }
-}
-
 pub fn wrap_handoff_prompt(
     from: &str,
     reason: crate::agent::SwitchReason,
@@ -984,17 +962,6 @@ mod tests {
         assert!(!brief.contains("Switched account"), "{brief}");
         assert!(brief.chars().count() <= 1800);
 
-        // choose_handoff_brief rejects an outgoing quota error line and falls back to local synthesis.
-        let chosen = choose_handoff_brief(
-            "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h46m0s.",
-            &transcript,
-        );
-        assert!(
-            chosen.contains("Updated src/parser.rs to stream tokens cleanly."),
-            "{chosen}"
-        );
-        assert!(!chosen.contains("Individual quota reached"), "{chosen}");
-
         // Saved before quota stops were recognised: the error follows progress
         // in one reply. The progress stays.
         let mixed = rows(&[
@@ -1012,7 +979,6 @@ mod tests {
         let about = "Done. The banner now appears when the provider reports quota exceeded.";
         let brief = handoff(&rows(&[("user", "Add a banner"), ("assistant", about)]));
         assert!(brief.contains(about), "{brief}");
-        assert_eq!(choose_handoff_brief(about, &[]), about);
 
         // A session with only error/quota rows synthesizes an empty brief.
         let error_only = rows(&[

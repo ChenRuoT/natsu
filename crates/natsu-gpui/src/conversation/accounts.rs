@@ -123,7 +123,6 @@ impl Conversation {
             .or_else(|| Limit::from_error(&self.status))
         {
             if let Some(pending) = &mut self.settings.pending_provider_switch {
-                pending.skip_outgoing_recap = true;
                 pending.reason = natsu_core::agent::SwitchReason::QuotaExhausted;
             }
             if let Some(handoff) = &mut self.settings.handoff {
@@ -328,9 +327,6 @@ impl Conversation {
                                 fast: this.settings.fast,
                                 service_tier: this.settings.service_tier.clone(),
                                 thinking: this.settings.thinking,
-                                skip_outgoing_recap: limited
-                                    || switch_reason
-                                        != natsu_core::agent::SwitchReason::ManualSwitch,
                                 reason: switch_reason,
                                 account: this.settings.account.clone(),
                                 provider_id: this.summary.provider_id.clone(),
@@ -347,6 +343,7 @@ impl Conversation {
                         })
                         .detach();
                     this.handoff_editor = None;
+                    this.handoff_summary = None;
                     this.settings.handoff =
                         Some(this.local_handoff(&this.summary.provider, switch_reason, cx));
                 } else if let Some(id) = &this.summary.provider_id {

@@ -13,6 +13,7 @@ mod find;
 pub(crate) use find::bind_find;
 mod follow_up;
 pub(crate) mod git_actions;
+mod handoff_summary;
 mod history;
 mod mobile;
 mod mono;
@@ -276,6 +277,8 @@ pub(crate) struct Conversation {
     response_menu: Option<ResponseMenu>,
     response_request: Option<(usize, natsu_core::response::TransferKind, Instant)>,
     handoff_editor: Option<(Entity<input::Input>, Subscription)>,
+    /// The outgoing agent writing the handoff card's text, once asked to.
+    handoff_summary: Option<handoff_summary::State>,
 }
 impl Drop for Conversation {
     fn drop(&mut self) {
@@ -785,6 +788,7 @@ impl Conversation {
             response_menu: None,
             response_request: None,
             handoff_editor: None,
+            handoff_summary: None,
             summary,
             remote_state: remote::State::default(),
             remote_plans: remote_plans::State::default(),
@@ -995,6 +999,9 @@ impl Conversation {
             return;
         }
         if self.handle_local_command(cx) {
+            return;
+        }
+        if !self.draft_active(cx) && self.hold_for_handoff_summary(cx) {
             return;
         }
         if self.settings.mono.is_some() {
@@ -1302,6 +1309,8 @@ impl Conversation {
         }
         if self.settings.handoff.take().is_some() {
             self.handoff_editor = None;
+            // A queued message or one from a phone does not wait for it.
+            self.handoff_summary = None;
             self.save_settings(cx);
         }
         let (controls, control_rx) = std::sync::mpsc::channel();
@@ -2476,6 +2485,7 @@ impl Conversation {
                 self.settings.pending_provider_switch = None;
                 self.settings.handoff = None;
                 self.handoff_editor = None;
+                self.handoff_summary = None;
             } else {
                 let has_history = self.busy
                     || self
@@ -2511,8 +2521,6 @@ impl Conversation {
                             fast: self.settings.fast,
                             service_tier: self.settings.service_tier.clone(),
                             thinking: self.settings.thinking,
-                            skip_outgoing_recap: switch_reason
-                                != natsu_core::agent::SwitchReason::ManualSwitch,
                             reason: switch_reason,
                             account: self.settings.account.clone(),
                             provider_id: self.summary.provider_id.clone(),
@@ -2625,9 +2633,8 @@ impl Conversation {
                 handoff.brief = text;
                 handoff.edited = true;
             }
-            if let Some(pending) = &mut this.settings.pending_provider_switch {
-                pending.skip_outgoing_recap = true;
-            }
+            // Going back would now lose what the user typed.
+            this.handoff_summary = None;
             this.save_settings(cx);
             cx.notify();
         });
@@ -2643,6 +2650,7 @@ impl Conversation {
             handoff.edited = false;
         }
         self.handoff_editor = None;
+        self.handoff_summary = None;
         self.save_settings(cx);
         cx.notify();
     }
@@ -2720,23 +2728,28 @@ impl Conversation {
                                     .child(reason_label),
                             ),
                     )
-                    .child(
-                        tool_pill(
-                            "handoff-edit-toggle",
-                            if editing {
-                                tr("Done")
-                            } else {
-                                tr("Edit handoff brief")
-                            },
+                    // The text is about to be replaced while it is written.
+                    .when(!self.writing_handoff_summary(), |header| {
+                        header.child(
+                            tool_pill(
+                                "handoff-edit-toggle",
+                                if editing {
+                                    tr("Done")
+                                } else {
+                                    tr("Edit handoff brief")
+                                },
+                            )
+                            .debug_selector(|| "handoff-edit-toggle".into())
+                            .child(if editing { tr("Done") } else { tr("Edit") })
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
+                                    this.toggle_handoff_editor(window, cx);
+                                },
+                            )),
                         )
-                        .debug_selector(|| "handoff-edit-toggle".into())
-                        .child(if editing { tr("Done") } else { tr("Edit") })
-                        .tab_index(0)
-                        .focus_visible(crate::theme::focus_ring)
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_handoff_editor(window, cx);
-                        })),
-                    )
+                    })
                     .child(
                         tool_pill("dismiss-handoff", tr("Dismiss handoff"))
                             .debug_selector(|| "dismiss-handoff".into())
@@ -2775,6 +2788,7 @@ impl Conversation {
                     .child(preview)
                     .into_any_element()
             })
+            .children(self.handoff_summary_line(cx))
             .into_any_element()
     }
     fn menu_is(&self, kind: ComposerMenu) -> bool {
@@ -4544,7 +4558,7 @@ impl Render for Conversation {
 }
 
 // The composer's `h-6.5` toolbar pills share `bg-selection` and its hover.
-fn tool_pill(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
+fn tool_pill(id: &'static str, label: impl Into<SharedString>) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .role(Role::Button)
@@ -5603,7 +5617,6 @@ mod menu_tests {
                     .pending_provider_switch
                     .as_ref()
                     .expect("pending switch must be armed");
-                assert!(pending.skip_outgoing_recap);
                 assert_eq!(
                     pending.reason,
                     natsu_core::agent::SwitchReason::QuotaExhausted
@@ -5655,13 +5668,6 @@ mod menu_tests {
                 let handoff = view.settings.handoff.as_ref().unwrap();
                 assert_eq!(handoff.brief, "Edited brief: continue with GPUI tests.");
                 assert!(handoff.edited);
-                assert!(
-                    view.settings
-                        .pending_provider_switch
-                        .as_ref()
-                        .unwrap()
-                        .skip_outgoing_recap
-                );
             })
             .unwrap();
 

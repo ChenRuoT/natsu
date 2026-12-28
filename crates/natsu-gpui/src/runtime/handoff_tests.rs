@@ -68,7 +68,6 @@ for line in sys.stdin:
                     pending_provider_switch: Some(natsu_core::agent::ProviderSwitch {
                         from: "claude".into(),
                         model_label: "Opus 5.5".into(),
-                        skip_outgoing_recap: true,
                         ..Default::default()
                     }),
                     ..Default::default()
@@ -232,7 +231,7 @@ for line in sys.stdin:
 }
 
 /// Run the first message after a switch and return what the new provider got.
-fn prompt_after_switch(handoff: natsu_core::agent::Handoff) -> String {
+fn prompt_after_switch(handoff: Option<natsu_core::agent::Handoff>) -> String {
     let fixture = Fixture(std::env::temp_dir().join(format!(
         "natsu-runtime-handoff-edit-{}-{}",
         std::process::id(),
@@ -294,11 +293,10 @@ for line in sys.stdin:
                 prompt: "Continue from my edited brief".into(),
                 settings: Settings {
                     text_only: true,
-                    handoff: Some(handoff),
+                    handoff,
                     pending_provider_switch: Some(natsu_core::agent::ProviderSwitch {
                         from: "antigravity".into(),
                         model_label: "Antigravity".into(),
-                        skip_outgoing_recap: false,
                         reason: natsu_core::agent::SwitchReason::QuotaExhausted,
                         ..Default::default()
                     }),
@@ -332,13 +330,13 @@ fn the_new_provider_gets_exactly_the_brief_the_card_showed() {
         (true, SwitchReason::QuotaExhausted, "usage quota limit"),
         (false, SwitchReason::ManualSwitch, "The user switched"),
     ] {
-        let prompt = prompt_after_switch(Handoff {
+        let prompt = prompt_after_switch(Some(Handoff {
             from: "antigravity".into(),
             brief: "Summary of parser work.".into(),
             reason,
             edited,
             ..Default::default()
-        });
+        }));
         assert!(prompt.contains(says), "{prompt}");
         assert!(
             prompt.contains("<handoff>\nSummary of parser work.\n</handoff>"),
@@ -353,13 +351,23 @@ fn the_new_provider_gets_exactly_the_brief_the_card_showed() {
 }
 
 #[test]
+fn a_switch_saved_without_a_card_sends_the_local_summary() {
+    let prompt = prompt_after_switch(None);
+    assert!(
+        prompt.contains("<handoff>\n## Session so far\nUser: Original request"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("Original progress"), "{prompt}");
+}
+
+#[test]
 fn a_closed_handoff_card_sends_nothing_about_the_earlier_work() {
-    let prompt = prompt_after_switch(natsu_core::agent::Handoff {
+    let prompt = prompt_after_switch(Some(natsu_core::agent::Handoff {
         from: "antigravity".into(),
         brief: "Summary of parser work.".into(),
         dismissed: true,
         ..Default::default()
-    });
+    }));
     assert!(prompt.contains("Continue from my edited brief"), "{prompt}");
     for earlier in ["Summary of parser", "Original", "handoff", "Antigravity"] {
         assert!(!prompt.contains(earlier), "{earlier}: {prompt}");
