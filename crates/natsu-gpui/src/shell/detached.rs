@@ -320,20 +320,7 @@ impl Render for Detached {
                     .child(div().flex_shrink_0().h(px(6.)).bg(inset_chrome_wash()))
                     .into_any_element()
             })
-            .map(|root| {
-                with_lightbox(
-                    root,
-                    self,
-                    cx,
-                    |s| &mut s.image_lightbox,
-                    |s| {
-                        s.tabs
-                            .iter()
-                            .find(|(id, _)| *id == s.active)
-                            .map(|(_, chat)| chat.clone())
-                    },
-                )
-            })
+            .map(|root| with_lightbox(root, self, cx, |s| &mut s.image_lightbox))
             .child(buttons)
             .map(|root| {
                 #[cfg(any(target_os = "linux", target_os = "windows"))]

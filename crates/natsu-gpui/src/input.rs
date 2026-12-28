@@ -209,6 +209,8 @@ pub fn bind(cx: &mut App) {
 pub struct Input {
     context_menu: Option<context_menu::EditingMenu>,
     code: Option<code::Code>,
+    /// Undo for a field without a code editor, which keeps its own.
+    history: Option<code::History>,
     focus: FocusHandle,
     height: f32,
     single_line: bool,
@@ -267,6 +269,7 @@ impl Input {
         Self {
             context_menu: None,
             code: None,
+            history: None,
             focus: cx.focus_handle(),
             height: MIN_HEIGHT,
             single_line: false,
@@ -459,6 +462,9 @@ impl Input {
         input.height = 120.;
         input
     }
+    pub(crate) fn set_label(&mut self, label: impl Into<SharedString>) {
+        self.label = label.into();
+    }
     pub(crate) fn set_placeholder(
         &mut self,
         text: impl Into<SharedString>,
@@ -469,6 +475,11 @@ impl Input {
             self.placeholder = text;
             cx.notify();
         }
+    }
+    /// Lets Undo and Redo work in this field. Whoever turns it on also binds
+    /// the keys: elsewhere they belong to what surrounds the field.
+    pub(crate) fn enable_history(&mut self) {
+        self.history = Some(Default::default());
     }
     pub(crate) fn set_alternate_submit(&mut self, value: bool) {
         self.alternate_submit = value;

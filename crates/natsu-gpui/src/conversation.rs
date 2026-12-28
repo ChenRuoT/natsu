@@ -176,6 +176,9 @@ pub(crate) struct Conversation {
     _attaching_timer: Option<gpui::Task<()>>,
     file_drag: bool,
     attachment_error: Option<String>,
+    /// The notes an annotated image added to the draft, which leave it again
+    /// with the image.
+    annotation_notes: std::collections::HashMap<std::path::PathBuf, String>,
     app_environment: std::collections::HashMap<String, String>,
     /// The running turn's policy, independent of the next composer's mode.
     pub(crate) app_read_only: bool,
@@ -639,8 +642,10 @@ impl Conversation {
             }
             cx.notify();
         });
+        let owner = cx.weak_entity();
         let transcript = cx.new(|_| {
             let mut view = TranscriptView::new();
+            view.owner = Some(owner);
             view.identity(&summary.provider, Kind::from_id(&summary.provider).label());
             view.file_link_base = Some(summary.cwd.clone());
             view
@@ -705,6 +710,7 @@ impl Conversation {
             _attaching_timer: None,
             file_drag: false,
             attachment_error: None,
+            annotation_notes: Default::default(),
             app_environment: Default::default(),
             app_read_only: false,
             planning_orchestration: false,

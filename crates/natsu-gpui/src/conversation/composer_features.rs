@@ -275,7 +275,7 @@ impl Conversation {
         cx.notify();
         true
     }
-    pub(super) fn add_attachments(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+    pub(crate) fn add_attachments(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         for path in paths {
             if !self.attachments.contains(&path) && !self.pending_attachments.contains(&path) {
                 self.pending_attachments.push(path);
@@ -351,7 +351,6 @@ impl Conversation {
             .and_then(|s| s.thread_attachments_dir(self.summary.id).ok().flatten())
             .unwrap_or_else(|| std::env::temp_dir().join("natsu-attachments"))
     }
-    #[cfg(test)]
     pub(crate) fn attachments(&self) -> &[PathBuf] {
         &self.attachments
     }
@@ -365,6 +364,18 @@ impl Conversation {
         notes: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        // The new image still shows the marks of the one it was drawn on.
+        let mut all_notes = replace
+            .as_ref()
+            .and_then(|old| self.annotation_notes.remove(old))
+            .unwrap_or_default();
+        if let Some(notes) = &notes {
+            all_notes = format!("{all_notes}\n{notes}").trim().to_owned();
+        }
+        if !all_notes.is_empty() {
+            self.annotation_notes.insert(path.clone(), all_notes);
+        }
+        // The lightbox checked the result against the attachment limits.
         if let Some(old_path) = replace
             && let Some(pos) = self.attachments.iter().position(|p| p == &old_path)
         {
@@ -379,6 +390,19 @@ impl Conversation {
                 let next =
                     natsu_core::image_annotation::append_annotation_notes(&input.content, &notes);
                 input.set_text(next, cx);
+            });
+        }
+        cx.notify();
+    }
+    fn remove_attachment(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let path = self.attachments.remove(ix);
+        if let Some(notes) = self.annotation_notes.remove(&path) {
+            self.input.update(cx, |input, cx| {
+                let next =
+                    natsu_core::image_annotation::remove_annotation_notes(&input.content, &notes);
+                if next != input.content.as_ref() {
+                    input.set_text(next, cx);
+                }
             });
         }
         cx.notify();
@@ -516,8 +540,7 @@ impl Conversation {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             if ix < this.attachments.len() {
-                                this.attachments.remove(ix);
-                                cx.notify();
+                                this.remove_attachment(ix, cx);
                             }
                         }));
                     if image {

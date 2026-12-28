@@ -9049,34 +9049,23 @@ fn with_lightbox<T: 'static>(
     owner: &mut T,
     cx: &Context<T>,
     slot: fn(&mut T) -> &mut Option<OpenLightbox>,
-    active_chat: fn(&T) -> Option<Entity<Conversation>>,
 ) -> gpui::Stateful<gpui::Div> {
     use crate::image_lightbox::{Annotated, Closed, ImageLightbox, Open, overlay};
     root.on_action(cx.listener(move |this, open: &Open, window, cx| {
-        let mut open = open.clone();
-        if open.target.is_none() {
-            open.target = active_chat(this);
-        }
-        let output_dir = open
-            .target
-            .as_ref()
-            .map(|chat| chat.read(cx).annotation_output_dir());
-        let view = cx.new(|cx| ImageLightbox::new(open, output_dir, window, cx));
+        let view = cx.new(|cx| ImageLightbox::new(open.clone(), window, cx));
         let closed = cx.subscribe(&view, move |this, _, _: &Closed, cx| {
             *slot(this) = None;
             cx.notify();
         });
-        let annotated = cx.subscribe(&view, move |this, _, event: &Annotated, cx| {
-            if let Some(chat) = event.target.clone().or_else(|| active_chat(this)) {
-                chat.update(cx, |conv, cx| {
-                    conv.apply_annotated_image(
-                        event.path.clone(),
-                        event.replace_attachment.clone(),
-                        event.notes.clone(),
-                        cx,
-                    );
-                });
-            }
+        let annotated = cx.subscribe(&view, |_, _, event: &Annotated, cx| {
+            event.target.update(cx, |chat, cx| {
+                chat.apply_annotated_image(
+                    event.path.clone(),
+                    event.replace_attachment.clone(),
+                    event.notes.clone(),
+                    cx,
+                );
+            });
         });
         *slot(this) = Some((view, [closed, annotated]));
         cx.notify();
@@ -9472,20 +9461,7 @@ impl Render for Shell {
                     .clone()
                     .and_then(|view| view.update(cx, |view, cx| view.mobile_overlay(window, cx))),
             )
-            .map(|root| {
-                with_lightbox(
-                    root,
-                    self,
-                    cx,
-                    |s| &mut s.image_lightbox,
-                    |s| {
-                        s.workspace
-                            .active
-                            .map(|pane| s.workspace.session_for_pane(pane))
-                            .and_then(|id| s.sessions.get(&id).cloned())
-                    },
-                )
-            })
+            .map(|root| with_lightbox(root, self, cx, |s| &mut s.image_lightbox))
             .map(|root| {
                 #[cfg(target_os = "linux")]
                 let caption = self.client_decorations;
