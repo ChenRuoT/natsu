@@ -11,6 +11,8 @@ mod app_menu;
 mod arcade;
 mod assets;
 mod automations;
+#[cfg(feature = "bench-harness")]
+mod bench_harness;
 mod changes;
 mod command_run;
 mod composer_completion;
@@ -453,6 +455,14 @@ fn main() {
             natsu_core::app_update::APP_NAME,
             notifications::updater::version()
         );
+        return;
+    }
+    #[cfg(feature = "bench-harness")]
+    if cli_args.first().is_some_and(|a| a == "bench") {
+        if let Err(error) = bench_harness::run(&cli_args[1..]) {
+            eprintln!("natsu-gpui bench failed: {error}");
+            std::process::exit(1);
+        }
         return;
     }
     if cli_args
