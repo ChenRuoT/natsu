@@ -155,6 +155,8 @@ export const workspace = {
   "changes.diffScreen.unwrapLines": "Don't wrap lines",
   "changes.diffScreen.wrapLines": "Wrap lines",
   "changes.diffScreen.unavailable": "This diff is no longer available. Open it again from Changes.",
+  "changes.diffScreen.binary": "Binary file — diff preview is unavailable.",
+  "changes.diffScreen.tooLarge": "This diff is too large to display here.",
   "workspace.connectScreen.cameraDenied": "Allow camera access in your phone’s settings, or paste a pairing link.",
   "workspace.connectScreen.title": "Keep coding,\nwherever you are.",
   "workspace.connectScreen.subtitle": "Pair this phone with Natsu on your desktop to pick up your sessions on the go.",

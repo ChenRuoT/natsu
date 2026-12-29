@@ -432,6 +432,7 @@ export class HostMobile {
         return this.models(params);
       case "project.worktrees":
       case "project.changes":
+      case "project.fileDiff":
       case "project.files":
       case "project.file":
       case "project.search":

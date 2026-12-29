@@ -1,13 +1,10 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { hostWorktrees, resolveHostWorktreeAsync } from "./git-worktrees";
-import {
-  buildUnifiedFile,
-  type UnifiedLine,
-} from "./shared/features/source-control/model/unifiedDiff";
+import { buildUnifiedFile } from "./shared/features/source-control/model/unifiedDiff";
 import { scorePath } from "./shared/lib/fuzzy";
 import {
-  HOST_CONCURRENCY,
   hostFileDiff,
   hostGitAction,
   hostGitAheadCount,
@@ -15,15 +12,13 @@ import {
   hostGitWorkingTreeFiles,
   indexHostFiles,
   listHostFiles,
-  mapWithConcurrency,
   readHostFile,
 } from "./workspace";
 
 const exec = promisify(execFile);
 
-/** What one reply spends on diffs; further files are listed without theirs. */
+/** Maximum combined characters for a single on-demand file diff reply. */
 const DIFF_CHARS = 1_000_000;
-const DIFF_FILES = 30;
 /** Tens of thousands of lines, well inside a reply's limit. */
 const FILE_CHARS = 1024 * 1024;
 
@@ -77,28 +72,42 @@ async function file(root: string, path: string) {
   };
 }
 
+function changesRevision(
+  branch: string,
+  worktreePath: string | undefined,
+  files: Array<{
+    relative: string;
+    status: string;
+    additions: number;
+    deletions: number;
+    staged: boolean;
+    unstaged: boolean;
+    hasDiff: boolean;
+  }>,
+): string {
+  const hash = createHash("sha256");
+  hash.update(branch);
+  hash.update("\0");
+  hash.update(worktreePath ?? "");
+  for (const entry of files) {
+    hash.update("\0");
+    hash.update(entry.relative);
+    hash.update("\x1f");
+    hash.update(entry.status);
+    hash.update("\x1f");
+    hash.update(
+      `${entry.additions}:${entry.deletions}:${entry.staged ? 1 : 0}:${entry.unstaged ? 1 : 0}:${entry.hasDiff ? 1 : 0}`,
+    );
+  }
+  return hash.digest("hex").slice(0, 16);
+}
+
 async function changes(root: string, worktreePath: unknown) {
   const index = await hostGitWorkingTreeFiles(root);
-  const diffCandidates = index.files.slice(0, DIFF_FILES);
-  const diffs = await mapWithConcurrency(
-    diffCandidates,
-    HOST_CONCURRENCY,
-    (entry) =>
-      hostFileDiff(root, entry.relative, !entry.unstaged, entry).catch(
-        () => undefined,
-      ),
-  );
-  let budget = DIFF_CHARS;
-  const files = index.files.map((entry, idx) => {
-    let lines: UnifiedLine[] = [];
-    if (budget > 0 && idx < DIFF_FILES) {
-      const diff = diffs[idx];
-      const size = diff ? diff.original.length + diff.current.length : 0;
-      if (diff && !diff.binary && !diff.tooLarge && size <= budget) {
-        budget -= size;
-        lines = buildUnifiedFile(diff.original, diff.current).lines;
-      }
-    }
+  const branch = index.branch ?? "";
+  const echoedWorktree =
+    typeof worktreePath === "string" ? worktreePath : undefined;
+  const files = index.files.map((entry) => {
     const { relative, status, additions, deletions, staged, unstaged } = entry;
     return {
       relative,
@@ -107,14 +116,48 @@ async function changes(root: string, worktreePath: unknown) {
       deletions,
       staged,
       unstaged,
-      lines,
+      hasDiff: status !== "deleted",
     };
   });
   return {
-    branch: index.branch ?? "",
+    branch,
+    revision: changesRevision(branch, echoedWorktree, files),
     files,
     // Echoed so the phone can tell these are the changes it asked for.
-    ...(typeof worktreePath === "string" ? { worktreePath } : {}),
+    ...(echoedWorktree !== undefined ? { worktreePath: echoedWorktree } : {}),
+  };
+}
+
+async function fileDiff(root: string, params: Record<string, unknown>) {
+  const path = typeof params.path === "string" ? params.path.trim() : "";
+  if (!path) throw new Error("Invalid workspace path");
+  const staged = typeof params.staged === "boolean" ? params.staged : undefined;
+  const diff = await hostFileDiff(root, path, staged);
+  const size = diff.original.length + diff.current.length;
+  if (diff.binary) {
+    return {
+      relative: diff.relative,
+      status: diff.status,
+      binary: true,
+      tooLarge: false,
+      lines: [],
+    };
+  }
+  if (diff.tooLarge || size > DIFF_CHARS) {
+    return {
+      relative: diff.relative,
+      status: diff.status,
+      binary: false,
+      tooLarge: true,
+      lines: [],
+    };
+  }
+  return {
+    relative: diff.relative,
+    status: diff.status,
+    binary: false,
+    tooLarge: false,
+    lines: buildUnifiedFile(diff.original, diff.current).lines,
   };
 }
 
@@ -186,6 +229,8 @@ export async function readProject(
   switch (method) {
     case "project.changes":
       return changes(root, params.worktreePath);
+    case "project.fileDiff":
+      return fileDiff(root, params);
     case "project.files": {
       const entries = await listHostFiles(root, params.path ?? "");
       return {

@@ -894,6 +894,11 @@ impl Shell {
                 "project.changes" => {
                     project::changes(&project::resolve_root(&cwd, worktree)?, worktree)
                 }
+                "project.fileDiff" => project::file_diff(
+                    &project::resolve_root(&cwd, worktree)?,
+                    &path,
+                    params["staged"].as_bool(),
+                ),
                 "project.files" => project::files(&project::resolve_root(&cwd, worktree)?, &path),
                 "project.file" => project::file(&project::resolve_root(&cwd, worktree)?, &path),
                 "project.search" => project::search(
