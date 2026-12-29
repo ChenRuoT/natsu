@@ -13670,7 +13670,6 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
     #[gpui::test]
     fn title_particle_frames_only_invalidate_the_sidebar(cx: &mut TestAppContext) {
         let (window, _, id) = window(cx);
@@ -13687,6 +13686,29 @@ mod tests {
             .unwrap();
         cx.run_until_parked();
         cx.refresh().unwrap();
+        // Let every animation from opening the window and the first title
+        // finish, so only the second title asks for frames below. Titles
+        // follow the test clock; anything else runs on real time.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let callbacks = cx
+                .update_window(window.into(), |_, window, cx| {
+                    let callbacks = window.simulate_next_frame(cx);
+                    window.draw(cx).clear(cx);
+                    callbacks
+                })
+                .unwrap();
+            cx.run_until_parked();
+            if callbacks == 0 {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the window still requests frames 20 s after opening"
+            );
+        }
         window
             .update(cx, |shell, _, cx| {
                 shell.sessions[&id].update(cx, |session, cx| {
@@ -13729,11 +13751,19 @@ mod tests {
             .unwrap();
             cx.run_until_parked();
         }
-        assert!(sidebar.read_with(cx, |view, _| view.renders) > before.0);
-        assert_eq!(tabs.read_with(cx, |view, _| view.renders), before.1);
+        assert!(
+            sidebar.read_with(cx, |view, _| view.renders) > before.0,
+            "title frames must redraw the sidebar"
+        );
+        assert_eq!(
+            tabs.read_with(cx, |view, _| view.renders),
+            before.1,
+            "title frames must reuse the tabs"
+        );
         assert_eq!(
             transcript.read_with(cx, |view, _| view.render_passes),
-            before.2
+            before.2,
+            "title frames must reuse the transcript"
         );
     }
 }
