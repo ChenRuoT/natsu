@@ -24,8 +24,8 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    AnyElement, Context, EventEmitter, Render, Role, SharedString, Subscription, Task, Window, div,
-    prelude::*, px,
+    AnyElement, Context, EventEmitter, Live, Render, Role, SharedString, Subscription, Task,
+    Window, div, prelude::*, px,
 };
 use natsu_core::{
     accounts as core_accounts,
@@ -803,6 +803,8 @@ impl PlanLimits {
         div()
             .id("limits-updated")
             .role(Role::Status)
+            // It ages every minute, which is not news.
+            .aria_live(Live::Off)
             .pr_2()
             .whitespace_nowrap()
             .text_size(px(12.))

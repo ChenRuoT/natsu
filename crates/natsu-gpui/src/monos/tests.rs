@@ -2214,6 +2214,8 @@ fn habit_detail_preserves_long_content_history_and_actions_without_edit_fields(
         at: natsu_core::time::now_ms() - 60_000,
         duration_ms: 72_000,
         outcome: "posted".into(),
+        execution_cwd: None,
+        operation_dirs: Vec::new(),
         report: Some("**Result**\n\nThe project is ready to review.".into()),
         error: None,
     });

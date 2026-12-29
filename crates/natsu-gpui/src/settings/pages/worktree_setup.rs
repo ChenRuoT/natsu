@@ -190,17 +190,39 @@ impl SettingsView {
         let latest = info.latest_status.iter().flat_map(|status| {
             let mut lines = Vec::new();
             if status.running {
-                lines.push(small(if status.phase == Phase::Cleanup {
+                let text = if status.phase == Phase::Cleanup {
                     tr("Running worktree cleanup…")
                 } else {
                     tr("Running worktree setup…")
-                }));
+                };
+                lines.push(
+                    div()
+                        .id("worktree-setup-running-status")
+                        .role(Role::Status)
+                        .aria_label(text)
+                        .text_size(px(11.))
+                        .line_height(px(16.))
+                        .text_color(content(0.55))
+                        .child(text)
+                        .into_any_element(),
+                );
             }
             if status.skipped {
-                lines.push(small(tr_fmt(
+                let text = tr_fmt(
                     "Skipped for {folder}, because it wasn't allowed.",
                     &[("folder", &status.worktree_path)],
-                )));
+                );
+                lines.push(
+                    div()
+                        .id("worktree-setup-skipped-status")
+                        .role(Role::Status)
+                        .aria_label(text.clone())
+                        .text_size(px(11.))
+                        .line_height(px(16.))
+                        .text_color(content(0.55))
+                        .child(text)
+                        .into_any_element(),
+                );
             }
             let problems = status.problems.iter().map(|p| p.text());
             let failed = problems.chain(status.error.clone()).collect::<Vec<_>>();

@@ -877,8 +877,7 @@ impl Conversation {
                 input.set_text(format!("/swarm {prompt}"), cx)
             });
             self.swarm_selected = true;
-            self.status = refusal.into();
-            cx.notify();
+            self.show_notice(refusal, cx);
             return;
         }
         let cwd = self.summary.cwd.clone();
@@ -1363,8 +1362,10 @@ impl Conversation {
                 .is_ok()
         });
         if !sent {
-            self.status = tr("The provider disconnected before accepting this message").into();
-            cx.notify();
+            self.show_notice(
+                tr("The provider disconnected before accepting this message"),
+                cx,
+            );
         }
     }
 

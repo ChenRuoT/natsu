@@ -10,7 +10,9 @@ use crate::{
     theme::*,
 };
 use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, TimeZone};
-use gpui::{AnyElement, Context, Entity, Role, Subscription, Task, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, Context, Entity, Live, Role, Subscription, Task, Window, div, prelude::*, px,
+};
 use natsu_core::i18n::{tr, tr_fmt};
 use serde_json::{Value, json};
 use std::{
@@ -721,7 +723,7 @@ impl SettingsView {
             };
             let mut category_rows = Vec::new();
             if muted {
-                category_rows.push(div().id("project-notification-accessible-2").role(Role::Status).py_3().text_size(px(12.)).text_color(content(0.45)).child(tr("Your category choices apply when notifications resume. You can edit them while muted.")).into_any_element());
+                category_rows.push(div().id("project-notification-accessible-2").role(Role::Status).aria_live(Live::Off).py_3().text_size(px(12.)).text_color(content(0.45)).child(tr("Your category choices apply when notifications resume. You can edit them while muted.")).into_any_element());
             }
             for (cat, label) in categories {
                 let category = (*cat).to_owned();
@@ -905,7 +907,7 @@ impl SettingsView {
             );
         }
         if projects.is_empty() {
-            rows.push(div().id("project-notification-accessible-3").role(Role::Status).px_4().py(px(14.)).text_size(px(12.)).text_color(content(0.45)).child(tr("Open a project or connect an Inbox provider to configure its notifications.")).into_any_element());
+            rows.push(div().id("project-notification-accessible-3").role(Role::Status).aria_live(Live::Off).px_4().py(px(14.)).text_size(px(12.)).text_color(content(0.45)).child(tr("Open a project or connect an Inbox provider to configure its notifications.")).into_any_element());
         }
         self.group(Some("project-notifications"),true,tr("Project notifications"),Some(tr("Choose sounds, banners and sidebar indicators by category. Mute pauses them without changing your choices. Unread items stay marked in Inbox.").into()),
             Some(secondary_button("notification-select-projects",if selecting {tr("Done")} else {tr("Select projects")},false,projects.is_empty()).child(if selecting {tr("Done")} else {tr("Select projects")})

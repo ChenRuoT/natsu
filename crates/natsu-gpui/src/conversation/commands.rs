@@ -42,9 +42,10 @@ impl Conversation {
             return;
         }
         if self.busy || self.stopping || !self.follow_ups.state.messages.is_empty() {
-            self.status =
-                tr("Wait for the current turn and queued messages before /visualize.").into();
-            cx.notify();
+            self.show_notice(
+                tr("Wait for the current turn and queued messages before /visualize."),
+                cx,
+            );
             return;
         }
         if !self.history_ready()
@@ -84,10 +85,10 @@ impl Conversation {
             || self.controls.is_some()
             || !self.follow_ups.state.messages.is_empty()
         {
-            self.status =
-                tr("Wait for the current turn and queued messages before compacting context.")
-                    .into();
-            cx.notify();
+            self.show_notice(
+                tr("Wait for the current turn and queued messages before compacting context."),
+                cx,
+            );
             return;
         }
         if self.editing_last_turn.pending()
@@ -143,7 +144,7 @@ impl Conversation {
         self.busy = true;
         self.submission_generation = self.submission_generation.wrapping_add(1);
         let generation = self.submission_generation;
-        self.status = tr("Compacting context…").into();
+        self.show_notice(tr("Compacting context…"), cx);
         let compact_start = self.transcript.read(cx).source_rows().len();
         let mut compact_tool = ToolCall::new(
             &format!(

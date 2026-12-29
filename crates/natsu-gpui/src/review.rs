@@ -465,19 +465,23 @@ impl ReviewPane {
                 .try_global::<crate::settings::Preferences>()
                 .is_none_or(|p| p.diff_view == "editor");
         let editor_path = match &tab {
-            ReviewTab::File { path, .. } => Some((path, false)),
+            ReviewTab::File { cwd, path } => Some((cwd, path, false)),
             ReviewTab::Changes {
-                path: Some(path), ..
-            } => Some((path, true)),
+                cwd,
+                path: Some(path),
+                ..
+            } => Some((cwd, path, true)),
             _ => None,
         };
-        let editor = if let Some((path, show_diff)) = editor_path {
+        let editor = if let Some((cwd, path, show_diff)) = editor_path {
             Some(cx.new(|cx| {
-                let mut editor = if self.deferred || !editor_mode {
-                    FileEditor::new_deferred(path.clone(), self.git.clone(), cx)
-                } else {
-                    FileEditor::new(path.clone(), self.git.clone(), cx)
-                };
+                let mut editor = FileEditor::in_checkout(
+                    path.clone(),
+                    cwd.clone(),
+                    self.git.clone(),
+                    self.deferred || !editor_mode,
+                    cx,
+                );
                 editor.show_diff = show_diff;
                 editor
             }))
@@ -546,6 +550,11 @@ impl ReviewPane {
                     ReviewTab::Changes { staged: b, .. }
                 ) if a == b
             ) && matches!(tab, ReviewTab::Changes { .. } | ReviewTab::Session { .. });
+            if let ReviewTab::File { cwd, .. } = &tab
+                && let Some(editor) = &self.sources[ix].editor
+            {
+                editor.update(cx, |e, cx| e.set_checkout(cwd, cx));
+            }
             self.sources[ix].tab = tab;
             let key = self.draft_key(&self.sources[ix].tab);
             self.sources[ix]

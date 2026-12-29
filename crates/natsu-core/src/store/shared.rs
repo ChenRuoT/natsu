@@ -479,6 +479,7 @@ pub(super) fn project_turns(
                 || metrics.is_some()
                 || !subagents.is_empty()
                 || block["providerTurnId"].is_string()
+                || block["executionCwd"].is_string()
                 || block["checkpointTurnId"].is_string()
                 || joined_turn.is_some()
             {
@@ -486,6 +487,7 @@ pub(super) fn project_turns(
                     offset + prompt + 1,
                     crate::agent::TurnInfo {
                         joined_turn,
+                        execution_cwd: block["executionCwd"].as_str().map(str::to_owned),
                         provider_turn_id: block["providerTurnId"].as_str().map(str::to_owned),
                         checkpoint_turn_id: block["checkpointTurnId"].as_str().map(str::to_owned),
                         provider: model["harness"].as_str().unwrap_or("").into(),
@@ -1226,6 +1228,9 @@ impl Store {
             older.is_some_and(|older| older.operator) || blocks.iter().any(grants_operator);
         for (turn, source) in project_turns(blocks)? {
             let info = settings.turns.entry(turn).or_default();
+            if source.execution_cwd.is_some() {
+                info.execution_cwd = source.execution_cwd;
+            }
             if !source.provider.is_empty() {
                 info.provider = source.provider;
             }
@@ -1404,6 +1409,9 @@ impl Store {
                     model["resolvedId"] = json!(format!("{prefix}{id}"));
                 }
                 fields.push(("turnModel", model));
+            }
+            if let Some(cwd) = &info.execution_cwd {
+                fields.push(("executionCwd", json!(cwd)));
             }
             if info.has_duration() {
                 fields.push(("durationMs", json!(info.duration_ms)));

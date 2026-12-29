@@ -17,7 +17,7 @@ fn older_session_edits(
     let mut paths = Vec::new();
     while let Some(cursor) = before {
         let page = locked(store)?.load_before(session, cursor, false)?;
-        for path in crate::runtime::edited_paths(&page.rows) {
+        for path in crate::runtime::edited_paths(&page.rows, &page.turns, None) {
             if !paths.contains(&path) {
                 paths.push(path);
             }
@@ -179,7 +179,8 @@ impl Conversation {
         .detach();
     }
     pub(super) fn collect_session_edits(&mut self, cx: &mut Context<Self>) {
-        let paths = crate::runtime::edited_paths(self.transcript.read(cx).source_rows());
+        let view = self.transcript.read(cx);
+        let paths = crate::runtime::edited_paths(view.source_rows(), &view.window_turns(), None);
         self.remember_session_edits(paths);
         if self.review.read(cx).session().1 != self.execution_cwd() {
             self.session_git = Default::default();
@@ -326,7 +327,7 @@ impl Conversation {
             return true;
         }
         if !self.git_actions_ready() {
-            self.status = if self.busy || !self.follow_ups.state.messages.is_empty() {
+            let refusal = if self.busy || !self.follow_ups.state.messages.is_empty() {
                 tr_fmt(
                     "Wait for the current turn and queued messages before /{command}.",
                     &[("command", &action.id())],
@@ -337,7 +338,7 @@ impl Conversation {
                     &[("command", &action.id())],
                 )
             };
-            cx.notify();
+            self.show_notice(refusal, cx);
             return true;
         }
         self.input.update(cx, |input, cx| {

@@ -543,6 +543,7 @@ fn agent(
             } else {
                 markdown_text(
                     view,
+                    start,
                     report,
                     &format!("{}:report", call.id),
                     markdown::Tone::Normal,
@@ -831,6 +832,7 @@ fn agent_trail(
                 let headline = phase.headline.unwrap();
                 let body = markdown_text(
                     view,
+                    start,
                     &headline.text,
                     &format!("{}:{}:headline", parent.id, phase.id),
                     markdown::Tone::Normal,
@@ -976,6 +978,7 @@ fn agent_step(
         row = row.child(div().min_w_0().pb_2().when(!bare, |d| d.pl(px(20.))).child(
             markdown_text(
                 view,
+                start,
                 &step.text,
                 &identity,
                 if reasoning {
@@ -992,11 +995,13 @@ fn agent_step(
 
 fn markdown_text(
     view: &mut TranscriptView,
+    start: usize,
     text: &str,
     identity: &str,
     tone: markdown::Tone,
     cx: &mut Context<TranscriptView>,
 ) -> AnyElement {
+    let context = view.tool_context(start);
     let tree = markdown_model::parse_full(text);
     let mut body = div().w_full().min_w_0().flex().flex_col();
     for (index, mut row) in tree
@@ -1005,11 +1010,15 @@ fn markdown_text(
         .flat_map(|block| markdown::rows(&block.block))
         .enumerate()
     {
-        if let Some(base) = &view.file_link_base {
-            markdown::resolve_file_links(&mut row, base);
-        }
+        markdown::bind_file_links(&mut row, &context);
         let rendered = if let markdown::Part::Code { fence, lines } = &row.part {
-            view.code(fence.clone(), lines.clone(), fence.key as usize, cx)
+            view.code(
+                &context,
+                fence.clone(),
+                lines.clone(),
+                fence.key as usize,
+                cx,
+            )
         } else {
             markdown::body(
                 &row,

@@ -3,6 +3,7 @@
 //! it ran leads its Markdown reply.
 use super::*;
 use crate::conversation::git_actions::GitAction;
+use crate::file_editor::{FileContext, FileLink};
 use crate::right_panel::{DIFF_ADD, DIFF_DEL, format_integer, tabular};
 use gpui::{AnyElement, Div};
 use natsu_core::git::{
@@ -15,6 +16,9 @@ use natsu_core::i18n::{tr, tr_fmt};
 const FILES: usize = 4;
 
 pub(super) struct GitCard {
+    staged: HashMap<String, FileLink>,
+    commits: HashMap<String, Vec<String>>,
+    root: String,
     action: GitAction,
     /// The step the running turn is on; `None` once it settled.
     live: Option<Step>,
@@ -28,11 +32,26 @@ impl GitCard {
     }
 }
 
-/// Commit-loaded file lists, by hash; `None` while one loads.
-pub(super) type CommitFiles = HashMap<String, Option<Arc<Vec<CommitFile>>>>;
+/// Commit-loaded file lists, by operation directory and hash; `None` while one loads.
+pub(super) type CommitFiles = HashMap<(String, String), Option<Arc<(String, Vec<CommitFile>)>>>;
 
-/// The shell commands of `rows`' tool calls, with output and success.
-fn runs(rows: &[Row]) -> Vec<(String, String, bool)> {
+fn merge_choices(link: &mut FileLink, other: FileLink) {
+    link.confirm |= other.confirm;
+    for choice in other.choices {
+        if !link.choices.contains(&choice) {
+            link.choices.push(choice);
+        }
+    }
+}
+
+struct Operation {
+    command: String,
+    output: String,
+    ok: bool,
+    directories: Vec<String>,
+}
+
+fn runs(rows: &[Row]) -> Vec<Operation> {
     rows.iter()
         .filter(|row| row.role == "tool")
         .filter_map(|row| serde_json::from_str::<ToolCall>(&row.text).ok())
@@ -42,18 +61,23 @@ fn runs(rows: &[Row]) -> Vec<(String, String, bool)> {
                 return None;
             }
             let command = shown.command.unwrap_or(shown.target);
-            Some((command, tool.output, tool.state == ToolState::Completed))
+            Some(Operation {
+                command,
+                output: tool.output,
+                ok: tool.state == ToolState::Completed,
+                directories: shown.directories,
+            })
         })
         .collect()
 }
 
-fn report_of(runs: &[(String, String, bool)]) -> Report {
+fn report_of(runs: &[Operation]) -> Report {
     let runs: Vec<_> = runs
         .iter()
-        .map(|(command, output, ok)| Run {
-            command,
-            output,
-            ok: *ok,
+        .map(|op| Run {
+            command: &op.command,
+            output: &op.output,
+            ok: op.ok,
         })
         .collect();
     report::report(&runs)
@@ -111,6 +135,7 @@ fn counts(additions: u64, deletions: u64) -> Div {
 
 /// One file of the card: what changed and how much.
 struct FileLine {
+    link: FileLink,
     path: String,
     counts: Option<(u64, u64)>,
     lines: Option<u64>,
@@ -138,9 +163,12 @@ impl TranscriptView {
         if self.streaming && turn_end == self.source.len() {
             let step = runs
                 .last()
-                .map_or(Step::Review, |(command, _, _)| report::step(command));
+                .map_or(Step::Review, |op| report::step(&op.command));
             return Some(Arc::new(GitCard {
                 action,
+                staged: Default::default(),
+                commits: Default::default(),
+                root: String::new(),
                 live: Some(step),
                 report: Report::default(),
                 answer: None,
@@ -157,7 +185,33 @@ impl TranscriptView {
         if !shown {
             return None;
         }
+        let base = self.turn_context(turn);
+        let mut staged = HashMap::new();
+        let mut commits: HashMap<String, Vec<String>> = HashMap::new();
+        for run in &runs {
+            let op = base.operation(&run.directories);
+            let one = report_of(std::slice::from_ref(run));
+            for file in one.staged {
+                let link = op.link(&crate::file_editor::literal_file_url(&file.path), None);
+                merge_choices(staged.entry(file.path).or_default(), link);
+            }
+            for commit in one.commits {
+                let dirs = commits.entry(commit.hash).or_default();
+                for dir in if op.dirs.is_empty() {
+                    std::slice::from_ref(&op.root)
+                } else {
+                    &op.dirs[..]
+                } {
+                    if !dirs.contains(dir) {
+                        dirs.push(dir.clone());
+                    }
+                }
+            }
+        }
         Some(Arc::new(GitCard {
+            staged,
+            commits,
+            root: base.root,
             action,
             live: None,
             report,
@@ -459,20 +513,13 @@ impl TranscriptView {
             });
 
         let hidden = files.len().saturating_sub(FILES);
-        let base = self.file_link_base.clone();
+
         let rows = files.into_iter().take(FILES).enumerate().map(|(ix, file)| {
             let name = std::path::Path::new(&file.path)
                 .file_name()
                 .map_or_else(|| file.path.clone(), |n| n.to_string_lossy().into_owned());
-            let path = base.as_deref().map_or_else(
-                || file.path.clone(),
-                |base| {
-                    std::path::Path::new(base)
-                        .join(&file.path)
-                        .to_string_lossy()
-                        .into_owned()
-                },
-            );
+            let path = file.link;
+            let menu = Arc::new(path.clone());
             div()
                 .id(("git-card-file", message_start * 64 + ix))
                 .role(Role::Link)
@@ -513,6 +560,10 @@ impl TranscriptView {
                     (None, None) => d,
                 })
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(gpui::MouseButton::Right, move |e, w, cx| {
+                    markdown::link_menu(&menu.label(), Some(menu.clone()), e.position, w, cx);
+                    cx.stop_propagation();
+                })
                 .tab_index(0)
                 .focus_visible(crate::theme::focus_ring)
                 .on_click(move |_, window, cx| {
@@ -632,6 +683,7 @@ impl TranscriptView {
                 .staged
                 .iter()
                 .map(|file| FileLine {
+                    link: card.staged.get(&file.path).cloned().unwrap_or_default(),
                     path: file.path.clone(),
                     counts: None,
                     lines: file.changes,
@@ -640,43 +692,67 @@ impl TranscriptView {
         }
         let mut files: Vec<FileLine> = Vec::new();
         for commit in &card.report.commits {
-            match self.commit_files.get(&commit.hash) {
-                Some(Some(loaded)) => {
-                    for file in loaded.iter() {
-                        let counts = file.additions.zip(file.deletions);
-                        match files.iter_mut().find(|f| f.path == file.path) {
-                            Some(line) => {
-                                line.counts =
-                                    line.counts.zip(counts).map(|(a, b)| (a.0 + b.0, a.1 + b.1));
+            for dir in card.commits.get(&commit.hash).into_iter().flatten() {
+                let key = (dir.clone(), commit.hash.clone());
+                match self.commit_files.get(&key) {
+                    Some(Some(loaded)) => {
+                        for file in &loaded.1 {
+                            let link = FileContext::new(&loaded.0)
+                                .link(&crate::file_editor::literal_file_url(&file.path), None);
+                            let counts = file.additions.zip(file.deletions);
+                            match files.iter_mut().find(|f| f.path == file.path) {
+                                Some(line) => {
+                                    merge_choices(&mut line.link, link);
+                                    line.counts = line
+                                        .counts
+                                        .zip(counts)
+                                        .map(|(a, b)| (a.0 + b.0, a.1 + b.1));
+                                }
+                                None => files.push(FileLine {
+                                    link,
+                                    path: file.path.clone(),
+                                    counts,
+                                    lines: None,
+                                }),
                             }
-                            None => files.push(FileLine {
-                                path: file.path.clone(),
-                                counts,
-                                lines: None,
-                            }),
                         }
                     }
+                    Some(None) => {}
+                    None => self.load_commit_files(&card.root, key, message_start, cx),
                 }
-                Some(None) => {}
-                None => self.load_commit_files(commit.hash.clone(), message_start, cx),
             }
         }
         files
     }
 
-    fn load_commit_files(&mut self, hash: String, message_start: usize, cx: &mut Context<Self>) {
-        let Some(cwd) = self.file_link_base.clone() else {
+    fn load_commit_files(
+        &mut self,
+        root: &str,
+        key: (String, String),
+        message_start: usize,
+        cx: &mut Context<Self>,
+    ) {
+        if !std::path::Path::new(root).is_absolute() {
             return;
-        };
-        self.commit_files.insert(hash.clone(), None);
-        let work_hash = hash.clone();
+        }
+        self.commit_files.insert(key.clone(), None);
+        let (cwd, hash) = key.clone();
+        let root = root.to_owned();
         let work = cx.background_executor().spawn(async move {
-            natsu_core::git::commit_files(std::path::Path::new(&cwd), &work_hash)
+            // Never start Git in an arbitrary directory supplied by a tool.
+            let trees = natsu_core::git::worktrees(std::path::Path::new(&root)).ok()?;
+            let tree = trees
+                .into_iter()
+                .filter(|t| !t.missing && natsu_core::files::is_equal_or_inside(&cwd, &t.path))
+                .max_by_key(|t| t.path.len())?;
+            let files =
+                natsu_core::git::commit_files(std::path::Path::new(&tree.path), &hash).ok()?;
+            Some((tree.path, files))
         });
         cx.spawn(async move |this, cx| {
             let files = work.await.unwrap_or_default();
             let _ = this.update(cx, |this, cx| {
-                this.commit_files.insert(hash, Some(Arc::new(files)));
+                this.commit_files.insert(key, Some(Arc::new(files)));
                 this.rebuild(message_start, cx);
             });
         })
@@ -724,6 +800,41 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[gpui::test]
+    fn file_provenance_staged_paths_keep_literal_names_and_both_roots(cx: &mut TestAppContext) {
+        let view = cx.new(|_| TranscriptView::new());
+        view.update(cx, |view, cx| {
+            view.turns.entry(1).or_default().execution_cwd = Some("/a".into());
+            view.file_link_base = Some("/unrelated".into());
+            view.patch(
+                0,
+                vec![
+                    row("user", GitAction::Stage.message().into()),
+                    row(
+                        "tool",
+                        bash("git -C /b add -- same%20file.rs", "", ToolState::Completed),
+                    ),
+                    row(
+                        "tool",
+                        bash("git add -- same%20file.rs", "", ToolState::Completed),
+                    ),
+                    row("assistant", "Done".into()),
+                ],
+                cx,
+            );
+            let card = cards(view).pop().unwrap();
+            let files = view.git_card_files(&card, 3, cx);
+            assert_eq!(files.len(), 1);
+            let paths: Vec<_> = files[0]
+                .link
+                .choices
+                .iter()
+                .map(|target| target.path.replace('\\', "/"))
+                .collect();
+            assert_eq!(paths, ["/b/same%20file.rs", "/a/same%20file.rs"]);
+        });
     }
 
     #[gpui::test]
