@@ -12,16 +12,31 @@ fn paths() -> &'static RwLock<HashMap<String, String>> {
     static PATHS: OnceLock<RwLock<HashMap<String, String>>> = OnceLock::new();
     PATHS.get_or_init(Default::default)
 }
+fn effective_path(map: &HashMap<String, String>, kind: Kind) -> Option<&str> {
+    map.get(kind.id())
+        .map(String::as_str)
+        .filter(|p| !p.trim().is_empty())
+}
 pub fn initialize(overrides: &HashMap<String, String>) {
-    static INIT: OnceLock<()> = OnceLock::new();
-    INIT.get_or_init(|| {
-        *paths().write().unwrap() = overrides.clone();
-    });
+    let changed: Vec<Kind> = {
+        let mut guard = paths().write().unwrap_or_else(|e| e.into_inner());
+        let changed: Vec<Kind> = Kind::ALL
+            .into_iter()
+            .filter(|&kind| effective_path(&guard, kind) != effective_path(overrides, kind))
+            .collect();
+        if !changed.is_empty() {
+            *guard = overrides.clone();
+        }
+        changed
+    };
+    for kind in changed {
+        crate::provider::invalidate_availability(Some(kind));
+    }
 }
 pub fn configured(kind: Kind) -> Option<PathBuf> {
     paths()
         .read()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .get(kind.id())
         .filter(|p| !p.trim().is_empty())
         .map(PathBuf::from)
@@ -159,12 +174,43 @@ pub fn inspect(kind: Kind, path: Option<&str>) -> Result<Inspection, String> {
     Ok(Inspection { path, version })
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
+    use std::sync::{Mutex, MutexGuard};
+
+    fn test_lock() -> &'static Mutex<()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(Default::default)
+    }
+
+    struct PathReset {
+        previous: HashMap<String, String>,
+        _guard: MutexGuard<'static, ()>,
+    }
+
+    impl PathReset {
+        fn new() -> Self {
+            let guard = test_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let previous = paths().read().unwrap_or_else(|e| e.into_inner()).clone();
+            paths().write().unwrap_or_else(|e| e.into_inner()).clear();
+            Self {
+                previous,
+                _guard: guard,
+            }
+        }
+    }
+
+    impl Drop for PathReset {
+        fn drop(&mut self) {
+            *paths().write().unwrap_or_else(|e| e.into_inner()) = self.previous.clone();
+        }
+    }
+
+    #[cfg(unix)]
     #[test]
     fn validates_executable_and_provider_version_before_saving() {
+        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("CLI with spaces");
         std::fs::write(&path, "#!/bin/sh\nprintf 'codex-cli 1.2.3\\n'\n").unwrap();
@@ -183,5 +229,75 @@ mod tests {
         assert!(inspect(Kind::Codex, path.to_str())
             .unwrap_err()
             .contains("invalid version"));
+    }
+
+    #[test]
+    fn initialize_hot_reloads_clears_and_ignores_blank_paths() {
+        let _reset = PathReset::new();
+        assert_eq!(configured(Kind::Codex), None);
+
+        let first = HashMap::from([(Kind::Codex.id().to_owned(), "/first/codex".to_owned())]);
+        initialize(&first);
+        assert_eq!(configured(Kind::Codex), Some(PathBuf::from("/first/codex")));
+
+        let second = HashMap::from([
+            (Kind::Codex.id().to_owned(), "/second/codex".to_owned()),
+            (Kind::Claude.id().to_owned(), "   \t ".to_owned()),
+        ]);
+        initialize(&second);
+        assert_eq!(
+            configured(Kind::Codex),
+            Some(PathBuf::from("/second/codex"))
+        );
+        assert_eq!(configured(Kind::Claude), None);
+
+        initialize(&HashMap::new());
+        assert_eq!(configured(Kind::Codex), None);
+    }
+
+    #[test]
+    fn initialize_invalidates_availability_only_for_changed_providers() {
+        let _reset = PathReset::new();
+
+        let initial = HashMap::from([(Kind::Codex.id().to_owned(), "/v1/codex".to_owned())]);
+        initialize(&initial);
+        crate::provider::record_availability([(Kind::Codex, true), (Kind::Claude, true)]);
+        let before = crate::provider::cached_availability().unwrap();
+        assert_eq!(before.known(Kind::Codex), Some(true));
+        assert_eq!(before.known(Kind::Claude), Some(true));
+        let epoch_before = before.epoch();
+
+        // Identical effective paths (including whitespace-only entries) must not invalidate.
+        let same_effective = HashMap::from([
+            (Kind::Codex.id().to_owned(), "/v1/codex".to_owned()),
+            (Kind::Claude.id().to_owned(), "   ".to_owned()),
+        ]);
+        initialize(&same_effective);
+        let unchanged = crate::provider::cached_availability().unwrap();
+        assert_eq!(unchanged.known(Kind::Codex), Some(true));
+        assert_eq!(unchanged.known(Kind::Claude), Some(true));
+        assert_eq!(unchanged.epoch(), epoch_before);
+
+        // Changing Codex invalidates only Codex, leaving Claude cached.
+        let updated = HashMap::from([(Kind::Codex.id().to_owned(), "/v2/codex".to_owned())]);
+        initialize(&updated);
+        let after_update = crate::provider::cached_availability().unwrap();
+        assert_eq!(after_update.known(Kind::Codex), None);
+        assert_eq!(after_update.known(Kind::Claude), Some(true));
+        assert!(after_update.epoch() > epoch_before);
+
+        // Clearing Codex back to auto-detection invalidates only Codex.
+        crate::provider::record_availability([(Kind::Codex, true)]);
+        assert_eq!(
+            crate::provider::cached_availability()
+                .unwrap()
+                .known(Kind::Codex),
+            Some(true)
+        );
+        initialize(&HashMap::new());
+        assert_eq!(configured(Kind::Codex), None);
+        let after_clear = crate::provider::cached_availability().unwrap();
+        assert_eq!(after_clear.known(Kind::Codex), None);
+        assert_eq!(after_clear.known(Kind::Claude), Some(true));
     }
 }

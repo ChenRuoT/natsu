@@ -171,7 +171,9 @@ impl SettingsView {
                                         p.binary_paths.insert(kind.id().into(), value);
                                     }
                                 });
+                                natsu_core::cli::initialize(&this.prefs.binary_paths);
                                 this.management = None;
+                                this.refresh(cx);
                             }
                         }
                         Err(e) => editor.error = Some(e),
@@ -341,14 +343,8 @@ impl SettingsView {
             }
             Target::Cli(kind) => {
                 let overridden = self.prefs.binary_paths.contains_key(kind.id());
-                let pending = natsu_core::cli::configured(*kind)
-                    .as_ref()
-                    .map(|p| p.to_string_lossy().into_owned())
-                    != self.prefs.binary_paths.get(kind.id()).cloned();
                 let status = if error.is_some() {
                     tr("Needs attention")
-                } else if pending {
-                    tr("Restart required")
                 } else if overridden {
                     tr("Configured")
                 } else {
@@ -372,7 +368,7 @@ impl SettingsView {
                 );
                 if editing {
                     rows.push(form_field("CLI path", name, 32.));
-                    rows.push(note(tr("Enter the absolute path to the CLI executable. Changes apply after restarting Natsu.")));
+                    rows.push(note(tr("Enter the absolute path to the CLI executable. Changes apply immediately to new sessions and checks.")));
                 } else {
                     rows.push(
                         div()
