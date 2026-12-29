@@ -377,8 +377,7 @@ fn workspace_bridge_delegated_turn_respects_worker_and_dynamic_access_boundaries
 
 // Node treats Codex's first argv ("app-server") as the script to execute.
 // Keep stdout silent during the RPCs, exercising the real provider heartbeat.
-#[test]
-fn workspace_bridge_provider_dispatches_while_silent_and_saves_the_turn() {
+fn run_workspace_probe(mode: &str) -> (Repo, i64, ControlHost) {
     let repo = Repo::new();
     fs::write(
         repo.a.join("app-server"),
@@ -414,8 +413,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line',async 
   if (id === 3) {
     const list = await call('workspace_list')
     const {target} = list.checkouts.find(t => t.branch === 'feature')
-    const result = await call('workspace_use_temporarily',{target})
-    assert.equal(result.status,'temporary')
+    const mode = env.WORKSPACE_TEST_MODE
+    const temporary = mode === 'temporary'
+    const result = await call(temporary ? 'workspace_use_temporarily' : 'workspace_propose_move',{target})
+    assert.equal(result.status,temporary ? 'temporary' : 'authorized')
+    if (mode === 'approval') send({id:88,method:'item/commandExecution/requestApproval',params:{command:'write',itemId:'pending'}})
+    if (mode === 'tool') send({method:'item/started',params:{item:{type:'commandExecution',id:'tool',command:'pending'}}})
     send({method:'item/agentMessage/delta',params:{itemId:'done',delta:'Observed'}})
     send({method:'turn/completed',params:{turn:{status:'completed'}}})
     process.stdin.destroy()
@@ -434,15 +437,25 @@ require('node:readline').createInterface({input:process.stdin}).on('line',async 
     let (tx, updates) = async_channel::bounded(64);
     let (_sender, rx) = std::sync::mpsc::channel();
     let settings = Settings {
-        environment: [("NATSU_APP_TOKEN".into(), "not-an-operator".into())].into(),
+        environment: [
+            ("NATSU_APP_TOKEN".into(), "not-an-operator".into()),
+            ("WORKSPACE_TEST_MODE".into(), mode.into()),
+        ]
+        .into(),
+        workspace_directive: (mode != "temporary").then(|| "/workspace move feature".into()),
         ..Default::default()
     };
     super::super::run_turn_using(
         super::super::TurnInput {
-            control: Some(control),
+            control: Some(control.clone()),
             summary,
             settings,
-            prompt: "Compare two worktrees".into(),
+            prompt: if mode == "temporary" {
+                "Compare two worktrees"
+            } else {
+                "/workspace move feature"
+            }
+            .into(),
         },
         rx,
         db.clone(),
@@ -457,6 +470,39 @@ require('node:readline').createInterface({input:process.stdin}).on('line',async 
         }
     }
     assert_eq!(final_status.as_deref(), Some("Ready"));
+    (repo, id, control)
+}
+
+#[test]
+fn workspace_move_bridge_only_releases_an_authorized_and_settled_turn() {
+    for mode in ["move", "approval", "tool"] {
+        let (repo, id, host) = run_workspace_probe(mode);
+        let db = repo.open();
+        let intent = load(&locked(&db).unwrap(), id, None).unwrap().unwrap();
+        assert_eq!(intent.status, "authorized");
+        let result = intent.transfer(&db, Some(&host), &AtomicBool::new(false));
+        assert_eq!(result.is_ok(), mode == "move", "{mode}: {result:?}");
+        let store = locked(&db).unwrap();
+        assert_eq!(
+            store.workspace_boundary(id).unwrap().unwrap().1,
+            mode == "move",
+            "{mode}"
+        );
+        assert_eq!(
+            store
+                .agent_settings(id)
+                .unwrap()
+                .unwrap()
+                .worktree_cwd
+                .is_some(),
+            mode == "move"
+        );
+    }
+}
+
+#[test]
+fn workspace_bridge_provider_dispatches_while_silent_and_saves_the_turn() {
+    let (repo, id, _control) = run_workspace_probe("temporary");
     let reopened = repo.open();
     let store = locked(&reopened).unwrap();
     let saved = store.agent_settings(id).unwrap().unwrap();
@@ -467,6 +513,7 @@ require('node:readline').createInterface({input:process.stdin}).on('line',async 
         receipt.checkouts[1].tool.as_deref(),
         Some("workspace:probe")
     );
+    assert!(store.workspace_boundary(id).unwrap().unwrap().1);
     assert!(saved.environment.is_empty());
     assert!(saved.worktree_cwd.is_none());
 }
@@ -642,4 +689,401 @@ fn workspace_bridge_rechecks_membership_before_deciding_and_forgets_deleted_call
             .unwrap()
             .is_none()
     );
+}
+
+impl Fixture {
+    fn authorize(&mut self) -> Intent {
+        let input = json!({"target":self.target(),"requestId":"authorized"});
+        assert_eq!(self.call(WRITES[1], input).unwrap()["status"], "authorized");
+        self.pending()
+    }
+    fn settle(&self) {
+        locked(&self.db)
+            .unwrap()
+            .settle_workspace_turn(self.scope.id, &self.scope.turn)
+            .unwrap();
+        self.scope
+            .control
+            .as_ref()
+            .unwrap()
+            .turn_finished(&self.key);
+    }
+}
+#[test]
+fn workspace_move_requires_an_idle_completed_turn_and_an_unconsumed_decision() {
+    let mut f = Fixture::new("/workspace move feature");
+    let intent = f.authorize();
+    let control = f.scope.control.as_ref();
+    assert!(intent.transfer(&f.db, control, &f.cancel).is_err());
+    control.unwrap().turn_finished(&f.key);
+    assert!(intent.transfer(&f.db, control, &f.cancel).is_err());
+    f.settle();
+    let cancelled = AtomicBool::new(true);
+    assert!(intent.transfer(&f.db, control, &cancelled).is_err());
+    intent
+        .clone()
+        .decide(Choice::Dismiss, &f.db, control)
+        .unwrap();
+    assert!(intent.transfer(&f.db, control, &f.cancel).is_err());
+    assert!(
+        locked(&f.db)
+            .unwrap()
+            .agent_settings(f.scope.id)
+            .unwrap()
+            .unwrap()
+            .worktree_cwd
+            .is_none()
+    );
+}
+
+#[test]
+fn workspace_move_stopped_turn_can_offer_an_independent_linked_draft() {
+    let mut f = Fixture::new("/workspace move feature");
+    let mut intent = f.authorize();
+    let host = f.scope.control.as_ref();
+    host.unwrap().turn_finished(&f.key);
+    let error = intent.transfer(&f.db, host, &f.cancel).unwrap_err();
+    intent.block(&f.db, error).unwrap();
+    let pending = f.pending();
+    assert_eq!(pending.status, "blocked");
+    let child = pending
+        .decide(Choice::Linked, &f.db, host)
+        .unwrap()
+        .child
+        .unwrap();
+    let store = locked(&f.db).unwrap();
+    assert_eq!(store.started_links().unwrap()[&child], f.scope.id);
+    assert!(
+        store
+            .agent_settings(f.scope.id)
+            .unwrap()
+            .unwrap()
+            .worktree_cwd
+            .is_none()
+    );
+    assert_eq!(
+        store.ownership(child).unwrap().unwrap().primary.id,
+        intent.target.unwrap().id
+    );
+}
+
+#[test]
+fn workspace_move_concurrent_claims_do_not_affect_another_active_session() {
+    let mut f = Fixture::new("/workspace move feature");
+    let intent = f.authorize();
+    f.settle();
+    let host = f.scope.control.as_ref().unwrap();
+    let db = &f.db;
+    let (other, key) = {
+        let store = locked(db).unwrap();
+        let id = store.create("codex", &f.scope.cwd).unwrap().id;
+        store
+            .configure_agent(id, "codex", &Settings::default())
+            .unwrap();
+        store.record_execution(id, &f.scope.source, false).unwrap();
+        store.provider_id(id, "untouched").unwrap();
+        (id, store.persisted_session_id(id).unwrap())
+    };
+    host.authorize_turn(&key, &f.scope.cwd, false).unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    let attempt = || {
+        barrier.wait();
+        intent
+            .transfer(db, Some(host), &AtomicBool::new(false))
+            .is_ok()
+    };
+    std::thread::scope(|scope| {
+        let other_claim = scope.spawn(attempt);
+        assert_ne!(attempt(), other_claim.join().unwrap());
+    });
+    let store = locked(db).unwrap();
+    assert_eq!(
+        store.ownership(other).unwrap().unwrap().primary.id,
+        f.scope.source.id
+    );
+    assert_eq!(
+        store
+            .sessions()
+            .unwrap()
+            .into_iter()
+            .find(|s| s.id == other)
+            .unwrap()
+            .provider_id
+            .as_deref(),
+        Some("untouched")
+    );
+    host.turn_finished(&key);
+}
+
+#[test]
+fn workspace_move_rejects_replaced_changed_reserved_and_missing_targets() {
+    for cause in [
+        "removed", "replaced", "changed", "reserved", "expired", "access",
+    ] {
+        let mut f = Fixture::new("/workspace move feature");
+        let intent = f.authorize();
+        f.settle();
+        let host = f.scope.control.as_ref().unwrap();
+        let id = f.scope.id;
+        locked(&f.db).unwrap().provider_id(id, "thread-a").unwrap();
+        match cause {
+            "removed" => git(
+                &f.repo.a,
+                &["worktree", "remove", f.repo.b.to_str().unwrap()],
+            ),
+            "replaced" => {
+                let path = f.repo.b.to_str().unwrap();
+                git(&f.repo.a, &["worktree", "remove", path]);
+                git(&f.repo.a, &["worktree", "add", path, "feature"]);
+            }
+            "changed" => git(&f.repo.b, &["commit", "--allow-empty", "-m", "advance"]),
+            "reserved" => {
+                host.enable(
+                    "lead",
+                    &f.scope.cwd,
+                    natsu_core::control::RunKind::Swarm,
+                    false,
+                )
+                .unwrap();
+                host.attach_worker("lead", "other", Some(f.repo.b.to_str().unwrap()))
+                    .unwrap();
+            }
+            "expired" => locked(&f.db)
+                .unwrap()
+                .start_workspace_turn(id, "new")
+                .unwrap(),
+            _ => {
+                let store = locked(&f.db).unwrap();
+                let mut settings = store.agent_settings(id).unwrap().unwrap();
+                settings.access = AccessMode::ReadOnly;
+                store.save_agent_settings(id, &settings).unwrap();
+            }
+        }
+        assert!(
+            intent.transfer(&f.db, Some(host), &f.cancel).is_err(),
+            "{cause}"
+        );
+        let store = locked(&f.db).unwrap();
+        assert!(
+            store
+                .agent_settings(id)
+                .unwrap()
+                .unwrap()
+                .worktree_cwd
+                .is_none()
+        );
+        assert_eq!(
+            store.sessions().unwrap()[0].provider_id.as_deref(),
+            Some("thread-a")
+        );
+        assert_eq!(
+            store.ownership(id).unwrap().unwrap().primary.id,
+            f.scope.source.id
+        );
+    }
+}
+
+#[test]
+fn workspace_move_reopens_in_target_with_fresh_provider_and_preserves_old_links_and_queue() {
+    use natsu_core::follow_up::{Message, State};
+    let mut f = Fixture::new("/workspace move feature");
+    let id = f.scope.id;
+    let control = f.scope.control.clone().unwrap();
+    let intent = f.authorize();
+    let other;
+    fs::write(f.repo.b.join("file.txt"), "two").unwrap();
+    {
+        let mut store = locked(&f.db).unwrap();
+        other = store.create("codex", &f.scope.cwd).unwrap().id;
+        store.provider_id(id, "thread-a").unwrap();
+        let mut transcript = natsu_core::transcript::Transcript::default();
+        transcript.begin("user");
+        transcript.append("Earlier work in A");
+        transcript.begin("assistant");
+        transcript.append("[file](file.txt)");
+        store.write_rows(id, 0, &transcript.rows).unwrap();
+        let mut settings = store.agent_settings(id).unwrap().unwrap();
+        let info = settings.turns.entry(1).or_default();
+        info.execution_cwd = Some(f.scope.cwd.clone());
+        info.checkouts.push(Visit {
+            tree: f.scope.source.clone(),
+            tool: None,
+        });
+        store.save_agent_settings(id, &settings).unwrap();
+        let message = |name: &str| Message {
+            id: name.into(),
+            text: name.into(),
+            ..Default::default()
+        };
+        store
+            .save_follow_ups(
+                id,
+                &State {
+                    revision: 2,
+                    messages: vec![message("queued")],
+                    draft: Some(message("draft")),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    }
+    f.settle();
+    intent.transfer(&f.db, Some(&control), &f.cancel).unwrap();
+    assert!(intent.transfer(&f.db, Some(&control), &f.cancel).is_err());
+    let db = f.repo.open();
+    let (summary, settings, prompt) = {
+        let store = locked(&db).unwrap();
+        let sessions = store.sessions().unwrap();
+        let summary = sessions.iter().find(|s| s.id == id).unwrap().clone();
+        assert!(summary.provider_id.is_none());
+        assert!(sessions.iter().any(|s| s.id == other));
+        let queue = store.follow_ups(id).unwrap();
+        assert_eq!(queue.draft.unwrap().text, "draft");
+        assert_eq!(queue.messages[0].text, "queued");
+        let settings = store.agent_settings(id).unwrap().unwrap();
+        assert_eq!(
+            Path::new(settings.worktree_cwd.as_ref().unwrap())
+                .canonicalize()
+                .unwrap(),
+            f.repo.b.canonicalize().unwrap()
+        );
+        let info = &settings.turns[&1];
+        let mut ctx = crate::file_editor::FileContext::new(info.execution_cwd.as_deref().unwrap());
+        ctx.checkouts.push(info.checkouts[0].tree.clone());
+        let (_, path) = ctx
+            .link("file.txt", None)
+            .single()
+            .unwrap()
+            .clone()
+            .checkout()
+            .unwrap();
+        assert_eq!(fs::read(path).unwrap(), b"one");
+        (summary, settings, queue.messages[0].text.clone())
+    };
+    fs::write(
+        f.repo.b.join("app-server"),
+        r#"
+const fs=require('node:fs')
+function send(v){console.log(JSON.stringify(v))}
+require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
+ const {id,method,params}=JSON.parse(line)
+ if(id===1)send({id,result:{}})
+ if(id===2){fs.writeFileSync('started',method);send({id,result:{thread:{id:'thread-b'}}})}
+ if(id===3){
+   fs.writeFileSync('observed',fs.readFileSync('file.txt','utf8')+' '+params.input[0].text)
+   send({method:'item/agentMessage/delta',params:{itemId:'done',delta:'done'}})
+   send({method:'turn/completed',params:{turn:{status:'completed'}}})
+   process.stdin.destroy()
+ }
+})
+"#,
+    )
+    .unwrap();
+    let (tx, updates) = async_channel::bounded(64);
+    let (_sender, rx) = std::sync::mpsc::channel();
+    super::super::run_turn_using(
+        super::super::TurnInput {
+            control: Some(control.clone()),
+            summary,
+            settings,
+            prompt,
+        },
+        rx,
+        db.clone(),
+        Arc::new(AtomicBool::new(false)),
+        tx,
+        |_| Some("node".into()),
+    );
+    let mut result = None;
+    while let Ok(update) = updates.try_recv() {
+        if update.finished {
+            result = Some(update.status)
+        }
+    }
+    assert_eq!(result.as_deref(), Some("Ready"));
+    assert_eq!(
+        fs::read_to_string(f.repo.b.join("started")).unwrap(),
+        "thread/start"
+    );
+    let observed = fs::read_to_string(f.repo.b.join("observed")).unwrap();
+    assert!(
+        observed.starts_with("two Workspace handoff")
+            && observed.contains("queued")
+            && observed.contains("Earlier work in A"),
+        "{observed}"
+    );
+    assert!(!f.repo.a.join("observed").exists());
+    let last = previous(&locked(&db).unwrap(), id).unwrap().unwrap();
+    let back = last.return_request(&db).unwrap();
+    back.transfer(&db, Some(&control), &f.cancel).unwrap();
+    let store = locked(&db).unwrap();
+    assert_eq!(
+        store.ownership(id).unwrap().unwrap().primary.id,
+        f.scope.source.id
+    );
+    assert_eq!(
+        store
+            .agent_settings(id)
+            .unwrap()
+            .unwrap()
+            .worktree_cwd
+            .as_deref(),
+        None
+    );
+    assert!(
+        store
+            .load(id)
+            .unwrap()
+            .rows
+            .iter()
+            .any(|r| r.text.contains("Earlier work in A"))
+    );
+}
+
+#[gpui::test]
+fn workspace_move_native_reopen_applies_once_and_keeps_the_composer(cx: &mut gpui::TestAppContext) {
+    use crate::{conversation::Conversation, swarm::host::SwarmGlobal};
+    use gpui::AppContext;
+    let mut f = Fixture::new("/workspace move feature");
+    f.authorize();
+    f.settle();
+    let db = f.db.clone();
+    let summary = locked(&db).unwrap().sessions().unwrap().remove(0);
+    let id = summary.id;
+    let window = cx.update(|cx| {
+        crate::input::bind(cx);
+        cx.set_global(SwarmGlobal {
+            shared: Default::default(),
+            control: f.scope.control.clone(),
+        });
+        cx.open_window(Default::default(), |_, cx| {
+            cx.new(|cx| {
+                let mut view = Conversation::new(summary, db, cx);
+                view.input
+                    .update(cx, |input, cx| input.set_text("Keep this text".into(), cx));
+                view.load(cx);
+                view
+            })
+        })
+        .unwrap()
+    });
+    cx.run_until_parked();
+    window
+        .update(cx, |view, _, cx| {
+            assert_eq!(view.summary.id, id);
+            assert_eq!(view.input.read(cx).content.to_string(), "Keep this text");
+            assert_eq!(
+                Path::new(view.settings.worktree_cwd.as_deref().unwrap())
+                    .canonicalize()
+                    .unwrap(),
+                f.repo.b.canonicalize().unwrap()
+            );
+            assert_eq!(
+                view.review.read(cx).session().1,
+                view.settings.worktree_cwd.as_deref().unwrap()
+            );
+            assert!(!view.busy);
+        })
+        .unwrap();
+    assert!(load(&locked(&f.db).unwrap(), id, None).unwrap().is_none());
 }

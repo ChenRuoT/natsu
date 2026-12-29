@@ -1,6 +1,6 @@
 # Workspace intent for local Git sessions
 
-A session can work in several checkouts. A request to use one temporarily records activity in the current turn. An authorized move records a decision for future handoff. Both leave this session’s execution directory, provider context and Review baseline in place.
+A session can work in several checkouts. A request to use one temporarily records activity in the current turn. Temporary activity leaves execution in place. An authorized move takes effect between turns after the provider and the previous checkpoint have finished.
 
 ## Asking from the composer
 
@@ -27,4 +27,14 @@ Local Git turns, including delegated conversations, get a private loopback capab
 
 Only the running provider turn can dispatch model requests. Plan, read-only and reserved worker turns have read access only. A missing reservation service disables writes. The dispatcher rechecks the project, caller, access, current inventory and checkout reservations. Tokens expire on a new turn or a change of checkout identity, path, HEAD or branch. Ordinary sessions receive no app capability.
 
-The native `workspace_intents` table records the request, source, target, turn and decision separately from chat settings. One unresolved decision is shown at a time. Dismiss an obsolete decision before asking again. Interrupted effects stay marked `applying` for manual inspection. A failure after Git creation may leave the new checkout on disk. Verify it before requesting another. A later handoff must check the saved identities again after the current turn and checkpoint have finished.
+The native `workspace_intents` table records the request, source, target, turn and decision separately from chat settings. One unresolved decision is shown at a time. Dismiss an obsolete decision before asking again. Interrupted effects stay marked `applying` for manual inspection. A failure after Git creation may leave the new checkout on disk. Verify it before requesting another.
+
+## Moving and returning
+
+A move waits for a successful turn with no unresolved tools, background tasks, approvals or questions. The runtime records completion in `workspace_boundaries` after saving the final receipt and finishing the checkpoint. Stopping the turn or dismissing the authorization prevents a transfer. A missing completion record, including an older authorization without a recorded boundary, requires a new decision.
+
+The native conversation checks the source and destination against Git again and holds process reservations during the update. A different target HEAD, branch, checkout identity or caller permission blocks the move. The queue shows the intended destination and stays held during the decision. Check the current directory before resuming after a failure. When the target is still valid, a linked draft is available as a separate action.
+
+The same visible session keeps its transcript, queue and draft. SQLite changes the execution directory, primary ownership, provider resume ID, context usage and authorization together. The new provider thread receives the source and destination plus prior conversation context. This applies conservatively to all local providers. No branch switch, file transfer, setup or checkout deletion occurs when moving. Use the return action for a fresh decision to go back.
+
+Review covers only the execution directory. The card lists observed checkouts outside that recording. Temporary activity does not grant permission to capture another checkout. Each execution directory retains its own pending Review, identified by the Git administrative directory when available. Open **Previous Review** for the last source. Undo is scoped to one recording and will refuse a cross-checkout restore. The original checkpoint layout remains readable. An old recording that predates checkout identities lacks the same replacement detection.

@@ -1204,6 +1204,11 @@ impl Store {
         settings.service_tier = controls.get("serviceTier").cloned();
         settings.thinking = controls.get("thinking").and_then(|s| s.parse().ok());
         settings.model_settings = controls;
+        // A move commits to the main DB before the next composer save.
+        // Older sidecar revisions cannot restore the former binding.
+        if let Some((_, _, revision)) = self.workspace_boundary(id)? {
+            settings.revision = settings.revision.max(revision);
+        }
         settings.worktree_cwd = cwd;
         settings.worktree_removed = removed.unwrap_or(false);
         settings.account.id = account.unwrap_or_else(|| crate::accounts::DEFAULT.into());

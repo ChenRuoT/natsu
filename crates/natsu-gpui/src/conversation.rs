@@ -185,6 +185,10 @@ pub(crate) struct Conversation {
     workspace_intent: Option<crate::runtime::workspace::Intent>,
     workspace_epoch: u64,
     workspace_deciding: bool,
+    workspace_checking: bool,
+    workspace_settings_deferred: bool,
+    workspace_cancel: Option<Arc<AtomicBool>>,
+    previous_workspace: Option<crate::runtime::workspace::Intent>,
     /// The running turn's policy, independent of the next composer's mode.
     pub(crate) app_read_only: bool,
     planning_orchestration: bool,
@@ -723,6 +727,10 @@ impl Conversation {
             workspace_intent: None,
             workspace_epoch: 0,
             workspace_deciding: false,
+            workspace_checking: false,
+            workspace_settings_deferred: false,
+            workspace_cancel: None,
+            previous_workspace: None,
             app_read_only: false,
             planning_orchestration: false,
             orchestration_plan: None,
@@ -843,7 +851,6 @@ impl Conversation {
             return;
         }
         self.loading = true;
-        self.refresh_workspace_intent(cx);
         self.refresh_catalog(cx);
         let store = self.store.clone();
         let id = self.summary.id;
@@ -954,6 +961,7 @@ impl Conversation {
                         });
                         this.status = "Ready".into();
                         this.loaded = true;
+                        this.refresh_workspace_intent(cx);
                         if let Some((row, query)) = this.pending_search.take() {
                             this.reveal_search(row, query, cx);
                         }
@@ -1171,7 +1179,8 @@ impl Conversation {
     }
     /// A message sent now joins the follow-ups instead of starting a turn.
     fn sends_as_follow_up(&self) -> bool {
-        self.stopping
+        self.workspace_waiting()
+            || self.stopping
             || self.busy
             || self.settings.pending_provider_switch.is_some()
             || (!self.follow_ups.state.messages.is_empty() && !self.follow_ups.state.paused)
@@ -1201,6 +1210,10 @@ impl Conversation {
         )
     }
     fn launch_prompt(&mut self, prompt: String, cx: &mut Context<Self>) {
+        if self.workspace_waiting() && !self.busy {
+            self.enqueue_follow_up(prompt, None, cx);
+            return;
+        }
         if self.stopping {
             let mode = if self.settings.orchestrator {
                 Some("orchestrator")
@@ -1468,7 +1481,9 @@ impl Conversation {
                             cx.emit(LinkedDraft(child));
                         }
                         if update.checkout_visits.is_some() {
-                            this.refresh_workspace_intent(cx);
+                            if !finished {
+                                this.refresh_workspace_intent(cx);
+                            }
                             cx.emit(CheckoutChanged);
                         }
                         let needed_approval = this.needs_approval();
@@ -1775,6 +1790,7 @@ impl Conversation {
                             this.settings.turns = this.transcript.read(cx).window_turns();
                             this.save_settings(cx);
                             this.refresh_git(cx);
+                            this.refresh_workspace_intent(cx);
                             this.run_history_actions(cx);
                             this.mono_flush_external(cx);
                             cx.emit(SessionChanged);
@@ -2256,6 +2272,11 @@ impl Conversation {
         cx.notify();
     }
     fn save_settings(&mut self, cx: &mut Context<Self>) {
+        if let Some(cancel) = &self.workspace_cancel {
+            cancel.store(true, Ordering::Release);
+            self.workspace_settings_deferred = true;
+            return;
+        }
         self.settings.revision = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()

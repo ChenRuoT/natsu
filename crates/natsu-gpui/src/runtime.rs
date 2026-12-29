@@ -168,6 +168,10 @@ fn run_turn_using(
     let mut handoff_accepted = false;
     // SessionReview's recorded turn: its project and id, once the baseline is taken.
     let mut checkpoint: Option<(String, String)> = None;
+    let mut workspace_turn = None;
+    let mut can_move = true;
+    let mut outstanding = std::collections::HashSet::new();
+    let mut background_running = false;
     let mut created_worktree = None;
     let mut context = locked(&store)
         .ok()
@@ -524,7 +528,18 @@ fn run_turn_using(
         // These providers parse slash arguments themselves. App context before
         // the command would turn it into an ordinary message instead.
         let prompt = settings.prepared_prompt.take().unwrap_or(prompt);
-        let raw_native_command = settings.workspace_directive.is_none()
+        let moved = if provider_id.is_none()
+            && settings.mono.is_none()
+            && !settings.text_only
+            && let Some(source) = activity.visits.first()
+        {
+            workspace::previous(&*locked(&store)?, summary.id)?
+                .filter(|m| m.target.as_ref().is_some_and(|t| t.id == source.tree.id))
+        } else {
+            None
+        };
+        let raw_native_command = moved.is_none()
+            && settings.workspace_directive.is_none()
             && matches!(kind, Kind::Omp | Kind::Devin)
             && provider::native_prompt(kind, &prompt)
                 .trim_start()
@@ -584,7 +599,16 @@ fn run_turn_using(
             } else {
                 &[]
             };
-            handoff::with_earlier_work(prompt, settings.handoff.as_ref(), earlier)
+            let prompt = handoff::with_earlier_work(prompt, settings.handoff.as_ref(), earlier);
+            if let Some(moved) = moved {
+                format!(
+                    "Workspace handoff. The user moved this conversation from {:?} to {:?}. Start a fresh context in the destination. Previous file references remain in their original checkouts. No files were copied. Check the current Git state before continuing.\n\n{prompt}",
+                    moved.origin(),
+                    moved.destination().unwrap_or_default()
+                )
+            } else {
+                prompt
+            }
         };
         let cwd = settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd);
         if settings.mono.is_none()
@@ -594,15 +618,17 @@ fn run_turn_using(
             let id = natsu_core::checkpoint::new_turn_id();
             let session = summary.id.to_string();
             // Capture errors are persisted and shown in the review.
-            let _ = cp_store.exclusive(|cp_store| {
-                // An interrupted turn continues with this session's edit evidence.
-                cp_store.capture(
-                    &session,
-                    cwd,
-                    &edited_paths(&transcript.rows[..turn_start], &settings.turns, None),
-                )?;
-                cp_store.begin_turn(&session, cwd, &id)
-            });
+            can_move &= cp_store
+                .exclusive(|cp_store| {
+                    // An interrupted turn continues with this session's edit evidence.
+                    cp_store.capture(
+                        &session,
+                        cwd,
+                        &edited_paths(&transcript.rows[..turn_start], &settings.turns, None),
+                    )?;
+                    cp_store.begin_turn(&session, cwd, &id)
+                })
+                .is_ok();
             if let Some((turn, info)) = &mut turn_receipt {
                 info.checkpoint_turn_id = Some(id.clone());
                 let _ = persistence::save_turn_receipt(&store, summary.id, *turn, info.clone());
@@ -710,6 +736,7 @@ fn run_turn_using(
                     "Local workspace tools for this turn are available via {cli} workspace help. Use {cli} workspace workspace_context first.{note} Never print capability variables. Workspace proposals do not change this session's execution directory.\n\n{prompt}"
                 );
             }
+            workspace_turn = Some(scope.turn());
             workspace = Some(scope);
         }
         let request = Request {
@@ -977,25 +1004,32 @@ fn run_turn_using(
                             pending.context_changed();
                         }
                         Event::Approval(approval) => {
+                            outstanding.insert((true, approval.id.clone()));
                             status = "Waiting for approval".into();
                             approvals.push(approval);
                             boundary = true;
                         }
                         Event::ApprovalResolved(id) => {
+                            outstanding.remove(&(true, id.clone()));
                             approvals_resolved.push(id);
                             boundary = true;
                         }
                         Event::Question(question) => {
+                            outstanding.insert((false, question.id.clone()));
                             status = "Waiting for your answer".into();
                             questions.push(question);
                             boundary = true;
                         }
                         Event::QuestionResolved(id) => {
+                            outstanding.remove(&(false, id.clone()));
                             questions_resolved.push(id);
                             boundary = true;
                         }
                         Event::Status(text) => status = text,
-                        Event::Background(tasks) => background = Some(tasks),
+                        Event::Background(tasks) => {
+                            background_running = !tasks.is_empty();
+                            background = Some(tasks)
+                        }
                         Event::Yielded(waiting) => {
                             yielded = Some(waiting);
                             if waiting {
@@ -1155,6 +1189,7 @@ fn run_turn_using(
         if let Ok(mut tool) = serde_json::from_str::<natsu_core::tool::ToolCall>(&row.text)
             && tool.state == natsu_core::tool::ToolState::Running
         {
+            can_move = false;
             tool.state = if cancelled {
                 natsu_core::tool::ToolState::Cancelled
             } else {
@@ -1178,20 +1213,22 @@ fn run_turn_using(
     {
         // The provider has exited, so this snapshot is the turn's settled result.
         let session = summary.id.to_string();
-        let _ = store.exclusive(|store| {
-            store.capture(
-                &session,
-                cwd,
-                &edited_paths(
-                    &transcript.rows[turn_start..],
-                    &Default::default(),
-                    Some(cwd),
-                ),
-            )?;
-            store.finish_turn(&session, cwd, id)
-        });
+        can_move &= store
+            .exclusive(|store| {
+                store.capture(
+                    &session,
+                    cwd,
+                    &edited_paths(
+                        &transcript.rows[turn_start..],
+                        &Default::default(),
+                        Some(cwd),
+                    ),
+                )?;
+                store.finish_turn(&session, cwd, id)
+            })
+            .is_ok();
     }
-    drop(checkout);
+    can_move &= result.is_ok() && !cancelled && outstanding.is_empty() && !background_running;
     let (start, rows, mut status) = if !history_loaded {
         // A rejected preflight has no row baseline. Writing an error at row 0
         // would replace a real conversation's first saved message.
@@ -1278,6 +1315,15 @@ fn run_turn_using(
             &[("status", &status), ("error", &error)],
         );
     }
+    if can_move
+        && status == "Ready"
+        && !cancel.load(Ordering::Acquire)
+        && let Some(turn) = workspace_turn
+        && let Err(error) = locked(&store).and_then(|s| s.settle_workspace_turn(summary.id, &turn))
+    {
+        status = error;
+    }
+    drop(checkout);
     // Final status must still arrive after cancellation. Dropping a window closes
     // the receiver, so the worker never keeps a closed viewport alive.
     let _ = tx.send_blocking(Update {
