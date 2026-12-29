@@ -218,9 +218,27 @@ fn rotate(path: &PathBuf) {
     }
 }
 
+pub(crate) const TURN_STOP_TARGET: &str = "natsu_gpui::turn_stop";
+
+/// Sanitized single-line event emitted when a turn is stopped.
+/// Never include user prompt text, command arguments, titles, paths, or secrets.
+pub(crate) fn format_turn_stop_log(
+    session_id: i64,
+    turn: u64,
+    provider: &str,
+    reason: natsu_core::agent::StopReason,
+    background_tasks: usize,
+) -> String {
+    format!(
+        "turn_stop session_id={session_id} turn={turn} provider={provider} reason={} background_tasks={background_tasks}",
+        reason.id(),
+    )
+}
+
 fn wanted(metadata: &log::Metadata) -> bool {
     metadata.level() <= log::Level::Warn
-        || (metadata.level() <= log::Level::Info && platform_info(metadata.target()))
+        || (metadata.level() <= log::Level::Info
+            && (platform_info(metadata.target()) || metadata.target() == TURN_STOP_TARGET))
 }
 
 /// The platform crates' info lines: window, display and GPU device events.
@@ -324,6 +342,26 @@ mod tests {
             resolve_diagnostics_path(OsStr::new("1"), "frames", None),
             None
         );
+    }
+
+    #[test]
+    fn turn_stop_log_is_sanitized_and_accepted_at_info_level() {
+        let line = format_turn_stop_log(
+            42,
+            7,
+            "claude",
+            natsu_core::agent::StopReason::HabitTimeout,
+            2,
+        );
+        assert_eq!(
+            line,
+            "turn_stop session_id=42 turn=7 provider=claude reason=habit-timeout background_tasks=2"
+        );
+        let metadata = log::Metadata::builder()
+            .level(log::Level::Info)
+            .target(TURN_STOP_TARGET)
+            .build();
+        assert!(wanted(&metadata));
     }
 
     #[cfg(windows)]

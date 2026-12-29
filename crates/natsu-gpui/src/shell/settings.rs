@@ -284,7 +284,9 @@ impl Shell {
                 SettingsEvent::DirectAccessChanged => this.publish_mobile_catalog(cx),
                 SettingsEvent::StopSession(id) => {
                     if let Some(session) = this.sessions.get(id) {
-                        session.update(cx, |session, cx| session.stop_if_busy(cx));
+                        session.update(cx, |session, cx| {
+                            session.stop_if_busy(natsu_core::agent::StopReason::Resources, cx)
+                        });
                     } else if let Some(m) = this.monos.clone() {
                         m.update(cx, |m, cx| m.stop_session(*id, cx));
                     }

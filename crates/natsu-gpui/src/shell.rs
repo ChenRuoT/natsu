@@ -1017,7 +1017,9 @@ impl Shell {
         let resource_observation = cx.observe(&resources, |_, _, cx| cx.notify());
         let resource_stops = cx.subscribe(&resources, |this, _, StopSession(id), cx| {
             if let Some(session) = this.sessions.get(id) {
-                session.update(cx, |session, cx| session.stop_if_busy(cx));
+                session.update(cx, |session, cx| {
+                    session.stop_if_busy(natsu_core::agent::StopReason::Resources, cx)
+                });
             } else if let Some(m) = this.monos.clone() {
                 m.update(cx, |m, cx| m.stop_session(*id, cx));
             }
@@ -1653,7 +1655,10 @@ impl Shell {
                             view.update(cx, |session, cx| {
                                 session.summary.archived = archived;
                                 if archived {
-                                    session.stop_if_busy(cx);
+                                    session.stop_if_busy(
+                                        natsu_core::agent::StopReason::ChatRemoved,
+                                        cx,
+                                    );
                                 }
                             });
                         }

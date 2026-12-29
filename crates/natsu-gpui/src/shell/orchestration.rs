@@ -116,7 +116,9 @@ impl Shell {
                 if task.state == State::Running
                     && let Some(view) = task.session.and_then(|id| self.sessions.get(&id))
                 {
-                    view.update(cx, |v, cx| v.stop_if_busy(cx));
+                    view.update(cx, |v, cx| {
+                        v.stop_if_busy(natsu_core::agent::StopReason::Orchestration, cx)
+                    });
                 }
             }
         }

@@ -388,7 +388,9 @@ impl Shell {
             UiCommand::Submit { id, turn, text } => self.swarm_submit(&id, turn, text, cx),
             UiCommand::Stop(id) => {
                 if let Some(view) = self.swarm_view(&id, cx) {
-                    view.update(cx, |view, cx| view.stop_if_busy(cx));
+                    view.update(cx, |view, cx| {
+                        view.stop_if_busy(natsu_core::agent::StopReason::Swarm, cx)
+                    });
                 }
             }
             UiCommand::Steer { id, text } => {

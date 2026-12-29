@@ -536,7 +536,7 @@ impl Shell {
                             worktree_removed: view.settings.worktree_removed,
                             access: view.settings.access,
                         },
-                        busy: view.busy,
+                        busy: view.responding(),
                         waiting: match view.mobile_waiting(cx) {
                             Some(crate::conversation::MobileWaiting::Approval) => Some("approval"),
                             Some(crate::conversation::MobileWaiting::Question) => Some("question"),
@@ -1182,7 +1182,7 @@ impl Shell {
             cwd: &chat.summary.cwd,
             harness: &chat.summary.provider,
             model: chat.mobile_model().map(str::to_owned),
-            busy: chat.busy,
+            busy: chat.responding(),
             waiting,
             mono,
             pending: chat.mobile_pending(cx),

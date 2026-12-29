@@ -24,6 +24,7 @@ mod visual_tests;
 pub(crate) mod workspace;
 use persistence::PendingSave;
 pub(crate) type Database = Arc<Mutex<Store>>;
+pub(crate) type StopReasonSlot = Arc<Mutex<Option<natsu_core::agent::StopReason>>>;
 pub(crate) struct TurnInput {
     pub(crate) summary: Session,
     pub(crate) prompt: String,
@@ -54,6 +55,7 @@ pub(crate) struct Update {
     pub(crate) provider_turn_id: Option<String>,
     pub(crate) turn_ready: bool,
     pub(crate) follow_up_delivered: Vec<String>,
+    pub(crate) rejected_stops: Vec<u64>,
     pub(crate) follow_up_errors: Vec<(String, String)>,
     pub(crate) delivered: Option<String>,
     pub(crate) start: usize,
@@ -105,11 +107,30 @@ pub(crate) fn locked(store: &Database) -> Result<std::sync::MutexGuard<'_, Store
         .map_err(|_| tr("Native session store unavailable").into())
 }
 
+#[cfg(test)]
 pub(crate) fn run_turn(
     input: TurnInput,
     controls: std::sync::mpsc::Receiver<Control>,
     store: Database,
     cancel: Arc<AtomicBool>,
+    tx: async_channel::Sender<Update>,
+) {
+    run_turn_with_stop_reason(
+        input,
+        controls,
+        store,
+        cancel,
+        Arc::new(Mutex::new(None)),
+        tx,
+    );
+}
+
+pub(crate) fn run_turn_with_stop_reason(
+    input: TurnInput,
+    controls: std::sync::mpsc::Receiver<Control>,
+    store: Database,
+    cancel: Arc<AtomicBool>,
+    stop_reason: StopReasonSlot,
     tx: async_channel::Sender<Update>,
 ) {
     if input.summary.cwd.starts_with("remote://") {
@@ -130,14 +151,43 @@ pub(crate) fn run_turn(
             std::env::current_exe().ok()
         });
     }
-    run_turn_using(input, controls, store, cancel, tx, provider::resolve);
+    run_turn_using_with_stop_reason(
+        input,
+        controls,
+        store,
+        cancel,
+        stop_reason,
+        tx,
+        provider::resolve,
+    );
 }
 
+#[cfg(test)]
 fn run_turn_using(
     input: TurnInput,
     controls: std::sync::mpsc::Receiver<Control>,
     store: Database,
     cancel: Arc<AtomicBool>,
+    tx: async_channel::Sender<Update>,
+    resolve_binary: impl FnOnce(Kind) -> Option<std::path::PathBuf>,
+) {
+    run_turn_using_with_stop_reason(
+        input,
+        controls,
+        store,
+        cancel,
+        Arc::new(Mutex::new(None)),
+        tx,
+        resolve_binary,
+    );
+}
+
+fn run_turn_using_with_stop_reason(
+    input: TurnInput,
+    controls: std::sync::mpsc::Receiver<Control>,
+    store: Database,
+    cancel: Arc<AtomicBool>,
+    stop_reason: StopReasonSlot,
     tx: async_channel::Sender<Update>,
     resolve_binary: impl FnOnce(Kind) -> Option<std::path::PathBuf>,
 ) {
@@ -343,6 +393,7 @@ fn run_turn_using(
                 provider_turn_id: None,
                 turn_ready: false,
                 follow_up_delivered: Vec::new(),
+                rejected_stops: Vec::new(),
                 follow_up_errors: Vec::new(),
                 delivered: settings.mono_message_id.clone(),
                 start,
@@ -410,6 +461,7 @@ fn run_turn_using(
                     provider_turn_id: None,
                     turn_ready: false,
                     follow_up_delivered: Vec::new(),
+                    rejected_stops: Vec::new(),
                     follow_up_errors: Vec::new(),
                     delivered: None,
                     start: transcript.rows.len(),
@@ -460,6 +512,7 @@ fn run_turn_using(
                     provider_turn_id: None,
                     turn_ready: false,
                     follow_up_delivered: Vec::new(),
+                    rejected_stops: Vec::new(),
                     follow_up_errors: Vec::new(),
                     delivered: None,
                     start: transfer_row,
@@ -527,6 +580,7 @@ fn run_turn_using(
                     provider_turn_id: None,
                     turn_ready: false,
                     follow_up_delivered: Vec::new(),
+                    rejected_stops: Vec::new(),
                     follow_up_errors: Vec::new(),
                     delivered: None,
                     start: transfer_row,
@@ -847,6 +901,7 @@ fn run_turn_using(
                 let mut handoff = None;
                 let mut turn_ready = false;
                 let mut follow_up_delivered = Vec::new();
+                let mut rejected_stops = Vec::new();
                 let mut follow_up_errors = Vec::new();
                 let mut refresh_checkouts = workspace_changed;
                 let mut boundary = false;
@@ -1084,6 +1139,7 @@ fn run_turn_using(
                             boundary = true;
                         }
                         Event::Status(text) => status = text,
+                        Event::TaskStopRejected(ticket) => rejected_stops.push(ticket),
                         Event::Background(tasks) => {
                             background_running = !tasks.is_empty();
                             background = Some(tasks)
@@ -1151,6 +1207,7 @@ fn run_turn_using(
                             provider_turn_id,
                             turn_ready,
                             follow_up_delivered,
+                            rejected_stops,
                             follow_up_errors,
                             delivered: None,
                             start,
@@ -1347,6 +1404,11 @@ fn run_turn_using(
         info.duration_known = true;
         info.completed_at = info.started_at.map(|_| completed);
         info.stopped = cancelled;
+        info.stop_reason = if cancelled {
+            stop_reason.lock().ok().and_then(|guard| *guard)
+        } else {
+            None
+        };
         // Claude's stream leaves its subagents out; their logs are complete by now.
         if info.provider == Kind::Claude.id()
             && let (Some(at), Some(session)) = (info.started_at, &provider_id)
@@ -1394,6 +1456,7 @@ fn run_turn_using(
         provider_turn_id: None,
         turn_ready: false,
         follow_up_delivered: accepted_messages,
+        rejected_stops: Vec::new(),
         follow_up_errors: Vec::new(),
         delivered: initial_delivery,
         start,

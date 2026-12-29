@@ -535,7 +535,7 @@ impl Monos {
                     if action == "sessions.stop" {
                         view.update(cx, |v, cx| {
                             v.cancel_mono_start(cx);
-                            v.stop_if_busy(cx)
+                            v.stop_if_busy(natsu_core::agent::StopReason::Agent, cx)
                         });
                     } else {
                         let delete = action == "sessions.delete";

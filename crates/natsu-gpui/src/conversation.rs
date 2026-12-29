@@ -38,7 +38,7 @@ use crate::{
         menu_popover, popover,
     },
     response_actions::{Request as ResponseRequest, Transfer},
-    runtime::{Database, TurnInput, locked, run_turn},
+    runtime::{Database, StopReasonSlot, TurnInput, locked, run_turn_with_stop_reason},
     session_mark::Outcome,
     theme::*,
     transcript::TranscriptView,
@@ -216,6 +216,8 @@ pub(crate) struct Conversation {
     pending_search: Option<(usize, String)>,
     loading: bool,
     pub(crate) busy: bool,
+    /// The provider finished its answer and is only waiting on background tasks.
+    pub(crate) yielded: bool,
     /// The UI is idle; serialize the next launch behind the worker's last save.
     stopping: bool,
     notification_cancelled: bool,
@@ -288,6 +290,7 @@ pub(crate) struct Conversation {
     ink: Option<Entity<crate::ink_field::InkField>>,
     runner: Option<Entity<crate::composer_runner::Runner>>,
     cancel: Arc<AtomicBool>,
+    stop_reason: StopReasonSlot,
     title_cancel: Option<Arc<AtomicBool>>,
     worktree_name_cancel: Option<Arc<AtomicBool>>,
     _submission: Subscription,
@@ -431,7 +434,7 @@ impl Conversation {
         self.approvals[0].request = Some(format!("x{}", "批".repeat(8 * 1024)));
     }
     pub(crate) fn responding(&self) -> bool {
-        self.busy && !self.stopping
+        self.busy && !self.stopping && !self.yielded
     }
     pub(crate) fn sidebar_details(&self) -> Option<(SharedString, Option<String>)> {
         self.loaded
@@ -753,6 +756,7 @@ impl Conversation {
             pending_search: None,
             loading: false,
             busy: false,
+            yielded: false,
             stopping: false,
             notification_cancelled: false,
             turn_error: None,
@@ -813,6 +817,7 @@ impl Conversation {
             ink: None,
             runner: None,
             cancel: Arc::new(AtomicBool::new(false)),
+            stop_reason: Arc::new(std::sync::Mutex::new(None)),
             title_cancel: None,
             worktree_name_cancel: None,
             _submission: submission,
@@ -1163,7 +1168,7 @@ impl Conversation {
         if self.settings.pending_provider_switch.is_some() && self.busy {
             // Picking a provider only arms the change. Sending is what stops
             // the outgoing provider and commits the handoff.
-            self.stop(cx);
+            self.stop(natsu_core::agent::StopReason::ProviderSwitch, cx);
         }
         if self.sends_as_follow_up() {
             self.enqueue_follow_up_inverted(prompt, mode.map(str::to_owned), invert, cx);
@@ -1319,9 +1324,11 @@ impl Conversation {
         }
         .into();
         self.cancel = Arc::new(AtomicBool::new(false));
+        self.stop_reason = Arc::new(std::sync::Mutex::new(None));
         let summary = self.summary.clone();
         let store = self.store.clone();
         let cancel = self.cancel.clone();
+        let stop_reason = self.stop_reason.clone();
         // Composer modes reset after Send; the thread grant and running turn's
         // access policy must outlive that reset and edits to the next draft.
         self.settings.operator_enabled |= self.settings.operator;
@@ -1442,7 +1449,7 @@ impl Conversation {
                         client, summary, prompt, settings, control_rx, store, cancel, tx,
                     );
                 } else {
-                    run_turn(
+                    run_turn_with_stop_reason(
                         TurnInput {
                             summary,
                             prompt,
@@ -1452,6 +1459,7 @@ impl Conversation {
                         control_rx,
                         store,
                         cancel,
+                        stop_reason,
                         tx,
                     );
                 }
@@ -1525,6 +1533,11 @@ impl Conversation {
                                 || update.delivered.is_some()
                                 || !update.follow_up_delivered.is_empty()
                                 || !update.follow_up_errors.is_empty());
+                        let mut yielded_changed = false;
+                        if let Some(yielded) = update.yielded.filter(|_| !stopping) {
+                            yielded_changed = this.yielded != yielded;
+                            this.yielded = yielded;
+                        }
                         this.transcript.update(cx, |v, cx| {
                             v.patch(update.start, update.rows, cx);
                             if let Some(visits) = update.checkout_visits
@@ -1625,6 +1638,12 @@ impl Conversation {
                             } else {
                                 this.follow_up_delivered(&id, cx);
                             }
+                        }
+                        if !update.rejected_stops.is_empty() {
+                            this.background
+                                .stopping
+                                .retain(|_, ticket| !update.rejected_stops.contains(ticket));
+                            cx.notify();
                         }
                         for (id, error) in update.follow_up_errors {
                             if this.settings.mono.is_some() {
@@ -1735,6 +1754,7 @@ impl Conversation {
                             }
                             this.summary.updated_at = natsu_core::time::now_ms();
                             this.busy = false;
+                            this.yielded = false;
                             this.stopping = false;
                             // "Ready · …" reports a problem after a finished turn.
                             this.turn_error = (!stopping
@@ -1787,6 +1807,11 @@ impl Conversation {
                             // The runtime saved the receipt's stop; settings save the
                             // view's copy next, so it must agree.
                             let stopped = stopping || this.notification_cancelled;
+                            let recorded_stop_reason = if stopped {
+                                this.stop_reason.lock().ok().and_then(|guard| *guard)
+                            } else {
+                                None
+                            };
                             // A handoff can change the selected account before this turn ends.
                             if !stopped
                                 && !this.is_remote()
@@ -1810,6 +1835,7 @@ impl Conversation {
                                         None => info.model_id = model_id,
                                     }
                                     info.stopped = stopped;
+                                    info.stop_reason = recorded_stop_reason;
                                 }
                             });
                             if stopping {
@@ -1828,6 +1854,7 @@ impl Conversation {
                             cx.emit(SessionChanged);
                         } else if incoming_notification_input
                             || mono_queue_changed
+                            || yielded_changed
                             || needed_approval != this.needs_approval()
                         {
                             cx.emit(SessionChanged);
@@ -1852,6 +1879,7 @@ impl Conversation {
             self.composer_motion.capture(self.composer_anchor.get());
         }
         self.busy = true;
+        self.yielded = false;
         self.mono_ui.launch_pending = false;
         self.mono_ui.launch_error = None;
         self.turn_notice = None;
@@ -3338,21 +3366,54 @@ impl Conversation {
             })
             .collect()
     }
-    /// `Session: Stop` on Escape: cancels a running turn.
-    pub(crate) fn stop_if_busy(&mut self, cx: &mut Context<Self>) {
+    /// `Session: Stop` on Escape or interactive reply cancel: cancels an active
+    /// reply, but ignores a `yielded` turn that is only waiting on background tasks.
+    pub(crate) fn stop_if_responding(
+        &mut self,
+        reason: natsu_core::agent::StopReason,
+        cx: &mut Context<Self>,
+    ) {
         if self.cancel_edit_last_turn(cx) {
             return;
         }
-        if self.busy {
-            self.stop(cx);
+        if self.responding() {
+            self.stop(reason, cx);
         }
     }
-    fn stop(&mut self, cx: &mut Context<Self>) {
+    /// Stops any open turn (including `yielded` turns waiting on background tasks)
+    /// for explicit management or teardown actions (resources, archive/delete,
+    /// agent `sessions.stop`, habit timeout, account unavailable, etc.).
+    pub(crate) fn stop_if_busy(
+        &mut self,
+        reason: natsu_core::agent::StopReason,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            self.stop(reason, cx);
+        }
+    }
+    fn stop(&mut self, reason: natsu_core::agent::StopReason, cx: &mut Context<Self>) {
         if !self.busy || self.stopping {
             return;
         }
+        let background_tasks = self.background.tasks.len();
+        if let Ok(mut slot) = self.stop_reason.lock() {
+            *slot = Some(reason);
+        }
+        log::info!(
+            target: crate::app_log::TURN_STOP_TARGET,
+            "{}",
+            crate::app_log::format_turn_stop_log(
+                self.summary.id,
+                self.submission_generation,
+                &self.summary.provider,
+                reason,
+                background_tasks,
+            ),
+        );
         self.stopping = true;
         self.busy = false;
+        self.yielded = false;
         self.last_send_click = None;
         self.follow_ups.resuming = false;
         self.follow_ups.continuations.clear();
@@ -4011,7 +4072,7 @@ impl Conversation {
                     {
                         return;
                     }
-                    this.stop(cx);
+                    this.stop(natsu_core::agent::StopReason::Composer, cx);
                 } else {
                     let modifiers = event.modifiers();
                     let alternate = if cfg!(target_os = "macos") {
