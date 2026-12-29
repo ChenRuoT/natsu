@@ -1784,3 +1784,250 @@ fn a_local_upstream_does_not_count_as_pushed() {
     assert_eq!((snapshot.ahead, snapshot.ahead_of_default), (0, 1));
     assert!(!snapshot.head_pushed);
 }
+
+fn full_scan_index_map(root: &Path) -> HashMap<String, String> {
+    let listing = git_run(root, &["ls-files", "--stage", "-z", "--", "."]).unwrap();
+    let mut map: HashMap<String, String> = HashMap::new();
+    for record in listing.split('\0') {
+        if let Some((version, path)) = record.split_once('\t') {
+            let entry = map.entry(path.to_string()).or_default();
+            entry.push_str(version);
+            entry.push('\n');
+        }
+    }
+    map
+}
+
+#[test]
+fn batch_ls_files_paths_respects_count_byte_and_oversized_limits() {
+    assert!(review::batch_ls_files_paths(&[], 4, 64).is_empty());
+
+    let short = ["a", "b", "c", "d", "e"];
+    assert_eq!(
+        review::batch_ls_files_paths(&short, 2, 1024),
+        vec![&["a", "b"][..], &["c", "d"][..], &["e"][..]]
+    );
+
+    // Each 10-byte path has cost 14; max_bytes = 30 fits 2 per batch.
+    let medium = ["0123456789", "abcdefghij", "klmnopqrst", "uvwxyz0123"];
+    assert_eq!(
+        review::batch_ls_files_paths(&medium, 100, 30),
+        vec![
+            &["0123456789", "abcdefghij"][..],
+            &["klmnopqrst", "uvwxyz0123"][..],
+        ]
+    );
+
+    // A single path larger than max_bytes still makes progress in its own batch.
+    let oversized = ["0123456789abcdef", "x"];
+    assert_eq!(
+        review::batch_ls_files_paths(&oversized, 10, 8),
+        vec![&["0123456789abcdef"][..], &["x"][..]]
+    );
+}
+
+#[test]
+fn file_diff_versions_clean_snapshot_skips_git_subprocess() {
+    let dir = tmp();
+    let root = dir.path();
+    assert!(init_git_commit(root, &[("a.txt", "base\n")]));
+    let snapshot = diff_files(root).unwrap();
+    assert!(snapshot.files.is_empty());
+
+    let (versions, calls) = record_git_calls(|| file_diff_versions(root, &snapshot).unwrap());
+    assert!(versions.is_empty());
+    assert!(
+        calls.is_empty(),
+        "clean snapshot should not spawn git subprocesses, got: {calls:?}"
+    );
+}
+
+#[test]
+fn file_diff_versions_matches_full_scan_for_special_chars_conflicts_and_untracked() {
+    let dir = tmp();
+    let root = dir.path();
+    let mut tracked_files: Vec<(&str, &str)> = vec![
+        ("a[1].txt", "base\n"),
+        ("-dash.txt", "base\n"),
+        ("my file.txt", "base\n"),
+        ("한글.md", "base\n"),
+        ("deleted_wt.txt", "gone\n"),
+        ("deleted_staged.txt", "gone\n"),
+        ("conflict.txt", "base\n"),
+        ("untouched.txt", "keep\n"),
+    ];
+    #[cfg(not(windows))]
+    {
+        tracked_files.push(("foo*.rs", "base\n"));
+        tracked_files.push(("what?.txt", "base\n"));
+        tracked_files.push((":(top)literal.txt", "base\n"));
+    }
+    assert!(init_git_commit(root, &tracked_files));
+
+    // Create a merge conflict on conflict.txt so stages 1, 2, and 3 exist in the index.
+    assert!(git(root, &["checkout", "-b", "branch-a"]));
+    std::fs::write(root.join("conflict.txt"), "branch-a\n").unwrap();
+    assert!(git(root, &["add", "conflict.txt"]));
+    assert!(git(root, &["commit", "-m", "branch-a"]));
+    assert!(git(root, &["checkout", "main"]));
+    std::fs::write(root.join("conflict.txt"), "main-side\n").unwrap();
+    assert!(git(root, &["add", "conflict.txt"]));
+    assert!(git(root, &["commit", "-m", "main-side"]));
+    assert!(!git(root, &["merge", "branch-a"]));
+
+    // Apply various edits: staged, unstaged, deleted, untracked, and special characters.
+    for (name, _) in &tracked_files {
+        if matches!(
+            *name,
+            "deleted_wt.txt" | "deleted_staged.txt" | "conflict.txt" | "untouched.txt"
+        ) {
+            continue;
+        }
+        std::fs::write(root.join(name), "staged\n").unwrap();
+        assert!(git(root, &["--literal-pathspecs", "add", "--", name]));
+        std::fs::write(root.join(name), "worktree\n").unwrap();
+    }
+    std::fs::remove_file(root.join("deleted_wt.txt")).unwrap();
+    assert!(git(root, &["rm", "deleted_staged.txt"]));
+    std::fs::write(root.join("untracked [new].txt"), "untracked\n").unwrap();
+
+    let snapshot = diff_files(root).unwrap();
+    let expected_index = full_scan_index_map(root);
+
+    let (versions, calls) = record_git_calls(|| file_diff_versions(root, &snapshot).unwrap());
+    assert_eq!(
+        calls.len(),
+        1,
+        "expected 1 batched ls-files call: {calls:?}"
+    );
+    assert_eq!(
+        calls[0]
+            .get(..5)
+            .map(|s| s.iter().map(String::as_str).collect::<Vec<_>>()),
+        Some(vec![
+            "--literal-pathspecs",
+            "ls-files",
+            "--stage",
+            "-z",
+            "--"
+        ])
+    );
+    assert!(
+        !calls[0][5..].iter().any(|arg| arg == "."),
+        "calls: {calls:?}"
+    );
+
+    // Verify conflict.txt has all 3 stages matching the full scan byte-for-byte.
+    let conflict_expected = expected_index
+        .get("conflict.txt")
+        .expect("conflict.txt should have stage entries");
+    assert_eq!(conflict_expected.lines().count(), 3);
+    let conflict_version = versions
+        .get("unstaged:conflict.txt")
+        .or_else(|| versions.get("staged:conflict.txt"))
+        .expect("conflict.txt version missing");
+    assert_eq!(conflict_version.index(), conflict_expected);
+
+    for file in &snapshot.files {
+        let expected = expected_index
+            .get(&file.relative)
+            .map(String::as_str)
+            .unwrap_or("");
+        if file.staged {
+            let key = format!("staged:{}", file.relative);
+            assert_eq!(versions[&key].index(), expected, "mismatch for {key}");
+        }
+        if file.unstaged {
+            let key = format!("unstaged:{}", file.relative);
+            assert_eq!(versions[&key].index(), expected, "mismatch for {key}");
+        }
+    }
+
+    // Deduplication: duplicating an entry in snapshot.files must not duplicate stage lines.
+    let mut dup_snapshot = snapshot.clone();
+    if let Some(first) = dup_snapshot.files.first().cloned() {
+        dup_snapshot.files.push(first);
+    }
+    let dup_versions = file_diff_versions(root, &dup_snapshot).unwrap();
+    assert_eq!(dup_versions, versions);
+}
+
+#[test]
+fn file_diff_versions_batches_large_change_sets_by_count_and_bytes() {
+    // 1. Path-count batching (> LS_FILES_BATCH_MAX_PATHS).
+    let dir = tmp();
+    let root = dir.path();
+    let count = review::LS_FILES_BATCH_MAX_PATHS + 20;
+    assert!(init_git(root, "main"));
+    for i in 0..count {
+        std::fs::write(root.join(format!("f_{i:04}.txt")), "base\n").unwrap();
+    }
+    assert!(git(root, &["add", "."]));
+    assert!(git(root, &["commit", "-m", "init"]));
+    for i in 0..count {
+        std::fs::write(root.join(format!("f_{i:04}.txt")), "edited\n").unwrap();
+    }
+
+    let snapshot = diff_files(root).unwrap();
+    assert_eq!(snapshot.files.len(), count);
+    let expected_index = full_scan_index_map(root);
+
+    let (versions, calls) = record_git_calls(|| file_diff_versions(root, &snapshot).unwrap());
+    assert_eq!(
+        calls.len(),
+        2,
+        "expected 2 batches for {count} files: {calls:?}"
+    );
+    for call in &calls {
+        assert_eq!(
+            call.get(..5)
+                .map(|s| s.iter().map(String::as_str).collect::<Vec<_>>()),
+            Some(vec![
+                "--literal-pathspecs",
+                "ls-files",
+                "--stage",
+                "-z",
+                "--"
+            ])
+        );
+    }
+    assert_eq!(versions.len(), count);
+    for file in &snapshot.files {
+        let key = format!("unstaged:{}", file.relative);
+        assert_eq!(versions[&key].index(), expected_index[&file.relative]);
+    }
+
+    // 2. Byte-budget batching (path count < LS_FILES_BATCH_MAX_PATHS, total bytes > LS_FILES_BATCH_MAX_BYTES).
+    let dir2 = tmp();
+    let root2 = dir2.path();
+    assert!(init_git(root2, "main"));
+    let deep = "nested_directory_segment_aaaaaaaaaaaaaaaaaaaa/nested_directory_segment_bbbbbbbbbbbbbbbbbbbb/nested_directory_segment_cccccccccccccccccccc";
+    std::fs::create_dir_all(root2.join(deep)).unwrap();
+    let long_count = 120;
+    for i in 0..long_count {
+        let rel = format!("{deep}/long_file_name_padding_dddddddddddddddd_{i:03}.txt");
+        std::fs::write(root2.join(&rel), "base\n").unwrap();
+    }
+    assert!(git(root2, &["add", "."]));
+    assert!(git(root2, &["commit", "-m", "init"]));
+    for i in 0..long_count {
+        let rel = format!("{deep}/long_file_name_padding_dddddddddddddddd_{i:03}.txt");
+        std::fs::write(root2.join(&rel), "edited\n").unwrap();
+    }
+
+    let snapshot2 = diff_files(root2).unwrap();
+    assert_eq!(snapshot2.files.len(), long_count);
+    let expected_index2 = full_scan_index_map(root2);
+
+    let (versions2, calls2) = record_git_calls(|| file_diff_versions(root2, &snapshot2).unwrap());
+    assert!(
+        calls2.len() >= 2,
+        "expected >= 2 batches due to byte budget for {long_count} long paths, got {}",
+        calls2.len()
+    );
+    assert_eq!(versions2.len(), long_count);
+    for file in &snapshot2.files {
+        let key = format!("unstaged:{}", file.relative);
+        assert_eq!(versions2[&key].index(), expected_index2[&file.relative]);
+    }
+}
