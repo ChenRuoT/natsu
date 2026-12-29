@@ -8,6 +8,7 @@ import {
 import { homedir, hostname } from "node:os";
 import { promisify } from "node:util";
 import { readAttachmentChunk, writeAttachmentChunk } from "./attachments";
+import { BranchCache, branchCacheKey, probeGitBranch } from "./branch-cache";
 import { browseHostDirectories } from "./browse";
 import type { HostEngine } from "./engine";
 import {
@@ -158,6 +159,7 @@ export function createHostServer(
     { binaries: string; probed: number; catalog: Promise<HostModelCatalog> }
   >();
   const transfers = new SyncTransfers();
+  const branchCache = new BranchCache({ probe: probeGitBranch });
   const workspace = new WorkspaceCommands(engine.store, (projectId, action) =>
     engine.withIdleProject(projectId, action),
   );
@@ -339,32 +341,20 @@ export function createHostServer(
             const projectId = String(params.projectId ?? "");
             const project = engine.store.project(projectId);
             const summaries = engine.store.summaries(projectId);
-            const paths = [
+            const activePaths = [
               ...new Set(
-                summaries.map((session) => session.cwd ?? project.cwd),
+                summaries
+                  .filter((session) => !session.archived)
+                  .map((session) => session.cwd ?? project.cwd),
               ),
             ];
-            const branches = new Map(
-              await Promise.all(
-                paths.map(async (cwd) => {
-                  const branch = await exec(
-                    "git",
-                    ["symbolic-ref", "--quiet", "--short", "HEAD"],
-                    {
-                      cwd,
-                      timeout: 2_000,
-                    },
-                  )
-                    .then(({ stdout }) => stdout.trim())
-                    .catch(() => "");
-                  return [cwd, branch] as const;
-                }),
-              ),
-            );
+            const branches = await branchCache.resolveMany(activePaths);
             result = summaries.map((session) => ({
               ...session,
               repo: project.name,
-              branch: branches.get(session.cwd ?? project.cwd) || undefined,
+              branch:
+                branches.get(branchCacheKey(session.cwd ?? project.cwd)) ||
+                undefined,
               worktreeCwd:
                 session.cwd && session.cwd !== project.cwd
                   ? session.cwd
@@ -524,6 +514,7 @@ export function createHostServer(
             result = await engine.withIdleProject(project.id, () =>
               switchHostBranch(cwd, params.branch, params.remote),
             );
+            branchCache.invalidate(cwd);
             break;
           }
           case "git.createBranch": {
@@ -534,6 +525,7 @@ export function createHostServer(
             result = await engine.withIdleProject(project.id, () =>
               createHostBranch(cwd, params.branch),
             );
+            branchCache.invalidate(cwd);
             break;
           }
           case "git.worktrees": {
@@ -548,7 +540,7 @@ export function createHostServer(
               String(params.projectId ?? ""),
             );
             const cwd = await resolveHostWorktreeAsync(project.cwd, params.cwd);
-            result = await engine.withIdleProject(project.id, () =>
+            const created = await engine.withIdleProject(project.id, () =>
               createHostWorktree(
                 project.cwd,
                 params.branch,
@@ -557,7 +549,9 @@ export function createHostServer(
                 cwd,
               ),
             );
+            result = created;
             workspace.invalidateRoots();
+            branchCache.invalidate(created.path);
             break;
           }
           case "files.read": {
@@ -591,6 +585,18 @@ export function createHostServer(
           }
           case "workspace.run":
             result = (await workspace.run(params.command, params.args)) ?? null;
+            if (
+              (params.command === "git_checkout" ||
+                params.command === "git_create_branch") &&
+              params.args &&
+              typeof params.args === "object" &&
+              !Array.isArray(params.args) &&
+              typeof (params.args as Record<string, unknown>).cwd === "string"
+            ) {
+              branchCache.invalidate(
+                (params.args as Record<string, unknown>).cwd as string,
+              );
+            }
             break;
           case "files.search": {
             const project = engine.store.project(

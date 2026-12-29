@@ -19,16 +19,32 @@ import type { RemoteProvider } from "./shared/features/connections/model/protoco
 import { configureChildBackend } from "./shared/integrations/harness/core/child";
 import type { SendTurnInput } from "./shared/integrations/harness/core/types";
 import { HostStore } from "./store";
-import { MAX_DIFF_VERSION_FILES } from "./workspace";
+import { HOST_CONCURRENCY, MAX_DIFF_VERSION_FILES } from "./workspace";
 
 const modelProbe = vi.hoisted(() => vi.fn());
 const workspaceSpies = vi.hoisted(() => ({
   hostFileDiff: vi.fn(),
   hostGitIndex: vi.fn(),
 }));
+const branchSpies = vi.hoisted(() => ({
+  probeGitBranch: vi.fn(),
+  actualProbeGitBranch: undefined as
+    | ((cwd: string) => Promise<{ branch: string; missing: boolean }>)
+    | undefined,
+}));
 vi.mock("./shared/integrations/harness/providers/codex/codexCatalog", () => ({
   discoverCodexModels: modelProbe,
 }));
+vi.mock("./branch-cache", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./branch-cache")>();
+  branchSpies.actualProbeGitBranch = actual.probeGitBranch;
+  branchSpies.probeGitBranch.mockImplementation(actual.probeGitBranch);
+  return {
+    ...actual,
+    probeGitBranch: (...args: Parameters<typeof actual.probeGitBranch>) =>
+      branchSpies.probeGitBranch(...args),
+  };
+});
 vi.mock("./workspace", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./workspace")>();
   workspaceSpies.hostFileDiff.mockImplementation(actual.hostFileDiff);
@@ -47,6 +63,12 @@ configureChildBackend(new HostChildBackend(binaries));
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
+  branchSpies.probeGitBranch.mockReset();
+  if (branchSpies.actualProbeGitBranch) {
+    branchSpies.probeGitBranch.mockImplementation(
+      branchSpies.actualProbeGitBranch,
+    );
+  }
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
@@ -1218,5 +1240,261 @@ describe("remote host API", () => {
     expect(workspaceSpies.hostFileDiff).not.toHaveBeenCalled();
     expect(workspaceSpies.hostGitIndex).not.toHaveBeenCalled();
     expect(afterMs).toBeLessThan(beforeMs);
+  });
+
+  it("caches active session branches within TTL and refreshes after git.switch", async () => {
+    const s = await setup();
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: s.project.cwd });
+    git("init", "-q");
+    git("checkout", "-q", "-b", "main");
+    writeFileSync(join(s.project.cwd, ".gitignore"), "host.db*\n");
+    writeFileSync(join(s.project.cwd, "file.txt"), "initial\n");
+    git("add", ".gitignore", "file.txt");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-q",
+      "-m",
+      "initial",
+    );
+
+    const created = await s.call("commands.dispatch", {
+      type: "create",
+      commandId: "ttl-session",
+      projectId: s.project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    expect(created.status).toBe(200);
+
+    branchSpies.probeGitBranch.mockClear();
+    const first = await s.call("sessions.list", { projectId: s.project.id });
+    const second = await s.call("sessions.list", { projectId: s.project.id });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.value.result[0].branch).toBe("main");
+    expect(second.value.result[0].branch).toBe("main");
+    expect(branchSpies.probeGitBranch).toHaveBeenCalledTimes(1);
+
+    // Switching branches via RPC invalidates the cached entry immediately.
+    const createdBranch = await s.call("git.createBranch", {
+      projectId: s.project.id,
+      branch: "feature/cached",
+    });
+    expect(createdBranch.status).toBe(200);
+    const afterSwitch = await s.call("sessions.list", {
+      projectId: s.project.id,
+    });
+    expect(afterSwitch.value.result[0].branch).toBe("feature/cached");
+    expect(branchSpies.probeGitBranch).toHaveBeenCalledTimes(2);
+  });
+
+  it("deduplicates concurrent in-flight branch lookups for the same cwd", async () => {
+    const s = await setup();
+    const created = await s.call("commands.dispatch", {
+      type: "create",
+      commandId: "inflight-session",
+      projectId: s.project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    expect(created.status).toBe(200);
+
+    let releaseProbe!: () => void;
+    const probeGate = new Promise<void>((resolve) => {
+      releaseProbe = resolve;
+    });
+    let startedProbe!: () => void;
+    const probeStarted = new Promise<void>((resolve) => {
+      startedProbe = resolve;
+    });
+
+    branchSpies.probeGitBranch.mockClear();
+    branchSpies.probeGitBranch.mockImplementation(async () => {
+      startedProbe();
+      await probeGate;
+      return { branch: "shared-branch", missing: false };
+    });
+
+    const req1 = s.call("sessions.list", { projectId: s.project.id });
+    await probeStarted;
+    const req2 = s.call("sessions.list", { projectId: s.project.id });
+    const req3 = s.call("sessions.list", { projectId: s.project.id });
+    releaseProbe();
+
+    const [res1, res2, res3] = await Promise.all([req1, req2, req3]);
+    expect(res1.value.result[0].branch).toBe("shared-branch");
+    expect(res2.value.result[0].branch).toBe("shared-branch");
+    expect(res3.value.result[0].branch).toBe("shared-branch");
+    expect(branchSpies.probeGitBranch).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips git branch probes for cwds unique to archived sessions", async () => {
+    const s = await setup();
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: s.project.cwd });
+    git("init", "-q");
+    git("checkout", "-q", "-b", "main");
+    writeFileSync(join(s.project.cwd, ".gitignore"), "host.db*\n");
+    writeFileSync(join(s.project.cwd, "file.txt"), "initial\n");
+    git("add", ".gitignore", "file.txt");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-q",
+      "-m",
+      "initial",
+    );
+
+    const wt = await s.call("git.worktreeCreate", {
+      projectId: s.project.id,
+      branch: "archived-only",
+      base: "HEAD",
+      existing: false,
+    });
+    expect(wt.status).toBe(200);
+    const archivedTreePath = wt.value.result.path as string;
+    cleanups.push(async () =>
+      rmSync(join(s.project.cwd, "..", `${s.project.name}-worktrees`), {
+        recursive: true,
+        force: true,
+      }),
+    );
+
+    const active = await s.call("commands.dispatch", {
+      type: "create",
+      commandId: "active-session",
+      projectId: s.project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    const archived = await s.call("commands.dispatch", {
+      type: "create",
+      commandId: "archived-session",
+      projectId: s.project.id,
+      worktreeCwd: archivedTreePath,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    expect(active.status).toBe(200);
+    expect(archived.status).toBe(200);
+
+    const updated = await s.call("sessions.update", {
+      projectId: s.project.id,
+      sessionId: archived.value.result.sessionId,
+      archived: true,
+    });
+    expect(updated.status).toBe(200);
+
+    branchSpies.probeGitBranch.mockClear();
+    const listed = await s.call("sessions.list", { projectId: s.project.id });
+    expect(listed.status).toBe(200);
+
+    const probedCwds = branchSpies.probeGitBranch.mock.calls.map(
+      (args) => args[0],
+    );
+    expect(probedCwds).toEqual([s.project.cwd]);
+    const activeSummary = listed.value.result.find(
+      (item: { id: string }) => item.id === active.value.result.sessionId,
+    );
+    const archivedSummary = listed.value.result.find(
+      (item: { id: string }) => item.id === archived.value.result.sessionId,
+    );
+    expect(activeSummary.branch).toBe("main");
+    expect(archivedSummary.branch).toBeUndefined();
+  });
+
+  it("bounds concurrent git branch probes to HOST_CONCURRENCY", async () => {
+    const s = await setup();
+    const totalPaths = HOST_CONCURRENCY + 4;
+    for (let i = 0; i < totalPaths; i++) {
+      const dir = join(s.directory, `wt-${i}`);
+      mkdirSync(dir);
+      const created = await s.call("commands.dispatch", {
+        type: "create",
+        commandId: `bounded-session-${i}`,
+        projectId: s.project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      });
+      expect(created.status).toBe(200);
+      const saved = s.store.session(created.value.result.sessionId);
+      s.store.save(
+        {
+          ...saved,
+          revision: saved.revision + 1,
+          session: { ...saved.session, cwd: dir },
+        },
+        { type: "test" },
+      );
+    }
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    branchSpies.probeGitBranch.mockClear();
+    branchSpies.probeGitBranch.mockImplementation(async (cwd: string) => {
+      inFlight++;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      inFlight--;
+      return { branch: `branch-${cwd.split(/[\\/]/).at(-1)}`, missing: false };
+    });
+
+    const [first, second] = await Promise.all([
+      s.call("sessions.list", { projectId: s.project.id }),
+      s.call("sessions.list", { projectId: s.project.id }),
+    ]);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.value.result).toHaveLength(totalPaths);
+    expect(peakInFlight).toBeLessThanOrEqual(HOST_CONCURRENCY);
+    expect(peakInFlight).toBe(HOST_CONCURRENCY);
+    expect(branchSpies.probeGitBranch).toHaveBeenCalledTimes(totalPaths);
+  });
+
+  it("negative-caches deleted worktree directories within TTL", async () => {
+    const s = await setup();
+    const deletedDir = join(s.directory, "deleted-worktree");
+    mkdirSync(deletedDir);
+    const created = await s.call("commands.dispatch", {
+      type: "create",
+      commandId: "deleted-wt-session",
+      projectId: s.project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    expect(created.status).toBe(200);
+    const saved = s.store.session(created.value.result.sessionId);
+    s.store.save(
+      {
+        ...saved,
+        revision: saved.revision + 1,
+        session: { ...saved.session, cwd: deletedDir },
+      },
+      { type: "test" },
+    );
+    rmSync(deletedDir, { recursive: true, force: true });
+
+    branchSpies.probeGitBranch.mockClear();
+    const first = await s.call("sessions.list", { projectId: s.project.id });
+    const second = await s.call("sessions.list", { projectId: s.project.id });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.value.result[0].branch).toBeUndefined();
+    expect(second.value.result[0].branch).toBeUndefined();
+    expect(branchSpies.probeGitBranch).toHaveBeenCalledTimes(1);
   });
 });
