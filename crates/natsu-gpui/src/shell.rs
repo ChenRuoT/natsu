@@ -662,9 +662,6 @@ pub(crate) struct Shell {
     external_editors: Option<Vec<natsu_core::external_editor::ExternalEditor>>,
     groups: HashMap<String, natsu_core::session_groups::Groups>,
     reminders: Vec<natsu_core::store::Reminder>,
-    /// Tracks reminder session IDs mutated locally while deferred startup
-    /// hydration is in flight so stale DB rows cannot overwrite newer actions.
-    hydration_touched_reminders: Option<HashSet<i64>>,
     renaming: Option<session_groups::Renaming>,
     link_dialog: Option<session_groups::LinkDialog>,
     action_dialog: Option<actions::ActionDialog>,
@@ -1027,7 +1024,7 @@ impl Shell {
                 m.update(cx, |m, cx| m.stop_session(*id, cx));
             }
         });
-        let deferred_hydration = sidebar_metadata.deferred;
+        let details_deferred = sidebar_metadata.details_deferred;
         let worktree_focus = workspace.worktree_focus.clone();
         let session_worktrees = sidebar_metadata.worktrees;
         let notification_state = notifications::State::new(&workspace, store.clone(), cx);
@@ -1137,11 +1134,6 @@ impl Shell {
             external_editors: None,
             groups: sidebar_metadata.groups,
             reminders: sidebar_metadata.reminders,
-            hydration_touched_reminders: if deferred_hydration {
-                Some(HashSet::new())
-            } else {
-                None
-            },
             renaming: None,
             link_dialog: None,
             action_dialog: None,
@@ -1396,8 +1388,8 @@ impl Shell {
         this.poll_reminders(cx);
         this.initialize_automations(cx);
         this.poll_usage_resumes(cx);
-        if deferred_hydration {
-            this.spawn_deferred_metadata_hydration(cx);
+        if details_deferred {
+            this.load_session_details(cx);
         }
         if this.workspace.active.is_none() {
             cx.spawn(async move |this, cx| {
@@ -1410,142 +1402,25 @@ impl Shell {
         }
         this
     }
-    pub(super) fn mark_reminder_touched(&mut self, id: i64) {
-        if let Some(touched) = &mut self.hydration_touched_reminders {
-            touched.insert(id);
-        }
-    }
-    fn spawn_deferred_metadata_hydration(&mut self, cx: &mut Context<Self>) {
+    /// Load the saved model and branch labels of sessions without a live view.
+    fn load_session_details(&mut self, cx: &mut Context<Self>) {
         let store = self.store.clone();
-        let inactive_projects: Vec<String> = self
-            .workspace
-            .projects
-            .iter()
-            .filter(|project| !self.groups.contains_key(*project))
-            .cloned()
-            .collect();
-        let work = cx.background_executor().spawn(async move {
-            // Acquire and release the store mutex per query so interactive UI
-            // writes, mobile_host, and monos can interleave without contention.
-            let details = locked(&store)
-                .and_then(|s| s.mobile_session_metadata())
-                .unwrap_or_default();
-            let orchestrations = locked(&store)
-                .and_then(|s| s.orchestration_summaries())
-                .unwrap_or_default();
-            let orchestration_workers = locked(&store)
-                .and_then(|s| s.orchestration_workers())
-                .unwrap_or_default();
-            let groups = if inactive_projects.is_empty() {
-                HashMap::new()
-            } else {
-                locked(&store)
-                    .and_then(|s| s.groups_batch(&inactive_projects))
-                    .unwrap_or_default()
-            };
-            let reminders = locked(&store)
-                .and_then(|s| s.reminders())
-                .unwrap_or_default();
-            (
-                details,
-                orchestrations,
-                orchestration_workers,
-                groups,
-                reminders,
-            )
-        });
+        let work = cx
+            .background_executor()
+            .spawn(async move { locked(&store)?.mobile_session_metadata() });
         cx.spawn(async move |this, cx| {
-            let (details, orchestrations, orchestration_workers, groups, reminders) = work.await;
+            let Ok(details) = work.await else {
+                return;
+            };
             let _ = this.update(cx, |this, cx| {
-                this.apply_deferred_metadata(
-                    details,
-                    orchestrations,
-                    orchestration_workers,
-                    groups,
-                    reminders,
-                    cx,
-                );
+                for (id, details) in details {
+                    this.session_details.entry(id).or_insert(details);
+                }
+                this.notify_sidebar(cx);
+                cx.notify();
             });
         })
         .detach();
-    }
-    fn apply_deferred_metadata(
-        &mut self,
-        details: HashMap<i64, natsu_core::store::MobileSessionMetadata>,
-        orchestrations: HashMap<i64, natsu_core::orchestration::Summary>,
-        orchestration_workers: HashMap<i64, i64>,
-        groups: HashMap<String, natsu_core::session_groups::Groups>,
-        reminders: Vec<natsu_core::store::Reminder>,
-        cx: &mut Context<Self>,
-    ) {
-        let touched_reminders = self.hydration_touched_reminders.take().unwrap_or_default();
-        let mut sidebar_changed = false;
-        let mut view_changed = false;
-
-        for (id, meta) in details {
-            if let std::collections::hash_map::Entry::Vacant(slot) = self.session_details.entry(id)
-            {
-                slot.insert(meta);
-                view_changed = true;
-            }
-        }
-        for (lead, summary) in orchestrations {
-            if let std::collections::hash_map::Entry::Vacant(slot) =
-                self.orchestration_summaries.entry(lead)
-            {
-                slot.insert(summary);
-                sidebar_changed = true;
-            }
-        }
-        for (worker, lead) in orchestration_workers {
-            if let std::collections::hash_map::Entry::Vacant(slot) =
-                self.orchestration_workers.entry(worker)
-            {
-                slot.insert(lead);
-                sidebar_changed = true;
-            }
-        }
-        for (project, project_groups) in groups {
-            if let std::collections::hash_map::Entry::Vacant(slot) = self.groups.entry(project) {
-                let has_content = project_groups != natsu_core::session_groups::Groups::default();
-                slot.insert(project_groups);
-                if has_content {
-                    sidebar_changed = true;
-                }
-            }
-        }
-
-        let mut reminders_added = false;
-        for reminder in reminders {
-            if touched_reminders.contains(&reminder.session_id) {
-                continue;
-            }
-            if !self.session_summaries.contains_key(&reminder.session_id) {
-                continue;
-            }
-            if self
-                .reminders
-                .iter()
-                .any(|existing| existing.session_id == reminder.session_id)
-            {
-                continue;
-            }
-            self.reminders.push(reminder);
-            reminders_added = true;
-        }
-        if reminders_added {
-            self.reminders.sort_by_key(|r| (r.due_at, r.session_id));
-            self.poll_reminders(cx);
-            sidebar_changed = true;
-        }
-
-        if sidebar_changed {
-            self.notify_sidebar(cx);
-            self.invalidate_chrome(cx);
-            cx.notify();
-        } else if view_changed {
-            cx.notify();
-        }
     }
     fn update_chat_visibility(&mut self, cx: &mut Context<Self>) {
         if let Some(inbox) = &self.inbox {

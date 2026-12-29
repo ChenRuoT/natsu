@@ -718,20 +718,19 @@ fn main() {
         snapshot.worktrees.insert(initial.id, None);
         snapshot.sessions.push(initial);
     }
-    // Gather only first-frame sidebar state before entering the platform event
-    // loop; remaining metadata (details, orchestrations, reminders, inactive
-    // project groups) hydrates asynchronously in Shell::new_with_metadata.
+    // Gather compact sidebar state before entering the platform event loop.
+    // The shell loads the saved model and branch labels after the window opens.
     let metadata = snapshot
         .sessions
         .iter()
         .map(|s| (s.id, s.cwd.clone()))
         .collect::<Vec<_>>();
     let workspace = workspace::Workspace::restore(saved.as_deref(), &metadata, &cwd);
-    let mut active_groups = std::collections::HashMap::new();
-    if let Ok(groups) = db.groups(&workspace.project) {
-        active_groups.insert(workspace.project.clone(), groups);
+    let mut projects = workspace.projects;
+    if !projects.contains(&workspace.project) {
+        projects.push(workspace.project);
     }
-    let (sessions, sidebar_metadata) = snapshot.into_sidebar_metadata(active_groups);
+    let (sessions, sidebar_metadata) = snapshot.into_sidebar_metadata(&db, &projects);
     let db = Arc::new(Mutex::new(db));
     app_log::init();
     let platform = gpui_platform::current_platform(false);

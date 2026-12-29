@@ -15,10 +15,8 @@ pub struct SessionSidebarMetadata {
     pub orchestration_workers: HashMap<i64, i64>,
     pub groups: HashMap<String, session_groups::Groups>,
     pub reminders: Vec<super::Reminder>,
-    /// True when non-first-frame fields (`details`, `orchestrations`,
-    /// `orchestration_workers`, `reminders`, and inactive project `groups`)
-    /// were deferred and should be hydrated asynchronously after window open.
-    pub deferred: bool,
+    /// `details` is still empty; the shell loads it after the window opens.
+    pub details_deferred: bool,
 }
 
 /// First-frame startup snapshot gathered in a single `sessions` scan.
@@ -33,12 +31,14 @@ pub struct StartupSnapshot {
 }
 
 impl StartupSnapshot {
-    /// Converts this first-frame snapshot into `(Vec<Session>, SessionSidebarMetadata)`
-    /// marked with `deferred = true` so `Shell::new_with_metadata` hydrates the
-    /// remaining metadata asynchronously after the window opens.
+    /// Add what the shell needs before it can act. Groups, reminders and team
+    /// links are edited and saved as a whole, so a change made before they were
+    /// loaded would overwrite the saved ones. `details` only labels rows and
+    /// may arrive later.
     pub fn into_sidebar_metadata(
         self,
-        active_groups: HashMap<String, session_groups::Groups>,
+        store: &Store,
+        projects: &[String],
     ) -> (Vec<Session>, SessionSidebarMetadata) {
         let metadata = SessionSidebarMetadata {
             owners: self.owners,
@@ -47,11 +47,11 @@ impl StartupSnapshot {
             drafts: self.drafts,
             sidebar_hidden: self.sidebar_hidden,
             started_by: self.started_by,
-            orchestrations: HashMap::new(),
-            orchestration_workers: HashMap::new(),
-            groups: active_groups,
-            reminders: Vec::new(),
-            deferred: true,
+            orchestrations: store.orchestration_summaries().unwrap_or_default(),
+            orchestration_workers: store.orchestration_workers().unwrap_or_default(),
+            groups: store.groups_batch(projects).unwrap_or_default(),
+            reminders: store.reminders().unwrap_or_default(),
+            details_deferred: true,
         };
         (self.sessions, metadata)
     }
@@ -609,7 +609,7 @@ impl Store {
             orchestration_workers: self.orchestration_workers().unwrap_or_default(),
             groups: self.groups_batch(projects).unwrap_or_default(),
             reminders: self.reminders().unwrap_or_default(),
-            deferred: false,
+            details_deferred: false,
         }
     }
 }
