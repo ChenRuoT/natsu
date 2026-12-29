@@ -1421,7 +1421,9 @@ impl Monos {
             if let Some(run) = self.running.get_mut(&id) {
                 run.failure = Some("Habit timed out while waiting for work or an answer".into());
                 run.mailbox.clear();
-                run.view.update(cx, |v, cx| v.mono_stop(cx));
+                run.view.update(cx, |v, cx| {
+                    v.mono_stop(natsu_core::agent::StopReason::HabitTimeout, cx)
+                });
             }
             let candidates_by_mono: Vec<Vec<i64>> = self
                 .roster

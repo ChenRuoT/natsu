@@ -356,7 +356,7 @@ impl Conversation {
             let requested = self.follow_ups.requested.as_deref() == Some(message.id.as_str());
             if self.settings.pending_provider_switch.is_some() {
                 if requested {
-                    self.stop(cx);
+                    self.stop(natsu_core::agent::StopReason::ProviderSwitch, cx);
                     self.follow_ups.requested = Some(message.id.clone());
                     self.follow_ups.continuations.push_back(message.id);
                 }
@@ -886,7 +886,7 @@ mod tests {
                 view.input
                     .update(cx, |input, cx| input.set_text("keep this".into(), cx));
                 view.send(cx);
-                view.stop(cx);
+                view.stop(natsu_core::agent::StopReason::Composer, cx);
                 assert!(view.stopping);
                 assert!(view.follow_ups.state.paused);
                 assert!(!view.follow_ups.ready);

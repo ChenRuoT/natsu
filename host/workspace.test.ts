@@ -9,20 +9,72 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+
+const gitExecCalls = vi.hoisted(() => ({
+  active: false,
+  calls: [] as string[][],
+}));
+
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  const customSymbol = Symbol.for("nodejs.util.promisify.custom");
+  const record = (file: unknown, args: unknown) => {
+    if (gitExecCalls.active && file === "git" && Array.isArray(args)) {
+      gitExecCalls.calls.push(args.map(String));
+    }
+  };
+  const custom = (
+    actual.execFile as unknown as Record<
+      symbol,
+      (...args: unknown[]) => unknown
+    >
+  )[customSymbol];
+  const execFile = Object.assign(
+    (...args: Parameters<typeof actual.execFile>) => {
+      record(args[0], args[1]);
+      return actual.execFile(...args);
+    },
+    {
+      [customSymbol]: (...args: unknown[]) => {
+        record(args[0], args[1]);
+        return custom(...args);
+      },
+    },
+  );
+  return { ...actual, execFile };
+});
+
 import {
   chunkGitPaths,
   createHostPath,
   hostFileDiff,
   hostGitAction,
   hostGitAheadCount,
+  hostGitBranch,
+  hostGitDiffStats,
   hostGitIndex,
+  hostGitRemoteDefaultBranch,
+  hostGitWorkingTreeFiles,
   listHostFiles,
   readHostFile,
   searchHostContent,
   searchHostFiles,
   writeHostFile,
 } from "./workspace";
+
+async function countGitCalls<T>(
+  action: () => Promise<T>,
+): Promise<{ result: T; calls: string[][] }> {
+  gitExecCalls.calls = [];
+  gitExecCalls.active = true;
+  try {
+    const result = await action();
+    return { result, calls: [...gitExecCalls.calls] };
+  } finally {
+    gitExecCalls.active = false;
+  }
+}
 
 const roots: string[] = [];
 afterEach(() => {
@@ -516,4 +568,182 @@ it("computes targeted ahead count and syncs using upstream probe", async () => {
   git("add", "app.ts");
   git("commit", "-qm", "feature commit");
   expect(await hostGitAheadCount(root)).toBe(1);
+});
+
+it("runs lightweight git queries with minimal subprocesses and matches hostGitIndex", async () => {
+  // Non-Git directory.
+  const plain = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-workspace-plain-")),
+  );
+  roots.push(plain);
+  writeFileSync(join(plain, "note.txt"), "hello\n");
+
+  const plainBranch = await countGitCalls(() => hostGitBranch(plain));
+  expect(plainBranch.result).toBeNull();
+  expect(plainBranch.calls).toHaveLength(1);
+
+  const plainRemote = await countGitCalls(() =>
+    hostGitRemoteDefaultBranch(plain),
+  );
+  expect(plainRemote.result).toEqual({ remote: null, defaultBranch: null });
+  expect(plainRemote.calls).toHaveLength(3);
+
+  const plainStats = await countGitCalls(() => hostGitDiffStats(plain));
+  expect(plainStats.result).toEqual({ files: 0, additions: 0, deletions: 0 });
+  expect(plainStats.calls).toHaveLength(1);
+
+  const plainTree = await countGitCalls(() => hostGitWorkingTreeFiles(plain));
+  expect(plainTree.result).toEqual({
+    branch: null,
+    files: [],
+    additions: 0,
+    deletions: 0,
+  });
+  expect(plainTree.calls).toHaveLength(1);
+
+  // Git repo with unborn HEAD (no commits yet).
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-workspace-light-")),
+  );
+  roots.push(root);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  git("init", "-q", "-b", "main");
+  git("config", "core.autocrlf", "false");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+  writeFileSync(join(root, "unborn.ts"), "line1\nline2\n");
+
+  const unbornBranch = await countGitCalls(() => hostGitBranch(root));
+  expect(unbornBranch.result).toBe("main");
+  expect(unbornBranch.calls).toHaveLength(1);
+
+  const unbornIndex = await hostGitIndex(root);
+  const unbornStats = await countGitCalls(() => hostGitDiffStats(root));
+  expect(unbornStats.result).toEqual({
+    files: unbornIndex.files.length,
+    additions: unbornIndex.additions,
+    deletions: unbornIndex.deletions,
+  });
+  expect(unbornStats.calls).toHaveLength(3);
+
+  const unbornTree = await countGitCalls(() => hostGitWorkingTreeFiles(root));
+  expect(unbornTree.result).toEqual({
+    branch: unbornIndex.branch,
+    files: unbornIndex.files,
+    additions: unbornIndex.additions,
+    deletions: unbornIndex.deletions,
+  });
+  expect(unbornTree.calls).toHaveLength(4);
+
+  // Commit initial files, then create modified, staged, deleted, and untracked changes.
+  writeFileSync(join(root, "b.ts"), "one\ntwo\n");
+  writeFileSync(join(root, "c.ts"), "gone1\ngone2\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+
+  writeFileSync(join(root, "b.ts"), "one\nchanged\nextra\n");
+  rmSync(join(root, "c.ts"));
+  writeFileSync(join(root, "a-untracked.ts"), "u1\nu2\nu3\n");
+  writeFileSync(join(root, "d-staged.ts"), "s1\n");
+  git("add", "d-staged.ts");
+
+  const fullIndex = await hostGitIndex(root);
+  const stats = await countGitCalls(() => hostGitDiffStats(root));
+  expect(stats.result).toEqual({
+    files: fullIndex.files.length,
+    additions: fullIndex.additions,
+    deletions: fullIndex.deletions,
+  });
+  expect(stats.calls).toHaveLength(3);
+
+  const tree = await countGitCalls(() => hostGitWorkingTreeFiles(root));
+  expect(tree.result).toEqual({
+    branch: fullIndex.branch,
+    files: fullIndex.files,
+    additions: fullIndex.additions,
+    deletions: fullIndex.deletions,
+  });
+  expect(tree.result.files.map((f) => f.relative)).toEqual([
+    "a-untracked.ts",
+    "b.ts",
+    "c.ts",
+    "d-staged.ts",
+  ]);
+  expect(tree.calls).toHaveLength(4);
+
+  // Detached HEAD returns null branch.
+  git("checkout", "-q", "--detach", "HEAD");
+  const detachedBranch = await countGitCalls(() => hostGitBranch(root));
+  expect(detachedBranch.result).toBeNull();
+  expect(detachedBranch.calls).toHaveLength(1);
+  const detachedTree = await countGitCalls(() => hostGitWorkingTreeFiles(root));
+  expect(detachedTree.result.branch).toBeNull();
+  expect(detachedTree.calls).toHaveLength(4);
+});
+
+it("resolves remote and defaultBranch for origin/HEAD, origin/main, origin/master, and no origin", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-workspace-default-")),
+  );
+  const remote = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-workspace-default-remote-")),
+  );
+  roots.push(root, remote);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  execFileSync("git", ["init", "--bare", "-q"], { cwd: remote });
+  git("init", "-q", "-b", "develop");
+  git("config", "core.autocrlf", "false");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+  writeFileSync(join(root, "app.ts"), "v1\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+
+  // No origin remote.
+  const noRemote = await countGitCalls(() => hostGitRemoteDefaultBranch(root));
+  expect(noRemote.result).toEqual({ remote: null, defaultBranch: null });
+  expect(noRemote.calls).toHaveLength(3);
+
+  // Custom default branch via origin/HEAD -> origin/develop.
+  git("remote", "add", "origin", remote);
+  git("push", "-u", "origin", "develop");
+  git(
+    "symbolic-ref",
+    "refs/remotes/origin/HEAD",
+    "refs/remotes/origin/develop",
+  );
+  const customHead = await countGitCalls(() =>
+    hostGitRemoteDefaultBranch(root),
+  );
+  expect(customHead.result).toEqual({
+    remote: "origin",
+    defaultBranch: "develop",
+  });
+  expect(customHead.calls).toHaveLength(3);
+
+  // Without origin/HEAD, falls back to refs/remotes/origin/master when main is absent.
+  git("push", "origin", "HEAD:refs/heads/master");
+  git("fetch", "-q", "origin");
+  git("symbolic-ref", "-d", "refs/remotes/origin/HEAD");
+  const masterFallback = await countGitCalls(() =>
+    hostGitRemoteDefaultBranch(root),
+  );
+  expect(masterFallback.result).toEqual({
+    remote: "origin",
+    defaultBranch: "master",
+  });
+  expect(masterFallback.calls).toHaveLength(3);
+
+  // Without origin/HEAD, prefers refs/remotes/origin/main over origin/master.
+  git("push", "origin", "HEAD:refs/heads/main");
+  git("fetch", "-q", "origin");
+  git("remote", "set-head", "origin", "-d");
+  const mainFallback = await countGitCalls(() =>
+    hostGitRemoteDefaultBranch(root),
+  );
+  expect(mainFallback.result).toEqual({
+    remote: "origin",
+    defaultBranch: "main",
+  });
+  expect(mainFallback.calls).toHaveLength(3);
 });

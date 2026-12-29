@@ -119,6 +119,7 @@ pub enum Event {
     Status(String),
     /// What the turn still waits on after the provider yielded; empty clears it.
     Background(Vec<BackgroundTask>),
+    TaskStopRejected(u64),
     /// Whether the provider yielded a finished answer while keeping the turn
     /// open (e.g. waiting on background tasks or pending work).
     Yielded(bool),
@@ -892,6 +893,18 @@ impl Protocol {
                         }
                         self.claude_usage_limit =
                             crate::usage::Limit::from_claude_info(&v["rate_limit_info"]);
+                    }
+                    "control_response"
+                        if v["response"]["subtype"] == "error"
+                            && v["response"]["request_id"] != "native-init" =>
+                    {
+                        if let Some(ticket) = v["response"]["request_id"]
+                            .as_str()
+                            .and_then(|s| s.strip_prefix("native-stop-task-"))
+                            .and_then(|s| s.parse().ok())
+                        {
+                            events.push(Event::TaskStopRejected(ticket));
+                        }
                     }
                     "control_response" if v["response"]["request_id"] == "native-init" => {
                         self.claude_prompt(stdin)?;
@@ -1921,6 +1934,15 @@ fn run_operation(
                             match protocol.steer(message, &mut stdin) {
                                 Ok(events) => pending.extend(events),
                                 Err(error) => pending.push(Event::FollowUpFailed { id, error }),
+                            }
+                        } else if let Decision::StopTask(task_id) = control.decision {
+                            if protocol
+                                .stop_background_task(&task_id, &control.id, &mut stdin)
+                                .is_err()
+                            {
+                                if let Ok(ticket) = control.id.parse() {
+                                    pending.push(Event::TaskStopRejected(ticket));
+                                }
                             }
                         } else {
                             pending.extend(protocol.respond_to_user(control, &mut stdin)?);

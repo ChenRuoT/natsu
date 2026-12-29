@@ -511,6 +511,9 @@ pub(super) fn project_turns(
                         metrics,
                         subagents,
                         stopped: block["nativeStopped"] == true,
+                        stop_reason: block.get("nativeStopReason").and_then(|value| {
+                            serde_json::from_value::<crate::agent::StopReason>(value.clone()).ok()
+                        }),
                     },
                 );
             }
@@ -1454,6 +1457,9 @@ impl Store {
             // notice, so the receipt carries them for completion reports.
             if info.stopped {
                 fields.push(("nativeStopped", json!(true)));
+                if let Some(reason) = info.stop_reason {
+                    fields.push(("nativeStopReason", json!(reason.id())));
+                }
             }
             if let Some(at) = info.started_at {
                 // A native root prompt is written with its send time before
