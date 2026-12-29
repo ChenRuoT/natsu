@@ -1238,6 +1238,28 @@ impl Protocol {
         }));
         Ok(())
     }
+    /// A local button dismisses its card immediately, but the runtime also
+    /// tracks unresolved requests at the workspace handoff boundary. Resolve
+    /// only a known request after writing its reply. Async Codex answers have
+    /// a separate acknowledgement and can still be rejected by the server.
+    fn respond_to_user(
+        &mut self,
+        control: Control,
+        stdin: &mut impl Write,
+    ) -> Result<Option<Event>, String> {
+        let resolved = if matches!(control.decision, Decision::KeepOpen) {
+            None
+        } else if let Some((_, kind, _, _)) = self.questions.get(&control.id) {
+            (kind != "codex-async").then(|| Event::QuestionResolved(control.id.clone()))
+        } else {
+            self.approvals
+                .contains_key(&control.id)
+                .then(|| Event::ApprovalResolved(control.id.clone()))
+        };
+        self.respond(control, stdin)?;
+        Ok(resolved)
+    }
+
     fn respond(&mut self, control: Control, stdin: &mut impl Write) -> Result<(), String> {
         if matches!(control.decision, Decision::KeepOpen) {
             if let Some((_, _, _, question)) = self.questions.get_mut(&control.id) {
@@ -1901,7 +1923,7 @@ fn run_operation(
                                 Err(error) => pending.push(Event::FollowUpFailed { id, error }),
                             }
                         } else {
-                            protocol.respond(control, &mut stdin)?;
+                            pending.extend(protocol.respond_to_user(control, &mut stdin)?);
                         }
                     }
                 }
@@ -2493,6 +2515,62 @@ mod tests {
             .unwrap_err()
             .contains("Resume failed"));
     }
+    #[test]
+    fn workspace_move_resolves_only_answered_mcp_approvals_and_questions() {
+        let mut codex = protocol(Kind::Codex);
+        let mut out = Vec::new();
+        let events = codex
+            .frame(
+                json!({
+                    "id":42, "method":"mcpServer/elicitation/request",
+                    "params":{"mode":"form","message":"Allow workspace_propose_move?",
+                        "requestedSchema":{"type":"object","properties":{}}}
+                }),
+                &mut out,
+            )
+            .unwrap();
+        let Event::Approval(a) = &events[0] else {
+            panic!("expected approval")
+        };
+        let reply = |decision| Control {
+            id: a.id.clone(),
+            decision,
+        };
+        assert!(codex
+            .respond_to_user(reply(Decision::KeepOpen), &mut out)
+            .unwrap()
+            .is_none());
+        assert!(out.is_empty());
+        let resolution = codex
+            .respond_to_user(reply(Decision::Allow), &mut out)
+            .unwrap();
+        assert!(matches!(resolution, Some(Event::ApprovalResolved(id)) if id == a.id));
+        assert!(codex
+            .respond_to_user(reply(Decision::Allow), &mut out)
+            .unwrap()
+            .is_none());
+        let response: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(response["result"]["action"], "accept");
+        let events = codex
+            .frame(
+                json!({
+                    "id":43, "method":"item/tool/requestUserInput",
+                    "params":{"questions":[{"id":"q","question":"Choose"}]}
+                }),
+                &mut out,
+            )
+            .unwrap();
+        let Event::Question(q) = &events[0] else {
+            panic!("expected question")
+        };
+        let answer = Control {
+            id: q.id.clone(),
+            decision: Decision::Answer(vec![vec!["B".into()]]),
+        };
+        let resolution = codex.respond_to_user(answer, &mut out).unwrap();
+        assert!(matches!(resolution, Some(Event::QuestionResolved(id)) if id == q.id));
+    }
+
     #[test]
     fn approvals_wait_for_a_decision_and_keep_the_requested_input() {
         let mut codex = protocol(Kind::Codex);
