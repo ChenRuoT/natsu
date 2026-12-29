@@ -166,6 +166,7 @@ impl Conversation {
     pub(super) fn set_usage_resume_at_reset(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if let Some(limit) = &mut self.settings.usage_limit {
             limit.resume_at_reset = enabled;
+            self.bump_usage_resume_generation();
             self.save_settings(cx);
             cx.emit(SessionChanged);
             cx.notify();

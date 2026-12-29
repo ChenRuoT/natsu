@@ -646,6 +646,8 @@ pub(crate) struct Shell {
     /// Milliseconds until the next elapsed label in the live agents card changes.
     live_next_change: u64,
     busy_sessions: HashSet<i64>,
+    usage_resume_polling: bool,
+    usage_resuming: HashSet<i64>,
     notification_state: notifications::State,
     github_star: github_star::State,
     quick: crate::quick_composer::Controller,
@@ -943,6 +945,7 @@ impl Shell {
                     .update(cx, |this, cx| {
                         this.poll_reminders(cx);
                         this.poll_automations(cx);
+                        this.poll_usage_resumes(cx);
                         this.swarm_forget_deleted();
                         this.update_chat_visibility(cx);
                         if this.workspace.sidebar_visible {
@@ -1111,6 +1114,8 @@ impl Shell {
             live_tick: None,
             live_next_change: 1000,
             busy_sessions: HashSet::new(),
+            usage_resume_polling: false,
+            usage_resuming: HashSet::new(),
             notification_state,
             github_star: Default::default(),
             quick: Default::default(),
@@ -1371,6 +1376,7 @@ impl Shell {
         this.apply_preferences(cx);
         this.poll_reminders(cx);
         this.initialize_automations(cx);
+        this.poll_usage_resumes(cx);
         if this.workspace.active.is_none() {
             cx.spawn(async move |this, cx| {
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -1470,6 +1476,9 @@ impl Shell {
                 let Some(view) = this.sessions.get(&id) else {
                     return;
                 };
+                if this.usage_resuming.contains(&id) && !view.read(cx).usage_resume_pending() {
+                    this.usage_resuming.remove(&id);
+                }
                 this.session_worktrees
                     .insert(id, view.read(cx).settings.worktree_cwd.clone());
                 // A finished turn may have edited files or moved to a worktree.

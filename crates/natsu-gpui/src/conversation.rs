@@ -225,6 +225,8 @@ pub(crate) struct Conversation {
     catalog: Vec<Model>,
     catalog_epoch: u64,
     account_switching: bool,
+    usage_resume_generation: u64,
+    usage_resume_pending: bool,
     _usage_clock: gpui::Task<()>,
     _account_usage: Option<Subscription>,
     approvals: std::collections::VecDeque<Approval>,
@@ -748,6 +750,8 @@ impl Conversation {
             catalog: Vec::new(),
             catalog_epoch: 0,
             account_switching: false,
+            usage_resume_generation: 0,
+            usage_resume_pending: false,
             _usage_clock: usage_clock,
             _account_usage: account_usage,
             approvals: Default::default(),
@@ -938,7 +942,10 @@ impl Conversation {
                         this.run_history_actions(cx);
                         this.pump_follow_ups(cx);
                     }
-                    Err(e) => this.status = e,
+                    Err(e) => {
+                        this.usage_resume_pending = false;
+                        this.status = e;
+                    }
                 }
                 // Git can take tens of milliseconds; history shows first.
                 if let Some(git) = crate::git_cache::get(this.execution_cwd()) {
@@ -1177,7 +1184,7 @@ impl Conversation {
             },
         )
     }
-    fn launch_prompt(&mut self, prompt: String, cx: &mut Context<Self>) {
+    fn launch_prompt(&mut self, prompt: String, cx: &mut Context<Self>) -> bool {
         if self.stopping {
             let mode = if self.settings.orchestrator {
                 Some("orchestrator")
@@ -1201,14 +1208,19 @@ impl Conversation {
                     self.follow_ups.requested = self.follow_ups.continuations.front().cloned();
                 }
             }
-            return;
+            return false;
         }
         if !self.history_ready() {
-            self.defer_history_action(move |this, cx| this.launch_prompt(prompt, cx), cx);
-            return;
+            self.defer_history_action(
+                move |this, cx| {
+                    let _ = this.launch_prompt(prompt, cx);
+                },
+                cx,
+            );
+            return false;
         }
         if self.account_switching {
-            return;
+            return false;
         }
         let kind = Kind::from_id(&self.summary.provider);
         if self.settings.account.id != natsu_core::accounts::DEFAULT
@@ -1216,9 +1228,12 @@ impl Conversation {
                 .is_some_and(|center| !center.read(cx).book.exists(kind, &self.settings.account.id))
         {
             self.account_unavailable(cx);
-            return;
+            return false;
         }
-        self.settings.usage_limit = None;
+        if self.settings.usage_limit.take().is_some() {
+            self.bump_usage_resume_generation();
+            self.save_settings(cx);
+        }
         self.attach_account(cx);
         let worktree_message = if prompt.trim().is_empty() {
             self.settings
@@ -1656,6 +1671,7 @@ impl Conversation {
                             this.preparing_worktree = false;
                             if !stopping && let Some(limit) = update.usage_limit {
                                 this.settings.usage_limit = Some(limit);
+                                this.bump_usage_resume_generation();
                             }
                             if !this.is_remote() {
                                 this.detect_usage_limit(cx);
@@ -1750,6 +1766,7 @@ impl Conversation {
         .detach();
         cx.emit(SessionChanged);
         cx.notify();
+        true
     }
     fn begin_turn(&mut self, cx: &mut Context<Self>) {
         self.submission_generation = self.submission_generation.wrapping_add(1);

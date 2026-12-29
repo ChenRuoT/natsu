@@ -59,6 +59,26 @@ pub struct Reminder {
     pub fired_at: Option<u64>,
 }
 
+/// Lightweight persisted record for a session armed to resume at quota reset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArmedUsageResume {
+    pub session_id: i64,
+    pub provider: String,
+    pub account: crate::accounts::Profile,
+    pub model: Option<String>,
+    pub resets_at: Option<i64>,
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct ArmedUsageSettings {
+    #[serde(default)]
+    pub(super) account: crate::accounts::Profile,
+    #[serde(default)]
+    pub(super) model: Option<String>,
+    #[serde(default)]
+    pub(super) usage_limit: Option<crate::usage::Limit>,
+}
+
 /// One consistent local read for opening a conversation, decoding a
 /// single-blob `blocks_json` history at most once.
 pub struct LoadedSession {
@@ -342,6 +362,54 @@ impl Store {
             .map_err(|e| e.to_string())?
             .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())
+    }
+    /// Lightweight read-only query of persisted local sessions with an armed
+    /// usage-limit resume (`resume_at_reset == true`), avoiding transcript loads.
+    pub fn armed_usage_resumes(&self) -> Result<Vec<ArmedUsageResume>, String> {
+        if self.shared.is_some() {
+            return self.shared_armed_usage_resumes();
+        }
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT s.id, s.provider, a.value
+                 FROM native_sessions s
+                 JOIN native_settings a ON a.key = 'agent:' || s.id
+                 WHERE json_valid(a.value)
+                   AND json_extract(a.value, '$.usage_limit.resume_at_reset') = 1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, provider, raw) = row.map_err(|e| e.to_string())?;
+            if id < 0 || self.remote_session(id)?.is_some() {
+                continue;
+            }
+            let Ok(parsed) = serde_json::from_str::<ArmedUsageSettings>(&raw) else {
+                continue;
+            };
+            let Some(limit) = parsed.usage_limit.filter(|limit| limit.resume_at_reset) else {
+                continue;
+            };
+            out.push(ArmedUsageResume {
+                session_id: id,
+                provider,
+                account: parsed.account,
+                model: parsed.model,
+                resets_at: limit.resets_at,
+            });
+        }
+        out.sort_unstable_by_key(|item| (item.resets_at.unwrap_or(i64::MAX), item.session_id));
+        Ok(out)
     }
     pub fn context_usage(&self, id: i64) -> Result<Option<crate::context::Usage>, String> {
         if self.shared.is_some() {
@@ -1700,5 +1768,75 @@ mod tests {
         let reloaded = Store::open(&path).unwrap().load(1).unwrap();
         assert!(!reloaded.rows[0].delivered);
         assert!(reloaded.rows[1].delivered);
+    }
+    #[test]
+    fn armed_usage_resumes_queries_armed_sessions_in_native_and_shared_stores() {
+        let tmp = tempfile::tempdir().unwrap();
+        for shared in [false, true] {
+            let path = tmp
+                .path()
+                .join(if shared { "shared.db" } else { "native.db" });
+            let mut store = if shared {
+                Store::open_natsu(&path).unwrap()
+            } else {
+                Store::open(&path).unwrap()
+            };
+            let armed_due = store.create("claude", "/project").unwrap();
+            let mut due_settings = crate::agent::Settings::default();
+            due_settings.account.id = "work".into();
+            due_settings.model = Some("claude-sonnet-4-5".into());
+            due_settings.usage_limit = Some(crate::usage::Limit {
+                resets_at: Some(1_000),
+                resume_at_reset: true,
+            });
+            store
+                .save_agent_settings(armed_due.id, &due_settings)
+                .unwrap();
+
+            let armed_unknown = store.create("codex", "/project").unwrap();
+            let unknown_settings = crate::agent::Settings {
+                usage_limit: Some(crate::usage::Limit {
+                    resets_at: None,
+                    resume_at_reset: true,
+                }),
+                ..Default::default()
+            };
+            store
+                .save_agent_settings(armed_unknown.id, &unknown_settings)
+                .unwrap();
+
+            let unarmed = store.create("claude", "/project").unwrap();
+            let unarmed_settings = crate::agent::Settings {
+                usage_limit: Some(crate::usage::Limit {
+                    resets_at: Some(500),
+                    resume_at_reset: false,
+                }),
+                ..Default::default()
+            };
+            store
+                .save_agent_settings(unarmed.id, &unarmed_settings)
+                .unwrap();
+
+            let unlimited = store.create("codex", "/project").unwrap();
+            store
+                .save_agent_settings(unlimited.id, &crate::agent::Settings::default())
+                .unwrap();
+
+            let deleted = store.create("codex", "/project").unwrap();
+            store
+                .save_agent_settings(deleted.id, &due_settings)
+                .unwrap();
+            store.delete(deleted.id).unwrap();
+
+            let found = store.armed_usage_resumes().unwrap();
+            assert_eq!(found.len(), 2, "shared={shared}");
+            assert_eq!(found[0].session_id, armed_due.id);
+            assert_eq!(found[0].provider, "claude");
+            assert_eq!(found[0].account.id, "work");
+            assert_eq!(found[0].resets_at, Some(1_000));
+            assert_eq!(found[1].session_id, armed_unknown.id);
+            assert_eq!(found[1].provider, "codex");
+            assert_eq!(found[1].resets_at, None);
+        }
     }
 }
