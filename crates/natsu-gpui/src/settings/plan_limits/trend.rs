@@ -3,12 +3,13 @@
 use super::{
     Meter, PlanLimits,
     plot::{
-        LEFT, RIGHT, dash, display_value, dot, measured_line, stretches, stroke_mark, time_axis,
-        unrecorded,
+        ChartContent, ChartPlot, LEFT, RIGHT, attach_hover, dash, display_value, dot,
+        measured_line, stretches, stroke_mark, time_axis, unrecorded,
     },
     widgets::{critical_color, format_clock_time, window_title},
 };
 use crate::{
+    popover::AnchorSlot,
     settings::charts::{
         Align, Choice, measure, paint_text, paint_tick, segmented, series_color, tooltip,
         tooltip_row,
@@ -16,8 +17,8 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    AnyElement, App, Bounds, Context, FontWeight, Hsla, MouseMoveEvent, Pixels, Role, SharedString,
-    Window, canvas, div, fill, point, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, FontWeight, Hsla, Pixels, Role, SharedString,
+    StyleRefinement, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use natsu_core::{
     i18n::{tr, tr_fmt},
@@ -26,11 +27,11 @@ use natsu_core::{
         self, QuotaSample, QuotaSampleKey,
         forecast::{
             BurndownPoint, CYCLE_MATCH_TOLERANCE_MS, RESET_DROP_PP, UNRECORDED_AFTER_MS,
-            build_burndown,
+            WindowForecast, build_burndown_with_forecast,
         },
     },
 };
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::Arc};
 
 const TOP: f32 = 24.;
 const BOTTOM: f32 = 168.;
@@ -57,6 +58,25 @@ impl Span {
     }
 }
 
+/// Cached lightweight legend/switch metadata so hover repaints skip `trend_series`,
+/// `cycles`, `future`, and `clip`.
+#[derive(Clone)]
+pub(super) struct CachedTrend {
+    span: Span,
+    switch_titles: Option<(SharedString, SharedString)>,
+    legend: Vec<LegendItem>,
+}
+
+#[derive(Clone)]
+struct LegendItem {
+    key: QuotaSampleKey,
+    kind: Kind,
+    name: SharedString,
+    window: SharedString,
+    color: Hsla,
+    used: f64,
+}
+
 /// One quota's line.
 pub(super) struct Series {
     key: QuotaSampleKey,
@@ -64,7 +84,7 @@ pub(super) struct Series {
     name: SharedString,
     minutes: u64,
     window: SharedString,
-    color: Hsla,
+    pub(super) color: Hsla,
     used: f64,
     /// A line for each cycle; the drop at a reset is not joined.
     cycles: Vec<Vec<BurndownPoint>>,
@@ -156,23 +176,25 @@ fn domain(series: &[Series], now: i64) -> (i64, i64) {
     (start, end)
 }
 
-struct Plot {
-    start: i64,
-    end: i64,
-    now: i64,
-    show_remaining: bool,
-    hover: Option<f32>,
-    lines: Vec<PlotLine>,
+#[derive(Clone, PartialEq)]
+pub(super) struct PlotData {
+    pub(super) start: i64,
+    pub(super) end: i64,
+    pub(super) now: i64,
+    pub(super) show_remaining: bool,
+    pub(super) lines: Vec<PlotLine>,
 }
 
-#[derive(Clone)]
-struct PlotLine {
-    color: Hsla,
-    cycles: Vec<Vec<BurndownPoint>>,
-    future: Vec<BurndownPoint>,
+#[derive(Clone, PartialEq)]
+pub(super) struct PlotLine {
+    pub(super) kind: Kind,
+    pub(super) name: SharedString,
+    pub(super) color: Hsla,
+    pub(super) cycles: Vec<Vec<BurndownPoint>>,
+    pub(super) future: Vec<BurndownPoint>,
 }
 
-impl Plot {
+impl PlotData {
     fn x(&self, at: i64, right: f32) -> f32 {
         let share = (at - self.start) as f64 / (self.end - self.start).max(1) as f64;
         LEFT + share.clamp(0., 1.) as f32 * (right - LEFT)
@@ -182,7 +204,7 @@ impl Plot {
         BOTTOM - display_value(used, self.show_remaining) as f32 / 100. * (BOTTOM - TOP)
     }
 
-    fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    fn paint(&self, hover: Option<f32>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let origin = bounds.origin;
         let right = bounds.size.width.as_f32().max(160.) - RIGHT;
         let at = |x: f32, y: f32| origin + point(px(x), px(y));
@@ -229,7 +251,7 @@ impl Plot {
             cx,
         );
         time_axis(origin, (self.start, self.end), right, BOTTOM, window, cx);
-        if let Some(frac) = self.hover {
+        if let Some(frac) = hover {
             window.paint_quad(fill(
                 Bounds::new(
                     at(LEFT + frac * (right - LEFT) - 0.5, TOP),
@@ -305,7 +327,7 @@ impl Plot {
                 cx,
             );
         }
-        if let Some(frac) = self.hover {
+        if let Some(frac) = hover {
             let time = self.time(frac);
             for series in &self.lines {
                 if let Some((used, true)) = series.value(time, self.now) {
@@ -319,6 +341,113 @@ impl Plot {
     fn time(&self, frac: f32) -> i64 {
         self.start + ((self.end - self.start) as f64 * f64::from(frac)).round() as i64
     }
+}
+
+pub(super) fn render_plot(
+    data: Arc<PlotData>,
+    hover: Option<f32>,
+    slot: &AnchorSlot,
+    cx: &mut Context<ChartPlot>,
+) -> AnyElement {
+    let width = slot.get().map(|b| b.size.width.as_f32().max(160.));
+    let badges = width.map(|width| {
+        let last = |line: &PlotLine| line.cycles.last().and_then(|c| c.last()).copied();
+        let ended: Vec<_> = data
+            .lines
+            .iter()
+            .filter_map(|line| Some((line, last(line)?)))
+            .collect();
+        let wanted: Vec<f32> = ended.iter().map(|(_, p)| data.y(p.used_percent)).collect();
+        let half = BADGE / 2.;
+        ended
+            .iter()
+            .zip(spread(&wanted, BADGE + 2.))
+            .map(|((line, p), y)| {
+                div()
+                    .absolute()
+                    .left(px(data.x(p.at_ms, width - RIGHT) - half))
+                    .top(px(y - half))
+                    .size(px(BADGE))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(background_base())
+                    .border_1()
+                    .border_color(line.color)
+                    .child(provider_icon(line.kind.id(), 10.))
+            })
+            .collect::<Vec<_>>()
+    });
+    let card = hover.zip(width).map(|(frac, width)| {
+        let at = data.time(frac);
+        let now = data.now;
+        let show_remaining = data.show_remaining;
+        let mut rows = vec![
+            div()
+                .mb_1()
+                .flex()
+                .gap_1()
+                .text_color(content(0.6))
+                .child(format_clock_time(at, now))
+                .when(at > now, |d| d.child("·").child(tr("Projected")))
+                .into_any_element(),
+        ];
+        let mut values: Vec<_> = data
+            .lines
+            .iter()
+            .filter_map(|line| Some((line, line.value(at, now)?)))
+            .collect();
+        values.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+        if values.is_empty() {
+            rows.push(div().child(tr("No data")).into_any_element());
+        }
+        rows.extend(values.into_iter().map(|(line, (used, recorded))| {
+            let color = if recorded {
+                line.color
+            } else {
+                unrecorded(line.color)
+            };
+            let mark = div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap(px(6.))
+                .child(stroke_mark(color, at > now))
+                .child(provider_icon(line.kind.id(), 12.));
+            tooltip_row(
+                Some(mark.into_any_element()),
+                line.name.clone(),
+                if recorded {
+                    format!("{:.0}%", display_value(used, show_remaining))
+                } else {
+                    tr("Not recorded").to_owned()
+                },
+            )
+        }));
+        let x = LEFT + frac * (width - RIGHT - LEFT);
+        tooltip(x, TOP, width, rows)
+    });
+    let paint_data = Arc::clone(&data);
+    let el = div()
+        .id("limits-trend-chart")
+        .debug_selector(|| "limits-trend-chart".into())
+        .role(Role::Image)
+        .aria_label(tr("Usage by provider"))
+        .relative()
+        .w_full()
+        .h(px(HEIGHT))
+        .child(slot.width_probe(cx.entity_id()))
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, cx| paint_data.paint(hover, bounds, window, cx),
+            )
+            .size_full(),
+        )
+        .children(badges.into_iter().flatten())
+        .children(card);
+    attach_hover(el, slot.clone(), cx).into_any_element()
 }
 
 impl PlotLine {
@@ -381,12 +510,25 @@ impl PlanLimits {
         series_color(*self.trend_colors.entry(slot.to_owned()).or_insert(next))
     }
 
-    /// A line for every quota the table lists, in its order.
-    pub(super) fn trend_series(&mut self, meters: &[&Meter], now: i64) -> Vec<Series> {
+    /// Which span the trend chart currently displays, and whether both spans exist.
+    pub(super) fn active_span(&self, meters: &[&Meter]) -> (Span, bool) {
+        let has = |span| meters.iter().any(|m| Span::of(m.window.minutes) == span);
+        let both = has(Span::Long) && has(Span::Short);
+        let span = match self.trend_span {
+            Some(span) if both => span,
+            _ if has(Span::Long) => Span::Long,
+            _ => Span::Short,
+        };
+        (span, both)
+    }
+
+    /// A line for every quota on the active `span` that the table lists, in its order.
+    pub(super) fn trend_series(&mut self, meters: &[&Meter], span: Span, now: i64) -> Vec<Series> {
         let mut taken = HashSet::new();
         let mut out = Vec::new();
         for meter in meters {
             let (key, w) = (&meter.key, &meter.window);
+            let meter_span = Span::of(w.minutes);
             // The quota keeps its colour on both axes; a second window on the
             // same axis needs its own.
             let mut slot = format!(
@@ -396,8 +538,12 @@ impl PlanLimits {
                 key.billing,
                 meter.scope.as_deref().unwrap_or_default()
             );
-            if !taken.insert((slot.clone(), Span::of(w.minutes) == Span::Long)) {
+            if !taken.insert((slot.clone(), meter_span == Span::Long)) {
                 slot = format!("{slot}/{}", key.window_id);
+            }
+            let color = self.trend_color(&slot);
+            if meter_span != span {
+                continue;
             }
             let samples = self.sample_slice(key);
             let live = QuotaSample {
@@ -409,9 +555,9 @@ impl PlanLimits {
                 .last()
                 .is_none_or(|last| last.recorded_at < live.recorded_at);
             let cycles = cycles(samples.iter().copied().chain(newer.then_some(live)));
-            let future = future(w, meter.updated_at, now, samples);
+            let future = future(w, now, meter.forecast, &meter.cycle_samples);
             out.push(Series {
-                color: self.trend_color(&slot),
+                color,
                 key: key.clone(),
                 kind: meter.kind,
                 name: meter.name.clone(),
@@ -426,26 +572,25 @@ impl PlanLimits {
         out
     }
 
-    /// The chart with its legend; nothing when no quota was read.
-    pub(super) fn trend(
+    /// Recomputes Trend plot data and caches lightweight legend metadata; called only
+    /// when account data, history, filter, selection, span, or display mode changes.
+    pub(super) fn prepare_trend(
         &mut self,
-        mut series: Vec<Series>,
+        meters: &[&Meter],
         now: i64,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let has = |span| series.iter().any(|s| Span::of(s.minutes) == span);
-        let both = has(Span::Long) && has(Span::Short);
-        let span = match self.trend_span {
-            Some(span) if both => span,
-            _ if has(Span::Long) => Span::Long,
-            _ => Span::Short,
-        };
-        let switch = both.then(|| {
+    ) -> Option<CachedTrend> {
+        #[cfg(test)]
+        {
+            self.trend_build_count += 1;
+        }
+        let (span, both) = self.active_span(meters);
+        let switch_titles = both.then(|| {
             // Name the window when every line on that axis has the same one.
             let title = |span, mixed: &'static str| -> SharedString {
-                let mut lengths = series
+                let mut lengths = meters
                     .iter()
-                    .map(|s| s.minutes)
+                    .map(|m| m.window.minutes)
                     .filter(|m| Span::of(*m) == span);
                 let first = lengths.next().unwrap_or_default();
                 if lengths.all(|m| m == first) {
@@ -454,57 +599,111 @@ impl PlanLimits {
                     mixed.into()
                 }
             };
-            let this = cx.weak_entity();
-            segmented(
-                "limits-trend-span",
-                tr("Chart windows"),
-                &span,
-                vec![
-                    Choice::text(Span::Long, title(Span::Long, tr("Long windows"))),
-                    Choice::text(Span::Short, title(Span::Short, tr("Short windows"))),
-                ],
-                move |span, _, cx| {
-                    let _ = this.update(cx, |this, cx| {
-                        this.trend_span = Some(span);
-                        this.hover = None;
-                        cx.notify();
-                    });
-                },
+            (
+                title(Span::Long, tr("Long windows")),
+                title(Span::Short, tr("Short windows")),
             )
         });
-        series.retain(|s| Span::of(s.minutes) == span);
+        let mut series = self.trend_series(meters, span, now);
         if series.is_empty() {
+            self.chart
+                .update(cx, |plot, cx| plot.set_content(ChartContent::Empty, cx));
             return None;
         }
         let (start, end) = domain(&series, now);
         for s in &mut series {
             s.cycles = clip(std::mem::take(&mut s.cycles), start);
         }
-        let legend = self.trend_legend(&series, switch.is_some(), cx);
-        let chart = self.trend_plot(&series, (start, end), now, cx);
-        Some(
-            div()
-                .id("limits-trend")
-                .debug_selector(|| "limits-trend".into())
-                .role(Role::Region)
-                .aria_label(tr("Usage by provider"))
-                .min_w_0()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .min_h(px(super::burndown::HEADER))
-                        .child(legend)
-                        .children(switch.map(|d| div().flex_shrink_0().child(d))),
-                )
-                .child(chart)
-                .into_any_element(),
-        )
+        let legend = series
+            .iter()
+            .map(|s| LegendItem {
+                key: s.key.clone(),
+                kind: s.kind,
+                name: s.name.clone(),
+                window: s.window.clone(),
+                color: s.color,
+                used: s.used,
+            })
+            .collect();
+        let lines = series
+            .into_iter()
+            .map(|s| PlotLine {
+                kind: s.kind,
+                name: s.name,
+                color: s.color,
+                cycles: s.cycles,
+                future: s.future,
+            })
+            .collect();
+        let data = PlotData {
+            start,
+            end,
+            now,
+            show_remaining: self.show_remaining,
+            lines,
+        };
+        self.chart.update(cx, |plot, cx| {
+            plot.set_content(ChartContent::Trend(Arc::new(data)), cx);
+        });
+        Some(CachedTrend {
+            span,
+            switch_titles,
+            legend,
+        })
+    }
+
+    /// The chart with its legend; nothing when no quota was read.
+    pub(super) fn render_trend(&self, cached: &CachedTrend, cx: &mut Context<Self>) -> AnyElement {
+        let switch = cached.switch_titles.as_ref().map(|(long, short)| {
+            let this = cx.weak_entity();
+            segmented(
+                "limits-trend-span",
+                tr("Chart windows"),
+                &cached.span,
+                vec![
+                    Choice::text(Span::Long, long.clone()),
+                    Choice::text(Span::Short, short.clone()),
+                ],
+                move |span, _, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.trend_span = Some(span);
+                        this.chart.update(cx, |plot, cx| plot.clear_hover(cx));
+                        cx.notify();
+                    });
+                },
+            )
+        });
+        let legend = self.trend_legend(&cached.legend, switch.is_some(), cx);
+        div()
+            .id("limits-trend")
+            .debug_selector(|| "limits-trend".into())
+            .role(Role::Region)
+            .aria_label(tr("Usage by provider"))
+            .min_w_0()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .min_h(px(super::burndown::HEADER))
+                    .child(legend)
+                    .children(switch.map(|d| div().flex_shrink_0().child(d))),
+            )
+            .child(
+                self.chart
+                    .clone()
+                    .cached(StyleRefinement::default().w_full().h(px(HEIGHT))),
+            )
+            .into_any_element()
     }
 
     /// Each line's mark, name and figure; a click opens that window's curve.
-    fn trend_legend(&self, series: &[Series], switch: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn trend_legend(
+        &self,
+        series: &[LegendItem],
+        switch: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         // The switch beside it already names a length every line shares.
         let unnamed = !switch || series.iter().any(|s| s.window != series[0].window);
         let entries = series.iter().enumerate().map(|(i, s)| {
@@ -557,153 +756,17 @@ impl PlanLimits {
             .children(entries)
             .into_any_element()
     }
-
-    fn trend_plot(
-        &mut self,
-        series: &[Series],
-        (start, end): (i64, i64),
-        now: i64,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let slot = self.chart_slot.clone();
-        let show_remaining = self.show_remaining;
-        let lines = series
-            .iter()
-            .map(|s| PlotLine {
-                color: s.color,
-                cycles: s.cycles.clone(),
-                future: s.future.clone(),
-            })
-            .collect();
-        let plot = Plot {
-            start,
-            end,
-            now,
-            show_remaining,
-            hover: self.hover,
-            lines,
-        };
-        let width = slot.get().map(|b| b.size.width.as_f32().max(160.));
-        let badges = width.map(|width| {
-            let last = |s: &Series| s.cycles.last().and_then(|c| c.last()).copied();
-            let ended: Vec<_> = series.iter().filter_map(|s| Some((s, last(s)?))).collect();
-            let wanted: Vec<f32> = ended.iter().map(|(_, p)| plot.y(p.used_percent)).collect();
-            let half = BADGE / 2.;
-            ended
-                .iter()
-                .zip(spread(&wanted, BADGE + 2.))
-                .map(|((s, p), y)| {
-                    div()
-                        .absolute()
-                        .left(px(plot.x(p.at_ms, width - RIGHT) - half))
-                        .top(px(y - half))
-                        .size(px(BADGE))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(background_base())
-                        .border_1()
-                        .border_color(s.color)
-                        .child(provider_icon(s.kind.id(), 10.))
-                })
-                .collect::<Vec<_>>()
-        });
-        let card = self.hover.zip(width).map(|(frac, width)| {
-            let at = plot.time(frac);
-            let mut rows = vec![
-                div()
-                    .mb_1()
-                    .flex()
-                    .gap_1()
-                    .text_color(content(0.6))
-                    .child(format_clock_time(at, now))
-                    .when(at > now, |d| d.child("·").child(tr("Projected")))
-                    .into_any_element(),
-            ];
-            let mut values: Vec<_> = series
-                .iter()
-                .zip(&plot.lines)
-                .filter_map(|(s, line)| Some((s, line.value(at, now)?)))
-                .collect();
-            values.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
-            if values.is_empty() {
-                rows.push(div().child(tr("No data")).into_any_element());
-            }
-            rows.extend(values.into_iter().map(|(s, (used, recorded))| {
-                let color = if recorded {
-                    s.color
-                } else {
-                    unrecorded(s.color)
-                };
-                let mark = div()
-                    .flex()
-                    .flex_shrink_0()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(stroke_mark(color, at > now))
-                    .child(provider_icon(s.kind.id(), 12.));
-                tooltip_row(
-                    Some(mark.into_any_element()),
-                    s.name.clone(),
-                    if recorded {
-                        format!("{:.0}%", display_value(used, show_remaining))
-                    } else {
-                        tr("Not recorded").to_owned()
-                    },
-                )
-            }));
-            let x = LEFT + frac * (width - RIGHT - LEFT);
-            tooltip(x, TOP, width, rows)
-        });
-        div()
-            .id("limits-trend-chart")
-            .debug_selector(|| "limits-trend-chart".into())
-            .role(Role::Image)
-            .aria_label(tr("Usage by provider"))
-            .relative()
-            .w_full()
-            .h(px(HEIGHT))
-            .child(slot.width_probe(cx.entity_id()))
-            .child(
-                canvas(
-                    |_, _, _| {},
-                    move |bounds, _, window, cx| plot.paint(bounds, window, cx),
-                )
-                .size_full(),
-            )
-            .children(badges.into_iter().flatten())
-            .children(card)
-            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                let Some(bounds) = slot.get() else { return };
-                let x = (event.position.x - bounds.origin.x).as_f32();
-                let right = bounds.size.width.as_f32().max(160.) - RIGHT;
-                let next = (LEFT..=right)
-                    .contains(&x)
-                    .then_some((x - LEFT) / (right - LEFT));
-                if next != this.hover {
-                    this.hover = next;
-                    cx.notify();
-                }
-            }))
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !hovered && this.hover.take().is_some() {
-                    cx.notify();
-                }
-            }))
-            .into_any_element()
-    }
 }
 
 /// Where the quota goes from its last reading: to the limit if it gets there,
 /// where it stays, and to the reset.
 fn future(
     w: &usage::Window,
-    updated_at: i64,
     now: i64,
-    samples: &[QuotaSample],
+    forecast: WindowForecast,
+    cycle_samples: &[QuotaSample],
 ) -> Vec<BurndownPoint> {
-    let Some(curve) = build_burndown(w, updated_at, now, samples) else {
+    let Some(curve) = build_burndown_with_forecast(w, now, forecast, cycle_samples) else {
         return Vec::new();
     };
     let full = |at_ms| BurndownPoint {
@@ -763,6 +826,8 @@ mod tests {
         let reset = 1_000 * quarter;
         // Closed from the third reading to the fourth, 40 quarters later.
         let line = PlotLine {
+            kind: Kind::Claude,
+            name: "Claude".into(),
             color: gpui::black(),
             cycles: cycles([
                 sample(0, 10., reset),
@@ -800,12 +865,16 @@ mod tests {
             minutes: 300,
             resets_at: Some(now + hour),
         };
-        let points = future(&window(90.), now, now, &[]);
+        let run = |w: usage::Window| {
+            let f = natsu_core::usage::forecast::forecast_with_samples(&w, now, now, &[]);
+            future(&w, now, f, &[])
+        };
+        let points = run(window(90.));
         assert_eq!(points.len(), 3);
         assert!(points[1].at_ms < now + hour);
         assert_eq!(points[2].at_ms, now + hour);
         assert_eq!(points[2].used_percent, 100.);
-        assert_eq!(future(&window(100.), now, now, &[]).len(), 2);
+        assert_eq!(run(window(100.)).len(), 2);
     }
 
     #[test]

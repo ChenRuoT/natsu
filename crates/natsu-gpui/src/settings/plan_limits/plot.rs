@@ -1,18 +1,21 @@
 //! What the burndown curve and the trend of every provider draw with: the
 //! time axis, the smooth line and its marks.
+use super::{burndown, trend};
 use crate::{
+    popover::AnchorSlot,
     settings::charts::{Align, limited_slope, measure, paint_text},
     theme::*,
 };
 use chrono::{Duration, Local, NaiveDateTime, NaiveTime, TimeZone};
 use gpui::{
-    AnyElement, App, Bounds, Hsla, PathBuilder, Pixels, Point, Window, div, fill, point,
-    prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Div, Hsla, MouseMoveEvent, PathBuilder, Pixels, Point,
+    Render, Stateful, Window, div, fill, point, prelude::*, px, size,
 };
 use natsu_core::{
     i18n::locale,
     usage::{forecast::BurndownPoint, statistics::Format},
 };
+use std::sync::Arc;
 
 /// The plot's side edges; the left one matches Statistics' trend.
 pub(super) const LEFT: f32 = 44.;
@@ -208,6 +211,106 @@ pub(super) fn measured_line(
         line(origin, &spots, 2., color, window);
         before = spots.last().copied();
     }
+}
+
+/// Prepared plot data owned by [`ChartPlot`] so pointer hover updates re-render
+/// only the plot surface without notifying `PlanLimits`.
+#[derive(Clone, PartialEq)]
+pub(super) enum ChartContent {
+    Empty,
+    Trend(Arc<trend::PlotData>),
+    Burndown(Arc<burndown::PlotData>),
+}
+
+/// Interactive Trend / Burndown plot surface isolated as a child GPUI entity.
+pub(super) struct ChartPlot {
+    content: ChartContent,
+    hover: Option<f32>,
+    slot: AnchorSlot,
+    #[cfg(test)]
+    pub(super) render_count: usize,
+}
+
+impl ChartPlot {
+    pub(super) fn new() -> Self {
+        Self {
+            content: ChartContent::Empty,
+            hover: None,
+            slot: AnchorSlot::default(),
+            #[cfg(test)]
+            render_count: 0,
+        }
+    }
+
+    pub(super) fn set_content(&mut self, next: ChartContent, cx: &mut Context<Self>) {
+        if self.content == next {
+            return;
+        }
+        if std::mem::discriminant(&self.content) != std::mem::discriminant(&next) {
+            self.hover = None;
+        }
+        self.content = next;
+        cx.notify();
+    }
+
+    pub(super) fn clear_hover(&mut self, cx: &mut Context<Self>) {
+        if self.hover.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn hover(&self) -> Option<f32> {
+        self.hover
+    }
+
+    #[cfg(test)]
+    pub(super) fn slot(&self) -> &AnchorSlot {
+        &self.slot
+    }
+}
+
+impl Render for ChartPlot {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        {
+            self.render_count += 1;
+        }
+        match &self.content {
+            ChartContent::Empty => div().into_any_element(),
+            ChartContent::Trend(data) => {
+                trend::render_plot(Arc::clone(data), self.hover, &self.slot, cx)
+            }
+            ChartContent::Burndown(data) => {
+                burndown::render_plot(Arc::clone(data), self.hover, &self.slot, cx)
+            }
+        }
+    }
+}
+
+/// Attaches mouse-move and hover-leave listeners that update only [`ChartPlot`].
+pub(super) fn attach_hover(
+    el: Stateful<Div>,
+    slot: AnchorSlot,
+    cx: &mut Context<ChartPlot>,
+) -> Stateful<Div> {
+    el.on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+        let Some(bounds) = slot.get() else { return };
+        let x = (event.position.x - bounds.origin.x).as_f32();
+        let right = bounds.size.width.as_f32().max(160.) - RIGHT;
+        let next = (LEFT..=right)
+            .contains(&x)
+            .then_some((x - LEFT) / (right - LEFT));
+        if next != this.hover {
+            this.hover = next;
+            cx.notify();
+        }
+    }))
+    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+        if !hovered && this.hover.take().is_some() {
+            cx.notify();
+        }
+    }))
 }
 
 /// A short stretch of a line, for the legend and the readout.
