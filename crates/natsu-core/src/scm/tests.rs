@@ -1846,7 +1846,7 @@ fn file_diff_versions_clean_snapshot_skips_git_subprocess() {
 fn file_diff_versions_matches_full_scan_for_special_chars_conflicts_and_untracked() {
     let dir = tmp();
     let root = dir.path();
-    let mut tracked_files: Vec<(&str, &str)> = vec![
+    let tracked_files: &[(&str, &str)] = &[
         ("a[1].txt", "base\n"),
         ("-dash.txt", "base\n"),
         ("my file.txt", "base\n"),
@@ -1855,14 +1855,14 @@ fn file_diff_versions_matches_full_scan_for_special_chars_conflicts_and_untracke
         ("deleted_staged.txt", "gone\n"),
         ("conflict.txt", "base\n"),
         ("untouched.txt", "keep\n"),
+        #[cfg(not(windows))]
+        ("foo*.rs", "base\n"),
+        #[cfg(not(windows))]
+        ("what?.txt", "base\n"),
+        #[cfg(not(windows))]
+        (":(top)literal.txt", "base\n"),
     ];
-    #[cfg(not(windows))]
-    {
-        tracked_files.push(("foo*.rs", "base\n"));
-        tracked_files.push(("what?.txt", "base\n"));
-        tracked_files.push((":(top)literal.txt", "base\n"));
-    }
-    assert!(init_git_commit(root, &tracked_files));
+    assert!(init_git_commit(root, tracked_files));
 
     // Create a merge conflict on conflict.txt so stages 1, 2, and 3 exist in the index.
     assert!(git(root, &["checkout", "-b", "branch-a"]));
@@ -1876,7 +1876,7 @@ fn file_diff_versions_matches_full_scan_for_special_chars_conflicts_and_untracke
     assert!(!git(root, &["merge", "branch-a"]));
 
     // Apply various edits: staged, unstaged, deleted, untracked, and special characters.
-    for (name, _) in &tracked_files {
+    for (name, _) in tracked_files {
         if matches!(
             *name,
             "deleted_wt.txt" | "deleted_staged.txt" | "conflict.txt" | "untouched.txt"
@@ -2001,17 +2001,17 @@ fn file_diff_versions_batches_large_change_sets_by_count_and_bytes() {
     let dir2 = tmp();
     let root2 = dir2.path();
     assert!(init_git(root2, "main"));
-    let deep = "nested_directory_segment_aaaaaaaaaaaaaaaaaaaa/nested_directory_segment_bbbbbbbbbbbbbbbbbbbb/nested_directory_segment_cccccccccccccccccccc";
+    let deep = "nested_dir_segment_aaaa/nested_dir_segment_bbbb";
     std::fs::create_dir_all(root2.join(deep)).unwrap();
-    let long_count = 120;
+    let long_count = 220;
     for i in 0..long_count {
-        let rel = format!("{deep}/long_file_name_padding_dddddddddddddddd_{i:03}.txt");
+        let rel = format!("{deep}/file_padding_cccc_{i:03}.txt");
         std::fs::write(root2.join(&rel), "base\n").unwrap();
     }
     assert!(git(root2, &["add", "."]));
     assert!(git(root2, &["commit", "-m", "init"]));
     for i in 0..long_count {
-        let rel = format!("{deep}/long_file_name_padding_dddddddddddddddd_{i:03}.txt");
+        let rel = format!("{deep}/file_padding_cccc_{i:03}.txt");
         std::fs::write(root2.join(&rel), "edited\n").unwrap();
     }
 
