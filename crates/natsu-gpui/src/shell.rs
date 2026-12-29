@@ -9064,6 +9064,11 @@ fn with_lightbox<T: 'static>(
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::adopt(
+            &self.workspace.preferences,
+            !self.workspace.classic_layout && !self.workspace.new_layout_boxy,
+            cx,
+        );
         self.prune_preview_tab(cx);
         self.keep_visible_idle_agents(cx);
         self.sync_ui_scale(window, cx);

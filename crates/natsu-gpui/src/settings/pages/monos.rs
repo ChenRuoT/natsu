@@ -29,6 +29,7 @@ impl SettingsView {
                 ),
             };
             let label = div()
+                .min_h(natsu_ui::HEIGHT)
                 .min_w_0()
                 .flex()
                 .items_center()

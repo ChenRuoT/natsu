@@ -36,6 +36,30 @@ fn window(section: Section, cx: &mut TestAppContext) -> WindowHandle<SettingsVie
 }
 
 #[gpui::test]
+fn chat_select_saves_the_access_key_instead_of_the_label(cx: &mut TestAppContext) {
+    use natsu_core::agent::AccessMode;
+    let window = window(Section::Chat, cx);
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    visual.simulate_resize(size(px(1200.), px(2200.)));
+    visual.run_until_parked();
+    for label in [tr("New chats start with"), tr(AccessMode::ReadOnly.label())] {
+        let bounds = visual
+            .debug_bounds(label)
+            .unwrap_or_else(|| panic!("missing {label}"));
+        visual.simulate_click(bounds.center(), Default::default());
+        visual.run_until_parked();
+    }
+    window
+        .update(visual, |view, _, _| {
+            assert_eq!(
+                view.prefs.default_access.as_deref(),
+                Some(AccessMode::ReadOnly.id())
+            )
+        })
+        .unwrap();
+}
+
+#[gpui::test]
 fn workspace_style_is_only_offered_under_the_new_layout(cx: &mut TestAppContext) {
     let window = window(Section::Appearance, cx);
     let visual = &mut VisualTestContext::from_window(window.into(), cx);
@@ -48,18 +72,8 @@ fn workspace_style_is_only_offered_under_the_new_layout(cx: &mut TestAppContext)
             })
             .unwrap();
         visual.run_until_parked();
-        assert_eq!(
-            visual
-                .debug_bounds("settings-new-layout-style-boxy")
-                .is_some(),
-            !classic
-        );
-        assert_eq!(
-            visual
-                .debug_bounds("settings-new-layout-style-rounded")
-                .is_some(),
-            !classic
-        );
+        assert_eq!(visual.debug_bounds("Boxy").is_some(), !classic);
+        assert_eq!(visual.debug_bounds("Rounded").is_some(), !classic);
         assert!(
             visual
                 .debug_bounds("settings-collapsed-project-rail-hidden")
@@ -164,14 +178,14 @@ fn mono_mascot_is_beside_name_and_sidebar_switch_stays_visible(cx: &mut TestAppC
         .unwrap();
     let reset = visual.debug_bounds("settings-mono-reset").unwrap();
     assert_eq!(mascot.size, size(px(16.), px(16.)));
-    assert_eq!(switch.size, size(px(36.), px(20.)));
+    assert_eq!(switch.size, size(px(34.), natsu_ui::HEIGHT));
     let name = visual.debug_bounds("settings-mono-name").unwrap();
     assert!(mascot.right() < name.left());
     assert!(mascot.left() < px(200.));
     assert!(switch.left() > px(800.));
     assert!(switch.right() <= reset.left());
     assert!(reset.right() <= px(1200.));
-    assert!((mascot.top() - switch.top()).abs() < px(4.));
+    assert!((mascot.center().y - switch.center().y).abs() < px(4.));
     assert!(
         visual
             .debug_bounds("settings-toggle-mono-sidebar-folders")
@@ -191,6 +205,6 @@ fn mono_mascot_is_beside_name_and_sidebar_switch_stays_visible(cx: &mut TestAppC
     let switch = visual
         .debug_bounds("settings-toggle-mono-sidebar-show")
         .unwrap();
-    assert_eq!(switch.size, size(px(36.), px(20.)));
+    assert_eq!(switch.size, size(px(34.), natsu_ui::HEIGHT));
     assert!(switch.right() <= px(700.));
 }

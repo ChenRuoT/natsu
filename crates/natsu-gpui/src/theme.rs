@@ -449,6 +449,22 @@ pub(crate) fn inset_pane_fill() -> Hsla {
         .with(|tokens| tokens.borrow().as_ref().map(|t| t.inset_pane))
         .unwrap_or_else(pane_fill)
 }
+/// The opaque surfaces a page stands on, for Natsu UI to work out its inks and
+/// fills. `inset` is the rounded card, which is deeper than the window in dark
+/// themes and white in light ones. Under glass these are what a veil is made of.
+pub(crate) fn page_ground(inset: bool) -> natsu_ui::Ground {
+    let (light, ink) = (is_light(), content(1.));
+    let mut canvas = background_base();
+    if inset {
+        canvas.l = if light { 1. } else { canvas.l * 0.45 };
+    }
+    let panel = match (light, inset) {
+        (true, false) => gpui::white(),
+        (true, true) => canvas.blend(ink.opacity(0.035)),
+        _ => canvas.blend(ink.opacity(0.05)),
+    };
+    natsu_ui::Ground { canvas, panel, ink }
+}
 pub(crate) fn section_label(label: &'static str) -> Div {
     div()
         .h(px(28.))

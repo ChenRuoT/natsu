@@ -389,6 +389,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "glass translucent transparency vibrancy",
     ),
     (
+        "card-opacity",
+        Section::Appearance,
+        "Card opacity",
+        "glass translucent transparency panel group background",
+    ),
+    (
         "main-pane-glass",
         Section::Appearance,
         "Main pane glass",

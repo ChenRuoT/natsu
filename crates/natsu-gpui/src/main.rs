@@ -103,6 +103,7 @@ mod theme;
 mod traffic_lights;
 mod transcript;
 mod tray;
+mod ui;
 mod usage_footer;
 mod visuals;
 #[cfg(test)]

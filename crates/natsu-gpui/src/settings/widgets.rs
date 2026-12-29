@@ -1,13 +1,12 @@
-//! SettingsView.tsx's building blocks: PageHeader, Group, Row, Toggle,
-//! Segmented, Slider, Select and SecondaryButton, at their Tailwind metrics.
-use super::{SettingsView, SliderKind};
+//! Settings layout, search targets and bindings to Natsu UI controls.
+use super::SettingsView;
 use crate::{
     popover::{Align, Anchor, AnchorSlot, Side, popover},
     theme::*,
 };
 use gpui::{
-    AnyElement, Context, Div, ElementId, FontWeight, Hsla, MouseButton, MouseDownEvent, Role,
-    SharedString, Stateful, div, prelude::*, px, relative, rgb,
+    AnyElement, Context, Div, ElementId, FontWeight, Hsla, Role, SharedString, Stateful, div,
+    prelude::*, px, relative, rgb,
 };
 use natsu_core::i18n::{tr, tr_fmt};
 
@@ -221,14 +220,9 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .overflow_hidden()
-                    .rounded_xl()
-                    .border_1()
-                    .border_color(if flash { accent(0.6) } else { content(0.1) })
-                    .bg(content(0.03))
-                    .flex()
-                    .flex_col()
-                    .children(children),
+                    .rounded(natsu_ui::GROUP)
+                    .when(flash, |d| d.border_1().border_color(accent(0.6)))
+                    .child(natsu_ui::Group::new().compact().children(children)),
             )
             .into_any_element()
     }
@@ -291,8 +285,8 @@ impl SettingsView {
                     d.gap_6()
                 }
             })
-            .px_4()
-            .py(px(14.))
+            .px_1()
+            .py(px(6.))
             .when(!first, |d| d.border_t_1().border_color(content(0.05)))
             .when(flash, |d| d.bg(accent(0.1)))
             .when_some(id, |d, id| d.child(self.reveal_probe(id)))
@@ -314,7 +308,7 @@ impl SettingsView {
                                 .mt_1()
                                 .text_size(px(12.))
                                 .line_height(px(RELAXED_12))
-                                .text_color(content(0.45))
+                                .text_color(content(0.72))
                                 .child(text),
                         )
                     }),
@@ -358,7 +352,7 @@ impl SettingsView {
             .into_any_element()
     }
 
-    /// Toggle: a 36×20 switch with a 16px knob.
+    /// Keep a stable search and test target around the switch.
     pub(super) fn toggle(
         &self,
         id: &'static str,
@@ -368,40 +362,16 @@ impl SettingsView {
         cx: &mut Context<Self>,
         change: impl Fn(&mut Self, bool, &mut Context<Self>) + 'static,
     ) -> AnyElement {
+        let switch = natsu_ui::Switch::new(SharedString::from(format!("toggle-{id}")), label, on)
+            .when(disabled, |s| s.disabled(tr("Unavailable")))
+            .on_change(cx.listener(move |this, value: &bool, _, cx| change(this, *value, cx)));
         div()
-            .id(SharedString::from(format!("toggle-{id}")))
-            .debug_selector(move || format!("settings-toggle-{id}"))
-            .role(Role::Switch)
-            .aria_label(label.into())
-            .aria_toggled(if on {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
-            })
-            .relative()
-            .h(px(20.))
-            .w(px(36.))
             .flex_shrink_0()
-            .rounded_full()
-            .bg(if on { accent_color() } else { content(0.2) })
-            .when(disabled, |d| d.opacity(0.4))
-            .child(
-                div()
-                    .absolute()
-                    .top(px(2.))
-                    .left(px(if on { 18. } else { 2. }))
-                    .size(px(16.))
-                    .rounded_full()
-                    .bg(rgb(0xffffff)),
-            )
-            .when(!disabled, |d| {
-                d.cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| change(this, !on, cx)))
-            })
+            .debug_selector(move || format!("settings-toggle-{id}"))
+            .child(switch)
             .into_any_element()
     }
 
-    /// Segmented: equal-width options in a hairline frame.
     pub(super) fn segmented(
         &self,
         id: &'static str,
@@ -411,138 +381,15 @@ impl SettingsView {
         cx: &mut Context<Self>,
         change: impl Fn(&mut Self, &'static str, &mut Context<Self>) + Clone + 'static,
     ) -> AnyElement {
-        div()
-            .id(SharedString::from(format!("segmented-{id}")))
-            .role(Role::RadioGroup)
-            .aria_label(label)
-            .grid()
-            .grid_cols(options.len() as u16)
-            .flex_shrink_0()
-            .gap(px(2.))
-            .rounded_md()
-            .border_1()
-            .border_color(content(0.1))
-            .p(px(2.))
-            .text_size(px(12.))
-            .line_height(px(16.))
-            .children(options.iter().map(|&(option, text)| {
-                let selected = value == option;
-                let change = change.clone();
-                div()
-                    .id(SharedString::from(format!("segmented-{id}-{option}")))
-                    .debug_selector(move || format!("settings-{id}-{option}"))
-                    .role(Role::RadioButton)
-                    .aria_label(text.to_owned())
-                    .aria_selected(selected)
-                    .min_w_0()
-                    .flex()
-                    .justify_center()
-                    .whitespace_nowrap()
-                    .rounded(px(5.))
-                    .px(px(10.))
-                    .py_1()
-                    .cursor_pointer()
-                    .map(|d| {
-                        if selected {
-                            d.bg(content(0.1)).text_color(content(1.))
-                        } else {
-                            d.text_color(content(0.5))
-                                .hover(|s| s.text_color(content(1.)))
-                        }
-                    })
-                    .child(text.to_owned())
-                    .on_click(cx.listener(move |this, _, _, cx| change(this, option, cx)))
-            }))
-            .into_any_element()
-    }
-
-    /// Slider: a 4px track and 12px thumb, then its value, in a 224px row.
-    pub(super) fn slider(
-        &self,
-        kind: SliderKind,
-        display: String,
-        disabled: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (min, max) = kind.range();
-        let value = kind.get(&self.prefs);
-        let fraction = if max > min {
-            (value.saturating_sub(min)) as f32 / (max - min) as f32
-        } else {
-            0.
-        };
-        let slot = self
-            .slider_tracks
-            .borrow_mut()
-            .entry(kind)
-            .or_default()
-            .clone();
-        div()
-            .w(px(224.))
-            .max_w_full()
-            .flex()
-            .items_center()
-            .gap_3()
-            .when(disabled, |d| d.opacity(0.4))
-            .child(
-                div()
-                    .id(SharedString::from(format!("slider-{}", kind.id())))
-                    .debug_selector(move || format!("settings-slider-{}", kind.id()))
-                    .role(Role::Slider)
-                    .aria_label(kind.label())
-                    .min_w_0()
-                    .flex_1()
-                    .h(px(12.))
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .child(slot.layout_probe())
-                    .child(div().w_full().h(px(4.)).rounded_full().bg(content(0.15)))
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left(relative(fraction))
-                            .ml(px(-6. + 12. * (0.5 - fraction)))
-                            .size(px(12.))
-                            .rounded_full()
-                            .bg(content(1.)),
-                    )
-                    .when(!disabled, |d| {
-                        d.cursor_pointer().on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                                this.slider_drag = Some(kind);
-                                this.slide(kind, event.position.x, cx);
-                                cx.stop_propagation();
-                            }),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .w(px(40.))
-                    .flex_shrink_0()
-                    .text_right()
-                    .text_size(px(12.))
-                    .line_height(px(16.))
-                    .text_color(content(1.))
-                    .child(display),
-            )
-            .into_any_element()
-    }
-    pub(super) fn slide(&mut self, kind: SliderKind, x: gpui::Pixels, cx: &mut Context<Self>) {
-        let Some(bounds) = self.slider_tracks.borrow().get(&kind).and_then(|s| s.get()) else {
-            return;
-        };
-        let (min, max) = kind.range();
-        // A range input's thumb travels the track less its own width.
-        let travel = (bounds.size.width.as_f32() - 12.).max(1.);
-        let fraction = ((x - bounds.left()).as_f32() - 6.).clamp(0., travel) / travel;
-        let value = min + ((max - min) as f32 * fraction).round() as u32;
-        if kind.get(&self.prefs) != value {
-            self.update(cx, |p| kind.set(p, value));
-        }
+        crate::ui::segmented(
+            SharedString::from(format!("segmented-{id}")),
+            label,
+            value,
+            options,
+            cx,
+            change,
+        )
+        .into_any_element()
     }
 
     /// Select: a bordered trigger opening a listbox popover below it.
@@ -557,6 +404,34 @@ impl SettingsView {
         cx: &mut Context<Self>,
         change: impl Fn(&mut Self, String, &mut Context<Self>) + Clone + 'static,
     ) -> AnyElement {
+        // Custom project/provider icons and unlisted saved models require the
+        // host list. Plain choices use the same keyboard path as Appearance.
+        if let Some(index) = options.iter().position(|(key, _, _)| key == value)
+            && options
+                .iter()
+                .all(|(_, text, icon)| icon.is_none() && text.chars().count() <= 24)
+        {
+            let items = options
+                .iter()
+                .map(|(_, text, _)| natsu_ui::MenuItem::new(text.clone()));
+            let select = natsu_ui::Select::new(
+                SharedString::from(format!("select-{id}")),
+                tr(label),
+                items,
+                index,
+            )
+            .when(options.len() > SEARCHABLE_SELECT, |s| {
+                s.filterable().filter_hint(tr("Search"))
+            });
+            let keys: Vec<_> = options.into_iter().map(|(key, _, _)| key).collect();
+            return div()
+                .debug_selector(move || format!("settings-select-{id}"))
+                .when_some(width, |d, width| d.w(px(width)))
+                .child(select.on_change(
+                    cx.listener(move |this, i: &usize, _, cx| change(this, keys[*i].clone(), cx)),
+                ))
+                .into_any_element();
+        }
         let open = self.select_open == Some(id);
         let slot: AnchorSlot = self
             .select_anchors

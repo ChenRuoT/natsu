@@ -885,7 +885,7 @@ mod tests {
             .unwrap();
         let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
         visual.run_until_parked();
-        let light = visual.debug_bounds("settings-theme-light").unwrap();
+        let light = visual.debug_bounds("Light").unwrap();
         visual.simulate_click(light.center(), Default::default());
         visual.run_until_parked();
         window
@@ -900,13 +900,56 @@ mod tests {
                 );
             })
             .unwrap();
-        let glass = visual
-            .debug_bounds("settings-toggle-main-pane-glass")
-            .unwrap();
+        visual.simulate_resize(gpui::size(px(1200.), px(3200.)));
+        visual.run_until_parked();
+        let glass = visual.debug_bounds("Main pane glass").unwrap();
         assert!(glass.size.width > px(0.));
-        let dark = visual.debug_bounds("settings-theme-dark").unwrap();
+        visual.simulate_click(glass.center(), Default::default());
+        let dark = visual.debug_bounds("Dark").unwrap();
         visual.simulate_click(dark.center(), Default::default());
         visual.run_until_parked();
+        window
+            .update(visual, |shell, _, _| {
+                let prefs = &shell.workspace.preferences;
+                assert_eq!(prefs.theme, "dark");
+                assert_eq!(
+                    prefs.body_glass,
+                    crate::settings::Preferences::default().body_glass,
+                    "glass cannot be switched while light"
+                )
+            })
+            .unwrap();
+    }
+
+    /// `escape` closes Settings by a binding of the window. What is open on the
+    /// page comes first.
+    #[gpui::test]
+    fn escape_closes_an_open_list_before_settings(cx: &mut TestAppContext) {
+        cx.update(crate::input::bind);
+        cx.update(super::super::bind_keys);
+        let (window, _, _) = window(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open_settings(Section::Appearance, w, cx)
+            })
+            .unwrap();
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.simulate_resize(gpui::size(px(1200.), px(3200.)));
+        visual.run_until_parked();
+        let scale = visual.debug_bounds("Interface scale").unwrap();
+        visual.simulate_click(scale.center(), Default::default());
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("120%").is_some(), "the list is open");
+        for (settings, why) in [(true, "only the list closes"), (false, "then Settings")] {
+            visual.simulate_keystrokes("escape");
+            visual.run_until_parked();
+            assert!(visual.debug_bounds("120%").is_none());
+            window
+                .update(visual, |shell, _, _| {
+                    assert_eq!(shell.settings.is_some(), settings, "{why}")
+                })
+                .unwrap();
+        }
     }
 
     #[gpui::test]

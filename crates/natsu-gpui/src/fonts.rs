@@ -69,11 +69,29 @@ pub(crate) fn set_ui(choice: &str, cx: &App) -> bool {
     before != family
 }
 
+/// The interface family now in use, as Natsu UI names it.
+pub(crate) fn ui_face() -> natsu_ui::Face {
+    let family = ui_family();
+    let generic = SANS_CANDIDATES.iter().chain(SERIF_CANDIDATES);
+    generic
+        .copied()
+        .find(|name| family == *name)
+        .map(natsu_ui::Face::new)
+        .or_else(|| natsu_ui::Face::named(&family))
+        .unwrap_or_default()
+}
+
 fn ui_font_family(choice: &str, installed: &[String]) -> SharedString {
     let candidates = match choice {
         "sans" => SANS_CANDIDATES,
         "serif" => SERIF_CANDIDATES,
-        _ => return SYSTEM_UI.into(),
+        // A family by name. Uninstalled since, it falls back to the system's.
+        name => match natsu_ui::Face::named(name) {
+            Some(face) if installed.iter().any(|font| font == name) => {
+                return face.family().into();
+            }
+            _ => return SYSTEM_UI.into(),
+        },
     };
     candidates
         .iter()
@@ -212,6 +230,9 @@ mod tests {
         assert_eq!(ui_font_family("serif", &cjk).as_ref(), "SimSun");
         assert_eq!(ui_font_family("serif", &[]).as_ref(), SYSTEM_UI);
         assert_eq!(ui_font_family("unknown", &installed).as_ref(), SYSTEM_UI);
+        // One face by name, and what is left of it once it is uninstalled.
+        assert_eq!(ui_font_family("SimSun", &cjk).as_ref(), "SimSun");
+        assert_eq!(ui_font_family("MiSans", &cjk).as_ref(), SYSTEM_UI);
     }
 
     fn names(list: &[&str]) -> Vec<String> {

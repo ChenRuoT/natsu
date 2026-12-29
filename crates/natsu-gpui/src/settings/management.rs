@@ -1,6 +1,7 @@
 //! React Settings forms and their asynchronous actions.
 use super::widgets::{note, secondary_button};
 use super::*;
+use gpui::MouseButton;
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::provider::Kind;
 

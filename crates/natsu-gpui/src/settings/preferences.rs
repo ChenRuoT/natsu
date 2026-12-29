@@ -57,10 +57,14 @@ pub(crate) struct Preferences {
     pub theme_dark_lightness: u32,
     #[serde(default = "legacy_sidebar_opacity")]
     pub sidebar_opacity: u32,
+    /// How much of the desktop a card on a glass page hides, together with the
+    /// window under it. See `crate::ui::card_veil`.
+    pub card_opacity: u32,
     // Retain the saved value for compatibility; native window blur is fixed.
     #[serde(default = "legacy_sidebar_blur")]
     pub sidebar_blur: u32,
-    /// The interface font: `system`, `sans` or `serif` (`natsu.uiFont`).
+    /// The interface font: `system`, `sans`, `serif` (`natsu.uiFont`), or the
+    /// name of a family. Versions that know only the three read `system`.
     pub ui_font: String,
     pub body_glass: bool,
     pub chat_background: Option<String>,
@@ -130,6 +134,8 @@ pub(crate) struct Preferences {
 pub(crate) const DARK_LIGHTNESS_DEFAULT: u32 = 25;
 pub(crate) const SIDEBAR_OPACITY_DEFAULT: u32 = 30;
 pub(crate) const SIDEBAR_BLUR_DEFAULT: u32 = 15;
+/// Clearer cards take small text below a contrast of 4.5 on a colorful desktop.
+pub(crate) const CARD_OPACITY_DEFAULT: u32 = 50;
 fn legacy_dark_lightness() -> u32 {
     9
 }
@@ -177,6 +183,7 @@ impl Default for Preferences {
             theme_saturation: 0,
             theme_dark_lightness: DARK_LIGHTNESS_DEFAULT,
             sidebar_opacity: SIDEBAR_OPACITY_DEFAULT,
+            card_opacity: CARD_OPACITY_DEFAULT,
             sidebar_blur: SIDEBAR_BLUR_DEFAULT,
             ui_font: "system".into(),
             body_glass: true,
@@ -299,6 +306,7 @@ impl Preferences {
         self.accent_color = d.accent_color;
         self.workspace_theme = d.workspace_theme;
         self.sidebar_opacity = d.sidebar_opacity;
+        self.card_opacity = d.card_opacity;
         self.sidebar_blur = d.sidebar_blur;
         self.theme_hue = d.theme_hue;
         self.theme_saturation = d.theme_saturation;
@@ -324,13 +332,15 @@ impl Preferences {
         ("serif", "Serif"),
     ];
 
-    /// The saved interface font, or `system` for anything unknown.
+    /// The saved interface font: one of `UI_FONTS`, a family Natsu UI knows by
+    /// name, or `system` for anything else.
     pub(crate) fn ui_font(&self) -> &str {
-        Self::UI_FONTS
-            .iter()
-            .map(|(value, _)| *value)
-            .find(|value| *value == self.ui_font)
-            .unwrap_or("system")
+        let generic = Self::UI_FONTS.iter().any(|(v, _)| *v == self.ui_font);
+        if generic || natsu_ui::Face::named(&self.ui_font).is_some() {
+            &self.ui_font
+        } else {
+            "system"
+        }
     }
 }
 
@@ -420,6 +430,18 @@ mod appearance_default_tests {
     }
 
     #[test]
+    fn card_opacity_is_independent_of_legacy_sidebar_values() {
+        let mut prefs: Preferences = serde_json::from_str(r#"{"sidebar_opacity":35}"#).unwrap();
+        assert_eq!(prefs.card_opacity, 50);
+        prefs.card_opacity = 72;
+        let mut reopened: Preferences =
+            serde_json::from_str(&serde_json::to_string(&prefs).unwrap()).unwrap();
+        assert_eq!((reopened.sidebar_opacity, reopened.card_opacity), (35, 72));
+        reopened.restore_appearance();
+        assert_eq!(reopened.card_opacity, 50);
+    }
+
+    #[test]
     fn interface_font_round_trips_and_restores_to_system() {
         let mut prefs = Preferences::default();
         assert_eq!(prefs.ui_font(), "system");
@@ -429,6 +451,8 @@ mod appearance_default_tests {
             let restored: Preferences = serde_json::from_str(&saved).unwrap();
             assert_eq!(restored.ui_font(), font);
         }
+        prefs.ui_font = "Noto Serif SC".into();
+        assert_eq!(prefs.ui_font(), "Noto Serif SC", "a face by name");
         prefs.ui_font = "comic".into();
         assert_eq!(prefs.ui_font(), "system", "unknown fonts fall back");
         prefs.ui_font = "serif".into();

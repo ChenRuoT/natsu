@@ -1,9 +1,12 @@
 //! Port of src/features/settings/ui/SettingsView.tsx and
 //! src/app/shell/SettingsRail.tsx: the Settings pages, their rail and the
 //! breadcrumb, search and actions the inset layout puts in its title bar.
+#[cfg(test)]
+mod appearance_tests;
 mod charts;
 mod data;
 mod keymap;
+mod kit;
 #[cfg(test)]
 mod layout_tests;
 mod management;
@@ -13,9 +16,10 @@ mod pages;
 mod palettes;
 pub(crate) mod plan_limits;
 mod preferences;
+mod preview;
 mod skill_document;
 pub(crate) mod usage_stats;
-pub(crate) use palettes::{PALETTES, palette};
+pub(crate) use palettes::{PALETTES, Palette, palette};
 pub(crate) mod widgets;
 #[cfg(test)]
 mod worktree_test_access;
@@ -31,9 +35,8 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, MouseButton,
-    MouseMoveEvent, Role, ScrollHandle, SharedString, Subscription, Task, Window, div, prelude::*,
-    px,
+    AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, Role, ScrollHandle,
+    SharedString, Subscription, Task, Window, div, prelude::*, px,
 };
 use natsu_core::i18n::tr;
 use std::{cell::RefCell, collections::HashMap, time::Duration};
@@ -148,12 +151,13 @@ pub(crate) enum SettingsEvent {
     DirectAccessChanged,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SliderKind {
     Hue,
     Saturation,
     DarkLightness,
     SidebarOpacity,
+    CardOpacity,
     BackgroundEmpty,
     BackgroundSession,
 }
@@ -164,6 +168,7 @@ impl SliderKind {
             SliderKind::Saturation => "saturation",
             SliderKind::DarkLightness => "dark-lightness",
             SliderKind::SidebarOpacity => "sidebar-opacity",
+            SliderKind::CardOpacity => "card-opacity",
             SliderKind::BackgroundEmpty => "background-empty",
             SliderKind::BackgroundSession => "background-session",
         }
@@ -174,6 +179,7 @@ impl SliderKind {
             SliderKind::Saturation => "Saturation",
             SliderKind::DarkLightness => "Dark-mode lightness",
             SliderKind::SidebarOpacity => "Sidebar opacity",
+            SliderKind::CardOpacity => "Card opacity",
             SliderKind::BackgroundEmpty => "Empty chat background visibility",
             SliderKind::BackgroundSession => "Session background visibility",
         })
@@ -183,7 +189,7 @@ impl SliderKind {
             SliderKind::Hue => (0, 360),
             SliderKind::Saturation => (0, 100),
             SliderKind::DarkLightness => (0, 30),
-            SliderKind::SidebarOpacity => (15, 100),
+            SliderKind::SidebarOpacity | SliderKind::CardOpacity => (15, 100),
             SliderKind::BackgroundEmpty | SliderKind::BackgroundSession => (5, 65),
         }
     }
@@ -193,6 +199,7 @@ impl SliderKind {
             SliderKind::Saturation => p.theme_saturation,
             SliderKind::DarkLightness => p.theme_dark_lightness,
             SliderKind::SidebarOpacity => p.sidebar_opacity,
+            SliderKind::CardOpacity => p.card_opacity,
             SliderKind::BackgroundEmpty => p.chat_background_empty,
             SliderKind::BackgroundSession => p.chat_background_session,
         }
@@ -203,6 +210,7 @@ impl SliderKind {
             SliderKind::Saturation => p.theme_saturation = value,
             SliderKind::DarkLightness => p.theme_dark_lightness = value,
             SliderKind::SidebarOpacity => p.sidebar_opacity = value,
+            SliderKind::CardOpacity => p.card_opacity = value,
             SliderKind::BackgroundEmpty => p.chat_background_empty = value,
             SliderKind::BackgroundSession => p.chat_background_session = value,
         }
@@ -221,8 +229,6 @@ pub(crate) struct SettingsView {
     pending_scroll: bool,
     _reveal: Option<Task<()>>,
     targets: RefCell<HashMap<&'static str, AnchorSlot>>,
-    slider_tracks: RefCell<HashMap<SliderKind, AnchorSlot>>,
-    slider_drag: Option<SliderKind>,
     select_open: Option<&'static str>,
     select_active: usize,
     select_focus: FocusHandle,
@@ -267,9 +273,12 @@ pub(crate) struct SettingsView {
     skill_surface: AnchorSlot,
     skill_filter: Entity<Input>,
     skill_query: String,
-    accent_custom: Entity<Input>,
-    accent_custom_open: bool,
-    accent_anchor: AnchorSlot,
+    /// The accent's code while it is being typed and not a color yet.
+    accent_draft: Option<SharedString>,
+    /// The typefaces to choose from, asked of the system once.
+    faces: Option<Vec<natsu_ui::Face>>,
+    /// Where the sample window stays while the settings it shows go by.
+    pin: std::rc::Rc<std::cell::Cell<preview::Pin>>,
     mobile: pages::MobileState,
     /// Settings › Statistics, made the first time it opens.
     usage_stats: Option<Entity<usage_stats::UsageStats>>,
@@ -309,11 +318,6 @@ impl SettingsView {
             input.set_font_size(12.);
             input
         });
-        let accent_custom = cx.new(|cx| {
-            let mut input = Input::field(tr("Custom accent color"), "#4da3f5", content(0.35), cx);
-            input.set_font_size(12.);
-            input
-        });
         let skill_filter = cx.new(|cx| {
             let mut input = Input::field(tr("Filter skills"), tr("Filter"), content(0.35), cx);
             input.set_font_size(12.);
@@ -350,12 +354,6 @@ impl SettingsView {
                 this.keybinding_query = input.read(cx).content.to_string();
                 cx.notify();
             }),
-            cx.subscribe(&accent_custom, |this, input, _: &input::Changed, cx| {
-                let text = input.read(cx).content.trim().to_owned();
-                if pages::parse_hex(&text).is_some() {
-                    this.update(cx, |p| p.accent_color = Some(text.to_lowercase()));
-                }
-            }),
         ];
         if let Some(center) = crate::accounts::get(cx) {
             subscriptions.push(cx.observe(&center, |_, _, cx| cx.notify()));
@@ -388,8 +386,6 @@ impl SettingsView {
             pending_scroll: false,
             _reveal: None,
             targets: Default::default(),
-            slider_tracks: Default::default(),
-            slider_drag: None,
             select_open: None,
             select_active: 0,
             select_focus: cx.focus_handle(),
@@ -431,9 +427,9 @@ impl SettingsView {
             skill_surface: AnchorSlot::default(),
             skill_filter,
             skill_query: String::new(),
-            accent_custom,
-            accent_custom_open: false,
-            accent_anchor: AnchorSlot::default(),
+            accent_draft: None,
+            faces: None,
+            pin: Default::default(),
             mobile: pages::MobileState::default(),
             usage_stats: None,
             plan_limits: None,
@@ -574,7 +570,7 @@ impl SettingsView {
         cx.notify();
     }
     fn restore_defaults(&mut self, cx: &mut Context<Self>) {
-        self.accent_custom_open = false;
+        self.accent_draft = None;
         self.update(cx, |p| p.restore_appearance());
         // onInsetLayout(INSET_LAYOUT_DEFAULT): React's default is the classic layout.
         cx.emit(SettingsEvent::NewLayout(false));
@@ -1097,7 +1093,12 @@ impl Render for SettingsView {
         }
         self.notification_window_state(window, cx);
         self.connections_window_state(window, cx);
-        let page = self.page(window, cx);
+        crate::ui::adopt(
+            &self.prefs,
+            !self.ctx.classic && !self.ctx.new_layout_boxy,
+            cx,
+        );
+        let page = self.page(cx);
         let narrow = self
             .scroll
             .bounds()
@@ -1122,19 +1123,6 @@ impl Render for SettingsView {
             .flex()
             .flex_col()
             .text_color(content(1.))
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                if let Some(kind) = this.slider_drag {
-                    if event.pressed_button == Some(MouseButton::Left) {
-                        this.slide(kind, event.position.x, cx);
-                    } else {
-                        this.slider_drag = None;
-                    }
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, _| this.slider_drag = None),
-            )
             .children(if self.section == Section::Skills {
                 page
             } else {

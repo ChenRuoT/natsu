@@ -17,17 +17,16 @@ mod statistics;
 pub(super) mod worktree_setup;
 mod worktrees;
 
-pub(super) use appearance::parse_hex;
 pub(crate) use appearance::{ACCENTS, swatch};
 pub(super) use connections::ConnectionsState;
 pub(crate) use keybindings::command_shortcut;
 pub(super) use mobile::MobileState;
 
 use super::{Section, SettingsView};
-use gpui::{AnyElement, Context, Window};
+use gpui::{AnyElement, Context};
 
 impl SettingsView {
-    pub(super) fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn page(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         match self.section {
             Section::General => self.general_page(cx),
             Section::Statistics => self.statistics_page(cx),
@@ -39,7 +38,7 @@ impl SettingsView {
                 page.extend(self.mobile_page(cx));
                 page
             }
-            Section::Appearance => self.appearance_page(window, cx),
+            Section::Appearance => self.appearance_page(cx),
             Section::Keybindings => self.keybindings_page(cx),
             Section::Chat => self.chat_page(cx),
             Section::Providers => self.providers_page(cx),
