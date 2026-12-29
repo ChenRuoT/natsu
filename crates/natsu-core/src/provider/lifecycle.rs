@@ -91,6 +91,37 @@ impl Protocol {
         Ok(events)
     }
 
+    /// Stop a single Claude background task without interrupting the turn.
+    /// Once Claude acknowledges the stopped task, `lifecycle_tick` closes the
+    /// turn normally if no background tasks remain.
+    pub(super) fn stop_background_task(
+        &mut self,
+        task_id: &str,
+        stdin: &mut impl Write,
+    ) -> Result<(), String> {
+        if self.request.kind != Kind::Claude {
+            return Ok(());
+        }
+        if !self.activities.claude_background.contains_key(task_id) {
+            return Ok(());
+        }
+        let request_id = format!(
+            "native-stop-task-{}",
+            CONTROL_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        );
+        write_json(
+            stdin,
+            json!({
+                "type": "control_request",
+                "request_id": request_id,
+                "request": {
+                    "subtype": "stop_task",
+                    "task_id": task_id,
+                }
+            }),
+        )
+    }
+
     /// A user Stop uses the provider's cancellation API before transport teardown.
     /// Returns whether there is an active request whose acknowledgement can settle.
     pub(super) fn interrupt(&mut self, stdin: &mut impl Write) -> Result<bool, String> {

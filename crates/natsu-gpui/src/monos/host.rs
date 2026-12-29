@@ -507,7 +507,9 @@ impl Monos {
                     }
                     self.save(cx);
                     if action == "sessions.stop" {
-                        view.update(cx, |v, cx| v.stop_if_busy(cx));
+                        view.update(cx, |v, cx| {
+                            v.stop_if_busy(natsu_core::agent::StopReason::Agent, cx)
+                        });
                     } else {
                         let delete = action == "sessions.delete";
                         let owner = self.owner.clone();

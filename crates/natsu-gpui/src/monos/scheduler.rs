@@ -1412,7 +1412,9 @@ impl Monos {
             if let Some(run) = self.running.get_mut(&id) {
                 run.failure = Some("Habit timed out while waiting for work or an answer".into());
                 run.mailbox.clear();
-                run.view.update(cx, |v, cx| v.mono_stop(cx));
+                run.view.update(cx, |v, cx| {
+                    v.mono_stop(natsu_core::agent::StopReason::HabitTimeout, cx)
+                });
             }
             let children = self
                 .roster
@@ -1430,7 +1432,9 @@ impl Monos {
             if let Some(owner) = self.owner.upgrade() {
                 for child in children {
                     if let Some(view) = owner.read(cx).mono_session_entity(child) {
-                        view.update(cx, |v, cx| v.stop_if_busy(cx));
+                        view.update(cx, |v, cx| {
+                            v.stop_if_busy(natsu_core::agent::StopReason::HabitTimeout, cx)
+                        });
                     }
                 }
             }

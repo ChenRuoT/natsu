@@ -217,12 +217,69 @@ mod tests {
             let turns = store.agent_settings(id).unwrap().unwrap_or_default().turns;
             assert_eq!(
                 turn_end(&rows, &turns),
-                TurnEnd::Stopped,
+                TurnEnd::Stopped(None),
                 "shared: {shared}"
             );
             assert_eq!(
                 completion_report(&rows, turn_end(&rows, &turns), None, 12000),
                 format!("(its latest turn did not finish: it was stopped. This is the last message it wrote, not a final answer:)\n\n{progress}")
+            );
+
+            // With a recorded StopReason, both nativeStopped and nativeStopReason survive reload.
+            let id_with_reason = {
+                let mut store = open(&path);
+                let session = store.create("claude", "/tmp").unwrap();
+                store
+                    .write_rows(
+                        session.id,
+                        0,
+                        &[
+                            crate::transcript::Row {
+                                role: "user".into(),
+                                text: "Run habit".into(),
+                                first: true,
+                                sent_at: Some(1),
+                                delivered: false,
+                            },
+                            crate::transcript::Row {
+                                role: "assistant".into(),
+                                text: progress.into(),
+                                first: true,
+                                sent_at: Some(2),
+                                delivered: false,
+                            },
+                        ],
+                    )
+                    .unwrap();
+                let mut settings = crate::agent::Settings::default();
+                settings.turns.insert(
+                    1,
+                    crate::agent::TurnInfo {
+                        started_at: Some(1),
+                        duration_known: true,
+                        stopped: true,
+                        stop_reason: Some(crate::agent::StopReason::HabitTimeout),
+                        ..Default::default()
+                    },
+                );
+                store.save_agent_settings(session.id, &settings).unwrap();
+                session.id
+            };
+            let store = open(&path);
+            let rows = store.load(id_with_reason).unwrap().rows;
+            let turns = store
+                .agent_settings(id_with_reason)
+                .unwrap()
+                .unwrap_or_default()
+                .turns;
+            assert_eq!(
+                turn_end(&rows, &turns),
+                TurnEnd::Stopped(Some(crate::agent::StopReason::HabitTimeout)),
+                "shared: {shared}"
+            );
+            assert_eq!(
+                completion_report(&rows, turn_end(&rows, &turns), None, 12000),
+                format!("(its latest turn did not finish: it was stopped by a habit timeout. This is the last message it wrote, not a final answer:)\n\n{progress}")
             );
         }
         let _ = std::fs::remove_dir_all(dir);

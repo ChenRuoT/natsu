@@ -327,15 +327,22 @@ impl Conversation {
     }
 
     /// Names the running turn, so a phone's Stop can't end the next one.
+    /// Returns `None` while yielded (only background tasks remain) so the phone
+    /// does not offer a reply Stop that would silently end background tasks.
     pub(crate) fn mobile_run_id(&self) -> Option<String> {
-        self.busy
+        self.responding()
             .then(|| format!("{}:{}", self.run_key, self.submission_generation))
     }
 
     /// Stops the turn, or only the one `run_id` names when the phone says.
+    /// Ignores cancellation while yielded so a phone's cancel never silently
+    /// ends background tasks after the answer has finished.
     pub(crate) fn mobile_stop(&mut self, run_id: Option<&str>, cx: &mut Context<Self>) {
+        if !self.responding() {
+            return;
+        }
         if run_id.is_none_or(|id| self.mobile_run_id().as_deref() == Some(id)) {
-            self.stop_if_busy(cx);
+            self.stop(natsu_core::agent::StopReason::Phone, cx);
         }
     }
 

@@ -173,6 +173,56 @@ pub struct MonoContext {
     pub root: std::path::PathBuf,
     pub executable: std::path::PathBuf,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StopReason {
+    Composer,
+    Escape,
+    Resources,
+    Phone,
+    Agent,
+    HabitTimeout,
+    Account,
+    ProviderSwitch,
+    ChatRemoved,
+    Orchestration,
+    Swarm,
+    #[serde(other)]
+    Unknown,
+}
+impl StopReason {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Composer => "composer",
+            Self::Escape => "escape",
+            Self::Resources => "resources",
+            Self::Phone => "phone",
+            Self::Agent => "agent",
+            Self::HabitTimeout => "habit-timeout",
+            Self::Account => "account",
+            Self::ProviderSwitch => "provider-switch",
+            Self::ChatRemoved => "chat-removed",
+            Self::Orchestration => "orchestration",
+            Self::Swarm => "swarm",
+            Self::Unknown => "unknown",
+        }
+    }
+    pub fn report_phrase(self) -> &'static str {
+        match self {
+            Self::Composer | Self::Escape => "it was stopped by the user",
+            Self::Resources => "it was stopped from the resource panel",
+            Self::Phone => "it was stopped from a paired phone",
+            Self::Agent => "it was stopped by another agent",
+            Self::HabitTimeout => "it was stopped by a habit timeout",
+            Self::Account => "it was stopped because the provider account became unavailable",
+            Self::ProviderSwitch => "it was stopped for a provider switch",
+            Self::ChatRemoved => "it was stopped because the chat was archived or removed",
+            Self::Orchestration => "it was stopped by orchestration",
+            Self::Swarm => "it was stopped by swarm",
+            Self::Unknown => "it was stopped",
+        }
+    }
+}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TurnInfo {
@@ -203,6 +253,9 @@ pub struct TurnInfo {
     /// row, so completion reports read this after a reload or restart.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub stopped: bool,
+    /// What requested the stop, when recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<StopReason>,
 }
 impl TurnInfo {
     pub fn has_duration(&self) -> bool {
@@ -330,6 +383,8 @@ pub enum Decision {
     KeepOpen,
     /// Not an answer: a line for the chat, such as which phone decided.
     Note(String),
+    /// Stop a single background task by its provider task_id without interrupting the turn.
+    StopTask(String),
 }
 impl Decision {
     /// The chat line a [`Decision::Note`] becomes.

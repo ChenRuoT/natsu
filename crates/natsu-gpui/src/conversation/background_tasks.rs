@@ -13,6 +13,7 @@ const LIVE: u32 = 0x4ade80;
 #[derive(Default)]
 pub(super) struct BackgroundTasks {
     pub tasks: Vec<BackgroundTask>,
+    pub stopping: std::collections::HashSet<String>,
     pub collapsed: bool,
     pub motion: composer_shelf::Motion,
 }
@@ -27,12 +28,43 @@ impl Conversation {
                     .insert(&task.id, self.background.tasks.is_empty(), animate);
             }
         }
+        self.background
+            .stopping
+            .retain(|id| tasks.iter().any(|task| task.id == *id));
         self.background.tasks = tasks;
         cx.notify();
     }
 
     pub(super) fn clear_background(&mut self) {
         self.background.tasks.clear();
+        self.background.stopping.clear();
+    }
+
+    pub(super) fn stop_background_task(&mut self, task_id: String, cx: &mut Context<Self>) {
+        if !self.background.tasks.iter().any(|task| task.id == task_id)
+            || !self.background.stopping.insert(task_id.clone())
+        {
+            return;
+        }
+        if let Some(controls) = &self.controls {
+            let _ = controls.send(Control {
+                id: task_id.clone(),
+                decision: Decision::StopTask(task_id),
+            });
+        }
+        cx.notify();
+    }
+
+    pub(super) fn stop_all_background_tasks(&mut self, cx: &mut Context<Self>) {
+        let ids: Vec<String> = self
+            .background
+            .tasks
+            .iter()
+            .map(|task| task.id.clone())
+            .collect();
+        for id in ids {
+            self.stop_background_task(id, cx);
+        }
     }
 
     pub(super) fn background_shelf(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -117,9 +149,38 @@ impl Conversation {
                         tr_fmt("{agent} continues when they finish", &[("agent", &agent)])
                     }),
             )
-            .when_some(single, |d, task| d.child(live_clock(task)))
+            .when_some(single, |d, task| {
+                let stopping = self.background.stopping.contains(&task.id);
+                let task_id = task.id.clone();
+                let label = tr("Stop background task");
+                d.child(live_clock(task)).child(stop_task_button(
+                    SharedString::from(format!("background-stop-{}", task.id)),
+                    format!("background-stop-{}", task.id),
+                    tr("Stop"),
+                    label,
+                    stopping,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.stop_background_task(task_id.clone(), cx);
+                    }),
+                ))
+            })
             .when(collapsible, |d| {
-                d.child(
+                let all_stopping = tasks
+                    .iter()
+                    .all(|task| self.background.stopping.contains(&task.id));
+                d.child(stop_task_button(
+                    SharedString::from("background-tasks-stop-all"),
+                    "background-tasks-stop-all".into(),
+                    tr("Stop all"),
+                    tr("Stop all background tasks"),
+                    all_stopping,
+                    cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.stop_all_background_tasks(cx);
+                    }),
+                ))
+                .child(
                     div()
                         .size(px(20.))
                         .flex_shrink_0()
@@ -144,7 +205,8 @@ impl Conversation {
             .max_h(px(ROW_HEIGHT * VISIBLE_ROWS))
             .overflow_y_scroll()
             .children(tasks.iter().map(|task| {
-                let row = background_row(task);
+                let stopping = self.background.stopping.contains(&task.id);
+                let row = background_row(task, stopping, cx);
                 self.background.motion.row(&task.id, row, row_width, window)
             }));
         let card = composer_shelf::card("background-tasks-card", self.classic_layout)
@@ -159,7 +221,16 @@ impl Conversation {
     }
 }
 
-fn background_row(task: &BackgroundTask) -> gpui::Stateful<gpui::Div> {
+fn background_row(
+    task: &BackgroundTask,
+    stopping: bool,
+    cx: &mut Context<Conversation>,
+) -> gpui::Stateful<gpui::Div> {
+    let task_id = task.id.clone();
+    let stop_aria = tr_fmt(
+        "Stop background task: {description}",
+        &[("description", &task.description)],
+    );
     div()
         .id(SharedString::from(format!("background-{}", task.id)))
         .debug_selector({
@@ -213,6 +284,48 @@ fn background_row(task: &BackgroundTask) -> gpui::Stateful<gpui::Div> {
                 }),
         )
         .child(live_clock(task))
+        .child(stop_task_button(
+            SharedString::from(format!("background-stop-{}", task.id)),
+            format!("background-stop-{}", task.id),
+            tr("Stop"),
+            stop_aria,
+            stopping,
+            cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.stop_background_task(task_id.clone(), cx);
+            }),
+        ))
+}
+
+fn stop_task_button(
+    id: SharedString,
+    selector: String,
+    label: impl Into<SharedString>,
+    aria_label: impl Into<SharedString>,
+    stopping: bool,
+    on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .debug_selector(move || selector.clone())
+        .role(Role::Button)
+        .aria_label(aria_label.into())
+        .h(px(22.))
+        .px(px(7.))
+        .flex_shrink_0()
+        .rounded_md()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .text_size(px(11.))
+        .text_color(content(if stopping { 0.3 } else { 0.55 }))
+        .when(!stopping, |d| {
+            d.cursor_pointer()
+                .hover(|s| s.bg(content(0.08)).text_color(content(0.9)))
+                .on_click(on_click)
+        })
+        .child(icon("square", 9.))
+        .child(label.into())
 }
 
 /// Elapsed time beside a breathing green dot.
@@ -347,7 +460,7 @@ mod tests {
                     view.follow_ups.state.messages[0].steer,
                     "a message must not wait behind a server that never ends"
                 );
-                view.stop(cx);
+                view.stop(natsu_core::agent::StopReason::Composer, cx);
                 assert!(view.background.tasks.is_empty());
             })
             .unwrap();
@@ -429,5 +542,141 @@ mod tests {
             shelf.bottom() <= composer.top() + px(16.),
             "background shelf should sit above the Mono composer"
         );
+    }
+
+    #[gpui::test]
+    fn yielded_turn_decouples_escape_and_mobile_stop_while_card_stops_individual_or_all_tasks(
+        cx: &mut TestAppContext,
+    ) {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let summary = store.create("claude", "/tmp").unwrap();
+        let (controls_tx, controls_rx) = std::sync::mpsc::channel();
+        let window = cx.update(|cx| {
+            input::bind(cx);
+            cx.set_reduce_motion(true);
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    let mut view = Conversation::new(summary, Arc::new(Mutex::new(store)), cx);
+                    view.loaded = true;
+                    view.summary.has_messages = true;
+                    view.busy = true;
+                    view.yielded = true;
+                    view.controls = Some(controls_tx);
+                    view.set_background(vec![task("dev", false), task("review", true)], cx);
+                    view
+                })
+            })
+            .unwrap()
+        });
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        visual.refresh().unwrap();
+
+        window
+            .update(visual, |view, _, cx| {
+                // While yielded, the conversation is no longer actively responding.
+                assert!(!view.responding());
+                assert_eq!(view.mobile_run_id(), None);
+
+                // Escape and mobile cancel must not terminate background tasks while yielded.
+                view.stop_if_responding(natsu_core::agent::StopReason::Escape, cx);
+                view.mobile_stop(None, cx);
+                assert!(
+                    view.busy,
+                    "yielded turn must stay open after Escape/mobile cancel"
+                );
+                assert!(!view.stopping);
+                assert_eq!(view.background.tasks.len(), 2);
+            })
+            .unwrap();
+
+        // Clicking a single task's Stop button sends Decision::StopTask for only that task
+        // without collapsing the card or stopping the turn.
+        let stop_dev = visual
+            .debug_bounds("background-stop-dev")
+            .expect("per-task stop button should render");
+        visual.simulate_click(stop_dev.center(), Default::default());
+        visual.refresh().unwrap();
+        let control = controls_rx.try_recv().expect("StopTask should be sent");
+        assert!(matches!(control.decision, Decision::StopTask(ref id) if id == "dev"));
+        assert!(controls_rx.try_recv().is_err());
+        assert!(
+            visual.debug_bounds("background-task-review").is_some(),
+            "clicking per-task stop must not collapse the card"
+        );
+
+        // Clicking Stop all sends Decision::StopTask for the remaining unstopped task
+        // without collapsing the card.
+        let stop_all = visual
+            .debug_bounds("background-tasks-stop-all")
+            .expect("stop-all button should render in multi-task header");
+        visual.simulate_click(stop_all.center(), Default::default());
+        visual.refresh().unwrap();
+        let control = controls_rx
+            .try_recv()
+            .expect("remaining task StopTask should be sent");
+        assert!(matches!(control.decision, Decision::StopTask(ref id) if id == "review"));
+        assert!(controls_rx.try_recv().is_err());
+        assert!(
+            visual.debug_bounds("background-task-review").is_some(),
+            "clicking Stop all must not toggle collapse"
+        );
+
+        // When actively responding (not yielded), Escape still stops the turn with StopReason::Escape.
+        window
+            .update(visual, |view, _, cx| {
+                view.yielded = false;
+                assert!(view.responding());
+                assert!(view.mobile_run_id().is_some());
+                view.stop_if_responding(natsu_core::agent::StopReason::Escape, cx);
+                assert!(view.stopping);
+                assert!(!view.busy);
+                assert_eq!(
+                    *view.stop_reason.lock().unwrap(),
+                    Some(natsu_core::agent::StopReason::Escape)
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn single_background_task_header_stop_button_sends_stop_task(cx: &mut TestAppContext) {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let summary = store.create("claude", "/tmp").unwrap();
+        let (controls_tx, controls_rx) = std::sync::mpsc::channel();
+        let window = cx.update(|cx| {
+            cx.set_reduce_motion(true);
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    let mut view = Conversation::new(summary, Arc::new(Mutex::new(store)), cx);
+                    view.loaded = true;
+                    view.summary.has_messages = true;
+                    view.busy = true;
+                    view.yielded = true;
+                    view.controls = Some(controls_tx);
+                    view.set_background(vec![task("solo", false)], cx);
+                    view
+                })
+            })
+            .unwrap()
+        });
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        visual.refresh().unwrap();
+
+        let stop_solo = visual
+            .debug_bounds("background-stop-solo")
+            .expect("single-task header stop button should render");
+        visual.simulate_click(stop_solo.center(), Default::default());
+        visual.refresh().unwrap();
+        let control = controls_rx.try_recv().expect("StopTask should be sent");
+        assert!(matches!(control.decision, Decision::StopTask(ref id) if id == "solo"));
+        window
+            .update(visual, |view, _, _| {
+                assert!(
+                    view.busy,
+                    "stopping a single background task must not cancel the turn"
+                );
+                assert!(!view.stopping);
+            })
+            .unwrap();
     }
 }

@@ -1102,4 +1102,57 @@ mod tests {
         .unwrap();
         assert_eq!(tick(&mut p), Some(Vec::new()));
     }
+
+    #[test]
+    fn stop_background_task_sends_stop_task_control_and_closes_when_empty() {
+        let mut p = protocol(Kind::Claude);
+        p.frame(json!({"type":"system","subtype":"task_started","task_id":"dev","description":"Start dev server","task_type":"local_bash","is_backgrounded":true}), &mut Vec::new()).unwrap();
+        p.frame(json!({"type":"system","subtype":"task_started","task_id":"watch","description":"Watch tests","task_type":"local_bash","is_backgrounded":true}), &mut Vec::new()).unwrap();
+        p.frame(
+            json!({"type":"result","result":"Running both."}),
+            &mut Vec::new(),
+        )
+        .unwrap();
+
+        // Unknown task ID writes nothing.
+        let mut unknown = Vec::new();
+        p.stop_background_task("missing", &mut unknown).unwrap();
+        assert!(unknown.is_empty());
+
+        // Stopping one background task writes a targeted stop_task control_request.
+        let mut stdin = Vec::new();
+        p.stop_background_task("dev", &mut stdin).unwrap();
+        let line: Value = serde_json::from_slice(&stdin).unwrap();
+        assert_eq!(line["type"], "control_request");
+        assert_eq!(line["request"]["subtype"], "stop_task");
+        assert_eq!(line["request"]["task_id"], "dev");
+        assert!(line["request_id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("native-stop-task-")));
+
+        // Once Claude notifies that "dev" stopped, "watch" still keeps the turn open.
+        p.frame(
+            json!({"type":"system","subtype":"task_notification","task_id":"dev","status":"stopped"}),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        let events = p.lifecycle_tick(Instant::now(), &mut Vec::new()).unwrap();
+        assert!(!events.contains(&Event::Done));
+
+        // Stopping the remaining task and receiving its notification lets lifecycle_tick emit Done.
+        let mut stdin2 = Vec::new();
+        p.stop_background_task("watch", &mut stdin2).unwrap();
+        let line2: Value = serde_json::from_slice(&stdin2).unwrap();
+        assert_eq!(line2["request"]["subtype"], "stop_task");
+        assert_eq!(line2["request"]["task_id"], "watch");
+        p.frame(
+            json!({"type":"system","subtype":"task_notification","task_id":"watch","status":"stopped"}),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        // Expire the 15s resume grace window so lifecycle_tick closes the turn.
+        p.claude_resume_at = None;
+        let events = p.lifecycle_tick(Instant::now(), &mut Vec::new()).unwrap();
+        assert!(events.contains(&Event::Done));
+    }
 }

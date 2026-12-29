@@ -245,7 +245,9 @@ impl Monos {
     /// Starts the Mono's chat afresh, once confirmed here or on the phone.
     pub(super) fn clear_conversation(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(view) = self.chats.remove(id) {
-            view.update(cx, |v, cx| v.mono_stop(cx));
+            view.update(cx, |v, cx| {
+                v.mono_stop(natsu_core::agent::StopReason::ChatRemoved, cx)
+            });
         }
         if let Some(mono) = self.roster.get_mut(id) {
             mono.session_id = None;
@@ -281,10 +283,14 @@ impl Monos {
     /// Takes the Mono off the roster, once confirmed here or on the phone.
     pub(super) fn remove_mono(&mut self, id: &str, cx: &mut Context<Self>) {
         if let Some(view) = self.chats.remove(id) {
-            view.update(cx, |v, cx| v.mono_stop(cx));
+            view.update(cx, |v, cx| {
+                v.mono_stop(natsu_core::agent::StopReason::ChatRemoved, cx)
+            });
         }
         for run in self.running.values().filter(|r| r.mono == id) {
-            run.view.update(cx, |v, cx| v.mono_stop(cx));
+            run.view.update(cx, |v, cx| {
+                v.mono_stop(natsu_core::agent::StopReason::ChatRemoved, cx)
+            });
         }
         self.roster.monos.retain(|m| m.id != id);
         self.panel_views.remove(id);

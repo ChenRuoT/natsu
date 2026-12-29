@@ -211,7 +211,9 @@ impl Monos {
             .chain(self.running.values().map(|r| &r.view))
             .find(|v| v.read(cx).summary.id == id)
         {
-            view.update(cx, |v, cx| v.stop_if_busy(cx));
+            view.update(cx, |v, cx| {
+                v.stop_if_busy(natsu_core::agent::StopReason::Resources, cx)
+            });
         }
     }
     pub(crate) fn bind_window(&mut self, window: &Window, cx: &mut Context<Self>) {

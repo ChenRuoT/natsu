@@ -70,11 +70,11 @@ impl Conversation {
     }
     pub(crate) fn stop_app_session(&mut self, cx: &mut Context<Self>) {
         if self.needs_history_restore() {
-            self.stop_if_busy(cx);
+            self.stop_if_busy(natsu_core::agent::StopReason::Agent, cx);
             self.defer_history_action(|this, cx| this.stop_app_session(cx), cx);
             return;
         }
-        self.stop_if_busy(cx);
+        self.stop_if_busy(natsu_core::agent::StopReason::Agent, cx);
         self.follow_ups.state.paused = true;
         self.follow_ups.ready = false;
         self.follow_ups.requested = None;
@@ -206,7 +206,7 @@ impl Conversation {
             return false;
         }
         if self.settings.pending_provider_switch.is_some() && self.busy {
-            self.stop(cx);
+            self.stop(natsu_core::agent::StopReason::ProviderSwitch, cx);
         }
         if self.stopping
             || !self.loaded
@@ -312,8 +312,12 @@ impl Conversation {
     pub(crate) fn mono_model_label(&self) -> SharedString {
         self.model_label()
     }
-    pub(crate) fn mono_stop(&mut self, cx: &mut Context<Self>) {
-        self.stop_if_busy(cx);
+    pub(crate) fn mono_stop(
+        &mut self,
+        reason: natsu_core::agent::StopReason,
+        cx: &mut Context<Self>,
+    ) {
+        self.stop_if_busy(reason, cx);
     }
     pub(crate) fn mono_post(
         &mut self,

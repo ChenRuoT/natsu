@@ -361,7 +361,7 @@ impl Conversation {
     }
     pub(crate) fn account_unavailable(&mut self, cx: &mut Context<Self>) {
         self.dismiss_model_pickers(cx);
-        self.stop_if_busy(cx);
+        self.stop_if_busy(natsu_core::agent::StopReason::Account, cx);
         self.follow_ups.state.paused = true;
         self.follow_ups.requested = None;
         self.save_follow_ups(cx);

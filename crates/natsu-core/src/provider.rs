@@ -1879,6 +1879,8 @@ fn run_operation(
                                 Ok(events) => pending.extend(events),
                                 Err(error) => pending.push(Event::FollowUpFailed { id, error }),
                             }
+                        } else if let Decision::StopTask(task_id) = control.decision {
+                            protocol.stop_background_task(&task_id, &mut stdin)?;
                         } else {
                             protocol.respond(control, &mut stdin)?;
                         }
