@@ -674,29 +674,15 @@ impl SettingsView {
                     .map(|d| if in_title_bar { d.pr_4() } else { d.pr_2() })
                     .when(self.section == Section::Appearance, |d| {
                         d.child(
-                            div()
-                                .id("restore-defaults")
-                                .role(Role::Button)
-                                .aria_label(tr("Restore defaults"))
-                                .flex()
-                                .flex_shrink_0()
-                                .items_center()
-                                .gap(px(6.))
-                                .rounded_md()
-                                .px_2()
-                                .py_1()
-                                .text_size(px(12.))
-                                .line_height(px(16.))
-                                .text_color(content(0.5))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
-                                .child(
-                                    icon("rotate-ccw", 14.)
-                                        .text_color(gpui::transparent_black())
-                                        .map(|i| i.text_color(content(0.5))),
-                                )
-                                .child(tr("Restore defaults"))
-                                .on_click(cx.listener(|this, _, _, cx| this.restore_defaults(cx))),
+                            widgets::secondary_button(
+                                "restore-defaults",
+                                tr("Restore defaults"),
+                                false,
+                                false,
+                            )
+                            .ghost()
+                            .icon(natsu_ui::Icon::custom("rotate-ccw"))
+                            .on_click(cx.listener(|this, _, _, cx| this.restore_defaults(cx))),
                         )
                     })
                     .children(search),
@@ -767,25 +753,22 @@ impl SettingsView {
                     .child(div().min_w_0().flex_1().child(self.search.clone()))
                     .when(!self.search_query.is_empty(), |d| {
                         d.child(
-                            div()
-                                .id("clear-settings-search")
-                                .role(Role::Button)
-                                .aria_label(tr("Clear settings search"))
-                                .size_4()
-                                .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded_sm()
-                                .cursor_pointer()
-                                .child(icon("x", 12.).text_color(content(0.45)))
-                                .on_click(cx.listener(|this, _, window, cx| {
+                            widgets::icon_action(
+                                "clear-settings-search",
+                                tr("Clear settings search"),
+                                "x",
+                                false,
+                            )
+                            .compact()
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
                                     this.search
                                         .update(cx, |i, cx| i.set_text(String::new(), cx));
                                     this.search_query.clear();
                                     window.focus(&this.search.focus_handle(cx), cx);
                                     cx.notify();
-                                })),
+                                },
+                            )),
                         )
                     }),
             )

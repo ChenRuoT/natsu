@@ -76,7 +76,6 @@ impl SettingsView {
                             false,
                             false,
                         )
-                        .child(tr("Unarchive"))
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(SettingsEvent::Archive(id, false))
                         })),
@@ -88,7 +87,6 @@ impl SettingsView {
                             true,
                             false,
                         )
-                        .child(tr("Delete"))
                         .on_click(
                             cx.listener(move |_, _, _, cx| cx.emit(SettingsEvent::Delete(id))),
                         ),
@@ -140,7 +138,6 @@ impl SettingsView {
                             false,
                             false,
                         )
-                        .child(tr("Unarchive"))
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(SettingsEvent::UnarchiveProject(unarchive.clone()))
                         })),
@@ -152,7 +149,6 @@ impl SettingsView {
                             true,
                             false,
                         )
-                        .child(tr("Delete"))
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(SettingsEvent::DeleteProject(delete.clone()))
                         })),

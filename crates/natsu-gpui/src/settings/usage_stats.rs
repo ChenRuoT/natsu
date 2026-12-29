@@ -624,22 +624,15 @@ impl Render for UsageStats {
                 .text_color(content(0.7))
                 .child(tr_fmt("Could not load usage. {error}", &[("error", error)]))
                 .child(
-                    div()
-                        .id("usage-retry")
-                        .role(Role::Button)
-                        .aria_label(tr("Retry"))
-                        .px_2p5()
-                        .py_1()
-                        .rounded_md()
-                        .bg(content(0.08))
-                        .text_size(px(12.))
-                        .text_color(content(0.9))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(content(0.14)))
-                        .child(tr("Retry"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.load(retry_missing_rates, cx);
-                        })),
+                    crate::settings::widgets::secondary_button(
+                        "usage-retry",
+                        tr("Retry"),
+                        false,
+                        false,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.load(retry_missing_rates, cx);
+                    })),
                 )
                 .into_any_element()
         } else if self.rows.is_none() {

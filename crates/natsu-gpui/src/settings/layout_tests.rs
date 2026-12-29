@@ -121,12 +121,10 @@ fn skills_document_has_its_own_full_height_pane_and_compact_actions(cx: &mut Tes
     ] {
         assert_eq!(
             visual.debug_bounds(id).unwrap().size,
-            size(px(20.), px(20.))
+            size(px(24.), px(24.))
         );
     }
-    let source = visual
-        .debug_bounds("settings-skill-document-source")
-        .unwrap();
+    let source = visual.debug_bounds("Source").unwrap();
     assert!(source.size.width < px(100.));
     visual.simulate_click(source.center(), Default::default());
     visual.run_until_parked();

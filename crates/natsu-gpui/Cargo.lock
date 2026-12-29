@@ -4042,8 +4042,8 @@ dependencies = [
 
 [[package]]
 name = "natsu-ui"
-version = "0.5.1"
-source = "git+https://github.com/ChenRuoT/natsu-ui?rev=7ad205a02f477c6cca30b6563b8014b82e285f77#7ad205a02f477c6cca30b6563b8014b82e285f77"
+version = "0.5.2"
+source = "git+https://github.com/ChenRuoT/natsu-ui?rev=6d0515e84d28435fab925c9e9ef85f5982d83fc0#6d0515e84d28435fab925c9e9ef85f5982d83fc0"
 dependencies = [
  "anyhow",
  "gpui-pre",

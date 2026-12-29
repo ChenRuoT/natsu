@@ -1,5 +1,5 @@
 //! React Settings forms and their asynchronous actions.
-use super::widgets::{note, secondary_button};
+use super::widgets::{icon_action, note, secondary_button};
 use super::*;
 use gpui::MouseButton;
 use natsu_core::i18n::{tr, tr_fmt};
@@ -372,7 +372,7 @@ impl SettingsView {
                         .into_any_element(),
                 );
                 if editing {
-                    rows.push(form_field("CLI path", name, 32.));
+                    rows.push(form_field("CLI path", name));
                     rows.push(note(tr("Enter the absolute path to the CLI executable. Changes apply after restarting Natsu.")));
                 } else {
                     rows.push(
@@ -489,12 +489,12 @@ impl SettingsView {
                         ))
                         .into_any_element(),
                 );
-                rows.push(form_field("Name (optional with mcpServers)", name, 32.));
-                rows.push(form_field("JSON configuration", body, 140.));
+                rows.push(form_field("Name (optional with mcpServers)", name));
+                rows.push(form_field("JSON configuration", body));
                 rows.push(note(tr("Paste one entry from an mcpServers block, or a single server object with a name above.")));
             }
             Target::Skill => {
-                rows.push(form_field("Skill name", name, 32.));
+                rows.push(form_field("Skill name", name));
                 rows.push(self.segmented(
                     "skill-scope",
                     tr("Skill scope"),
@@ -561,7 +561,7 @@ impl SettingsView {
                         ),
                     );
                 } else {
-                    rows.push(form_field("New branch name", name, 36.));
+                    rows.push(form_field("New branch name", name));
                     let mut options = vec![("HEAD".into(), tr("Current commit").into(), None)];
                     options.extend(self.discovery.worktrees.branches.iter().map(|b| {
                         let label = b
@@ -724,7 +724,7 @@ impl SettingsView {
                     actions =
                         actions.child(
                             secondary_button("retry-cli", tr("Retry CLI inspection"), false, busy)
-                                .child(tr("Retry"))
+                                .text(tr("Retry"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.inspect_cli(kind, false, cx)
                                 })),
@@ -743,7 +743,7 @@ impl SettingsView {
                             false,
                             path.is_none(),
                         )
-                        .child(tr("Open location"))
+                        .text(tr("Open location"))
                         .on_click(move |_, _, cx| {
                             if let Some(path) = &path {
                                 cx.reveal_path(path);
@@ -752,7 +752,7 @@ impl SettingsView {
                     )
                     .child(
                         secondary_button("edit-cli", tr("Edit CLI path"), false, busy)
-                            .child(tr("Edit path"))
+                            .text(tr("Edit path"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if let Some(e) = &mut this.management {
                                     e.editing = true;
@@ -771,7 +771,6 @@ impl SettingsView {
             } else if self.prefs.binary_paths.contains_key(kind.id()) {
                 actions = actions.child(
                     secondary_button("auto-cli", tr("Use auto-detected path"), false, busy)
-                        .child(tr("Use auto-detected path"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(e) = &mut this.management {
                                 e.name.update(cx, |i, cx| i.set_text(String::new(), cx));
@@ -852,7 +851,6 @@ impl SettingsView {
                     busy,
                 )
                 .debug_selector(|| "allow-and-create-worktree".into())
-                .child(tr("Allow and create"))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     // Without a name nothing is created, so nothing is allowed.
                     if this
@@ -970,17 +968,12 @@ impl SettingsView {
                             .gap_3()
                             .child(title)
                             .child(
-                                secondary_button(
+                                icon_action(
                                     "close-management",
                                     tr("Close dialog"),
-                                    false,
+                                    "x",
                                     self.management.as_ref().is_some_and(|e| e.busy),
                                 )
-                                .border_0()
-                                .size_6()
-                                .p_0()
-                                .justify_center()
-                                .child(icon("x", 14.))
                                 .on_click(cx.listener(
                                     |this, _, window, cx| this.close_management(window, cx),
                                 )),
@@ -999,7 +992,7 @@ fn scopes(provider: &str) -> &'static [&'static str] {
     }
 }
 /// `label` is the English key; it is translated here, and compared as English.
-fn form_field(label: &'static str, input: Entity<Input>, height: f32) -> AnyElement {
+fn form_field(label: &'static str, input: Entity<Input>) -> AnyElement {
     div()
         .flex()
         .flex_col()
@@ -1009,17 +1002,10 @@ fn form_field(label: &'static str, input: Entity<Input>, height: f32) -> AnyElem
         .child(tr(label))
         .child(
             div()
-                .h(px(height))
-                .px(px(10.))
-                .py_1()
-                .rounded_md()
-                .border_1()
-                .border_color(content(0.1))
-                .bg(content(0.04))
                 .when(label == "JSON configuration", |d| {
                     d.font_family(crate::fonts::mono())
                 })
-                .child(input),
+                .child(crate::ui::field(&input)),
         )
         .into_any_element()
 }

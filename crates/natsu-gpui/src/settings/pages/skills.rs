@@ -2,7 +2,7 @@ use crate::{
     settings::{
         SettingsView,
         management::Target,
-        widgets::{icon_action, note, page_header, secondary_button},
+        widgets::{icon_action, note, page_header, primary_button, secondary_button},
     },
     theme::*,
 };
@@ -10,6 +10,15 @@ use gpui::{
     AnyElement, ClipboardItem, Context, Focusable, Role, SharedString, div, prelude::*, px,
 };
 use natsu_core::i18n::{tr, tr_fmt};
+/// Where a new skill goes.
+fn place(label: &'static str, folder: &'static str, blocked: bool) -> natsu_ui::Choice {
+    let choice = natsu_ui::Choice::new(label).detail(folder);
+    if blocked {
+        choice.disabled(tr("Unavailable"))
+    } else {
+        choice
+    }
+}
 impl SettingsView {
     fn skill_create_form(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let e = self.management.as_ref().expect("open skill form");
@@ -35,52 +44,25 @@ impl SettingsView {
             .child(
                 div()
                     .mb_2()
-                    .px_2()
-                    .py(px(6.))
-                    .rounded_md()
-                    .bg(content(0.1))
-                    .child(name),
+                    .child(crate::ui::field(&name).invalid(!raw.trim().is_empty() && !valid)),
             )
             .child(
-                div().mb_2().flex().gap_1().children(
-                    [
-                        ("project", tr("Project"), ".agents/skills"),
-                        ("user", tr("Personal"), "~/.agents/skills"),
-                    ]
-                    .into_iter()
-                    .map(|(value, label, hint)| {
-                        let disabled = busy || (value == "project" && !project);
-                        div()
-                            .id(value)
-                            .role(Role::Button)
-                            .aria_label(label)
-                            .flex_1()
-                            .min_w_0()
-                            .rounded_md()
-                            .px_2()
-                            .py(px(6.))
-                            .bg(content(if scope == value { 0.16 } else { 0.1 }))
-                            .when(disabled, |d| d.opacity(0.4))
-                            .text_color(content(if scope == value { 1. } else { 0.7 }))
-                            .child(div().text_size(px(12.)).line_height(px(16.)).child(label))
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(10.))
-                                    .line_height(px(14.))
-                                    .text_color(content(0.4))
-                                    .child(hint),
-                            )
-                            .when(!disabled, |d| {
-                                d.cursor_pointer()
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(e) = &mut this.management {
-                                            e.scope = value.into();
-                                        }
-                                        cx.notify();
-                                    }))
-                            })
-                    }),
+                div().mb_2().child(
+                    natsu_ui::RadioGroup::new(
+                        "skill-scope",
+                        tr("Scope"),
+                        [
+                            place(tr("Project"), ".agents/skills", busy || !project),
+                            place(tr("Personal"), "~/.agents/skills", busy),
+                        ],
+                        usize::from(scope != "project"),
+                    )
+                    .on_change(cx.listener(|this, ix: &usize, _, cx| {
+                        if let Some(e) = &mut this.management {
+                            e.scope = ["project", "user"][*ix].into();
+                        }
+                        cx.notify();
+                    })),
                 ),
             )
             .when_some(error, |d, error| {
@@ -108,48 +90,22 @@ impl SettingsView {
                     .items_center()
                     .gap_1()
                     .child(
-                        div()
-                            .id("cancel-skill")
-                            .role(Role::Button)
-                            .aria_label(tr("Cancel"))
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .text_color(content(0.5))
-                            .when(busy, |d| d.opacity(0.4))
-                            .when(!busy, |d| {
-                                d.cursor_pointer()
-                                    .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.close_management(window, cx)
-                                    }))
-                            }),
+                        secondary_button("cancel-skill", tr("Cancel"), false, busy)
+                            .ghost()
+                            .on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    this.close_management(window, cx)
+                                }),
+                            ),
                     )
                     .child(
-                        div()
-                            .id("create-skill")
-                            .role(Role::Button)
-                            .aria_label(tr("Create skill"))
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(content(0.2))
-                            .text_size(px(12.))
-                            .line_height(px(16.))
-                            .text_color(content(1.))
-                            .when(busy || !valid, |d| d.opacity(0.4))
-                            .when(!busy && valid, |d| {
-                                d.cursor_pointer().on_click(
-                                    cx.listener(|this, _, _, cx| this.submit_management(cx)),
-                                )
-                            })
-                            .child(if busy {
+                        primary_button("create-skill", tr("Create skill"), busy || !valid)
+                            .text(if busy {
                                 tr("Creating…")
                             } else {
                                 tr("Create")
-                            }),
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.submit_management(cx))),
                     ),
             )
             .into_any_element()
@@ -253,32 +209,19 @@ impl SettingsView {
                             )
                             .child(
                                 div()
-                                    .h(px(28.))
                                     .max_w(px(208.))
                                     .min_w_0()
                                     .flex_1()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(content(0.1))
-                                    .px_2()
-                                    .child(icon("search-01", 14.))
-                                    .child(
-                                        div().min_w_0().flex_1().child(self.skill_filter.clone()),
-                                    ),
+                                    .child(crate::ui::field(&self.skill_filter).icon("search-01")),
                             )
                             .child(
                                 icon_action(
                                     "refresh-skills",
                                     tr("Refresh skills"),
                                     "refresh-cw",
-                                    24.,
-                                    14.,
-                                    0.45,
                                     self.discovery_loading,
                                 )
+                                .compact()
                                 .on_click(cx.listener(
                                     |this, _, _, cx| {
                                         if !this.discovery_loading {
@@ -299,8 +242,8 @@ impl SettingsView {
                             false,
                             busy,
                         )
+                        .text(if adding { tr("Close") } else { tr("Add skill") })
                         .debug_selector(|| "settings-add-skill".into())
-                        .child(if adding { tr("Close") } else { tr("Add skill") })
                         .on_click(cx.listener(|this, _, window, cx| {
                             if this
                                 .management
@@ -473,11 +416,9 @@ impl SettingsView {
                                         "skill-preview",
                                         tr_fmt("Preview skill {skill}", &[("skill", &name)]),
                                         "eye",
-                                        20.,
-                                        12.,
-                                        0.4,
                                         false,
                                     )
+                                    .compact()
                                     .debug_selector(|| "skill-preview-action".into())
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
@@ -491,11 +432,9 @@ impl SettingsView {
                                         "skill-copy",
                                         tr_fmt("Copy path of {skill}", &[("skill", &name)]),
                                         "copy",
-                                        20.,
-                                        12.,
-                                        0.4,
                                         false,
                                     )
+                                    .compact()
                                     .debug_selector(|| "skill-copy-action".into())
                                     .on_click(
                                         move |_, _, cx| {
@@ -513,11 +452,9 @@ impl SettingsView {
                                             &[("skill", &name)],
                                         ),
                                         "folder-open",
-                                        20.,
-                                        12.,
-                                        0.4,
                                         false,
                                     )
+                                    .compact()
                                     .debug_selector(|| "skill-reveal-action".into())
                                     .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
                                 ),
@@ -641,11 +578,9 @@ impl SettingsView {
                                     "close-skill-preview",
                                     tr("Close skill preview"),
                                     "x",
-                                    24.,
-                                    14.,
-                                    0.45,
                                     false,
                                 )
+                                .compact()
                                 .on_click(cx.listener(
                                     |this, _, window, cx| {
                                         this.skill_preview = None;
@@ -703,51 +638,24 @@ impl SettingsView {
         vec![layout.into_any_element()]
     }
     fn skill_mode_toggle(&self, source: bool, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id("skill-document-mode")
-            .role(Role::TabList)
-            .aria_label(tr("Markdown view"))
-            .flex()
-            .rounded_md()
-            .border_1()
-            .border_color(content(0.1))
-            .bg(content(0.1))
-            .p(px(2.))
-            .children(
-                [(false, "Preview"), (true, "Source")]
-                    .into_iter()
-                    .map(|(value, label)| {
-                        div()
-                            .id(label)
-                            .debug_selector(move || {
-                                format!("settings-skill-document-{}", label.to_lowercase())
-                            })
-                            .role(Role::Tab)
-                            .aria_label(tr(label))
-                            .aria_selected(source == value)
-                            .rounded(px(4.))
-                            .px_2()
-                            .py(px(2.))
-                            .text_size(px(11.))
-                            .line_height(px(16.))
-                            .text_color(content(if source == value { 1. } else { 0.45 }))
-                            .when(source == value, |d| d.bg(content(0.12)))
-                            .cursor_pointer()
-                            .hover(|s| s.text_color(content(0.8)))
-                            .child(tr(label))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if let Some(path) = &this.skill_preview {
-                                    let path = path.display().to_string();
-                                    this.update(cx, |p| {
-                                        p.skill_source_paths.retain(|s| s != &path);
-                                        if value {
-                                            p.skill_source_paths.push(path);
-                                        }
-                                    });
-                                }
-                            }))
-                    }),
-            )
-            .into_any_element()
+        crate::ui::segmented(
+            "skill-document-mode",
+            tr("Markdown view"),
+            if source { "source" } else { "preview" },
+            &[("preview", tr("Preview")), ("source", tr("Source"))],
+            cx,
+            |this, value, cx| {
+                if let Some(path) = &this.skill_preview {
+                    let path = path.display().to_string();
+                    this.update(cx, |p| {
+                        p.skill_source_paths.retain(|s| s != &path);
+                        if value == "source" {
+                            p.skill_source_paths.push(path);
+                        }
+                    });
+                }
+            },
+        )
+        .into_any_element()
     }
 }

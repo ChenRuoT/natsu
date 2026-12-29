@@ -152,7 +152,7 @@ impl Conversation {
 
     /// This chat's worktree was made without what its repository asks for.
     pub(super) fn worktree_setup_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        use crate::settings::widgets::secondary_button;
+        use crate::settings::widgets::{icon_action, secondary_button};
         use natsu_core::worktree_hooks::{Attention, attention, dismiss_attention};
         if self.settings.worktree_removed {
             return None;
@@ -187,15 +187,13 @@ impl Conversation {
                         false,
                     )
                     .debug_selector(|| "worktree-setup-open".into())
-                    .child(tr("Open Settings > Worktrees"))
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.emit(super::OpenWorktreeSettings);
                     })),
                 )
                 .child(
-                    secondary_button("worktree-setup-dismiss", tr("Dismiss"), false, false)
+                    icon_action("worktree-setup-dismiss", tr("Dismiss"), "x", false)
                         .debug_selector(|| "worktree-setup-dismiss".into())
-                        .child(icon("x", 12.))
                         .on_click(cx.listener(move |_, _, _, cx| {
                             dismiss_attention(&path);
                             cx.notify();

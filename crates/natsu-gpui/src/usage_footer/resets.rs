@@ -233,7 +233,7 @@ impl UsageFooter {
         command: Command,
         disabled: bool,
         cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
+    ) -> natsu_ui::Button {
         let id =
             gpui::SharedString::from(format!("banked-reset-{}-{row}", label.replace(' ', "-")));
         let selector = id.clone();
@@ -246,27 +246,9 @@ impl UsageFooter {
         };
         button
             .debug_selector(move || selector.to_string())
-            .h_6()
-            .py_0()
-            .px_2()
-            .text_size(px(10.))
-            .child(tr(label))
-            .when(!disabled, |d| {
-                let click = command.clone();
-                d.focusable()
-                    .tab_index(0)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.reset_command(click.clone(), window, cx)
-                    }))
-                    .on_key_down(cx.listener(
-                        move |this, event: &gpui::KeyDownEvent, window, cx| {
-                            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                                cx.stop_propagation();
-                                this.reset_command(command.clone(), window, cx);
-                            }
-                        },
-                    ))
-            })
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.reset_command(command.clone(), window, cx)
+            }))
     }
 
     fn reset_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {

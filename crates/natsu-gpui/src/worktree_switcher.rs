@@ -14,6 +14,7 @@ use natsu_core::{
     git::{self, Snapshot},
     i18n::{tr, tr_fmt},
 };
+use natsu_ui::ActiveTheme as _;
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
@@ -352,7 +353,7 @@ impl Render for WorktreeSwitcher {
                     .items_center()
                     .gap(px(10.))
                     .border_b_1()
-                    .border_color(content(0.07))
+                    .border_color(cx.theme().stroke)
                     .px_3()
                     .child(icon("search-01", 16.).text_color(content(0.45)))
                     .child(
@@ -433,9 +434,9 @@ impl Render for WorktreeSwitcher {
                             .when(!self.creating, |d| d.cursor_pointer())
                             .map(|d| {
                                 if self.active == index {
-                                    d.bg(content(0.1))
+                                    d.bg(cx.theme().fill_hover)
                                 } else {
-                                    d.hover(|s| s.bg(content(0.05)))
+                                    d.hover(|s| s.bg(cx.theme().fill))
                                 }
                             })
                             .child(
@@ -537,7 +538,7 @@ impl Render for WorktreeSwitcher {
                     div()
                         .flex_shrink_0()
                         .border_t_1()
-                        .border_color(content(0.07))
+                        .border_color(cx.theme().stroke)
                         .p(px(6.))
                         .child(
                             div()
@@ -560,7 +561,7 @@ impl Render for WorktreeSwitcher {
                                 .when(self.creating, |d| d.opacity(0.6))
                                 .when(!self.creating, |d| {
                                     d.cursor_pointer()
-                                        .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
+                                        .hover(|s| s.bg(cx.theme().fill).text_color(content(1.)))
                                 })
                                 .child(icon(if self.creating { "loader" } else { "plus" }, 16.))
                                 .child(tr_fmt(

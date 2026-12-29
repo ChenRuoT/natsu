@@ -223,7 +223,7 @@ impl Conversation {
                                 false,
                                 !build,
                             )
-                            .child(tr("Build"))
+                            .text(tr("Build"))
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     if build {

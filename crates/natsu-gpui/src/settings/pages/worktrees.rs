@@ -2,7 +2,7 @@ use crate::{
     settings::{
         SettingsView,
         management::Target,
-        widgets::{note, secondary_button},
+        widgets::{icon_action, note, secondary_button},
     },
     theme::*,
 };
@@ -14,7 +14,7 @@ impl SettingsView {
         let ready = !self.discovery_loading
             && self.discovery.worktrees.error.is_none()
             && !self.discovery.worktrees.main.is_empty();
-        let mut page=vec![div().relative().child(self.reveal_probe("project-worktrees")).flex().items_center().gap_1().child(project).child(secondary_button("create-settings-worktree",tr("Create worktree"),false,!ready).child(icon("plus",12.)).child(tr("Create worktree")).on_click(cx.listener(move|this,_,window,cx|{if ready{this.open_management(Target::Worktree,window,cx);}}))).into_any_element(),div().mt_4().flex().items_center().justify_between().gap_3().child(div().min_w_0().flex_1().text_size(px(12.)).line_height(px(18.)).text_color(content(0.5)).child(tr("Sessions can share a worktree. Deleting one keeps its sessions by default and discards uncommitted changes. Its branch and commits are kept."))).child(self.refresh_button("refresh-settings-worktrees",tr("Refresh"),cx)).into_any_element()];
+        let mut page=vec![div().relative().child(self.reveal_probe("project-worktrees")).flex().items_center().gap_1().child(project).child(secondary_button("create-settings-worktree", tr("Create worktree"), false, !ready).icon(natsu_ui::Icon::custom("plus")).on_click(cx.listener(move|this,_,window,cx|{if ready{this.open_management(Target::Worktree,window,cx);}}))).into_any_element(),div().mt_4().flex().items_center().justify_between().gap_3().child(div().min_w_0().flex_1().text_size(px(12.)).line_height(px(18.)).text_color(content(0.5)).child(tr("Sessions can share a worktree. Deleting one keeps its sessions by default and discards uncommitted changes. Its branch and commits are kept."))).child(self.refresh_button("refresh-settings-worktrees",tr("Refresh"),cx)).into_any_element()];
         if self.selected_project.is_empty() {
             page.push(note(tr("Add a project to manage its worktrees.")));
         } else if self.discovery_loading {
@@ -184,35 +184,23 @@ impl SettingsView {
                                     ),
                             )
                             .child(
-                                secondary_button(
-                                    SharedString::from(format!("reveal-tree-{ix}")),
-                                    tr_fmt(
+                                icon_action(SharedString::from(format!("reveal-tree-{ix}")), tr_fmt(
                                         "Reveal {branch}",
                                         &[(
                                             "branch",
                                             &t.branch.as_deref().unwrap_or(tr("worktree")),
                                         )],
-                                    ),
-                                    false,
-                                    t.missing,
-                                )
-                                .child(icon("folder-open", 16.))
+                                    ), "folder-open", t.missing)
                                 .on_click(move |_, _, cx| cx.reveal_path(&path)),
                             )
                             .child(
-                                secondary_button(
-                                    SharedString::from(format!("delete-tree-{ix}")),
-                                    tr_fmt(
+                                icon_action(SharedString::from(format!("delete-tree-{ix}")), tr_fmt(
                                         "Delete {branch}",
                                         &[(
                                             "branch",
                                             &t.branch.as_deref().unwrap_or(tr("worktree")),
                                         )],
-                                    ),
-                                    false,
-                                    blocked,
-                                )
-                                .child(icon("trash", 16.))
+                                    ), "trash", blocked)
                                 .on_click(cx.listener(
                                     move |this, _, window, cx| {
                                         if !blocked {

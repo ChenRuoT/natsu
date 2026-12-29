@@ -1,7 +1,7 @@
 use crate::{
     settings::{
         ModelChoice, SettingsView,
-        widgets::{note, secondary_button},
+        widgets::{icon_action, note, secondary_button},
     },
     theme::*,
 };
@@ -122,28 +122,26 @@ impl SettingsView {
                         .entry(kind)
                         .or_default()
                         .clone();
-                    secondary_button(
-                        SharedString::from(format!("binary-{}", kind.id())),
-                        tr_fmt(
-                            "Show {provider} CLI details",
-                            &[("provider", &kind.label())],
-                        ),
-                        false,
-                        false,
-                    )
-                    .relative()
-                    .size_6()
-                    .p_0()
-                    .justify_center()
-                    .child(slot.probe())
-                    .child(icon("folder-open", 14.))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.open_management(
-                            super::super::management::Target::Cli(kind),
-                            window,
-                            cx,
+                    div().relative().flex_shrink_0().child(slot.probe()).child(
+                        icon_action(
+                            SharedString::from(format!("binary-{}", kind.id())),
+                            tr_fmt(
+                                "Show {provider} CLI details",
+                                &[("provider", &kind.label())],
+                            ),
+                            "folder-open",
+                            false,
                         )
-                    }))
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.open_management(
+                                    super::super::management::Target::Cli(kind),
+                                    window,
+                                    cx,
+                                )
+                            },
+                        )),
+                    )
                 })
                 .child(
                     div()
@@ -173,11 +171,6 @@ impl SettingsView {
                         false,
                         selected || selected_model.is_none() || installed.is_none(),
                     )
-                    .child(if selected {
-                        tr("Default")
-                    } else {
-                        tr("Use by default")
-                    })
                     .when(
                         !selected && selected_model.is_some() && installed.is_some(),
                         |d| {

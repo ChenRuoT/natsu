@@ -69,7 +69,7 @@ impl TranscriptView {
                                     false,
                                     false,
                                 )
-                                .child(tr("Open"))
+                                .text(tr("Open"))
                                 .on_click(cx.listener(
                                     move |_, _, _, cx| {
                                         cx.emit(ResponseRequest::RemotePlan {
@@ -87,7 +87,7 @@ impl TranscriptView {
                                     false,
                                     !enabled,
                                 )
-                                .child(plan.build_label())
+                                .text(plan.build_label())
                                 .on_click(cx.listener(
                                     move |_, _, _, cx| {
                                         if enabled {

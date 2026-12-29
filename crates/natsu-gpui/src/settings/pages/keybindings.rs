@@ -1,6 +1,6 @@
 //! React's command names, defaults, scopes, filter and shortcut recorder.
 use crate::{
-    settings::{Preferences, SettingsView},
+    settings::{Preferences, SettingsView, widgets::icon_action},
     theme::*,
 };
 use gpui::{AnyElement, Context, FontWeight, Role, div, prelude::*, px};
@@ -419,22 +419,8 @@ impl SettingsView {
                 ))
                 .child(
                     div()
-                        .h(px(28.))
                         .w(px(176.))
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(content(0.1))
-                        .px_2()
-                        .child(icon("search-01", 14.))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .child(self.keybinding_filter.clone()),
-                        ),
+                        .child(crate::ui::field(&self.keybinding_filter).icon("search-01")),
                 )
                 .into_any_element();
         let mut children = vec![
@@ -541,24 +527,24 @@ impl SettingsView {
                             )
                             .when(modified, |d| {
                                 d.child(
-                                    div()
-                                        .id(gpui::SharedString::from(format!("reset-{command}")))
-                                        .debug_selector(move || format!("reset-shortcut-{command}"))
-                                        .role(Role::Button)
-                                        .aria_label(tr_fmt(
+                                    icon_action(
+                                        gpui::SharedString::from(format!("reset-{command}")),
+                                        tr_fmt(
                                             "Reset {command} shortcut",
                                             &[("command", &tr(command))],
-                                        ))
-                                        .p_1()
-                                        .rounded_md()
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(content(0.1)))
-                                        .child(icon("rotate-ccw", 14.))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                        ),
+                                        "rotate-ccw",
+                                        false,
+                                    )
+                                    .debug_selector(move || format!("reset-shortcut-{command}"))
+                                    .compact()
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
                                             this.update(cx, |p| {
                                                 p.keybindings.remove(command);
                                             })
-                                        })),
+                                        },
+                                    )),
                                 )
                             }),
                     )

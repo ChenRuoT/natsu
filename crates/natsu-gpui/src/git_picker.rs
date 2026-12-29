@@ -6,6 +6,7 @@ use gpui::{
 };
 use natsu_core::git::{self, Snapshot};
 use natsu_core::i18n::{tr, tr_fmt};
+use natsu_ui::ActiveTheme as _;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -294,7 +295,7 @@ impl gpui::Render for GitPicker {
                     .items_center()
                     .gap(px(8.))
                     .text_color(content(if disabled || self.busy { 0.35 } else { 0.9 }))
-                    .when(ix == self.active, |d| d.bg(content(0.08)))
+                    .when(ix == self.active, |d| d.bg(cx.theme().fill_hover))
                     .child(icon(path, 14.).text_color(content(0.5)))
                     .child(
                         div()
@@ -386,7 +387,7 @@ impl gpui::Render for GitPicker {
                     .h(px(36.))
                     .px(px(12.))
                     .border_b_1()
-                    .border_color(content(0.07))
+                    .border_color(cx.theme().stroke)
                     .flex()
                     .items_center()
                     .gap(px(8.))

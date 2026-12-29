@@ -2,7 +2,7 @@ use crate::{
     settings::{
         SettingsView,
         management::Target,
-        widgets::{note, secondary_button},
+        widgets::{icon_action, note, secondary_button},
     },
     theme::*,
 };
@@ -66,26 +66,24 @@ impl SettingsView {
                         .gap_2()
                         .child(self.refresh_button("refresh-mcp", tr("Refresh"), cx))
                         .child(
-                            secondary_button(
+                            icon_action(
                                 "mcp-show-all",
                                 if self.mcp_show_all {
                                     tr("Show available providers")
                                 } else {
                                     tr("Show all providers")
                                 },
-                                false,
+                                "filter",
                                 false,
                             )
-                            .child(icon("filter", 14.))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.mcp_show_all = !this.mcp_show_all;
                                 cx.notify();
                             })),
                         )
                         .child(
-                            secondary_button("add-mcp", tr("Add MCP server"), false, busy)
+                            icon_action("add-mcp", tr("Add MCP server"), "plus", busy)
                                 .debug_selector(|| "settings-add-mcp".into())
-                                .child(icon("plus", 14.))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     if !busy {
                                         this.open_management(Target::Mcp, window, cx);
@@ -243,7 +241,6 @@ impl SettingsView {
                                     false,
                                     busy,
                                 )
-                                .child(tr("Sign in"))
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| this.mcp_action(login.clone(), false, cx),
                                 )),
@@ -282,7 +279,6 @@ impl SettingsView {
                                     false,
                                     busy,
                                 )
-                                .child(tr("Remove"))
                                 .on_click(cx.listener(
                                     move |_, _, window, cx| {
                                         let prompt = window.prompt(
@@ -316,7 +312,6 @@ impl SettingsView {
                                     false,
                                     false,
                                 )
-                                .child(tr("Show config"))
                                 .on_click(move |_, _, cx| cx.reveal_path(&path)),
                             );
                         }

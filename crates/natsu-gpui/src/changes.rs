@@ -2488,47 +2488,24 @@ impl Changes {
                         )
                         .when(!is_remote, |d| {
                             d.child(
-                                div()
-                                    .id("pr-generate-ai")
-                                    .role(Role::Button)
-                                    .aria_label(if generating {
+                                crate::settings::widgets::secondary_button(
+                                    "pr-generate-ai",
+                                    if generating {
                                         tr("Cancel generation")
                                     } else {
                                         tr("Generate with AI")
-                                    })
-                                    .h(px(34.))
-                                    .px(px(12.))
-                                    .flex_shrink_0()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(content(0.1))
-                                    .bg(content(0.06))
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(content(0.85))
-                                    .when(submitting, |d| d.opacity(0.4))
-                                    .when(!submitting, |d| {
-                                        d.cursor_pointer().hover(|s| s.bg(content(0.12))).on_click(
-                                            cx.listener(|this, _, window, cx| {
-                                                this.generate_pr_modal_ai(window, cx)
-                                            }),
-                                        )
-                                    })
-                                    .child(if generating {
-                                        spinner("pr-ai-spin", "loader", 13.)
-                                    } else {
-                                        icon("wand", 13.)
-                                            .text_color(content(0.85))
-                                            .into_any_element()
-                                    })
-                                    .child(if generating {
-                                        tr("Cancel generation")
-                                    } else {
-                                        tr("Generate with AI")
-                                    }),
+                                    },
+                                    false,
+                                    submitting,
+                                )
+                                .icon(natsu_ui::Icon::custom(if generating {
+                                    "x"
+                                } else {
+                                    "wand"
+                                }))
+                                .on_click(cx.listener(
+                                    |this, _, window, cx| this.generate_pr_modal_ai(window, cx),
+                                )),
                             )
                         }),
                 )
@@ -2558,18 +2535,7 @@ impl Changes {
                                 .text_color(content(0.7))
                                 .child(tr("Title")),
                         )
-                        .child(
-                            div()
-                                .h(px(34.))
-                                .px(px(10.))
-                                .flex()
-                                .items_center()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(content(0.1))
-                                .bg(content(0.05))
-                                .child(modal.title.clone()),
-                        ),
+                        .child(crate::ui::field(&modal.title)),
                 )
                 .child(
                     div()
@@ -2583,58 +2549,17 @@ impl Changes {
                                 .text_color(content(0.7))
                                 .child(tr("Description")),
                         )
-                        .child(
-                            div()
-                                .px(px(10.))
-                                .py(px(8.))
-                                .rounded_md()
-                                .border_1()
-                                .border_color(content(0.1))
-                                .bg(content(0.05))
-                                .child(modal.description.clone()),
-                        ),
+                        .child(crate::ui::field(&modal.description)),
                 )
                 .child(
-                    div()
-                        .id("pr-draft-toggle")
-                        .role(Role::CheckBox)
-                        .aria_label(tr("Create as draft"))
-                        .aria_toggled(if draft {
-                            gpui::Toggled::True
-                        } else {
-                            gpui::Toggled::False
-                        })
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .when(!submitting, |d| {
-                            d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(modal) = &mut this.pr_modal {
-                                    modal.draft = !modal.draft;
-                                    cx.notify();
-                                }
-                            }))
-                        })
-                        .child(
-                            div()
-                                .size(px(15.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(4.))
-                                .border_1()
-                                .border_color(if draft { accent_color() } else { content(0.25) })
-                                .when(draft, |d| {
-                                    d.bg(accent_color())
-                                        .child(icon("check-2", 11.).text_color(white(1.)))
-                                }),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(content(0.85))
-                                .child(tr("Create as draft")),
-                        ),
+                    natsu_ui::Checkbox::new("pr-draft-toggle", tr("Create as draft"), draft)
+                        .when(submitting, |c| c.disabled(tr("Unavailable")))
+                        .on_change(cx.listener(|this, on: &bool, _, cx| {
+                            if let Some(modal) = &mut this.pr_modal {
+                                modal.draft = *on;
+                                cx.notify();
+                            }
+                        })),
                 )
                 .when_some(modal.submit_error.clone(), |d, err| {
                     d.child(

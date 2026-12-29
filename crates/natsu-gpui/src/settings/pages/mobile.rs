@@ -526,9 +526,7 @@ impl SettingsView {
                     ),
             )
             .child(
-                secondary_button("pair-phone", tr("Pair phone"), false, !can_pair)
-                    .child(icon("plus", 16.))
-                    .child(tr("Pair phone"))
+                secondary_button("pair-phone", tr("Pair phone"), false, !can_pair).icon(natsu_ui::Icon::custom("plus"))
                     .when(can_pair, |d| {
                         d.on_click(cx.listener(|this, _, _, cx| this.pair_phone(cx)))
                     }),
@@ -551,7 +549,6 @@ impl SettingsView {
             let remote = remote.clone();
             controls.push(
                 secondary_button("mobile-reconnect", tr("Reconnect"), false, false)
-                    .child(tr("Reconnect"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.configure_mobile(true, open_router, remote.clone(), cx)
                     }))
@@ -665,15 +662,7 @@ impl SettingsView {
                                     ),
                             )
                             .child(
-                                icon_action(
-                                    SharedString::from(format!("mobile-remove-{id}")),
-                                    tr_fmt("Remove {name}", &[("name", &name)]),
-                                    "trash",
-                                    32.,
-                                    16.,
-                                    0.4,
-                                    false,
-                                )
+                                icon_action(SharedString::from(format!("mobile-remove-{id}")), tr_fmt("Remove {name}", &[("name", &name)]), "trash", false)
                                 .on_click({
                                     let id = id.clone();
                                     cx.listener(move |this, _, _, cx| {
@@ -716,13 +705,7 @@ impl SettingsView {
                                         .flex()
                                         .gap_2()
                                         .child(
-                                            secondary_button(
-                                                "mobile-confirm-remove",
-                                                tr("Remove phone"),
-                                                true,
-                                                false,
-                                            )
-                                            .child(tr("Remove phone"))
+                                            secondary_button("mobile-confirm-remove", tr("Remove phone"), true, false)
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 cx.emit(SettingsEvent::MobileRevoke(id.clone()));
                                                 if last && !showing {
@@ -741,14 +724,7 @@ impl SettingsView {
                                             })),
                                         )
                                         .child(
-                                            secondary_button(
-                                                "mobile-cancel-remove",
-                                                tr("Cancel"),
-                                                false,
-                                                false,
-                                            )
-                                            .border_0()
-                                            .child(tr("Cancel"))
+                                            secondary_button("mobile-cancel-remove", tr("Cancel"), false, false).ghost()
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.mobile.removing = None;
                                                 cx.notify();
@@ -844,7 +820,6 @@ impl SettingsView {
                         .children(setup.map(|label| {
                             secondary_button("mobile-tailscale-setup", label, false, false)
                                 .debug_selector(|| "mobile-tailscale-setup".into())
-                                .child(label)
                                 .on_click(cx.listener(move |_, _, window, cx| {
                                     let view = cx.weak_entity();
                                     if missing {
@@ -862,7 +837,6 @@ impl SettingsView {
                                 checking,
                             )
                             .debug_selector(|| "mobile-tailscale-check".into())
-                            .child(tr("Check Again"))
                             .when(!checking, |d| {
                                 d.on_click(cx.listener(|this, _, _, cx| {
                                     this.check_tailscale(cx);
@@ -880,28 +854,19 @@ impl SettingsView {
         let open = self.mobile.away;
         let mut page = vec![
             div()
-                .id("mobile-away")
                 .relative()
-                .child(self.reveal_probe("mobile-remote"))
-                .role(Role::Button)
-                .aria_label(tr("Connect away from home"))
-                .aria_expanded(open)
                 .mt_8()
-                .text_size(px(12.))
-                .text_color(content(0.45))
-                .cursor_pointer()
-                .child(if open {
-                    tr("▾ Connect away from home")
-                } else {
-                    tr("▸ Connect away from home")
-                })
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.mobile.away = !this.mobile.away;
-                    if this.mobile.away {
-                        this.check_tailscale(cx);
-                    }
-                    cx.notify();
-                }))
+                .child(self.reveal_probe("mobile-remote"))
+                .child(
+                    natsu_ui::Disclosure::new("mobile-away", tr("Connect away from home"), open)
+                        .on_change(cx.listener(|this, open: &bool, _, cx| {
+                            this.mobile.away = *open;
+                            if this.mobile.away {
+                                this.check_tailscale(cx);
+                            }
+                            cx.notify();
+                        })),
+                )
                 .into_any_element(),
         ];
         if !open {
@@ -969,26 +934,10 @@ impl SettingsView {
                                 .items_center()
                                 .gap_2()
                                 .child(
-                                    div()
-                                        .h(px(32.))
-                                        .min_w_0()
-                                        .flex_1()
-                                        .rounded_md()
-                                        .border_1()
-                                        .border_color(content(0.1))
-                                        .px_2()
-                                        .flex()
-                                        .items_center()
-                                        .child(field),
+                                    div().min_w_0().flex_1().child(crate::ui::field(&field)),
                                 )
                                 .child(
-                                    secondary_button(
-                                        "mobile-save-remote",
-                                        tr("Save"),
-                                        false,
-                                        !unsaved,
-                                    )
-                                    .child(tr("Save"))
+                                    secondary_button("mobile-save-remote", tr("Save"), false, !unsaved)
                                     .when(unsaved, |d| {
                                         d.on_click(cx.listener(|this, _, _, cx| {
                                             this.save_remote_address(cx)

@@ -470,14 +470,7 @@ impl Render for ThemeDialog {
                     .child(
                         Self::section()
                             .child(
-                                button("project-theme-use-app-colors", tr("Use app colors"))
-                                    .flex_shrink_0()
-                                    .when(!custom, |d| d.opacity(0.4))
-                                    .when(custom, |d| {
-                                        d.on_click(
-                                            cx.listener(|this, _, _, cx| this.use_app_colors(cx)),
-                                        )
-                                    }),
+                                button("project-theme-use-app-colors", tr("Use app colors")).when(!custom, |b| b.disabled(tr("Unavailable"))).on_click(cx.listener(|this, _, _, cx| this.use_app_colors(cx))),
                             )
                             .child(
                                 div()

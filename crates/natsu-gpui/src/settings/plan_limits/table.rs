@@ -200,7 +200,6 @@ impl PlanLimits {
             (View::Providers, _) => (self.filter == FilterMode::AtRisk).then(|| {
                 secondary_button("limits-show-all", tr("Show all accounts"), false, false)
                     .debug_selector(|| "limits-show-all".into())
-                    .child(tr("Show all accounts"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.filter = FilterMode::All;
                         cx.notify();
@@ -830,21 +829,21 @@ impl PlanLimits {
                 )
                 .child(accounts::ui::status_label(status).text_size(px(11.)))
                 .child(
-                    secondary_button(
-                        SharedString::from(format!("limits-switch-{}-{}", kind.id(), id)),
-                        tr("Switch"),
-                        false,
-                        false,
-                    )
-                    .ml_auto()
-                    .child(tr("Switch"))
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        if let Some(center) = accounts::get(cx) {
-                            center.update(cx, |center, cx| {
-                                center.choose(kind, id.clone(), project.clone(), None, cx);
-                            });
-                        }
-                    })),
+                    div().ml_auto().child(
+                        secondary_button(
+                            SharedString::from(format!("limits-switch-{}-{}", kind.id(), id)),
+                            tr("Switch"),
+                            false,
+                            false,
+                        )
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            if let Some(center) = accounts::get(cx) {
+                                center.update(cx, |center, cx| {
+                                    center.choose(kind, id.clone(), project.clone(), None, cx);
+                                });
+                            }
+                        })),
+                    ),
                 )
                 .into_any_element(),
         )
@@ -877,7 +876,6 @@ impl PlanLimits {
                                 false,
                                 busy,
                             )
-                            .child(tr("Cancel"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.confirm_reset = None;
                                 cx.notify();
@@ -889,7 +887,7 @@ impl PlanLimits {
                                 tr("Confirm reset"),
                                 busy,
                             )
-                            .child(tr("Confirm"))
+                            .text(tr("Confirm"))
                             .on_click(cx.listener(
                                 move |this, _, _, cx| {
                                     this.confirm_reset = None;
@@ -910,7 +908,6 @@ impl PlanLimits {
                             false,
                             busy,
                         )
-                        .child(tr("Use reset"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.confirm_reset = Some((account.clone(), row_key.clone()));
                             cx.notify();
@@ -1019,17 +1016,17 @@ impl PlanLimits {
                 })),
             )
             .child(
-                secondary_button(
-                    "limits-open-statistics",
-                    tr("Open Statistics"),
-                    false,
-                    false,
-                )
-                .debug_selector(|| "limits-open-statistics".into())
-                .ml_auto()
-                .child(icon("chart-square", 12.))
-                .child(tr("Open Statistics"))
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(PlanLimitsEvent::OpenStatistics))),
+                div().ml_auto().child(
+                    secondary_button(
+                        "limits-open-statistics",
+                        tr("Open Statistics"),
+                        false,
+                        false,
+                    )
+                    .icon(natsu_ui::Icon::custom("chart-square"))
+                    .debug_selector(|| "limits-open-statistics".into())
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(PlanLimitsEvent::OpenStatistics))),
+                ),
             );
 
         let row = |id: String, kind: Kind, mark: Hsla, state: &'static str| {

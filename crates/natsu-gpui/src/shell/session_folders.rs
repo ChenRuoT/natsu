@@ -1,6 +1,7 @@
 //! SessionFolderPicker.tsx and the composer's local /add-to-folder command.
 use super::*;
 use natsu_core::session_groups::Folder;
+use natsu_ui::ActiveTheme as _;
 actions!(session_folders, [Dismiss]);
 pub(super) fn bind(cx: &mut App) {
     cx.bind_keys([KeyBinding::new(
@@ -120,7 +121,7 @@ impl Render for Picker {
                     .px_2p5()
                     .py_2()
                     .border_b_1()
-                    .border_color(content(0.1))
+                    .border_color(cx.theme().stroke)
                     .flex()
                     .items_center()
                     .gap_2()
@@ -164,7 +165,7 @@ impl Render for Picker {
                             .py_2()
                             .rounded_md()
                             .text_size(px(13.))
-                            .when(ix == self.active, |d| d.bg(content(0.1)))
+                            .when(ix == self.active, |d| d.bg(cx.theme().fill_hover))
                             .child(
                                 icon(if count.is_some() { "folder" } else { "plus" }, 14.)
                                     .text_color(content(0.5)),

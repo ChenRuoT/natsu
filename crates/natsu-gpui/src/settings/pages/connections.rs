@@ -4,7 +4,7 @@ use crate::{
     popover::AnchorSlot,
     settings::{
         Section, SettingsView,
-        widgets::{red, secondary_button},
+        widgets::{icon_action, red, secondary_button},
     },
     theme::*,
 };
@@ -208,20 +208,7 @@ impl SettingsView {
             .text_size(px(12.))
             .text_color(content(0.65))
             .child(tr(label))
-            .child(
-                div()
-                    .h(px(36.))
-                    .min_w_0()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(content(0.15))
-                    .bg(content(0.03))
-                    .px_3()
-                    .flex()
-                    .items_center()
-                    .when(disabled, |d| d.opacity(0.4))
-                    .child(input),
-            )
+            .child(crate::ui::field(&input).disabled(disabled))
     }
 
     pub(in crate::settings) fn watch_connections(&mut self, cx: &mut Context<Self>) {
@@ -708,7 +695,7 @@ impl SettingsView {
                 .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(tr("Your machines")))
                 .child(paragraph(tr("Run agents on another computer and return to them from your laptop. The host keeps working when you close Natsu here.")).mt_1()))
             .when(!self.connections.adding, |d| d.child(
-                secondary_button("add-machine", tr("Add machine"), false, disabled).child(icon("plus", 16.)).child(tr("Add machine"))
+                secondary_button("add-machine", tr("Add machine"), false, disabled).icon(natsu_ui::Icon::custom("plus"))
                     .on_click(cx.listener(|this, _, window, cx| {
                         if this.connections.busy || this.connections.revoking || this.ctx.remote.is_none() { return; }
                         this.connections.adding = true;
@@ -748,12 +735,9 @@ impl SettingsView {
                             .child(paragraph(self.connections.status.get(&id).cloned().unwrap_or_else(|| tr("Checking connection…").into())).mt_1().text_color(content(0.5)))
                             .when(machine.ssh.is_some() && update, |d| d.child(paragraph(tr("Updating restarts the host and interrupts active agent turns.")).mt_1().text_size(px(11.)))))
                         .when(machine.ssh.is_some(), |d| d.child(div().flex().items_center().gap_2()
-                            .when(update, |d| d.child(secondary_button(SharedString::from(format!("update-host-{id}")), tr("Update Host"), false, disabled)
-                                .child(tr("Update Host")).on_click(cx.listener(move |this, _, _, cx| this.begin_connection(Some(update_id.clone()), true, cx)))))
-                            .child(secondary_button(SharedString::from(format!("reconnect-{id}")), tr("Reconnect"), false, disabled)
-                                .child(tr("Reconnect")).on_click(cx.listener(move |this, _, _, cx| this.begin_connection(Some(reconnect_id.clone()), false, cx))))))
-                        .child(secondary_button(SharedString::from(format!("remove-machine-{id}")), tr_fmt("Remove {machine}", &[("machine", &machine.name)]), true, disabled)
-                            .child(icon("trash", 16.)).on_click(cx.listener(move |this, _, _, cx| {
+                            .when(update, |d| d.child(secondary_button(SharedString::from(format!("update-host-{id}")), tr("Update Host"), false, disabled).on_click(cx.listener(move |this, _, _, cx| this.begin_connection(Some(update_id.clone()), true, cx)))))
+                            .child(secondary_button(SharedString::from(format!("reconnect-{id}")), tr("Reconnect"), false, disabled).on_click(cx.listener(move |this, _, _, cx| this.begin_connection(Some(reconnect_id.clone()), false, cx))))))
+                        .child(icon_action(SharedString::from(format!("remove-machine-{id}")), tr_fmt("Remove {machine}", &[("machine", &machine.name)]), "trash", disabled).on_click(cx.listener(move |this, _, _, cx| {
                                 if this.connections.busy || this.connections.revoking { return; }
                                 this.connections.error.clear(); this.connections.removing = Some(remove_id.clone()); cx.notify();
                             }))))
@@ -788,17 +772,15 @@ impl SettingsView {
                 .child(div().flex().justify_between().child(div().text_size(px(14.)).font_weight(FontWeight::MEDIUM).child(tr("Connect through SSH")))
                     .child(div().rounded_sm().bg(content(0.1)).px_2().py_1().text_size(px(11.)).text_color(content(0.6)).child("SSH")))
                 .child(target).child(name)
-                .child(div().id("ssh-advanced").role(Role::Button).aria_label(tr("Advanced SSH settings")).text_size(px(12.)).text_color(content(0.5)).cursor_pointer()
-                    .child(if self.connections.advanced { tr("▾ Advanced") } else { tr("▸ Advanced") })
-                    .on_click(cx.listener(|this, _, _, cx| { this.connections.advanced = !this.connections.advanced; cx.notify(); })))
+                .child(natsu_ui::Disclosure::new("ssh-advanced", tr("Advanced SSH settings"), self.connections.advanced).on_change(cx.listener(|this, open: &bool, _, cx| { this.connections.advanced = *open; cx.notify(); })))
                 .when(self.connections.advanced, |d| d.child(div().max_w(px(160.)).child(port)))
                 .child(paragraph(tr("Natsu installs and starts its background host, then connects securely. Your SSH keys and config are used automatically. Enable SSH on the host and sign in to Codex or Claude Code there. On Windows and Mac, keep the host’s desktop account signed in and the machine awake. Locking the desktop is fine.")))
                 .child(paragraph(tr("On Linux, setup installs a systemd user service and turns on lingering for your account (loginctl enable-linger), so the host and your other user services keep running after you log out. Without systemd, as in many containers and microVMs, the host runs as a background process instead and is started again when you reconnect. The host keeps running until you stop it on that machine; removing it here only disconnects this desktop.")))
                 .child(div().flex().justify_end().gap_2()
-                    .child(secondary_button("cancel-machine", tr("Cancel"), false, busy).child(tr("Cancel")).on_click(cx.listener(|this, _, _, cx| {
+                    .child(secondary_button("cancel-machine", tr("Cancel"), false, busy).on_click(cx.listener(|this, _, _, cx| {
                         if !this.connections.busy { this.connections.adding = false; cx.notify(); }
                     })))
-                    .child(secondary_button("connect-machine", tr("Connect"), false, connect_disabled).child(if busy { tr("Connecting…") } else { tr("Connect") })
+                    .child(secondary_button("connect-machine", tr("Connect"), false, connect_disabled).text(if busy { tr("Connecting…") } else { tr("Connect") })
                         .on_click(cx.listener(|this, _, _, cx| this.begin_connection(None, false, cx)))))
                 .into_any_element());
         }
@@ -847,7 +829,7 @@ impl SettingsView {
                         .gap_2()
                         .child(
                             secondary_button("answer-ssh-prompt", tr("Continue"), false, answering)
-                                .child(if prompt.confirm {
+                                .text(if prompt.confirm {
                                     tr("Trust host and continue")
                                 } else {
                                     tr("Continue")
@@ -859,7 +841,6 @@ impl SettingsView {
                         .when(prompt.confirm, |d| {
                             d.child(
                                 secondary_button("reject-ssh-host", tr("Reject"), false, answering)
-                                    .child(tr("Reject"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.answer_connection(Some("no"), cx)
                                     })),
@@ -876,7 +857,6 @@ impl SettingsView {
                             false,
                             false,
                         )
-                        .child(tr("Cancel connection"))
                         .on_click(cx.listener(|this, _, _, cx| this.cancel_connection(cx))),
                     )
                     .into_any_element(),
@@ -912,22 +892,18 @@ impl SettingsView {
         }
         page.push(
             div()
-                .id("existing-host-url")
-                .role(Role::Button)
-                .aria_label(tr("Connect to an existing host by URL"))
                 .mt_5()
-                .text_size(px(12.))
-                .text_color(content(0.45))
-                .cursor_pointer()
-                .child(if self.connections.url {
-                    tr("▾ Connect to an existing host by URL")
-                } else {
-                    tr("▸ Connect to an existing host by URL")
-                })
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.connections.url = !this.connections.url;
-                    cx.notify();
-                }))
+                .child(
+                    natsu_ui::Disclosure::new(
+                        "existing-host-url",
+                        tr("Connect to an existing host by URL"),
+                        self.connections.url,
+                    )
+                    .on_change(cx.listener(|this, open: &bool, _, cx| {
+                        this.connections.url = *open;
+                        cx.notify();
+                    })),
+                )
                 .into_any_element(),
         );
         if self.connections.url {
@@ -942,9 +918,15 @@ impl SettingsView {
                     .child(url)
                     .child(token)
                     .child(
-                        secondary_button("connect-host-url", tr("Connect by URL"), false, disabled)
-                            .child(tr("Connect by URL"))
+                        div().flex().justify_end().child(
+                            secondary_button(
+                                "connect-host-url",
+                                tr("Connect by URL"),
+                                false,
+                                disabled,
+                            )
                             .on_click(cx.listener(|this, _, _, cx| this.connect_url(cx))),
+                        ),
                     )
                     .into_any_element(),
             );
@@ -965,11 +947,11 @@ impl SettingsView {
             .child(paragraph(tr("Removing alone leaves this desktop’s credential valid on the host. Revoke access to invalidate it first; the machine must be reachable.")))
             .child(paragraph(tr("To stop the host and turn off its background service, run ~/.natsu-host/bin/natsu-host service uninstall on that machine (%USERPROFILE%\\.natsu-host\\bin\\natsu-host.cmd service uninstall on Windows). Its sessions and history are kept.")))
             .child(div().flex().flex_wrap().gap_2()
-                .child(secondary_button("revoke-remove-machine", tr("Revoke access and remove"), true, disabled).child(tr("Revoke access and remove"))
+                .child(secondary_button("revoke-remove-machine", tr("Revoke access and remove"), true, disabled)
                     .on_click(cx.listener(move |this, _, _, cx| this.remove_connection(revoke_machine.clone(), true, cx))))
-                .child(secondary_button("remove-machine-only", tr("Remove from this desktop only"), false, disabled).child(tr("Remove from this desktop only"))
+                .child(secondary_button("remove-machine-only", tr("Remove from this desktop only"), false, disabled)
                     .on_click(cx.listener(move |this, _, _, cx| this.remove_connection(machine.clone(), false, cx))))
-                .child(secondary_button("cancel-remove-machine", tr("Cancel"), false, disabled).child(tr("Cancel"))
+                .child(secondary_button("cancel-remove-machine", tr("Cancel"), false, disabled)
                     .on_click(cx.listener(|this, _, _, cx| { if !this.connections.revoking { this.connections.removing = None; cx.notify(); } })))).into_any_element()
     }
 }

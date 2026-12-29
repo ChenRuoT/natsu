@@ -1,5 +1,8 @@
 //! Exact project identity and timestamp semantics of notificationPreferences.ts.
-use super::{Preferences, SettingsView, widgets::secondary_button};
+use super::{
+    Preferences, SettingsView,
+    widgets::{primary_button, secondary_button},
+};
 use crate::{
     input,
     notifications::{
@@ -9,7 +12,7 @@ use crate::{
     popover::{Align, Anchor, AnchorSlot, Menu, MenuAction, MenuEvent, menu_popover, popover},
     theme::*,
 };
-use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{Local, NaiveDate, NaiveDateTime, TimeZone};
 use gpui::{
     AnyElement, Context, Entity, Live, Role, Subscription, Task, Window, div, prelude::*, px,
 };
@@ -225,15 +228,20 @@ struct MuteMenu {
     anchor: AnchorSlot,
     _events: Subscription,
 }
+/// The library's days have no time zone either.
+fn day_of(date: NaiveDate) -> natsu_ui::Date {
+    natsu_ui::Date::from_days(i64::from(date.to_epoch_days()))
+}
+fn naive(day: natsu_ui::Date) -> NaiveDate {
+    NaiveDate::from_ymd_opt(day.year(), day.month().into(), day.day().into()).unwrap_or_default()
+}
 struct CustomMute {
     ids: Vec<String>,
     input: Entity<input::Input>,
     date: NaiveDate,
-    focused_date: NaiveDate,
     focus_pending: bool,
     focus: gpui::FocusHandle,
     anchor: AnchorSlot,
-    month: NaiveDate,
     error: Option<String>,
 }
 pub(super) struct State {
@@ -381,7 +389,6 @@ impl SettingsView {
                             false,
                             false,
                         )
-                        .child(tr("Open System Settings"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             let _ = platform::open_settings();
                             this.probe_notification_permission(false, cx);
@@ -510,7 +517,6 @@ impl SettingsView {
                         ids: targets.clone(),
                         input: field,
                         date,
-                        focused_date: date,
                         focus_pending: true,
                         focus: cx.focus_handle(),
                         anchor: this
@@ -519,7 +525,6 @@ impl SettingsView {
                             .as_ref()
                             .map(|menu| menu.anchor.clone())
                             .unwrap_or_default(),
-                        month: date.with_day(1).unwrap(),
                         error: None,
                     });
                 } else {
@@ -600,7 +605,6 @@ impl SettingsView {
                         false,
                         false,
                     )
-                    .child(tr("Resume notifications"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.update(cx, |p| {
                             p.mute_projects(&resume_ids, None, natsu_core::time::now_ms())
@@ -609,28 +613,27 @@ impl SettingsView {
                 )
             })
             .child(
-                secondary_button(
-                    format!("mute-{key}"),
-                    if muted.is_empty() {
-                        tr("Mute notifications")
+                div().relative().child(anchor.probe()).child(
+                    secondary_button(
+                        format!("mute-{key}"),
+                        if muted.is_empty() {
+                            tr("Mute notifications")
+                        } else {
+                            tr("Change mute duration")
+                        },
+                        false,
+                        ids.is_empty(),
+                    )
+                    .icon(natsu_ui::Icon::custom("bell-off"))
+                    .text(if muted.is_empty() {
+                        tr("Mute")
                     } else {
-                        tr("Change mute duration")
-                    },
-                    false,
-                    ids.is_empty(),
-                )
-                .relative()
-                .child(anchor.probe())
-                .child(icon("bell-off", 14.))
-                .child(if muted.is_empty() {
-                    tr("Mute")
-                } else {
-                    tr("Muted")
-                })
-                .child(icon("chevron-down", 12.))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_notification_mute(ids.clone(), trigger.clone(), window, cx)
-                })),
+                        tr("Muted")
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_notification_mute(ids.clone(), trigger.clone(), window, cx)
+                    })),
+                ),
             )
             .into_any_element()
     }
@@ -667,7 +670,7 @@ impl SettingsView {
                             false,
                             false,
                         )
-                        .child(if selected.is_empty() {
+                        .text(if selected.is_empty() {
                             tr("Select all projects").into()
                         } else {
                             tr_fmt("{count} selected", &[("count", &selected.len())])
@@ -742,49 +745,28 @@ impl SettingsView {
                         .text_color(content(0.7))
                         .child(tr(label))
                         .child(
-                            div()
-                                .id(gpui::SharedString::from(format!(
+                            natsu_ui::Switch::new(
+                                gpui::SharedString::from(format!(
                                     "notification-category-{id}-{cat}"
-                                )))
-                                .role(Role::Switch)
-                                .aria_label(tr_fmt(
+                                )),
+                                tr_fmt(
                                     "{category} for {project}",
                                     &[("category", &tr(label)), ("project", &project.name)],
-                                ))
-                                .aria_toggled(if enabled {
-                                    gpui::Toggled::True
-                                } else {
-                                    gpui::Toggled::False
-                                })
-                                .cursor_pointer()
-                                .w(px(36.))
-                                .h(px(20.))
-                                .relative()
-                                .rounded_full()
-                                .bg(if enabled {
-                                    accent_color()
-                                } else {
-                                    content(0.2)
-                                })
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .top(px(2.))
-                                        .left(px(if enabled { 18. } else { 2. }))
-                                        .size(px(16.))
-                                        .rounded_full()
-                                        .bg(gpui::rgb(0xffffff)),
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                                ),
+                                enabled,
+                            )
+                            .on_change(cx.listener(
+                                move |this, on: &bool, _, cx| {
                                     this.update(cx, |p| {
                                         p.set_category(
                                             &project_id,
                                             &category,
-                                            !enabled,
+                                            *on,
                                             natsu_core::time::now_ms(),
                                         )
                                     })
-                                })),
+                                },
+                            )),
                         )
                         .into_any_element(),
                 );
@@ -804,17 +786,16 @@ impl SettingsView {
                             .py(px(14.))
                             .when(selecting, |d| {
                                 d.child(
-                                    secondary_button(
+                                    natsu_ui::IconButton::new(
                                         format!("select-notification-{id}"),
                                         tr_fmt("Select {project}", &[("project", &project.name)]),
-                                        false,
-                                        false,
+                                        if self.notification_state.selected.contains(&id) {
+                                            natsu_ui::IconName::Check
+                                        } else {
+                                            natsu_ui::IconName::Square
+                                        },
                                     )
-                                    .child(if self.notification_state.selected.contains(&id) {
-                                        "✓"
-                                    } else {
-                                        "□"
-                                    })
+                                    .selected(self.notification_state.selected.contains(&id))
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
                                             if !this.notification_state.selected.remove(&select_id)
@@ -906,7 +887,7 @@ impl SettingsView {
             rows.push(div().id("project-notification-accessible-3").role(Role::Status).aria_live(Live::Off).px_4().py(px(14.)).text_size(px(12.)).text_color(content(0.45)).child(tr("Open a project or connect an Inbox provider to configure its notifications.")).into_any_element());
         }
         self.group(Some("project-notifications"),true,tr("Project notifications"),Some(tr("Choose sounds, banners and sidebar indicators by category. Mute pauses them without changing your choices. Unread items stay marked in Inbox.").into()),
-            Some(secondary_button("notification-select-projects",if selecting {tr("Done")} else {tr("Select projects")},false,projects.is_empty()).child(if selecting {tr("Done")} else {tr("Select projects")})
+            Some(secondary_button("notification-select-projects", if selecting {tr("Done")} else {tr("Select projects")}, false, projects.is_empty())
                 .on_click(cx.listener(|this,_,_,cx| {this.notification_state.selecting = !this.notification_state.selecting;this.notification_state.selected.clear();cx.notify();})).into_any_element()),rows)
     }
     pub(super) fn notification_overlay(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -964,13 +945,9 @@ impl SettingsView {
                                 .child(tr("Time · Local time, 24-hour")),
                         )
                         .child(
-                            div()
-                                .h(px(34.))
-                                .px_2()
-                                .border_1()
-                                .border_color(content(0.15))
-                                .rounded_md()
-                                .child(custom.input.clone()),
+                            div().mt_1().child(
+                                crate::ui::field(&custom.input).invalid(custom.error.is_some()),
+                            ),
                         )
                         .when(custom.error.is_some(), |d| {
                             d.child(
@@ -998,7 +975,6 @@ impl SettingsView {
                                         false,
                                         false,
                                     )
-                                    .child(tr("Cancel"))
                                     .on_click(cx.listener(
                                         |this, _, _, cx| {
                                             this.notification_state.custom = None;
@@ -1007,13 +983,11 @@ impl SettingsView {
                                     )),
                                 )
                                 .child(
-                                    secondary_button(
+                                    primary_button(
                                         "save-custom-notification-mute",
                                         tr("Mute until then"),
                                         false,
-                                        false,
                                     )
-                                    .child(tr("Mute until then"))
                                     .on_click(cx.listener(
                                         |this, _, _, cx| {
                                             let Some(custom) = &this.notification_state.custom
@@ -1071,194 +1045,35 @@ impl SettingsView {
 }
 impl SettingsView {
     fn mute_calendar(&self, custom: &CustomMute, cx: &mut Context<Self>) -> AnyElement {
-        let today = Local::now().date_naive();
-        let month = custom.month;
-        let previous_disabled = month <= today.with_day(1).unwrap();
-        let shift = |date: NaiveDate, amount: i32| {
-            let total = date.year() * 12 + date.month0() as i32 + amount;
-            NaiveDate::from_ymd_opt(total.div_euclid(12), total.rem_euclid(12) as u32 + 1, 1)
-                .unwrap_or(date)
-        };
-        let previous = shift(month, -1);
-        let next = shift(month, 1);
-        let count = (next - month).num_days() as usize;
-        let offset = month.weekday().num_days_from_monday() as usize;
-        let cells = (offset + count).div_ceil(7) * 7;
-        let mut weeks = Vec::new();
-        for week in 0..cells / 7 {
-            let mut days = Vec::new();
-            for column in 0..7 {
-                let cell = week * 7 + column;
-                let date = cell
-                    .checked_sub(offset)
-                    .filter(|index| *index < count)
-                    .map(|index| month + chrono::Duration::days(index as i64));
-                let Some(date) = date else {
-                    days.push(div().w(px(36.)).h(px(32.)).into_any_element());
-                    continue;
-                };
-                let disabled = date < today;
-                let selected = date == custom.date;
-                let focused = date == custom.focused_date;
-                days.push(
-                    div()
-                        .w(px(36.))
-                        .flex()
-                        .justify_center()
-                        .child(
-                            div()
-                                .id(("mute-calendar-day", cell))
-                                .role(Role::Button)
-                                .aria_label(date.to_string())
-                                .aria_selected(selected)
-                                .size(px(32.))
-                                .rounded_md()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .text_size(px(12.))
-                                .text_color(content(if disabled { 0.2 } else { 0.7 }))
-                                .when(focused, |d| d.border_1().border_color(accent_color()))
-                                .when(selected, |d| {
-                                    d.bg(content(0.1)).border_1().border_color(content(0.2))
-                                })
-                                .when(!disabled, |d| {
-                                    d.cursor_pointer().hover(|s| s.bg(content(0.05)))
-                                })
-                                .child(date.day().to_string())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if !disabled {
-                                        if let Some(custom) = &mut this.notification_state.custom {
-                                            custom.date = date;
-                                            custom.focused_date = date;
-                                            custom.error = None;
-                                        }
-                                        cx.notify();
-                                    }
-                                })),
-                        )
-                        .into_any_element(),
-                );
+        let today = day_of(Local::now().date_naive());
+        natsu_ui::Calendar::new(
+            "notification-mute-calendar",
+            tr("Choose date"),
+            Some(day_of(custom.date)),
+            today,
+            natsu_ui::DateWords {
+                weekdays: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(|day| tr(day).into()),
+                previous: tr("Previous month").into(),
+                next: tr("Next month").into(),
+                month: |day| {
+                    if natsu_core::i18n::locale() == natsu_core::i18n::Locale::ZhCn {
+                        format!("{}年{}月", day.year(), day.month()).into()
+                    } else {
+                        naive(day).format("%B %Y").to_string().into()
+                    }
+                },
+                day: |day| naive(day).to_string().into(),
+            },
+        )
+        .between(Some(today), None)
+        .track_focus(&custom.focus)
+        .on_change(cx.listener(|this, day: &natsu_ui::Date, _, cx| {
+            if let Some(custom) = &mut this.notification_state.custom {
+                custom.date = naive(*day);
+                custom.error = None;
             }
-            weeks.push(div().flex().py(px(2.)).children(days));
-        }
-        div()
-            .child(
-                div()
-                    .h(px(32.))
-                    .mb_2()
-                    .px_1()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(div().text_size(px(12.)).child(
-                        if natsu_core::i18n::locale() == natsu_core::i18n::Locale::ZhCn {
-                            format!("{}年{}月", month.year(), month.month())
-                        } else {
-                            month.format("%B %Y").to_string()
-                        },
-                    ))
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(2.))
-                            .child(
-                                secondary_button(
-                                    "mute-previous-month",
-                                    tr("Previous month"),
-                                    false,
-                                    previous_disabled,
-                                )
-                                .child(icon("chevron-left", 14.))
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        if !previous_disabled {
-                                            if let Some(custom) =
-                                                &mut this.notification_state.custom
-                                            {
-                                                custom.month = previous;
-                                            }
-                                            cx.notify();
-                                        }
-                                    },
-                                )),
-                            )
-                            .child(
-                                secondary_button("mute-next-month", tr("Next month"), false, false)
-                                    .child(icon("chevron-right", 14.))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(custom) = &mut this.notification_state.custom {
-                                            custom.month = next;
-                                        }
-                                        cx.notify();
-                                    })),
-                            ),
-                    ),
-            )
-            .child(
-                div()
-                    .id("notification-mute-calendar")
-                    .role(Role::Grid)
-                    .aria_label(tr("Choose date"))
-                    .track_focus(&custom.focus)
-                    .tab_index(0)
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(|this, _, window, cx| {
-                            if let Some(custom) = &this.notification_state.custom {
-                                window.focus(&custom.focus, cx);
-                            }
-                        }),
-                    )
-                    .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                        let Some(custom) = &mut this.notification_state.custom else {
-                            return;
-                        };
-                        let day = custom.focused_date;
-                        let offset = day.weekday().num_days_from_monday() as i64;
-                        let next = match event.keystroke.key.as_str() {
-                            "enter" | "space" => {
-                                custom.date = day;
-                                custom.error = None;
-                                Some(day)
-                            }
-                            "left" => Some(day - chrono::Duration::days(1)),
-                            "right" => Some(day + chrono::Duration::days(1)),
-                            "up" => Some(day - chrono::Duration::days(7)),
-                            "down" => Some(day + chrono::Duration::days(7)),
-                            "home" => Some(day - chrono::Duration::days(offset)),
-                            "end" => Some(day + chrono::Duration::days(6 - offset)),
-                            "pageup" => day.checked_sub_months(chrono::Months::new(1)),
-                            "pagedown" => day.checked_add_months(chrono::Months::new(1)),
-                            _ => None,
-                        };
-                        if let Some(next) = next {
-                            let next = next.max(Local::now().date_naive());
-                            custom.focused_date = next;
-                            custom.month = next.with_day(1).unwrap();
-                            cx.stop_propagation();
-                            cx.notify();
-                        }
-                    }))
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div().flex().children(
-                            ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
-                                .into_iter()
-                                .map(|day| {
-                                    div()
-                                        .w(px(36.))
-                                        .text_center()
-                                        .pb(px(6.))
-                                        .text_size(px(10.))
-                                        .text_color(content(0.4))
-                                        .child(tr(day))
-                                }),
-                        ),
-                    )
-                    .children(weeks),
-            )
-            .into_any_element()
+            cx.notify();
+        }))
+        .into_any_element()
     }
 }

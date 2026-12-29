@@ -9,6 +9,7 @@ use gpui::{
 use natsu_core::catalog::{self, Model};
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::provider::{self, Kind};
+use natsu_ui::ActiveTheme as _;
 
 /// Friendly names used before a provider's live catalog arrives.
 pub(crate) const CLAUDE_MODELS: &[(&str, &str)] = &[
@@ -1220,8 +1221,8 @@ impl ModelList {
             .flex()
             .items_center()
             .justify_center()
-            .when(selected, |d| d.bg(content(0.12)))
-            .when(!selected, |d| d.hover(|s| s.bg(content(0.08))))
+            .when(selected, |d| d.bg(cx.theme().fill_hover))
+            .when(!selected, |d| d.hover(|s| s.bg(cx.theme().fill)))
             .child(match tab {
                 ModelTab::Favorites => icon(if selected { "star-filled" } else { "star" }, 16.)
                     .text_color(content(if selected { 1. } else { 0.45 }))
@@ -1280,9 +1281,9 @@ impl Render for ModelList {
                     .items_center()
                     .text_size(px(13.))
                     .text_color(content(if entry.enabled { 1. } else { 0.3 }))
-                    .when(highlighted, |d| d.bg(content(0.1)))
+                    .when(highlighted, |d| d.bg(cx.theme().fill_hover))
                     .when(!highlighted && entry.enabled, |d| {
-                        d.hover(|s| s.bg(content(0.05)))
+                        d.hover(|s| s.bg(cx.theme().fill))
                     })
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered {
@@ -1392,7 +1393,7 @@ impl Render for ModelList {
                     .gap_1()
                     .p(px(6.))
                     .border_r_1()
-                    .border_color(content(0.07))
+                    .border_color(cx.theme().stroke)
                     .child(self.tab(ModelTab::Favorites, cx))
                     .children(
                         self.rail_kinds()
@@ -1416,7 +1417,7 @@ impl Render for ModelList {
                             .px_3()
                             .py(px(10.))
                             .border_b_1()
-                            .border_color(content(0.07))
+                            .border_color(cx.theme().stroke)
                             .text_color(content(1.))
                             .child(icon("search", 14.).text_color(content(0.5)))
                             .child(div().flex_1().min_w_0().child(self.search.clone())),
@@ -1523,8 +1524,8 @@ impl ModelList {
                     .rounded(px(8.))
                     .flex()
                     .items_center()
-                    .when(highlighted, |d| d.bg(content(0.1)))
-                    .when(!highlighted, |d| d.hover(|s| s.bg(content(0.06))))
+                    .when(highlighted, |d| d.bg(cx.theme().fill_hover))
+                    .when(!highlighted, |d| d.hover(|s| s.bg(cx.theme().fill)))
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered {
                             this.highlighted = ix;
@@ -1613,7 +1614,7 @@ impl ModelList {
                     .gap_1()
                     .px_2()
                     .border_b_1()
-                    .border_color(content(0.08))
+                    .border_color(cx.theme().stroke)
                     .children(tabs.into_iter().map(|tab| {
                         let selected = self.tab == tab;
                         let id: SharedString = match tab {
@@ -1638,9 +1639,9 @@ impl ModelList {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .when(selected, |d| d.bg(content(0.1)))
+                            .when(selected, |d| d.bg(cx.theme().fill_hover))
                             .when(!selected, |d| {
-                                d.opacity(0.4).hover(|s| s.opacity(1.).bg(content(0.06)))
+                                d.opacity(0.4).hover(|s| s.opacity(1.).bg(cx.theme().fill))
                             })
                             .child(match tab {
                                 ModelTab::Favorites => {
@@ -1666,7 +1667,7 @@ impl ModelList {
                     .gap_2()
                     .px_4()
                     .border_b_1()
-                    .border_color(content(0.08))
+                    .border_color(cx.theme().stroke)
                     .text_size(px(13.))
                     .text_color(content(1.))
                     .child(icon("search", 14.).text_color(content(0.4)))
@@ -1874,9 +1875,9 @@ impl Render for ProjectPicker {
                     .flex()
                     .items_center()
                     .text_color(content(if active { 1. } else { 0.75 }))
-                    .when(active, |d| d.bg(content(0.1)))
+                    .when(active, |d| d.bg(cx.theme().fill_hover))
                     .when(!active, |d| {
-                        d.hover(|s| s.bg(content(0.05)).text_color(content(1.)))
+                        d.hover(|s| s.bg(cx.theme().fill).text_color(content(1.)))
                     })
                     .child(
                         div()
@@ -1945,9 +1946,9 @@ impl Render for ProjectPicker {
                 .flex()
                 .items_center()
                 .text_color(content(if active { 1. } else { 0.75 }))
-                .when(active, |d| d.bg(content(0.1)))
+                .when(active, |d| d.bg(cx.theme().fill_hover))
                 .when(!active, |d| {
-                    d.hover(|s| s.bg(content(0.05)).text_color(content(1.)))
+                    d.hover(|s| s.bg(cx.theme().fill).text_color(content(1.)))
                 })
                 .child(
                     div()
@@ -2036,7 +2037,7 @@ impl Render for ProjectPicker {
                     .gap(px(10.))
                     .px_3()
                     .border_b_1()
-                    .border_color(content(0.07))
+                    .border_color(cx.theme().stroke)
                     .text_color(content(1.))
                     .child(icon("search", 16.).text_color(content(if focused {
                         0.7
@@ -2082,7 +2083,7 @@ impl Render for ProjectPicker {
                 div()
                     .flex_shrink_0()
                     .border_t_1()
-                    .border_color(content(0.07))
+                    .border_color(cx.theme().stroke)
                     .p(px(6.))
                     .child(
                         div()
@@ -2099,7 +2100,7 @@ impl Render for ProjectPicker {
                             .items_center()
                             .text_size(px(13.))
                             .text_color(content(0.75))
-                            .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
+                            .hover(|s| s.bg(cx.theme().fill).text_color(content(1.)))
                             .child(
                                 icon("plus", 16.)
                                     .text_color(content(0.75))
@@ -2123,7 +2124,7 @@ impl Render for ProjectPicker {
                                 .items_center()
                                 .text_size(px(13.))
                                 .text_color(content(0.75))
-                                .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
+                                .hover(|s| s.bg(cx.theme().fill).text_color(content(1.)))
                                 .child(icon("globe", 16.).text_color(content(0.75)))
                                 .child(tr("Open folder on a machine…"))
                                 .on_click(

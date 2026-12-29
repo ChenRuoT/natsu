@@ -222,6 +222,8 @@ impl Inbox {
         let dialog = self.cleanup.as_ref()?;
         let shown = &dialog.shown;
         let can_delete = dialog.can_delete();
+        let answer =
+            |stop: Stop, button: natsu_ui::Button| button.track_focus(&dialog.focus[stop as usize]);
         let focus = |stop: Stop, button: Stateful<gpui::Div>| {
             button
                 .track_focus(&dialog.focus[stop as usize])
@@ -351,7 +353,7 @@ impl Inbox {
         let actions = crate::modal::actions()
             .flex_wrap()
             .child(
-                focus(
+                answer(
                     Stop::Keep,
                     crate::modal::disabled(
                         crate::modal::ghost_button("merged-worktree-keep", tr("Keep worktree")),
@@ -362,7 +364,7 @@ impl Inbox {
                 .on_click(cx.listener(|this, _, window, cx| this.keep_worktree(window, cx))),
             )
             .child(
-                focus(
+                answer(
                     Stop::Delete,
                     crate::modal::disabled(
                         crate::modal::danger_ghost_button(
@@ -376,7 +378,7 @@ impl Inbox {
                 .on_click(cx.listener(|this, _, _, cx| this.delete_worktree(false, cx))),
             )
             .child(
-                focus(
+                answer(
                     Stop::Archive,
                     crate::modal::disabled(
                         crate::modal::danger_button(

@@ -1789,22 +1789,7 @@ impl Shell {
                 .text_size(px(12.))
                 .child(label)
         };
-        let field = div()
-            .h(px(36.))
-            .px(px(10.))
-            .flex()
-            .items_center()
-            .rounded_md()
-            .border_1()
-            .border_color(if dialog.error.is_some() {
-                rgba(0xf8717199).into()
-            } else {
-                content(0.1)
-            })
-            .bg(content(0.05))
-            .text_size(px(13.))
-            .text_color(content(1.))
-            .child(dialog.input.clone());
+        let field = crate::ui::field(&dialog.input).invalid(dialog.error.is_some());
         Some(
             div()
                 .absolute()
@@ -1911,18 +1896,13 @@ impl Shell {
                                                 })
                                                 .child(
                                                     crate::modal::ghost_button("link-cancel", tr("Cancel"))
-                                                        .cursor_pointer()
                                                         .on_click(cx.listener(|this, _, window, cx| {
                                                             this.close_link_dialog(window, cx)
                                                         })),
                                                 )
                                                 .child(
-                                                    crate::modal::primary_button(
-                                                        "link-save",
-                                                        if dialog.editing { tr("Update link") } else { tr("Link") },
-                                                    )
+                                                    crate::modal::primary_button("link-save", if dialog.editing { tr("Update link") } else { tr("Link") })
                                                     .debug_selector(|| "link-save".into())
-                                                    .cursor_pointer()
                                                     .on_click(cx.listener(|this, _, window, cx| {
                                                         this.save_link(true, window, cx)
                                                     })),

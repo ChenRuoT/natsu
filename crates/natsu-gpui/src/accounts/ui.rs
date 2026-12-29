@@ -1,7 +1,7 @@
 use super::masked::masked_text;
 use super::*;
 use crate::{
-    settings::widgets::{primary_button, secondary_button},
+    settings::widgets::{icon_action, primary_button, secondary_button},
     theme::*,
 };
 use gpui::{AnyElement, App, Div, FontWeight, MouseButton, Role, SharedString, div, px};
@@ -10,19 +10,8 @@ fn account_button(
     id: SharedString,
     label: SharedString,
     path: &'static str,
-) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .role(Role::Button)
-        .aria_label(label)
-        .size_7()
-        .rounded_md()
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_color(content(0.4))
-        .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
-        .child(icon(path, 14.))
+) -> natsu_ui::IconButton {
+    icon_action(id, label, path, false)
 }
 
 impl Accounts {
@@ -73,50 +62,23 @@ impl Accounts {
                 .child(
                     div()
                         .mt(px(6.))
-                        .h_8()
-                        .w_full()
-                        .px(px(10.))
-                        .flex()
-                        .items_center()
-                        .rounded_lg()
-                        .bg(content(0.04))
-                        .border_1()
-                        .border_color(content(0.1))
-                        .text_size(px(11.))
-                        .when(self.working, |d| d.opacity(0.55))
-                        .child(editor.input.clone()),
+                        .child(crate::ui::field(&editor.input).disabled(self.working)),
                 )
                 .child(
-                    primary_button(
-                        "save-account-edit",
-                        tr("Sign in and add account"),
-                        self.working || editor.input.read(cx).content.trim().is_empty(),
-                    )
-                    .mt_3()
-                    .h_8()
-                    .w_full()
-                    .rounded_lg()
-                    .justify_center()
-                    .gap(px(6.))
-                    .text_size(px(11.))
-                    .when(self.working, |d| {
-                        d.child(crate::pulse::looping(
-                            "footer-account-spinner",
-                            std::time::Duration::from_secs(1),
-                            crate::pulse::Rate::Smooth,
-                            move |delta| {
-                                icon("refresh-cw", 14.).with_transformation(
-                                    gpui::Transformation::rotate(gpui::percentage(delta)),
-                                )
-                            },
-                        ))
-                    })
-                    .child(if self.working {
-                        tr("Waiting for browser…")
-                    } else {
-                        tr("Sign in and add account")
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| this.submit_editor(cx))),
+                    div().mt_3().child(
+                        primary_button(
+                            "save-account-edit",
+                            tr("Sign in and add account"),
+                            self.working || editor.input.read(cx).content.trim().is_empty(),
+                        )
+                        .text(if self.working {
+                            tr("Waiting for browser…")
+                        } else {
+                            tr("Sign in and add account")
+                        })
+                        .wide()
+                        .on_click(cx.listener(|this, _, _, cx| this.submit_editor(cx))),
+                    ),
                 )
                 .children(self.error.as_ref().map(|error| {
                     div()
@@ -154,20 +116,12 @@ impl Accounts {
                         div()
                             .min_w_0()
                             .flex_1()
-                            .px(px(10.))
-                            .when(self.working, |d| d.opacity(0.5))
-                            .child(editor.input.clone()),
+                            .mr_2()
+                            .child(crate::ui::field(&editor.input).disabled(self.working)),
                     )
                     .child(
                         secondary_button("cancel-account-edit", tr("Cancel"), false, false)
-                            .h_6()
-                            .border_0()
-                            .px(px(10.))
-                            .rounded(px(4.5))
-                            .bg(content(0.05))
-                            .text_size(px(11.))
-                            .text_color(content(0.45))
-                            .child(tr("Cancel"))
+                            .ghost()
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if this.working {
                                     this.cancel_auth(cx);
@@ -182,44 +136,29 @@ impl Accounts {
                                 cx.notify();
                             })),
                     )
+                    .when(self.working, |d| d.child(natsu_ui::Spinner::new()))
                     .child(
-                        primary_button(
-                            "save-account-edit",
-                            if adding {
-                                tr("Sign in and add")
-                            } else {
-                                tr("Save account")
-                            },
-                            self.working || editor.input.read(cx).content.trim().is_empty(),
-                        )
-                        .ml_1()
-                        .h_6()
-                        .px(px(10.))
-                        .rounded(px(4.5))
-                        .gap(px(6.))
-                        .text_size(px(11.))
-                        .when(self.working, |d| {
-                            d.child(crate::pulse::looping(
-                                "account-editor-spinner",
-                                std::time::Duration::from_secs(1),
-                                crate::pulse::Rate::Smooth,
-                                move |delta| {
-                                    icon("refresh-cw", 12.).with_transformation(
-                                        gpui::Transformation::rotate(gpui::percentage(delta)),
-                                    )
+                        div().ml_1().child(
+                            primary_button(
+                                "save-account-edit",
+                                if adding {
+                                    tr("Sign in and add")
+                                } else {
+                                    tr("Save account")
                                 },
-                            ))
-                        })
-                        .child(if adding {
-                            if self.working {
-                                tr("Waiting for browser…")
+                                self.working || editor.input.read(cx).content.trim().is_empty(),
+                            )
+                            .text(if adding {
+                                if self.working {
+                                    tr("Waiting for browser…")
+                                } else {
+                                    tr("Sign in and add")
+                                }
                             } else {
-                                tr("Sign in and add")
-                            }
-                        } else {
-                            tr("Save")
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| this.submit_editor(cx))),
+                                tr("Save")
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| this.submit_editor(cx))),
+                        ),
                     ),
             )
             .into_any_element()
@@ -287,8 +226,7 @@ impl Accounts {
                             false,
                             self.working,
                         )
-                        .child(icon("plus", 14.))
-                        .child(tr("Add account"))
+                        .icon(natsu_ui::Icon::custom("plus"))
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
                                 this.start_edit(kind, None, Surface::Settings, window, cx)
@@ -352,7 +290,6 @@ impl Accounts {
                         SharedString::from(tr_fmt("Rename {label}", &[("label", &account.label)])),
                         "pencil-edit-02",
                     )
-                    .size_7()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.start_edit(
                             kind,
@@ -374,7 +311,6 @@ impl Accounts {
                             )),
                             "delete-02",
                         )
-                        .size_7()
                         .on_click(cx.listener(
                             move |this, _, window, cx| this.remove(remove.clone(), window, cx),
                         )),
@@ -793,18 +729,8 @@ fn back_header(
         .items_center()
         .gap_1()
         .child(
-            div()
-                .id(id)
-                .role(Role::Button)
-                .aria_label(label)
-                .size_6()
-                .rounded_md()
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .hover(|s| s.bg(content(0.1)))
-                .child(icon("arrow-left", 14.).text_color(content(0.45)))
+            icon_action(id, label, "arrow-left", false)
+                .compact()
                 .on_click(move |_, window, cx| on_back(window, cx)),
         )
         .child(
@@ -1069,8 +995,7 @@ impl Render for Accounts {
                             true,
                             (!complete && !failed) || self.working,
                         )
-                        .mt_4()
-                        .child(if complete {
+                        .text(if complete {
                             tr("Continue")
                         } else if failed {
                             tr("Retry sign-in")

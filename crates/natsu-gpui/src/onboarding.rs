@@ -1005,8 +1005,7 @@ impl Onboarding {
                                     false,
                                     false,
                                 )
-                                .border_0()
-                                .child(tr("Sign in…"))
+                                .ghost()
                                 .on_click(cx.listener(
                                     move |_, _, _, cx| {
                                         if let Some(center) = crate::accounts::get(cx) {
@@ -1074,8 +1073,7 @@ impl Onboarding {
                 false,
                 scanning,
             )
-            .child(icon("refresh-cw", 14.).text_color(content(0.7)))
-            .child(tr("Check again"))
+            .icon(natsu_ui::Icon::custom("refresh-cw"))
             .when(!scanning, |d| {
                 d.on_click(cx.listener(|this, _, _, cx| this.scan_agents(cx)))
             })
@@ -1366,8 +1364,7 @@ impl Onboarding {
                 false,
                 busy || full,
             )
-            .child(icon("folder-open", 14.).text_color(content(0.7)))
-            .child(tr("Choose folders…"))
+            .icon(natsu_ui::Icon::custom("folder-open"))
             .when(!busy && !full, |d| {
                 d.on_click(cx.listener(|this, _, _, cx| this.choose_folders(cx)))
             })
@@ -1381,8 +1378,7 @@ impl Onboarding {
                     false,
                     busy,
                 )
-                .child(icon("refresh-cw", 14.).text_color(content(0.7)))
-                .child(tr("Check again"))
+                .icon(natsu_ui::Icon::custom("refresh-cw"))
                 .when(!busy, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.scan_projects(cx)))
                 })
@@ -1392,8 +1388,7 @@ impl Onboarding {
         if self.can_retry_import() {
             actions.push(
                 secondary_button("first-launch-retry", tr("Retry"), false, busy)
-                    .child(icon("refresh-cw", 14.).text_color(content(0.7)))
-                    .child(tr("Retry"))
+                    .icon(natsu_ui::Icon::custom("refresh-cw"))
                     .when(!busy, |d| {
                         d.on_click(cx.listener(|this, _, _, cx| this.restore_projects(cx)))
                     })

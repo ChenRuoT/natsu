@@ -310,9 +310,8 @@ impl Render for RemoteProjectPicker {
                                     false,
                                     false,
                                 )
-                                .when(entry.id == machine.id, |d| d.bg(content(0.12)))
-                                .child(icon("globe", 14.))
-                                .child(entry.name.clone())
+                                .icon(natsu_ui::Icon::custom("globe"))
+                                .when(entry.id == machine.id, natsu_ui::Button::primary)
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| this.select_machine(id.clone(), cx),
                                 ))
@@ -339,18 +338,10 @@ impl Render for RemoteProjectPicker {
                     .gap_2()
                     .child(
                         div()
-                            .h_8()
                             .min_w_0()
                             .flex_1()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(content(0.1))
-                            .bg(content(0.03))
-                            .px(px(10.))
-                            .flex()
-                            .items_center()
-                            .font_family("Menlo")
-                            .child(self.path.clone()),
+                            .font_family(crate::fonts::mono())
+                            .child(crate::ui::field(&self.path)),
                     )
                     .child(
                         secondary_button(
@@ -359,7 +350,7 @@ impl Render for RemoteProjectPicker {
                             false,
                             path.is_empty(),
                         )
-                        .child(tr("Browse"))
+                        .text(tr("Browse"))
                         .on_click(cx.listener(|this, _, _, cx| {
                             let path = this.path.read(cx).content.trim().to_owned();
                             if !path.is_empty() {
@@ -432,13 +423,11 @@ impl Render for RemoteProjectPicker {
                 .gap_2()
                 .child(
                     crate::modal::ghost_button("cancel-remote-project", tr("Cancel"))
-                        .cursor_pointer()
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(Picked::Cancel))),
                 )
                 .when(self.loaded && self.machines.is_empty(), |d| {
                     d.child(
                         crate::modal::primary_button("add-project-machine", tr("Add a machine"))
-                            .cursor_pointer()
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(Picked::Connections))),
                     )
                 })

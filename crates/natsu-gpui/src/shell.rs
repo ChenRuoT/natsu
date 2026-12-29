@@ -10403,9 +10403,9 @@ mod tests {
         assert_eq!(preview.left() - dialog.left(), px(16.));
         assert_eq!(preview.top() - header.bottom(), px(16.));
         assert_eq!(change.top() - preview.bottom(), px(8.));
-        assert_eq!(change.size.height, px(32.));
+        assert_eq!(change.size.height, px(28.));
         assert_eq!(effect.size.height, px(57.5));
-        assert_eq!(scope_control.size, gpui::size(px(176.), px(32.)));
+        assert_eq!(scope_control.size.height, px(28.));
         for (before, after) in [
             (effect, scope),
             (scope, empty_row),
@@ -10439,7 +10439,7 @@ mod tests {
         assert!(visual.debug_bounds("project-settings-Haze").is_none());
         visual.simulate_click(effect_trigger.center(), Default::default());
         visual.run_until_parked();
-        for selector in ["project-settings-Haze", "project-settings-Empty only"] {
+        for selector in ["project-settings-Haze", "Empty only"] {
             let bounds = visual.debug_bounds(selector).unwrap();
             visual.simulate_click(bounds.center(), Default::default());
             visual.run_until_parked();

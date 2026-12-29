@@ -147,7 +147,6 @@ impl SettingsView {
                 Some(
                     secondary_button("allow-worktree-setup", tr("Allow"), false, false)
                         .debug_selector(|| "allow-worktree-setup".into())
-                        .child(tr("Allow"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.allow_worktree_setup(&allowed, cx);
                             this.refresh(cx);
@@ -159,7 +158,6 @@ impl SettingsView {
                 Some(
                     secondary_button("revoke-worktree-setup", tr("Stop allowing"), false, false)
                         .debug_selector(|| "revoke-worktree-setup".into())
-                        .child(tr("Stop allowing"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             natsu_core::worktree_hooks::revoke_trust(&key);
                             this.update(cx, |p| {

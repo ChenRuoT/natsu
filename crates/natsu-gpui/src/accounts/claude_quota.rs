@@ -226,13 +226,11 @@ pub(crate) fn notice_view(
             .child(
                 secondary_button("claude-quota-close", left_label, false, false)
                     .debug_selector(|| "claude-quota-close".into())
-                    .child(left_label)
                     .on_click(move |_, window, cx| on_left(left, window, cx)),
             )
             .child(
                 primary_button("claude-quota-send", right_label, false)
                     .debug_selector(|| "claude-quota-send".into())
-                    .child(right_label)
                     .on_click(move |_, window, cx| on_right(right, window, cx)),
             )
     });

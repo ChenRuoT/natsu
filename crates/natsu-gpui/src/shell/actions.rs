@@ -377,19 +377,7 @@ impl Shell {
                 .text_color(content(0.8))
                 .child(text)
         };
-        let field = |input: Entity<input::Input>, multiline: bool| {
-            div()
-                .when(!multiline, |d| d.h(px(36.)).flex().items_center())
-                .when(multiline, |d| d.py(px(8.)))
-                .px(px(10.))
-                .rounded_md()
-                .border_1()
-                .border_color(content(0.1))
-                .bg(content(0.05))
-                .text_size(px(13.))
-                .text_color(content(1.))
-                .child(input)
-        };
+        let field = |input: Entity<input::Input>| crate::ui::field(&input);
         let icons = div()
             .flex()
             .gap(px(6.))
@@ -495,7 +483,7 @@ impl Shell {
                                         .flex_col()
                                         .gap_1p5()
                                         .child(label(tr("Name")))
-                                        .child(field(dialog.name.clone(), false)),
+                                        .child(field(dialog.name.clone())),
                                 )
                                 .child(
                                     div()
@@ -503,7 +491,7 @@ impl Shell {
                                         .flex_col()
                                         .gap_1p5()
                                         .child(label(tr("Command")))
-                                        .child(field(dialog.command.clone(), true))
+                                        .child(field(dialog.command.clone()))
                                         .child(match &dialog.error {
                                             Some(error) => div()
                                                 .id("action-error")
@@ -525,12 +513,7 @@ impl Shell {
                                         .flex_col()
                                         .gap_2()
                                         .child(
-                                            crate::modal::primary_button(
-                                                "action-save",
-                                                if editing { tr("Save") } else { tr("Add action") },
-                                            )
-                                            .w_full()
-                                            .cursor_pointer()
+                                            crate::modal::primary_button("action-save", if editing { tr("Save") } else { tr("Add action") }).wide()
                                             .on_click(
                                                 cx.listener(|this, _, window, cx| {
                                                     this.save_action(window, cx)
@@ -539,23 +522,15 @@ impl Shell {
                                         )
                                         .when(editing, |d| {
                                             d.child(
-                                                crate::modal::danger_ghost_button(
-                                                    "action-delete",
-                                                    tr("Delete action"),
-                                                )
-                                                .debug_selector(|| "action-delete".into())
-                                                .w_full()
-                                                .bg(gpui::hsla(0., 0.66, 0.47, 0.08))
-                                                .cursor_pointer()
+                                                crate::modal::danger_ghost_button("action-delete", tr("Delete action"))
+                                                .debug_selector(|| "action-delete".into()).wide()
                                                 .on_click(cx.listener(|this, _, window, cx| {
                                                     this.delete_action(window, cx)
                                                 })),
                                             )
                                         })
                                         .child(
-                                            crate::modal::ghost_button("action-cancel", tr("Cancel"))
-                                                .w_full()
-                                                .cursor_pointer()
+                                            crate::modal::ghost_button("action-cancel", tr("Cancel")).wide()
                                                 .on_click(cx.listener(|this, _, window, cx| {
                                                     this.close_action_dialog(window, cx)
                                                 })),

@@ -249,7 +249,6 @@ impl CommandRun {
                     modal::actions()
                         .child(
                             ghost_button("command-run-guide", tr("Install guide"))
-                                .cursor_pointer()
                                 .on_click(move |_, _, cx| cx.open_url(page)),
                         )
                         .child(div().flex_1())
@@ -270,14 +269,9 @@ impl CommandRun {
         )
     }
 
-    fn close_button(
-        &self,
-        label: &'static str,
-        cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
+    fn close_button(&self, label: &'static str, cx: &mut Context<Self>) -> natsu_ui::Button {
         ghost_button("command-run-close", label)
             .debug_selector(|| "command-run-close".into())
-            .cursor_pointer()
             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
     }
 
@@ -297,7 +291,6 @@ impl CommandRun {
                     actions = actions.child(
                         primary_button("command-run-next", label)
                             .debug_selector(|| "command-run-next".into())
-                            .cursor_pointer()
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.close(window, cx);
                                 let then = then.clone();
@@ -313,7 +306,6 @@ impl CommandRun {
                 actions = actions
                     .child(
                         ghost_button("command-run-guide", tr("Install guide"))
-                            .cursor_pointer()
                             .on_click(move |_, _, cx| cx.open_url(page)),
                     )
                     .child(div().flex_1())

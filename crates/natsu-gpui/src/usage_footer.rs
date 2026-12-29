@@ -967,12 +967,7 @@ impl UsageFooter {
                         tr("Switch account"),
                         false,
                     )
-                    .h_7()
-                    .flex_shrink_0()
-                    .px(px(10.))
-                    .rounded_md()
-                    .text_size(px(11.))
-                    .child(tr("Switch"))
+                    .text(tr("Switch"))
                     .on_click(cx.listener(move |_, _, _, cx| {
                         center.update(cx, |center, cx| {
                             center.choose(kind, account.id.clone(), project.clone(), session, cx)

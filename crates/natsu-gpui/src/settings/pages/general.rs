@@ -294,11 +294,11 @@ impl SettingsView {
                         .items_center()
                         .gap_2()
                         .child(
-                            secondary_button("whats-new", tr("What's new"), false, false)
-                                .child(tr("What's new"))
-                                .on_click(cx.listener(|_, _, _, cx| {
+                            secondary_button("whats-new", tr("What's new"), false, false).on_click(
+                                cx.listener(|_, _, _, cx| {
                                     cx.emit(crate::settings::SettingsEvent::WhatsNew)
-                                })),
+                                }),
+                            ),
                         )
                         .child(
                             secondary_button(
@@ -307,7 +307,6 @@ impl SettingsView {
                                 false,
                                 false,
                             )
-                            .child(tr("Check harness updates"))
                             .on_click(cx.listener(|_, _, _, cx| {
                                 cx.emit(crate::settings::SettingsEvent::CheckHarnessUpdates)
                             })),
@@ -333,11 +332,8 @@ impl SettingsView {
         match updater.as_ref().map(|u| updater::action(u, cx)) {
             Some(Action::Install(version)) => {
                 let label = tr_fmt("Update to {version}", &[("version", &version)]);
-                let mut ink = shell_fill();
-                ink.a = 1.;
                 primary_button("check-updates", label.clone(), false)
-                    .child(icon("arrow-down-circle", 14.).text_color(ink))
-                    .child(label)
+                    .icon(natsu_ui::Icon::custom("arrow-down-circle"))
                     .on_click(move |_, _, cx| {
                         if let Some(updater) = &updater {
                             updater::install(updater, cx)
@@ -347,14 +343,12 @@ impl SettingsView {
             }
             Some(Action::Busy(label)) => {
                 secondary_button("check-updates", label.clone(), false, true)
-                    .child(icon("loader", 14.).text_color(content(0.7)))
-                    .child(label)
+                    .icon(natsu_ui::Icon::custom("loader"))
                     .into_any_element()
             }
             Some(Action::Check) | None => {
                 secondary_button("check-updates", tr("Check for updates"), false, false)
-                    .child(icon("refresh-cw", 14.).text_color(content(0.7)))
-                    .child(tr("Check for updates"))
+                    .icon(natsu_ui::Icon::custom("refresh-cw"))
                     .on_click(cx.listener(|_, _, _, cx| {
                         cx.emit(crate::settings::SettingsEvent::CheckAppUpdates)
                     }))

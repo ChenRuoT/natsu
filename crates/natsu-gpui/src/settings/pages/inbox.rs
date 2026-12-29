@@ -72,11 +72,9 @@ impl SettingsView {
                         false,
                         false,
                     )
-                    .child(tr("Installation guide"))
                     .on_click(|_, _, cx| cx.open_url("https://cli.github.com/"))
                     .into_any_element(),
                     secondary_button("github-check-again", tr("Check again"), false, false)
-                        .child(tr("Check again"))
                         .on_click(cx.listener(|_, _, _, cx| {
                             cx.emit(SettingsEvent::ManageInboxProvider("github".into()))
                         }))
@@ -95,11 +93,6 @@ impl SettingsView {
                         false,
                         false,
                     )
-                    .child(if connected {
-                        tr("Manage")
-                    } else {
-                        tr("Connect")
-                    })
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SettingsEvent::ManageInboxProvider(id.into()))
                     }))

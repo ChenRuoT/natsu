@@ -2512,37 +2512,13 @@ impl Inbox {
                             .child(hint),
                     )
                     .when(provider != "github" && provider != "linear", |d| {
-                        d.child(
-                            div()
-                                .px(px(10.))
-                                .py(px(8.))
-                                .rounded(px(6.))
-                                .border_1()
-                                .border_color(content(0.1))
-                                .child(self.connect_url.clone()),
-                        )
+                        d.child(crate::ui::field(&self.connect_url))
                     })
                     .when(provider == "jira", |d| {
-                        d.child(
-                            div()
-                                .px(px(10.))
-                                .py(px(8.))
-                                .rounded(px(6.))
-                                .border_1()
-                                .border_color(content(0.1))
-                                .child(self.connect_email.clone()),
-                        )
+                        d.child(crate::ui::field(&self.connect_email))
                     })
                     .when(provider != "github", |d| {
-                        d.child(
-                            div()
-                                .px(px(10.))
-                                .py(px(8.))
-                                .rounded(px(6.))
-                                .border_1()
-                                .border_color(content(0.1))
-                                .child(self.connect_token.clone()),
-                        )
+                        d.child(crate::ui::field(&self.connect_token))
                     })
                     .when_some(self.connect_error.clone(), |d, text| d.child(error(text)))
                     .child(

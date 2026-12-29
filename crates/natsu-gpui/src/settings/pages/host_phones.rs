@@ -564,32 +564,18 @@ impl SettingsView {
             .px_4()
             .py_3()
             .child(
-                div()
-                    .id(SharedString::from(format!("host-phones-{id}")))
-                    .debug_selector(|| "host-phones".into())
-                    .role(Role::Button)
-                    .aria_label(tr_fmt(
-                        "Phone access on {machine}",
-                        &[("machine", &machine.name)],
-                    ))
-                    .aria_expanded(open)
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_size(px(12.))
-                    .text_color(content(0.55))
-                    .cursor_pointer()
-                    .child(if open {
-                        tr("▾ Phone access")
-                    } else {
-                        tr("▸ Phone access")
-                    })
-                    .child(div().text_color(content(0.4)).child(summary))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let host = this.host_phones(&toggle);
-                        host.open = !host.open;
+                div().debug_selector(|| "host-phones".into()).child(
+                    natsu_ui::Disclosure::new(
+                        SharedString::from(format!("host-phones-{id}")),
+                        tr("Phone access"),
+                        open,
+                    )
+                    .detail(summary)
+                    .on_change(cx.listener(move |this, open: &bool, _, cx| {
+                        this.host_phones(&toggle).open = *open;
                         cx.notify();
                     })),
+                ),
             );
         if !open {
             return section.into_any_element();
@@ -705,9 +691,6 @@ impl SettingsView {
                                     SharedString::from(format!("host-tailscale-copy-{id}")),
                                     tr("Copy command"),
                                     "copy",
-                                    28.,
-                                    14.,
-                                    0.4,
                                     false,
                                 )
                                 .on_click(move |_, _, cx| {
@@ -759,8 +742,7 @@ impl SettingsView {
                             false,
                             cannot_pair,
                         )
-                        .child(icon("plus", 14.))
-                        .child(tr("Pair phone"))
+                        .icon(natsu_ui::Icon::custom("plus"))
                         .when(!cannot_pair, |d| {
                             d.on_click(cx.listener(move |this, _, _, cx| {
                                 this.invite_to_host(pair.clone(), cx)
@@ -774,7 +756,6 @@ impl SettingsView {
                             false,
                             busy,
                         )
-                        .child(tr("Turn off phone access"))
                         .when(!busy, |d| {
                             d.on_click(cx.listener(move |this, _, _, cx| {
                                 this.disable_host_phones(off.clone(), cx)
@@ -815,13 +796,8 @@ impl SettingsView {
                 .text_color(content(0.65))
                 .child(tr("Address phones connect to")),
         );
-        let mut list = div()
-            .id(SharedString::from(format!("host-addresses-{id}")))
-            .role(Role::RadioGroup)
-            .aria_label(tr("Address phones connect to"))
-            .flex()
-            .flex_col()
-            .gap_1();
+        let mut offers = Vec::new();
+        let mut rows = Vec::new();
         for choice in &choices {
             // An address only; it says nothing about who else is on Tailscale.
             let kind = if choice.kind == "tailscale" {
@@ -833,38 +809,41 @@ impl SettingsView {
                 Some(name) if !name.is_empty() => format!("{} · {name}", choice.host),
                 _ => choice.host.clone(),
             };
-            list = list.child(self.host_address_row(
-                id,
-                label,
-                kind,
-                picked.as_deref() == Some(choice.host.as_str()),
-                Choice::Offered(choice.host.clone()),
-                cx,
-            ));
+            rows.push(natsu_ui::Choice::new(label).detail(kind));
+            offers.push(Choice::Offered(choice.host.clone()));
         }
-        list = list.child(self.host_address_row(
-            id,
-            tr("Another address").to_owned(),
-            tr("An IP address this machine has, such as a VPN’s"),
-            typed,
-            Choice::Typed,
-            cx,
-        ));
-        body = body.child(list);
+        rows.push(
+            natsu_ui::Choice::new(tr("Another address"))
+                .detail(tr("An IP address this machine has, such as a VPN’s")),
+        );
+        offers.push(Choice::Typed);
+        // Without a match it is one the user types, the last.
+        let at = choices
+            .iter()
+            .position(|choice| picked.as_deref() == Some(choice.host.as_str()))
+            .unwrap_or(choices.len());
+        let machine = id.to_owned();
+        body = body.child(
+            natsu_ui::RadioGroup::new(
+                SharedString::from(format!("host-addresses-{id}")),
+                tr("Address phones connect to"),
+                rows,
+                at,
+            )
+            .on_change(cx.listener(move |this, ix: &usize, _, cx| {
+                let host = this.host_phones(&machine);
+                if !host.busy {
+                    host.choice = offers[*ix].clone();
+                    // Confirmed for one address, not for the next.
+                    host.confirming = None;
+                    host.error.clear();
+                    cx.notify();
+                }
+            })),
+        );
         if typed {
             let field = self.host_address_field(id, cx);
-            body = body.child(
-                div()
-                    .h(px(32.))
-                    .max_w(px(280.))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(content(0.1))
-                    .px_2()
-                    .flex()
-                    .items_center()
-                    .child(field),
-            );
+            body = body.child(div().max_w(px(280.)).child(crate::ui::field(&field)));
         }
         if confirming {
             return body.child(self.host_confirmation(id, access, cx));
@@ -877,7 +856,6 @@ impl SettingsView {
                     tr("Turn on phone access"),
                     busy,
                 )
-                .child(tr("Turn on phone access"))
                 .when(!busy, |d| {
                     d.on_click(cx.listener(move |this, _, _, cx| {
                         this.enable_host_phones(on.clone(), false, cx)
@@ -885,67 +863,6 @@ impl SettingsView {
                 }),
             ),
         )
-    }
-
-    fn host_address_row(
-        &self,
-        id: &str,
-        label: String,
-        kind: &'static str,
-        picked: bool,
-        choice: Choice,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let machine = id.to_owned();
-        div()
-            .id(SharedString::from(format!("host-address-{id}-{label}")))
-            .role(Role::RadioButton)
-            .aria_label(label.clone())
-            .aria_selected(picked)
-            .rounded_md()
-            .px_2()
-            .py(px(6.))
-            .flex()
-            .items_center()
-            .gap_2()
-            .cursor_pointer()
-            .when(picked, |d| d.bg(content(0.06)))
-            .hover(|s| s.bg(content(0.08)))
-            .child(
-                div()
-                    .size(px(12.))
-                    .flex_shrink_0()
-                    .rounded_full()
-                    .border_1()
-                    .border_color(content(0.4))
-                    .when(picked, |d| d.border_4().border_color(content(0.9))),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .truncate()
-                    .text_size(px(12.))
-                    .text_color(content(0.8))
-                    .child(label),
-            )
-            .child(
-                div()
-                    .text_size(px(11.))
-                    .text_color(content(0.4))
-                    .child(kind),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                let host = this.host_phones(&machine);
-                if !host.busy {
-                    host.choice = choice.clone();
-                    // Confirmed for one address, not for the next.
-                    host.confirming = None;
-                    host.error.clear();
-                    cx.notify();
-                }
-            }))
-            .into_any_element()
     }
 
     /// The phones that would no longer reach this host, before cutting them off.
@@ -1010,13 +927,7 @@ impl SettingsView {
                     .flex()
                     .gap_2()
                     .child(
-                        secondary_button(
-                            "host-phones-confirm-on",
-                            tr("Turn on phone access"),
-                            false,
-                            busy,
-                        )
-                        .child(tr("Turn on phone access"))
+                        secondary_button("host-phones-confirm-on", tr("Turn on phone access"), false, busy)
                         .when(!busy, |d| {
                             d.on_click(cx.listener(move |this, _, _, cx| {
                                 this.enable_host_phones(yes.clone(), true, cx)
@@ -1025,7 +936,6 @@ impl SettingsView {
                     )
                     .child(
                         secondary_button("host-phones-confirm-cancel", tr("Cancel"), false, false)
-                            .child(tr("Cancel"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.host_phones(&no).confirming = None;
                                 cx.notify();
@@ -1096,13 +1006,7 @@ impl SettingsView {
                                 .flex_wrap()
                                 .gap_2()
                                 .child(
-                                    secondary_button(
-                                        "host-invite-copy",
-                                        tr("Copy pairing link"),
-                                        false,
-                                        expired,
-                                    )
-                                    .child(if copied {
+                                    secondary_button("host-invite-copy", tr("Copy pairing link"), false, expired).text(if copied {
                                         tr("Copied pairing link")
                                     } else {
                                         tr("Copy pairing link")
@@ -1114,13 +1018,7 @@ impl SettingsView {
                                     }),
                                 )
                                 .child(
-                                    secondary_button(
-                                        "host-invite-new",
-                                        tr("New code"),
-                                        false,
-                                        busy,
-                                    )
-                                    .child(tr("New code"))
+                                    secondary_button("host-invite-new", tr("New code"), false, busy)
                                     .when(!busy, |d| {
                                         d.on_click(cx.listener(move |this, _, _, cx| {
                                             this.invite_to_host(renew.clone(), cx)
@@ -1128,13 +1026,7 @@ impl SettingsView {
                                     }),
                                 )
                                 .child(
-                                    secondary_button(
-                                        "host-invite-close",
-                                        tr("Done"),
-                                        false,
-                                        busy,
-                                    )
-                                    .child(tr("Done"))
+                                    secondary_button("host-invite-close", tr("Done"), false, busy)
                                     .when(!busy, |d| {
                                         d.on_click(cx.listener(move |this, _, _, cx| {
                                             this.close_host_invite(close.clone(), cx)
@@ -1191,9 +1083,6 @@ impl SettingsView {
                                 SharedString::from(format!("host-remove-{id}-{}", phone.id)),
                                 tr_fmt("Remove {name}", &[("name", &phone.name)]),
                                 "trash",
-                                28.,
-                                14.,
-                                0.4,
                                 busy,
                             )
                             .when(!busy, |d| {
@@ -1227,13 +1116,7 @@ impl SettingsView {
                                 .flex()
                                 .gap_2()
                                 .child(
-                                    secondary_button(
-                                        "host-remove-phone",
-                                        tr("Remove phone"),
-                                        true,
-                                        busy,
-                                    )
-                                    .child(tr("Remove phone"))
+                                    secondary_button("host-remove-phone", tr("Remove phone"), true, busy)
                                     .when(!busy, |d| {
                                         d.on_click(cx.listener(move |this, _, _, cx| {
                                             this.revoke_host_phone(
@@ -1246,13 +1129,7 @@ impl SettingsView {
                                     }),
                                 )
                                 .child(
-                                    secondary_button(
-                                        "host-remove-cancel",
-                                        tr("Cancel"),
-                                        false,
-                                        false,
-                                    )
-                                    .child(tr("Cancel"))
+                                    secondary_button("host-remove-cancel", tr("Cancel"), false, false)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.host_phones(&no).removing = None;
                                         cx.notify();

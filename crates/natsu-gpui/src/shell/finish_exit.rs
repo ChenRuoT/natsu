@@ -341,7 +341,6 @@ impl Shell {
                                         false,
                                     )
                                     .debug_selector(|| "finish-exit-stay".into())
-                                    .child(tr("Keep Natsu Running"))
                                     .on_click(cx.listener(
                                         |this, _, window, cx| this.keep_running(window, cx),
                                     )),
@@ -350,7 +349,6 @@ impl Shell {
                                     d.child(
                                         primary_button("finish-exit-leave", leave, false)
                                             .debug_selector(|| "finish-exit-leave".into())
-                                            .child(leave)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 if this.unsaved_work(cx) || this.work_left(cx) > 0 {
                                                     this.request_quit(window, cx)

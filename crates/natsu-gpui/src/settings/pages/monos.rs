@@ -83,9 +83,6 @@ impl SettingsView {
                     "reset-mono",
                     tr_fmt("Reset {mono} to defaults", &[("mono", &mono.name)]),
                     "rotate-ccw",
-                    28.,
-                    14.,
-                    0.4,
                     false,
                 )
                 .debug_selector(|| "settings-mono-reset".into())

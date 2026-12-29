@@ -3,7 +3,6 @@
 //! and Settings > Providers share it, so the two never disagree.
 use crate::command_run::{self, Request, Then};
 use crate::settings::widgets::secondary_button;
-use crate::theme::*;
 use gpui::{AnyElement, App, Entity, EventEmitter, Global, SharedString, Window, prelude::*};
 use natsu_core::accounts::{self, AuthAction};
 use natsu_core::i18n::{tr, tr_fmt};
@@ -57,8 +56,8 @@ pub(crate) fn actions(kind: Kind, place: &'static str) -> Vec<AnyElement> {
             false,
             false,
         )
-        .child(icon("external-link", 12.))
-        .child(tr("Install guide"))
+        .icon(natsu_ui::Icon::custom("external-link"))
+        .text(tr("Install guide"))
         .on_click(move |_, _, cx| cx.open_url(install.page))
         .into_any_element(),
     );
@@ -70,8 +69,8 @@ pub(crate) fn actions(kind: Kind, place: &'static str) -> Vec<AnyElement> {
                 false,
                 false,
             )
+            .text(tr("Install…"))
             .debug_selector(move || format!("{place}-install-{}", kind.id()))
-            .child(tr("Install…"))
             .on_click(move |_, window, cx| confirm(kind, window, cx))
             .into_any_element(),
         );

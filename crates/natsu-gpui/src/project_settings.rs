@@ -144,28 +144,10 @@ pub(crate) fn header_project_icon(appearance: &ProjectAppearance, project: &str)
 pub(crate) fn button(
     id: impl Into<gpui::ElementId>,
     label: impl Into<SharedString>,
-) -> gpui::Stateful<gpui::Div> {
+) -> natsu_ui::Button {
     let label = label.into();
     let selector = label.clone();
-    div()
-        .id(id)
-        .debug_selector(move || format!("project-settings-{selector}"))
-        .role(Role::Button)
-        .aria_label(label.clone())
-        .h(px(32.))
-        .px(px(10.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .gap_1p5()
-        .rounded_md()
-        .border_1()
-        .border_color(content(0.1))
-        .text_size(px(12.))
-        .line_height(px(18.))
-        .text_color(content(0.7))
-        .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
-        .child(label)
+    natsu_ui::Button::new(id, label).debug_selector(move || format!("project-settings-{selector}"))
 }
 
 pub(crate) struct AppearanceControls {
@@ -311,15 +293,7 @@ impl Render for AppearanceControls {
                 div()
                     .id("project-appearance-name")
                     .debug_selector(|| "project-appearance-name".into())
-                    .h(px(34.))
-                    .flex()
-                    .items_center()
-                    .px_2p5()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(content(0.1))
-                    .bg(content(0.05))
-                    .child(self.name.clone()),
+                    .child(crate::ui::field(&self.name)),
             )
             .when(self.allow_logo, |d| {
                 d.child(
@@ -444,17 +418,7 @@ impl Render for AppearanceControls {
                     ),
             )
             .when(self.custom_open, |d| {
-                d.child(
-                    div()
-                        .h(px(30.))
-                        .px_2()
-                        .flex()
-                        .items_center()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(content(0.1))
-                        .child(self.custom_color.clone()),
-                )
+                d.child(crate::ui::field(&self.custom_color))
             })
             .child(
                 div()
@@ -988,58 +952,27 @@ impl BackgroundDialog {
             )
             .child(
                 div()
-                    .id("background-scope-control")
                     .debug_selector(|| "background-scope-control".into())
-                    .w(px(176.))
-                    .h(px(32.))
                     .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(2.))
-                    .p(px(2.))
-                    .rounded_md()
-                    .border_1()
-                    .border_color(content(0.1))
-                    .role(Role::RadioGroup)
-                    .aria_label(tr("Show project background on"))
-                    .children(
-                        [
-                            (Scope::Empty, tr("Empty only")),
-                            (Scope::All, tr("All sessions")),
-                        ]
-                        .into_iter()
-                        .enumerate()
-                        .map(|(ix, (scope, label))| {
-                            div()
-                                .id(("background-scope", ix))
-                                .debug_selector(move || format!("project-settings-{label}"))
-                                .role(Role::RadioButton)
-                                .aria_label(label)
-                                .aria_selected(self.background.scope == scope)
-                                .h_full()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .px(px(6.))
-                                .rounded(px(5.))
-                                .text_size(px(12.))
-                                .line_height(px(18.))
-                                .text_color(content(if self.background.scope == scope {
-                                    1.
-                                } else {
-                                    0.5
-                                }))
-                                .when(self.background.scope == scope, |d| d.bg(content(0.1)))
-                                .hover(|s| s.text_color(content(1.)))
-                                .child(label)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.background.scope = scope;
-                                    this.save(cx);
-                                }))
-                        }),
-                    ),
+                    .child(crate::ui::segmented(
+                        "background-scope-control",
+                        tr("Show project background on"),
+                        if self.background.scope == Scope::All {
+                            "all"
+                        } else {
+                            "empty"
+                        },
+                        &[("empty", tr("Empty only")), ("all", tr("All sessions"))],
+                        cx,
+                        |this: &mut Self, value, cx| {
+                            this.background.scope = if value == "all" {
+                                Scope::All
+                            } else {
+                                Scope::Empty
+                            };
+                            this.save(cx);
+                        },
+                    )),
             )
             .into_any_element()
     }
@@ -1078,16 +1011,16 @@ impl Render for BackgroundDialog {
                     .child(div().debug_selector(||"background-dialog-preview".into()).h(px(162.)).flex_shrink_0().overflow_hidden().rounded(px(12.)).border_1().border_color(content(0.1))
                         .bg(if self.background.effect==Effect::GradientBlur {rgb(0x171717).into()} else {content(0.05)})
                         .child(div().relative().h(px(160.)).child(self.preview.clone()).when(!has_image,|d|d.flex().items_center().justify_center().child(div().text_size(px(12.)).text_color(content(0.4)).child(tr("No background selected"))))))
-                    .child(button("choose-project-background",if self.busy{tr("Saving image…")}else if has_image{tr("Change image")}else{tr("Choose image")})
-                        .mt_2().flex_shrink_0().on_click(cx.listener(|this,_,_,cx|this.choose(cx))))
+                    .child(div().mt_2().flex().child(button("choose-project-background",if self.busy{tr("Saving image…")}else if has_image{tr("Change image")}else{tr("Choose image")})
+.on_click(cx.listener(|this,_,_,cx|this.choose(cx)))))
                     .child(div().mt(px(6.)).text_size(px(11.)).line_height(px(17.875)).text_color(content(0.45))
                         .child(if has_image{tr("This image overrides the global background for this project.")}else{tr("No background selected for this project.")}))
                     .when_some(error,|d,error|d.child(div().mt(px(6.)).text_size(px(12.)).line_height(px(18.)).text_color(rgb(0xff6467)).child(error))))
                 .when(has_image,|d|d.child(self.effect_row(cx)))
                 .child(self.scope_row(cx))
                 .child(self.slider(true,cx)).child(self.slider(false,cx))
-                .when(has_image,|d|d.child(button("remove-project-background",tr("Remove background image")).flex_shrink_0().text_color(rgb(0xff6467))
-                    .on_click(cx.listener(|this,_,_,cx|{this.background=Background::default();this.effect_open=false;this.error=None;this.save(cx);}))))
+                .when(has_image,|d|d.child(div().flex().child(button("remove-project-background",tr("Remove background image")).quiet_danger()
+                    .on_click(cx.listener(|this,_,_,cx|{this.background=Background::default();this.effect_open=false;this.error=None;this.save(cx);})))))
             )
             .children(self.effect_popup(cx))
     }

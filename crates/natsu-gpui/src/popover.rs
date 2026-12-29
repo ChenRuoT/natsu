@@ -7,8 +7,9 @@ use gpui::{
     ElementId, Entity, EntityId, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
     InspectorElementId, KeyBinding, LayoutId, MouseDownEvent, Pixels, Point,
     Position as CssPosition, Role, SharedString, Style, Toggled, Window, actions, canvas, deferred,
-    div, point, prelude::*, px, rgb, rgba, size,
+    div, point, prelude::*, px, rgba, size,
 };
+use natsu_ui::ActiveTheme as _;
 use std::{cell::Cell, rc::Rc, time::Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -915,8 +916,6 @@ const MENU_WIDTH: f32 = 228.;
 /// Content-sized menus never shrink below this.
 const MENU_MIN_WIDTH: f32 = 160.;
 // Tailwind v4 reds.
-const RED_300: u32 = 0xffa2a2;
-const RED_500: u32 = 0xfb2c36;
 
 /// ExplorerMenu and its siblings: takes focus on open, highlights under the
 /// pointer and with the arrow keys, and opens one level of submenu or flyout.
@@ -1210,14 +1209,14 @@ impl Menu {
         in_submenu: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let red: Hsla = rgb(RED_300).into();
+        let t = cx.theme();
         let rich = matches!(style, MenuStyle::Composer | MenuStyle::Access);
         // The plus menu dims a disabled row whole; the others grey its ink.
         let dim = action.disabled && (rich || style == MenuStyle::Git);
         let ink = if action.disabled && !dim {
             content(0.3)
         } else if action.danger {
-            red.opacity(if highlighted { 1. } else { 0.9 })
+            t.danger
         } else {
             content(1.)
         };
@@ -1225,25 +1224,12 @@ impl Menu {
         let filled = (style.highlights() && highlighted)
             || (style == MenuStyle::Access && action.checked)
             || (style == MenuStyle::Switcher && open);
-        let fill = match style {
-            MenuStyle::Switcher => content(0.08),
-            _ if action.danger => rgb(RED_500).into(),
-            _ => content(0.1),
-        };
-        let fill = if action.danger && style != MenuStyle::Switcher {
-            fill.opacity(0.2)
+        // The same steps as every other control: lighter under the pointer,
+        // stronger where the keyboard is.
+        let (fill, hover) = if action.danger {
+            (t.danger.opacity(0.18), t.danger.opacity(0.12))
         } else {
-            fill
-        };
-        let hover = match style {
-            _ if action.danger => {
-                let mut c: Hsla = rgb(RED_500).into();
-                c.a = 0.15;
-                c
-            }
-            MenuStyle::Switcher => content(0.08),
-            MenuStyle::Composer | MenuStyle::Git => content(0.1),
-            _ => content(0.05),
+            (t.fill_hover, t.fill)
         };
         let icon_size = self
             .row_metrics
@@ -1398,7 +1384,7 @@ impl Menu {
                             .h(px(20.))
                             .flex_shrink_0()
                             .rounded_full()
-                            .bg(content(if action.checked { 0.35 } else { 0.15 }))
+                            .bg(if action.checked { t.active } else { t.rail })
                             .child(
                                 div()
                                     .absolute()
@@ -1406,7 +1392,11 @@ impl Menu {
                                     .left(px(if action.checked { 18. } else { 2. }))
                                     .size(px(16.))
                                     .rounded_full()
-                                    .bg(content(1.)),
+                                    .bg(if action.checked {
+                                        t.thumb
+                                    } else {
+                                        gpui::white()
+                                    }),
                             ),
                     )
                 } else if action.checked && style == MenuStyle::Recent {
@@ -1778,6 +1768,7 @@ pub(crate) fn menu_popover(menu: &Entity<Menu>, anchor: Anchor, cx: &App) -> Pop
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::rgb;
 
     #[test]
     fn entrance_uses_react_timing_and_the_resolved_side() {
