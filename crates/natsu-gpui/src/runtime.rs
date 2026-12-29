@@ -255,6 +255,12 @@ fn run_turn_using(
                 ..Default::default()
             });
         info.started_at = info.started_at.or(started_at);
+        info.execution_cwd = (!creating_worktree).then(|| {
+            settings
+                .worktree_cwd
+                .clone()
+                .unwrap_or_else(|| summary.cwd.clone())
+        });
         // The receipt's key follows all continuation rows of the prompt.
         let turn = transcript
             .rows
@@ -322,6 +328,10 @@ fn run_turn_using(
                 store.save_agent_settings(summary.id, &persisted)?;
             }
             checkout = reserve_checkout(&cwd)?;
+            if let Some((turn, info)) = &mut turn_receipt {
+                info.execution_cwd = Some(cwd.clone());
+                persistence::save_turn_receipt(&store, summary.id, *turn, info.clone())?;
+            }
             publish(
                 &tx,
                 &cancel,
@@ -556,7 +566,11 @@ fn run_turn_using(
             // Capture errors are persisted and shown in the review.
             let _ = cp_store.exclusive(|cp_store| {
                 // An interrupted turn continues with this session's edit evidence.
-                cp_store.capture(&session, cwd, &edited_paths(&transcript.rows[..turn_start]))?;
+                cp_store.capture(
+                    &session,
+                    cwd,
+                    &edited_paths(&transcript.rows[..turn_start], &settings.turns, None),
+                )?;
                 cp_store.begin_turn(&session, cwd, &id)
             });
             if let Some((turn, info)) = &mut turn_receipt {
@@ -723,6 +737,7 @@ fn run_turn_using(
                                 // while timing/metrics belong to the original run.
                                 let steer = natsu_core::agent::TurnInfo {
                                     joined_turn: Some(*root_turn),
+                                    execution_cwd: root.execution_cwd.clone(),
                                     provider: root.provider.clone(),
                                     model: root.model.clone(),
                                     model_id: root.model_id.clone(),
@@ -1072,7 +1087,15 @@ fn run_turn_using(
         // The provider has exited, so this snapshot is the turn's settled result.
         let session = summary.id.to_string();
         let _ = store.exclusive(|store| {
-            store.capture(&session, cwd, &edited_paths(&transcript.rows[turn_start..]))?;
+            store.capture(
+                &session,
+                cwd,
+                &edited_paths(
+                    &transcript.rows[turn_start..],
+                    &Default::default(),
+                    Some(cwd),
+                ),
+            )?;
             store.finish_turn(&session, cwd, id)
         });
     }
@@ -1198,9 +1221,24 @@ fn run_turn_using(
 }
 
 /// checkpointEdits.ts's sessionEditPaths: files named by successful edit tools.
-pub(crate) fn edited_paths(rows: &[Row]) -> Vec<String> {
+pub(crate) fn edited_paths(
+    rows: &[Row],
+    turns: &std::collections::HashMap<usize, natsu_core::agent::TurnInfo>,
+    live: Option<&str>,
+) -> Vec<String> {
     let mut paths = Vec::new();
-    for row in rows.iter().filter(|r| r.role == "tool") {
+    let mut cwd = live;
+    for (ix, row) in rows.iter().enumerate() {
+        if row.is_prompt() {
+            cwd = live.or_else(|| {
+                turns
+                    .get(&(ix + 1))
+                    .and_then(|t| t.execution_cwd.as_deref())
+            });
+        }
+        if row.role != "tool" {
+            continue;
+        }
         let Ok(tool) = serde_json::from_str::<natsu_core::tool::ToolCall>(&row.text) else {
             continue;
         };
@@ -1224,6 +1262,8 @@ pub(crate) fn edited_paths(rows: &[Row]) -> Vec<String> {
                 .into_iter()
                 .flatten()
                 .filter_map(|path| path.as_str());
+            let op = crate::file_editor::FileContext::new(cwd.unwrap_or(""))
+                .operation(&shown.directories);
             for path in shown
                 .file_path
                 .as_deref()
@@ -1231,7 +1271,20 @@ pub(crate) fn edited_paths(rows: &[Row]) -> Vec<String> {
                 .chain(many)
                 .chain(desktop_paths)
             {
-                if !path.is_empty() && !paths.iter().any(|p| p == path) {
+                // Keep checkpoint and session Git filtering scoped to their
+                // own checkout. Never rebase another checkout's edit into it.
+                let link = op.link(path, None);
+                if let Some(target) = link.single() {
+                    if !paths.contains(&target.path) {
+                        paths.push(target.path.clone());
+                    }
+                } else if link.choices.is_empty()
+                    && cwd.is_none()
+                    && shown.directories.is_empty()
+                    && !path.is_empty()
+                    && !paths.iter().any(|p| p == path)
+                {
+                    // Older transcripts have only session-relative file names.
                     paths.push(path.to_owned());
                 }
             }
@@ -1304,6 +1357,27 @@ mod edited_paths_tests {
                 json!({"path":"/repo/a.rs", "paths":["/repo/a.rs", "relative.rs"]}),
             ),
         ];
-        assert_eq!(edited_paths(&rows), ["/repo/a.rs", "relative.rs"]);
+        let paths = edited_paths(&rows, &Default::default(), None);
+        assert_eq!(
+            paths
+                .iter()
+                .map(|p| p.replace('\\', "/"))
+                .collect::<Vec<_>>(),
+            ["/repo/a.rs", "relative.rs"]
+        );
+        let mut rows = rows;
+        rows.push(row(
+            "Edit",
+            ToolState::Completed,
+            json!({"file_path":"relative.rs","workdir":"/other"}),
+        ));
+        let paths = edited_paths(&rows, &Default::default(), Some("/repo"));
+        assert_eq!(
+            paths
+                .iter()
+                .map(|p| p.replace('\\', "/"))
+                .collect::<Vec<_>>(),
+            ["/repo/a.rs", "/repo/relative.rs", "/other/relative.rs"]
+        );
     }
 }
