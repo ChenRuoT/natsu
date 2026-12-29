@@ -2143,10 +2143,17 @@ impl TranscriptView {
                             .when(!message.text.is_empty(), |d| d.child(message.text.clone())),
                     )
                     .when_some(message.error.clone(), |d, error| {
+                        let summary =
+                            crate::conversation::composer_features::compact_error_summary(&error);
                         d.child(
                             div()
+                                .w_full()
+                                .max_w(px(576.))
+                                .min_w_0()
+                                .overflow_hidden()
                                 .flex()
                                 .items_center()
+                                .justify_end()
                                 .gap_2()
                                 .px_3()
                                 .pt_1()
@@ -2159,14 +2166,30 @@ impl TranscriptView {
                                             "mono-pending-error-{}",
                                             message.id
                                         )))
+                                        .debug_selector({
+                                            let id = message.id.clone();
+                                            move || format!("mono-pending-error-{id}")
+                                        })
+                                        .min_w_0()
+                                        .max_w_full()
+                                        .overflow_hidden()
+                                        .truncate()
                                         .role(Role::Alert)
-                                        .child(tr_fmt("Not sent · {error}", &[("error", &error)])),
+                                        .child(tr_fmt(
+                                            "Not sent · {error}",
+                                            &[("error", &summary)],
+                                        )),
                                 )
                                 .child(
                                     div()
                                         .id(SharedString::from(format!(
                                             "mono-pending-retry-{retry}"
                                         )))
+                                        .debug_selector({
+                                            let id = retry.clone();
+                                            move || format!("mono-pending-retry-{id}")
+                                        })
+                                        .flex_shrink_0()
                                         .role(Role::Button)
                                         .rounded(px(4.))
                                         .px_1()
@@ -2186,6 +2209,11 @@ impl TranscriptView {
                                         .id(SharedString::from(format!(
                                             "mono-pending-discard-{discard}"
                                         )))
+                                        .debug_selector({
+                                            let id = discard.clone();
+                                            move || format!("mono-pending-discard-{id}")
+                                        })
+                                        .flex_shrink_0()
                                         .role(Role::Button)
                                         .rounded(px(4.))
                                         .px_1()
