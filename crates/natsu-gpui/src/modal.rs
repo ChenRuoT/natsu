@@ -7,14 +7,11 @@ use gpui::{
     Animation, AnimationElement, AnimationExt, App, Context, Div, ElementId, EventEmitter,
     FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, MouseButton, PromptButton,
     PromptHandle, PromptLevel, PromptResponse, RenderablePromptHandle, Role, SharedString,
-    Stateful, Window, canvas, div, prelude::*, px,
+    Stateful, Window, div, prelude::*, px,
 };
 use std::time::Duration;
 
 pub(crate) const RADIUS: f32 = 16.;
-/// Backdrop blur behind the card, in points.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-const BLUR: f32 = 24.;
 const ENTER: Duration = Duration::from_millis(200);
 const RISE: f32 = 6.;
 /// The card's rule, the same 10% hairline as popovers.
@@ -75,32 +72,12 @@ pub(crate) fn enter<E: Styled + IntoElement + 'static>(
 /// The frosted (or, in light themes, opaque) fill painted behind a card's
 /// content. Place it first inside a `relative()` card with matching corners.
 pub(crate) fn surface(radius: f32) -> impl IntoElement {
-    let light = is_light();
-    let mut tint = pane_fill();
-    tint.a = 0.55;
-    let opaque = floating_fill();
-    canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
-            let quad = if light {
-                gpui::fill(bounds, opaque)
-            } else {
-                gpui::fill(bounds, tint)
-                    .border_color(gpui::backdrop_blur_marker(BLUR * window.scale_factor()))
-            };
-            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-            let quad = {
-                let _ = (light, tint);
-                gpui::fill(bounds, opaque)
-            };
-            window.paint_quad(quad.corner_radii(px(radius)));
-        },
+    div().absolute().inset_0().size_full().child(
+        natsu_ui::panel(natsu_ui::Material::Frosted)
+            .expanded()
+            .flush()
+            .round(px(radius)),
     )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
 }
 
 /// A dialog card: frosted surface, hairline rule, soft shadow and `p-5`.
@@ -109,14 +86,12 @@ pub(crate) fn card() -> Div {
         .relative()
         .w(px(360.))
         .rounded(px(RADIUS))
-        .border_1()
-        .border_color(content(BORDER))
         .shadow(vec![
             gpui::BoxShadow::new(px(0.), px(24.), black(if is_light() { 0.12 } else { 0.3 }))
                 .blur_radius(px(48.))
                 .spread_radius(px(-12.)),
         ])
-        .child(surface(RADIUS - 1.))
+        .child(surface(RADIUS))
         .text_color(content(1.))
 }
 /// The padded column inside a [`card`].

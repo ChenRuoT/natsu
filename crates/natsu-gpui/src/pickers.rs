@@ -1450,6 +1450,10 @@ impl Render for ModelList {
                                         .py_2()
                                         .text_size(px(12.))
                                         .text_color(content(0.5))
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(natsu_ui::Spinner::new())
                                         .child(tr("Loading models…")),
                                 )
                             })

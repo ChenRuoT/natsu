@@ -472,18 +472,6 @@ impl Popover {
         } else {
             RADIUS
         };
-        let border = if self.modal_classic.is_some() {
-            crate::modal::BORDER
-        } else {
-            0.1
-        };
-        let tint = if self.modal_classic.is_some() {
-            let mut fill = crate::theme::pane_fill();
-            fill.a = 0.55;
-            fill
-        } else {
-            tint()
-        };
         let viewport = f32::from(viewport_height) - self.options.padding * 2.;
         let max_height = self
             .options
@@ -509,7 +497,7 @@ impl Popover {
             .rounded(px(radius))
             .opacity(enter)
             .shadow(shadow())
-            .child(glass(tint, radius))
+            .child(crate::modal::surface(radius))
             .child(
                 div()
                     .relative()
@@ -520,14 +508,6 @@ impl Popover {
                     .flex_col()
                     .p(px(self.padding))
                     .children(self.children),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(radius))
-                    .border_1()
-                    .border_color(content(border)),
             );
         deferred(Placed {
             anchor: self.anchor,
@@ -544,16 +524,6 @@ impl Popover {
 }
 fn tint() -> Hsla {
     content(0.02)
-}
-// On macOS the renderer blurs what is already drawn behind this quad.
-// Light themes, and platforms without the blur, paint an opaque card.
-fn glass(tint: Hsla, radius: f32) -> impl IntoElement {
-    canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| paint_glass(bounds, Corners::all(px(radius)), tint, window),
-    )
-    .absolute()
-    .size_full()
 }
 /// The popover surface: `tint` over a backdrop blur, or the opaque card.
 pub(crate) fn paint_glass(
@@ -1455,13 +1425,7 @@ impl Menu {
                         .when(rich, |i| i.mt(px(2.))),
                     )
                 } else if let Some(shortcut) = action.shortcut.clone() {
-                    d.child(
-                        div()
-                            .flex_shrink_0()
-                            .text_size(px(11.))
-                            .text_color(content(0.4))
-                            .child(shortcut),
-                    )
+                    d.child(natsu_ui::Keycap::new(shortcut))
                 } else {
                     d
                 }
@@ -1762,17 +1726,9 @@ fn separator(ix: usize, style: MenuStyle) -> AnyElement {
         .flex_shrink_0()
         .my_1()
         .h(px(1.))
-        .map(|d| {
-            if style == MenuStyle::Switcher {
-                // `mx-2 bg-stroke`.
-                d.mx_2().bg(content(0.07))
-            } else if style == MenuStyle::Git {
-                // `mx-1 border-t border-content/10`.
-                d.mx_1().bg(content(0.1))
-            } else {
-                d.bg(content(0.1))
-            }
-        })
+        .when(style == MenuStyle::Switcher, |d| d.mx_2())
+        .when(style == MenuStyle::Git, |d| d.mx_1())
+        .child(natsu_ui::Divider)
         .into_any()
 }
 
@@ -1944,7 +1900,12 @@ mod tests {
                             let quads = window.painted_quads();
                             let border = quads
                                 .iter()
-                                .find(|q| q.border_color == content(0.1).opacity(progress))
+                                .find(|q| {
+                                    q.border_color
+                                        == natsu_ui::Theme::glacier(natsu_ui::Mode::Light)
+                                            .stroke
+                                            .opacity(progress)
+                                })
                                 .expect("the card border fades with the content");
                             let marker_color =
                                 gpui::Background::from(rgb(0x19734b)).opacity(progress);
