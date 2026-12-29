@@ -18,32 +18,26 @@ pub(super) struct State {
     pub(super) query: String,
     pub(super) match_case: bool,
     pub(super) matches: Vec<Match>,
-    pub(super) by_line: HashMap<(SharedString, usize, usize), Vec<usize>>,
+    pub(super) by_line: HashMap<(SharedString, usize, usize), Range<usize>>,
     pub(super) selected: usize,
     pub(super) job: Option<Task<()>>,
+    ticket: Arc<()>,
+    pending_step: Option<isize>,
     _subscription: Subscription,
 }
 
-fn find_ranges(text: &str, query: &str, match_case: bool) -> Vec<Range<usize>> {
-    if query.is_empty() {
-        return Vec::new();
-    }
-    if match_case {
-        text.match_indices(query)
-            .map(|(start, s)| start..start + s.len())
-            .collect()
-    } else {
-        natsu_core::search::literal_ranges(text, query)
-    }
-}
-
-fn collect_matches(files: &[DiffFile], query: &str, match_case: bool) -> Vec<Match> {
-    if query.is_empty() {
-        return Vec::new();
-    }
+fn collect_matches(
+    files: &[DiffFile],
+    query: &str,
+    match_case: bool,
+    ticket: &std::sync::Weak<()>,
+) -> Vec<Match> {
+    let Some(pattern) = natsu_core::search::literal_pattern(query, match_case) else {
+        return vec![];
+    };
     let mut matches = Vec::new();
     for file in files {
-        if file.message().is_some() {
+        if file.binary || file.too_large || file.empty_message.is_some() {
             continue;
         }
         for (b, block) in file.blocks.iter().enumerate() {
@@ -54,8 +48,11 @@ fn collect_matches(files: &[DiffFile], query: &str, match_case: bool) -> Vec<Mat
                 if line.kind == LineKind::Hunk {
                     continue;
                 }
+                if ticket.strong_count() == 0 {
+                    return Vec::new();
+                }
                 let text = expand_tabs(&line.text);
-                for range in find_ranges(&text, query, match_case) {
+                for range in pattern.find_iter(&text).map(|m| m.range()) {
                     matches.push(Match {
                         file_id: file.id.clone(),
                         block: b,
@@ -69,13 +66,13 @@ fn collect_matches(files: &[DiffFile], query: &str, match_case: bool) -> Vec<Mat
     matches
 }
 
-fn index_by_line(matches: &[Match]) -> HashMap<(SharedString, usize, usize), Vec<usize>> {
-    let mut by_line: HashMap<(SharedString, usize, usize), Vec<usize>> = HashMap::new();
+fn index_by_line(matches: &[Match]) -> HashMap<(SharedString, usize, usize), Range<usize>> {
+    let mut by_line: HashMap<(SharedString, usize, usize), Range<usize>> = HashMap::new();
     for (idx, m) in matches.iter().enumerate() {
         by_line
             .entry((m.file_id.clone(), m.block, m.line))
-            .or_default()
-            .push(idx);
+            .or_insert(idx..idx)
+            .end = idx + 1;
     }
     by_line
 }
@@ -99,40 +96,38 @@ pub(super) fn mark_line_styles(
     if matches.is_empty() || text_len == 0 {
         return styles;
     }
-    let mut cuts = vec![0, text_len];
-    for (r, _) in &styles {
-        cuts.extend([r.start.min(text_len), r.end.min(text_len)]);
-    }
-    for (r, _) in matches {
-        cuts.extend([r.start.min(text_len), r.end.min(text_len)]);
-    }
-    cuts.sort_unstable();
-    cuts.dedup();
-    cuts.windows(2)
-        .map(|span| {
-            let range = span[0]..span[1];
-            let mut style = styles
-                .iter()
-                .find(|(r, _)| r.start <= range.start && r.end >= range.end)
-                .map(|(_, s)| *s)
-                .unwrap_or_default();
-            let mut matched = false;
-            let mut active = false;
-            for (m, is_current) in matches {
-                if m.start < range.end && m.end > range.start {
-                    matched = true;
-                    if *is_current {
-                        active = true;
-                        break;
-                    }
-                }
+    // Both inputs are ordered, disjoint byte spans. Advance each cursor once.
+    let (mut i, mut j, mut pos) = (0, 0, 0);
+    let mut out = Vec::with_capacity(styles.len() + matches.len());
+    while pos < text_len {
+        while i < styles.len() && styles[i].0.end <= pos {
+            i += 1;
+        }
+        while j < matches.len() && matches[j].0.end <= pos {
+            j += 1;
+        }
+        let mut end = text_len;
+        let mut style = HighlightStyle::default();
+        if let Some((r, s)) = styles.get(i) {
+            if r.start <= pos {
+                style = *s;
+                end = end.min(r.end);
+            } else {
+                end = end.min(r.start);
             }
-            if matched {
-                style.background_color = Some(search_background(active));
+        }
+        if let Some((r, current)) = matches.get(j) {
+            if r.start <= pos {
+                style.background_color = Some(search_background(*current));
+                end = end.min(r.end);
+            } else {
+                end = end.min(r.start);
             }
-            (range, style)
-        })
-        .collect()
+        }
+        out.push((pos..end, style));
+        pos = end;
+    }
+    out
 }
 
 impl DiffView {
@@ -161,6 +156,8 @@ impl DiffView {
             by_line: HashMap::new(),
             selected: 0,
             job: None,
+            ticket: Arc::new(()),
+            pending_step: None,
             _subscription: subscription,
         });
         cx.notify();
@@ -181,87 +178,90 @@ impl DiffView {
 
     fn on_find_input_changed(&mut self, cx: &mut Context<Self>) {
         let Some(find) = &mut self.find else { return };
-        find.job = None;
         find.query = find.input.read(cx).content.to_string();
-        if find.query.is_empty() {
-            find.matches.clear();
-            find.by_line.clear();
-            find.selected = 0;
-            cx.notify();
-            return;
-        }
-        find.job = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(FIND_DEBOUNCE_MS))
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.run_find(true, true, cx);
-            });
-        }));
-        cx.notify();
+        self.schedule_find(true, cx);
     }
 
-    /// Recompute matches synchronously after diff file updates without changing scroll.
-    pub(super) fn reconcile_find(&mut self) {
-        self.recompute_find_state(false);
-    }
-
-    fn recompute_find_state(&mut self, query_changed: bool) {
+    pub(super) fn schedule_find(&mut self, changed: bool, cx: &mut Context<Self>) {
         let Some(find) = &mut self.find else { return };
         find.job = None;
-        let previous = find.matches.get(find.selected).cloned();
-        find.matches = collect_matches(&self.files, &find.query, find.match_case);
-        find.by_line = index_by_line(&find.matches);
-        if find.matches.is_empty() {
-            find.selected = 0;
-        } else if let Some(prev) = previous {
-            find.selected = find
-                .matches
-                .iter()
-                .position(|m| *m == prev)
-                .or_else(|| {
-                    find.matches.iter().position(|m| {
-                        m.file_id == prev.file_id
-                            && m.block == prev.block
-                            && m.line == prev.line
-                            && m.range.start == prev.range.start
-                    })
-                })
-                .or_else(|| {
-                    (!query_changed).then(|| {
-                        find.matches
-                            .iter()
-                            .position(|m| {
-                                m.file_id == prev.file_id
-                                    && m.block == prev.block
-                                    && m.line == prev.line
-                            })
-                            .unwrap_or_else(|| find.selected.min(find.matches.len() - 1))
-                    })
-                })
-                .unwrap_or(0);
+        find.ticket = Arc::new(());
+        let ticket = Arc::downgrade(&find.ticket);
+        let previous = if changed {
+            find.pending_step = None;
+            None
         } else {
-            find.selected = 0;
-        }
-    }
-
-    fn run_find(&mut self, query_changed: bool, reveal: bool, cx: &mut Context<Self>) {
-        self.recompute_find_state(query_changed);
-        if reveal {
-            self.reveal_current_match(cx);
+            find.matches.get(find.selected).cloned()
+        };
+        let old_index = if changed { 0 } else { find.selected };
+        find.selected = 0;
+        let old = (
+            std::mem::take(&mut find.matches),
+            std::mem::take(&mut find.by_line),
+        );
+        if !old.0.is_empty() {
+            cx.background_executor()
+                .spawn(async move { drop(old) })
+                .detach();
         }
         cx.notify();
+        if find.query.is_empty() || self.files.is_empty() {
+            find.pending_step = None;
+            return;
+        }
+        let query = find.query.clone();
+        let match_case = find.match_case;
+        let files = self.files.clone();
+        find.job = Some(cx.spawn(async move |this, cx| {
+            if changed {
+                cx.background_executor()
+                    .timer(Duration::from_millis(FIND_DEBOUNCE_MS))
+                    .await;
+            }
+            let check = ticket.clone();
+            let (matches, by_line, index) = cx
+                .background_executor()
+                .spawn(async move {
+                    let matches = collect_matches(&files, &query, match_case, &check);
+                    let index = previous
+                        .and_then(|prev| matches.iter().position(|m| *m == prev))
+                        .unwrap_or_else(|| old_index.min(matches.len().saturating_sub(1)));
+                    let by_line = index_by_line(&matches);
+                    (matches, by_line, index)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(find) = &mut this.find else { return };
+                if !ticket.ptr_eq(&Arc::downgrade(&find.ticket)) {
+                    return;
+                }
+                find.job = None;
+                find.matches = matches;
+                find.by_line = by_line;
+                let step = find.pending_step.take();
+                if !find.matches.is_empty() {
+                    find.selected = step.map_or(index, |n| {
+                        n.rem_euclid(find.matches.len() as isize) as usize
+                    });
+                    if changed || step.is_some() {
+                        this.reveal_current_match(cx);
+                    }
+                }
+                cx.notify();
+            });
+        }));
     }
 
     pub(super) fn step_find(&mut self, delta: isize, cx: &mut Context<Self>) {
         if self.is_find_composing(cx) {
             return;
         }
-        let pending = self.find.as_ref().is_some_and(|f| f.job.is_some());
-        if pending {
-            self.recompute_find_state(true);
-        }
         let Some(find) = &mut self.find else { return };
+        if find.job.is_some() {
+            // The first Enter accepts the pending first result. Shift-Enter starts at the end.
+            find.pending_step = Some(find.pending_step.map_or(delta.min(0), |n| n + delta));
+            return;
+        }
         if find.matches.is_empty() {
             return;
         }
@@ -274,7 +274,7 @@ impl DiffView {
     fn toggle_match_case(&mut self, cx: &mut Context<Self>) {
         let Some(find) = &mut self.find else { return };
         find.match_case = !find.match_case;
-        self.run_find(true, true, cx);
+        self.schedule_find(true, cx);
     }
 
     fn reveal_current_match(&mut self, cx: &mut Context<Self>) {
@@ -353,8 +353,8 @@ impl DiffView {
             return styles;
         };
         let line_matches: Vec<(Range<usize>, bool)> = indices
-            .iter()
-            .filter_map(|&idx| {
+            .clone()
+            .filter_map(|idx| {
                 let m = find.matches.get(idx)?;
                 Some((m.range.clone(), idx == find.selected))
             })
@@ -573,6 +573,14 @@ mod tests {
         );
     }
 
+    #[test]
+    fn dense_matches_split_syntax_linearly() {
+        let ranges: Vec<_> = (0..20000).map(|i| (i..i + 1, i == 41)).collect();
+        let merged = mark_line_styles(ranges.len(), vec![], &ranges);
+        assert_eq!(merged.len(), ranges.len());
+        assert_eq!(merged[41].1.background_color, Some(search_background(true)));
+    }
+
     #[gpui::test]
     fn diff_find_opens_selects_all_cycles_across_files_and_dismisses(cx: &mut TestAppContext) {
         let window = cx.update(|cx| {
@@ -617,6 +625,7 @@ mod tests {
             .unwrap();
 
         cx.simulate_input(window.into(), "alpha");
+        cx.simulate_keystrokes(window.into(), "enter");
         cx.run_until_parked();
         cx.executor()
             .advance_clock(Duration::from_millis(FIND_DEBOUNCE_MS + 20));
@@ -744,6 +753,7 @@ mod tests {
                 assert_eq!(find.matches[0].file_id, "second.rs");
                 assert!(view.open.contains("second.rs"));
                 assert!(view.scroll_x > 0.);
+                assert!(find.job.is_none());
             })
             .unwrap();
     }
@@ -785,6 +795,15 @@ mod tests {
                 // Case-insensitive: matches del "Needle", add "needle", add "Needle" (3 total; huge.rs skipped).
                 assert_eq!(view.find.as_ref().unwrap().matches.len(), 3);
                 view.toggle_match_case(cx);
+                assert!(view.find.as_ref().unwrap().matches.is_empty());
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(Duration::from_millis(FIND_DEBOUNCE_MS + 20));
+        cx.run_until_parked();
+        window
+            .update(cx, |view, _, cx| {
                 // Case-sensitive: matches only del "Needle" and add "Needle" (2 total).
                 assert_eq!(view.find.as_ref().unwrap().matches.len(), 2);
                 view.step_find(1, cx);
@@ -792,6 +811,15 @@ mod tests {
 
                 // Refresh diff with fewer matches: selected clamps safely.
                 view.set_files(vec![diff_file("a.rs", "other\n", "Needle\n")], cx);
+                assert!(view.find.as_ref().unwrap().matches.is_empty());
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(Duration::from_millis(FIND_DEBOUNCE_MS + 20));
+        cx.run_until_parked();
+        window
+            .update(cx, |view, _, cx| {
                 assert_eq!(view.find.as_ref().unwrap().matches.len(), 1);
                 assert_eq!(view.find.as_ref().unwrap().selected, 0);
 

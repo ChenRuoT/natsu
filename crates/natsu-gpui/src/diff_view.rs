@@ -341,7 +341,7 @@ struct Comment {
 }
 
 pub(crate) struct DiffView {
-    files: Vec<DiffFile>,
+    files: Arc<Vec<DiffFile>>,
     /// False until the first file list arrives, also after `unload`.
     files_known: bool,
     by_id: HashMap<SharedString, usize>,
@@ -408,7 +408,7 @@ impl DiffView {
             });
         });
         Self {
-            files: Vec::new(),
+            files: Arc::default(),
             files_known: false,
             by_id: HashMap::new(),
             open: HashSet::new(),
@@ -466,7 +466,7 @@ impl DiffView {
         let unchanged = files.len() == self.files.len()
             && files
                 .iter()
-                .zip(&self.files)
+                .zip(self.files.iter())
                 .all(|(a, b)| a.id == b.id && a.same_content(b));
         let first = !std::mem::replace(&mut self.files_known, true);
         if unchanged {
@@ -483,7 +483,8 @@ impl DiffView {
             }
         }
         self.known = ids;
-        self.files = files;
+        self.files = Arc::new(files);
+        self.schedule_find(false, cx);
         self.rebuild(cx);
     }
     /// The file a review was opened on: expanded and scrolled to the top.
@@ -587,7 +588,6 @@ impl DiffView {
         self.last_clicked_row = None;
         self.reconcile_queue();
         self.reconcile_comment();
-        self.reconcile_find();
         self.list.reset(self.rows.len());
         if self.pending.is_some() {
             self.apply_pending(cx);
