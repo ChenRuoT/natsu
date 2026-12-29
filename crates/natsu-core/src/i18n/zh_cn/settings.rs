@@ -868,6 +868,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Live logs, recent errors, resource history, and managed subprocesses.", "实时日志、近期报错、资源采样历史与受管子进程。"),
     ("System & resource status", "系统与资源状态"),
     ("Current CPU, memory pressure, and UI responsiveness over recent samples.", "当前 CPU、内存压力以及近期采样中的界面响应情况。"),
+    ("Preview summary", "预览诊断摘要"),
     ("Copy summary", "复制诊断摘要"),
     ("System resources are healthy", "系统资源状态正常"),
     ("Collecting resource samples every 3 seconds…", "正在每 3 秒采集一次资源样本…"),

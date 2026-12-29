@@ -1,6 +1,6 @@
 //! Settings → Diagnostics: permanent in-app troubleshooting view for resource
 //! history, managed subprocesses, real-time logs, profiling switches, and
-//! redacted diagnostic summary export.
+//! allowlisted diagnostic summary export.
 use crate::{
     app_log::{self, LogEntry},
     frame_log,
@@ -20,12 +20,12 @@ use gpui::{
 };
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::resources::{self, OwnedProcess};
-use std::{collections::HashSet, path::Path, time::Duration};
+use std::{collections::HashSet, time::Duration};
 
 const PROCESS_POLL: Duration = Duration::from_secs(3);
 const LOG_POLL: Duration = Duration::from_secs(1);
 const COPIED_RESET: Duration = Duration::from_secs(2);
-const SUMMARY_MAX_LOGS: usize = 80;
+
 const AMBER: u32 = 0xfbbf24;
 const EMERALD: u32 = 0x10b981;
 const RED: u32 = 0xf87171;
@@ -86,6 +86,7 @@ pub(in crate::settings) struct DiagnosticsState {
     _log_events: Vec<Subscription>,
 
     copied: bool,
+    preview: Option<String>,
     copied_reset: Option<Task<()>>,
     memory_snapshot: Option<String>,
 }
@@ -111,6 +112,7 @@ impl Default for DiagnosticsState {
             log_poll: None,
             _log_events: Vec::new(),
             copied: false,
+            preview: None,
             copied_reset: None,
             memory_snapshot: None,
         }
@@ -129,6 +131,7 @@ impl SettingsView {
     }
 
     pub(in crate::settings) fn leave_diagnostics(&mut self) {
+        self.diagnostics.preview = None;
         self.diagnostics.process_poll = None;
         self.diagnostics.log_poll = None;
         self.diagnostics.stopping = None;
@@ -265,30 +268,28 @@ impl SettingsView {
     }
 
     fn copy_diagnostics_summary(&mut self, cx: &mut Context<Self>) {
-        self.sync_diagnostics_logs();
-        let history = cx.try_global::<ResourceHistory>().cloned();
-        let latest_memory = cx.try_global::<LatestMemory>().copied();
-        let summary = build_summary(
-            crate::notifications::updater::version(),
-            history.as_ref(),
-            latest_memory,
-            &self.diagnostics.processes,
-            &self.diagnostics.parked,
-            self.ctx.diagnostics_terminals.len(),
-            &self.diagnostics.log_entries,
-            frame_log::active_path().as_deref(),
-            memory_log::active_path().as_deref(),
-            self.diagnostics.memory_snapshot.as_deref(),
-        );
-        cx.write_to_clipboard(ClipboardItem::new_string(summary));
-        self.diagnostics.copied = true;
-        self.diagnostics.copied_reset = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(COPIED_RESET).await;
-            let _ = this.update(cx, |this, cx| {
-                this.diagnostics.copied = false;
-                cx.notify();
-            });
-        }));
+        if let Some(summary) = self.diagnostics.preview.take() {
+            cx.write_to_clipboard(ClipboardItem::new_string(summary));
+            self.diagnostics.copied = true;
+            self.diagnostics.copied_reset = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(COPIED_RESET).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.diagnostics.copied = false;
+                    cx.notify();
+                });
+            }));
+        } else {
+            self.diagnostics.copied_reset = None;
+            self.diagnostics.copied = false;
+            self.diagnostics.preview = Some(build_summary(
+                crate::notifications::updater::version(),
+                cx.try_global::<ResourceHistory>(),
+                cx.try_global::<LatestMemory>().copied(),
+                &self.diagnostics.processes,
+                &self.diagnostics.parked,
+                self.ctx.diagnostics_terminals.len(),
+            ));
+        }
         cx.notify();
     }
 
@@ -348,23 +349,20 @@ impl SettingsView {
             .unwrap_or_else(|| "—".into());
 
         let copied = self.diagnostics.copied;
+        let label = if self.diagnostics.preview.is_some() {
+            tr("Copy summary")
+        } else {
+            tr("Preview summary")
+        };
         let copy_action = secondary_button(
             "diagnostics-copy-summary",
-            if copied {
-                tr("Copied")
-            } else {
-                tr("Copy summary")
-            },
+            if copied { tr("Copied") } else { label },
             false,
             false,
         )
         .debug_selector(|| "diagnostics-copy-summary".into())
         .child(icon(if copied { "check" } else { "response-copy" }, 13.))
-        .child(if copied {
-            tr("Copied")
-        } else {
-            tr("Copy summary")
-        })
+        .child(if copied { tr("Copied") } else { label })
         .on_click(cx.listener(|this, _, _, cx| this.copy_diagnostics_summary(cx)))
         .into_any_element();
 
@@ -509,7 +507,14 @@ impl SettingsView {
                     .into(),
             ),
             Some(copy_action),
-            vec![status_banner, metrics_row, history_chart],
+            {
+                let mut rows = vec![];
+                if let Some(summary) = &self.diagnostics.preview {
+                    rows.push(note(summary.clone()));
+                }
+                rows.extend([status_banner, metrics_row, history_chart]);
+                rows
+            },
         )
     }
 
@@ -1319,89 +1324,49 @@ pub(super) fn filter_log_entries<'a>(
         .collect()
 }
 
-/// Redacts local user home paths and common secret/token patterns before
-/// exporting or copying diagnostic summaries.
-pub(super) fn redact_text(input: &str) -> String {
-    let mut out = input.to_owned();
-    for env_key in ["HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA"] {
-        if let Ok(val) = std::env::var(env_key)
-            && val.len() >= 3
-        {
-            out = out.replace(&val, "~");
-            let slash = val.replace('\\', "/");
-            if slash != val {
-                out = out.replace(&slash, "~");
-            }
-        }
-    }
-    out = redact_home_segments(&out, "/Users/", '/');
-    out = redact_home_segments(&out, "/home/", '/');
-    out = redact_home_segments(&out, "C:\\Users\\", '\\');
-    out = redact_home_segments(&out, "C:/Users/", '/');
-    out = redact_secret_prefixes(&out);
-    out
+// Unix ps supplies untrusted argv. Only emit static names, even for argv[0].
+fn process_label(command: &str) -> &'static str {
+    let name = command
+        .split_ascii_whitespace()
+        .next()
+        .unwrap_or_default()
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    [
+        "claude",
+        "codex",
+        "node",
+        "python",
+        "python3",
+        "git",
+        "bash",
+        "sh",
+        "pwsh",
+        "powershell",
+        "cmd",
+        "agy",
+        "dsh",
+        "grok",
+        "opencode",
+        "rg",
+        "cargo",
+        "rustc",
+        "bun",
+        "pi",
+        "omp",
+        "fx",
+        "hermes",
+        "devin",
+        "cursor-agent",
+    ]
+    .into_iter()
+    .find(|&known| known == name)
+    .unwrap_or("other")
 }
 
-fn redact_home_segments(input: &str, prefix: &str, sep: char) -> String {
-    let mut result = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(pos) = rest.find(prefix) {
-        result.push_str(&rest[..pos]);
-        let after = &rest[pos + prefix.len()..];
-        let end = after
-            .find(|c: char| c == sep || c.is_whitespace() || matches!(c, '"' | '\'' | ')' | ','))
-            .unwrap_or(after.len());
-        if end > 0 {
-            result.push('~');
-            rest = &after[end..];
-        } else {
-            result.push_str(prefix);
-            rest = after;
-        }
-    }
-    result.push_str(rest);
-    result
-}
-
-fn redact_secret_prefixes(input: &str) -> String {
-    let mut out = input.to_owned();
-    for prefix in [
-        "sk-ant-",
-        "sk-proj-",
-        "sk-",
-        "ghp_",
-        "gho_",
-        "github_pat_",
-        "Bearer ",
-    ] {
-        let mut next = String::with_capacity(out.len());
-        let mut rest = out.as_str();
-        while let Some(pos) = rest.find(prefix) {
-            next.push_str(&rest[..pos]);
-            let after = &rest[pos + prefix.len()..];
-            let token_len = after
-                .find(|c: char| {
-                    c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | ')' | ']' | '}')
-                })
-                .unwrap_or(after.len());
-            let already_redacted =
-                after[..token_len].contains("[REDACTED") || after.starts_with("[REDACTED]");
-            if token_len >= 6 && !already_redacted {
-                next.push_str(prefix);
-                next.push_str("[REDACTED]");
-                rest = &after[token_len..];
-            } else {
-                next.push_str(prefix);
-                rest = after;
-            }
-        }
-        next.push_str(rest);
-        out = next;
-    }
-    out
-}
-
-#[allow(clippy::too_many_arguments)]
 pub(super) fn build_summary(
     version: &str,
     history: Option<&ResourceHistory>,
@@ -1409,10 +1374,6 @@ pub(super) fn build_summary(
     processes: &[OwnedProcess],
     parked: &[OwnedProcess],
     terminal_count: usize,
-    logs: &[LogEntry],
-    frame_log_path: Option<&Path>,
-    memory_log_path: Option<&Path>,
-    memory_snapshot: Option<&str>,
 ) -> String {
     let mut lines = Vec::new();
     let profile = if cfg!(debug_assertions) {
@@ -1462,57 +1423,24 @@ pub(super) fn build_summary(
     for p in processes {
         let kind = if p.agent { "agent" } else { "tool" };
         lines.push(format!(
-            "- [{kind}] session={} pid={} cpu={:.0}% mem={} cmd={}",
+            "- [{kind}] session={} pid={} cpu={:.0}% mem={} name={}",
             p.session,
             p.pid,
             p.cpu_percent,
             resource_pressure::format_memory(p.memory_bytes),
-            p.command
+            process_label(&p.command)
         ));
     }
     for p in parked {
         lines.push(format!(
-            "- [idle-cli] session={} pid={} mem={} cmd={}",
+            "- [idle-cli] session={} pid={} mem={} name={}",
             p.session,
             p.pid,
             resource_pressure::format_memory(p.memory_bytes),
-            p.command
+            process_label(&p.command)
         ));
     }
-
-    lines.push(String::new());
-    lines.push("## Profiling Switches".to_owned());
-    lines.push(format!(
-        "NATSU_FRAME_LOG: {}",
-        frame_log_path.map_or_else(|| "off".into(), |p| p.display().to_string())
-    ));
-    lines.push(format!(
-        "NATSU_MEMORY_LOG: {}",
-        memory_log_path.map_or_else(|| "off".into(), |p| p.display().to_string())
-    ));
-    if let Some(snap) = memory_snapshot {
-        lines.push(format!("Latest memory snapshot: {snap}"));
-    }
-
-    lines.push(String::new());
-    lines.push("## Recent Warnings & Errors".to_owned());
-    let recent: Vec<&LogEntry> = logs
-        .iter()
-        .filter(|e| e.level <= log::Level::Warn)
-        .collect();
-    let start = recent.len().saturating_sub(SUMMARY_MAX_LOGS);
-    if recent.is_empty() {
-        lines.push("None recorded.".to_owned());
-    } else {
-        for entry in &recent[start..] {
-            lines.push(format!(
-                "{} {:<5} {}: {}",
-                entry.timestamp, entry.level, entry.target, entry.message
-            ));
-        }
-    }
-
-    redact_text(&lines.join("\n"))
+    lines.join("\n")
 }
 
 #[cfg(test)]
@@ -1524,25 +1452,7 @@ mod tests {
     };
 
     #[test]
-    fn redact_text_strips_home_directories_and_secret_tokens() {
-        let raw = "Failed opening /Users/alice/projects/natsu and /home/bob/.config and C:\\Users\\carol\\AppData with sk-ant-1234567890abcdef and ghp_abcdef123456 and Bearer secretToken99";
-        let redacted = redact_text(raw);
-        assert!(!redacted.contains("alice"));
-        assert!(!redacted.contains("bob"));
-        assert!(!redacted.contains("carol"));
-        assert!(!redacted.contains("1234567890abcdef"));
-        assert!(!redacted.contains("abcdef123456"));
-        assert!(!redacted.contains("secretToken99"));
-        assert!(redacted.contains("~/projects/natsu"));
-        assert!(redacted.contains("~/.config"));
-        assert!(redacted.contains("~\\AppData"));
-        assert!(redacted.contains("sk-ant-[REDACTED]"));
-        assert!(redacted.contains("ghp_[REDACTED]"));
-        assert!(redacted.contains("Bearer [REDACTED]"));
-    }
-
-    #[test]
-    fn build_summary_includes_version_resources_processes_and_redacted_warn_error_logs() {
+    fn summary_excludes_untrusted_text() {
         let history = ResourceHistory {
             samples: vec![ResourceSample {
                 timestamp_secs: 1,
@@ -1562,45 +1472,19 @@ mod tests {
             pid: 4242,
             identity: "4242:1".into(),
             session: 7,
-            command: "/Users/alice/bin/claude --run".into(),
+            command: "/Users/alice/bin/claude --api-key fixture1 https://example.invalid/?access_token=fixture2 bearer fixture3 API_KEY=fixture4".into(),
             cpu_percent: 12.0,
             memory_bytes: 128 * 1024 * 1024,
             agent: true,
         }];
-        let logs = vec![
-            LogEntry {
-                seq: 1,
-                timestamp: "2026-12-28 12:00:00.000".into(),
-                level: log::Level::Info,
-                target: "gpui_linux::window".into(),
-                message: "info line should be omitted from warn/error export".into(),
-            },
-            LogEntry {
-                seq: 2,
-                timestamp: "2026-12-28 12:00:01.000".into(),
-                level: log::Level::Error,
-                target: "natsu_gpui::mcp".into(),
-                message: "failed to start /Users/alice/mcp with sk-123456789".into(),
-            },
-        ];
-        let summary = build_summary(
-            "1.2.3",
-            Some(&history),
-            None,
-            &processes,
-            &[],
-            1,
-            &logs,
-            None,
-            None,
-            None,
-        );
+
+        let summary = build_summary("1.2.3", Some(&history), None, &processes, &processes, 1);
         assert!(summary.contains("App: 1.2.3"));
         assert!(summary.contains("Pressure: normal"));
         assert!(summary.contains("pid=4242"));
-        assert!(summary.contains("~/bin/claude"));
-        assert!(summary.contains("failed to start ~/mcp with sk-[REDACTED]"));
-        assert!(!summary.contains("info line should be omitted"));
+        assert!(summary.contains("name=claude"));
+        assert!(!summary.contains("fixture"));
+        assert_eq!(process_label("API_KEY=fixture node"), "other");
         assert!(!summary.contains("alice"));
     }
 
@@ -1691,9 +1575,12 @@ mod tests {
                 app_log::record_for_test(
                     log::Level::Error,
                     "natsu_gpui::mcp",
-                    "Failed starting /Users/alice/mcp-server",
+                    "Failed starting /Users/alice/mcp-server https://example.invalid/?access_token=fixture1 bearer fixture2 --api-key fixture3 API_KEY=fixture4",
                 );
                 assert!(view.sync_diagnostics_logs());
+                view.copy_diagnostics_summary(cx);
+                let preview = view.diagnostics.preview.clone().unwrap();
+                assert!(!view.diagnostics.copied);
                 view.copy_diagnostics_summary(cx);
                 assert!(view.diagnostics.copied);
                 let copied = cx
@@ -1701,8 +1588,10 @@ mod tests {
                     .and_then(|item| item.text())
                     .expect("summary copied to clipboard");
                 assert!(copied.contains("Natsu Diagnostics Summary"));
-                assert!(copied.contains("Failed starting ~/mcp-server"));
+                assert_eq!(copied, preview);
+                assert!(!copied.contains("Failed starting"));
                 assert!(!copied.contains("alice"));
+                assert!(!copied.contains("fixture"));
 
                 view.select_section(Section::General, cx);
                 assert!(view.diagnostics.process_poll.is_none());
