@@ -289,6 +289,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Couldn’t open file", "无法打开文件"),
     ("Diff is too large to display", "差异过大，无法显示"),
     ("Diff tools", "差异工具"),
+    ("Find in diff", "在差异中查找"),
     ("Discard file", "放弃文件更改"),
     ("Leave a comment…", "添加评论…"),
     ("Next hunk", "下一个修改块"),

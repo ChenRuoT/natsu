@@ -28,6 +28,7 @@ use std::{
 };
 
 mod drafts;
+mod find;
 pub(crate) use drafts::{DraftKey, DraftOwner, forget, unsent};
 
 pub(crate) const FILE_HEADER: f32 = 40.;
@@ -38,12 +39,33 @@ const NOTICE: f32 = 44.;
 const CODE_SIZE: f32 = 12.5;
 const MAX_HIGHLIGHT_CHARS: usize = 250_000;
 
-actions!(diff_review, [PreviousHunk, NextHunk]);
+actions!(
+    diff_review,
+    [
+        PreviousHunk,
+        NextHunk,
+        Find,
+        FindNext,
+        FindPrevious,
+        DismissFind
+    ]
+);
 
 pub(crate) fn bind(cx: &mut App) {
+    let m = if cfg!(target_os = "macos") {
+        "cmd"
+    } else {
+        "ctrl"
+    };
     cx.bind_keys([
         KeyBinding::new("alt-up", PreviousHunk, Some("DiffReview")),
         KeyBinding::new("alt-down", NextHunk, Some("DiffReview")),
+        KeyBinding::new(&format!("{m}-f"), Find, Some("DiffReview")),
+        KeyBinding::new("f3", FindNext, Some("DiffReview")),
+        KeyBinding::new("shift-f3", FindPrevious, Some("DiffReview")),
+        KeyBinding::new(&format!("{m}-g"), FindNext, Some("DiffReview")),
+        KeyBinding::new(&format!("{m}-shift-g"), FindPrevious, Some("DiffReview")),
+        KeyBinding::new("escape", DismissFind, Some("DiffFind")),
     ]);
 }
 
@@ -319,7 +341,7 @@ struct Comment {
 }
 
 pub(crate) struct DiffView {
-    files: Vec<DiffFile>,
+    files: Arc<Vec<DiffFile>>,
     /// False until the first file list arrives, also after `unload`.
     files_known: bool,
     by_id: HashMap<SharedString, usize>,
@@ -356,6 +378,7 @@ pub(crate) struct DiffView {
     selection_drag: bool,
     last_clicked_row: Option<(usize, usize, usize)>,
     comment: Option<Comment>,
+    find: Option<find::State>,
     /// Whose comments `queued` are, and for which diff.
     draft_key: Option<DraftKey>,
     queued: Vec<QueuedAnnotation>,
@@ -385,7 +408,7 @@ impl DiffView {
             });
         });
         Self {
-            files: Vec::new(),
+            files: Arc::default(),
             files_known: false,
             by_id: HashMap::new(),
             open: HashSet::new(),
@@ -419,6 +442,7 @@ impl DiffView {
             selection_drag: false,
             last_clicked_row: None,
             comment: None,
+            find: None,
             draft_key: None,
             queued: Vec::new(),
             next_annotation_id: 1,
@@ -442,7 +466,7 @@ impl DiffView {
         let unchanged = files.len() == self.files.len()
             && files
                 .iter()
-                .zip(&self.files)
+                .zip(self.files.iter())
                 .all(|(a, b)| a.id == b.id && a.same_content(b));
         let first = !std::mem::replace(&mut self.files_known, true);
         if unchanged {
@@ -459,7 +483,8 @@ impl DiffView {
             }
         }
         self.known = ids;
-        self.files = files;
+        self.files = Arc::new(files);
+        self.schedule_find(false, cx);
         self.rebuild(cx);
     }
     /// The file a review was opened on: expanded and scrolled to the top.
@@ -1484,6 +1509,18 @@ impl DiffView {
                     })
                     .child(div().mx_1().h(px(12.)).w(px(1.)).bg(stroke()))
                     .child(
+                        tool_button("diff-find-open", tr("Find in diff"), "search", true)
+                            .when(self.find.is_some(), |d| d.bg(accent.opacity(0.14)))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if this.find.is_some() {
+                                    this.close_find(window, cx);
+                                } else {
+                                    this.open_find(window, cx);
+                                }
+                            })),
+                    )
+                    .child(div().mx_1().h(px(12.)).w(px(1.)).bg(stroke()))
+                    .child(
                         tool_button("previous-hunk", tr("Previous hunk"), "chevron-up", can_prev)
                             .when(can_prev, |d| {
                                 d.on_click(cx.listener(|this, _, _, cx| this.navigate(-1, cx)))
@@ -1737,6 +1774,7 @@ impl DiffView {
                         )
                     })
                     .collect();
+                let styles = self.mark_find_styles(&file.id, block, line, text.len(), styles);
                 let number = if removed { l.old_number } else { l.new_number };
                 let file_id = file.id.clone();
                 let slot = self.action_slots.entry(ix).or_default().clone();
@@ -2607,6 +2645,9 @@ impl Render for DiffView {
             .overflow_hidden()
             .on_action(cx.listener(|this, _: &PreviousHunk, _, cx| this.navigate(-1, cx)))
             .on_action(cx.listener(|this, _: &NextHunk, _, cx| this.navigate(1, cx)))
+            .on_action(cx.listener(|this, _: &Find, window, cx| this.open_find(window, cx)))
+            .on_action(cx.listener(|this, _: &FindNext, _, cx| this.step_find(1, cx)))
+            .on_action(cx.listener(|this, _: &FindPrevious, _, cx| this.step_find(-1, cx)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
@@ -2673,6 +2714,7 @@ impl Render for DiffView {
                 }),
             )
             .child(self.toolbar(cx))
+            .children(self.find_bar(cx))
             .child(
                 div()
                     .id("unified-diff")
