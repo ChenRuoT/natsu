@@ -81,6 +81,12 @@ pub fn prose(rows: &[Row]) -> String {
         .collect::<Vec<_>>()
         .join("\n\n")
 }
+/// Whether `rows` contains any non-blank assistant prose.
+/// Equivalent to `!prose(rows).is_empty()` without allocating.
+pub fn has_prose(rows: &[Row]) -> bool {
+    rows.iter()
+        .any(|row| row.role == "assistant" && !row.text.trim().is_empty())
+}
 /// The final assistant message, including its virtualized continuation rows.
 pub fn final_prose(rows: &[Row]) -> String {
     let start = rows
@@ -1328,5 +1334,81 @@ mod tests {
         assert_eq!(local_clock(epoch_ms), clock_in(epoch_ms, &chrono::Local));
         // Out-of-range u64 falls back safely without panicking.
         assert_eq!(local_clock(u64::MAX).len(), 5);
+    }
+
+    #[test]
+    fn has_prose_matches_prose_non_empty_across_edge_cases() {
+        let cases: Vec<(&str, Vec<Row>, bool)> = vec![
+            ("empty slice", vec![], false),
+            (
+                "user and tool only",
+                rows(&[
+                    ("user", "Run checks"),
+                    ("tool", &tool(ToolState::Completed)),
+                    ("reasoning", "Thinking..."),
+                    ("error", "Failed"),
+                ]),
+                false,
+            ),
+            (
+                "whitespace and crlf only assistant rows",
+                vec![
+                    Row {
+                        role: "assistant".into(),
+                        text: "   \t  ".into(),
+                        first: true,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                    Row {
+                        role: "assistant".into(),
+                        text: "\r\n\r\n\r".into(),
+                        first: false,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                ],
+                false,
+            ),
+            (
+                "blank first chunk followed by non-blank continuation",
+                vec![
+                    Row {
+                        role: "assistant".into(),
+                        text: " \r\n ".into(),
+                        first: true,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                    Row {
+                        role: "assistant".into(),
+                        text: "Hello\r\nworld".into(),
+                        first: false,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                ],
+                true,
+            ),
+            (
+                "multi-row assistant prose with tools between messages",
+                rows(&[
+                    ("user", "Inspect"),
+                    ("assistant", "   "),
+                    ("tool", &tool(ToolState::Completed)),
+                    ("assistant", "Done.\r\n"),
+                ]),
+                true,
+            ),
+        ];
+
+        for (name, sample, expected) in cases {
+            assert_eq!(has_prose(&sample), expected, "has_prose failed for {name}");
+            assert_eq!(
+                has_prose(&sample),
+                !prose(&sample).is_empty(),
+                "has_prose diverged from !prose().is_empty() for {name}"
+            );
+        }
     }
 }
