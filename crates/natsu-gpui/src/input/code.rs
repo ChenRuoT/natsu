@@ -971,6 +971,18 @@ impl Input {
             code.completion_task = None;
             code.completion_source = None;
             code.hovered_change = None;
+            // Formatting and Emmet replace the whole document. Only the text
+            // that differs is dirty; the rest keeps its rows and highlighting.
+            let (range, inserted) = match code.text.get(range.clone()) {
+                Some(old) => match crate::editor_analysis::Edit::between(old, inserted) {
+                    Some(edit) => (
+                        range.start + edit.start..range.start + edit.old_end,
+                        &inserted[edit.start..edit.new_end],
+                    ),
+                    None => (range.start..range.start, ""),
+                },
+                None => (range, inserted),
+            };
             let start_row = code.row(range.start);
             let end_row = code.row(range.end);
             let display_start = code.display_row(range.start);
@@ -1659,13 +1671,16 @@ fn deletion_changes_equal(
     a: &[crate::editor_analysis::Change],
     b: &[crate::editor_analysis::Change],
 ) -> bool {
-    let mut ia = a.iter().filter(|c| c.kind != "add");
-    let mut ib = b.iter().filter(|c| c.kind != "add");
+    // `deleted_sources` refers to changes by index, so an added block that
+    // shifts a deletion counts as a difference too.
+    let mut ia = a.iter().enumerate().filter(|(_, c)| c.kind != "add");
+    let mut ib = b.iter().enumerate().filter(|(_, c)| c.kind != "add");
     loop {
         match (ia.next(), ib.next()) {
             (None, None) => return true,
-            (Some(x), Some(y)) => {
-                if x.from != y.from
+            (Some((ix, x)), Some((iy, y))) => {
+                if ix != iy
+                    || x.from != y.from
                     || x.to != y.to
                     || x.old_line != y.old_line
                     || x.original != y.original
@@ -3496,6 +3511,80 @@ mod feature_tests {
             )
             .unwrap()
         })
+    }
+    #[gpui::test]
+    fn whole_document_replacements_only_dirty_what_differs(cx: &mut TestAppContext) {
+        use crate::editor_analysis::{Change, Token};
+        let window = editor(cx);
+        let source = "let a = 1;\nlet b = 2;\nlet 中 = 3;\nlet d = 4;\n";
+        let next = source.replace("中 = 3;", "文 =\n  3;");
+        let token = |from| Token {
+            from,
+            to: from + 3,
+            kind: "keyword".into(),
+        };
+        let deleted = |from| Change {
+            kind: "del".into(),
+            from,
+            to: from,
+            deleted: 1,
+            original: "let old = 0;\n".into(),
+            old_line: 2,
+            tokens: vec![token(0)],
+        };
+        let last = source.find("let d").unwrap();
+        window
+            .update(cx, |i, _, cx| {
+                i.set_text(source.into(), cx);
+                i.set_editor_diff(true, true);
+                i.set_editor_analysis(
+                    Analysis {
+                        tokens: vec![token(0), token(last)],
+                        changes: vec![deleted(last)],
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, _, cx| {
+                i.replace_bytes(0..source.len(), &next, 0, cx);
+                let code = i.code.as_ref().unwrap();
+                assert_eq!(code.dirty, DirtyLayout::Rows(2..4));
+                let starts: Vec<_> = next.match_indices('\n').map(|(at, _)| at + 1).collect();
+                assert_eq!(code.offsets[1..], starts[..]);
+                // Colours outside the edit survive until fresh analysis lands.
+                let last = next.find("let d").unwrap();
+                let tokens: Vec<_> = code.analysis.tokens.iter().map(|t| t.from).collect();
+                assert_eq!(tokens, [0, last]);
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        // An added block before the deletion shifts its index, nothing else.
+        window
+            .update(cx, |i, _, cx| {
+                assert_eq!(i.code.as_ref().unwrap().deleted_sources, [(0, 0)]);
+                let mut add = deleted(0);
+                add.kind = "add".into();
+                add.original.clear();
+                add.tokens.clear();
+                i.set_editor_analysis(
+                    Analysis {
+                        changes: vec![add, deleted(next.find("let d").unwrap())],
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, _, _| {
+                assert_eq!(i.code.as_ref().unwrap().deleted_sources, [(1, 0)]);
+            })
+            .unwrap();
     }
     #[gpui::test]
     fn folds_keep_source_offsets_and_expand_when_search_reveals_hidden_text(
