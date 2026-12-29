@@ -411,3 +411,110 @@ fn width_changes_emit_row_remeasure_events(cx: &mut TestAppContext) {
         "Responsive width changes must also remeasure the transcript row"
     );
 }
+
+#[test]
+fn drawing_summary_extracts_labels_counts_shapes_and_handles_empty() {
+    assert_eq!(drawing_summary(&[]), "Empty vector drawing");
+
+    let shapes_only = vec![
+        Shape::Rect {
+            x: 0.,
+            y: 0.,
+            width: 10.,
+            height: 10.,
+            color: ThemeColor::Accent,
+        },
+        Shape::Circle {
+            x: 20.,
+            y: 20.,
+            radius: 5.,
+            color: ThemeColor::Series1,
+        },
+    ];
+    assert_eq!(
+        drawing_summary(&shapes_only),
+        "Vector drawing with 2 shapes"
+    );
+
+    let labeled = vec![
+        Shape::Line {
+            x1: 0.,
+            y1: 0.,
+            x2: 100.,
+            y2: 0.,
+            width: 2.,
+            color: ThemeColor::Ink,
+        },
+        Shape::Label {
+            x: 10.,
+            y: 10.,
+            text: "Client".into(),
+            color: ThemeColor::Ink,
+        },
+        Shape::Label {
+            x: 80.,
+            y: 10.,
+            text: "Server".into(),
+            color: ThemeColor::Ink,
+        },
+    ];
+    assert_eq!(
+        drawing_summary(&labeled),
+        "Vector drawing with 1 shapes. Labels: Client, Server"
+    );
+
+    // Truncates beyond 5 labels.
+    let many_labels: Vec<Shape> = (1..=7)
+        .map(|i| Shape::Label {
+            x: 0.,
+            y: i as f32 * 10.,
+            text: format!("L{i}"),
+            color: ThemeColor::Ink,
+        })
+        .collect();
+    let truncated = drawing_summary(&many_labels);
+    assert!(truncated.contains("Vector drawing"));
+    assert!(truncated.contains("Labels: L1, L2, L3, L4, L5, +2 more"));
+    assert!(!truncated.contains("L6"));
+}
+
+#[gpui::test]
+fn accessible_visual_charts_and_drawing_render_without_regression(cx: &mut TestAppContext) {
+    let window = cx.update(|cx| {
+        cx.open_window(Default::default(), |_, cx| {
+            cx.new(|cx| {
+                VisualView::new(
+                    document(
+                        r#"
+        return () => visual.column([
+            visual.stat('Latency', '12ms', { trend: [18, 15, 12] }),
+            visual.chart('line', [{ label: 'Req', values: [10, 20, 30] }], { labels: ['Mon', 'Tue', 'Wed'] }),
+            visual.gauge('CPU', 64, { min: 0, max: 100, unit: '%' }),
+            visual.donut([{ label: 'A', value: 70 }, { label: 'B', value: 30 }], { label: 'Share' }),
+            visual.heatmap([[1, 2], [3, 4]], { rows: ['R1', 'R2'], columns: ['C1', 'C2'] }),
+            visual.canvas([
+                { kind: 'rect', x: 10, y: 10, width: 40, height: 20, color: 'accent' },
+                { kind: 'label', x: 14, y: 24, text: 'Node A', color: 'ink' }
+            ], { width: 200, height: 140 })
+        ]);
+    "#,
+                    ),
+                    cx,
+                )
+            })
+        })
+        .unwrap()
+    });
+    let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    window
+        .update(visual, |view, _, _| {
+            assert!(
+                view.error.is_none(),
+                "visual render error: {:?}",
+                view.error
+            );
+            assert!(view.tree.is_some());
+        })
+        .unwrap();
+}

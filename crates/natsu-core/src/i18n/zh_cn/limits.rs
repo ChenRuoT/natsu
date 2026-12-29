@@ -153,4 +153,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Natsu cannot tell which turns count toward this window.", "Natsu 无法判断哪些回合计入此窗口。"),
     ("~ is a rough estimate for each limit's current cycle, as if the account were used only in Natsu.", "~ 为粗略估算，对应各限额的当前周期，并假设该账号只在 Natsu 中使用。"),
     ("What the provider reports as used is split among the turns Natsu saved in that cycle: by reported cost when every turn has one, otherwise by tokens. Providers do not publish how they weigh models.", "把提供方报告的已用比例分摊到该周期内 Natsu 保存的回合：每个回合都有费用时按费用分摊，否则按 tokens 分摊。提供方不公布各模型的计入权重。"),
+    ("Measured {value}", "实测 {value}"),
+    ("Projected {value}", "预计 {value}"),
+    ("Projected to reach limit before reset", "预计在重置前达到上限"),
+    ("Even pace {value}", "匀速参考 {value}"),
 ];
