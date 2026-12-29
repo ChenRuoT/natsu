@@ -4,6 +4,7 @@ mod avatar;
 pub(crate) mod cleanup;
 mod diff;
 mod document;
+mod index;
 mod ui;
 pub(crate) use avatar::image as avatar_image;
 pub(crate) use ui::relative_time;
@@ -61,10 +62,17 @@ pub(crate) struct Inbox {
         std::collections::HashMap<String, natsu_core::project_appearance::ProjectAppearance>,
     state: ViewState,
     snapshot: Snapshot,
+    snapshot_revision: u64,
     snapshot_scope: String,
     loading_more: bool,
     more_failed: bool,
     sessions: Vec<Session>,
+    session_index: index::SessionIndex,
+    visible_cache: std::cell::RefCell<index::VisibleItemsCache>,
+    list_scroll: ListState,
+    list_rows: std::cell::RefCell<ui::ListRows>,
+    #[cfg(test)]
+    rendered_list_rows: std::cell::Cell<usize>,
     focus: FocusHandle,
     search: Entity<Input>,
     comment: Entity<Input>,
@@ -279,10 +287,18 @@ impl Inbox {
             appearances: Default::default(),
             state,
             snapshot: Snapshot::default(),
+            snapshot_revision: 0,
             snapshot_scope: String::new(),
             loading_more: false,
             more_failed: false,
             sessions: vec![],
+            session_index: index::SessionIndex::default(),
+            visible_cache: Default::default(),
+            list_scroll: ListState::new(0, ListAlignment::Top, px(200.))
+                .with_uniform_item_height(ui::INBOX_ROW_HEIGHT),
+            list_rows: Default::default(),
+            #[cfg(test)]
+            rendered_list_rows: std::cell::Cell::new(0),
             focus: cx.focus_handle(),
             search,
             comment,
@@ -365,19 +381,17 @@ impl Inbox {
             self.projects = projects;
             self.service.cwd = cwd.clone();
             self.start_project = cwd;
-            if switched {
-                let visible = self.visible_items(cx);
-                if self
+            if switched
+                && self
                     .selected
                     .as_ref()
-                    .is_some_and(|key| !visible.iter().any(|item| &item.key() == key))
+                    .is_some_and(|key| !self.visible_contains_key(key, cx))
+            {
+                self.deselect(cx);
+                if self.active
+                    && let Some(key) = self.first_visible_key(cx)
                 {
-                    self.deselect(cx);
-                    if self.active
-                        && let Some(item) = visible.first()
-                    {
-                        self.select(item.key(), cx);
-                    }
+                    self.select(key, cx);
                 }
             }
             self.refresh(cx);
@@ -407,8 +421,8 @@ impl Inbox {
             if let Some(item) = self.item() {
                 self.state.seen.mark(&item);
                 self.save();
-            } else if let Some(item) = self.visible_items(cx).first() {
-                self.select(item.key(), cx);
+            } else if let Some(key) = self.first_visible_key(cx) {
+                self.select(key, cx);
             }
         }
         cx.notify();
@@ -505,7 +519,8 @@ impl Inbox {
                 this.snapshot_scope = scope;
                 this.more_failed = false;
                 this.snapshot = snapshot;
-                this.sessions = sessions;
+                this.snapshot_revision = this.snapshot_revision.wrapping_add(1);
+                this.set_sessions(sessions);
                 if this.active
                     && let Some(item) = this.item()
                 {
@@ -536,9 +551,9 @@ impl Inbox {
                 }
                 if this.active
                     && this.selected.is_none()
-                    && let Some(item) = this.visible_items(cx).first()
+                    && let Some(key) = this.first_visible_key(cx)
                 {
-                    this.select(item.key(), cx);
+                    this.select(key, cx);
                 }
                 if std::mem::take(&mut this.refresh_queued) {
                     this.refresh(cx);
@@ -589,7 +604,10 @@ impl Inbox {
         }
         // A manual page is only used for display. Do not emit ItemsChanged.
         match result {
-            Ok(pages) => self.snapshot.install_github_pages(pages),
+            Ok(pages) => {
+                self.snapshot.install_github_pages(pages);
+                self.snapshot_revision = self.snapshot_revision.wrapping_add(1);
+            }
             Err(_) => self.more_failed = true,
         }
     }
@@ -608,23 +626,60 @@ impl Inbox {
             self.error = Some(error);
         }
     }
-    fn visible_items(&self, cx: &App) -> Vec<Item> {
+    fn set_sessions(&mut self, sessions: Vec<Session>) {
+        self.sessions = sessions;
+        self.session_index = index::SessionIndex::build(&self.sessions);
+    }
+
+    fn related_session_count(&self, item: &Item) -> usize {
+        self.session_index.count_for(item)
+    }
+
+    fn related_session_indices(&self, item: &Item) -> Vec<usize> {
+        self.session_index.indices_for(item)
+    }
+
+    fn ensure_visible_cache(&self, cx: &App) {
         let search = self.search.read(cx).content.as_ref();
-        let mut items: Vec<_> = self
-            .snapshot
-            .items
+        self.visible_cache.borrow_mut().ensure(
+            self.snapshot_revision,
+            &self.snapshot,
+            &self.state.source,
+            &self.state.filters,
+            &self.state.hidden_linear_teams,
+            search,
+        );
+    }
+
+    fn first_visible_key(&self, cx: &App) -> Option<String> {
+        self.ensure_visible_cache(cx);
+        let cache = self.visible_cache.borrow();
+        cache
+            .entries
+            .first()
+            .and_then(|entry| entry.resolve(&self.snapshot))
+            .map(Item::key)
+    }
+
+    fn visible_contains_key(&self, key: &str, cx: &App) -> bool {
+        self.ensure_visible_cache(cx);
+        let cache = self.visible_cache.borrow();
+        cache
+            .entries
             .iter()
-            .chain(&self.snapshot.github.items)
-            .filter(|item| self.state.filters.matches(item, &self.state.source, search))
-            .filter(|item| {
-                item.provider != "linear" || !self.state.hidden_linear_teams.contains(&item.team_id)
-            })
-            .cloned()
-            .collect();
-        if !self.snapshot.github.items.is_empty() {
-            items.sort_by_key(|item| std::cmp::Reverse(item.updated_ms()));
-        }
-        items
+            .filter_map(|entry| entry.resolve(&self.snapshot))
+            .any(|item| item.key() == key)
+    }
+
+    #[cfg(test)]
+    fn visible_items(&self, cx: &App) -> Vec<Item> {
+        self.ensure_visible_cache(cx);
+        let cache = self.visible_cache.borrow();
+        cache
+            .entries
+            .iter()
+            .filter_map(|entry| entry.resolve(&self.snapshot).cloned())
+            .collect()
     }
     fn item(&self) -> Option<Item> {
         self.snapshot
@@ -707,8 +762,8 @@ impl Inbox {
         self.comments.clear();
         self.search
             .update(cx, |input, cx| input.set_text(String::new(), cx));
-        if let Some(item) = self.visible_items(cx).first() {
-            self.select(item.key(), cx);
+        if let Some(key) = self.first_visible_key(cx) {
+            self.select(key, cx);
         }
         self.save();
         cx.notify();
@@ -1049,6 +1104,7 @@ impl Inbox {
                             .find(|i| i.key() == key)
                         {
                             *old = item;
+                            this.snapshot_revision = this.snapshot_revision.wrapping_add(1);
                         }
                         this.confirm_action = None;
                         this.load_detail(false, cx);
