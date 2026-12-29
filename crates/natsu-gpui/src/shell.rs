@@ -1473,6 +1473,12 @@ impl Shell {
         });
         self.observations.push(cx.subscribe(
             &view,
+            move |this, _, event: &crate::conversation::LinkedDraft, cx| {
+                this.open_workspace_draft(id, event.0, cx);
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
             move |this, view, _: &crate::conversation::CheckoutChanged, cx| {
                 this.refresh_checkouts(view.read(cx).summary.cwd.clone(), Some(id), cx);
             },

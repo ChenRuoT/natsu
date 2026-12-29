@@ -24,6 +24,7 @@ mod response_menu;
 #[cfg(test)]
 mod submission_tests;
 mod title;
+mod workspace_intent;
 mod worktree_naming;
 use crate::{
     composer_motion::ComposerMotion,
@@ -133,6 +134,7 @@ struct OpenMenu {
 }
 use response_menu::ResponseMenu;
 pub(crate) struct SessionChanged;
+pub(crate) struct LinkedDraft(pub i64);
 pub(crate) struct CheckoutChanged;
 pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
 /// The review card asked to open the session's recorded changes.
@@ -180,6 +182,9 @@ pub(crate) struct Conversation {
     file_drag: bool,
     attachment_error: Option<String>,
     app_environment: std::collections::HashMap<String, String>,
+    workspace_intent: Option<crate::runtime::workspace::Intent>,
+    workspace_epoch: u64,
+    workspace_deciding: bool,
     /// The running turn's policy, independent of the next composer's mode.
     pub(crate) app_read_only: bool,
     planning_orchestration: bool,
@@ -612,10 +617,12 @@ impl Conversation {
             this.open_typed_btw(cx);
         });
         input.update(cx, |input, _| input.set_alternate_submit(true));
-        let submission = cx.subscribe(&input, |this, _, _: &input::Submitted, cx| this.send(cx));
+        let submission = cx.subscribe(&input, |this, _, _: &input::Submitted, cx| {
+            this.send_composer(false, cx)
+        });
         let alternate_submission = cx
             .subscribe(&input, |this, _, _: &input::AlternateSubmitted, cx| {
-                this.send_follow_up(true, cx)
+                this.send_composer(true, cx)
             });
         let review =
             cx.new(|_| crate::session_review::SessionReview::new(summary.id, summary.cwd.clone()));
@@ -713,6 +720,9 @@ impl Conversation {
             file_drag: false,
             attachment_error: None,
             app_environment: Default::default(),
+            workspace_intent: None,
+            workspace_epoch: 0,
+            workspace_deciding: false,
             app_read_only: false,
             planning_orchestration: false,
             orchestration_plan: None,
@@ -833,6 +843,7 @@ impl Conversation {
             return;
         }
         self.loading = true;
+        self.refresh_workspace_intent(cx);
         self.refresh_catalog(cx);
         let store = self.store.clone();
         let id = self.summary.id;
@@ -1453,7 +1464,11 @@ impl Conversation {
                                 completion.set_native_commands(commands, cx)
                             });
                         }
+                        for child in update.linked_drafts {
+                            cx.emit(LinkedDraft(child));
+                        }
                         if update.checkout_visits.is_some() {
+                            this.refresh_workspace_intent(cx);
                             cx.emit(CheckoutChanged);
                         }
                         let needed_approval = this.needs_approval();
@@ -1805,6 +1820,7 @@ impl Conversation {
     }
 }
 
+impl EventEmitter<LinkedDraft> for Conversation {}
 impl EventEmitter<SessionChanged> for Conversation {}
 impl EventEmitter<CheckoutChanged> for Conversation {}
 impl EventEmitter<ChooseFolder> for Conversation {}
@@ -3372,6 +3388,7 @@ impl Conversation {
             .children(if self.is_remote() { None } else { self.usage_notice(false, cx) })
             .children(self.review_notice(cx))
             .children(self.worktree_setup_notice(cx))
+            .children(self.workspace_card(cx))
             .child(self.changes_shelf(window, cx))
             .child(self.background_shelf(window, cx))
             .child(self.message_queue(window, cx))
@@ -3916,7 +3933,7 @@ impl Conversation {
                         modifiers.control
                     };
                     this.last_send_click = Some(Instant::now());
-                    this.send_follow_up(alternate, cx);
+                    this.send_composer(alternate, cx);
                 }
             }))
     }
