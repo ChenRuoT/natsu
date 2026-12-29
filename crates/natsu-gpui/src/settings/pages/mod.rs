@@ -3,6 +3,7 @@ mod appearance;
 mod archive;
 mod chat;
 mod connections;
+mod diagnostics;
 mod general;
 mod host_phones;
 mod inbox;
@@ -20,6 +21,7 @@ mod worktrees;
 pub(super) use appearance::parse_hex;
 pub(crate) use appearance::{ACCENTS, swatch};
 pub(super) use connections::ConnectionsState;
+pub(super) use diagnostics::DiagnosticsState;
 pub(crate) use keybindings::command_shortcut;
 pub(super) use mobile::MobileState;
 
@@ -41,6 +43,7 @@ impl SettingsView {
             }
             Section::Appearance => self.appearance_page(window, cx),
             Section::Keybindings => self.keybindings_page(cx),
+            Section::Diagnostics => self.diagnostics_page(cx),
             Section::Chat => self.chat_page(cx),
             Section::Providers => self.providers_page(cx),
             Section::Mcp => self.mcp_page(cx),

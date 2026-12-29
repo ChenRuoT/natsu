@@ -383,8 +383,14 @@ impl Shell {
                 label: tr("Sessions"),
                 first: true,
             });
+            let filters_active = self
+                .workspace
+                .session_filters
+                .active(self.workspace.preferences.show_archived);
             if entries.is_empty()
-                && (self.sidebar_list.global_pins.is_empty() || !self.query.is_empty())
+                && (self.sidebar_list.global_pins.is_empty()
+                    || !self.query.is_empty()
+                    || filters_active)
             {
                 rows.push(Row::Empty);
             }
@@ -439,8 +445,14 @@ impl Shell {
                 rows.push(Row::ClassicGap(6));
             }
         }
+        let filters_active = self
+            .workspace
+            .session_filters
+            .active(self.workspace.preferences.show_archived);
         if entries.is_empty()
-            && (self.sidebar_list.global_pins.is_empty() || !self.query.is_empty())
+            && (self.sidebar_list.global_pins.is_empty()
+                || !self.query.is_empty()
+                || filters_active)
         {
             rows.push(Row::Empty);
         }
@@ -559,17 +571,54 @@ impl Shell {
                     .into_any();
             }
             Row::ClassicGap(height) => return div().h(px(height as f32)).into_any(),
-            Row::Empty => div()
-                .px_2()
-                .py_2()
-                .text_size(px(12.))
-                .text_color(rgb(MUTED))
-                .child(if self.query.is_empty() {
-                    tr("No sessions yet")
-                } else {
+            Row::Empty => {
+                let filters_active = self
+                    .workspace
+                    .session_filters
+                    .active(self.workspace.preferences.show_archived);
+                let message = if !self.query.is_empty() {
                     tr("No matching sessions")
-                })
-                .into_any(),
+                } else if filters_active {
+                    tr("No sessions match these filters")
+                } else {
+                    tr("No sessions yet")
+                };
+                div()
+                    .px_2()
+                    .py_2()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .gap_1p5()
+                    .child(
+                        div()
+                            .debug_selector(|| "sidebar-empty-message".into())
+                            .text_size(px(12.))
+                            .text_color(rgb(MUTED))
+                            .child(message),
+                    )
+                    .when(filters_active, |d| {
+                        d.child(
+                            div()
+                                .id("sidebar-clear-filters")
+                                .debug_selector(|| "sidebar-clear-filters".into())
+                                .role(Role::Button)
+                                .cursor_pointer()
+                                .px_2()
+                                .py_0p5()
+                                .rounded_md()
+                                .bg(content(0.06))
+                                .hover(|s| s.bg(content(0.12)).text_color(content(0.95)))
+                                .text_size(px(11.))
+                                .text_color(content(0.7))
+                                .child(tr("Clear filters"))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.change_session_filter("clear", cx);
+                                })),
+                        )
+                    })
+                    .into_any()
+            }
         };
         div()
             .when(self.workspace.classic_layout, |d| d.px(px(6.)))

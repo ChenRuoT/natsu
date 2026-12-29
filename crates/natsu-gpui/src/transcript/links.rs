@@ -122,6 +122,19 @@ impl TranscriptView {
                     .to_string_lossy()
                     .into_owned();
         }
+        if remote.is_none()
+            && let Some(info) = self.turns.get(&turn)
+        {
+            let root = info
+                .joined_turn
+                .and_then(|t| self.turns.get(&t))
+                .unwrap_or(info);
+            for visit in &root.checkouts {
+                if !context.checkouts.iter().any(|c| c.id == visit.tree.id) {
+                    context.checkouts.push(visit.tree.clone());
+                }
+            }
+        }
         context.legacy = !self.document && saved.is_none();
         if self.file_link_bases.len() > 1 {
             for base in &self.file_link_bases {
@@ -154,6 +167,7 @@ impl TranscriptView {
         if let Some(cached) = self.file_contexts.get(&(turn, start))
             && cached.root == base.root
             && cached.legacy == base.legacy
+            && cached.checkouts == base.checkouts
         {
             return cached.clone();
         }
@@ -278,10 +292,12 @@ impl TranscriptView {
                     path,
                     base.as_deref(),
                 ))),
-            ("open-default" | "reveal", Target::File(FileTarget { path, .. })) => {
-                let path = path.clone();
+            ("open-default" | "reveal", Target::File(target)) => {
+                let target = target.clone();
                 let external = action == "open-default";
                 let work = cx.background_executor().spawn(async move {
+                    target.verify()?;
+                    let path = target.path;
                     if external {
                         files::open_path_with_default_app(Path::new(&path))
                     } else {
