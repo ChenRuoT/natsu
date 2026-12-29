@@ -470,7 +470,8 @@ impl Render for ImageLightbox {
 }
 
 pub(crate) fn overlay(view: &Entity<ImageLightbox>) -> impl IntoElement {
-    gpui::deferred(
+    natsu_ui::float(
+        100,
         div()
             .absolute()
             .top_0()
@@ -478,7 +479,6 @@ pub(crate) fn overlay(view: &Entity<ImageLightbox>) -> impl IntoElement {
             .size_full()
             .child(view.clone()),
     )
-    .with_priority(100)
 }
 
 #[cfg(test)]

@@ -1125,7 +1125,7 @@ impl Shell {
                 )
             });
         // Toasts remain actionable above dialogs, including Mono settings.
-        gpui::deferred(stack).with_priority(110).into_any_element()
+        natsu_ui::float(110, stack).into_any_element()
     }
 
     pub(super) fn notice_modals(

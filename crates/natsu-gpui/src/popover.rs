@@ -6,8 +6,8 @@ use gpui::{
     AnyElement, AnyView, App, Bounds, BoxShadow, Context, Corners, DispatchPhase, Display, Element,
     ElementId, Entity, EntityId, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
     InspectorElementId, KeyBinding, LayoutId, MouseDownEvent, Pixels, Point,
-    Position as CssPosition, Role, SharedString, Style, Toggled, Window, actions, canvas, deferred,
-    div, point, prelude::*, px, rgba, size,
+    Position as CssPosition, Role, SharedString, Style, Toggled, Window, actions, canvas, div,
+    point, prelude::*, px, rgba, size,
 };
 use natsu_ui::ActiveTheme as _;
 use std::{cell::Cell, rc::Rc, time::Instant};
@@ -510,7 +510,8 @@ impl Popover {
                     .p(px(self.padding))
                     .children(self.children),
             );
-        deferred(Placed {
+        let layer = natsu_ui::Layer::new();
+        let placed = Placed {
             anchor: self.anchor,
             options: self.options,
             progress: enter,
@@ -519,12 +520,11 @@ impl Popover {
             ignore: self.ignore,
             on_dismiss: self.on_dismiss,
             consume_outside_press: self.consume_outside_press,
-        })
-        .with_priority(self.priority)
+            layer: layer.clone(),
+        };
+        // In front of whatever it was opened from, also a dialog.
+        natsu_ui::float(self.priority, placed).layer(&layer)
     }
-}
-fn tint() -> Hsla {
-    content(0.02)
 }
 /// The popover surface: `tint` over a backdrop blur, or the opaque card.
 pub(crate) fn paint_glass(
@@ -555,7 +555,7 @@ pub(crate) fn paint_glass(
 pub(crate) fn paint_surface(bounds: Bounds<Pixels>, window: &mut Window) {
     let corners = Corners::all(px(RADIUS));
     window.paint_drop_shadows(bounds, corners, &shadow());
-    paint_glass(bounds, corners, tint(), window);
+    paint_glass(bounds, corners, glass_tint(), window);
     window.paint_quad(
         gpui::fill(bounds, gpui::transparent_black())
             .corner_radii(corners)
@@ -565,7 +565,7 @@ pub(crate) fn paint_surface(bounds: Bounds<Pixels>, window: &mut Window) {
 }
 /// The default popover glass tint.
 pub(crate) fn glass_tint() -> Hsla {
-    tint()
+    crate::theme::overlay_fill()
 }
 /// The popover's two-layer drop shadow.
 pub(crate) fn shadow() -> Vec<BoxShadow> {
@@ -588,6 +588,8 @@ struct Placed {
     ignore: Vec<AnchorSlot>,
     on_dismiss: Option<Dismiss>,
     consume_outside_press: bool,
+    /// What was opened from inside this popover. A press there is not outside.
+    layer: natsu_ui::Layer,
 }
 impl IntoElement for Placed {
     type Element = Self;
@@ -678,10 +680,12 @@ impl Element for Placed {
         let surface = *surface;
         let anchor = self.anchor.bounds();
         let ignore = self.ignore.clone();
+        let layer = self.layer.clone();
         let consume = self.consume_outside_press;
         let outside = move |position: &Point<Pixels>| {
             !surface.contains(position)
                 && !anchor.contains(position)
+                && !layer.holds(*position)
                 && !ignore
                     .iter()
                     .any(|slot| slot.get().is_some_and(|b| b.contains(position)))
@@ -1769,6 +1773,60 @@ pub(crate) fn menu_popover(menu: &Entity<Menu>, anchor: Anchor, cx: &App) -> Pop
 mod tests {
     use super::*;
     use gpui::rgb;
+
+    #[gpui::test]
+    fn a_popover_opened_from_a_dialog_is_in_front_and_keeps_it_open(cx: &mut gpui::TestAppContext) {
+        struct Nested {
+            picked: usize,
+            closed: usize,
+        }
+        impl Render for Nested {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                let weak = cx.weak_entity();
+                let at = |x: f32, y: f32| Anchor::Point(point(px(x), px(y)));
+                // A dialog's priority is above the usual one of a menu, and the
+                // menu reaches past the dialog's edge.
+                div().size_full().child(
+                    popover("dialog", at(20., 20.))
+                        .priority(70)
+                        .width(200.)
+                        .height(100.)
+                        .without_animation()
+                        .on_dismiss(move |_, cx| {
+                            let _ = weak.update(cx, |this, _| this.closed += 1);
+                        })
+                        .child(
+                            popover("menu", at(40., 60.))
+                                .width(120.)
+                                .height(200.)
+                                .without_animation()
+                                .child(
+                                    div()
+                                        .id("row")
+                                        .size_full()
+                                        .on_click(cx.listener(|this, _, _, _| this.picked += 1)),
+                                ),
+                        ),
+                )
+            }
+        }
+        cx.update(|cx| cx.set_global(crate::settings::Preferences::default()));
+        let (view, cx) = cx.add_window_view(|_, _| Nested {
+            picked: 0,
+            closed: 0,
+        });
+        let state =
+            |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| (v.picked, v.closed));
+        for (x, y, expected) in [
+            (100., 100., (1, 0)),
+            (100., 200., (2, 0)),
+            (600., 400., (2, 1)),
+        ] {
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            cx.simulate_click(point(px(x), px(y)), Default::default());
+            assert_eq!(state(cx), expected, "pressed {x} {y}");
+        }
+    }
 
     #[test]
     fn entrance_uses_react_timing_and_the_resolved_side() {

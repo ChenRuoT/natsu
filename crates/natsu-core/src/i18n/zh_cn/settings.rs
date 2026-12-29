@@ -113,6 +113,8 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Dark-mode lightness", "深色模式亮度"),
     ("Sidebar opacity", "侧边栏不透明度"),
     ("Card opacity", "卡片不透明度"),
+    ("Overlay opacity", "浮层不透明度"),
+    ("How much menus, pickers, dialogs and notifications hide what is behind them.", "菜单、选择器、弹窗和通知盖住后方内容的程度。"),
     ("Settings cards include the window's opacity. They can’t be more transparent than the window.", "设置卡片的不透明度已包含窗口底色，卡片不会比窗口更透明。"),
     ("Turn on Main pane glass to change this.", "打开“主窗格玻璃效果”后可调。"),
     ("Main pane glass", "主窗格玻璃效果"),

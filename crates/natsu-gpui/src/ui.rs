@@ -4,7 +4,7 @@ use gpui::{
     App, Context, ElementId, Entity, Focusable, Global, Rgba, SharedString, Window, div,
     prelude::*, px,
 };
-use natsu_ui::{Accent, ActiveTheme, Material, Mode, Reach, Segmented, Theme, Veil};
+use natsu_ui::{Accent, ActiveTheme, Cover, Material, Mode, Reach, Segmented, Theme, Veil};
 
 pub(crate) fn hex(color: impl Into<Rgba>) -> u32 {
     u32::from(color.into()) >> 8
@@ -43,6 +43,7 @@ pub(crate) fn adopt(p: &Preferences, inset: bool, cx: &mut App) {
         keep(card_veil(p), cx);
     }
     keep(theme, cx);
+    keep(Cover::new(p.overlay_opacity.min(100) as f32 / 100.), cx);
     // Light themes paint what floats opaque, and so does a system without
     // transparency effects.
     keep(

@@ -27,7 +27,9 @@ mod worktree_test_access;
 pub(crate) use keymap::apply as apply_keybindings;
 pub(crate) use model::Section;
 pub(crate) use pages::{ACCENTS, command_shortcut, swatch};
-pub(crate) use preferences::{ModelChoice, Preferences, UI_SCALE_PERCENTS};
+pub(crate) use preferences::{
+    ModelChoice, OVERLAY_OPACITY_DEFAULT, Preferences, UI_SCALE_PERCENTS,
+};
 
 use crate::{
     input::{self, Input},
@@ -158,6 +160,7 @@ pub(crate) enum SliderKind {
     DarkLightness,
     SidebarOpacity,
     CardOpacity,
+    OverlayOpacity,
     BackgroundEmpty,
     BackgroundSession,
 }
@@ -169,6 +172,7 @@ impl SliderKind {
             SliderKind::DarkLightness => "dark-lightness",
             SliderKind::SidebarOpacity => "sidebar-opacity",
             SliderKind::CardOpacity => "card-opacity",
+            SliderKind::OverlayOpacity => "overlay-opacity",
             SliderKind::BackgroundEmpty => "background-empty",
             SliderKind::BackgroundSession => "background-session",
         }
@@ -180,6 +184,7 @@ impl SliderKind {
             SliderKind::DarkLightness => "Dark-mode lightness",
             SliderKind::SidebarOpacity => "Sidebar opacity",
             SliderKind::CardOpacity => "Card opacity",
+            SliderKind::OverlayOpacity => "Overlay opacity",
             SliderKind::BackgroundEmpty => "Empty chat background visibility",
             SliderKind::BackgroundSession => "Session background visibility",
         })
@@ -190,6 +195,7 @@ impl SliderKind {
             SliderKind::Saturation => (0, 100),
             SliderKind::DarkLightness => (0, 30),
             SliderKind::SidebarOpacity | SliderKind::CardOpacity => (15, 100),
+            SliderKind::OverlayOpacity => (0, 100),
             SliderKind::BackgroundEmpty | SliderKind::BackgroundSession => (5, 65),
         }
     }
@@ -200,6 +206,7 @@ impl SliderKind {
             SliderKind::DarkLightness => p.theme_dark_lightness,
             SliderKind::SidebarOpacity => p.sidebar_opacity,
             SliderKind::CardOpacity => p.card_opacity,
+            SliderKind::OverlayOpacity => p.overlay_opacity,
             SliderKind::BackgroundEmpty => p.chat_background_empty,
             SliderKind::BackgroundSession => p.chat_background_session,
         }
@@ -211,6 +218,7 @@ impl SliderKind {
             SliderKind::DarkLightness => p.theme_dark_lightness = value,
             SliderKind::SidebarOpacity => p.sidebar_opacity = value,
             SliderKind::CardOpacity => p.card_opacity = value,
+            SliderKind::OverlayOpacity => p.overlay_opacity = value,
             SliderKind::BackgroundEmpty => p.chat_background_empty = value,
             SliderKind::BackgroundSession => p.chat_background_session = value,
         }

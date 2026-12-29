@@ -395,6 +395,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "glass translucent transparency panel group background",
     ),
     (
+        "overlay-opacity",
+        Section::Appearance,
+        "Overlay opacity",
+        "glass translucent transparency menu popover dialog picker notification",
+    ),
+    (
         "main-pane-glass",
         Section::Appearance,
         "Main pane glass",

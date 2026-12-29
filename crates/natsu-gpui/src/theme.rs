@@ -52,6 +52,8 @@ struct Tokens {
     syntax: [u32; 11],
     diff: [u32; 4],
     diff_strong: bool,
+    /// How much a menu or dialog hides of what is behind it.
+    overlay: f32,
 }
 thread_local! {
     /// What views paint with: the target, or a step of the tween toward it.
@@ -139,6 +141,7 @@ pub(crate) fn configure_project(
         inset_pane,
         diff: diff_palette(&p.diff_palette, light),
         diff_strong: p.diff_palette == "high-contrast",
+        overlay: p.overlay_opacity.min(100) as f32 / 100.,
         syntax: syntax_palette(workspace_theme, light),
     };
     let now = std::time::Instant::now();
@@ -358,6 +361,13 @@ pub(crate) fn floating_fill() -> Hsla {
     }
     fill.a = 1.;
     fill
+}
+
+/// The tint of a floating surface painted without Natsu UI, over its blur.
+pub(crate) fn overlay_fill() -> Hsla {
+    let overlay = TOKENS.with(|t| t.borrow().as_ref().map(|t| t.overlay));
+    let usual = crate::settings::OVERLAY_OPACITY_DEFAULT as f32 / 100.;
+    floating_fill().opacity(overlay.unwrap_or(usual))
 }
 
 pub(crate) fn composer_border(focused: bool) -> Hsla {

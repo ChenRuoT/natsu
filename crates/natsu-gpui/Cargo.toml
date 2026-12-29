@@ -14,7 +14,7 @@ pulldown-cmark = "0.13.5"
 mermaid-rs-renderer = { version = "0.3.1", default-features = false }
 syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
 gpui = { package = "gpui-pre", version = "=0.3.9", default-features = false }
-natsu-ui = { git = "https://github.com/ChenRuoT/natsu-ui", rev = "6d0515e84d28435fab925c9e9ef85f5982d83fc0", features = ["glass"] }
+natsu-ui = { git = "https://github.com/ChenRuoT/natsu-ui", rev = "7098f667eefef979d37e26b229ede0e863087ab9", features = ["glass"] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.9", default-features = false, features = ["font-kit", "runtime_shaders", "x11", "wayland"] }
 unicode-segmentation = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

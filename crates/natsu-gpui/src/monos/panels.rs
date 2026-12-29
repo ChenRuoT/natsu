@@ -1710,20 +1710,18 @@ impl Monos {
             div()
                 .absolute()
                 .size_full()
-                .child(
-                    gpui::deferred(
-                        gpui::anchored()
-                            .position(gpui::point(px(0.), px(0.)))
-                            .child(
-                                div()
-                                    .w(size.width)
-                                    .h(size.height)
-                                    .bg(gpui::black().opacity(0.4))
-                                    .occlude(),
-                            ),
-                    )
-                    .with_priority(69),
-                )
+                .child(natsu_ui::float(
+                    69,
+                    gpui::anchored()
+                        .position(gpui::point(px(0.), px(0.)))
+                        .child(
+                            div()
+                                .w(size.width)
+                                .h(size.height)
+                                .bg(gpui::black().opacity(0.4))
+                                .occlude(),
+                        ),
+                ))
                 .child(
                     popover(
                         "mono-settings-modal",

@@ -395,6 +395,15 @@ impl SettingsView {
                 self.kit_level(SliderKind::CardOpacity, "%", solid, cx),
                 cx,
             ),
+            self.kit_row(
+                "overlay-opacity",
+                tr("Overlay opacity"),
+                blocked.unwrap_or_else(|| {
+                    tr("How much menus, pickers, dialogs and notifications hide what is behind them.")
+                }),
+                self.kit_level(SliderKind::OverlayOpacity, "%", blocked, cx),
+                cx,
+            ),
         ];
         self.kit_group(tr("Translucency"), None, rows, cx)
     }

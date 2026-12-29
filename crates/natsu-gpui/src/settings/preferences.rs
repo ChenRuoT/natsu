@@ -60,6 +60,9 @@ pub(crate) struct Preferences {
     /// How much of the desktop a card on a glass page hides, together with the
     /// window under it. See `crate::ui::card_veil`.
     pub card_opacity: u32,
+    /// How much menus, pickers, dialogs and notifications hide of what is
+    /// behind them in a dark theme. Light ones stay opaque.
+    pub overlay_opacity: u32,
     // Retain the saved value for compatibility; native window blur is fixed.
     #[serde(default = "legacy_sidebar_blur")]
     pub sidebar_blur: u32,
@@ -136,6 +139,7 @@ pub(crate) const SIDEBAR_OPACITY_DEFAULT: u32 = 30;
 pub(crate) const SIDEBAR_BLUR_DEFAULT: u32 = 15;
 /// Clearer cards take small text below a contrast of 4.5 on a colorful desktop.
 pub(crate) const CARD_OPACITY_DEFAULT: u32 = 50;
+pub(crate) const OVERLAY_OPACITY_DEFAULT: u32 = 30;
 fn legacy_dark_lightness() -> u32 {
     9
 }
@@ -184,6 +188,7 @@ impl Default for Preferences {
             theme_dark_lightness: DARK_LIGHTNESS_DEFAULT,
             sidebar_opacity: SIDEBAR_OPACITY_DEFAULT,
             card_opacity: CARD_OPACITY_DEFAULT,
+            overlay_opacity: OVERLAY_OPACITY_DEFAULT,
             sidebar_blur: SIDEBAR_BLUR_DEFAULT,
             ui_font: "system".into(),
             body_glass: true,
@@ -307,6 +312,7 @@ impl Preferences {
         self.workspace_theme = d.workspace_theme;
         self.sidebar_opacity = d.sidebar_opacity;
         self.card_opacity = d.card_opacity;
+        self.overlay_opacity = d.overlay_opacity;
         self.sidebar_blur = d.sidebar_blur;
         self.theme_hue = d.theme_hue;
         self.theme_saturation = d.theme_saturation;
@@ -439,6 +445,18 @@ mod appearance_default_tests {
         assert_eq!((reopened.sidebar_opacity, reopened.card_opacity), (35, 72));
         reopened.restore_appearance();
         assert_eq!(reopened.card_opacity, 50);
+    }
+
+    #[test]
+    fn overlay_opacity_is_kept_and_restored() {
+        let mut prefs: Preferences = serde_json::from_str(r#"{"card_opacity":35}"#).unwrap();
+        assert_eq!(prefs.overlay_opacity, super::OVERLAY_OPACITY_DEFAULT);
+        prefs.overlay_opacity = 72;
+        let mut reopened: Preferences =
+            serde_json::from_str(&serde_json::to_string(&prefs).unwrap()).unwrap();
+        assert_eq!((reopened.card_opacity, reopened.overlay_opacity), (35, 72));
+        reopened.restore_appearance();
+        assert_eq!(reopened.overlay_opacity, super::OVERLAY_OPACITY_DEFAULT);
     }
 
     #[test]
