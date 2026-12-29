@@ -1627,6 +1627,9 @@ fn run_operation(
     match request.kind {
         Kind::Codex => {
             command.arg("app-server");
+            if !request.settings.text_only {
+                crate::workspace_bridge::codex(&mut command, &request.settings.environment);
+            }
             crate::visual_bridge::configure_codex(&mut command, &request.settings.environment);
             crate::control::configure_codex(&mut command, &request.settings.environment);
             crate::mono::bridge::configure_codex(
@@ -1702,6 +1705,12 @@ fn run_operation(
             let mut system = Vec::new();
             if let Some(mono) = settings.mono.as_ref().filter(|_| !settings.text_only) {
                 system.push(crate::mono::instructions(&mono.mono, &mono.executable));
+            }
+            if !settings.text_only {
+                if let Some(server) = crate::workspace_bridge::server(&settings.environment) {
+                    servers.insert(crate::workspace_bridge::NAME.into(), server);
+                    allowed.push("mcp__natsu_workspace");
+                }
             }
             if let Some(server) = visual_server {
                 servers.insert("natsu_visual".into(), server);

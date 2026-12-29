@@ -1491,6 +1491,22 @@ impl Store {
                 if block[key].is_null() {
                     block[key] = value;
                     changed = true;
+                } else if key == "checkoutVisits" {
+                    // The execution visit is saved before the provider starts.
+                    // Later tool calls and native decisions can only append to
+                    // that same root. A stale composer save must not erase them.
+                    if let (Some(saved), Some(incoming)) =
+                        (block[key].as_array_mut(), value.as_array())
+                    {
+                        if !saved.is_empty() && saved.first() == incoming.first() {
+                            for visit in incoming.iter().skip(1) {
+                                if visit["tool"].is_string() && !saved.contains(visit) {
+                                    saved.push(visit.clone());
+                                    changed = true;
+                                }
+                            }
+                        }
+                    }
                 } else if matches!(key, "turnModel" | "turnMetrics") {
                     if let (Some(saved), Some(incoming)) =
                         (block[key].as_object_mut(), value.as_object())

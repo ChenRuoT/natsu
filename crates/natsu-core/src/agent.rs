@@ -103,6 +103,10 @@ pub struct Settings {
     /// message remains the transcript and queue label.
     #[serde(skip)]
     pub prepared_prompt: Option<String>,
+    /// Exact directive submitted by the local composer. Never inferred from
+    /// provider messages, prepared prompts, history, automation or delegation.
+    #[serde(skip)]
+    pub workspace_directive: Option<String>,
     /// Immutable identity captured for this newly submitted turn.
     #[serde(skip)]
     pub turn_model: Option<TurnInfo>,

@@ -21,6 +21,7 @@ pub(crate) mod remote;
 mod visual_discovery;
 #[cfg(all(test, unix))]
 mod visual_tests;
+pub(crate) mod workspace;
 use persistence::PendingSave;
 pub(crate) type Database = Arc<Mutex<Store>>;
 pub(crate) struct TurnInput {
@@ -46,6 +47,7 @@ impl Drop for CheckoutTurn {
 mod ownership;
 
 pub(crate) struct Update {
+    pub(crate) linked_drafts: Vec<i64>,
     pub(crate) checkout_visits: Option<Vec<natsu_core::git::inventory::Visit>>,
     pub(crate) worktree_cwd: Option<String>,
     pub(crate) commands: Option<Vec<provider::NativeCommand>>,
@@ -290,6 +292,7 @@ fn run_turn_using(
             &tx,
             &cancel,
             Update {
+                linked_drafts: vec![],
                 checkout_visits: Some(activity.visits.clone()),
                 worktree_cwd: None,
                 commands: None,
@@ -356,6 +359,7 @@ fn run_turn_using(
                 &tx,
                 &cancel,
                 Update {
+                    linked_drafts: vec![],
                     checkout_visits: Some(activity.visits.clone()),
                     worktree_cwd: Some(cwd),
                     commands: None,
@@ -405,6 +409,7 @@ fn run_turn_using(
                 &tx,
                 &cancel,
                 Update {
+                    linked_drafts: vec![],
                     checkout_visits: None,
                     worktree_cwd: None,
                     commands: None,
@@ -471,6 +476,7 @@ fn run_turn_using(
                 &tx,
                 &cancel,
                 Update {
+                    linked_drafts: vec![],
                     checkout_visits: None,
                     worktree_cwd: None,
                     commands: None,
@@ -518,7 +524,8 @@ fn run_turn_using(
         // These providers parse slash arguments themselves. App context before
         // the command would turn it into an ordinary message instead.
         let prompt = settings.prepared_prompt.take().unwrap_or(prompt);
-        let raw_native_command = matches!(kind, Kind::Omp | Kind::Devin)
+        let raw_native_command = settings.workspace_directive.is_none()
+            && matches!(kind, Kind::Omp | Kind::Devin)
             && provider::native_prompt(kind, &prompt)
                 .trim_start()
                 .starts_with('/');
@@ -660,6 +667,51 @@ fn run_turn_using(
                 prompt = discovery.prepend(prompt);
             }
         }
+        // Inject after saving settings. This endpoint, receiver and token
+        // are unique to this provider run, even when a conversation resumes.
+        let mut workspace = None;
+        if settings.mono.is_none() && !settings.operator_enabled {
+            settings.environment.retain(|k, _| {
+                !matches!(
+                    k.as_str(),
+                    "NATSU_APP_ENDPOINT" | "NATSU_APP_SESSION" | "NATSU_APP_TOKEN"
+                )
+            });
+        }
+        if visual_bridge.is_some()
+            && settings.mono.is_none()
+            && let Some(source) = activity.visits.first()
+        {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let scope = workspace::Scope::start(
+                &store,
+                &summary,
+                &settings,
+                &source.tree,
+                control.clone(),
+                started_at.unwrap_or_default(),
+                &exe,
+            )?;
+            settings
+                .environment
+                .extend(scope.server.environment.clone());
+            if let Some(directive) = settings.workspace_directive.as_ref() {
+                prompt = format!(
+                    "Native workspace directive: {directive}. Use workspace_context and the matching workspace tool. A pending or authorized move does not switch directories in this turn.\n\n{prompt}"
+                );
+            }
+            if matches!(
+                kind,
+                Kind::Pi | Kind::Omp | Kind::OpenCode | Kind::Dsh | Kind::Fx | Kind::Grok
+            ) {
+                let cli = natsu_core::swarm::paths::shell_path(&exe.to_string_lossy());
+                let note = natsu_core::swarm::paths::shell_note(&cli);
+                prompt = format!(
+                    "Local workspace tools for this turn are available via {cli} workspace help. Use {cli} workspace workspace_context first.{note} Never print capability variables. Workspace proposals do not change this session's execution directory.\n\n{prompt}"
+                );
+            }
+            workspace = Some(scope);
+        }
         let request = Request {
             kind,
             binary,
@@ -686,7 +738,11 @@ fn run_turn_using(
                     .as_ref()
                     .map(|bridge| bridge.drain())
                     .unwrap_or_default();
-                if events.is_empty() && publications.is_empty() {
+                let mut linked_drafts = Vec::new();
+                let workspace_changed = workspace.as_mut().is_some_and(|scope| {
+                    scope.drain(&store, &cancel, &mut activity.visits, &mut linked_drafts)
+                });
+                if events.is_empty() && publications.is_empty() && !workspace_changed {
                     return Ok(());
                 }
                 let mut start = transcript.rows.len();
@@ -707,7 +763,7 @@ fn run_turn_using(
                 let mut turn_ready = false;
                 let mut follow_up_delivered = Vec::new();
                 let mut follow_up_errors = Vec::new();
-                let mut refresh_checkouts = false;
+                let mut refresh_checkouts = workspace_changed;
                 let mut boundary = false;
                 let mut commands = None;
                 let mut provider_turn_id = None;
@@ -996,6 +1052,7 @@ fn run_turn_using(
                         &tx,
                         &cancel,
                         Update {
+                            linked_drafts,
                             checkout_visits: refresh_checkouts.then(|| activity.visits.clone()),
                             worktree_cwd: None,
                             commands,
@@ -1038,6 +1095,7 @@ fn run_turn_using(
                 publication_result
             })
         });
+        drop(workspace);
         if result.is_ok()
             && let Some((fingerprint, rules)) = &mono_fingerprint
         {
@@ -1223,6 +1281,7 @@ fn run_turn_using(
     // Final status must still arrive after cancellation. Dropping a window closes
     // the receiver, so the worker never keeps a closed viewport alive.
     let _ = tx.send_blocking(Update {
+        linked_drafts: vec![],
         checkout_visits: Some(activity.visits.clone()),
         // A stop can make the UI skip intermediate updates. Keep the created
         // checkout in the final receipt so the next Send cannot create it twice.

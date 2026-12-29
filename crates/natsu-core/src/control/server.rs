@@ -548,6 +548,37 @@ impl ControlHost {
         self.lock()?.authorize_turn(session_id, cwd, read_only)
     }
 
+    /// Check a workspace capability against the existing reservation, without
+    /// registering a second writer or widening a delegated worker's scope.
+    pub fn workspace_access(
+        &self,
+        session: &str,
+        cwd: &str,
+        active: bool,
+        target: Option<&str>,
+    ) -> Result<bool, String> {
+        let cwd = checkout_key(cwd)?;
+        let target = target.map(checkout_key).transpose()?;
+        let inner = self.lock()?;
+        let turn = inner.active.get(session);
+        if active && turn.is_none() || turn.is_some_and(|t| t.cwd != cwd) {
+            return Err("Workspace turn is no longer active".into());
+        }
+        for path in std::iter::once(&cwd).chain(target.as_ref()) {
+            if inner.workers.iter().any(|(id, w)| {
+                id != session && w.cwd.as_ref().is_some_and(|p| paths_overlap(p, path))
+            }) || inner.merging.iter().any(|p| paths_overlap(p, path))
+                || inner.grants.values().any(|g| {
+                    g.exclusive_lead && g.session != session && paths_overlap(&g.cwd, path)
+                })
+            {
+                // Shared lead checkouts can still host read-only workers.
+                return Ok(false);
+            }
+        }
+        Ok(!inner.workers.contains_key(session) && !turn.is_some_and(|t| t.read_only))
+    }
+
     pub fn turn_finished(&self, session_id: &str) {
         if let Ok(mut inner) = self.lock() {
             inner.active.remove(session_id);

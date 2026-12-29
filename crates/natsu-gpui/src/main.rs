@@ -443,6 +443,21 @@ fn main() {
         );
         return;
     }
+    if cli_args
+        .first()
+        .is_some_and(|a| a == "workspace-mcp" || a == "workspace")
+    {
+        let result = if cli_args[0] == "workspace-mcp" {
+            natsu_core::workspace_bridge::mcp_stdio()
+        } else {
+            natsu_core::workspace_bridge::client(&cli_args[1..]).map(|v| println!("{v}"))
+        };
+        if let Err(error) = result {
+            eprintln!("{error}");
+            std::process::exit(1)
+        }
+        return;
+    }
     if cli_args.first().is_some_and(|a| a == "visual-mcp") {
         if let Err(error) = natsu_core::visual_bridge::mcp_stdio() {
             eprintln!("{error}");

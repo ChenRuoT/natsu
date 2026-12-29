@@ -40,6 +40,42 @@ fn label(tree: &Observation) -> String {
 }
 
 impl Shell {
+    pub(super) fn open_workspace_draft(&mut self, parent: i64, id: i64, cx: &mut Context<Self>) {
+        let db = self.store.clone();
+        let task = cx.background_executor().spawn(async move {
+            let store = locked(&db).ok()?;
+            if store.started_links().ok()?.get(&id) != Some(&parent) {
+                return None;
+            }
+            let child = store.sessions().ok()?.into_iter().find(|s| s.id == id)?;
+            Some((child, store.agent_settings(id).ok()??))
+        });
+        cx.spawn(async move |this, cx| {
+            if let Some((child, settings)) = task.await {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    if this.session_summaries.contains_key(&id) {
+                        return;
+                    }
+                    let project = child.cwd.clone();
+                    this.session_worktrees
+                        .insert(id, settings.worktree_cwd.clone());
+                    this.started_by.insert(id, parent);
+                    this.add(child, cx);
+                    if let Some(view) = this.sessions.get(&id) {
+                        view.update(cx, |v, cx| v.install_app_launch(settings, false, cx));
+                    }
+                    this.refresh_checkouts(project.clone(), Some(id), cx);
+                    let reveal =
+                        this.workspace.project == project && this.workspace.active == Some(parent);
+                    this.app_place_launch(id, None, reveal, window, cx);
+                    this.invalidate_chrome(cx);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
     pub(super) fn refresh_projects(&mut self, cx: &mut Context<Self>) {
         let mut projects = self.workspace.projects.clone();
         projects.push(self.workspace.project.clone());
