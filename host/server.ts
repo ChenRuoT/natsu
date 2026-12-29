@@ -275,6 +275,7 @@ export function createHostServer(
             ? (input.params as Record<string, unknown>)
             : {};
         let result: unknown;
+        let rawResultJson: string | undefined;
         switch (input.method) {
           case "environment.describe":
             result = {
@@ -434,7 +435,7 @@ export function createHostServer(
           }
           case "sessions.sync": {
             const sessionId = String(params.sessionId ?? "");
-            result = transfers.respond(
+            rawResultJson = transfers.respondJson(
               sessionId,
               engine.store.sync(
                 sessionId,
@@ -685,7 +686,11 @@ export function createHostServer(
           default:
             throw new Error("Unsupported host method");
         }
-        response.end(JSON.stringify({ result }));
+        response.end(
+          rawResultJson !== undefined
+            ? `{"result":${rawResultJson}}`
+            : JSON.stringify({ result }),
+        );
       } catch (error) {
         if (!response.destroyed)
           response.writeHead(400).end(

@@ -4,6 +4,31 @@ use super::*;
 use crate::runtime::workspace::{self, Choice};
 
 impl Conversation {
+    pub(crate) fn workspace_live(&self) -> Option<natsu_core::store::workspace_map::LiveSession> {
+        use natsu_core::store::workspace_map::{Activity, LiveSession};
+        if !self.loaded || self.is_remote() {
+            return None;
+        }
+        let waiting = self.needs_approval()
+            || self
+                .workspace_intent
+                .as_ref()
+                .is_some_and(|m| matches!(m.status.as_str(), "pending" | "blocked"));
+        Some(LiveSession {
+            summary: self.summary.clone(),
+            worktree_cwd: self.settings.worktree_cwd.clone(),
+            removed: self.settings.worktree_removed,
+            model: self.settings.model.clone(),
+            activity: if waiting {
+                Activity::Waiting
+            } else if self.busy || self.workspace_deciding {
+                Activity::Running
+            } else {
+                Activity::Idle
+            },
+        })
+    }
+
     pub(super) fn send_composer(&mut self, alternate: bool, cx: &mut Context<Self>) {
         let text = self.input.read(cx).content.to_string();
         if !self.busy

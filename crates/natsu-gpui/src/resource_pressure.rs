@@ -8,15 +8,35 @@ use gpui::{
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::resources::{self, OwnedProcess, Pressure, Sample};
 use std::{
-    collections::{HashMap, HashSet},
-    time::{Duration, Instant},
+    collections::{HashMap, HashSet, VecDeque},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 const TICK: Duration = Duration::from_millis(500);
 const POLL: Duration = Duration::from_secs(3);
+pub(crate) const MAX_HISTORY: usize = 60;
 const AMBER: u32 = 0xfbbf24;
 const EMERALD: u32 = 0x10b981;
 const RED: u32 = 0xf87171;
+
+/// A single bounded resource sample kept for Settings → Diagnostics.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ResourceSample {
+    pub(crate) timestamp_secs: u64,
+    pub(crate) cpu_percent: Option<f64>,
+    pub(crate) memory: resources::MemoryUsage,
+    pub(crate) stall_share: f64,
+    pub(crate) pressure_active: bool,
+}
+
+/// Recent resource samples and current pressure state published for Settings → Diagnostics.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ResourceHistory {
+    pub(crate) samples: Vec<ResourceSample>,
+    pub(crate) active: bool,
+    pub(crate) reasons: Vec<resources::Reason>,
+}
+impl gpui::Global for ResourceHistory {}
 
 /// What the dialog shows for a session that owns running work.
 pub(crate) struct SessionInfo {
@@ -80,6 +100,7 @@ pub(crate) struct ResourceMonitor {
     memory_pressure: Pressure,
     memory_announced: bool,
     pressure: Pressure,
+    history: VecDeque<ResourceSample>,
     open: bool,
     classic: bool,
     processes: Vec<OwnedProcess>,
@@ -170,6 +191,7 @@ impl ResourceMonitor {
             memory_pressure: Pressure::default(),
             memory_announced: false,
             pressure: Pressure::default(),
+            history: VecDeque::with_capacity(MAX_HISTORY),
             open: false,
             classic: false,
             processes: Vec::new(),
@@ -208,6 +230,24 @@ impl ResourceMonitor {
         );
         let before = (self.pressure.active, self.pressure.reasons.clone());
         self.pressure.sample(sample, now);
+        let timestamp_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        if self.history.len() >= MAX_HISTORY {
+            self.history.pop_front();
+        }
+        self.history.push_back(ResourceSample {
+            timestamp_secs,
+            cpu_percent: sample.usage.cpu_percent,
+            memory: sample.usage.memory,
+            stall_share: sample.stall_share,
+            pressure_active: self.pressure.active,
+        });
+        cx.set_global(ResourceHistory {
+            samples: self.history.iter().copied().collect(),
+            active: self.pressure.active,
+            reasons: self.pressure.reasons.clone(),
+        });
         // Enter only on sustained memory pressure, even if CPU alone had
         // already enabled the chip. Never issue a StopSession automatically.
         if background && self.memory_pressure.active && memory.high() && !self.memory_announced {
@@ -906,7 +946,10 @@ fn extra_work(
 
 /// Keep controls under the pointer while CPU usage changes between polls:
 /// known processes keep their place and sessions keep their order.
-fn stable_order(previous: &[OwnedProcess], rows: Vec<OwnedProcess>) -> Vec<OwnedProcess> {
+pub(crate) fn stable_order(
+    previous: &[OwnedProcess],
+    rows: Vec<OwnedProcess>,
+) -> Vec<OwnedProcess> {
     let mut remaining: Vec<Option<OwnedProcess>> = rows.into_iter().map(Some).collect();
     let mut ordered = Vec::new();
     for old in previous {
@@ -935,7 +978,7 @@ fn stable_order(previous: &[OwnedProcess], rows: Vec<OwnedProcess>) -> Vec<Owned
     ordered
 }
 
-fn format_memory(bytes: u64) -> String {
+pub(crate) fn format_memory(bytes: u64) -> String {
     let mb = bytes as f64 / 1024. / 1024.;
     if mb >= 1024. {
         format!("{:.1} GB", mb / 1024.)
@@ -1089,5 +1132,37 @@ mod tests {
                 assert!(monitor.trigger.is_focused(w));
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn resource_history_is_bounded_and_published_as_global(cx: &mut gpui::TestAppContext) {
+        let monitor = cx.new(|cx| ResourceMonitor::new(|_| (true, false), cx));
+        let start = Instant::now();
+        for i in 0..(MAX_HISTORY + 15) {
+            let sample = Sample {
+                usage: Usage {
+                    cpu_percent: Some((i % 100) as f64),
+                    memory: resources::MemoryUsage {
+                        physical_percent: Some(40),
+                        commit_percent: Some(50),
+                        kernel_pressure: None,
+                    },
+                },
+                stall_share: 0.01,
+            };
+            monitor.update(cx, |m, cx| {
+                m.observe(sample, start + POLL * (i as u32), false, cx)
+            });
+        }
+        cx.update(|cx| {
+            let history = cx.global::<ResourceHistory>();
+            assert_eq!(history.samples.len(), MAX_HISTORY);
+            assert_eq!(history.samples.first().unwrap().cpu_percent, Some(15.));
+            assert_eq!(
+                history.samples.last().unwrap().cpu_percent,
+                Some(((MAX_HISTORY + 14) % 100) as f64)
+            );
+            assert!(!history.active);
+        });
     }
 }

@@ -825,6 +825,7 @@ pub(crate) struct TranscriptView {
     document: bool,
     side_question: bool,
     pub(crate) file_link_base: Option<String>,
+    pub(crate) file_link_bases: Vec<String>,
     expanded: HashSet<usize>,
     agent_panels: tasks::AgentPanels,
     /// User messages opened past their four-line clamp, by start.
@@ -2144,10 +2145,17 @@ impl TranscriptView {
                             .when(!message.text.is_empty(), |d| d.child(message.text.clone())),
                     )
                     .when_some(message.error.clone(), |d, error| {
+                        let summary =
+                            crate::conversation::composer_features::compact_error_summary(&error);
                         d.child(
                             div()
+                                .w_full()
+                                .max_w(px(576.))
+                                .min_w_0()
+                                .overflow_hidden()
                                 .flex()
                                 .items_center()
+                                .justify_end()
                                 .gap_2()
                                 .px_3()
                                 .pt_1()
@@ -2160,14 +2168,30 @@ impl TranscriptView {
                                             "mono-pending-error-{}",
                                             message.id
                                         )))
+                                        .debug_selector({
+                                            let id = message.id.clone();
+                                            move || format!("mono-pending-error-{id}")
+                                        })
+                                        .min_w_0()
+                                        .max_w_full()
+                                        .overflow_hidden()
+                                        .truncate()
                                         .role(Role::Alert)
-                                        .child(tr_fmt("Not sent · {error}", &[("error", &error)])),
+                                        .child(tr_fmt(
+                                            "Not sent · {error}",
+                                            &[("error", &summary)],
+                                        )),
                                 )
                                 .child(
                                     div()
                                         .id(SharedString::from(format!(
                                             "mono-pending-retry-{retry}"
                                         )))
+                                        .debug_selector({
+                                            let id = retry.clone();
+                                            move || format!("mono-pending-retry-{id}")
+                                        })
+                                        .flex_shrink_0()
                                         .role(Role::Button)
                                         .rounded(px(4.))
                                         .px_1()
@@ -2187,6 +2211,11 @@ impl TranscriptView {
                                         .id(SharedString::from(format!(
                                             "mono-pending-discard-{discard}"
                                         )))
+                                        .debug_selector({
+                                            let id = discard.clone();
+                                            move || format!("mono-pending-discard-{id}")
+                                        })
+                                        .flex_shrink_0()
                                         .role(Role::Button)
                                         .rounded(px(4.))
                                         .px_1()
@@ -2662,6 +2691,7 @@ impl TranscriptView {
             document: false,
             side_question: false,
             file_link_base: None,
+            file_link_bases: Vec::new(),
             swarm_attached: false,
             expanded: HashSet::new(),
             agent_panels: Default::default(),
@@ -6259,8 +6289,8 @@ impl Render for TranscriptView {
         for reveal in self.reveals.values_mut() {
             reveal.fades.advance(self.frame_now);
         }
-        self.markdown_cache
-            .begin_frame(&self.file_link_base, &self.search_match);
+        let roots = self.file_link_roots();
+        self.markdown_cache.begin_frame(&roots, &self.search_match);
         self.begin_measurements(window, cx);
         if !self.scroll_bound {
             self.scroll_bound = true;
@@ -6307,10 +6337,17 @@ impl Render for TranscriptView {
                 }),
             )
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" && this.selection.active() {
-                    this.selection.clear();
-                    cx.notify();
-                    cx.stop_propagation()
+                if event.keystroke.key == "escape" {
+                    if this.links.has_error() {
+                        this.clear_link_error(cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if this.selection.active() {
+                        this.selection.clear();
+                        cx.notify();
+                        cx.stop_propagation()
+                    }
                 }
             }))
             .on_mouse_move(cx.listener(Self::move_selection))
@@ -6337,6 +6374,8 @@ impl Render for TranscriptView {
                                 // otherwise advances chat motion needlessly.
                                 if this.outline_visible_at(this.viewport.size.width)
                                     != this.outline_visible_at(bounds.size.width)
+                                    || (this.links.has_error()
+                                        && this.viewport.size.width != bounds.size.width)
                                 {
                                     let view = cx.entity();
                                     cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));

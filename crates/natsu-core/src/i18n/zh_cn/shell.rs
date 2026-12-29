@@ -613,4 +613,9 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Skip setup", "跳过设置"),
     ("Keep awake: {mode} ({status})", "保持唤醒：{mode}（{status}）"),
     ("Awake", "唤醒"),
+    ("Waiting for you", "等待你处理"),
+    ("{n} waiting for you", "{n} 个等待你处理"),
+    ("{n} done", "{n} 个已完成"),
+    ("{n} more", "另有 {n} 个"),
+    ("No sessions match these filters", "没有符合筛选条件的会话"),
 ];

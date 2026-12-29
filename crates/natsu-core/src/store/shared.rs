@@ -35,6 +35,12 @@ struct NewChat {
     settings: Option<Settings>,
 }
 
+pub(super) enum SessionIndex {
+    All,
+    WithoutTeamMembers,
+    WorkspacePreview,
+}
+
 pub(super) struct Shared {
     new_chats: RefCell<HashMap<i64, NewChat>>,
     columns: HashSet<String>,
@@ -491,6 +497,7 @@ pub(super) fn project_turns(
                             .unwrap_or_default(),
                         execution_cwd: block["executionCwd"].as_str().map(str::to_owned),
                         provider_turn_id: block["providerTurnId"].as_str().map(str::to_owned),
+                        request_id: block["appRequestId"].as_str().map(str::to_owned),
                         checkpoint_turn_id: block["checkpointTurnId"].as_str().map(str::to_owned),
                         provider: model["harness"].as_str().unwrap_or("").into(),
                         model: model["name"].as_str().unwrap_or("").into(),
@@ -869,11 +876,16 @@ impl Store {
     /// Orchestrator workers and swarm members on their lead's rail itself, and
     /// must still be able to open them after a restart.
     pub(super) fn shared_sessions(&self) -> Result<Vec<Session>, String> {
-        self.shared_sessions_where(false)
+        self.shared_session_index(SessionIndex::All)
     }
-    /// `hide_team_members` drops sessions indexed in `orchestration_workers`,
-    /// as the desktop app's own session list does.
-    fn shared_sessions_where(&self, hide_team_members: bool) -> Result<Vec<Session>, String> {
+    pub(super) fn shared_session_index(&self, index: SessionIndex) -> Result<Vec<Session>, String> {
+        let hide_team_members = matches!(index, SessionIndex::WithoutTeamMembers);
+        let legacy_history = match index {
+            // Never inspect a blob for a preview. Assume history when the
+            // database lacks the flag, so old sessions aren't treated as drafts.
+            SessionIndex::WorkspacePreview => "1",
+            _ => "CASE WHEN blocks_json!='[]' THEN 1 ELSE 0 END",
+        };
         let columns = [
             "id",
             "title",
@@ -886,10 +898,7 @@ impl Store {
         .map(str::to_string)
         .chain(
             [
-                (
-                    "has_user_message",
-                    "CASE WHEN blocks_json!='[]' THEN 1 ELSE 0 END",
-                ),
+                ("has_user_message", legacy_history),
                 ("archived", "0"),
                 ("pinned", "0"),
                 ("linked_work_item_json", "NULL"),
@@ -2728,7 +2737,7 @@ impl Store {
             .progress_handler(2000, Some(move || flag.load(Ordering::Acquire))))?;
         let result = (|| {
             // Search lists chats, so team members stay out as in the desktop app.
-            let summaries = self.shared_sessions_where(true)?;
+            let summaries = self.shared_session_index(SessionIndex::WithoutTeamMembers)?;
             let mut hits = Vec::new();
             let mut truncated = false;
             if summaries.iter().any(|s| !s.archived && s.has_messages) {

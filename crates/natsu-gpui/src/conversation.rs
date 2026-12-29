@@ -920,6 +920,11 @@ impl Conversation {
                     }
                     Err(error) => {
                         this.status = error;
+                        if this.mono_ui.launch_pending || this.mono_ui.external.take().is_some() {
+                            this.mono_ui.launch_pending = false;
+                            this.mono_ui.launch_error = Some(this.status.clone());
+                            cx.emit(SessionChanged);
+                        }
                         this.load_git(cx);
                         return;
                     }
@@ -978,6 +983,10 @@ impl Conversation {
                     Err(e) => {
                         this.usage_resume_pending = false;
                         this.status = e;
+                        if this.mono_ui.launch_pending || this.mono_ui.external.take().is_some() {
+                            this.mono_ui.launch_pending = false;
+                            this.mono_ui.launch_error = Some(this.status.clone());
+                        }
                     }
                 }
                 // Git can take tens of milliseconds; history shows first.
@@ -1325,6 +1334,7 @@ impl Conversation {
             }
         }
         settings.turn_model = Some(natsu_core::agent::TurnInfo {
+            request_id: settings.mono_message_id.clone(),
             provider: self.summary.provider.clone(),
             model: model_label.to_string(),
             model_id: self
@@ -1838,6 +1848,8 @@ impl Conversation {
             self.composer_motion.capture(self.composer_anchor.get());
         }
         self.busy = true;
+        self.mono_ui.launch_pending = false;
+        self.mono_ui.launch_error = None;
         self.turn_notice = None;
         self.stopping = false;
         self.notification_cancelled = false;
@@ -2054,11 +2066,34 @@ impl Conversation {
             .as_deref()
             .unwrap_or(&self.summary.cwd)
     }
-    fn sync_tool_paths(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn file_link_bases(&self) -> Vec<String> {
         let cwd = self.execution_cwd().to_owned();
+        if let Some(mono) = &self.settings.mono {
+            let mut bases: Vec<String> = mono
+                .mono
+                .projects
+                .iter()
+                .filter(|p| !p.is_empty())
+                .cloned()
+                .collect();
+            if !cwd.is_empty() && !bases.contains(&cwd) {
+                bases.push(cwd);
+            }
+            bases
+        } else if cwd.is_empty() {
+            Vec::new()
+        } else {
+            vec![cwd]
+        }
+    }
+    pub(super) fn sync_tool_paths(&mut self, cx: &mut Context<Self>) {
+        let bases = self.file_link_bases();
+        let primary = Some(self.execution_cwd().to_owned());
         self.transcript.update(cx, |view, cx| {
-            if view.file_link_base.as_deref() != Some(cwd.as_str()) {
-                view.file_link_base = Some(cwd);
+            if view.file_link_base != primary || view.file_link_bases != bases {
+                view.file_link_base = primary;
+                view.file_link_bases = bases;
+                view.clear_file_contexts();
                 cx.notify();
             }
         });
@@ -2118,6 +2153,7 @@ impl Conversation {
         .detach();
     }
     fn prepare_worktree(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.mono_ui.launch_epoch;
         self.preparing_worktree = true;
         self.status = tr("Creating worktree…").into();
         let cwd = self.summary.cwd.clone();
@@ -2135,12 +2171,16 @@ impl Conversation {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 this.preparing_worktree = false;
+                let cancelled = epoch != this.mono_ui.launch_epoch;
                 match result {
                     Ok(path) => {
                         this.settings.worktree_cwd = Some(path.to_string_lossy().into_owned());
                         this.settings.new_worktree = false;
                         this.save_settings(cx);
                         this.refresh_git(cx);
+                        if cancelled {
+                            return;
+                        }
                         if this.follow_ups.state.messages.is_empty() {
                             this.send(cx);
                         } else {
@@ -2148,6 +2188,9 @@ impl Conversation {
                         }
                     }
                     Err(error) => {
+                        if cancelled {
+                            return;
+                        }
                         this.status = error.clone();
                         if let Some(message) = this.follow_ups.state.messages.first() {
                             let id = message.id.clone();

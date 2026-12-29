@@ -17,6 +17,7 @@ pub(crate) use shared::handle as desktop_session_handle;
 pub mod ownership;
 mod session_metadata;
 mod workspace_intents;
+pub mod workspace_map;
 pub use session_metadata::{MobileSessionMetadata, SessionSidebarMetadata};
 mod session_preview;
 pub use session_preview::SessionPreviewData;

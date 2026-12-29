@@ -40,6 +40,27 @@ fn label(tree: &Observation) -> String {
 }
 
 impl Shell {
+    /// On demand only. Never materialize a chat, refresh discovery, or use
+    /// the selected worktree to filter the repository.
+    #[allow(dead_code, reason = "Read boundary for #90 before the map UI lands")]
+    pub(super) fn workspace_map(
+        &self,
+        cx: &App,
+    ) -> gpui::Task<Result<natsu_core::store::workspace_map::View, String>> {
+        let project = self.workspace.project.clone();
+        let git = self.discovery.live.get(&path_key(&project)).cloned();
+        let live = self
+            .sessions
+            .values()
+            .filter_map(|v| v.read(cx).workspace_live())
+            .collect::<Vec<_>>();
+        let db = self.store.clone();
+        cx.background_executor().spawn(async move {
+            let summaries = locked(&db)?.workspace_summaries()?;
+            Ok(summaries.project(&project, git.as_deref(), live))
+        })
+    }
+
     pub(super) fn open_workspace_draft(&mut self, parent: i64, id: i64, cx: &mut Context<Self>) {
         let db = self.store.clone();
         let task = cx.background_executor().spawn(async move {
@@ -441,6 +462,59 @@ mod tests {
             );
             assert_eq!(shell.owners[&id].primary.branch.as_deref(), Some("main"));
             assert_eq!(shell.working_copy(), path);
+        })
+        .unwrap();
+        // The preview observes the running shell, irrespective of the selected
+        // checkout. Archived rows must remain cold, even when absent from order.
+        let (archive, before, task) = win
+            .update(cx, |shell, _, cx| {
+                let archive = {
+                    let store = locked(&shell.store).unwrap();
+                    let row = store.create("codex", &project).unwrap();
+                    store
+                        .record_execution(row.id, initial.at(&path).unwrap(), false)
+                        .unwrap();
+                    store.set_archived(row.id, true).unwrap();
+                    row.id
+                };
+                shell.sessions[&id].update(cx, |v, cx| {
+                    v.input
+                        .update(cx, |input, cx| input.set_text("Keep draft".into(), cx));
+                    v.push_test_approval("pending", "Test", cx);
+                });
+                let before = (
+                    serde_json::to_string(&shell.workspace).unwrap(),
+                    shell.sessions.len(),
+                );
+                (archive, before, shell.workspace_map(cx))
+            })
+            .unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        cx.spawn(async move |_| tx.send(task.await).unwrap())
+            .detach();
+        cx.run_until_parked();
+        let view = rx.try_recv().unwrap().unwrap();
+        let saved = view.sessions.iter().find(|e| e.id == archive).unwrap();
+        assert!(saved.archived && saved.activity.is_none());
+        let live = view.sessions.iter().find(|e| e.id == id).unwrap();
+        assert_eq!(
+            live.activity,
+            Some(natsu_core::store::workspace_map::Activity::Waiting)
+        );
+        assert_eq!(live.temporary.len(), 1);
+        win.update(cx, |shell, _, cx| {
+            assert_eq!(
+                before,
+                (
+                    serde_json::to_string(&shell.workspace).unwrap(),
+                    shell.sessions.len()
+                )
+            );
+            assert!(!shell.sessions.contains_key(&archive));
+            assert_eq!(shell.working_copy(), path);
+            let chat = shell.sessions[&id].read(cx);
+            assert_eq!(chat.input.read(cx).content.to_string(), "Keep draft");
+            assert!(chat.needs_approval());
         })
         .unwrap();
         fs::remove_dir_all(temp).unwrap();

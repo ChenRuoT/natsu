@@ -602,10 +602,9 @@ fn rich_inline(
         let style = &run.style;
         if style.code {
             let text = run.text.clone();
-            let target = style
-                .link
-                .clone()
-                .or_else(|| is_file_chip(&text).then(|| text.clone()));
+            let target = style.link.clone().or_else(|| {
+                (is_file_chip(&text) && !is_bare_file_chip(&text)).then(|| text.clone())
+            });
             let styled = StyledText::new(text.clone());
             let layout = styled.layout().clone();
             let selected = selection.as_ref().map(|s| {
@@ -824,6 +823,9 @@ fn is_file_chip(text: &str) -> bool {
             || text.contains(['/', '\\'])
             || crate::file_icons::file_icon_name(name) != "file")
 }
+fn is_bare_file_chip(text: &str) -> bool {
+    !text.contains(['/', '\\'])
+}
 /// Bind preview links to their document, independent of the focused pane.
 pub(crate) fn resolve_file_links(row: &mut MarkdownRow, base: &str) {
     bind_file_links(row, &crate::file_editor::FileContext::new(base));
@@ -832,6 +834,7 @@ pub(crate) fn resolve_file_links(row: &mut MarkdownRow, base: &str) {
 pub(crate) fn bind_file_links(row: &mut MarkdownRow, base: &crate::file_editor::FileContext) {
     fn resolve(runs: &mut [InlineRun], base: &crate::file_editor::FileContext) {
         for run in runs {
+            let explicit = run.style.link.is_some();
             let target =
                 run.style.link.clone().or_else(|| {
                     (run.style.code && is_file_chip(&run.text)).then(|| run.text.clone())
@@ -841,7 +844,21 @@ pub(crate) fn bind_file_links(row: &mut MarkdownRow, base: &crate::file_editor::
                 && local_link(&target)
             {
                 let literal = crate::file_editor::strip_literal_file(&target).is_some();
-                let file = Arc::new(base.link(&target, None));
+                let mut file = base.link(&target, None);
+                if !explicit && is_bare_file_chip(&target) {
+                    // Bare inline-code filenames (no `/` or `\`) are only promoted
+                    // when at least one resolved target exists on disk (or is remote).
+                    // Disappearance of one historical candidate cannot prove another.
+                    file.confirm |= file.choices.len() > 1;
+                    file.choices.retain(|choice| {
+                        natsu_core::remote::parse_remote_path(&choice.path).is_some()
+                            || std::path::Path::new(&choice.path).is_file()
+                    });
+                    if file.choices.is_empty() {
+                        continue;
+                    }
+                }
+                let file = Arc::new(file);
                 run.style.file = Some(file.clone());
                 let Some(resolved) = file.single() else {
                     run.style.link = Some(target);
@@ -1350,6 +1367,125 @@ mod file_link_tests {
             Some(expected_url.as_str())
         );
         assert!(local_link(runs[0].style.link.as_deref().unwrap()));
+    }
+
+    #[test]
+    fn multi_root_resolution_matches_second_project_and_skips_missing_bare_filenames() {
+        let root = std::env::temp_dir().join(format!(
+            "natsu-multi-root-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let project_a = root.join("project-a");
+        let project_b = root.join("project-b");
+        let mono_home = root.join("mono-home");
+        std::fs::create_dir_all(&project_a).unwrap();
+        std::fs::create_dir_all(&project_b).unwrap();
+        std::fs::create_dir_all(&mono_home).unwrap();
+        std::fs::write(project_b.join("Cargo.toml"), "[package]\nname = \"b\"\n").unwrap();
+        std::fs::write(mono_home.join("notes.md"), "# notes\n").unwrap();
+
+        let bases = vec![
+            project_a.to_string_lossy().into_owned(),
+            project_b.to_string_lossy().into_owned(),
+            mono_home.to_string_lossy().into_owned(),
+        ];
+        let runs = vec![
+            InlineRun {
+                text: "Cargo.toml".into(),
+                style: InlineStyle {
+                    code: true,
+                    ..Default::default()
+                },
+            },
+            InlineRun {
+                text: "notes.md".into(),
+                style: InlineStyle {
+                    code: true,
+                    ..Default::default()
+                },
+            },
+            InlineRun {
+                text: "foo.rs".into(),
+                style: InlineStyle {
+                    code: true,
+                    ..Default::default()
+                },
+            },
+            InlineRun {
+                text: "explicit".into(),
+                style: InlineStyle {
+                    link: Some("missing.md".into()),
+                    ..Default::default()
+                },
+            },
+        ];
+        let mut row = rows(&Block::Paragraph { runs }).remove(0);
+        let mut context = crate::file_editor::FileContext::new(&bases[2]);
+        context.dirs = bases.clone();
+        bind_file_links(&mut row, &context);
+        let Part::Text { runs, .. } = row.part else {
+            panic!()
+        };
+        for (run, expected) in runs
+            .iter()
+            .zip([project_b.join("Cargo.toml"), mono_home.join("notes.md")])
+        {
+            let link = run.style.file.as_ref().unwrap();
+            assert_eq!(link.choices.len(), 1);
+            assert_eq!(std::path::Path::new(&link.choices[0].path), expected);
+            assert!(link.confirm && link.single().is_none());
+        }
+        assert_eq!(
+            runs[2].style.link, None,
+            "non-existent bare filename must not become a clickable file chip"
+        );
+        assert_eq!(
+            runs[3].style.link.as_deref(),
+            Some("missing.md"),
+            "explicit Markdown links stay clickable"
+        );
+        assert_eq!(
+            runs[3].style.file.as_ref().map(|file| file.choices.len()),
+            Some(3),
+            "explicit Markdown links keep all candidate roots for disambiguation"
+        );
+        // A new assignment with the same filename cannot replace the missing origin.
+        let mut saved = crate::file_editor::FileContext::new(&bases[0]);
+        saved.candidates = vec![bases[1].clone()];
+        let old = saved.link("Cargo.toml", None);
+        assert!(old.single().unwrap().clone().checkout().is_err());
+        saved.legacy = true;
+        let mut unbound = rows(&Block::Paragraph {
+            runs: vec![InlineRun {
+                text: "Cargo.toml".into(),
+                style: InlineStyle {
+                    code: true,
+                    ..Default::default()
+                },
+            }],
+        })
+        .remove(0);
+        bind_file_links(&mut unbound, &saved);
+        let Part::Text { runs, .. } = unbound.part else {
+            panic!()
+        };
+        let choice = runs[0].style.file.as_ref().unwrap();
+        assert_eq!(choice.choices.len(), 1);
+        assert!(choice.confirm && choice.single().is_none());
+        let inner = project_b.join("inner");
+        std::fs::create_dir_all(project_b.join(".git")).unwrap();
+        std::fs::create_dir_all(inner.join(".git")).unwrap();
+        std::fs::write(inner.join("a.rs"), "").unwrap();
+        let nested = saved.link(inner.join("a.rs").to_str().unwrap(), None);
+        assert_eq!(
+            nested.single().unwrap().clone().checkout().unwrap().0,
+            inner.to_string_lossy()
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
