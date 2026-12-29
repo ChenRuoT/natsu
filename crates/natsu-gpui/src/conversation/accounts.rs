@@ -190,15 +190,6 @@ impl Conversation {
                 self.save_settings(cx);
             }
         }
-        if let Some(resets_at) = self
-            .settings
-            .usage_limit
-            .as_ref()
-            .filter(|l| l.resume_due(usage::now_ms(), self.busy))
-            .map(|l| l.resets_at)
-        {
-            self.resume_usage_auto(resets_at, cx);
-        }
         cx.notify();
     }
     pub(super) fn bump_usage_resume_generation(&mut self) {
@@ -285,7 +276,33 @@ impl Conversation {
         {
             return false;
         }
-        if self.settings.mono.is_some() {
+        if automatic {
+            if !limit.resume_due(usage::now_ms(), false)
+                || self.settings.worktree_removed
+                || self.settings.new_worktree
+                || self.is_remote()
+                || self.summary.archived
+                || self.editing_last_turn.pending()
+                || self.settings.pending_provider_switch.is_some()
+                || self.settings.handoff.is_some()
+            {
+                return false;
+            }
+            let Some(grant) = self.settings.usage_grant.as_ref() else {
+                return false;
+            };
+            if grant.provider != self.summary.provider
+                || grant.account != self.settings.account.id
+                || grant.model != self.model
+                || grant.cwd != self.execution_cwd()
+                || grant.reset != limit.resets_at
+                || grant.prompt
+                    != usage::ResumeGrant::prompt_key(self.transcript.read(cx).source_rows())
+            {
+                return false;
+            }
+        }
+        if self.settings.mono.is_some() && !automatic {
             let kind = Kind::from_id(&self.summary.provider);
             if self.settings.account.id != natsu_core::accounts::DEFAULT
                 && crate::accounts::get(cx).is_some_and(|center| {
@@ -304,8 +321,10 @@ impl Conversation {
             cx.notify();
             return true;
         }
+        self.settings.automatic_resume = automatic.then(|| limit.clone());
         let staged = std::mem::take(&mut self.attachments);
         let launched = self.launch_prompt("Continue from where you left off.".into(), cx);
+        self.settings.automatic_resume = None;
         self.attachments = staged;
         if launched {
             cx.emit(SessionChanged);
@@ -472,11 +491,12 @@ impl Conversation {
     pub(super) fn usage_notice(&self, mono: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let limit = self.settings.usage_limit.as_ref()?;
         let now = usage::now_ms();
-        let waiting = limit.waiting(now);
         let armed = limit.resume_at_reset;
+        let waiting = limit.waiting(now) || armed;
         let switching = self.account_switching;
         let kind = Kind::from_id(&self.summary.provider);
-        let reset = usage_reset_label(limit, now);
+        let reset = usage_reset_label(limit, now)
+            .or_else(|| Some(tr("Reset time unknown. Resume manually.").to_owned()));
         let mut controls = div()
             .flex()
             .when(!mono, |d| d.flex_shrink_0())
@@ -550,7 +570,9 @@ impl Conversation {
             );
         }
         let resume = if waiting {
-            if armed {
+            if armed && !limit.waiting(now) {
+                tr("Cancel the automatic resume")
+            } else if armed {
                 tr("Resuming at reset")
             } else {
                 tr("Resume at reset")
@@ -1010,6 +1032,8 @@ mod tests {
             assert!(v.settings.usage_limit.is_some());
             v.settings.usage_limit.as_mut().unwrap().resume_at_reset = true;
             v.tick_usage(cx);
+            assert!(v.settings.usage_limit.is_some());
+            v.resume_usage(cx);
             assert!(v.settings.usage_limit.is_none());
             v.tick_usage(cx);
         });
@@ -1188,7 +1212,7 @@ mod tests {
         let staged = std::path::PathBuf::from("/fixture/staged-note.txt");
         view.update(cx, |v, cx| {
             v.attachments.push(staged.clone());
-            assert!(v.resume_usage_auto(Some(past), cx));
+            assert!(v.resume_usage(cx));
             assert_eq!(v.attachments, vec![staged]);
             assert!(v.settings.usage_limit.is_none());
         });

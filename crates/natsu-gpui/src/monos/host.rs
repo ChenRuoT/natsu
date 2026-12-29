@@ -129,7 +129,12 @@ impl Monos {
                                     title: summary.title.clone(),
                                     harness: summary.provider.clone(),
                                     model: settings.model.clone(),
-                                    origin_turn: ((caller as u64) << 32) | origin,
+                                    request_id: Some(format!(
+                                        "app-prompt-{}",
+                                        files::content_hash(&call.request_id)
+                                    )),
+                                    origin_session_id: Some(caller),
+                                    origin_turn: origin,
                                     notify_on_complete: flag(
                                         &call.input,
                                         "notifyOnComplete",
@@ -447,6 +452,7 @@ impl Monos {
                 if action == "sessions.send" || action == "sessions.draft" {
                     if view.read(cx).busy
                         || view.read(cx).mono_external_pending()
+                        || view.read(cx).mono_launch_pending()
                         || !view.read(cx).input.read(cx).content.trim().is_empty()
                     {
                         self.finish_call(
@@ -458,8 +464,14 @@ impl Monos {
                     }
                     match text(&input, "prompt", 65536) {
                         Ok(prompt) => {
+                            let request_id = natsu_core::mono::new_id();
                             let sent = view.update(cx, |v, cx| {
-                                v.mono_external_send(prompt, action == "sessions.draft", cx)
+                                v.mono_external_send(
+                                    request_id.clone(),
+                                    prompt,
+                                    action == "sessions.draft",
+                                    cx,
+                                )
                             });
                             if let Err(e) = sent {
                                 self.finish_call(call, Err(e), cx);
@@ -467,14 +479,26 @@ impl Monos {
                             }
                             if flag(&input, "notifyOnComplete", false) {
                                 if let Some(m) = self.roster.get_mut(&mono.id) {
-                                    let origin = source.map(|v| v.read(cx).mono_turn).unwrap_or(0);
+                                    let origin = self
+                                        .running
+                                        .get(&call.session)
+                                        .map(|r| r.view.read(cx).mono_turn)
+                                        .or_else(|| {
+                                            source
+                                                .as_ref()
+                                                .filter(|v| v.read(cx).summary.id == call.session)
+                                                .map(|v| v.read(cx).mono_turn)
+                                        })
+                                        .unwrap_or(0);
                                     if let Some(launch) =
                                         m.launches.iter_mut().find(|l| l.session_id == session)
                                     {
+                                        launch.request_id = Some(request_id.clone());
                                         launch.completed = false;
                                         launch.dismissed = false;
                                         launch.notify_on_complete = true;
-                                        launch.origin_turn = ((call.session as u64) << 32) | origin;
+                                        launch.origin_session_id = Some(call.session);
+                                        launch.origin_turn = origin;
                                     } else {
                                         let summary = &view.read(cx).summary;
                                         m.launches.push(Launch {
@@ -483,7 +507,9 @@ impl Monos {
                                             title: summary.title.clone(),
                                             harness: summary.provider.clone(),
                                             model: view.read(cx).mono_model(),
-                                            origin_turn: ((call.session as u64) << 32) | origin,
+                                            request_id: Some(request_id),
+                                            origin_session_id: Some(call.session),
+                                            origin_turn: origin,
                                             notify_on_complete: true,
                                             completed: false,
                                             dismissed: false,
@@ -507,7 +533,10 @@ impl Monos {
                     }
                     self.save(cx);
                     if action == "sessions.stop" {
-                        view.update(cx, |v, cx| v.stop_if_busy(cx));
+                        view.update(cx, |v, cx| {
+                            v.cancel_mono_start(cx);
+                            v.stop_if_busy(cx)
+                        });
                     } else {
                         let delete = action == "sessions.delete";
                         let owner = self.owner.clone();
@@ -806,19 +835,20 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
             .unwrap_or_default();
         let mut ready = Vec::new();
         for mono in &self.roster.monos {
+            let candidates = self.origin_candidates(mono, cx);
             let groups: HashSet<_> = mono
                 .launches
                 .iter()
                 .filter(|l| l.notify_on_complete && !l.completed && !l.dismissed)
-                .map(|l| l.origin_turn)
+                .map(|l| l.completion_group(candidates.iter().copied()))
                 .collect();
             for group in groups {
-                let source = (group >> 32) as i64;
-                if self
-                    .chats
-                    .values()
-                    .chain(self.running.values().map(|r| &r.view))
-                    .any(|v| v.read(cx).summary.id == source && v.read(cx).busy)
+                if let Some(source) = group.0
+                    && self
+                        .chats
+                        .values()
+                        .chain(self.running.values().map(|r| &r.view))
+                        .any(|v| v.read(cx).summary.id == source && v.read(cx).busy)
                 {
                     continue;
                 }
@@ -826,7 +856,7 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                     .launches
                     .iter()
                     .filter(|l| {
-                        l.origin_turn == group
+                        l.completion_group(candidates.iter().copied()) == group
                             && l.notify_on_complete
                             && !l.completed
                             && !l.dismissed
@@ -834,14 +864,30 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                     .collect();
                 if !children.is_empty()
                     && children.iter().all(|l| {
-                        views
-                            .iter()
-                            .find(|v| v.id == l.session_id)
-                            .is_none_or(|v| !v.busy && v.has_messages)
+                        views.iter().find(|v| v.id == l.session_id).is_none_or(|v| {
+                            !v.busy && (v.has_messages || v.launch_failure.is_some())
+                        })
                     })
                     && !self.completion_work.contains(&(mono.id.clone(), group))
                 {
+                    let run_id = match group.0 {
+                        Some(source) if mono.session_id != Some(source) => {
+                            let Some(run) = self
+                                .running
+                                .get(&source)
+                                .filter(|r| r.mono == mono.id && r.failure.is_none())
+                            else {
+                                continue;
+                            };
+                            Some((source, run.view.entity_id(), run.launched))
+                        }
+                        None if group.1 >> 32 != 0 => continue,
+                        _ => None,
+                    };
+                    let snapshot: Vec<_> = children.iter().copied().cloned().collect();
                     ready.push((
+                        run_id,
+                        snapshot,
                         mono.id.clone(),
                         group,
                         children
@@ -849,10 +895,9 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                             .map(|l| {
                                 let project = mono.session_project(&l.cwd);
                                 // Any turn started or settled since bumps updated_at.
-                                let generation = views
-                                    .iter()
-                                    .find(|v| v.id == l.session_id)
-                                    .map(|v| v.updated_at);
+                                let view = views.iter().find(|v| v.id == l.session_id);
+                                let generation = view.map(|v| v.updated_at);
+                                let launch_failure = view.and_then(|v| v.launch_failure.clone());
                                 (
                                     l.session_id,
                                     l.title.clone(),
@@ -861,6 +906,8 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                                         project.as_deref(),
                                     ),
                                     generation,
+                                    launch_failure,
+                                    l.request_id.clone(),
                                 )
                             })
                             .collect::<Vec<_>>(),
@@ -868,47 +915,115 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                 }
             }
         }
-        for (id, group, children) in ready {
+        for (run_id, snapshot, id, group, children) in ready {
             self.completion_work.insert((id.clone(), group));
             let generations: Vec<(i64, Option<u64>)> =
                 children.iter().map(|c| (c.0, c.3)).collect();
             let store = self.store.clone();
             let work = cx.background_executor().spawn(async move {
-                children
-                    .into_iter()
-                    .map(|(id, title, read, _)| {
-                        let report = locked(&store)
-                            .and_then(|db| {
-                                let rows = db.load(id)?.rows;
-                                let turns = db.agent_settings(id)?.unwrap_or_default().turns;
-                                Ok(natsu_core::response::completion_report(
-                                    &rows,
-                                    natsu_core::response::turn_end(&rows, &turns),
-                                    read.as_ref(),
-                                    12000,
-                                ))
-                            })
-                            .unwrap_or_else(|_: String| "Session was removed".into());
-                        format!("Session {id}: {title}\n{report}")
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n\n")
+                let mut reports = Vec::with_capacity(children.len());
+                for (id, title, read, _, launch_failure, request) in children {
+                    let report = match locked(&store).and_then(|db| {
+                        let rows = db.load(id)?.rows;
+                        let turns = db.agent_settings(id)?.unwrap_or_default().turns;
+                        let end = natsu_core::response::turn_end(&rows, &turns);
+                        let latest = rows
+                            .iter()
+                            .rposition(natsu_core::transcript::Row::is_prompt)
+                            .map_or(0, |i| i + 1);
+                        let root = turns
+                            .get(&latest)
+                            .and_then(|info| info.joined_turn)
+                            .unwrap_or(latest);
+                        let matched = request.as_ref().is_none_or(|expected| {
+                            turns.get(&root).and_then(|info| info.request_id.as_ref())
+                                == Some(expected)
+                        });
+                        if launch_failure.is_none()
+                            && matched
+                            && natsu_core::response::turn_has_outcome(&rows, end)
+                        {
+                            Ok(Some(natsu_core::response::completion_report(
+                                &rows,
+                                end,
+                                read.as_ref(),
+                                12000,
+                            )))
+                        } else {
+                            let failure = launch_failure.or_else(|| {
+                                db.follow_ups(id).ok().and_then(|state| {
+                                    state
+                                        .messages
+                                        .into_iter()
+                                        .filter(|m| request.as_ref().is_none_or(|id| id == &m.id))
+                                        .find_map(|m| m.error)
+                                })
+                            });
+                            Ok(failure
+                                .as_deref()
+                                .map(natsu_core::response::launch_failure_report))
+                        }
+                    }) {
+                        Ok(Some(report)) => report,
+                        Ok(None) => return None,
+                        Err(_) => "Session was removed".into(),
+                    };
+                    reports.push(format!("Session {id}: {title}\n{report}"));
+                }
+                Some(reports.join("\n\n"))
             });
-            cx.spawn(async move |this,cx| {
-                let report=work.await;
-                let _=this.update(cx,|this,cx|{
-                    this.completion_work.remove(&(id.clone(),group));
+            cx.spawn(async move |this, cx| {
+                let report = work.await;
+                let _ = this.update(cx, |this, cx| {
+                    this.completion_work.remove(&(id.clone(), group));
+                    let Some(report) = report else {
+                        return;
+                    };
                     // The report describes the turns seen at the readiness check. If one
                     // is running, or a newer turn ran meanwhile, drop it: the next
                     // check rebuilds it from that turn once it settles.
-                    let views=this.owner.upgrade().map(|o|o.read(cx).mono_session_views(cx)).unwrap_or_default();
-                    if generations.iter().any(|(s,seen)|views.iter().find(|v|v.id==*s).is_some_and(|v|v.busy||Some(v.updated_at)!=*seen)){return;}
-                    if let Some(mono)=this.roster.get_mut(&id){for launch in &mut mono.launches{if launch.origin_turn==group{launch.completed=true;}}}
-                    let message=format!("[Delegated work completed]\nAll sessions in this group have stopped. Inspect their results and give an integrated update.\n\n{report}");
-                    let source=(group>>32) as i64;
-                    if let Some(run)=this.running.get_mut(&source){run.mailbox.push(message);this.save(cx);this.habit_changed(source,cx);}else{this.enqueue(&id,message,Vec::new(),true,cx);this.ensure_chat(&id,cx);}
+                    let views = this
+                        .owner
+                        .upgrade()
+                        .map(|o| o.read(cx).mono_session_views(cx))
+                        .unwrap_or_default();
+                    if generations.iter().any(|(s, seen)| {
+                        views
+                            .iter()
+                            .find(|v| v.id == *s)
+                            .is_some_and(|v| v.busy || Some(v.updated_at) != *seen)
+                    }) {
+                        return;
+                    }
+                    let candidates = this
+                        .roster
+                        .get(&id)
+                        .map(|mono| this.origin_candidates(mono, cx))
+                        .unwrap_or_default();
+                    let Some(mono) = this.roster.get_mut(&id) else {return};
+                    if let Some((source, entity, launched)) = run_id {
+                        if !this.running.get(&source).is_some_and(|r| r.mono == id && r.failure.is_none() && r.view.entity_id() == entity && r.launched == launched) {return}
+                    } else if group.0.is_some() && mono.session_id != group.0 {return}
+                    let active = |l: &&natsu_core::mono::Launch| l.notify_on_complete && !l.completed && !l.dismissed && l.completion_group(candidates.iter().copied()) == group;
+                    if !mono.launches.iter().filter(active).eq(snapshot.iter()) {return}
+                    for launch in &mut mono.launches {
+                        if active(&&*launch) { launch.completed = true; }
+                    }
+                    let message = format!("[Delegated work completed]\nAll sessions in this group have stopped. Inspect their results and give an integrated update.\n\n{report}");
+                    if let Some((source, run)) = group
+                        .0
+                        .and_then(|source| this.running.get_mut(&source).map(|run| (source, run)))
+                    {
+                        run.mailbox.push(natsu_core::mono::Message {id:natsu_core::mono::new_id(),text:message,sent_at:Some(natsu_core::time::now_ms()),internal:true,error:None,attachments:Vec::new()});
+                        this.save(cx);
+                        this.habit_changed(source, cx);
+                    } else {
+                        this.enqueue(&id, message, Vec::new(), true, cx);
+                        this.ensure_chat(&id, cx);
+                    }
                 });
-            }).detach();
+            })
+            .detach();
         }
     }
 }

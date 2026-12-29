@@ -83,7 +83,12 @@ impl Shell {
                 let Ok(armed) = result else {
                     return;
                 };
-                let mut touched_sidebar = false;
+                let resets = armed
+                    .iter()
+                    .filter_map(|e| Some((e.session_id, e.resets_at?)))
+                    .collect();
+                let mut touched_sidebar = this.armed_resets != resets;
+                this.armed_resets = resets;
                 for entry in armed {
                     let id = entry.session_id;
                     if this.deleting.contains(&id) || this.usage_resuming.contains(&id) {
@@ -501,7 +506,8 @@ mod tests {
         let unopened_id = window
             .update(cx, |shell, _, _| {
                 let mut store = locked(&shell.store).unwrap();
-                let mut summary = store.create("codex", "/work/natsu").unwrap();
+                let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+                let mut summary = store.create("codex", &cwd).unwrap();
                 store
                     .write_rows(
                         summary.id,
@@ -517,6 +523,17 @@ mod tests {
                     .unwrap();
                 summary.has_messages = true;
                 let settings = natsu_core::agent::Settings {
+                    usage_grant: Some(natsu_core::usage::ResumeGrant {
+                        id: "offline-grant".into(),
+                        provider: "codex".into(),
+                        account: natsu_core::accounts::DEFAULT.into(),
+                        model: None,
+                        cwd,
+                        reset: Some(past),
+                        prompt: natsu_core::usage::ResumeGrant::prompt_key(
+                            &store.load(summary.id).unwrap().rows,
+                        ),
+                    }),
                     usage_limit: Some(natsu_core::usage::Limit {
                         resets_at: Some(past),
                         resume_at_reset: true,
@@ -550,6 +567,13 @@ mod tests {
                     .clone();
                 assert!(view.read(cx).settings.usage_limit.is_none());
                 assert!(!shell.usage_resuming.contains(&unopened_id));
+                assert!(
+                    locked(&shell.store)
+                        .unwrap()
+                        .setting(&format!("usage-resume:{unopened_id}:offline-grant"))
+                        .unwrap()
+                        .is_some()
+                );
                 let prompts = view
                     .read(cx)
                     .transcript

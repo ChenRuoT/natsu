@@ -17,6 +17,7 @@ pub(crate) use shared::handle as desktop_session_handle;
 pub mod ownership;
 mod session_metadata;
 mod workspace_intents;
+pub mod workspace_map;
 pub use session_metadata::{MobileSessionMetadata, SessionSidebarMetadata};
 mod session_preview;
 pub use session_preview::SessionPreviewData;
@@ -412,6 +413,40 @@ impl Store {
         }
         out.sort_unstable_by_key(|item| (item.resets_at.unwrap_or(i64::MAX), item.session_id));
         Ok(out)
+    }
+    /// Called under the desktop database mutex immediately before provider dispatch.
+    /// A crash after this durable write has an unknown delivery outcome. Never replay it.
+    pub fn claim_usage_resume(
+        &self,
+        id: i64,
+        grant: &crate::usage::ResumeGrant,
+    ) -> Result<(), String> {
+        let saved = self.agent_settings(id)?.ok_or("Missing resume settings")?;
+        let session = self.mono_session(id)?.ok_or("Missing resume session")?;
+        let key = format!("usage-resume:{id}:{}", grant.id);
+        if session.archived
+            || session.provider != grant.provider
+            || saved.usage_grant.as_ref() != Some(grant)
+            || saved.account.id != grant.account
+            || saved.model != grant.model
+            || saved.worktree_removed
+            || saved.worktree_cwd.as_deref().unwrap_or(&session.cwd) != grant.cwd
+            || !saved.usage_limit.as_ref().is_some_and(|l| {
+                l.resets_at == grant.reset && l.resume_due(crate::usage::now_ms(), false)
+            })
+            || self.setting(&key)?.is_some()
+        {
+            return Err("Resume authorization is stale or already claimed".into());
+        }
+        // Preserve the raw preferences (including unknown fields). On shared
+        // stores the turn receipts belong to the transcript, not this batch.
+        let agent = format!("agent:{id}");
+        let mut raw: serde_json::Value =
+            serde_json::from_str(&self.setting(&agent)?.ok_or("Missing saved grant")?)
+                .map_err(|e| e.to_string())?;
+        raw["usage_limit"] = serde_json::Value::Null;
+        raw["usage_grant"] = serde_json::Value::Null;
+        self.save_settings_batch(&[(key, "claimed".into()), (agent, raw.to_string())])
     }
     pub fn context_usage(&self, id: i64) -> Result<Option<crate::context::Usage>, String> {
         if self.shared.is_some() {
@@ -1778,6 +1813,45 @@ mod tests {
         let reloaded = Store::open(&path).unwrap().load(1).unwrap();
         assert!(!reloaded.rows[0].delivered);
         assert!(reloaded.rows[1].delivered);
+    }
+    #[test]
+    fn usage_claim_rejects_changed_context_and_replay_after_reopen() {
+        for shared in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("claims.db");
+            let open = || {
+                if shared {
+                    Store::open_natsu(&path).unwrap()
+                } else {
+                    Store::open(&path).unwrap()
+                }
+            };
+            let db = open();
+            let session = db.create("codex", "/project").unwrap();
+            let mut settings = crate::agent::Settings::default();
+            let grant = crate::usage::ResumeGrant {
+                id: "only-once".into(),
+                provider: "codex".into(),
+                model: None,
+                account: settings.account.id.clone(),
+                cwd: session.cwd.clone(),
+                reset: Some(1),
+                prompt: None,
+            };
+            settings.usage_grant = Some(grant.clone());
+            settings.usage_limit = Some(crate::usage::Limit {
+                resets_at: Some(1),
+                resume_at_reset: true,
+            });
+            db.save_agent_settings(session.id, &settings).unwrap();
+            let mut wrong = grant.clone();
+            wrong.cwd = "/other".into();
+            assert!(db.claim_usage_resume(session.id, &wrong).is_err());
+            db.claim_usage_resume(session.id, &grant).unwrap();
+            db.save_agent_settings(session.id, &settings).unwrap();
+            drop(db);
+            assert!(open().claim_usage_resume(session.id, &grant).is_err());
+        }
     }
     #[test]
     fn armed_usage_resumes_queries_armed_sessions_in_native_and_shared_stores() {

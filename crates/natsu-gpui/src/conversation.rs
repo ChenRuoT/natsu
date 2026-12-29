@@ -920,6 +920,12 @@ impl Conversation {
                     }
                     Err(error) => {
                         this.status = error;
+                        this.usage_resume_pending = false;
+                        if this.mono_ui.launch_pending || this.mono_ui.external.take().is_some() {
+                            this.mono_ui.launch_pending = false;
+                            this.mono_ui.launch_error = Some(this.status.clone());
+                            cx.emit(SessionChanged);
+                        }
                         this.load_git(cx);
                         return;
                     }
@@ -978,6 +984,10 @@ impl Conversation {
                     Err(e) => {
                         this.usage_resume_pending = false;
                         this.status = e;
+                        if this.mono_ui.launch_pending || this.mono_ui.external.take().is_some() {
+                            this.mono_ui.launch_pending = false;
+                            this.mono_ui.launch_error = Some(this.status.clone());
+                        }
                     }
                 }
                 // Git can take tens of milliseconds; history shows first.
@@ -1270,7 +1280,10 @@ impl Conversation {
         }
         if self.settings.usage_limit.take().is_some() {
             self.bump_usage_resume_generation();
-            self.save_settings(cx);
+            if self.settings.automatic_resume.is_none() {
+                self.settings.usage_grant = None;
+                self.save_settings(cx);
+            }
         }
         self.attach_account(cx);
         let worktree_message = if prompt.trim().is_empty() {
@@ -1325,6 +1338,7 @@ impl Conversation {
             }
         }
         settings.turn_model = Some(natsu_core::agent::TurnInfo {
+            request_id: settings.mono_message_id.clone(),
             provider: self.summary.provider.clone(),
             model: model_label.to_string(),
             model_id: self
@@ -1732,7 +1746,7 @@ impl Conversation {
                                 this.refresh_remote_snapshot(cx);
                             }
                             this.preparing_worktree = false;
-                            if !stopping && let Some(limit) = update.usage_limit {
+                            if let Some(limit) = update.usage_limit {
                                 this.settings.usage_limit = Some(limit);
                                 this.bump_usage_resume_generation();
                             }
@@ -1838,6 +1852,8 @@ impl Conversation {
             self.composer_motion.capture(self.composer_anchor.get());
         }
         self.busy = true;
+        self.mono_ui.launch_pending = false;
+        self.mono_ui.launch_error = None;
         self.turn_notice = None;
         self.stopping = false;
         self.notification_cancelled = false;
@@ -2118,6 +2134,7 @@ impl Conversation {
         .detach();
     }
     fn prepare_worktree(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.mono_ui.launch_epoch;
         self.preparing_worktree = true;
         self.status = tr("Creating worktree…").into();
         let cwd = self.summary.cwd.clone();
@@ -2135,12 +2152,16 @@ impl Conversation {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 this.preparing_worktree = false;
+                let cancelled = epoch != this.mono_ui.launch_epoch;
                 match result {
                     Ok(path) => {
                         this.settings.worktree_cwd = Some(path.to_string_lossy().into_owned());
                         this.settings.new_worktree = false;
                         this.save_settings(cx);
                         this.refresh_git(cx);
+                        if cancelled {
+                            return;
+                        }
                         if this.follow_ups.state.messages.is_empty() {
                             this.send(cx);
                         } else {
@@ -2148,6 +2169,9 @@ impl Conversation {
                         }
                     }
                     Err(error) => {
+                        if cancelled {
+                            return;
+                        }
                         this.status = error.clone();
                         if let Some(message) = this.follow_ups.state.messages.first() {
                             let id = message.id.clone();

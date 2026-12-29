@@ -214,7 +214,7 @@ impl Mono {
             .retain(|p| !p.trim().is_empty() && seen.insert(crate::files::path_key(p)));
     }
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Launch {
     pub session_id: i64,
@@ -222,6 +222,10 @@ pub struct Launch {
     pub title: String,
     pub harness: String,
     pub model: Option<String>,
+    #[serde(default)]
+    pub request_id: Option<String>,
+    #[serde(default)]
+    pub origin_session_id: Option<i64>,
     pub origin_turn: u64,
     pub notify_on_complete: bool,
     #[serde(default)]
@@ -234,6 +238,63 @@ pub struct Launch {
     /// stop that session. Legacy entries default to owned.
     #[serde(default = "default_true")]
     pub owned: bool,
+}
+impl Launch {
+    /// Resolves the session that started this launch.
+    ///
+    /// Prefers the dedicated `origin_session_id`. For legacy records that
+    /// packed the lower 32 bits of the session ID into the upper half of
+    /// `origin_turn`, falls back to matching `candidates` by low 32 bits only
+    /// when a single unique candidate matches.
+    pub fn resolved_origin_session(
+        &self,
+        candidates: impl IntoIterator<Item = i64>,
+    ) -> Option<i64> {
+        if let Some(id) = self.origin_session_id {
+            return Some(id);
+        }
+        let legacy = self.origin_turn >> 32;
+        if legacy == 0 {
+            return None;
+        }
+        let mut matched = None;
+        for candidate in candidates {
+            if (candidate as u64 & 0xffff_ffff) == legacy {
+                match matched {
+                    None => matched = Some(candidate),
+                    Some(prev) if prev == candidate => {}
+                    Some(_) => return None,
+                }
+            }
+        }
+        matched
+    }
+
+    pub fn matches_origin_session(
+        &self,
+        session_id: i64,
+        candidates: impl IntoIterator<Item = i64>,
+    ) -> bool {
+        self.resolved_origin_session(candidates) == Some(session_id)
+    }
+
+    pub fn origin_turn_number(&self) -> u64 {
+        if self.origin_session_id.is_some() {
+            self.origin_turn
+        } else {
+            self.origin_turn & 0xffff_ffff
+        }
+    }
+
+    pub fn completion_group(
+        &self,
+        candidates: impl IntoIterator<Item = i64>,
+    ) -> (Option<i64>, u64) {
+        match self.resolved_origin_session(candidates) {
+            Some(session) => (Some(session), self.origin_turn_number()),
+            None => (None, self.origin_turn),
+        }
+    }
 }
 fn default_true() -> bool {
     true

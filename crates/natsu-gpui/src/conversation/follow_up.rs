@@ -99,6 +99,7 @@ impl Conversation {
                     }
                     Err(error) if this.follow_ups.state.revision == revision => {
                         this.follow_ups.state.paused = true;
+                        this.follow_ups.requested = None;
                         this.status =
                             tr_fmt("Could not save messages: {error}", &[("error", &error)]);
                         if let Some(head) = this.follow_ups.state.messages.first_mut() {
@@ -304,6 +305,7 @@ impl Conversation {
                 self.follow_ups.requested = None;
             }
             self.save_follow_ups(cx);
+            cx.emit(SessionChanged);
         }
     }
     pub(super) fn pump_follow_ups(&mut self, cx: &mut Context<Self>) {

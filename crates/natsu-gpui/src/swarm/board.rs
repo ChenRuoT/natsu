@@ -105,6 +105,20 @@ pub(crate) fn minutes(ms: i64) -> String {
     }
 }
 
+/// Elapsed duration for the board meter: frozen once a run finishes or stops
+/// (falling back to the last post for legacy runs without `ended_at`).
+pub(crate) fn elapsed_ms(run: &SwarmRun, now: i64) -> Option<i64> {
+    match run.status {
+        SwarmStatus::Finished | SwarmStatus::Stopped => {
+            let end = run
+                .ended_at
+                .or_else(|| run.posts.iter().map(|post| post.at).max())?;
+            Some((end - run.started_at).max(0))
+        }
+        SwarmStatus::Active | SwarmStatus::Paused => Some((now - run.started_at).max(0)),
+    }
+}
+
 /// Posts the member filter keeps: from or to the member, or to everyone.
 pub(crate) fn filtered<'a>(run: &'a SwarmRun, filter: &str) -> Vec<&'a SwarmPost> {
     run.posts
@@ -683,9 +697,11 @@ impl SwarmCard {
             .into_any_element(),
             "·".into_any_element(),
             tr_fmt("{n} posts", &[("n", &run.posts.len())]).into_any_element(),
-            "·".into_any_element(),
-            minutes(now - run.started_at).into_any_element(),
         ];
+        if let Some(ms) = elapsed_ms(run, now) {
+            meter.push("·".into_any_element());
+            meter.push(minutes(ms).into_any_element());
+        }
         if active && let Some(reading) = cx.try_global::<crate::resource_pressure::LatestMemory>() {
             let text = reading.label();
             if !text.is_empty() {
@@ -1445,5 +1461,52 @@ mod tests {
         assert!(!long_post("short"));
         assert!(long_post(&"x".repeat(601)));
         assert!(long_post(&"a\n".repeat(10)));
+    }
+
+    #[test]
+    fn elapsed_ms_freezes_for_finished_and_stopped_runs_with_legacy_fallback() {
+        let mut active = run();
+        active.started_at = 10_000;
+        active.status = SwarmStatus::Active;
+        assert_eq!(elapsed_ms(&active, 10_000 + 5 * 60_000), Some(5 * 60_000));
+
+        // Finished run with ended_at stays frozen even days later.
+        let mut finished = active.clone();
+        finished.status = SwarmStatus::Finished;
+        finished.ended_at = Some(10_000 + 48 * 60_000);
+        assert_eq!(
+            elapsed_ms(&finished, 10_000 + 48 * 3_600_000),
+            Some(48 * 60_000)
+        );
+        assert_eq!(
+            minutes(elapsed_ms(&finished, 10_000 + 96 * 3_600_000).unwrap()),
+            "48m"
+        );
+
+        // Stopped run with ended_at stays frozen too.
+        let mut stopped = active.clone();
+        stopped.status = SwarmStatus::Stopped;
+        stopped.ended_at = Some(10_000 + 12 * 60_000);
+        assert_eq!(
+            elapsed_ms(&stopped, 10_000 + 24 * 3_600_000),
+            Some(12 * 60_000)
+        );
+
+        // Legacy finished run without ended_at falls back to last post timestamp.
+        let mut legacy = active.clone();
+        legacy.status = SwarmStatus::Finished;
+        legacy.ended_at = None;
+        legacy.posts[0].at = 10_000 + 3 * 60_000;
+        legacy.posts[1].at = 10_000 + 15 * 60_000;
+        legacy.posts[2].at = 10_000 + 9 * 60_000;
+        legacy.posts[3].at = 10_000 + 20 * 60_000;
+        assert_eq!(
+            elapsed_ms(&legacy, 10_000 + 72 * 3_600_000),
+            Some(20 * 60_000)
+        );
+
+        // Legacy finished run with no ended_at and no posts omits elapsed time.
+        legacy.posts.clear();
+        assert_eq!(elapsed_ms(&legacy, 10_000 + 72 * 3_600_000), None);
     }
 }

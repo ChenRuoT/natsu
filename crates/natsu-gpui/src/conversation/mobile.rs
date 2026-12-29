@@ -166,6 +166,18 @@ impl Conversation {
     pub(super) fn set_usage_resume_at_reset(&mut self, enabled: bool, cx: &mut Context<Self>) {
         if let Some(limit) = &mut self.settings.usage_limit {
             limit.resume_at_reset = enabled;
+            let reset = limit.resets_at;
+            self.settings.usage_grant = enabled.then(|| natsu_core::usage::ResumeGrant {
+                id: natsu_core::mono::new_id(),
+                provider: self.summary.provider.clone(),
+                account: self.settings.account.id.clone(),
+                model: self.model.clone(),
+                cwd: self.execution_cwd().to_owned(),
+                reset,
+                prompt: natsu_core::usage::ResumeGrant::prompt_key(
+                    self.transcript.read(cx).source_rows(),
+                ),
+            });
             self.bump_usage_resume_generation();
             self.save_settings(cx);
             cx.emit(SessionChanged);
@@ -841,7 +853,9 @@ mod usage_tests {
             let token = v.mobile_usage_limit(cx)["token"].clone();
             v.mobile_resume_usage(&token, Some(true), cx).unwrap();
             v.settings.usage_limit.as_mut().unwrap().resets_at = Some(usage::now_ms() - 31_000);
-            v.tick_usage(cx); // the existing desktop clock, without a phone
+            v.tick_usage(cx); // Countdown only. Shell owns automatic dispatch.
+            assert!(v.settings.usage_limit.is_some());
+            v.resume_usage(cx);
             assert!(v.settings.usage_limit.is_none());
             v.tick_usage(cx);
         });

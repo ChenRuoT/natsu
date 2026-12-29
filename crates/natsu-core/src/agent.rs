@@ -93,6 +93,10 @@ pub struct Settings {
     pub remote_action: Option<serde_json::Value>,
     pub account: crate::accounts::Profile,
     pub usage_limit: Option<crate::usage::Limit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage_grant: Option<crate::usage::ResumeGrant>,
+    #[serde(skip)]
+    pub automatic_resume: Option<crate::usage::Limit>,
     /// Isolated background text jobs; never persisted as conversation settings.
     #[serde(skip)]
     pub text_only: bool,
@@ -192,6 +196,8 @@ pub struct TurnInfo {
     /// The recording of this turn's file changes in `checkpoint::Store`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checkpoint_turn_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
     pub provider: String,
     pub model: String,
     /// The id picked for the turn, which can be an alias such as `opus`.

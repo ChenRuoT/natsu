@@ -124,6 +124,12 @@ pub(crate) fn run_turn(
         );
         return;
     }
+    #[cfg(test)]
+    if input.settings.automatic_resume.is_some() {
+        return run_turn_using(input, controls, store, cancel, tx, |_| {
+            std::env::current_exe().ok()
+        });
+    }
     run_turn_using(input, controls, store, cancel, tx, provider::resolve);
 }
 
@@ -178,6 +184,9 @@ fn run_turn_using(
         .and_then(|s| s.context_usage(summary.id).ok().flatten())
         .unwrap_or_default();
     let mut usage_limit = None;
+    let retry_limit = settings.automatic_resume.take();
+    let grant = retry_limit.as_ref().and(settings.usage_grant.clone());
+    let mut dispatched = false;
     let mut checkout = None;
     let read_only = settings.plan || settings.access == natsu_core::agent::AccessMode::ReadOnly;
     let reserve_checkout = |cwd: &str| -> Result<Option<CheckoutTurn>, String> {
@@ -194,6 +203,8 @@ fn run_turn_using(
         }))
     };
     let mut activity = ownership::Activity::default();
+    let mut resolve = Some(resolve_binary);
+    let mut checked_binary = None;
     let result = (|| {
         if let Some(reason) = locked(&store)?.edit_recovery_reason(summary.id)? {
             return Err(reason);
@@ -223,12 +234,41 @@ fn run_turn_using(
                 settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd),
             )?;
         }
+        if grant.is_some() {
+            let kind = Kind::parse(&summary.provider).ok_or("Unknown provider")?;
+            checked_binary = Some(
+                resolve.take().unwrap()(kind).ok_or_else(|| kind.unavailable_hint().to_string())?,
+            );
+        }
         transcript = locked(&store)?.load(summary.id)?;
+        if let Some(g) = &grant {
+            let db = locked(&store)?;
+            let saved = db
+                .agent_settings(summary.id)?
+                .ok_or("Missing authorization")?;
+            if saved.usage_grant.as_ref() != Some(g)
+                || saved.usage_limit != retry_limit
+                || saved.account.id != g.account
+                || saved.model != g.model
+                || saved.worktree_removed
+                || saved.worktree_cwd.as_deref().unwrap_or(&summary.cwd) != g.cwd
+                || !std::path::Path::new(&g.cwd).is_dir()
+                || g.prompt != natsu_core::usage::ResumeGrant::prompt_key(&transcript.rows)
+                || db
+                    .setting(&format!("usage-resume:{}:{}", summary.id, g.id))?
+                    .is_some()
+            {
+                return Err("Automatic resume no longer matches the saved turn".into());
+            }
+        }
         history_loaded = true;
         turn_start = transcript.rows.len();
         settings.operator_enabled |= settings.operator;
         let mut persisted = settings.clone();
         persisted.handoff = None;
+        if grant.is_some() {
+            persisted.usage_limit = retry_limit.clone();
+        }
         // These modes belong to this turn, not the next composer draft.
         persisted.plan = false;
         persisted.operator = false;
@@ -518,13 +558,15 @@ fn run_turn_using(
                 &[("provider", &summary.provider)],
             )
         })?;
-        let binary = resolve_binary(kind).ok_or_else(|| {
-            format!(
-                "{} Set NATSU_{}_BINARY to choose a different path.",
-                kind.unavailable_hint(),
-                kind.id().to_uppercase()
-            )
-        })?;
+        let binary = checked_binary
+            .or_else(|| resolve.take().and_then(|f| f(kind)))
+            .ok_or_else(|| {
+                format!(
+                    "{} Set NATSU_{}_BINARY to choose a different path.",
+                    kind.unavailable_hint(),
+                    kind.id().to_uppercase()
+                )
+            })?;
         // These providers parse slash arguments themselves. App context before
         // the command would turn it into an ordinary message instead.
         let prompt = settings.prepared_prompt.take().unwrap_or(prompt);
@@ -754,6 +796,22 @@ fn run_turn_using(
         };
         let mut tool_rows = std::collections::HashMap::new();
         // The running-work list attributes the provider and its tools to this session.
+        if let Some(g) = &grant {
+            // Space actual dispatches, including simultaneous history restores.
+            static NEXT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+            let mut next = NEXT.lock().map_err(|_| "Resume scheduler unavailable")?;
+            if let Some(at) = *next {
+                std::thread::sleep(at.saturating_duration_since(std::time::Instant::now()));
+            }
+            if cancel.load(Ordering::Relaxed) {
+                return Err("Stopped".into());
+            }
+            locked(&store)?.claim_usage_resume(summary.id, g)?;
+            dispatched = true;
+            *next = Some(std::time::Instant::now() + Duration::from_secs(3));
+            #[cfg(test)]
+            return Err("Offline test reached automatic dispatch".into());
+        }
         let result = natsu_core::process::owned_by(summary.id, || {
             provider::run_with_controls(request, cancel.clone(), Some(controls), |events| {
                 // Cancellation freezes the transcript, even while the native
@@ -1347,7 +1405,13 @@ fn run_turn_using(
         title: None,
         context: None,
         metrics: settled_metrics,
-        usage_limit: if cancelled { None } else { usage_limit },
+        usage_limit: if !dispatched && retry_limit.is_some() {
+            retry_limit
+        } else if cancelled {
+            None
+        } else {
+            usage_limit
+        },
         background: None,
         yielded: Some(false),
         approvals: Vec::new(),

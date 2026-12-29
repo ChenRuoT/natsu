@@ -16,16 +16,47 @@
 use gpui::App;
 use std::{
     io::Write,
+    path::PathBuf,
+    sync::{LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
 const PERIOD: Duration = Duration::from_secs(1);
 const ORIGINS: usize = 6;
 
+static ACTIVE_PATH: LazyLock<Mutex<Option<PathBuf>>> = LazyLock::new(|| Mutex::new(None));
+
+/// Returns the active frame log file path if frame logging is running.
+pub(crate) fn active_path() -> Option<PathBuf> {
+    ACTIVE_PATH.lock().ok().and_then(|guard| guard.clone())
+}
+
 pub(crate) fn start(cx: &mut App) {
     let Some(path) = crate::app_log::diagnostics_path("NATSU_FRAME_LOG", "frames") else {
         return;
     };
+    spawn_with_path(path, cx);
+}
+
+/// Enables frame logging on demand for the current session, writing to the app log directory.
+pub(crate) fn enable_now(cx: &mut App) -> Option<PathBuf> {
+    if let Some(existing) = active_path() {
+        return Some(existing);
+    }
+    let dir = crate::app_log::log_dir()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(crate::app_log::file_name("frames"));
+    spawn_with_path(path.clone(), cx);
+    Some(path)
+}
+
+fn spawn_with_path(path: PathBuf, cx: &mut App) {
+    if let Ok(mut guard) = ACTIVE_PATH.lock() {
+        if guard.is_some() {
+            return;
+        }
+        *guard = Some(path.clone());
+    }
     gpui::frame_stats::enable();
     cx.spawn(async move |cx| {
         // The task runs on the main thread, so this is the thread to measure.
