@@ -162,6 +162,10 @@ impl Store {
         if self.shared.is_some() {
             self.shared_patch(id, &[("worktree_cwd", serde_json::json!(binding))])?;
         } else {
+            settings.usage_grant = None;
+            if let Some(limit) = settings.usage_limit.as_mut() {
+                limit.resume_at_reset = false;
+            }
             settings.worktree_cwd = binding.map(str::to_owned);
             settings.revision = revision;
             self.save_agent_settings(id, &settings)?;

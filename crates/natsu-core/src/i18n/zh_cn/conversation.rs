@@ -11,6 +11,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Choose another account", "选择其他账号"),
     ("Switching…", "切换中…"),
     ("Resuming at reset", "将在重置后恢复"),
+    ("Reset time unknown. Resume manually.", "重置时间未知，请手动恢复。"),
     ("Resume at reset", "在重置后恢复"),
     ("Resume", "恢复"),
     ("Cancel the automatic resume", "取消自动恢复"),

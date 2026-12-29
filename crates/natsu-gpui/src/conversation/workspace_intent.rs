@@ -91,10 +91,15 @@ impl Conversation {
                             this.move_workspace(false, cx);
                         }
                         this.pump_follow_ups(cx);
+                        this.run_pending_workspace_usage_resume(cx);
                     }
                     Err(error) => {
                         this.status = error;
                         this.follow_ups.state.paused = true;
+                        if this.pending_workspace_usage_resume.take().is_some() {
+                            this.usage_resume_pending = false;
+                            cx.emit(SessionChanged);
+                        }
                     }
                 }
                 cx.notify();
@@ -168,6 +173,13 @@ impl Conversation {
                         this.workspace_intent = Some(intent);
                     }
                     Ok((intent, Some(revision))) => {
+                        if this.settings.usage_grant.take().is_some() {
+                            this.workspace_settings_deferred = true;
+                        }
+                        if let Some(limit) = this.settings.usage_limit.as_mut() {
+                            limit.resume_at_reset = false;
+                        }
+                        this.bump_usage_resume_generation();
                         this.settings.worktree_cwd = intent
                             .destination()
                             .filter(|s| *s != this.summary.cwd)

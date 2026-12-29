@@ -1216,6 +1216,12 @@ impl Store {
         // A move commits to the main DB before the next composer save.
         // Older sidecar revisions cannot restore the former binding.
         if let Some((_, _, revision)) = self.workspace_boundary(id)? {
+            if settings.revision < revision {
+                settings.usage_grant = None;
+                if let Some(limit) = settings.usage_limit.as_mut() {
+                    limit.resume_at_reset = false;
+                }
+            }
             settings.revision = settings.revision.max(revision);
         }
         settings.worktree_cwd = cwd;
@@ -2232,6 +2238,58 @@ impl Store {
             let (id, path) = sql(row)?;
             out.insert(self.shared_register(&id)?, path);
         }
+        Ok(out)
+    }
+    pub(super) fn shared_armed_usage_resumes(
+        &self,
+    ) -> Result<Vec<super::ArmedUsageResume>, String> {
+        let mut out = Vec::new();
+        let account_field = self.shared_field("provider_account_id", "NULL");
+        let sql_text = format!("SELECT harness, model, {account_field} FROM sessions WHERE id=?1");
+        let mut stmt = sql(self.conn.prepare(&sql_text))?;
+        for (id, raw) in self.shared_settings_with_prefix("agent:")? {
+            if id < 0 || !raw.contains("resume_at_reset") {
+                continue;
+            }
+            let Ok(parsed) = serde_json::from_str::<super::ArmedUsageSettings>(&raw) else {
+                continue;
+            };
+            let Some(limit) = parsed.usage_limit.filter(|limit| limit.resume_at_reset) else {
+                continue;
+            };
+            if self.remote_session(id)?.is_some() {
+                continue;
+            }
+            let Ok(persisted_id) = self.persisted_session_id(id) else {
+                continue;
+            };
+            let Some((provider, raw_model, account_id)) = sql(stmt
+                .query_row([persisted_id], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                })
+                .optional())?
+            else {
+                continue;
+            };
+            let mut account = parsed.account;
+            if let Some(account_id) = account_id.filter(|id| !id.is_empty()) {
+                account.id = account_id;
+            }
+            let model =
+                super::monocode_import::native_model(&raw_model, &provider).or(parsed.model);
+            out.push(super::ArmedUsageResume {
+                session_id: id,
+                provider,
+                account,
+                model,
+                resets_at: limit.resets_at,
+            });
+        }
+        out.sort_unstable_by_key(|item| (item.resets_at.unwrap_or(i64::MAX), item.session_id));
         Ok(out)
     }
     pub(super) fn shared_sidebar_hidden(&self) -> Result<HashSet<i64>, String> {

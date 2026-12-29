@@ -103,6 +103,7 @@ pub(crate) struct Monos {
     _clock: Option<gpui::Task<()>>,
     writes: Option<gpui::Task<()>>,
     loading_chats: HashSet<String>,
+    pending_usage_resumes: HashMap<String, Option<i64>>,
     legacy_conflicts: HashSet<String>,
     work: work::Cache,
     pub(crate) error: Option<String>,
@@ -394,6 +395,7 @@ impl Monos {
             _clock: None,
             writes: None,
             loading_chats: HashSet::new(),
+            pending_usage_resumes: HashMap::new(),
             legacy_conflicts,
             work: work::Cache::default(),
             error: roster_error,
@@ -501,6 +503,48 @@ impl Monos {
                 .monos
                 .iter()
                 .any(|m| m.habit_sessions.contains(&id))
+    }
+    pub(crate) fn resume_usage_for_session(
+        &mut self,
+        session_id: i64,
+        expected_resets_at: Option<i64>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(mono_id) = self.roster.of_session(session_id).map(|m| m.id.clone()) else {
+            return false;
+        };
+        if !self
+            .roster
+            .get(&mono_id)
+            .is_some_and(|m| m.session_id == Some(session_id) && m.outbox.is_empty())
+            || self.inflight.contains_key(&mono_id)
+        {
+            return false;
+        }
+        if let Some(view) = self.chats.get(&mono_id).cloned() {
+            let chat = view.read(cx);
+            if chat.busy
+                || chat.usage_resume_pending()
+                || !chat
+                    .settings
+                    .usage_limit
+                    .as_ref()
+                    .is_some_and(|l| l.resume_at_reset)
+            {
+                return false;
+            }
+            view.update(cx, |v, cx| {
+                v.resume_usage_auto(expected_resets_at, cx);
+            });
+            return true;
+        }
+        if self.pending_usage_resumes.contains_key(&mono_id) {
+            return false;
+        }
+        self.pending_usage_resumes
+            .insert(mono_id.clone(), expected_resets_at);
+        self.ensure_chat(&mono_id, cx);
+        true
     }
     pub(crate) fn hidden_session(&self, id: i64) -> bool {
         self.is_mono_session(id)
@@ -794,6 +838,7 @@ impl Monos {
                 let (summary, settings, delivered) = match result {
                     Ok(value) => value,
                     Err(e) => {
+                        this.pending_usage_resumes.remove(&id);
                         this.error = Some(e);
                         this.changed(cx);
                         return;
@@ -925,7 +970,15 @@ impl Monos {
                         this.card_action(&source, &event.0, cx)
                     },
                 ));
-                this.chats.insert(id.clone(), view);
+                this.chats.insert(id.clone(), view.clone());
+                if let Some(expected_resets_at) = this.pending_usage_resumes.remove(&id)
+                    && this.roster.get(&id).is_some_and(|m| m.outbox.is_empty())
+                    && !this.inflight.contains_key(&id)
+                {
+                    view.update(cx, |v, cx| {
+                        v.resume_usage_auto(expected_resets_at, cx);
+                    });
+                }
                 if let Some(handle) = this.parent_window {
                     let owner = cx.weak_entity();
                     let id = id.clone();

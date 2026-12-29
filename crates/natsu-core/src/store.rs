@@ -62,6 +62,26 @@ pub struct Reminder {
     pub fired_at: Option<u64>,
 }
 
+/// Lightweight persisted record for a session armed to resume at quota reset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArmedUsageResume {
+    pub session_id: i64,
+    pub provider: String,
+    pub account: crate::accounts::Profile,
+    pub model: Option<String>,
+    pub resets_at: Option<i64>,
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct ArmedUsageSettings {
+    #[serde(default)]
+    pub(super) account: crate::accounts::Profile,
+    #[serde(default)]
+    pub(super) model: Option<String>,
+    #[serde(default)]
+    pub(super) usage_limit: Option<crate::usage::Limit>,
+}
+
 /// One consistent local read for opening a conversation, decoding a
 /// single-blob `blocks_json` history at most once.
 pub struct LoadedSession {
@@ -345,6 +365,88 @@ impl Store {
             .map_err(|e| e.to_string())?
             .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())
+    }
+    /// Lightweight read-only query of persisted local sessions with an armed
+    /// usage-limit resume (`resume_at_reset == true`), avoiding transcript loads.
+    pub fn armed_usage_resumes(&self) -> Result<Vec<ArmedUsageResume>, String> {
+        if self.shared.is_some() {
+            return self.shared_armed_usage_resumes();
+        }
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT s.id, s.provider, a.value
+                 FROM native_sessions s
+                 JOIN native_settings a ON a.key = 'agent:' || s.id
+                 WHERE json_valid(a.value)
+                   AND json_extract(a.value, '$.usage_limit.resume_at_reset') = 1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, provider, raw) = row.map_err(|e| e.to_string())?;
+            if id < 0 || self.remote_session(id)?.is_some() {
+                continue;
+            }
+            let Ok(parsed) = serde_json::from_str::<ArmedUsageSettings>(&raw) else {
+                continue;
+            };
+            let Some(limit) = parsed.usage_limit.filter(|limit| limit.resume_at_reset) else {
+                continue;
+            };
+            out.push(ArmedUsageResume {
+                session_id: id,
+                provider,
+                account: parsed.account,
+                model: parsed.model,
+                resets_at: limit.resets_at,
+            });
+        }
+        out.sort_unstable_by_key(|item| (item.resets_at.unwrap_or(i64::MAX), item.session_id));
+        Ok(out)
+    }
+    /// Called under the desktop database mutex immediately before provider dispatch.
+    /// A crash after this durable write has an unknown delivery outcome. Never replay it.
+    pub fn claim_usage_resume(
+        &self,
+        id: i64,
+        grant: &crate::usage::ResumeGrant,
+    ) -> Result<(), String> {
+        let saved = self.agent_settings(id)?.ok_or("Missing resume settings")?;
+        let session = self.mono_session(id)?.ok_or("Missing resume session")?;
+        let key = format!("usage-resume:{id}:{}", grant.id);
+        if session.archived
+            || session.provider != grant.provider
+            || saved.usage_grant.as_ref() != Some(grant)
+            || saved.account.id != grant.account
+            || saved.model != grant.model
+            || saved.worktree_removed
+            || saved.worktree_cwd.as_deref().unwrap_or(&session.cwd) != grant.cwd
+            || !saved.usage_limit.as_ref().is_some_and(|l| {
+                l.resets_at == grant.reset && l.resume_due(crate::usage::now_ms(), false)
+            })
+            || self.setting(&key)?.is_some()
+        {
+            return Err("Resume authorization is stale or already claimed".into());
+        }
+        // Preserve the raw preferences (including unknown fields). On shared
+        // stores the turn receipts belong to the transcript, not this batch.
+        let agent = format!("agent:{id}");
+        let mut raw: serde_json::Value =
+            serde_json::from_str(&self.setting(&agent)?.ok_or("Missing saved grant")?)
+                .map_err(|e| e.to_string())?;
+        raw["usage_limit"] = serde_json::Value::Null;
+        raw["usage_grant"] = serde_json::Value::Null;
+        self.save_settings_batch(&[(key, "claimed".into()), (agent, raw.to_string())])
     }
     pub fn context_usage(&self, id: i64) -> Result<Option<crate::context::Usage>, String> {
         if self.shared.is_some() {
@@ -1711,5 +1813,114 @@ mod tests {
         let reloaded = Store::open(&path).unwrap().load(1).unwrap();
         assert!(!reloaded.rows[0].delivered);
         assert!(reloaded.rows[1].delivered);
+    }
+    #[test]
+    fn usage_claim_rejects_changed_context_and_replay_after_reopen() {
+        for shared in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("claims.db");
+            let open = || {
+                if shared {
+                    Store::open_natsu(&path).unwrap()
+                } else {
+                    Store::open(&path).unwrap()
+                }
+            };
+            let db = open();
+            let session = db.create("codex", "/project").unwrap();
+            let mut settings = crate::agent::Settings::default();
+            let grant = crate::usage::ResumeGrant {
+                id: "only-once".into(),
+                provider: "codex".into(),
+                model: None,
+                account: settings.account.id.clone(),
+                cwd: session.cwd.clone(),
+                reset: Some(1),
+                prompt: None,
+            };
+            settings.usage_grant = Some(grant.clone());
+            settings.usage_limit = Some(crate::usage::Limit {
+                resets_at: Some(1),
+                resume_at_reset: true,
+            });
+            db.save_agent_settings(session.id, &settings).unwrap();
+            let mut wrong = grant.clone();
+            wrong.cwd = "/other".into();
+            assert!(db.claim_usage_resume(session.id, &wrong).is_err());
+            db.claim_usage_resume(session.id, &grant).unwrap();
+            db.save_agent_settings(session.id, &settings).unwrap();
+            drop(db);
+            assert!(open().claim_usage_resume(session.id, &grant).is_err());
+        }
+    }
+    #[test]
+    fn armed_usage_resumes_queries_armed_sessions_in_native_and_shared_stores() {
+        let tmp = tempfile::tempdir().unwrap();
+        for shared in [false, true] {
+            let path = tmp
+                .path()
+                .join(if shared { "shared.db" } else { "native.db" });
+            let mut store = if shared {
+                Store::open_natsu(&path).unwrap()
+            } else {
+                Store::open(&path).unwrap()
+            };
+            let armed_due = store.create("claude", "/project").unwrap();
+            let mut due_settings = crate::agent::Settings::default();
+            due_settings.account.id = "work".into();
+            due_settings.model = Some("claude-sonnet-4-5".into());
+            due_settings.usage_limit = Some(crate::usage::Limit {
+                resets_at: Some(1_000),
+                resume_at_reset: true,
+            });
+            store
+                .save_agent_settings(armed_due.id, &due_settings)
+                .unwrap();
+
+            let armed_unknown = store.create("codex", "/project").unwrap();
+            let unknown_settings = crate::agent::Settings {
+                usage_limit: Some(crate::usage::Limit {
+                    resets_at: None,
+                    resume_at_reset: true,
+                }),
+                ..Default::default()
+            };
+            store
+                .save_agent_settings(armed_unknown.id, &unknown_settings)
+                .unwrap();
+
+            let unarmed = store.create("claude", "/project").unwrap();
+            let unarmed_settings = crate::agent::Settings {
+                usage_limit: Some(crate::usage::Limit {
+                    resets_at: Some(500),
+                    resume_at_reset: false,
+                }),
+                ..Default::default()
+            };
+            store
+                .save_agent_settings(unarmed.id, &unarmed_settings)
+                .unwrap();
+
+            let unlimited = store.create("codex", "/project").unwrap();
+            store
+                .save_agent_settings(unlimited.id, &crate::agent::Settings::default())
+                .unwrap();
+
+            let deleted = store.create("codex", "/project").unwrap();
+            store
+                .save_agent_settings(deleted.id, &due_settings)
+                .unwrap();
+            store.delete(deleted.id).unwrap();
+
+            let found = store.armed_usage_resumes().unwrap();
+            assert_eq!(found.len(), 2, "shared={shared}");
+            assert_eq!(found[0].session_id, armed_due.id);
+            assert_eq!(found[0].provider, "claude");
+            assert_eq!(found[0].account.id, "work");
+            assert_eq!(found[0].resets_at, Some(1_000));
+            assert_eq!(found[1].session_id, armed_unknown.id);
+            assert_eq!(found[1].provider, "codex");
+            assert_eq!(found[1].resets_at, None);
+        }
     }
 }
