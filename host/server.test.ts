@@ -22,12 +22,16 @@ import { HostStore } from "./store";
 import { MAX_DIFF_VERSION_FILES } from "./workspace";
 
 const modelProbe = vi.hoisted(() => vi.fn());
+const claudeModelProbe = vi.hoisted(() => vi.fn());
 const workspaceSpies = vi.hoisted(() => ({
   hostFileDiff: vi.fn(),
   hostGitIndex: vi.fn(),
 }));
 vi.mock("./shared/integrations/harness/providers/codex/codexCatalog", () => ({
   discoverCodexModels: modelProbe,
+}));
+vi.mock("./shared/integrations/harness/providers/claude/claudeCatalog", () => ({
+  discoverClaudeModels: claudeModelProbe,
 }));
 vi.mock("./workspace", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./workspace")>();
@@ -42,7 +46,7 @@ vi.mock("./workspace", async (importOriginal) => {
   };
 });
 // Catalog tests point the host at a stand-in provider CLI.
-const binaries: { codex?: string } = {};
+const binaries: { codex?: string; claude?: string } = {};
 configureChildBackend(new HostChildBackend(binaries));
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -394,15 +398,103 @@ describe("remote host API", () => {
   });
   it("retries model discovery after a provider becomes available", async () => {
     const s = await setup();
+    modelProbe.mockClear();
     modelProbe.mockRejectedValueOnce(new Error("Login required"));
     modelProbe.mockResolvedValueOnce([{ id: "codex:test", name: "Test" }]);
-    const first = await s.call("models.list", { projectId: s.project.id });
-    expect(first.value.result.errors.codex).toBe("Login required");
-    const second = await s.call("models.list", { projectId: s.project.id });
-    expect(second.value.result.models.codex).toEqual([
-      { id: "codex:test", name: "Test" },
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const first = await s.call("models.list", { projectId: s.project.id });
+      expect(first.value.result.errors.codex).toBe("Login required");
+      vi.setSystemTime(Date.now() + 20_000);
+      const second = await s.call("models.list", { projectId: s.project.id });
+      expect(second.value.result.models.codex).toEqual([
+        { id: "codex:test", name: "Test" },
+      ]);
+      expect(modelProbe).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("isolates healthy provider caches from failing providers and short-caches errors", async () => {
+    const s = await setup(["codex", "claude"]);
+    modelProbe.mockClear();
+    claudeModelProbe.mockClear();
+    modelProbe.mockResolvedValue([{ id: "codex:ok", name: "Codex OK" }]);
+    claudeModelProbe
+      .mockRejectedValueOnce(new Error("Claude login required"))
+      .mockRejectedValueOnce(new Error("Claude still signed out"))
+      .mockResolvedValueOnce([{ id: "claude:ok", name: "Claude OK" }]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const first = await s.call("models.list", { projectId: s.project.id });
+      expect(first.value.result).toEqual({
+        models: { codex: [{ id: "codex:ok", name: "Codex OK" }] },
+        errors: { claude: "Claude login required" },
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(1);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(1);
+
+      // Within the negative cache window, neither healthy nor failing provider re-probes.
+      vi.setSystemTime(Date.now() + 10_000);
+      const second = await s.call("models.list", { projectId: s.project.id });
+      expect(second.value.result).toEqual({
+        models: { codex: [{ id: "codex:ok", name: "Codex OK" }] },
+        errors: { claude: "Claude login required" },
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(1);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(1);
+
+      // After the negative cache TTL expires, only the failing provider re-probes.
+      vi.setSystemTime(Date.now() + 10_000);
+      const third = await s.call("models.list", { projectId: s.project.id });
+      expect(third.value.result).toEqual({
+        models: { codex: [{ id: "codex:ok", name: "Codex OK" }] },
+        errors: { claude: "Claude still signed out" },
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(1);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(2);
+
+      // Once the user logs in and the short TTL expires, the provider recovers while healthy stays cached.
+      vi.setSystemTime(Date.now() + 20_000);
+      const fourth = await s.call("models.list", { projectId: s.project.id });
+      expect(fourth.value.result).toEqual({
+        models: {
+          codex: [{ id: "codex:ok", name: "Codex OK" }],
+          claude: [{ id: "claude:ok", name: "Claude OK" }],
+        },
+        errors: {},
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(1);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("deduplicates concurrent in-flight probes per provider", async () => {
+    const s = await setup(["codex", "claude"]);
+    modelProbe.mockClear();
+    claudeModelProbe.mockClear();
+    let resolveCodex!: (value: Array<{ id: string; name: string }>) => void;
+    modelProbe.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCodex = resolve;
+        }),
+    );
+    claudeModelProbe.mockResolvedValueOnce([
+      { id: "claude:ok", name: "Claude OK" },
     ]);
-    expect(modelProbe).toHaveBeenCalledTimes(2);
+    const first = s.call("models.list", { projectId: s.project.id });
+    const second = s.call("models.list", { projectId: s.project.id });
+    await vi.waitFor(() => expect(modelProbe).toHaveBeenCalledTimes(1));
+    resolveCodex([{ id: "codex:shared", name: "Shared" }]);
+    const [r1, r2] = await Promise.all([first, second]);
+    expect(r1.value.result).toEqual(r2.value.result);
+    expect(r1.value.result.models.codex).toEqual([
+      { id: "codex:shared", name: "Shared" },
+    ]);
+    expect(modelProbe).toHaveBeenCalledTimes(1);
+    expect(claudeModelProbe).toHaveBeenCalledTimes(1);
   });
   it("advertises newer providers only to desktops that request them", async () => {
     const s = await setup(["codex", "cursor"]);
@@ -431,11 +523,76 @@ describe("remote host API", () => {
     const list = async () =>
       (await s.call("models.list", { projectId: s.project.id })).value.result
         .models.codex;
-    expect(await list()).toEqual([{ id: "codex:old", name: "Old" }]);
-    expect(await list()).toEqual([{ id: "codex:old", name: "Old" }]);
-    binaries.codex = join(s.directory, "codex-2");
-    expect(await list()).toEqual([{ id: "codex:new", name: "New" }]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      expect(await list()).toEqual([{ id: "codex:old", name: "Old" }]);
+      expect(await list()).toEqual([{ id: "codex:old", name: "Old" }]);
+      binaries.codex = join(s.directory, "codex-2");
+      vi.setSystemTime(Date.now() + 5_000);
+      expect(await list()).toEqual([{ id: "codex:new", name: "New" }]);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(modelProbe).toHaveBeenCalledTimes(2);
+  });
+  it("invalidates only the provider whose binary realpath or mtime changed", async () => {
+    const s = await setup(["codex", "claude"]);
+    cleanups.push(async () => {
+      delete binaries.codex;
+      delete binaries.claude;
+    });
+    const codex1 = join(s.directory, "codex-1");
+    const codex2 = join(s.directory, "codex-2");
+    const claude1 = join(s.directory, "claude-1");
+    writeFileSync(codex1, "");
+    writeFileSync(codex2, "");
+    writeFileSync(claude1, "");
+    binaries.codex = codex1;
+    binaries.claude = claude1;
+    modelProbe.mockClear();
+    claudeModelProbe.mockClear();
+    modelProbe
+      .mockResolvedValueOnce([{ id: "codex:v1", name: "Codex v1" }])
+      .mockResolvedValueOnce([{ id: "codex:v2", name: "Codex v2" }])
+      .mockResolvedValueOnce([{ id: "codex:v3", name: "Codex v3" }]);
+    claudeModelProbe.mockResolvedValueOnce([
+      { id: "claude:v1", name: "Claude v1" },
+    ]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const first = await s.call("models.list", { projectId: s.project.id });
+      expect(first.value.result.models).toEqual({
+        codex: [{ id: "codex:v1", name: "Codex v1" }],
+        claude: [{ id: "claude:v1", name: "Claude v1" }],
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(1);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(1);
+
+      // Update only codex binary mtime -> only codex re-probes after binary check TTL.
+      const futureTime = new Date(Date.now() + 60_000);
+      utimesSync(codex1, futureTime, futureTime);
+      vi.setSystemTime(Date.now() + 5_000);
+      const second = await s.call("models.list", { projectId: s.project.id });
+      expect(second.value.result.models).toEqual({
+        codex: [{ id: "codex:v2", name: "Codex v2" }],
+        claude: [{ id: "claude:v1", name: "Claude v1" }],
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(2);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(1);
+
+      // Update only codex binary realpath -> only codex re-probes after binary check TTL.
+      binaries.codex = codex2;
+      vi.setSystemTime(Date.now() + 5_000);
+      const third = await s.call("models.list", { projectId: s.project.id });
+      expect(third.value.result.models).toEqual({
+        codex: [{ id: "codex:v3", name: "Codex v3" }],
+        claude: [{ id: "claude:v1", name: "Claude v1" }],
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(3);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("re-probes models once the catalog is five minutes old", async () => {
     const s = await setup();
