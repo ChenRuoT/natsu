@@ -2336,11 +2336,33 @@ mod tests {
         json!({ "changeEntries": change_entries }).to_string()
     }
 
+    fn merged_interval_duration(mut intervals: Vec<(Instant, Instant)>) -> Duration {
+        intervals.sort_by_key(|(start, _)| *start);
+        let mut total = Duration::ZERO;
+        let mut current: Option<(Instant, Instant)> = None;
+        for (start, end) in intervals {
+            match current {
+                Some((cur_start, cur_end)) if start <= cur_end => {
+                    current = Some((cur_start, cur_end.max(end)));
+                }
+                Some((cur_start, cur_end)) => {
+                    total += cur_end.saturating_duration_since(cur_start);
+                    current = Some((start, end));
+                }
+                None => current = Some((start, end)),
+            }
+        }
+        if let Some((cur_start, cur_end)) = current {
+            total += cur_end.saturating_duration_since(cur_start);
+        }
+        total
+    }
+
     #[test]
     fn azure_devops_mr_diff_fetches_40_files_concurrently_reuses_connections_and_beats_serial() {
         use super::super::http::testing::{one_at_a_time, Server};
         use std::collections::HashSet;
-        use std::sync::Arc;
+        use std::sync::{Arc, Mutex};
 
         let _turn = one_at_a_time();
         let file_count = MAX_DIFF_HUNK_FILES;
@@ -2353,6 +2375,7 @@ mod tests {
         let changes_body = Arc::new(changes_json(&reversed));
         let active = Arc::new(AtomicUsize::new(0));
         let peak = Arc::new(AtomicUsize::new(0));
+        let item_intervals: Arc<Mutex<Vec<(Instant, Instant)>>> = Arc::new(Mutex::new(Vec::new()));
         let delay = Duration::from_millis(30);
 
         let server = Server::start({
@@ -2360,6 +2383,7 @@ mod tests {
             let changes_body = changes_body.clone();
             let active = active.clone();
             let peak = peak.clone();
+            let item_intervals = item_intervals.clone();
             move |seen| {
                 if seen.line.contains("/iterations?") {
                     return raw_ok(iter_body.as_bytes().to_vec());
@@ -2367,10 +2391,15 @@ mod tests {
                 if seen.line.contains("/changes?") {
                     return raw_ok(changes_body.as_bytes().to_vec());
                 }
+                let req_start = Instant::now();
                 let now = active.fetch_add(1, Ordering::SeqCst) + 1;
                 peak.fetch_max(now, Ordering::SeqCst);
                 std::thread::sleep(delay);
                 active.fetch_sub(1, Ordering::SeqCst);
+                item_intervals
+                    .lock()
+                    .unwrap()
+                    .push((req_start, Instant::now()));
 
                 let path = query_param(&seen.line, "path").unwrap_or_default();
                 let version =
@@ -2388,9 +2417,7 @@ mod tests {
             url: server.url.clone(),
             token: "test-token".into(),
         };
-        let started = Instant::now();
         let diff = azure_devops_mr_diff_for(&config, "proj/repo", 42).unwrap();
-        let elapsed = started.elapsed();
 
         let observed_peak = peak.load(Ordering::SeqCst);
         assert!(
@@ -2398,13 +2425,20 @@ mod tests {
             "expected concurrency peak in 2..={}, got {observed_peak}",
             super::super::MAX_CONCURRENT_REQUESTS
         );
-        // Serial baseline for 80 item fetches at 30ms each is 2400ms; 4-way
-        // concurrency should finish in well under 35% of that (>= 65% reduction).
-        let serial_baseline = delay * (file_count as u32 * 2);
-        let max_allowed = serial_baseline.mul_f64(0.35) + Duration::from_millis(400);
+        // Compare merged HTTP active wall time against the sum of individual
+        // item fetch durations so the speedup check measures HTTP concurrency
+        // without being skewed by OS-dependent `git diff` subprocess latency
+        // (especially on macOS and Windows CI runners).
+        let intervals = item_intervals.lock().unwrap().clone();
+        assert_eq!(intervals.len(), file_count * 2);
+        let serial_http_time: Duration = intervals
+            .iter()
+            .map(|(start, end)| end.saturating_duration_since(*start))
+            .sum();
+        let concurrent_http_time = merged_interval_duration(intervals);
         assert!(
-            elapsed < max_allowed,
-            "expected concurrent 40-file diff ({elapsed:?}) to beat serial baseline ({serial_baseline:?}) by >=65%"
+            concurrent_http_time < serial_http_time.mul_f64(0.45),
+            "expected concurrent HTTP fetch wall time ({concurrent_http_time:?}) to be <45% of serial HTTP total ({serial_http_time:?})"
         );
 
         assert_eq!(diff.files.len(), file_count);
@@ -2444,19 +2478,21 @@ mod tests {
     #[test]
     fn azure_devops_mr_diff_fetches_single_file_base_and_source_concurrently() {
         use super::super::http::testing::{one_at_a_time, Server};
-        use std::sync::Arc;
+        use std::sync::{Arc, Condvar, Mutex};
 
         let _turn = one_at_a_time();
         let iter_body = Arc::new(iterations_json());
         let changes_body = Arc::new(changes_json(&[("src/only.rs".into(), "edit")]));
         let active = Arc::new(AtomicUsize::new(0));
         let peak = Arc::new(AtomicUsize::new(0));
+        let rendezvous = Arc::new((Mutex::new(0_usize), Condvar::new()));
 
         let server = Server::start({
             let iter_body = iter_body.clone();
             let changes_body = changes_body.clone();
             let active = active.clone();
             let peak = peak.clone();
+            let rendezvous = rendezvous.clone();
             move |seen| {
                 if seen.line.contains("/iterations?") {
                     return raw_ok(iter_body.as_bytes().to_vec());
@@ -2466,7 +2502,16 @@ mod tests {
                 }
                 let now = active.fetch_add(1, Ordering::SeqCst) + 1;
                 peak.fetch_max(now, Ordering::SeqCst);
-                std::thread::sleep(Duration::from_millis(60));
+                let (lock, cvar) = &*rendezvous;
+                let mut arrived = lock.lock().unwrap();
+                *arrived += 1;
+                if *arrived >= 2 {
+                    cvar.notify_all();
+                } else {
+                    let _ = cvar
+                        .wait_timeout_while(arrived, Duration::from_secs(2), |count| *count < 2)
+                        .unwrap();
+                }
                 active.fetch_sub(1, Ordering::SeqCst);
 
                 let version =
