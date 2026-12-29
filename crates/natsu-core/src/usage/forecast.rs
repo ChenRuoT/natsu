@@ -361,6 +361,21 @@ pub fn forecast_with_samples(
     now: i64,
     samples: &[QuotaSample],
 ) -> WindowForecast {
+    if window.resets_at.is_some_and(|at| at <= now) {
+        return forecast_with_cycle_samples(window, updated_at, now, &[]);
+    }
+    let active_samples = cycle_samples(window, updated_at, now, samples);
+    forecast_with_cycle_samples(window, updated_at, now, &active_samples)
+}
+
+/// Forecast from already-filtered same-cycle samples (from [`cycle_samples`]),
+/// avoiding redundant sample scans when the caller also builds a burndown curve.
+pub fn forecast_with_cycle_samples(
+    window: &Window,
+    updated_at: i64,
+    now: i64,
+    active_samples: &[QuotaSample],
+) -> WindowForecast {
     let used = sanitize_percent(window.used_percent);
     let remaining = (100.0 - used).clamp(0.0, 100.0);
     let stale = is_stale(updated_at, now);
@@ -413,11 +428,10 @@ pub fn forecast_with_samples(
         }
     });
 
-    let active_samples = cycle_samples(window, updated_at, now, samples);
     let sample_count = active_samples.len();
 
     let ewma = if window.resets_at.is_some() {
-        ewma_burn_rate(&active_samples, window.minutes)
+        ewma_burn_rate(active_samples, window.minutes)
     } else {
         None
     };
@@ -542,10 +556,26 @@ pub fn build_burndown(
     if length_ms <= 0 || window_end_ms <= now {
         return None;
     }
+    let active = cycle_samples(window, updated_at, now, samples);
+    let forecast = forecast_with_cycle_samples(window, updated_at, now, &active);
+    build_burndown_with_forecast(window, now, forecast, &active)
+}
+
+/// Build a burndown curve reusing an already-computed [`WindowForecast`] and
+/// [`cycle_samples`] output so callers do not scan samples multiple times.
+pub fn build_burndown_with_forecast(
+    window: &Window,
+    now: i64,
+    forecast: WindowForecast,
+    active: &[QuotaSample],
+) -> Option<BurndownCurve> {
+    let window_end_ms = window.resets_at?;
+    let length_ms = (window.minutes as i64).saturating_mul(MINUTE_MS);
+    if length_ms <= 0 || window_end_ms <= now {
+        return None;
+    }
     let window_start_ms = window_end_ms.saturating_sub(length_ms);
     let clamped_now = now.clamp(window_start_ms, window_end_ms);
-    let forecast = forecast_with_samples(window, updated_at, now, samples);
-    let active = cycle_samples(window, updated_at, now, samples);
 
     let actual: Vec<BurndownPoint> = active
         .iter()
@@ -1012,5 +1042,59 @@ mod tests {
         assert_eq!(flat.projection.len(), 2);
         assert_eq!(flat.projection[1].at_ms, flat.window_end_ms);
         assert_eq!(flat.projection[1].used_percent, 30.0);
+    }
+
+    #[test]
+    fn deduplicated_forecast_and_burndown_helpers_match_public_entrypoints() {
+        let reset = Some(NOW + 180 * MINUTE_MS);
+        let cases: Vec<(Window, Vec<QuotaSample>)> = vec![
+            // Normal EWMA burst hitting limit before reset
+            (
+                win(50.0, 300, Some(180 * MINUTE_MS)),
+                vec![
+                    sample(-90 * MINUTE_MS, 5.0, reset),
+                    sample(-60 * MINUTE_MS, 10.0, reset),
+                    sample(-30 * MINUTE_MS, 30.0, reset),
+                    sample(0, 50.0, reset),
+                ],
+            ),
+            // Flat plateau
+            (
+                win(30.0, 300, Some(180 * MINUTE_MS)),
+                vec![
+                    sample(-60 * MINUTE_MS, 30.0, reset),
+                    sample(-30 * MINUTE_MS, 30.0, reset),
+                    sample(0, 30.0, reset),
+                ],
+            ),
+            // Cold start (1 sample)
+            (
+                win(10.0, 300, Some(285 * MINUTE_MS)),
+                vec![sample(0, 10.0, Some(NOW + 285 * MINUTE_MS))],
+            ),
+            // Exhausted window
+            (
+                win(100.0, 300, Some(60 * MINUTE_MS)),
+                vec![
+                    sample(-60 * MINUTE_MS, 80.0, Some(NOW + 60 * MINUTE_MS)),
+                    sample(0, 100.0, Some(NOW + 60 * MINUTE_MS)),
+                ],
+            ),
+            // Missing reset
+            (win(40.0, 300, None), vec![]),
+            // Past reset
+            (win(40.0, 300, Some(-1_000)), vec![]),
+        ];
+
+        for (w, samples) in cases {
+            let expected_forecast = forecast_with_samples(&w, NOW, NOW, &samples);
+            let active = cycle_samples(&w, NOW, NOW, &samples);
+            let actual_forecast = forecast_with_cycle_samples(&w, NOW, NOW, &active);
+            assert_eq!(actual_forecast, expected_forecast);
+
+            let expected_curve = build_burndown(&w, NOW, NOW, &samples);
+            let actual_curve = build_burndown_with_forecast(&w, NOW, actual_forecast, &active);
+            assert_eq!(actual_curve, expected_curve);
+        }
     }
 }

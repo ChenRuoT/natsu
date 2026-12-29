@@ -75,8 +75,8 @@ fn image_lightbox_opens_from_composer_and_sent_images_and_restores_focus(cx: &mu
         });
         let transcript = shell.sessions[&active].read(cx).transcript.clone();
         transcript.update(cx, |view, cx| view.patch(0, vec![
-            natsu_core::transcript::Row { role: "user".into(), text: "Look at this".into(), first: true, sent_at: None },
-            natsu_core::transcript::Row { role: natsu_core::transcript::attachments::ROLE.into(), text: serde_json::json!([{"kind":"image", "name":"Persisted image", "mimeType":"image/svg+xml", "data":data}]).to_string(), first: true, sent_at: None },
+            natsu_core::transcript::Row { role: "user".into(), text: "Look at this".into(), first: true, sent_at: None, delivered: false },
+            natsu_core::transcript::Row { role: natsu_core::transcript::attachments::ROLE.into(), text: serde_json::json!([{"kind":"image", "name":"Persisted image", "mimeType":"image/svg+xml", "data":data}]).to_string(), first: true, sent_at: None, delivered: false },
         ], cx));
     }).unwrap();
     visual.refresh().unwrap();
@@ -219,12 +219,14 @@ fn image_lightbox_annotation_replaces_composer_attachment_and_attaches_from_tran
                             text: "Earlier screenshot".into(),
                             first: true,
                             sent_at: None,
+                            delivered: false,
                         },
                         natsu_core::transcript::Row {
                             role: natsu_core::transcript::attachments::ROLE.into(),
                             text: serde_json::json!([{"kind":"image", "name":"Turn 1", "mimeType":"image/svg+xml", "data":svg_data}]).to_string(),
                             first: true,
                             sent_at: None,
+                            delivered: false,
                         },
                     ],
                     cx,
@@ -348,8 +350,8 @@ fn show_image(visual: &mut VisualTestContext, chat: &Entity<Conversation>) {
     chat.update(visual, |chat, cx| {
         chat.summary.has_messages = true;
         chat.transcript.update(cx, |view, cx| view.patch(0, vec![
-            natsu_core::transcript::Row { role: "user".into(), text: "Look".into(), first: true, sent_at: None },
-            natsu_core::transcript::Row { role: natsu_core::transcript::attachments::ROLE.into(), text: serde_json::json!([{"kind":"image", "name":"Sent", "mimeType":"image/svg+xml", "data":data}]).to_string(), first: true, sent_at: None },
+            natsu_core::transcript::Row { role: "user".into(), text: "Look".into(), first: true, sent_at: None, delivered: false },
+            natsu_core::transcript::Row { role: natsu_core::transcript::attachments::ROLE.into(), text: serde_json::json!([{"kind":"image", "name":"Sent", "mimeType":"image/svg+xml", "data":data}]).to_string(), first: true, sent_at: None, delivered: false },
         ], cx));
         cx.notify();
     });

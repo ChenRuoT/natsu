@@ -7,11 +7,15 @@ import {
 } from "./shared/features/source-control/model/unifiedDiff";
 import { scorePath } from "./shared/lib/fuzzy";
 import {
+  HOST_CONCURRENCY,
   hostFileDiff,
   hostGitAction,
+  hostGitAheadCount,
   hostGitIndex,
+  hostGitWorkingTreeFiles,
   indexHostFiles,
   listHostFiles,
+  mapWithConcurrency,
   readHostFile,
 } from "./workspace";
 
@@ -74,18 +78,21 @@ async function file(root: string, path: string) {
 }
 
 async function changes(root: string, worktreePath: unknown) {
-  const index = await hostGitIndex(root);
+  const index = await hostGitWorkingTreeFiles(root);
+  const diffCandidates = index.files.slice(0, DIFF_FILES);
+  const diffs = await mapWithConcurrency(
+    diffCandidates,
+    HOST_CONCURRENCY,
+    (entry) =>
+      hostFileDiff(root, entry.relative, !entry.unstaged, entry).catch(
+        () => undefined,
+      ),
+  );
   let budget = DIFF_CHARS;
-  const files = [];
-  for (const entry of index.files) {
+  const files = index.files.map((entry, idx) => {
     let lines: UnifiedLine[] = [];
-    if (budget > 0 && files.length < DIFF_FILES) {
-      const diff = await hostFileDiff(
-        root,
-        entry.relative,
-        !entry.unstaged,
-        entry,
-      ).catch(() => undefined);
+    if (budget > 0 && idx < DIFF_FILES) {
+      const diff = diffs[idx];
       const size = diff ? diff.original.length + diff.current.length : 0;
       if (diff && !diff.binary && !diff.tooLarge && size <= budget) {
         budget -= size;
@@ -93,7 +100,7 @@ async function changes(root: string, worktreePath: unknown) {
       }
     }
     const { relative, status, additions, deletions, staged, unstaged } = entry;
-    files.push({
+    return {
       relative,
       status,
       additions,
@@ -101,8 +108,8 @@ async function changes(root: string, worktreePath: unknown) {
       staged,
       unstaged,
       lines,
-    });
-  }
+    };
+  });
   return {
     branch: index.branch ?? "",
     files,
@@ -224,7 +231,7 @@ export async function runGitAction(
   switch (params.action) {
     case "stage":
     case "unstage":
-      for (const path of paths) await hostGitAction(root, params.action, path);
+      if (paths.length > 0) await hostGitAction(root, params.action, paths);
       return {};
     case "stageAll":
     case "unstageAll":
@@ -239,7 +246,7 @@ export async function runGitAction(
       await hostGitAction(root, "sync");
       return {};
     case "pr":
-      if ((await hostGitIndex(root)).ahead > 0)
+      if ((await hostGitAheadCount(root)) > 0)
         await hostGitAction(root, "push");
       return pullRequest();
     default:

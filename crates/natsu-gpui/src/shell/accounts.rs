@@ -61,6 +61,118 @@ impl Shell {
             },
         ));
     }
+    pub(super) fn poll_usage_resumes(&mut self, cx: &mut Context<Self>) {
+        self.poll_usage_resumes_at(natsu_core::usage::now_ms(), cx);
+    }
+    pub(super) fn poll_usage_resumes_at(&mut self, now: i64, cx: &mut Context<Self>) {
+        if self.usage_resume_polling || self.finish_exit.is_some() {
+            return;
+        }
+        self.usage_resume_polling = true;
+        let store = self.store.clone();
+        let work = cx
+            .background_executor()
+            .spawn(async move { locked(&store)?.armed_usage_resumes() });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                this.usage_resume_polling = false;
+                if this.finish_exit.is_some() {
+                    return;
+                }
+                let Ok(armed) = result else {
+                    return;
+                };
+                let resets = armed
+                    .iter()
+                    .filter_map(|e| Some((e.session_id, e.resets_at?)))
+                    .collect();
+                let mut touched_sidebar = this.armed_resets != resets;
+                this.armed_resets = resets;
+                for entry in armed {
+                    let id = entry.session_id;
+                    if this.deleting.contains(&id) || this.usage_resuming.contains(&id) {
+                        continue;
+                    }
+                    let mut resets_at = entry.resets_at;
+                    if resets_at.is_none()
+                        && let Some(center) = crate::accounts::get(cx)
+                    {
+                        let kind = Kind::from_id(&entry.provider);
+                        let mut profile = entry.account.clone();
+                        if profile.id != natsu_core::accounts::DEFAULT && profile.root.is_none() {
+                            profile = center.read(cx).profile(&profile.id);
+                        }
+                        let key = crate::accounts::Key::new(kind, profile, entry.model.as_deref());
+                        center.update(cx, |center, cx| center.refresh(key.clone(), false, cx));
+                        resets_at = center
+                            .read(cx)
+                            .usage
+                            .get(&key)
+                            .and_then(|state| state.snapshot.as_ref())
+                            .and_then(|snapshot| snapshot.exhausted_reset());
+                    }
+                    let limit = natsu_core::usage::Limit {
+                        resets_at,
+                        resume_at_reset: true,
+                    };
+                    if !limit.resume_due(now, false) {
+                        continue;
+                    }
+                    if let Some(monos) = &this.monos
+                        && monos.read(cx).is_mono_session(id)
+                    {
+                        let monos = monos.clone();
+                        if monos.update(cx, |m, cx| {
+                            m.resume_usage_for_session(id, entry.resets_at, cx)
+                        }) {
+                            touched_sidebar = true;
+                        }
+                        continue;
+                    }
+                    if let Some(view) = this.sessions.get(&id) {
+                        let chat = view.read(cx);
+                        if chat.busy
+                            || chat.usage_resume_pending()
+                            || !chat
+                                .settings
+                                .usage_limit
+                                .as_ref()
+                                .is_some_and(|l| l.resume_at_reset)
+                        {
+                            continue;
+                        }
+                    }
+                    this.usage_resuming.insert(id);
+                    let Some(view) = this.ensure_session(id, cx) else {
+                        this.usage_resuming.remove(&id);
+                        continue;
+                    };
+                    let _ = view.update(cx, |view, cx| {
+                        if entry.resets_at.is_none()
+                            && let Some(at) = resets_at
+                        {
+                            view.set_usage_reset_at(at, cx);
+                        }
+                        view.resume_usage_auto(entry.resets_at, cx)
+                    });
+                    if !view.read(cx).usage_resume_pending() {
+                        this.usage_resuming.remove(&id);
+                    }
+                    this.refresh_session_mark(id, cx);
+                    touched_sidebar = true;
+                }
+                if touched_sidebar {
+                    this.invalidate_chrome(cx);
+                    if this.workspace.sidebar_visible {
+                        this.notify_sidebar(cx);
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
     fn select_provider_account(
         &mut self,
         kind: Kind,
@@ -204,12 +316,14 @@ mod tests {
                         text: "Finish the integration".into(),
                         first: true,
                         sent_at: None,
+                        delivered: false,
                     },
                     Row {
                         role: "assistant".into(),
                         text: "The integration is partly implemented".into(),
                         first: true,
                         sent_at: None,
+                        delivered: false,
                     },
                 ];
                 if limited {
@@ -220,6 +334,7 @@ mod tests {
                         text: "rate_limit".into(),
                         first: true,
                         sent_at: None,
+                        delivered: false,
                     });
                 }
                 {
@@ -377,6 +492,126 @@ mod tests {
                 assert_eq!(view.settings.account.id, natsu_core::accounts::DEFAULT);
                 assert!(view.settings.usage_limit.is_none());
                 assert_eq!(shell.sessions.len(), count);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn shell_poll_usage_resumes_loads_and_resumes_unopened_overdue_session_once(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (window, _, _) = crate::shell::tests::window(cx);
+        let now = natsu_core::usage::now_ms();
+        let past = now - 60_000;
+        let unopened_id = window
+            .update(cx, |shell, _, _| {
+                let mut store = locked(&shell.store).unwrap();
+                let cwd = std::env::temp_dir().to_string_lossy().into_owned();
+                let mut summary = store.create("codex", &cwd).unwrap();
+                store
+                    .write_rows(
+                        summary.id,
+                        0,
+                        &[natsu_core::transcript::Row {
+                            role: "user".into(),
+                            text: "work before limit".into(),
+                            first: true,
+                            sent_at: None,
+                            delivered: true,
+                        }],
+                    )
+                    .unwrap();
+                summary.has_messages = true;
+                let settings = natsu_core::agent::Settings {
+                    usage_grant: Some(natsu_core::usage::ResumeGrant {
+                        id: "offline-grant".into(),
+                        provider: "codex".into(),
+                        account: natsu_core::accounts::DEFAULT.into(),
+                        model: None,
+                        cwd,
+                        reset: Some(past),
+                        prompt: natsu_core::usage::ResumeGrant::prompt_key(
+                            &store.load(summary.id).unwrap().rows,
+                        ),
+                    }),
+                    usage_limit: Some(natsu_core::usage::Limit {
+                        resets_at: Some(past),
+                        resume_at_reset: true,
+                    }),
+                    ..Default::default()
+                };
+                store.save_agent_settings(summary.id, &settings).unwrap();
+                let unopened_id = summary.id;
+                shell.order.push(unopened_id);
+                shell.session_summaries.insert(unopened_id, summary);
+                assert!(!shell.sessions.contains_key(&unopened_id));
+                unopened_id
+            })
+            .unwrap();
+
+        window
+            .update(cx, |shell, _, cx| {
+                // Back-to-back polls simulate overlapping startup/30s ticks.
+                shell.poll_usage_resumes_at(now, cx);
+                shell.poll_usage_resumes_at(now, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        window
+            .update(cx, |shell, _, cx| {
+                let view = shell
+                    .sessions
+                    .get(&unopened_id)
+                    .expect("shell should materialize overdue session on demand")
+                    .clone();
+                assert!(view.read(cx).settings.usage_limit.is_none());
+                assert!(!shell.usage_resuming.contains(&unopened_id));
+                assert!(
+                    locked(&shell.store)
+                        .unwrap()
+                        .setting(&format!("usage-resume:{unopened_id}:offline-grant"))
+                        .unwrap()
+                        .is_some()
+                );
+                let prompts = view
+                    .read(cx)
+                    .transcript
+                    .read(cx)
+                    .source_rows()
+                    .iter()
+                    .filter(|row| row.text.contains("Continue from where you left off."))
+                    .count();
+                assert_eq!(prompts, 1);
+
+                // A subsequent Shell poll and per-conversation tick must not duplicate.
+                shell.poll_usage_resumes_at(now, cx);
+                view.update(cx, |v, cx| v.tick_usage(cx));
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        window
+            .update(cx, |shell, _, cx| {
+                let view = &shell.sessions[&unopened_id];
+                let prompts = view
+                    .read(cx)
+                    .transcript
+                    .read(cx)
+                    .source_rows()
+                    .iter()
+                    .filter(|row| row.text.contains("Continue from where you left off."))
+                    .count();
+                assert_eq!(prompts, 1);
+                assert!(
+                    locked(&shell.store)
+                        .unwrap()
+                        .agent_settings(unopened_id)
+                        .unwrap()
+                        .unwrap()
+                        .usage_limit
+                        .is_none()
+                );
             })
             .unwrap();
     }

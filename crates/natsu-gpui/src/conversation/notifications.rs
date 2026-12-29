@@ -105,8 +105,10 @@ impl Conversation {
         }
         let allowed = !matches!(decision, Decision::Deny);
         let Some(controls) = &self.controls else {
-            self.status = tr("The provider is no longer waiting for this approval").into();
-            cx.notify();
+            self.show_notice(
+                tr("The provider is no longer waiting for this approval"),
+                cx,
+            );
             return false;
         };
         if controls
@@ -116,8 +118,10 @@ impl Conversation {
             })
             .is_err()
         {
-            self.status = tr("The provider is no longer waiting for this approval").into();
-            cx.notify();
+            self.show_notice(
+                tr("The provider is no longer waiting for this approval"),
+                cx,
+            );
             return false;
         }
         self.approvals.remove(index);

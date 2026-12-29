@@ -3,7 +3,7 @@
 //! CommitDiff.tsx load their files four at a time off the UI thread and
 //! build each diff there too; the view only lays out rows.
 use crate::{
-    diff_view::{DiffEvent, DiffFile, DiffView},
+    diff_view::{DiffEvent, DiffFile, DiffView, DraftKey, DraftOwner},
     file_editor::{FileEditor, FileEvent},
     git_status::{GitChanged, ProjectGit},
     pane_motion::PaneReveal,
@@ -262,6 +262,8 @@ impl ReviewCache {
 
 pub(crate) struct ReviewPane {
     git: Entity<ProjectGit>,
+    /// The chat or Mono that gets the comments written here.
+    owner: Option<DraftOwner>,
     focus: FocusHandle,
     /// Bodies replaced before the next paint may still own keyboard focus.
     retiring_focus: Vec<FocusHandle>,
@@ -381,6 +383,7 @@ impl ReviewPane {
         ];
         let mut this = Self {
             git,
+            owner: None,
             focus: cx.focus_handle(),
             retiring_focus: Vec::new(),
             state: ReviewState {
@@ -412,11 +415,45 @@ impl ReviewPane {
         this.state.active = this.state.active.min(this.sources.len().saturating_sub(1));
         this
     }
+    /// Comments queued here belong to `owner`, also while the diff is closed.
+    pub(crate) fn owned_by(&mut self, owner: DraftOwner, cx: &mut Context<Self>) {
+        self.owner = Some(owner);
+        for source in &self.sources {
+            let key = self.draft_key(&source.tab);
+            source
+                .view
+                .update(cx, |view, cx| view.set_draft_key(key, cx));
+        }
+    }
+    /// One queue per owner and diff; the file a tab was opened on is not part
+    /// of it, since every tab lists all files.
+    fn draft_key(&self, tab: &ReviewTab) -> Option<DraftKey> {
+        let source = match tab {
+            ReviewTab::File { .. } => return None,
+            ReviewTab::Changes { cwd, staged, .. } => format!("changes:{staged:?}:{cwd}"),
+            ReviewTab::Commit { cwd, sha, .. } => format!("commit:{sha}:{cwd}"),
+            ReviewTab::Session { cwd, session, .. } => format!("session:{session}:{cwd}"),
+        };
+        Some(DraftKey {
+            owner: self.owner.clone()?,
+            source,
+        })
+    }
+    /// Keeps a closed diff for whoever opens it next, without its comments.
+    fn remember(&self, source: &Source, cx: &mut Context<Self>) {
+        source
+            .view
+            .update(cx, |view, cx| view.set_draft_key(None, cx));
+        self.git
+            .update(cx, |git, _| git.review_cache.remember(source));
+    }
     fn source(&mut self, tab: ReviewTab, cx: &mut Context<Self>) -> Source {
         let cached = self.git.update(cx, |git, _| git.review_cache.take(&tab));
         let view = cached
             .as_ref()
             .map_or_else(|| cx.new(DiffView::new), |s| s.view.clone());
+        let key = self.draft_key(&tab);
+        view.update(cx, |view, cx| view.set_draft_key(key, cx));
         let events = cx.subscribe(&view, |this, view, event: &DiffEvent, cx| {
             let Some(ix) = this.sources.iter().position(|s| s.view == view) else {
                 return;
@@ -428,19 +465,23 @@ impl ReviewPane {
                 .try_global::<crate::settings::Preferences>()
                 .is_none_or(|p| p.diff_view == "editor");
         let editor_path = match &tab {
-            ReviewTab::File { path, .. } => Some((path, false)),
+            ReviewTab::File { cwd, path } => Some((cwd, path, false)),
             ReviewTab::Changes {
-                path: Some(path), ..
-            } => Some((path, true)),
+                cwd,
+                path: Some(path),
+                ..
+            } => Some((cwd, path, true)),
             _ => None,
         };
-        let editor = if let Some((path, show_diff)) = editor_path {
+        let editor = if let Some((cwd, path, show_diff)) = editor_path {
             Some(cx.new(|cx| {
-                let mut editor = if self.deferred || !editor_mode {
-                    FileEditor::new_deferred(path.clone(), self.git.clone(), cx)
-                } else {
-                    FileEditor::new(path.clone(), self.git.clone(), cx)
-                };
+                let mut editor = FileEditor::in_checkout(
+                    path.clone(),
+                    cwd.clone(),
+                    self.git.clone(),
+                    self.deferred || !editor_mode,
+                    cx,
+                );
                 editor.show_diff = show_diff;
                 editor
             }))
@@ -509,7 +550,16 @@ impl ReviewPane {
                     ReviewTab::Changes { staged: b, .. }
                 ) if a == b
             ) && matches!(tab, ReviewTab::Changes { .. } | ReviewTab::Session { .. });
+            if let ReviewTab::File { cwd, .. } = &tab
+                && let Some(editor) = &self.sources[ix].editor
+            {
+                editor.update(cx, |e, cx| e.set_checkout(cwd, cx));
+            }
             self.sources[ix].tab = tab;
+            let key = self.draft_key(&self.sources[ix].tab);
+            self.sources[ix]
+                .view
+                .update(cx, |view, cx| view.rename_draft_key(key, cx));
             if reload {
                 self.sources[ix].cancel();
                 self.sources[ix].files = None;
@@ -608,8 +658,7 @@ impl ReviewPane {
         }
         let mut removed = self.sources.remove(ix);
         removed.cancel();
-        self.git
-            .update(cx, |git, _| git.review_cache.remember(&removed));
+        self.remember(&removed, cx);
         if self.state.active >= ix && self.state.active > 0 {
             self.state.active -= 1;
         }
@@ -638,10 +687,9 @@ impl ReviewPane {
             self.remember_body_focus(cx);
         }
         let source = self.sources.remove(keep);
-        for mut removed in self.sources.drain(..) {
+        for mut removed in std::mem::take(&mut self.sources) {
             removed.cancel();
-            self.git
-                .update(cx, |git, _| git.review_cache.remember(&removed));
+            self.remember(&removed, cx);
         }
         self.sources.push(source);
         self.state.active = 0;
@@ -738,6 +786,14 @@ impl ReviewPane {
         self.sources
             .get(self.state.active)
             .and_then(|s| s.editor.clone())
+    }
+    /// The active diff, once its files are loaded.
+    #[cfg(test)]
+    pub(crate) fn loaded_diff(&self) -> Option<Entity<DiffView>> {
+        self.sources
+            .get(self.state.active)
+            .filter(|s| s.files.is_some())
+            .map(|s| s.view.clone())
     }
     pub(crate) fn navigate_file(&mut self, line: usize, column: usize, cx: &mut Context<Self>) {
         if let Some(editor) = self
@@ -926,8 +982,9 @@ impl ReviewPane {
             if let Some(editor) = &source.editor {
                 editor.update(cx, |editor, cx| editor.set_visible(false, cx));
             }
-            self.git
-                .update(cx, |git, _| git.review_cache.remember(source));
+        }
+        for source in &self.sources {
+            self.remember(source, cx);
         }
     }
     /// Focus and Git changes reread the working tree; commits never change.
@@ -2299,6 +2356,57 @@ mod tests {
             assert_eq!(source.loaded["unstaged:a.txt"].diff.current, "edit2\n");
             assert!(Arc::ptr_eq(&b, &source.loaded["unstaged:b.txt"]));
             assert!(source.loaded.contains_key("unstaged:new.txt"));
+        });
+    }
+
+    #[gpui::test]
+    fn comments_stay_with_their_chat_when_a_closed_diff_is_reused(cx: &mut gpui::TestAppContext) {
+        let repo = Repo::new();
+        let cwd = repo.cwd();
+        let git = cx.new(|cx| ProjectGit::new(cwd.clone(), cx));
+        cx.run_until_parked();
+        let tab = |staged| ReviewTab::Changes {
+            cwd: cwd.clone(),
+            path: None,
+            staged,
+        };
+        let open = |owner: DraftOwner, staged, cx: &mut gpui::TestAppContext| {
+            let pane = cx.new(|cx| {
+                let mut pane = ReviewPane::new(git.clone(), Default::default(), cx);
+                pane.owned_by(owner, cx);
+                pane
+            });
+            pane.update(cx, |pane, cx| {
+                pane.open(tab(staged), cx);
+                pane.set_visible(true, cx);
+            });
+            cx.run_until_parked();
+            pane
+        };
+        let view = |pane: &Entity<ReviewPane>, cx: &mut gpui::TestAppContext| {
+            pane.read_with(cx, |pane, _| pane.sources[0].view.clone())
+        };
+        let a = open(DraftOwner::Session(1), None, cx);
+        let shown = view(&a, cx);
+        shown.update(cx, |view, _| view.queue_for_test("for chat A"));
+        a.update(cx, |pane, cx| pane.cache_closed(cx));
+        drop(a);
+        // Chat B and a Mono get the same view back, without A's comments.
+        for owner in [DraftOwner::Session(2), DraftOwner::Mono("m".into())] {
+            let b = open(owner, None, cx);
+            assert_eq!(shown, view(&b, cx), "the closed view is reused");
+            shown.read_with(cx, |view, _| assert!(view.queued_for_test().is_empty()));
+            b.update(cx, |pane, cx| pane.cache_closed(cx));
+        }
+        // The staged side of the same diff has a queue of its own.
+        let staged = open(DraftOwner::Session(1), Some(true), cx);
+        view(&staged, cx).read_with(cx, |view, _| assert!(view.queued_for_test().is_empty()));
+        // Two panes at once: B's stays empty while A's shows its comments.
+        let b = open(DraftOwner::Session(2), None, cx);
+        let a = open(DraftOwner::Session(1), None, cx);
+        view(&b, cx).read_with(cx, |view, _| assert!(view.queued_for_test().is_empty()));
+        view(&a, cx).read_with(cx, |view, _| {
+            assert_eq!(view.queued_for_test(), ["for chat A"]);
         });
     }
 

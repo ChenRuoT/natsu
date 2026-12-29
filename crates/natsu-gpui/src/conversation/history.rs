@@ -158,7 +158,10 @@ impl Conversation {
                         this.pump_follow_ups(cx);
                         this.mono_flush_external(cx);
                     }
-                    Err(error) => this.status = error,
+                    Err(error) => {
+                        this.usage_resume_pending = false;
+                        this.status = error;
+                    }
                 }
                 cx.emit(SessionChanged);
                 cx.notify();
@@ -247,6 +250,7 @@ mod tests {
                         text: "Saved answer".into(),
                         first: true,
                         sent_at: None,
+                        delivered: false,
                     }],
                     cx,
                 );
@@ -345,6 +349,7 @@ mod tests {
                         text: "Restored history".into(),
                         first: true,
                         sent_at: None,
+                        delivered: false,
                     }],
                     cx,
                 )

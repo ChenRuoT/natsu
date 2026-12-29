@@ -220,8 +220,13 @@ pub(crate) struct Explorer {
 fn parent_of(path: &str) -> String {
     files::parent_path(path)
 }
-fn basename(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
+fn basename(path: &str) -> String {
+    let leaf = files::leaf_name(path);
+    if leaf.is_empty() {
+        path.to_owned()
+    } else {
+        leaf
+    }
 }
 
 pub(crate) struct OpenFile(pub String);
@@ -489,7 +494,10 @@ impl Explorer {
         let value = self.name_input.read(cx).content.to_string();
         let siblings = match self.naming.as_ref()? {
             NameMode::Create { parent, .. } => self.siblings(parent, None),
-            NameMode::Rename { path, .. } => self.siblings(&parent_of(path), Some(basename(path))),
+            NameMode::Rename { path, .. } => {
+                let name = basename(path);
+                self.siblings(&parent_of(path), Some(&name))
+            }
         };
         files::validate_file_name(&value, &siblings)
     }
@@ -675,7 +683,7 @@ impl Explorer {
         }
         self.menu = None;
         let is_dir = self.is_dir_at(&path);
-        let name = basename(&path).to_owned();
+        let name = basename(&path);
         self.selected = Some(path.clone());
         self.begin_name(NameMode::Rename { path, is_dir }, name.clone(), window, cx);
         // Files select their stem, folders the whole name.
@@ -873,7 +881,7 @@ impl Explorer {
             return;
         }
         let is_dir = self.is_dir_at(&path);
-        let label = basename(&path).to_owned();
+        let label = basename(&path);
         let answer = window.prompt(
             PromptLevel::Critical,
             &if is_dir {
@@ -1508,7 +1516,7 @@ impl Render for Explorer {
                 .into_any_element();
         }
         let root_open = self.expanded.contains(&self.cwd);
-        let name: SharedString = basename(&self.cwd).to_uppercase().into();
+        let name: SharedString = basename(&self.cwd).into();
         let root_selected = self.drag_over.as_deref() == Some(self.cwd.as_str());
         let focused = self.focus.contains_focused(window, cx);
         let entity = cx.entity();
@@ -1793,6 +1801,15 @@ mod changed_range_tests {
         assert_eq!(changed_range(&old, &new), (1, 4, 2));
         assert_eq!(changed_range(&old, &old), (5, 5, 5));
         assert_eq!(changed_range::<i32>(&[], &[1]), (0, 0, 1));
+    }
+
+    #[test]
+    fn basename_extracts_leaf_name_for_windows_and_unix_paths_without_altering_case() {
+        assert_eq!(super::basename(r"D:\Work\photo-index"), "photo-index");
+        assert_eq!(super::basename(r"C:\Users\dev\my-project\"), "my-project");
+        assert_eq!(super::basename(r"C:\"), "C:");
+        assert_eq!(super::basename("/Users/me/iOS-app"), "iOS-app");
+        assert_eq!(super::basename("/"), "/");
     }
 }
 

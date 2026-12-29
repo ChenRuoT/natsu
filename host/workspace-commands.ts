@@ -39,9 +39,14 @@ import {
   createHostPath,
   existingPath,
   hostFileDiff,
+  hostFileDiffVersions,
   hostGitAction,
+  hostGitBranch,
+  hostGitDiffStats,
   hostGitIndex,
+  hostGitRemoteDefaultBranch,
   indexHostFiles,
+  isInsideWorkTree,
   listHostFiles,
   searchHostContent,
   workspacePath,
@@ -70,6 +75,7 @@ export const WORKSPACE_COMMANDS = [
   "git_diff_files",
   "git_diff_stats",
   "git_file_diff",
+  "git_file_diff_versions",
   "git_stage_contents",
   "git_stage_file",
   "git_unstage_file",
@@ -106,6 +112,7 @@ const MAX_TEXT_FILE = 1024 * 1024;
 const MAX_PREVIEW_FILE = 10 * 1024 * 1024;
 const MAX_STAT_FILES = 64;
 const ROOTS_TTL_MS = 5_000;
+const MAX_ROOT_REFRESH_CONCURRENCY = 4;
 
 const slashed = (path: string) => path.replace(/\\/g, "/");
 const joined = (parent: string, name: string) =>
@@ -117,11 +124,40 @@ type Located = { root: string; relative: string };
 
 export class WorkspaceCommands {
   private roots = new Map<string, { at: number; roots: string[] }>();
+  private rootsInFlight = new Map<
+    string,
+    { generation: number; promise: Promise<string[]> }
+  >();
   private rootsGeneration = 0;
+  private activeRootRefreshes = 0;
+  private pendingRootRefreshes: Array<() => void> = [];
 
   invalidateRoots(): void {
     this.rootsGeneration++;
     this.roots.clear();
+    this.rootsInFlight.clear();
+  }
+
+  private runRootRefresh<T>(task: () => Promise<T>): Promise<T> {
+    const start = () => {
+      this.activeRootRefreshes++;
+      let result: Promise<T>;
+      try {
+        result = task();
+      } catch (error) {
+        result = Promise.reject(error);
+      }
+      return result.finally(() => {
+        this.activeRootRefreshes--;
+        this.pendingRootRefreshes.shift()?.();
+      });
+    };
+    if (this.activeRootRefreshes < MAX_ROOT_REFRESH_CONCURRENCY) return start();
+    return new Promise<T>((resolve, reject) => {
+      this.pendingRootRefreshes.push(() => {
+        start().then(resolve, reject);
+      });
+    });
   }
 
   constructor(
@@ -168,13 +204,11 @@ export class WorkspaceCommands {
       case "git_diff_files":
         return this.gitIndex(input.cwd);
       case "git_diff_stats":
-        return this.gitIndex(input.cwd).then((index) => ({
-          files: index.files.length,
-          additions: index.additions,
-          deletions: index.deletions,
-        }));
+        return this.gitDiffStats(input.cwd);
       case "git_file_diff":
         return this.gitFileDiff(input.cwd, input.relative, input.staged);
+      case "git_file_diff_versions":
+        return this.gitFileDiffVersions(input.cwd, input.head, input.files);
       case "git_stage_contents":
         return this.gitAction(
           input.cwd,
@@ -262,25 +296,42 @@ export class WorkspaceCommands {
   /** The project folders and worktrees files may be read and written in. */
   private async allowedRoots(): Promise<string[]> {
     const generation = this.rootsGeneration;
+    const projects = this.store.projects();
+    const groups = await Promise.all(
+      projects.map((project) => {
+        const cached = this.roots.get(project.cwd);
+        if (cached && Date.now() - cached.at < ROOTS_TTL_MS) {
+          return cached.roots;
+        }
+        const inFlight = this.rootsInFlight.get(project.cwd);
+        if (inFlight && inFlight.generation === generation) {
+          return inFlight.promise;
+        }
+        const promise = this.runRootRefresh(() =>
+          hostWorktrees(project.cwd)
+            .then((listed) => [
+              project.cwd,
+              ...listed.worktrees
+                .filter((tree) => !tree.missing && tree.path !== project.cwd)
+                .map((tree) => tree.path),
+            ])
+            .catch(() => [project.cwd]),
+        )
+          .then((roots) => {
+            if (generation === this.rootsGeneration)
+              this.roots.set(project.cwd, { at: Date.now(), roots });
+            return roots;
+          })
+          .finally(() => {
+            if (this.rootsInFlight.get(project.cwd)?.promise === promise)
+              this.rootsInFlight.delete(project.cwd);
+          });
+        this.rootsInFlight.set(project.cwd, { generation, promise });
+        return promise;
+      }),
+    );
     const out: string[] = [];
-    for (const project of this.store.projects()) {
-      const cached = this.roots.get(project.cwd);
-      if (cached && Date.now() - cached.at < ROOTS_TTL_MS) {
-        out.push(...cached.roots);
-        continue;
-      }
-      const roots = await hostWorktrees(project.cwd)
-        .then((listed) => [
-          project.cwd,
-          ...listed.worktrees
-            .filter((tree) => !tree.missing && tree.path !== project.cwd)
-            .map((tree) => tree.path),
-        ])
-        .catch(() => [project.cwd]);
-      if (generation === this.rootsGeneration)
-        this.roots.set(project.cwd, { at: Date.now(), roots });
-      out.push(...roots);
-    }
+    for (const roots of groups) out.push(...roots);
     return out;
   }
 
@@ -545,8 +596,20 @@ export class WorkspaceCommands {
     return hostGitIndex(await this.gitRoot(input));
   }
 
+  private async gitDiffStats(input: unknown) {
+    return hostGitDiffStats(await this.gitRoot(input));
+  }
+
   private async gitFileDiff(cwd: unknown, relative: unknown, staged: unknown) {
     return hostFileDiff(await this.gitRoot(cwd), relative, staged === true);
+  }
+
+  private async gitFileDiffVersions(
+    cwd: unknown,
+    head: unknown,
+    files: unknown,
+  ) {
+    return hostFileDiffVersions(await this.gitRoot(cwd), head, files);
   }
 
   private async gitAction(
@@ -832,21 +895,31 @@ export class WorkspaceCommands {
     const count = Number.isSafeInteger(limit)
       ? Math.min(500, Math.max(1, Number(limit)))
       : 200;
-    const [head, upstream, index, remoteNames] = await Promise.all([
-      this.gitCommand(cwd, ["rev-parse", "--verify", "HEAD"]).catch(() => ""),
-      this.gitCommand(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]).catch(
-        () => "",
-      ),
-      this.gitIndex(cwd),
-      this.gitCommand(cwd, ["remote"]).catch(() => ""),
-    ]);
+    const root = await this.gitRoot(cwd);
+    const [head, upstream, { defaultBranch, remote }, remoteNames] =
+      await Promise.all([
+        this.gitCommand(root, ["rev-parse", "--verify", "HEAD"]).catch(
+          () => "",
+        ),
+        this.gitCommand(root, [
+          "rev-parse",
+          "--abbrev-ref",
+          "@{upstream}",
+        ]).catch(() => ""),
+        hostGitRemoteDefaultBranch(root),
+        this.gitCommand(root, ["remote"]).catch(() => ""),
+      ]);
     const headSha = head.trim() || null;
-    if (!headSha) return { head: null, commits: [] };
+    if (!headSha) {
+      // No commits yet, or not a repository; one Git cannot read throws here.
+      await isInsideWorkTree(root);
+      return { head: null, commits: [] };
+    }
     const tips = ["HEAD"];
     if (upstream.trim()) tips.push("@{upstream}");
-    if (index.defaultBranch && index.remote) {
-      const defaultRef = `refs/remotes/origin/${index.defaultBranch}`;
-      const exists = await this.gitCommand(cwd, [
+    if (defaultBranch && remote) {
+      const defaultRef = `refs/remotes/origin/${defaultBranch}`;
+      const exists = await this.gitCommand(root, [
         "rev-parse",
         "--verify",
         defaultRef,
@@ -854,9 +927,9 @@ export class WorkspaceCommands {
         () => true,
         () => false,
       );
-      if (exists) tips.push(`origin/${index.defaultBranch}`);
+      if (exists) tips.push(`origin/${defaultBranch}`);
     }
-    const output = await this.gitCommand(cwd, [
+    const output = await this.gitCommand(root, [
       "log",
       "--topo-order",
       "--decorate=short",
@@ -1042,8 +1115,8 @@ export class WorkspaceCommands {
         );
         await run(["read-tree", hasHead ? "HEAD" : "--empty"]);
         await run(["add", "-A", "--", ...selected]);
-        const [index, summary, patch] = await Promise.all([
-          this.gitIndex(root),
+        const [branch, summary, patch] = await Promise.all([
+          hostGitBranch(root),
           run(["diff", "--cached", "--stat", "--no-renames"]),
           run([
             "diff",
@@ -1053,23 +1126,36 @@ export class WorkspaceCommands {
             "--no-renames",
           ]),
         ]);
-        return { branch: index.branch, summary, patch };
+        return { branch, summary, patch };
       } finally {
         await rm(directory, { recursive: true, force: true });
       }
     }
-    const [index, summary, patch] = await Promise.all([
-      this.gitIndex(cwd),
-      this.gitCommand(cwd, ["diff", "--cached", "--stat"]),
-      this.gitCommand(cwd, ["diff", "--cached", "--no-ext-diff"]),
+    const root = await this.gitRoot(cwd);
+    const [branch, summary, patch] = await Promise.all([
+      hostGitBranch(root),
+      this.gitCommand(root, ["diff", "--cached", "--stat"]),
+      this.gitCommand(root, ["diff", "--cached", "--no-ext-diff"]),
     ]);
-    return { branch: index.branch, summary, patch };
+    return { branch, summary, patch };
   }
 
   private async gitRangeContext(cwd: unknown, onto?: unknown) {
-    const index = await this.gitIndex(cwd);
-    const target = onto ?? index.defaultBranch;
-    if (!target) throw new Error("Default branch is unknown");
+    const root = await this.gitRoot(cwd);
+    const [branch, target] =
+      onto != null
+        ? [await hostGitBranch(root), onto]
+        : await Promise.all([
+            hostGitBranch(root),
+            hostGitRemoteDefaultBranch(root).then(
+              ({ defaultBranch }) => defaultBranch,
+            ),
+          ]);
+    if (!target) {
+      // Report a repository Git cannot read as that, not as a missing branch.
+      await isInsideWorkTree(root);
+      throw new Error("Default branch is unknown");
+    }
     if (
       typeof target !== "string" ||
       !/^[^-\s][^\s]*$/.test(target) ||
@@ -1077,11 +1163,11 @@ export class WorkspaceCommands {
     )
       throw new Error("Invalid base branch");
     const base = `origin/${target}`;
-    const head = index.branch ?? "HEAD";
+    const head = branch ?? "HEAD";
     const [commitSummary, diffSummary, diffPatch] = await Promise.all([
-      this.gitCommand(cwd, ["log", "--oneline", `${base}..HEAD`]),
-      this.gitCommand(cwd, ["diff", "--stat", `${base}...HEAD`]),
-      this.gitCommand(cwd, ["diff", "--no-ext-diff", `${base}...HEAD`]),
+      this.gitCommand(root, ["log", "--oneline", `${base}..HEAD`]),
+      this.gitCommand(root, ["diff", "--stat", `${base}...HEAD`]),
+      this.gitCommand(root, ["diff", "--no-ext-diff", `${base}...HEAD`]),
     ]);
     return { base: target, head, commitSummary, diffSummary, diffPatch };
   }

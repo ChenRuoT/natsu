@@ -455,7 +455,9 @@ impl Shell {
             if this.menu.is_none()
                 && let Some(view) = this.workspace.active.and_then(|id| this.sessions.get(&id))
             {
-                view.update(cx, |v, cx| v.stop_if_busy(cx));
+                view.update(cx, |v, cx| {
+                    v.stop_if_responding(natsu_core::agent::StopReason::Escape, cx)
+                });
             }
             this.close_menu(cx);
             this.tab_drag = None;

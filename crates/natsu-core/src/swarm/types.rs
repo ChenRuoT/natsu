@@ -284,6 +284,8 @@ pub struct SwarmRun {
     pub announced: Vec<String>,
     #[serde(default)]
     pub started_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
     /// The Natsu executable the lead's control client runs.
     #[serde(default)]
     pub cli: String,
@@ -423,5 +425,26 @@ mod receipts {
             }
         }
         deserializer.deserialize_any(Ordered)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ended_at_is_optional_and_skipped_when_none() {
+        let legacy = r#"{"version":1,"id":"run-1","leadId":"lead-1","status":"finished","members":[],"posts":[],"startedAt":1000}"#;
+        let run = SwarmRun::parse(legacy).unwrap();
+        assert_eq!(run.ended_at, None);
+        let serialized = run.to_json();
+        assert!(!serialized.contains("endedAt"));
+
+        let mut ended = run;
+        ended.ended_at = Some(4600);
+        let with_end = ended.to_json();
+        assert!(with_end.contains(r#""endedAt":4600"#));
+        let reparsed = SwarmRun::parse(&with_end).unwrap();
+        assert_eq!(reparsed.ended_at, Some(4600));
     }
 }

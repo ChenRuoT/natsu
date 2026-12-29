@@ -2,6 +2,8 @@
 // The desktop renders the same text with remark; this keeps the phone free of
 // a parser dependency while reading headings, lists, code and emphasis alike.
 
+import { closeOpenMarkers } from "./wordReveal";
+
 export type Inline =
   /** `word`: the place of its first word in the reply, set by numberWords. */
   | { type: "text"; text: string; word?: number }
@@ -19,6 +21,20 @@ export type MarkdownBlock =
   | { type: "quote"; children: MarkdownBlock[] }
   | { type: "table"; rows: Inline[][][] }
   | { type: "rule" };
+
+export type IncrementalMarkdownState = {
+  source: string;
+  streaming: boolean;
+  committedSource: string;
+  /** committedSource and the whole line after it, which decided where the last committed block ends. */
+  committedThrough: string;
+  committedBlocks: MarkdownBlock[];
+  committedRanges: [number, number][];
+  committedWordCount: number;
+  blocks: MarkdownBlock[];
+  ranges: [number, number][];
+  count: number;
+};
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([\w+-]*)/;
 const HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -38,11 +54,14 @@ export function splitWords(text: string): string[] {
  * one render to the next and only new words fade. Links and code are read
  * whole and appear as they are, as on desktop.
  */
-export function numberWords(blocks: MarkdownBlock[]): {
+export function numberWords(
+  blocks: MarkdownBlock[],
+  startOffset = 0,
+): {
   count: number;
   ranges: [number, number][];
 } {
-  let count = 0;
+  let count = startOffset;
   const inline = (nodes: Inline[]) => {
     for (const node of nodes) {
       if (node.type === "text") {
@@ -81,8 +100,152 @@ export function parseMarkdown(source: string): MarkdownBlock[] {
   return parseBlocks(source.replace(/\r\n?/g, "\n").split("\n"));
 }
 
+type LineSplit = {
+  lines: string[];
+  lineStarts: number[];
+  hasIncompleteTrailingCR: boolean;
+};
+
+function splitLinesWithOffsets(source: string): LineSplit {
+  const lines: string[] = [];
+  const lineStarts: number[] = [0];
+  let start = 0;
+  for (let i = 0; i < source.length; i++) {
+    const code = source.charCodeAt(i);
+    if (code === 10) {
+      lines.push(source.slice(start, i));
+      start = i + 1;
+      lineStarts.push(start);
+    } else if (code === 13) {
+      lines.push(source.slice(start, i));
+      if (i + 1 < source.length && source.charCodeAt(i + 1) === 10) i += 1;
+      start = i + 1;
+      lineStarts.push(start);
+    }
+  }
+  lines.push(source.slice(start));
+  return {
+    lines,
+    lineStarts,
+    hasIncompleteTrailingCR: source.length > 0 && source.charCodeAt(source.length - 1) === 13,
+  };
+}
+
+type BlockSpan = {
+  block: MarkdownBlock;
+  startLine: number;
+};
+
+/**
+ * Incrementally parses streaming Markdown by committing finalized prefix blocks
+ * once a following block's first line has ended with a complete newline.
+ * Committed blocks keep their exact object references and word ranges.
+ */
+export function parseMarkdownIncremental(
+  previousState: IncrementalMarkdownState | null,
+  source: string,
+  streaming: boolean,
+): IncrementalMarkdownState {
+  if (previousState && previousState.source === source && previousState.streaming === streaming) {
+    return previousState;
+  }
+
+  const canReusePrefix =
+    previousState !== null &&
+    previousState.committedSource.length > 0 &&
+    source.startsWith(previousState.committedThrough);
+
+  if (!streaming && !canReusePrefix) {
+    const blocks = parseMarkdown(source);
+    const { count, ranges } = numberWords(blocks, 0);
+    return {
+      source,
+      streaming,
+      committedSource: "",
+      committedThrough: "",
+      committedBlocks: [],
+      committedRanges: [],
+      committedWordCount: 0,
+      blocks,
+      ranges,
+      count,
+    };
+  }
+
+  const baseCommittedSource = canReusePrefix ? previousState.committedSource : "";
+  const baseCommittedBlocks = canReusePrefix ? previousState.committedBlocks : [];
+  const baseCommittedRanges = canReusePrefix ? previousState.committedRanges : [];
+  const baseCommittedWordCount = canReusePrefix ? previousState.committedWordCount : 0;
+
+  const tailSource = canReusePrefix ? source.slice(baseCommittedSource.length) : source;
+  const rawSplit = splitLinesWithOffsets(tailSource);
+
+  let parseLines = rawSplit.lines;
+  if (streaming) {
+    const normalizedTail = tailSource.includes("\r") ? rawSplit.lines.join("\n") : tailSource;
+    const closedTail = closeOpenMarkers(normalizedTail);
+    if (closedTail !== normalizedTail) {
+      parseLines = closedTail.split("\n");
+    }
+  }
+
+  const tailSpans = parseBlocksWithSpans(parseLines);
+  const tailBlocks = tailSpans.map((span) => span.block);
+  const tailNumbered = numberWords(tailBlocks, baseCommittedWordCount);
+
+  let commitCount = 0;
+  if (tailSpans.length >= 2) {
+    const lastStart = tailSpans[tailSpans.length - 1].startLine;
+    const lastStartComplete =
+      lastStart < rawSplit.lines.length - 1 &&
+      !(rawSplit.hasIncompleteTrailingCR && lastStart === rawSplit.lines.length - 2);
+    commitCount = lastStartComplete ? tailSpans.length - 1 : tailSpans.length - 2;
+  }
+
+  let committedSource = baseCommittedSource;
+  let committedThrough = canReusePrefix ? previousState.committedThrough : "";
+  let committedBlocks = baseCommittedBlocks;
+  let committedRanges = baseCommittedRanges;
+  let committedWordCount = baseCommittedWordCount;
+
+  if (commitCount > 0) {
+    const commitBoundaryLine = tailSpans[commitCount].startLine;
+    const commitBoundaryOffset = rawSplit.lineStarts[commitBoundaryLine];
+    committedSource = baseCommittedSource + tailSource.slice(0, commitBoundaryOffset);
+    committedThrough =
+      baseCommittedSource + tailSource.slice(0, rawSplit.lineStarts[commitBoundaryLine + 1]);
+    committedBlocks = [...baseCommittedBlocks, ...tailBlocks.slice(0, commitCount)];
+    committedRanges = [...baseCommittedRanges, ...tailNumbered.ranges.slice(0, commitCount)];
+    committedWordCount = tailNumbered.ranges[commitCount - 1][1];
+  }
+
+  const blocks =
+    baseCommittedBlocks.length > 0 ? [...baseCommittedBlocks, ...tailBlocks] : tailBlocks;
+  const ranges =
+    baseCommittedRanges.length > 0
+      ? [...baseCommittedRanges, ...tailNumbered.ranges]
+      : tailNumbered.ranges;
+
+  return {
+    source,
+    streaming,
+    committedSource,
+    committedThrough,
+    committedBlocks,
+    committedRanges,
+    committedWordCount,
+    blocks,
+    ranges,
+    count: tailNumbered.count,
+  };
+}
+
 function parseBlocks(lines: string[]): MarkdownBlock[] {
-  const blocks: MarkdownBlock[] = [];
+  return parseBlocksWithSpans(lines).map((span) => span.block);
+}
+
+function parseBlocksWithSpans(lines: string[]): BlockSpan[] {
+  const blocks: BlockSpan[] = [];
   let index = 0;
   while (index < lines.length) {
     const line = lines[index];
@@ -90,6 +253,8 @@ function parseBlocks(lines: string[]): MarkdownBlock[] {
       index += 1;
       continue;
     }
+
+    const startLine = index;
 
     const fence = FENCE.exec(line);
     if (fence) {
@@ -102,23 +267,26 @@ function parseBlocks(lines: string[]): MarkdownBlock[] {
         index += 1;
       }
       index += 1;
-      blocks.push({ type: "code", lang: fence[2], text: body.join("\n") });
+      blocks.push({ startLine, block: { type: "code", lang: fence[2], text: body.join("\n") } });
       continue;
     }
 
     const heading = HEADING.exec(line);
     if (heading) {
       blocks.push({
-        type: "heading",
-        level: heading[1].length,
-        inline: parseInline(heading[2]),
+        startLine,
+        block: {
+          type: "heading",
+          level: heading[1].length,
+          inline: parseInline(heading[2]),
+        },
       });
       index += 1;
       continue;
     }
 
     if (RULE.test(line)) {
-      blocks.push({ type: "rule" });
+      blocks.push({ startLine, block: { type: "rule" } });
       index += 1;
       continue;
     }
@@ -130,7 +298,7 @@ function parseBlocks(lines: string[]): MarkdownBlock[] {
         body.push(quoted ? quoted[1] : lines[index]);
         index += 1;
       }
-      blocks.push({ type: "quote", children: parseBlocks(body) });
+      blocks.push({ startLine, block: { type: "quote", children: parseBlocks(body) } });
       continue;
     }
 
@@ -141,14 +309,14 @@ function parseBlocks(lines: string[]): MarkdownBlock[] {
         rows.push(cells(lines[index]));
         index += 1;
       }
-      blocks.push({ type: "table", rows });
+      blocks.push({ startLine, block: { type: "table", rows } });
       continue;
     }
 
     const item = ITEM.exec(line);
     if (item) {
       const [list, next] = parseList(lines, index);
-      blocks.push(list);
+      blocks.push({ startLine, block: list });
       index = next;
       continue;
     }
@@ -165,7 +333,10 @@ function parseBlocks(lines: string[]): MarkdownBlock[] {
       paragraph.push(lines[index].trim());
       index += 1;
     }
-    blocks.push({ type: "paragraph", inline: parseInline(paragraph.join("\n")) });
+    blocks.push({
+      startLine,
+      block: { type: "paragraph", inline: parseInline(paragraph.join("\n")) },
+    });
   }
   return blocks;
 }

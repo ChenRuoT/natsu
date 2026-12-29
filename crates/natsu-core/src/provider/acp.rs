@@ -122,7 +122,7 @@ pub(super) fn configure(command: &mut Command, request: &Request) -> Result<(), 
 }
 
 impl Protocol {
-    /// The native visual tools, plus a Mono's app tool.
+    /// Per-turn visual and workspace tools, or a Mono's own app tool.
     fn mcp_servers(&self) -> Value {
         // dsh takes no client-supplied MCP servers over ACP.
         if self.request.kind == Kind::Dsh {
@@ -130,6 +130,11 @@ impl Protocol {
         }
         let settings = &self.request.settings;
         let mut servers = crate::visual_bridge::acp_servers(&settings.environment);
+        if !settings.text_only {
+            if let Some(workspace) = crate::workspace_bridge::acp(&settings.environment) {
+                servers.as_array_mut().unwrap().push(workspace);
+            }
+        }
         if let (Some(list), Some(app)) = (
             servers.as_array_mut(),
             crate::mono::bridge::acp_server(settings.mono.as_ref(), &settings.environment),
@@ -1736,7 +1741,8 @@ pub(super) fn respond(
         | Decision::KeepOpen
         | Decision::Answer(_)
         | Decision::Steer(_)
-        | Decision::Note(_) => ["reject_once", "reject_always"],
+        | Decision::Note(_)
+        | Decision::StopTask(_) => ["reject_once", "reject_always"],
     };
     let options: Vec<_> = request["options"]
         .as_array()

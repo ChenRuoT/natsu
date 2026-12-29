@@ -24,12 +24,12 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    AnyElement, Context, EventEmitter, Render, Role, SharedString, Subscription, Task, Window, div,
-    prelude::*, px,
+    AnyElement, Context, Entity, EventEmitter, Hsla, Live, Render, Role, SharedString,
+    Subscription, Task, Window, div, prelude::*, px,
 };
 use natsu_core::{
     accounts as core_accounts,
-    i18n::{locale, tr, tr_fmt},
+    i18n::{Locale, locale, tr, tr_fmt},
     provider::Kind,
     usage::{
         self, QuotaSample, QuotaSampleKey,
@@ -37,7 +37,10 @@ use natsu_core::{
         statistics::{Format, Range},
     },
 };
+#[cfg(test)]
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::Duration;
 use widgets::{
     duration_text, format_clock_time, group_title, ok_color, risk_bar_color, warning_color,
@@ -85,6 +88,7 @@ fn error_text(message: &str) -> String {
     .to_owned()
 }
 
+#[derive(Clone)]
 struct AccountEntry {
     kind: Kind,
     id: String,
@@ -113,6 +117,7 @@ struct Meter {
     window: usage::Window,
     updated_at: i64,
     forecast: WindowForecast,
+    cycle_samples: Arc<[QuotaSample]>,
 }
 
 impl AccountEntry {
@@ -144,6 +149,35 @@ struct Overview {
     latest_updated_at: i64,
 }
 
+struct CachedEntries {
+    data_version: u64,
+    now_bucket: i64,
+    locale: Locale,
+    entries: Vec<AccountEntry>,
+    overview: Overview,
+}
+
+#[derive(Clone)]
+enum CachedChartChrome {
+    Empty,
+    Trend(trend::CachedTrend),
+    Burndown(burndown::CachedBurndown),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct ChartCacheKey {
+    data_version: u64,
+    now_bucket: i64,
+    filter: FilterMode,
+    selected: Option<QuotaSampleKey>,
+    trend_span: Option<trend::Span>,
+    show_remaining: bool,
+    open: bool,
+    light_theme: bool,
+    ink: Hsla,
+    locale: Locale,
+}
+
 pub(crate) struct PlanLimits {
     filter: FilterMode,
     view: View,
@@ -167,18 +201,27 @@ pub(crate) struct PlanLimits {
     revealed_emails: HashSet<(Kind, String)>,
     history: HashMap<QuotaSampleKey, Vec<QuotaSample>>,
     window_use: breakdown::WindowUse,
-    /// The pointer over the chart, as a part of its width.
-    hover: Option<f32>,
+    /// Child GPUI entity owning interactive chart hover state and plot geometry.
+    chart: Entity<plot::ChartPlot>,
+    data_version: u64,
+    cached_entries: Option<Arc<CachedEntries>>,
+    last_chart_key: Option<ChartCacheKey>,
+    cached_chart_chrome: CachedChartChrome,
     last_sample_revision: u64,
     history_loading: bool,
     history_reload_queued: bool,
     /// Which windows the trend shows; the long ones until one is picked.
     trend_span: Option<trend::Span>,
     trend_colors: HashMap<String, usize>,
-    chart_slot: AnchorSlot,
     frame: AnchorSlot,
     _clock: Task<()>,
     _accounts_obs: Option<Subscription>,
+    #[cfg(test)]
+    collect_entries_count: Cell<usize>,
+    #[cfg(test)]
+    trend_build_count: usize,
+    #[cfg(test)]
+    burndown_build_count: usize,
 }
 
 impl EventEmitter<PlanLimitsEvent> for PlanLimits {}
@@ -207,12 +250,14 @@ impl PlanLimits {
                     this.window_use.expire();
                     this.schedule_history_reload(cx);
                 }
+                this.data_version = this.data_version.wrapping_add(1);
                 cx.notify();
             })
         });
         let initial_rev = accounts::get(cx)
             .map(|c| c.read(cx).sample_revision)
             .unwrap_or(0);
+        let chart = cx.new(|_| plot::ChartPlot::new());
         let mut view = Self {
             filter: FilterMode::All,
             view: View::Providers,
@@ -231,16 +276,25 @@ impl PlanLimits {
             revealed_emails: Default::default(),
             history: HashMap::new(),
             window_use: Default::default(),
-            hover: None,
+            chart,
+            data_version: 0,
+            cached_entries: None,
+            last_chart_key: None,
+            cached_chart_chrome: CachedChartChrome::Empty,
             last_sample_revision: initial_rev,
             history_loading: false,
             history_reload_queued: false,
             trend_span: None,
             trend_colors: HashMap::new(),
-            chart_slot: AnchorSlot::default(),
             frame: AnchorSlot::default(),
             _clock: clock,
             _accounts_obs: accounts_obs,
+            #[cfg(test)]
+            collect_entries_count: Cell::new(0),
+            #[cfg(test)]
+            trend_build_count: 0,
+            #[cfg(test)]
+            burndown_build_count: 0,
         };
         view.schedule_history_reload(cx);
         view
@@ -270,7 +324,10 @@ impl PlanLimits {
                 this.history_loading = false;
                 this.last_sample_revision = revision;
                 match result {
-                    Ok(map) => this.history = map,
+                    Ok(map) => {
+                        this.history = map;
+                        this.data_version = this.data_version.wrapping_add(1);
+                    }
                     Err(err) => eprintln!("Failed to load quota sample history: {err}"),
                 }
                 if this.history_reload_queued {
@@ -293,8 +350,10 @@ impl PlanLimits {
         w: &usage::Window,
         updated_at: i64,
         now: i64,
-    ) -> forecast::WindowForecast {
-        forecast::forecast_with_samples(w, updated_at, now, self.sample_slice(sample_key))
+    ) -> (forecast::WindowForecast, Arc<[QuotaSample]>) {
+        let active = forecast::cycle_samples(w, updated_at, now, self.sample_slice(sample_key));
+        let forecast = forecast::forecast_with_cycle_samples(w, updated_at, now, &active);
+        (forecast, active.into())
     }
 
     pub(crate) fn sync_prefs(&mut self, show_remaining: bool, mask_emails: bool, project: &str) {
@@ -323,7 +382,7 @@ impl PlanLimits {
             self.chart_open = None;
         }
         self.selected = key;
-        self.hover = None;
+        self.chart.update(cx, |plot, cx| plot.clear_hover(cx));
         self.all_rows = false;
         cx.notify();
     }
@@ -405,6 +464,9 @@ impl PlanLimits {
     }
 
     fn collect_entries(&self, now: i64, cx: &gpui::App) -> (Vec<AccountEntry>, Overview) {
+        #[cfg(test)]
+        self.collect_entries_count
+            .set(self.collect_entries_count.get() + 1);
         let Some(center_entity) = accounts::get(cx) else {
             return (Vec::new(), Overview::default());
         };
@@ -508,18 +570,22 @@ impl PlanLimits {
             return Vec::new();
         };
         let updated_at = snapshot.updated_at;
-        let meter = |key: QuotaSampleKey, scope: Option<&str>, label, w: &usage::Window| Meter {
-            kind,
-            name: match scope {
-                Some(scope) => format!("{base} · {}", group_title(scope)).into(),
-                None => base.to_owned().into(),
-            },
-            scope: scope.map(str::to_owned),
-            title: window_title(w.minutes, label),
-            window: w.clone(),
-            updated_at,
-            forecast: self.window_forecast(&key, w, updated_at, now),
-            key,
+        let meter = |key: QuotaSampleKey, scope: Option<&str>, label, w: &usage::Window| {
+            let (forecast, cycle_samples) = self.window_forecast(&key, w, updated_at, now);
+            Meter {
+                kind,
+                name: match scope {
+                    Some(scope) => format!("{base} · {}", group_title(scope)).into(),
+                    None => base.to_owned().into(),
+                },
+                scope: scope.map(str::to_owned),
+                title: window_title(w.minutes, label),
+                window: w.clone(),
+                updated_at,
+                forecast,
+                cycle_samples,
+                key,
+            }
         };
         let shared = summary_windows(snapshot).map(|w| {
             let key = QuotaSampleKey::summary(kind.id(), account, billing, w.minutes);
@@ -592,7 +658,7 @@ impl PlanLimits {
                     .when(chart, |d| d.bg(content(0.06)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.chart_open = Some(!chart);
-                        this.hover = None;
+                        this.chart.update(cx, |plot, cx| plot.clear_hover(cx));
                         cx.notify();
                     })),
             )
@@ -795,6 +861,8 @@ impl PlanLimits {
         div()
             .id("limits-updated")
             .role(Role::Status)
+            // It ages every minute, which is not news.
+            .aria_live(Live::Off)
             .pr_2()
             .whitespace_nowrap()
             .text_size(px(12.))
@@ -808,39 +876,96 @@ impl PlanLimits {
 impl Render for PlanLimits {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = usage::now_ms();
-        let (entries, overview) = self.collect_entries(now, cx);
-        self.load_window_use(&entries, now, cx);
-        let fetching = entries.iter().any(|e| e.state.fetching);
+        let now_bucket = now / 30_000;
+        // Names, window titles and account states are cached translated.
+        let locale = locale();
+        let derived = match &self.cached_entries {
+            Some(cached)
+                if cached.data_version == self.data_version
+                    && cached.now_bucket == now_bucket
+                    && cached.locale == locale =>
+            {
+                Arc::clone(cached)
+            }
+            _ => {
+                let (entries, overview) = self.collect_entries(now, cx);
+                let cached = Arc::new(CachedEntries {
+                    data_version: self.data_version,
+                    now_bucket,
+                    locale,
+                    entries,
+                    overview,
+                });
+                self.cached_entries = Some(Arc::clone(&cached));
+                cached
+            }
+        };
+        self.load_window_use(&derived.entries, now, cx);
+        let fetching = derived.entries.iter().any(|e| e.state.fetching);
         let selected = self.selected.as_ref().and_then(|key| {
-            let mut meters = entries.iter().flat_map(|entry| &entry.meters);
+            let mut meters = derived.entries.iter().flat_map(|entry| &entry.meters);
             meters.find(|meter| meter.key == *key).cloned()
         });
 
         let room = window.viewport_size().height >= px(ROOM_FOR_CHART);
         let open = self.chart_open.unwrap_or(room || selected.is_some());
-        let chart = open.then(|| match &selected {
-            Some(meter) => Some(self.burndown(meter, now, cx)),
-            None => {
-                let at_risk = self.filter == FilterMode::AtRisk;
-                let shown = entries.iter().filter(|e| !at_risk || e.needs_attention);
-                let meters: Vec<&Meter> = shown.flat_map(|entry| &entry.meters).collect();
-                let series = self.trend_series(&meters, now);
-                self.trend(series, now, cx)
+        let chart_key = ChartCacheKey {
+            data_version: self.data_version,
+            now_bucket,
+            filter: self.filter,
+            selected: selected.as_ref().map(|m| m.key.clone()),
+            trend_span: self.trend_span,
+            show_remaining: self.show_remaining,
+            open,
+            light_theme: is_light(),
+            ink: content(1.),
+            locale,
+        };
+        if self.last_chart_key.as_ref() != Some(&chart_key) {
+            self.cached_chart_chrome = if open {
+                match &selected {
+                    Some(meter) => {
+                        CachedChartChrome::Burndown(self.prepare_burndown(meter, now, cx))
+                    }
+                    None => {
+                        let at_risk = self.filter == FilterMode::AtRisk;
+                        let shown = derived
+                            .entries
+                            .iter()
+                            .filter(|e| !at_risk || e.needs_attention);
+                        let meters: Vec<&Meter> = shown.flat_map(|entry| &entry.meters).collect();
+                        self.prepare_trend(&meters, now, cx)
+                            .map_or(CachedChartChrome::Empty, CachedChartChrome::Trend)
+                    }
+                }
+            } else {
+                self.chart.update(cx, |plot, cx| {
+                    plot.set_content(plot::ChartContent::Empty, cx);
+                });
+                CachedChartChrome::Empty
+            };
+            self.last_chart_key = Some(chart_key);
+        }
+        let chart = open.then(|| match (&selected, &self.cached_chart_chrome) {
+            (Some(meter), CachedChartChrome::Burndown(cached)) => {
+                Some(self.render_burndown(meter, cached, cx))
             }
+            (None, CachedChartChrome::Trend(cached)) => Some(self.render_trend(cached, cx)),
+            _ => None,
         });
-        let table = self.table(entries, selected, now, cx);
+        let table = self.table(derived.entries.clone(), selected, now, cx);
         div()
             .id("plan-limits-page")
             .debug_selector(|| "plan-limits-page".into())
             .relative()
             .min_w_0()
             .child(self.frame.width_probe(cx.entity_id()))
-            .child(self.toolbar(&overview, fetching, open, now, cx))
+            .child(self.toolbar(&derived.overview, fetching, open, now, cx))
             .children(
                 self.query_notice(QueryPlace::Page, cx)
                     .map(|notice| div().mt_3().child(notice)),
             )
-            .child(self.overview_tiles(&overview, now, cx))
+            .child(self.overview_tiles(&derived.overview, now, cx))
             .children(chart.flatten().map(|chart| div().mt_3().child(chart)))
             .child(table)
     }

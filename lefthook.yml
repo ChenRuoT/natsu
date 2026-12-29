@@ -25,3 +25,13 @@ pre-commit:
         - "crates/mobile-link/**/*.rs"
         - "crates/natsu-host-link/**/*.rs"
       run: rustfmt --edition 2021 --check {staged_files}
+    mobile-lint:
+      # Only mobile/src: `expo lint`, which CI runs, checks nothing else here. Like
+      # Biome above, this waits until mobile/node_modules is linked or installed.
+      root: "mobile/"
+      skip:
+        - run: test ! -e mobile/node_modules/.bin/eslint
+      glob:
+        - "mobile/src/*.{js,mjs,cjs,jsx,ts,tsx}"
+        - "mobile/src/**/*.{js,mjs,cjs,jsx,ts,tsx}"
+      run: npx --no-install eslint --max-warnings 0 --no-warn-ignored {staged_files}

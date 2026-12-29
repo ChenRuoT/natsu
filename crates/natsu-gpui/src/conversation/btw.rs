@@ -1054,14 +1054,6 @@ fn compact_question(text: Option<&str>) -> String {
         compact
     }
 }
-fn status_color(status: &str) -> Option<Hsla> {
-    match status {
-        "draft" => None,
-        "running" => Some(rgb(0xfcd34d).into()),
-        "error" => Some(rgb(0xfca5a5).into()),
-        _ => Some(rgb(0x6ee7b7).into()),
-    }
-}
 fn red(hex: u32, alpha: f32) -> Hsla {
     let mut color: Hsla = rgb(hex).into();
     color.a = alpha;
@@ -1197,7 +1189,10 @@ impl Btw {
                         div()
                             .id(format!("btw-tab-{id}"))
                             .role(Role::Tab)
-                            .aria_label(question.unwrap_or(tr("New question")).to_owned())
+                            .aria_label(crate::status_indicator::btw_tab_aria_label(
+                                question,
+                                &thread.status,
+                            ))
                             .aria_selected(selected)
                             .cursor_pointer()
                             .h_full()
@@ -1209,9 +1204,10 @@ impl Btw {
                             .pl(px(10.))
                             .pr(px(4.))
                             .text_size(px(12.))
-                            .children(status_color(&thread.status).map(|color| {
-                                div().size(px(6.)).flex_shrink_0().rounded_full().bg(color)
-                            }))
+                            .children(crate::status_indicator::btw_status_indicator(
+                                &thread.status,
+                                11.,
+                            ))
                             .child(div().min_w_0().truncate().child(label.clone()))
                             .on_click(cx.listener(move |this, _, _, cx| this.select(&id, cx))),
                     )
@@ -1925,6 +1921,7 @@ mod tests {
             text: text.into(),
             first,
             sent_at: None,
+            delivered: false,
         }
     }
     #[test]
@@ -1936,8 +1933,8 @@ mod tests {
             compact_question(Some(&long)),
             format!("{}…", "x".repeat(45))
         );
-        assert_eq!(status_color("draft"), None);
-        assert!(status_color("stopped").is_some());
+        assert!(crate::status_indicator::btw_status_indicator("draft", 11.).is_none());
+        assert!(crate::status_indicator::btw_status_indicator("stopped", 11.).is_some());
         for value in [0., 0.3, 0.75, 1.] {
             assert!((fx::ease(invert(OPEN_EASE, value), OPEN_EASE) - value).abs() < 1e-3);
         }

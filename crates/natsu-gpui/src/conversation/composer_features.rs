@@ -4,6 +4,42 @@ use std::path::PathBuf;
 pub(crate) struct StartOrchestration(pub natsu_core::orchestration::Plan);
 pub(crate) struct StopOrchestration;
 
+fn clip_first_line(text: &str, max_utf16: usize) -> String {
+    let first_line = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    let collapsed = first_line.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.encode_utf16().count() <= max_utf16 {
+        return collapsed;
+    }
+    let limit = max_utf16.saturating_sub(1);
+    let mut used = 0;
+    let mut clipped = String::new();
+    for ch in collapsed.chars() {
+        used += ch.len_utf16();
+        if used > limit {
+            break;
+        }
+        clipped.push(ch);
+    }
+    clipped.push('…');
+    clipped
+}
+
+/// Concise single-line error diagnostic (first non-empty line, <= 240 UTF-16 code units)
+/// for Mono outbox errors, `pending_row`, and `Role::Alert` announcements.
+pub(crate) fn compact_error_summary(text: &str) -> String {
+    clip_first_line(text, 240)
+}
+
+/// Bounded single-paragraph error preview for `mono-internal-queue-list` cards,
+/// dropping multi-line assistant prose while keeping long single-line errors bounded.
+pub(crate) fn compact_queue_error(text: &str) -> String {
+    clip_first_line(text, 900)
+}
+
 impl Conversation {
     pub(crate) fn request_folder(&mut self, cx: &mut Context<Self>) {
         if self.settings.mono.is_none() {
@@ -625,12 +661,56 @@ impl Conversation {
     }
     pub(crate) fn external_outcome(&self, cx: &gpui::App) -> (bool, String) {
         let rows = self.transcript.read(cx).source_rows();
-        let start = rows.iter().rposition(|row| row.role == "user").unwrap_or(0);
+        let start = rows
+            .iter()
+            .rposition(natsu_core::transcript::Row::is_prompt)
+            .unwrap_or(0);
         let text = natsu_core::response::prose(&rows[start..]);
         (
             self.status == "Ready",
             natsu_core::response::limit(&format!("{}\n{}", self.status, text), 12_000),
         )
+    }
+    /// Lightweight turn state ("done", "stopped", or "failed") without formatting
+    /// up to 12 KB of transcript prose.
+    pub(crate) fn external_status_state(&self, cx: &gpui::App) -> &'static str {
+        if self.status == "Ready" {
+            "done"
+        } else if self.notification_was_cancelled()
+            || self.status.starts_with("Stopped")
+            || self.transcript.read(cx).turn_stopped()
+        {
+            "stopped"
+        } else {
+            "failed"
+        }
+    }
+    /// Concise single-line failure diagnostic for the latest turn, excluding
+    /// assistant prose and stopped turns.
+    pub(crate) fn external_failure_diagnostic(&self, cx: &gpui::App) -> Option<String> {
+        if self.external_status_state(cx) != "failed" {
+            return None;
+        }
+        let transcript = self.transcript.read(cx);
+        let raw = transcript
+            .turn_error()
+            .or(self.turn_error.as_deref())
+            .unwrap_or(self.status.as_str());
+        let summary = compact_error_summary(raw);
+        let summary = if summary.is_empty() {
+            compact_error_summary(&self.status)
+        } else {
+            summary
+        };
+        Some(summary)
+    }
+    #[cfg(test)]
+    pub(crate) fn set_test_status(&mut self, status: impl Into<String>) {
+        self.status = status.into();
+    }
+    #[cfg(test)]
+    pub(crate) fn mark_test_delivered(&mut self, id: String, cx: &mut Context<Self>) {
+        self.mono_message_delivered(id, cx);
     }
     pub(crate) fn ready_for_external(&self, cx: &gpui::App) -> bool {
         self.history_ready()
@@ -928,8 +1008,7 @@ impl Conversation {
                 input.set_text(format!("/swarm {prompt}"), cx)
             });
             self.swarm_selected = true;
-            self.status = refusal.into();
-            cx.notify();
+            self.show_notice(refusal, cx);
             return;
         }
         let cwd = self.summary.cwd.clone();
@@ -1414,8 +1493,10 @@ impl Conversation {
                 .is_ok()
         });
         if !sent {
-            self.status = tr("The provider disconnected before accepting this message").into();
-            cx.notify();
+            self.show_notice(
+                tr("The provider disconnected before accepting this message"),
+                cx,
+            );
         }
     }
 
@@ -1530,6 +1611,7 @@ mod swarm_turn_tests {
             text: text.into(),
             first: true,
             sent_at: None,
+            delivered: false,
         }
     }
 

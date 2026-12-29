@@ -3,7 +3,7 @@ use crate::{
     runtime::{Database, locked},
     theme::*,
 };
-use gpui::{App, Context, Entity, EventEmitter, Global, Role, div, prelude::*, px};
+use gpui::{App, Context, Entity, EventEmitter, Global, Live, Role, div, prelude::*, px};
 use natsu_core::app_update::{self, Config, Installation, Installed, Update};
 use natsu_core::i18n::{tr, tr_fmt};
 use std::{
@@ -31,10 +31,13 @@ pub(crate) fn defer_quit(cx: &App) -> bool {
     gate.quitting = true;
     gate.installing
 }
+pub(crate) const CHECK_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
+
 pub(crate) enum Event {
     ConfirmInstall(async_channel::Sender<bool>),
     Changed,
     Error(String),
+    PeriodicTick,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -113,10 +116,14 @@ impl Updater {
             this.check(false, cx);
             this.poll = Some(cx.spawn(async move |this, cx| {
                 loop {
-                    cx.background_executor()
-                        .timer(Duration::from_secs(4 * 60 * 60))
-                        .await;
-                    if this.update(cx, |this, cx| this.check(false, cx)).is_err() {
+                    cx.background_executor().timer(CHECK_INTERVAL).await;
+                    if this
+                        .update(cx, |this, cx| {
+                            this.check(false, cx);
+                            cx.emit(Event::PeriodicTick);
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -453,6 +460,11 @@ pub(crate) fn row(entity: Entity<Updater>, cx: &App) -> gpui::AnyElement {
     div()
         .id("native-app-update")
         .role(Role::Status)
+        // The percentage would be read out at every step; what comes before and
+        // after the download is announced.
+        .when(state.phase == Phase::Downloading, |d| {
+            d.aria_live(Live::Off)
+        })
         .w_full()
         .min_w_0()
         .child(button)

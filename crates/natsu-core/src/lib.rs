@@ -48,6 +48,7 @@ pub mod visual;
 pub mod visual_bridge;
 #[cfg(windows)]
 pub mod windows_registry;
+pub mod workspace_bridge;
 
 pub mod composer;
 pub mod contributions;

@@ -798,7 +798,7 @@ impl State {
                 &pending.wire,
                 matches!(control.decision, Decision::Allow | Decision::Session),
             )?;
-            return Ok(Vec::new());
+            return Ok(vec![Event::ApprovalResolved(control.id)]);
         }
         if let Some(pending) = self.questions.remove(&control.id) {
             let answers = if let Decision::Answer(answers) = control.decision {

@@ -1,9 +1,11 @@
 //! Compact semantic tool captions with clickable file targets.
 use super::{TranscriptView, tasks};
+use crate::markdown;
 use crate::theme::*;
 use gpui::{AnyElement, Context, Div, Role, div, prelude::*, px, rgb};
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::tool::{CommandStep, ToolCall, ToolState};
+use std::sync::Arc;
 
 /// Shell plumbing that says nothing about what a chained command was for.
 fn is_noise(step: &CommandStep) -> bool {
@@ -43,6 +45,28 @@ fn search_pill() -> Div {
         .border_color(content(0.))
         .rounded(px(6.))
         .bg(content(0.06))
+}
+
+fn file_button(d: gpui::Stateful<Div>, path: crate::file_editor::FileLink) -> gpui::Stateful<Div> {
+    let menu = Arc::new(path.clone());
+    d.role(Role::Button)
+        .aria_label(tr_fmt("Open {path}", &[("path", &path.label())]))
+        .cursor_pointer()
+        .hover(|style| style.text_color(rgb(0x7dd3fc)))
+        .on_mouse_down(gpui::MouseButton::Right, move |event, window, cx| {
+            markdown::link_menu(
+                &menu.label(),
+                Some(menu.clone()),
+                event.position,
+                window,
+                cx,
+            );
+            cx.stop_propagation();
+        })
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            window.dispatch_action(Box::new(crate::file_editor::OpenPath(path.clone())), cx);
+        })
 }
 
 impl TranscriptView {
@@ -136,39 +160,33 @@ impl TranscriptView {
                 }))
                 .into_any_element();
         }
-        let shown = tool.presentation_in(self.file_link_base.as_deref());
+        let base = self.tool_context(start).for_tool(&tool.id);
+        let shown = tool.presentation_in(Some(&base.root));
+        let context = base.operation(&shown.directories);
         let visual = tool.visual_step().is_some();
         let failed = matches!(tool.state, ToolState::Failed | ToolState::Cancelled);
         let is_search =
             matches!(shown.action.as_str(), "Find" | "Search") && !shown.target.is_empty();
         let action = if is_search { "Search" } else { &shown.action };
         let is_file = matches!(shown.action.as_str(), "Read" | "Edit" | "Write" | "List");
+        let link = |path: &str, line: Option<u64>| {
+            context.link(
+                path,
+                line.map(|line| {
+                    (
+                        line.max(1) as usize,
+                        shown.column.unwrap_or(1).max(1) as usize,
+                    )
+                }),
+            )
+        };
         let target_path = if is_file {
-            shown.file_path.as_deref().map(|path| {
-                let (path, location) = crate::file_editor::file_location(
-                    path,
-                    self.file_link_base.as_deref().unwrap_or(""),
-                );
-                if location.is_none() {
-                    shown
-                        .start_line
-                        .map_or(path.clone(), |line| format!("{path}:{line}"))
-                } else {
-                    location.map_or(path.clone(), |(line, col)| format!("{path}:{line}:{col}"))
-                }
-            })
+            shown
+                .file_path
+                .as_deref()
+                .map(|path| link(path, shown.start_line))
         } else {
             None
-        };
-        let link = |path: &str, line: Option<u64>| {
-            let (path, location) = crate::file_editor::file_location(
-                path,
-                self.file_link_base.as_deref().unwrap_or(""),
-            );
-            match location {
-                Some((line, col)) => format!("{path}:{line}:{col}"),
-                None => line.map_or(path.clone(), |line| format!("{path}:{line}")),
-            }
         };
         let chain = shown.action == "Run" && !shown.steps.is_empty();
         let caption = match (&shown.description, chain) {
@@ -331,19 +349,7 @@ impl TranscriptView {
                                 },
                             )
                         })
-                        .when_some(target_path, |d, path| {
-                            d.role(Role::Button)
-                                .aria_label(tr_fmt("Open {path}", &[("path", &path)]))
-                                .cursor_pointer()
-                                .hover(|style| style.text_color(rgb(0x7dd3fc)))
-                                .on_click(move |_, window, cx| {
-                                    cx.stop_propagation();
-                                    window.dispatch_action(
-                                        Box::new(crate::file_editor::OpenPath(path.clone())),
-                                        cx,
-                                    );
-                                })
-                        })
+                        .when_some(target_path, file_button)
                         .when(!is_search && !chain, |d| {
                             d.child(div().min_w_0().truncate().child(shown.target))
                         })
@@ -394,24 +400,7 @@ impl TranscriptView {
                                                 )
                                             })
                                             .child(div().min_w_0().truncate().child(label.clone()))
-                                            .when_some(path, |d, path| {
-                                                d.role(Role::Button)
-                                                    .aria_label(tr_fmt(
-                                                        "Open {path}",
-                                                        &[("path", &path)],
-                                                    ))
-                                                    .cursor_pointer()
-                                                    .hover(|style| style.text_color(rgb(0x7dd3fc)))
-                                                    .on_click(move |_, window, cx| {
-                                                        cx.stop_propagation();
-                                                        window.dispatch_action(
-                                                            Box::new(crate::file_editor::OpenPath(
-                                                                path.clone(),
-                                                            )),
-                                                            cx,
-                                                        );
-                                                    })
-                                            })
+                                            .when_some(path, file_button)
                                     },
                                 ))
                                 .when(hidden > 0, |d| {
@@ -532,21 +521,7 @@ impl TranscriptView {
                                             .text_color(content(0.6))
                                             .child(command),
                                     )
-                                    .when_some(path, |d, path| {
-                                        d.role(Role::Button)
-                                            .aria_label(tr_fmt("Open {path}", &[("path", &path)]))
-                                            .cursor_pointer()
-                                            .hover(|style| style.text_color(rgb(0x7dd3fc)))
-                                            .on_click(move |_, window, cx| {
-                                                cx.stop_propagation();
-                                                window.dispatch_action(
-                                                    Box::new(crate::file_editor::OpenPath(
-                                                        path.clone(),
-                                                    )),
-                                                    cx,
-                                                );
-                                            })
-                                    })
+                                    .when_some(path, file_button)
                             },
                         )),
                 )
@@ -588,8 +563,8 @@ mod tests {
             call.input = r#"{"command":"rg -n 'model_settings_menu|render_model_settings|self.models|models.clone' src"}"#.into();
             call.state = ToolState::Completed;
             view.patch(0, vec![
-                Row { role: "user".into(), text: "Find model settings".into(), first: true, sent_at: None },
-                Row { role: "tool".into(), text: serde_json::to_string(&call).unwrap(), first: true, sent_at: None },
+                Row { role: "user".into(), text: "Find model settings".into(), first: true, sent_at: None, delivered: false },
+                Row { role: "tool".into(), text: serde_json::to_string(&call).unwrap(), first: true, sent_at: None, delivered: false },
             ], cx);
             view.work_folds.insert(1, true);
             view.phases.insert(1, true);
@@ -643,8 +618,8 @@ mod tests {
             .to_string();
             call.state = ToolState::Completed;
             view.patch(0, vec![
-                Row { role: "user".into(), text: "Check the build".into(), first: true, sent_at: None },
-                Row { role: "tool".into(), text: serde_json::to_string(&call).unwrap(), first: true, sent_at: None },
+                Row { role: "user".into(), text: "Check the build".into(), first: true, sent_at: None, delivered: false },
+                Row { role: "tool".into(), text: serde_json::to_string(&call).unwrap(), first: true, sent_at: None, delivered: false },
             ], cx);
             view.work_folds.insert(1, true);
             view.phases.insert(1, true);
@@ -693,6 +668,7 @@ mod tests {
                     text,
                     first: true,
                     sent_at: None,
+                    delivered: false,
                 };
                 let mut call = ToolCall::new("read", "commandExecution");
                 call.input = r#"{"command":"/bin/zsh -lc 'cat src/lib.rs'","cwd":"/repo"}"#.into();
@@ -764,6 +740,7 @@ mod tests {
                     text: text.into(),
                     first: true,
                     sent_at: None,
+                    delivered: false,
                 };
                 let tool = |id: &str, name: &str, input: &str| {
                     let mut call = ToolCall::new(id, name);
@@ -841,6 +818,7 @@ mod tests {
                 text: text.into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             };
             view.streaming(true, cx);
             view.patch(
@@ -879,6 +857,7 @@ mod tests {
             text,
             first: true,
             sent_at: None,
+            delivered: false,
         };
         let step = |id: &str, state: ToolState| {
             let mut call = ToolCall::new(id, "Bash");
@@ -938,6 +917,7 @@ mod tests {
             text,
             first: true,
             sent_at: None,
+            delivered: false,
         };
         let tool_row = |id: &str, output: &str| {
             let mut call = ToolCall::new(id, "Bash");

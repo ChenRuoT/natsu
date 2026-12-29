@@ -380,11 +380,7 @@ fn launched_state(session: &Conversation, cx: &App) -> &'static str {
     } else if !session.summary.has_messages {
         "draft"
     } else {
-        match session.external_outcome(cx) {
-            (false, status) if status.starts_with("Stopped") => "stopped",
-            (false, _) => "failed",
-            _ => "done",
-        }
+        session.external_status_state(cx)
     }
 }
 /// LaunchedSessionCard: how each session `mono` started stands, for its cards

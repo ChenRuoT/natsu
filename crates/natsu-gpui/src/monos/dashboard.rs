@@ -533,12 +533,13 @@ fn figure(text: String) -> Div {
 impl Monos {
     /// The Mono's contributions as last loaded, reloading them in the
     /// background once they are stale. Drawing never touches the store.
+    /// Returns `None` while the initial load is still in flight.
     pub(super) fn contributions_for(
         &mut self,
         mono: &Mono,
         today: NaiveDate,
         cx: &mut Context<Self>,
-    ) -> (Arc<Vec<Day>>, usize) {
+    ) -> Option<(Arc<Vec<Day>>, usize)> {
         let loaded = self.contributions.get(&mono.id);
         let stale = loaded.is_none_or(|l| l.at.elapsed() > FRESH);
         if stale && self.contributions_loading.insert(mono.id.clone()) {
@@ -592,10 +593,9 @@ impl Monos {
             })
             .detach();
         }
-        match self.contributions.get(&mono.id) {
-            Some(l) => (l.days.clone(), l.merged_today),
-            None => (Arc::new(days_from(&[], today)), 0),
-        }
+        self.contributions
+            .get(&mono.id)
+            .map(|l| (l.days.clone(), l.merged_today))
     }
 
     pub(super) fn dashboard(
@@ -725,44 +725,72 @@ impl Monos {
                     ),
             );
 
-        // Contributions: placeholder history until they are recorded.
-        let (days, merged_today) = self.contributions_for(mono, today, cx);
-        let total: u32 = days.iter().map(Day::count).sum();
-        let streak = streak(&days);
-        let today_stats = *days.last().expect("the graph always includes today");
-        let contributions = section(tr("Contributions"))
-            .child(
+        let loaded_contributions = self.contributions_for(mono, today, cx);
+        let contributions = match &loaded_contributions {
+            None => section(tr("Contributions")).child(
                 div()
+                    .debug_selector(|| "mono-contributions-loading".into())
                     .px_1()
-                    .flex()
-                    .items_end()
-                    .gap_1p5()
-                    .child(
+                    .py_2()
+                    .text_size(px(12.))
+                    .text_color(content(0.45))
+                    .child(tr("Loading…")),
+            ),
+            Some((days, _)) => {
+                let total: u32 = days.iter().map(Day::count).sum();
+                if total == 0 {
+                    section(tr("Contributions")).child(
                         div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .font_features(tabular())
-                            .text_color(content(0.9))
-                            .child(format_integer(total as i64)),
-                    )
-                    .child(
-                        div()
+                            .debug_selector(|| "mono-contributions-empty".into())
+                            .px_1()
+                            .py_2()
                             .text_size(px(12.))
-                            .text_color(content(0.5))
-                            .child(tr("in the last 6 months")),
+                            .text_color(content(0.45))
+                            .child(tr(
+                                "Commits, reviews, and PRs will appear here once it has worked.",
+                            )),
                     )
-                    .when(streak > 1, |d| {
-                        d.child(
+                } else {
+                    let streak = streak(days);
+                    section(tr("Contributions"))
+                        .child(
                             div()
-                                .ml_auto()
-                                .text_size(px(11.))
-                                .font_features(tabular())
-                                .text_color(content(0.5))
-                                .child(tr_fmt("{streak}-day streak", &[("streak", &streak)])),
+                                .px_1()
+                                .flex()
+                                .items_end()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_features(tabular())
+                                        .text_color(content(0.9))
+                                        .child(format_integer(total as i64)),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(content(0.5))
+                                        .child(tr("in the last 6 months")),
+                                )
+                                .when(streak > 1, |d| {
+                                    d.child(
+                                        div()
+                                            .ml_auto()
+                                            .text_size(px(11.))
+                                            .font_features(tabular())
+                                            .text_color(content(0.5))
+                                            .child(tr_fmt(
+                                                "{streak}-day streak",
+                                                &[("streak", &streak)],
+                                            )),
+                                    )
+                                }),
                         )
-                    }),
-            )
-            .child(graph(days, accent_color(), Motion(shown)));
+                        .child(graph(days.clone(), accent_color(), Motion(shown)))
+                }
+            }
+        };
 
         // Today's numbers: code from contributions, work from the Mono.
         let sessions_today = mine
@@ -784,49 +812,83 @@ impl Monos {
             .iter()
             .filter(|h| h.enabled && h.next_run_at > now && local_day(h.next_run_at) == Some(today))
             .count();
-        let lines = div()
-            .flex()
-            .items_end()
-            .gap_1p5()
-            .text_size(px(20.))
-            .line_height(px(26.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .font_features(tabular())
-            .child(
+        let today_tiles = match &loaded_contributions {
+            None => section(tr("Today")).child(
                 div()
-                    .text_color(rgb(DIFF_ADD))
-                    .child(format!("+{}", format_integer(today_stats.additions as i64))),
-            )
-            .child(
-                div()
-                    .text_color(rgb(DIFF_DEL))
-                    .child(format!("−{}", format_integer(today_stats.deletions as i64))),
-            );
-        let today_tiles = section(tr("Today"))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(tile(
-                        figure(merged_today.to_string()).into_any_element(),
-                        tr("PRs merged"),
-                    ))
-                    .child(tile(lines.into_any_element(), tr("Lines changed"))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(tile(
-                        figure(sessions_today.to_string()).into_any_element(),
-                        tr("Sessions"),
-                    ))
-                    .child(tile(
-                        figure(format!("{ran_today}/{}", ran_today + still_today))
-                            .into_any_element(),
-                        tr("Habits run"),
-                    )),
-            );
+                    .debug_selector(|| "mono-today-loading".into())
+                    .px_1()
+                    .py_2()
+                    .text_size(px(12.))
+                    .text_color(content(0.45))
+                    .child(tr("Loading…")),
+            ),
+            Some((days, merged_today)) => {
+                let total: u32 = days.iter().map(Day::count).sum();
+                let has_activity = total > 0
+                    || *merged_today > 0
+                    || sessions_today > 0
+                    || ran_today > 0
+                    || still_today > 0
+                    || !mine.is_empty();
+                if !has_activity {
+                    section(tr("Today")).child(
+                        div()
+                            .debug_selector(|| "mono-today-empty".into())
+                            .px_1()
+                            .py_2()
+                            .text_size(px(12.))
+                            .text_color(content(0.45))
+                            .child(tr(
+                                "Today’s PRs, line changes, sessions, and habits will appear here once it has worked.",
+                            )),
+                    )
+                } else {
+                    let today_stats = *days.last().expect("the graph always includes today");
+                    let lines =
+                        div()
+                            .flex()
+                            .items_end()
+                            .gap_1p5()
+                            .text_size(px(20.))
+                            .line_height(px(26.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_features(tabular())
+                            .child(div().text_color(rgb(DIFF_ADD)).child(format!(
+                                "+{}",
+                                format_integer(today_stats.additions as i64)
+                            )))
+                            .child(div().text_color(rgb(DIFF_DEL)).child(format!(
+                                "−{}",
+                                format_integer(today_stats.deletions as i64)
+                            )));
+                    section(tr("Today"))
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(tile(
+                                    figure(merged_today.to_string()).into_any_element(),
+                                    tr("PRs merged"),
+                                ))
+                                .child(tile(lines.into_any_element(), tr("Lines changed"))),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(tile(
+                                    figure(sessions_today.to_string()).into_any_element(),
+                                    tr("Sessions"),
+                                ))
+                                .child(tile(
+                                    figure(format!("{ran_today}/{}", ran_today + still_today))
+                                        .into_any_element(),
+                                    tr("Habits run"),
+                                )),
+                        )
+                }
+            }
+        };
 
         // Up next: the soonest scheduled habits, running ones first.
         let mut upcoming: Vec<_> = self
@@ -1125,6 +1187,8 @@ mod tests {
             completed: false,
             dismissed: false,
             notify_on_complete: true,
+            request_id: None,
+            origin_session_id: Some(root),
             origin_turn: 1,
         });
         let sessions = contribution_sessions(&store, vec![Owner::new(&mono, true)]);

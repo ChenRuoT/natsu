@@ -31,19 +31,22 @@ pub struct Note {
     pub source_cwd: String,
 }
 pub use crate::time::now_ms;
+fn clock_in<Tz: chrono::TimeZone>(epoch_ms: u64, tz: &Tz) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    i64::try_from(epoch_ms)
+        .ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map(|dt| dt.with_timezone(tz).format("%H:%M").to_string())
+        .unwrap_or_else(|| {
+            let minutes = epoch_ms / 60_000;
+            format!("{:02}:{:02}", (minutes / 60) % 24, minutes % 60)
+        })
+}
+
 pub fn local_clock(epoch_ms: u64) -> String {
-    #[cfg(unix)]
-    {
-        let time = (epoch_ms / 1000) as libc::time_t;
-        let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
-        // localtime_r writes the caller-owned buffer and doesn't share tm storage.
-        if !unsafe { libc::localtime_r(&time, local.as_mut_ptr()) }.is_null() {
-            let local = unsafe { local.assume_init() };
-            return format!("{:02}:{:02}", local.tm_hour, local.tm_min);
-        }
-    }
-    let minutes = epoch_ms / 60_000;
-    format!("{:02}:{:02}", (minutes / 60) % 24, minutes % 60)
+    clock_in(epoch_ms, &chrono::Local)
 }
 pub fn limit(text: &str, count: usize) -> String {
     if text.chars().count() <= count {
@@ -77,6 +80,12 @@ pub fn prose(rows: &[Row]) -> String {
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+/// Whether `rows` contains any non-blank assistant prose.
+/// Equivalent to `!prose(rows).is_empty()` without allocating.
+pub fn has_prose(rows: &[Row]) -> bool {
+    rows.iter()
+        .any(|row| row.role == "assistant" && !row.text.trim().is_empty())
 }
 /// The final assistant message, including its virtualized continuation rows.
 pub fn final_prose(rows: &[Row]) -> String {
@@ -115,7 +124,7 @@ pub enum TurnEnd {
     /// The receipt was closed without a stop: the turn ran to its end.
     Settled,
     /// The user or the Mono stopped it. Native stops leave no row.
-    Stopped,
+    Stopped(Option<crate::agent::StopReason>),
     /// The receipt was opened but never closed: the app quit or restarted.
     Interrupted,
 }
@@ -133,13 +142,44 @@ pub fn turn_end(
         info = root;
     }
     if info.stopped {
-        TurnEnd::Stopped
+        TurnEnd::Stopped(info.stop_reason)
     } else if info.has_duration() {
         TurnEnd::Settled
     } else if info.started_at.is_some() {
         TurnEnd::Interrupted
     } else {
         TurnEnd::Unknown
+    }
+}
+/// Whether the latest turn has direct evidence of an outcome: either a turn
+/// receipt or, for legacy/remote turns without receipts, row-level output
+/// (a non-blank assistant reply, an error row, or a tool record).
+pub fn turn_has_outcome(rows: &[Row], end: TurnEnd) -> bool {
+    if end != TurnEnd::Unknown {
+        return true;
+    }
+    let turn = &rows[rows.iter().rposition(Row::is_prompt).map_or(0, |i| i + 1)..];
+    turn.iter().any(|row| match row.role.as_str() {
+        "assistant" => !normalized(&row.text).is_empty(),
+        "error" => true,
+        "tool" => serde_json::from_str::<ToolCall>(&row.text).is_ok(),
+        _ => false,
+    })
+}
+/// Completion report line when a delegated session's turn could not start.
+pub fn launch_failure_report(reason: &str) -> String {
+    let summary = normalized(reason)
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(300)
+        .collect::<String>();
+    if summary.is_empty() {
+        "(its turn could not start)".into()
+    } else {
+        format!("(its turn could not start: {summary})")
     }
 }
 /// The `sessions.read` input that returns `session`'s latest final message.
@@ -191,7 +231,13 @@ pub fn completion_report(
         .find(|r| r.role == "error")
         .map(|r| normalized(&r.text));
     let unfinished = match error.as_deref() {
-        Some("Stopped") => Some("it was stopped".to_string()),
+        Some("Stopped") => Some(
+            match end {
+                TurnEnd::Stopped(Some(reason)) => reason.report_phrase(),
+                _ => "it was stopped",
+            }
+            .to_string(),
+        ),
         Some(error) => Some(format!(
             "it failed with an error: {}",
             error
@@ -203,7 +249,12 @@ pub fn completion_report(
                 .collect::<String>()
         )),
         None => match end {
-            TurnEnd::Stopped => Some("it was stopped".into()),
+            TurnEnd::Stopped(reason) => Some(
+                reason
+                    .map(crate::agent::StopReason::report_phrase)
+                    .unwrap_or("it was stopped")
+                    .into(),
+            ),
             TurnEnd::Interrupted => Some("the app quit or restarted while it was running".into()),
             // A closed receipt is authoritative: a tool the provider cancelled
             // on its own, or one left Failed by an ACP background handoff, is
@@ -333,20 +384,25 @@ pub fn handoff(rows: &[Row]) -> String {
 /// [`handoff`] for a chat of which `rows` are only the newest turns. `edited`
 /// holds every file the whole chat edited, as full paths.
 pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
-    let mut users = Vec::new();
-    let mut assistants = Vec::new();
+    let mut users: Vec<String> = Vec::new();
+    // Each reply with the turn it belongs to and whether it was delivered
+    // while that turn stayed open.
+    let mut assistants: Vec<(usize, bool, String)> = Vec::new();
     let mut current_role: Option<&str> = None;
     let mut current_text = String::new();
+    let mut delivered = false;
     let flush = |role: Option<&str>,
                  text: &mut String,
+                 delivered: bool,
                  users: &mut Vec<String>,
-                 assistants: &mut Vec<String>| {
+                 assistants: &mut Vec<(usize, bool, String)>| {
         let trimmed = text.trim();
         if !trimmed.is_empty() {
             match role {
                 Some("user") => users.push(trimmed.to_owned()),
                 Some("assistant") if !is_handoff_error_text(trimmed) => {
-                    assistants.push(without_quota_notice(trimmed).to_owned());
+                    let reply = without_quota_notice(trimmed).to_owned();
+                    assistants.push((users.len(), delivered, reply));
                 }
                 _ => {}
             }
@@ -357,18 +413,48 @@ pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
         let role = row.role.as_str();
         if matches!(role, "user" | "assistant") {
             if current_role != Some(role) || row.first {
-                flush(current_role, &mut current_text, &mut users, &mut assistants);
+                flush(
+                    current_role,
+                    &mut current_text,
+                    delivered,
+                    &mut users,
+                    &mut assistants,
+                );
                 current_role = Some(role);
+                delivered = row.delivered;
             }
             current_text.push_str(&row.text);
         } else {
-            flush(current_role, &mut current_text, &mut users, &mut assistants);
+            flush(
+                current_role,
+                &mut current_text,
+                delivered,
+                &mut users,
+                &mut assistants,
+            );
             current_role = None;
         }
     }
-    flush(current_role, &mut current_text, &mut users, &mut assistants);
+    flush(
+        current_role,
+        &mut current_text,
+        delivered,
+        &mut users,
+        &mut assistants,
+    );
 
-    let report = assistants.pop().unwrap_or_default();
+    // The last reply, after the answer it may only be adding to: one the user
+    // already got while background tasks kept the turn open.
+    let mut reports = Vec::new();
+    if let Some((turn, _, last)) = assistants.pop() {
+        reports.extend(
+            assistants
+                .into_iter()
+                .rfind(|(at, delivered, _)| *at == turn && *delivered)
+                .map(|(_, _, answer)| answer),
+        );
+        reports.push(last);
+    }
     let mut files = edited_files(rows);
     let listed: Vec<_> = files.iter().map(|file| file.replace('\\', "/")).collect();
     files.extend(
@@ -399,8 +485,8 @@ pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
                 .join("\n")
         ));
     }
-    if !report.is_empty() {
-        sections.push(format!("Assistant: {}", limit(&report, 500)));
+    for report in reports.iter().filter(|report| !report.is_empty()) {
+        sections.push(format!("Assistant: {}", limit(report, 500)));
     }
     if !files.is_empty() {
         sections.push(format!(
@@ -632,7 +718,7 @@ mod tests {
                     ("assistant", progress),
                     ("tool", cancelled.as_str()),
                 ],
-                TurnEnd::Stopped,
+                TurnEnd::Stopped(None),
                 "it was stopped.",
             ),
             (
@@ -646,7 +732,7 @@ mod tests {
             ),
             (
                 vec![("user", "Go"), ("assistant", progress)],
-                TurnEnd::Stopped,
+                TurnEnd::Stopped(None),
                 "it was stopped.",
             ),
             // The app quit mid-turn: the receipt is open and a tool never settled.
@@ -673,7 +759,9 @@ mod tests {
             let report = completion_report(&rows(&steps), end, None, 12000);
             assert_eq!(
                 report,
-                format!("(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{progress}"),
+                format!(
+                    "(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{progress}"
+                ),
             );
         }
         assert_eq!(
@@ -720,7 +808,7 @@ mod tests {
         let end = |items| turn_end(&rows, &turns(items));
         assert_eq!(end(vec![(3, open.clone())]), TurnEnd::Interrupted);
         assert_eq!(end(vec![(3, settled.clone())]), TurnEnd::Settled);
-        assert_eq!(end(vec![(3, stopped.clone())]), TurnEnd::Stopped);
+        assert_eq!(end(vec![(3, stopped.clone())]), TurnEnd::Stopped(None));
         assert_eq!(
             end(vec![(1, open.clone())]),
             TurnEnd::Unknown,
@@ -734,7 +822,7 @@ mod tests {
             end(vec![(1, settled), (3, steer.clone())]),
             TurnEnd::Settled
         );
-        assert_eq!(end(vec![(1, stopped), (3, steer)]), TurnEnd::Stopped);
+        assert_eq!(end(vec![(1, stopped), (3, steer)]), TurnEnd::Stopped(None));
         assert_eq!(
             end(vec![]),
             TurnEnd::Unknown,
@@ -744,15 +832,140 @@ mod tests {
         // receipts serialize as before.
         let saved = serde_json::to_value(TurnInfo {
             stopped: true,
+            stop_reason: Some(crate::agent::StopReason::HabitTimeout),
             ..Default::default()
         })
         .unwrap();
         assert_eq!(saved["stopped"], true);
-        assert!(serde_json::from_value::<TurnInfo>(saved).unwrap().stopped);
+        assert_eq!(saved["stop_reason"], "habit-timeout");
+        let loaded = serde_json::from_value::<TurnInfo>(saved).unwrap();
+        assert!(loaded.stopped);
+        assert_eq!(
+            loaded.stop_reason,
+            Some(crate::agent::StopReason::HabitTimeout)
+        );
         assert!(serde_json::to_value(TurnInfo::default())
             .unwrap()
             .get("stopped")
             .is_none());
+        assert!(serde_json::to_value(TurnInfo::default())
+            .unwrap()
+            .get("stop_reason")
+            .is_none());
+        // Forward-compatible: unknown future stop reasons deserialize as Unknown.
+        let future: crate::agent::StopReason =
+            serde_json::from_value(serde_json::json!("future-source")).unwrap();
+        assert_eq!(future, crate::agent::StopReason::Unknown);
+        assert_eq!(future.report_phrase(), "it was stopped");
+
+        // Completion reports name the specific stop reason when available.
+        let reply = self::rows(&[("user", "Go"), ("assistant", "Partial")]);
+        for (reason, expected) in [
+            (
+                crate::agent::StopReason::Composer,
+                "it was stopped by the user",
+            ),
+            (
+                crate::agent::StopReason::Escape,
+                "it was stopped by the user",
+            ),
+            (
+                crate::agent::StopReason::Resources,
+                "it was stopped from the resource panel",
+            ),
+            (
+                crate::agent::StopReason::Phone,
+                "it was stopped from a paired phone",
+            ),
+            (
+                crate::agent::StopReason::Agent,
+                "it was stopped by another agent",
+            ),
+            (
+                crate::agent::StopReason::HabitTimeout,
+                "it was stopped by a habit timeout",
+            ),
+            (
+                crate::agent::StopReason::Account,
+                "it was stopped because the provider account became unavailable",
+            ),
+            (
+                crate::agent::StopReason::ProviderSwitch,
+                "it was stopped for a provider switch",
+            ),
+            (
+                crate::agent::StopReason::ChatRemoved,
+                "it was stopped because the chat was archived or removed",
+            ),
+        ] {
+            let report = completion_report(&reply, TurnEnd::Stopped(Some(reason)), None, 12000);
+            assert!(
+                report.starts_with(&format!("(its latest turn did not finish: {expected}.")),
+                "unexpected report for {reason:?}: {report}"
+            );
+        }
+    }
+
+    #[test]
+    fn turn_has_outcome_gates_unstarted_turns_and_preserves_legacy_fallbacks() {
+        let cancelled = tool(ToolState::Cancelled);
+        let running = tool(ToolState::Running);
+        let completed = tool(ToolState::Completed);
+
+        assert!(!turn_has_outcome(&[], TurnEnd::Unknown));
+        assert!(!turn_has_outcome(
+            &rows(&[("user", "Go")]),
+            TurnEnd::Unknown
+        ));
+        assert!(!turn_has_outcome(
+            &rows(&[("user", "Go"), ("assistant", "  \n\t ")]),
+            TurnEnd::Unknown
+        ));
+
+        // Any turn receipt is authoritative, including a silent settled turn.
+        assert!(turn_has_outcome(&rows(&[("user", "Go")]), TurnEnd::Settled));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go")]),
+            TurnEnd::Stopped(None)
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go")]),
+            TurnEnd::Interrupted
+        ));
+
+        // Legacy/remote turns without receipts fall back to row-level evidence.
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("assistant", "Done")]),
+            TurnEnd::Unknown
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("error", "boom")]),
+            TurnEnd::Unknown
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("tool", cancelled.as_str())]),
+            TurnEnd::Unknown
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("tool", running.as_str())]),
+            TurnEnd::Unknown
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("tool", completed.as_str())]),
+            TurnEnd::Unknown
+        ));
+    }
+
+    #[test]
+    fn launch_failure_report_formats_reason_cleanly() {
+        assert_eq!(
+            launch_failure_report("Could not create worktree\ndetails"),
+            "(its turn could not start: Could not create worktree)"
+        );
+        assert_eq!(
+            launch_failure_report("   \n  "),
+            "(its turn could not start)"
+        );
     }
 
     /// Tools update their row in place, so a stopped tool can sit before the
@@ -765,7 +978,9 @@ mod tests {
         let failed = tool(ToolState::Failed);
         let waiting = "Waiting for the delegated results";
         let header = |how: &str| {
-            format!("(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{waiting}")
+            format!(
+                "(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{waiting}"
+            )
         };
         let before = |state: &str| rows(&[("user", "Go"), ("tool", state), ("assistant", waiting)]);
         assert_eq!(report(&before(&cancelled)), header("it was stopped."));
@@ -781,7 +996,7 @@ mod tests {
             "a tool the provider cancelled on its own, in a turn that settled"
         );
         assert_eq!(
-            completion_report(&before(&failed), TurnEnd::Stopped, None, 12000),
+            completion_report(&before(&failed), TurnEnd::Stopped(None), None, 12000),
             header("it was stopped.")
         );
     }
@@ -811,7 +1026,7 @@ mod tests {
             "of 21014 characters were cut. sessions.read {call} returns"
         )));
         // Unfinished turns keep their header within the same budget.
-        let unfinished = completion_report(&rows, TurnEnd::Stopped, Some(&call), 12000);
+        let unfinished = completion_report(&rows, TurnEnd::Stopped(None), Some(&call), 12000);
         assert_eq!(unfinished.chars().count(), 12000);
         assert!(unfinished.starts_with("(its latest turn did not finish: it was stopped."));
         assert!(unfinished.ends_with("THE CONCLUSION"));
@@ -845,36 +1060,42 @@ mod tests {
                 text: "Check the footer".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "I’ll inspect ".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "the footer.".into(),
                 first: false,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "reasoning".into(),
                 text: "Private reasoning".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "tool".into(),
                 text: "Tool output".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "**The footer is ready.**\n\n```rust\nlet ready = true;\n```".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
         ];
         assert_eq!(
@@ -892,6 +1113,7 @@ mod tests {
             text: serde_json::to_string(&edit).unwrap(),
             first: true,
             sent_at: None,
+            delivered: false,
         }];
         let recap = handoff_with(
             &edited,
@@ -915,36 +1137,42 @@ mod tests {
                 text: "Refactor the parser module".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "tool".into(),
                 text: serde_json::to_string(&edit).unwrap(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "Updated src/parser.rs to stream tokens cleanly.".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "system".into(),
                 text: "Switched account".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "error".into(),
                 text: "transport error (ResourceExhausted, HTTP 429)".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h36m24s.".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
         ];
         let brief = handoff(&transcript);
@@ -986,6 +1214,39 @@ mod tests {
             ("assistant", "⚠ Individual quota reached. Resets in 1h20m."),
         ]);
         assert!(handoff(&error_only).is_empty());
+    }
+
+    #[test]
+    fn handoff_keeps_an_answer_delivered_before_background_work_ended() {
+        let mut chat = rows(&[
+            ("user", "Find unused code"),
+            ("assistant", "I'll search in the background."),
+            ("tool", &tool(ToolState::Completed)),
+            ("assistant", "The three unused modules are a, b and c."),
+            ("tool", &tool(ToolState::Completed)),
+            ("assistant", "Correction: c is used."),
+        ]);
+        assert!(!handoff(&chat).contains("three unused modules"));
+
+        chat[3].delivered = true;
+        let brief = handoff(&chat);
+        for reply in ["The three unused modules are a, b and c.", "Correction: c"] {
+            assert_eq!(brief.matches(reply).count(), 1, "{brief}");
+        }
+        assert!(!brief.contains("I'll search"), "{brief}");
+        let rotated = crate::mono::rotation_brief(&chat);
+        for reply in ["The three unused modules are a, b and c.", "Correction: c"] {
+            assert_eq!(rotated.matches(reply).count(), 1, "{rotated}");
+        }
+        assert!(!rotated.contains("I'll search"), "{rotated}");
+
+        // Before the follow-up, the answer is the last reply and appears once.
+        let brief = handoff(&chat[..5]);
+        assert_eq!(brief.matches("three unused modules").count(), 1, "{brief}");
+
+        // An answer of an earlier turn is not part of the last one.
+        chat.extend(rows(&[("user", "Thanks"), ("assistant", "Welcome.")]));
+        assert!(!handoff(&chat).contains("three unused modules"));
     }
 
     #[test]
@@ -1057,5 +1318,97 @@ mod tests {
             serde_json::from_str(r#"{"from":"claude","brief":"Prior summary"}"#).unwrap();
         assert_eq!(legacy.reason, SwitchReason::ManualSwitch);
         assert!(!legacy.edited);
+    }
+
+    #[test]
+    fn local_clock_applies_timezone_offset_and_handles_out_of_range_values() {
+        // 2023-11-14T13:05:00Z
+        let epoch_ms = 1_699_967_100_000;
+        let utc = chrono::FixedOffset::east_opt(0).unwrap();
+        let utc_plus_8 = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+        let utc_minus_5 = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
+
+        assert_eq!(clock_in(epoch_ms, &utc), "13:05");
+        assert_eq!(clock_in(epoch_ms, &utc_plus_8), "21:05");
+        assert_eq!(clock_in(epoch_ms, &utc_minus_5), "08:05");
+        assert_eq!(local_clock(epoch_ms), clock_in(epoch_ms, &chrono::Local));
+        // Out-of-range u64 falls back safely without panicking.
+        assert_eq!(local_clock(u64::MAX).len(), 5);
+    }
+
+    #[test]
+    fn has_prose_matches_prose_non_empty_across_edge_cases() {
+        let cases: Vec<(&str, Vec<Row>, bool)> = vec![
+            ("empty slice", vec![], false),
+            (
+                "user and tool only",
+                rows(&[
+                    ("user", "Run checks"),
+                    ("tool", &tool(ToolState::Completed)),
+                    ("reasoning", "Thinking..."),
+                    ("error", "Failed"),
+                ]),
+                false,
+            ),
+            (
+                "whitespace and crlf only assistant rows",
+                vec![
+                    Row {
+                        role: "assistant".into(),
+                        text: "   \t  ".into(),
+                        first: true,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                    Row {
+                        role: "assistant".into(),
+                        text: "\r\n\r\n\r".into(),
+                        first: false,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                ],
+                false,
+            ),
+            (
+                "blank first chunk followed by non-blank continuation",
+                vec![
+                    Row {
+                        role: "assistant".into(),
+                        text: " \r\n ".into(),
+                        first: true,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                    Row {
+                        role: "assistant".into(),
+                        text: "Hello\r\nworld".into(),
+                        first: false,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                ],
+                true,
+            ),
+            (
+                "multi-row assistant prose with tools between messages",
+                rows(&[
+                    ("user", "Inspect"),
+                    ("assistant", "   "),
+                    ("tool", &tool(ToolState::Completed)),
+                    ("assistant", "Done.\r\n"),
+                ]),
+                true,
+            ),
+        ];
+
+        for (name, sample, expected) in cases {
+            assert_eq!(has_prose(&sample), expected, "has_prose failed for {name}");
+            assert_eq!(
+                has_prose(&sample),
+                !prose(&sample).is_empty(),
+                "has_prose diverged from !prose().is_empty() for {name}"
+            );
+        }
     }
 }

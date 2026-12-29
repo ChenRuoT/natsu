@@ -8,8 +8,10 @@ use std::sync::{
 };
 
 /// The metered prompts of `source`, which joins the sessions `s` to their
-/// blocks as `{block}`.
-fn metered(source: &str, block: &str, account: &str) -> String {
+/// blocks as `{block}`. `s.updated_at >= ?1` runs first so SQLite prunes old
+/// sessions via `sessions_updated_at_idx` before reading `blocks_json` or
+/// probing `mono_blocks`.
+fn metered(source: &str, filter: &str, block: &str, account: &str) -> String {
     format!(
         "SELECT s.updated_at AS updated, json_object(
     'id', {block} ->> '$.id', 'at', {block} ->> '$.startedAt',
@@ -20,7 +22,8 @@ fn metered(source: &str, block: &str, account: &str) -> String {
     'metrics', json_extract({block}, '$.turnMetrics'),
     'subagents', json_extract({block}, '$.subagentMetrics')) AS turn
  FROM {source}
-   AND s.updated_at >= ?1
+ WHERE s.updated_at >= ?1
+   AND {filter}
    AND {block} ->> '$.role' = 'user'
    AND {block} ->> '$.startedAt' >= ?1
    AND (json_type({block}, '$.turnMetrics') = 'object'
@@ -33,8 +36,8 @@ fn metered(source: &str, block: &str, account: &str) -> String {
 /// long Mono conversations, whose blocks are rows of `mono_blocks` instead.
 fn query(account: &str, monos: bool) -> String {
     let mut sources = metered(
-        "sessions s, json_each(s.blocks_json) b
- WHERE (instr(s.blocks_json, '\"turnMetrics\"') > 0
+        "sessions s, json_each(s.blocks_json) b",
+        "(instr(s.blocks_json, '\"turnMetrics\"') > 0
      OR instr(s.blocks_json, '\"subagentMetrics\"') > 0)",
         "b.value",
         account,
@@ -42,8 +45,8 @@ fn query(account: &str, monos: bool) -> String {
     if monos {
         sources.push_str(" UNION ALL ");
         sources.push_str(&metered(
-            "sessions s JOIN mono_blocks m ON m.session_id = s.id
- WHERE m.is_user = 1",
+            "sessions s CROSS JOIN mono_blocks m ON m.session_id = s.id",
+            "m.is_user = 1",
             "m.block_json",
             account,
         ));
@@ -314,5 +317,100 @@ mod tests {
             .usage_turns_cancellable(0, &cancel)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn turns_are_the_same_without_the_updated_at_index() {
+        let turn = |id: &str, at: i64| {
+            json!({"id":id,"role":"user","startedAt":at,"turnModel":{"harness":"codex","id":"codex:gpt"},
+                "turnMetrics":{"inputTokens":7}})
+        };
+        // Sessions saved at the same moment keep their order either way.
+        let (_dir, store) = store_with(&[
+            (
+                "z",
+                "codex",
+                5_000,
+                json!([turn("z1", 3_000), turn("z0", 10)]),
+            ),
+            ("mono-b", "codex", 5_000, json!([])),
+            ("a", "claude", 5_000, json!([turn("a1", 4_000)])),
+            ("newer", "codex", 9_000, json!([turn("n1", 2_000)])),
+            ("mono-a", "claude", 4_000, json!([])),
+            ("old", "codex", 900, json!([turn("o1", 2_000)])),
+        ]);
+        store
+            .conn
+            .execute_batch(include_str!("shared/mono_schema.sql"))
+            .unwrap();
+        for (session, id) in [("mono-b", "b1"), ("mono-a", "m1"), ("old", "o2")] {
+            store
+                .conn
+                .execute("INSERT INTO mono_transcripts VALUES(?1)", [session])
+                .unwrap();
+            store
+                .conn
+                .execute(
+                    "INSERT INTO mono_blocks(session_id,seq,block_id,block_json,search_text,is_user,is_draft)
+                     VALUES(?1,1,?2,?3,'',1,0)",
+                    rusqlite::params![session, id, turn(id, 2_000).to_string()],
+                )
+                .unwrap();
+        }
+        let indexed: Vec<_> = [0, 1_000, 4_500, 9_001]
+            .map(|since| format!("{:?}", store.usage_turns(since).unwrap()))
+            .into();
+        assert!(indexed[1].contains("m1") && !indexed[1].contains("o1"));
+        store
+            .conn
+            .execute_batch("DROP INDEX sessions_updated_at_idx")
+            .unwrap();
+        let scanned: Vec<_> = [0, 1_000, 4_500, 9_001]
+            .map(|since| format!("{:?}", store.usage_turns(since).unwrap()))
+            .into();
+        assert_eq!(scanned, indexed);
+    }
+
+    #[test]
+    fn query_plan_uses_updated_at_and_mono_blocks_user_indexes_without_analyze() {
+        let (_dir, store) = store_with(&[]);
+        store
+            .conn
+            .execute_batch(include_str!("shared/mono_schema.sql"))
+            .unwrap();
+
+        let sql = format!(
+            "EXPLAIN QUERY PLAN {}",
+            query("coalesce(s.provider_account_id, 'default')", true)
+        );
+        let plan: Vec<String> = store
+            .conn
+            .prepare(&sql)
+            .unwrap()
+            .query_map([0_i64], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let joined = plan.join("\n");
+
+        let sessions_idx_hits = plan
+            .iter()
+            .filter(|line| line.contains("SEARCH s USING INDEX sessions_updated_at_idx"))
+            .count();
+        assert_eq!(
+            sessions_idx_hits, 2,
+            "expected both branches to search sessions via sessions_updated_at_idx:\n{joined}"
+        );
+        assert!(
+            plan.iter()
+                .any(|line| line.contains("SEARCH m USING INDEX mono_blocks_user")),
+            "expected mono_blocks branch to search via mono_blocks_user:\n{joined}"
+        );
+        assert!(
+            !plan
+                .iter()
+                .any(|line| line.contains("SCAN s") || line.contains("SCAN m")),
+            "expected no full table scans on sessions or mono_blocks:\n{joined}"
+        );
     }
 }
