@@ -35,6 +35,13 @@ impl Shell {
         self.worktree_focus
             .get(&self.workspace.project)
             .is_none_or(|focus| {
+                if self.owners.contains_key(&id) {
+                    return self.primary_path(id, cx).is_some_and(|p| {
+                        path_key(p) == path_key(&focus.path)
+                            || (path_key(&focus.path) == path_key(&self.workspace.project)
+                                && natsu_core::files::is_equal_or_inside(&focus.path, p))
+                    });
+                }
                 path_key(self.session_working_copy(id, cx)) == path_key(&focus.path)
             })
     }
@@ -86,15 +93,18 @@ impl Shell {
             })
             .collect();
         let focus = self.worktree_focus.get(&project).cloned();
+        let counts = self.primary_counts(&project, cx);
         let view = cx.new(|cx| {
-            WorktreeSwitcher::new(
+            let mut switcher = WorktreeSwitcher::new(
                 project.clone(),
                 focus,
                 sessions,
                 ids,
                 self.store.clone(),
                 cx,
-            )
+            );
+            switcher.counts = counts;
+            switcher
         });
         events.push(
             cx.subscribe_in(&view, window, move |this, _, event: &Event, window, cx| {
