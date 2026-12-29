@@ -99,6 +99,7 @@ impl Client {
         ureq::AgentBuilder::new()
             .timeout(timeout)
             .redirects(self.redirects)
+            .max_idle_connections_per_host(super::MAX_CONCURRENT_REQUESTS)
             .build()
     }
 
@@ -190,6 +191,12 @@ pub(super) mod testing {
     pub(crate) enum Reply {
         Json(&'static str),
         Redirect(String),
+        /// Custom HTTP status line, extra headers, and raw body bytes.
+        Raw {
+            status: String,
+            headers: Vec<(String, String)>,
+            body: Vec<u8>,
+        },
         /// Close the connection without an answer.
         Close,
         /// Never answer.
@@ -284,20 +291,29 @@ pub(super) mod testing {
             }
             log.lock().unwrap().push(seen.clone());
             let (head, body) = match reply(&seen) {
-                Reply::Json(body) => ("200 OK".to_string(), body.to_string()),
-                Reply::Redirect(to) => (format!("302 Found\r\nLocation: {to}"), String::new()),
+                Reply::Json(body) => ("200 OK".to_string(), body.as_bytes().to_vec()),
+                Reply::Redirect(to) => (format!("302 Found\r\nLocation: {to}"), Vec::new()),
+                Reply::Raw {
+                    status,
+                    headers,
+                    body,
+                } => {
+                    let mut head = status;
+                    for (name, value) in headers {
+                        head.push_str(&format!("\r\n{name}: {value}"));
+                    }
+                    (head, body)
+                }
                 Reply::Close => return,
                 Reply::Hang => {
                     std::thread::sleep(Duration::from_secs(30));
                     return;
                 }
             };
-            let sent = write!(
-                stream,
-                "HTTP/1.1 {head}\r\nContent-Length: {}\r\n\r\n{body}",
-                body.len()
-            );
-            if sent.is_err() {
+            let mut response =
+                format!("HTTP/1.1 {head}\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes();
+            response.extend_from_slice(&body);
+            if stream.write_all(&response).is_err() {
                 return;
             }
         }
@@ -416,5 +432,37 @@ mod tests {
         let seen = server.seen();
         assert_eq!(connections(&server), [0, 1]);
         assert_eq!(seen[1].line, "POST /comment");
+    }
+
+    #[test]
+    fn concurrent_waves_reuse_up_to_max_concurrent_connections_per_host() {
+        let server = Server::start(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            Reply::Json("{}")
+        });
+        let client = Client::new(0);
+        // Run 3 waves of MAX_CONCURRENT_REQUESTS concurrent reads.
+        for _ in 0..3 {
+            let results = crate::inbox::map_bounded(
+                (0..crate::inbox::MAX_CONCURRENT_REQUESTS).collect(),
+                crate::inbox::MAX_CONCURRENT_REQUESTS,
+                |_| get(&client, &server, "token"),
+            );
+            assert!(results.iter().all(Result::is_ok));
+        }
+        let seen = server.seen();
+        assert_eq!(seen.len(), 3 * crate::inbox::MAX_CONCURRENT_REQUESTS);
+        let distinct_connections: std::collections::HashSet<usize> =
+            seen.iter().map(|entry| entry.connection).collect();
+        assert!(
+            distinct_connections.len() <= crate::inbox::MAX_CONCURRENT_REQUESTS,
+            "expected at most {} keep-alive connections across waves, got {}",
+            crate::inbox::MAX_CONCURRENT_REQUESTS,
+            distinct_connections.len()
+        );
+        assert!(
+            seen.iter().any(|entry| entry.turn >= 2),
+            "expected keep-alive connections to be reused across waves"
+        );
     }
 }
