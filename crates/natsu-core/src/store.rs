@@ -14,6 +14,7 @@ pub use remote::{
     RemoteProject, RemoteProjectSyncResult, RemoteSession, RemoteSessionSummary, RemoteUpload,
 };
 pub(crate) use shared::handle as desktop_session_handle;
+pub mod ownership;
 mod session_metadata;
 pub use session_metadata::{MobileSessionMetadata, SessionSidebarMetadata};
 mod session_preview;
@@ -446,14 +447,22 @@ impl Store {
         provider: &str,
         settings: &crate::agent::Settings,
     ) -> Result<(), String> {
-        if self
-            .agent_settings(id)?
+        let saved = self.agent_settings(id)?;
+        if saved
+            .as_ref()
             .is_some_and(|saved| saved.revision > settings.revision)
         {
             return Ok(());
         }
         self.change_provider(id, provider)?;
-        self.save_agent_settings(id, settings)
+        // Existing explicit reattachment after a managed removal. Old turn
+        // receipts survive. Merely recreating the directory never clears this.
+        let reattaching = saved.is_some_and(|s| s.worktree_removed) && !settings.worktree_removed;
+        self.save_agent_settings(id, settings)?;
+        if reattaching && id >= 0 {
+            self.clear_owner(id)?;
+        }
+        Ok(())
     }
     pub fn change_provider(&self, id: i64, provider: &str) -> Result<(), String> {
         if let Some(mut remote) = self.remote_session(id)? {

@@ -16,7 +16,10 @@ pub const MAX_SWARM_STATE: usize = 8_000_000;
 /// The first schema version whose files both apps open without migration.
 const SHARED_VERSION: i64 = 19;
 
-/// Exactly the Tauri DDL (session_store.rs `migrate`, swarm.rs `ensure_table`).
+/// Native additions stay separate from the historical desktop DDL.
+const NATIVE_TABLES: &str = "CREATE TABLE IF NOT EXISTS checkout_ownership (
+    session_id TEXT PRIMARY KEY, summary TEXT NOT NULL);";
+
 const TEAM_TABLES: &str = "CREATE TABLE IF NOT EXISTS worktree_removals (
    path TEXT PRIMARY KEY,
    sessions_json TEXT NOT NULL
@@ -114,6 +117,7 @@ pub(super) fn ensure_shared_schema(
     let indexed = has_table(conn, "orchestration_sidebar")?;
     let tx = sql(conn.unchecked_transaction())?;
     sql(tx.execute_batch(TEAM_TABLES))?;
+    sql(tx.execute_batch(NATIVE_TABLES))?;
     if columns.contains("inbox_ask") {
         sql(tx.execute_batch(LEGACY_INBOX_INDEX))?;
     }
@@ -150,7 +154,8 @@ fn create_updated_at_index(conn: &Connection) -> rusqlite::Result<()> {
 
 /// Native prototype databases keep the same tables beside native_*.
 pub(super) fn ensure_tables(conn: &Connection) -> Result<(), String> {
-    sql(conn.execute_batch(TEAM_TABLES))
+    sql(conn.execute_batch(TEAM_TABLES))?;
+    sql(conn.execute_batch(NATIVE_TABLES))
 }
 
 fn index_history(conn: &Connection) -> rusqlite::Result<()> {
@@ -379,6 +384,12 @@ fn json_column(conn: &Connection, query: &str, id: &str) -> rusqlite::Result<Opt
 /// database lacks are skipped.
 pub(super) fn forget_session(conn: &Connection, session_id: &str) -> Result<(), String> {
     let has = |table| has_table(conn, table);
+    if has("checkout_ownership")? {
+        sql(conn.execute(
+            "DELETE FROM checkout_ownership WHERE session_id=?1",
+            [session_id],
+        ))?;
+    }
     let workers_table = has("orchestration_workers")?;
     let parent: Option<String> = if workers_table {
         sql(conn

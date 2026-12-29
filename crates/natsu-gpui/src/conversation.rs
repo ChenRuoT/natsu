@@ -133,6 +133,7 @@ struct OpenMenu {
 }
 use response_menu::ResponseMenu;
 pub(crate) struct SessionChanged;
+pub(crate) struct CheckoutChanged;
 pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
 /// The review card asked to open the session's recorded changes.
 /// The worktree's notice leads to Settings > Worktrees.
@@ -1452,6 +1453,9 @@ impl Conversation {
                                 completion.set_native_commands(commands, cx)
                             });
                         }
+                        if update.checkout_visits.is_some() {
+                            cx.emit(CheckoutChanged);
+                        }
                         let needed_approval = this.needs_approval();
                         let incoming_notification_input = !stopping
                             && (!update.approvals.is_empty() || !update.questions.is_empty());
@@ -1462,6 +1466,11 @@ impl Conversation {
                                 || !update.follow_up_errors.is_empty());
                         this.transcript.update(cx, |v, cx| {
                             v.patch(update.start, update.rows, cx);
+                            if let Some(visits) = update.checkout_visits
+                                && let Some(turn) = v.active_turn()
+                            {
+                                v.turns.entry(turn).or_default().checkouts = visits;
+                            }
                             if let Some(yielded) = update.yielded.filter(|_| !stopping) {
                                 v.set_yielded(yielded, cx);
                             }
@@ -1797,6 +1806,7 @@ impl Conversation {
 }
 
 impl EventEmitter<SessionChanged> for Conversation {}
+impl EventEmitter<CheckoutChanged> for Conversation {}
 impl EventEmitter<ChooseFolder> for Conversation {}
 impl EventEmitter<OpenSessionChanges> for Conversation {}
 impl EventEmitter<OpenWorktreeSettings> for Conversation {}

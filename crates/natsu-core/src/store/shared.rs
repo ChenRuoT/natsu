@@ -487,6 +487,8 @@ pub(super) fn project_turns(
                     offset + prompt + 1,
                     crate::agent::TurnInfo {
                         joined_turn,
+                        checkouts: serde_json::from_value(block["checkoutVisits"].clone())
+                            .unwrap_or_default(),
                         execution_cwd: block["executionCwd"].as_str().map(str::to_owned),
                         provider_turn_id: block["providerTurnId"].as_str().map(str::to_owned),
                         checkpoint_turn_id: block["checkpointTurnId"].as_str().map(str::to_owned),
@@ -1228,6 +1230,9 @@ impl Store {
             older.is_some_and(|older| older.operator) || blocks.iter().any(grants_operator);
         for (turn, source) in project_turns(blocks)? {
             let info = settings.turns.entry(turn).or_default();
+            if !source.checkouts.is_empty() {
+                info.checkouts = source.checkouts;
+            }
             if source.execution_cwd.is_some() {
                 info.execution_cwd = source.execution_cwd;
             }
@@ -1409,6 +1414,9 @@ impl Store {
                     model["resolvedId"] = json!(format!("{prefix}{id}"));
                 }
                 fields.push(("turnModel", model));
+            }
+            if !info.checkouts.is_empty() {
+                fields.push(("checkoutVisits", json!(info.checkouts)));
             }
             if let Some(cwd) = &info.execution_cwd {
                 fields.push(("executionCwd", json!(cwd)));

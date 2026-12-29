@@ -241,6 +241,13 @@ mod tests {
         use std::{fs, path::Path, process::Command};
         let root =
             std::env::temp_dir().join(format!("natsu-file-origin-{}", natsu_core::mono::new_id()));
+        #[cfg(unix)]
+        let root = root
+            .parent()
+            .unwrap()
+            .canonicalize()
+            .unwrap()
+            .join(root.file_name().unwrap());
         let a = root.join("a");
         let b = root.join("b");
         let db = root.join("history.db");
@@ -293,6 +300,15 @@ mod tests {
             let mut settings = store.agent_settings(session.id).unwrap().unwrap();
             settings.turns.entry(1).or_default().execution_cwd =
                 Some(a.to_string_lossy().into_owned());
+            let inventory = natsu_core::git::inventory::Inventory::read(&a).unwrap();
+            for (path, tool) in [(&a, None), (&b, Some("read".to_owned()))] {
+                settings.turns.get_mut(&1).unwrap().checkouts.push(
+                    natsu_core::git::inventory::Visit {
+                        tree: inventory.at(path.to_str().unwrap()).unwrap().clone(),
+                        tool,
+                    },
+                );
+            }
             store.save_agent_settings(session.id, &settings).unwrap();
             session.id
         };
@@ -371,7 +387,7 @@ mod tests {
         assert!(link_b.single().unwrap().clone().checkout().is_err());
         window
             .update(cx, |shell, w, cx| {
-                shell.open_link_file(link_b, w, cx);
+                shell.open_link_file(link_b.clone(), w, cx);
             })
             .unwrap();
         cx.run_until_parked();
@@ -385,6 +401,9 @@ mod tests {
                 );
             })
             .unwrap();
+        git(&a, &["worktree", "add", "--detach", b.to_str().unwrap()]);
+        assert!(b.join("same.txt").is_file());
+        assert!(link_b.single().unwrap().clone().checkout().is_err());
         assert_eq!(fs::read(a.join("same.txt")).unwrap(), b"bytes A\n");
         fs::remove_dir_all(root).unwrap();
     }
