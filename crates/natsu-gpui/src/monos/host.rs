@@ -855,7 +855,24 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                     })
                     && !self.completion_work.contains(&(mono.id.clone(), group))
                 {
+                    let run_id = match group.0 {
+                        Some(source) if mono.session_id != Some(source) => {
+                            let Some(run) = self
+                                .running
+                                .get(&source)
+                                .filter(|r| r.mono == mono.id && r.failure.is_none())
+                            else {
+                                continue;
+                            };
+                            Some((source, run.view.entity_id(), run.launched))
+                        }
+                        None if group.1 >> 32 != 0 => continue,
+                        _ => None,
+                    };
+                    let snapshot: Vec<_> = children.iter().copied().cloned().collect();
                     ready.push((
+                        run_id,
+                        snapshot,
                         mono.id.clone(),
                         group,
                         children
@@ -882,7 +899,7 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                 }
             }
         }
-        for (id, group, children) in ready {
+        for (run_id, snapshot, id, group, children) in ready {
             self.completion_work.insert((id.clone(), group));
             let generations: Vec<(i64, Option<u64>)> =
                 children.iter().map(|c| (c.0, c.3)).collect();
@@ -922,19 +939,21 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                         .get(&id)
                         .map(|mono| this.origin_candidates(mono, cx))
                         .unwrap_or_default();
-                    if let Some(mono) = this.roster.get_mut(&id) {
-                        for launch in &mut mono.launches {
-                            if launch.completion_group(candidates.iter().copied()) == group {
-                                launch.completed = true;
-                            }
-                        }
+                    let Some(mono) = this.roster.get_mut(&id) else {return};
+                    if let Some((source, entity, launched)) = run_id {
+                        if !this.running.get(&source).is_some_and(|r| r.mono == id && r.failure.is_none() && r.view.entity_id() == entity && r.launched == launched) {return}
+                    } else if group.0.is_some() && mono.session_id != group.0 {return}
+                    let active = |l: &&natsu_core::mono::Launch| l.notify_on_complete && !l.completed && !l.dismissed && l.completion_group(candidates.iter().copied()) == group;
+                    if !mono.launches.iter().filter(active).eq(snapshot.iter()) {return}
+                    for launch in &mut mono.launches {
+                        if active(&&*launch) { launch.completed = true; }
                     }
                     let message = format!("[Delegated work completed]\nAll sessions in this group have stopped. Inspect their results and give an integrated update.\n\n{report}");
                     if let Some((source, run)) = group
                         .0
                         .and_then(|source| this.running.get_mut(&source).map(|run| (source, run)))
                     {
-                        run.mailbox.push(message);
+                        run.mailbox.push(natsu_core::mono::Message {id:natsu_core::mono::new_id(),text:message,sent_at:Some(natsu_core::time::now_ms()),internal:true,error:None,attachments:Vec::new()});
                         this.save(cx);
                         this.habit_changed(source, cx);
                     } else {

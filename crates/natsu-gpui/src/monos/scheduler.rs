@@ -128,6 +128,18 @@ pub(super) struct HabitUi {
     expanded: HashSet<(String, u64)>,
 }
 
+fn report_context(run: &Run, projects: &[String]) -> crate::file_editor::FileContext {
+    let mut context =
+        crate::file_editor::FileContext::new(run.execution_cwd.as_deref().unwrap_or_default());
+    context.dirs.clone_from(&run.operation_dirs);
+    if context.root.is_empty() && context.dirs.is_empty() {
+        // A legacy report has no binding. Projects are candidates only.
+        context.legacy = true;
+        context.dirs = projects.to_vec();
+    }
+    context
+}
+
 fn duration(ms: u64) -> String {
     let seconds = (ms.saturating_add(500) / 1000).max(1);
     if seconds < 60 {
@@ -798,16 +810,14 @@ impl Monos {
                 .text_size(px(12.))
                 .line_height(px(20.));
             if let Some(report) = &run.report {
+                let context = report_context(run, &mono.projects);
                 for (ix, mut row) in crate::markdown_model::parse_full(report)
                     .blocks
                     .iter()
                     .flat_map(|b| crate::markdown::rows(&b.block))
                     .enumerate()
                 {
-                    crate::markdown::resolve_file_links(
-                        &mut row,
-                        &mono.projects.first().cloned().unwrap_or_default(),
-                    );
+                    crate::markdown::bind_file_links(&mut row, &context);
                     body = body.child(div().w_full().min_w_0().flex_shrink_0().child(
                         crate::markdown::body(
                             &row,
@@ -1438,6 +1448,14 @@ impl Monos {
             }
             self.habit_changed(id, cx);
         }
+        if let Some(session) = self.active_run
+            && self
+                .running
+                .get(&session)
+                .is_some_and(|r| !r.mailbox.is_empty())
+        {
+            self.habit_changed(session, cx);
+        }
         self.check_completions(cx);
         if self.scheduling || self.hold_schedule || self.active_run.is_some() {
             return;
@@ -1465,6 +1483,8 @@ impl Monos {
                                 duration_ms: now.saturating_sub(start),
                                 outcome: "interrupted".into(),
                                 report: None,
+                                execution_cwd: None,
+                                operation_dirs: Vec::new(),
                                 error: Some("The app closed before this run finished".into()),
                             })?;
                         }
@@ -1659,23 +1679,10 @@ impl Monos {
             self.changed(cx);
             return;
         }
-        if let Some(text) = self.running.get_mut(&session).and_then(|r| {
-            if r.mailbox.is_empty() {
-                None
-            } else {
-                Some(r.mailbox.remove(0))
+        if let Some(message) = run.mailbox.first() {
+            if run.view.update(cx, |v, cx| v.mono_dispatch(message, cx)) {
+                self.running.get_mut(&session).unwrap().mailbox.remove(0);
             }
-        }) {
-            let view = self.running[&session].view.clone();
-            let message = Message {
-                id: mono::new_id(),
-                text,
-                sent_at: Some(natsu_core::time::now_ms()),
-                internal: true,
-                error: None,
-                attachments: Vec::new(),
-            };
-            view.update(cx, |v, cx| v.mono_dispatch(&message, cx));
             return;
         }
         if self.roster.monos.iter().any(|mono| {
@@ -1721,7 +1728,23 @@ impl Monos {
         let duration = now_ms().saturating_sub(at);
         let error = (!ok).then_some(text);
         let stored = report.clone();
+        let context = stored.as_ref().map(|_| {
+            let transcript = run.view.read(cx).transcript.clone();
+            transcript.update(cx, |view, _| {
+                let rows = view.history_rows();
+                let turn = rows
+                    .iter()
+                    .rposition(|row| row.is_prompt())
+                    .map_or(0, |ix| ix + 1);
+                view.reply_context(turn, rows.len())
+            })
+        });
         let result = Run {
+            execution_cwd: context
+                .as_ref()
+                .filter(|c| !c.legacy && !c.root.is_empty())
+                .map(|c| c.root.clone()),
+            operation_dirs: context.map(|c| c.dirs.clone()).unwrap_or_default(),
             at,
             duration_ms: duration,
             outcome: if ok {
@@ -1843,6 +1866,24 @@ mod tests {
             t + 2 * heartbeat::IDLE_MS + 31 * min
         );
         std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn file_provenance_habit_report_does_not_follow_current_projects() {
+        let projects = vec!["/a".into()];
+        let mut run: Run = serde_json::from_value(
+            serde_json::json!({"at":1,"outcome":"posted","report":"same.rs"}),
+        )
+        .unwrap();
+        assert!(
+            report_context(&run, &projects)
+                .link("same.rs", None)
+                .confirm
+        );
+        run.execution_cwd = Some("/home".into());
+        run.operation_dirs = vec!["/b".into()];
+        let link = report_context(&run, &projects).link("same.rs", None);
+        assert_eq!(link.single().unwrap().path.replace('\\', "/"), "/b/same.rs");
     }
 
     #[test]

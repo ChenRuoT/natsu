@@ -197,6 +197,25 @@ mod tests {
                 assert_eq!(shell.sidebar_session_ids(cx), [a]);
                 shell.sessions[&a].update(cx, |s, _| s.summary.updated_at = 1);
                 assert!(shell.sidebar_session_ids(cx).is_empty());
+                shell.menu = None;
+                cx.notify();
+            })
+            .unwrap();
+        visual.run_until_parked();
+        let clear = visual
+            .debug_bounds("sidebar-clear-filters")
+            .expect("filtered empty state shows Clear filters button");
+        visual.simulate_click(clear.center(), Default::default());
+        visual.run_until_parked();
+        window
+            .update(visual, |shell, _, cx| {
+                assert!(
+                    !shell
+                        .workspace
+                        .session_filters
+                        .active(shell.workspace.preferences.show_archived)
+                );
+                assert_eq!(shell.sidebar_session_ids(cx).len(), 2);
             })
             .unwrap();
     }
