@@ -3333,3 +3333,314 @@ fn upgraded_legacy_mono_conflict_reports_error_and_keeps_both_folders(cx: &mut T
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn compact_error_summary_drops_multiline_markdown_prose_and_caps_length() {
+    let raw = format!(
+        "Codex: session/prompt timed out\n\n# Heading\n{}",
+        "**Markdown prose** ".repeat(500)
+    );
+    let summary = crate::conversation::composer_features::compact_error_summary(&raw);
+    assert_eq!(summary, "Codex: session/prompt timed out");
+    assert!(!summary.contains('\n'));
+
+    let single_long = "Long single line error detail. ".repeat(100);
+    let clipped = crate::conversation::composer_features::compact_error_summary(&single_long);
+    assert!(clipped.encode_utf16().count() <= 240);
+    assert!(clipped.ends_with('…'));
+    assert!(!clipped.contains('\n'));
+}
+
+#[gpui::test]
+fn delivered_mono_turn_failure_is_not_reinserted_into_outbox(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let handle: gpui::AnyWindowHandle = s.window.into();
+    let chat = s.manager.read_with(cx, |m, _| m.chats[&s.id].clone());
+    handle
+        .update(cx, |_, window, cx| {
+            s.manager.update(cx, |m, cx| m.dismiss_settings(window, cx));
+        })
+        .unwrap();
+
+    // Simulate a delivered turn that produced assistant prose and then timed out.
+    let delivered_msg = Message {
+        id: "delivered-1".into(),
+        text: "Commit and push the release".into(),
+        sent_at: Some(1_000),
+        internal: false,
+        error: None,
+        attachments: Vec::new(),
+    };
+    chat.update(cx, |c, cx| {
+        c.mono_post("user", delivered_msg.text.clone(), cx).unwrap();
+        c.mono_post(
+            "assistant",
+            format!("# Release notes\n{}", "Long markdown reply. ".repeat(200)),
+            cx,
+        )
+        .unwrap();
+        c.mono_post("error", "Codex: session/prompt timed out".into(), cx)
+            .unwrap();
+        c.mark_test_delivered(delivered_msg.id.clone(), cx);
+        c.busy = false;
+        c.set_test_status("Codex: session/prompt timed out");
+    });
+    s.manager.update(cx, |m, cx| {
+        // Already removed from outbox once delivered; still tracked in inflight until turn ends.
+        m.roster.get_mut(&s.id).unwrap().outbox.clear();
+        m.inflight.insert(s.id.clone(), delivered_msg.clone());
+        m.chat_changed(&s.id, cx);
+    });
+
+    let visual = &mut gpui::VisualTestContext::from_window(s.window.into(), cx);
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    assert!(
+        s.manager.read_with(visual, |m, _| m
+            .roster
+            .get(&s.id)
+            .unwrap()
+            .outbox
+            .is_empty()),
+        "delivered turn must never be re-inserted into mono.outbox on failure"
+    );
+    assert!(
+        visual.debug_bounds("mono-pending-message").is_none(),
+        "delivered turn must not render a duplicate Not sent bubble or Retry button"
+    );
+}
+
+#[gpui::test]
+fn undelivered_mono_turn_failure_stores_concise_diagnostic_without_prose(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let chat = s.manager.read_with(cx, |m, _| m.chats[&s.id].clone());
+    let queued_msg = Message {
+        id: "undelivered-1".into(),
+        text: "Run tests".into(),
+        sent_at: Some(2_000),
+        internal: false,
+        error: None,
+        attachments: Vec::new(),
+    };
+    chat.update(cx, |c, cx| {
+        c.mono_post("user", "Previous turn".into(), cx).unwrap();
+        c.mono_post(
+            "assistant",
+            format!("Previous prose {}", "**markdown** ".repeat(300)),
+            cx,
+        )
+        .unwrap();
+        c.busy = false;
+        c.set_test_status("Provider: connection refused");
+    });
+    s.manager.update(cx, |m, cx| {
+        m.roster
+            .get_mut(&s.id)
+            .unwrap()
+            .outbox
+            .push(queued_msg.clone());
+        m.inflight.insert(s.id.clone(), queued_msg.clone());
+        m.chat_changed(&s.id, cx);
+    });
+
+    s.manager.read_with(cx, |m, _| {
+        let outbox = &m.roster.get(&s.id).unwrap().outbox;
+        assert_eq!(outbox.len(), 1);
+        assert_eq!(outbox[0].id, "undelivered-1");
+        let err = outbox[0].error.as_deref().unwrap();
+        assert_eq!(err, "Provider: connection refused");
+        assert!(!err.contains("Previous prose"));
+        assert!(!err.contains('\n'));
+    });
+}
+
+#[gpui::test]
+fn mono_system_turn_boundary_excludes_previous_user_prose(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let chat = s.manager.read_with(cx, |m, _| m.chats[&s.id].clone());
+    chat.update(cx, |c, cx| {
+        c.mono_post("user", "Earlier user prompt".into(), cx)
+            .unwrap();
+        c.mono_post(
+            "assistant",
+            "Previous user reply with **secret markdown** prose.".into(),
+            cx,
+        )
+        .unwrap();
+        c.mono_post("mono-system", "[Delegated work completed]".into(), cx)
+            .unwrap();
+        c.mono_post("error", "ACP: session/prompt timed out".into(), cx)
+            .unwrap();
+        c.set_test_status("ACP: session/prompt timed out");
+    });
+
+    chat.read_with(cx, |c, cx| {
+        let (ok, outcome) = c.external_outcome(cx);
+        assert!(!ok);
+        assert!(
+            !outcome.contains("Previous user reply"),
+            "mono-system turn outcome must not sweep up previous user turn prose: {outcome}"
+        );
+        let diagnostic = c.external_failure_diagnostic(cx).unwrap();
+        assert_eq!(diagnostic, "ACP: session/prompt timed out");
+        assert!(!diagnostic.contains("Previous user reply"));
+        assert_eq!(c.external_status_state(cx), "failed");
+    });
+
+    // Verify full-prose contract of external_outcome() remains intact for normal completed turns.
+    chat.update(cx, |c, cx| {
+        c.mono_post("user", "Summarize status".into(), cx).unwrap();
+        c.mono_post("assistant", "All systems nominal.".into(), cx)
+            .unwrap();
+        c.set_test_status("Ready");
+    });
+    chat.read_with(cx, |c, cx| {
+        let (ok, outcome) = c.external_outcome(cx);
+        assert!(ok);
+        assert!(outcome.contains("All systems nominal."));
+        assert!(c.external_failure_diagnostic(cx).is_none());
+        assert_eq!(c.external_status_state(cx), "done");
+    });
+}
+
+#[gpui::test]
+fn pending_row_long_error_stays_within_viewport_without_scroll_hint(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let handle: gpui::AnyWindowHandle = s.window.into();
+    let long_error = format!(
+        "Codex: session/prompt timed out {}\n\n# Raw Markdown\n{}",
+        "extra context ".repeat(40),
+        "**prose** ".repeat(300)
+    );
+    handle
+        .update(cx, |_, window, cx| {
+            s.manager.update(cx, |m, cx| {
+                m.dismiss_settings(window, cx);
+                // Ensure the transcript body is mounted (`has_messages == true`).
+                m.chats[&s.id].update(cx, |c, cx| {
+                    c.mono_post("user", "Earlier message".into(), cx).unwrap();
+                });
+                m.roster.get_mut(&s.id).unwrap().outbox.push(Message {
+                    id: "user-failed".into(),
+                    text: "Run migration".into(),
+                    sent_at: Some(3_000),
+                    internal: false,
+                    error: Some(long_error),
+                    attachments: Vec::new(),
+                });
+                m.configure_chat(&s.id, cx);
+            });
+        })
+        .unwrap();
+
+    let visual = &mut gpui::VisualTestContext::from_window(s.window.into(), cx);
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    let viewport = s
+        .window
+        .update(visual, |_, w, _| w.viewport_size())
+        .unwrap();
+    let error_bounds = visual
+        .debug_bounds("mono-pending-error-user-failed")
+        .expect("pending error alert must render");
+    let retry_bounds = visual
+        .debug_bounds("mono-pending-retry-user-failed")
+        .expect("pending retry button must render");
+    let discard_bounds = visual
+        .debug_bounds("mono-pending-discard-user-failed")
+        .expect("pending discard button must render");
+
+    assert!(
+        error_bounds.left() >= gpui::px(0.),
+        "pending error must not overflow left edge: {error_bounds:?}"
+    );
+    assert!(
+        discard_bounds.right() <= viewport.width,
+        "pending controls must stay inside viewport: {discard_bounds:?} vs {viewport:?}"
+    );
+    assert!(
+        retry_bounds.right() <= discard_bounds.left(),
+        "retry and discard buttons must not overlap: {retry_bounds:?} vs {discard_bounds:?}"
+    );
+    assert!(
+        error_bounds.size.height <= gpui::px(24.),
+        "pending error alert must remain compact single-line: {error_bounds:?}"
+    );
+    assert!(
+        visual
+            .debug_bounds("mono-internal-queue-scroll-hint")
+            .is_none(),
+        "scroll hint must not render when only user-message failures exist"
+    );
+}
+
+#[gpui::test]
+fn internal_queue_scroll_hint_only_renders_when_list_overflows(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let handle: gpui::AnyWindowHandle = s.window.into();
+    handle
+        .update(cx, |_, window, cx| {
+            s.manager.update(cx, |m, cx| {
+                m.dismiss_settings(window, cx);
+                m.roster.get_mut(&s.id).unwrap().outbox.push(Message {
+                    id: "short-internal".into(),
+                    text: "completion".into(),
+                    sent_at: None,
+                    internal: true,
+                    error: Some("Offline".into()),
+                    attachments: Vec::new(),
+                });
+                m.configure_chat(&s.id, cx);
+            });
+        })
+        .unwrap();
+
+    let visual = &mut gpui::VisualTestContext::from_window(s.window.into(), cx);
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+    handle
+        .update(visual, |_, w, cx| {
+            w.simulate_next_frame(cx);
+        })
+        .unwrap();
+    visual.refresh().unwrap();
+
+    assert!(visual.debug_bounds("mono-internal-queue-list").is_some());
+    assert!(
+        visual
+            .debug_bounds("mono-internal-queue-scroll-hint")
+            .is_none(),
+        "short non-overflowing internal completion error must not show scroll hint"
+    );
+
+    s.manager.update(visual, |m, cx| {
+        for id in ["overflow-1", "overflow-2", "overflow-3"] {
+            m.roster.get_mut(&s.id).unwrap().outbox.push(Message {
+                id: id.into(),
+                text: "completion".into(),
+                sent_at: None,
+                internal: true,
+                error: Some("Long failure. ".repeat(100)),
+                attachments: Vec::new(),
+            });
+        }
+        m.configure_chat(&s.id, cx);
+    });
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+    handle
+        .update(visual, |_, w, cx| {
+            w.simulate_next_frame(cx);
+        })
+        .unwrap();
+    visual.refresh().unwrap();
+
+    assert!(
+        visual
+            .debug_bounds("mono-internal-queue-scroll-hint")
+            .is_some(),
+        "overflowing internal completion list must show scroll hint"
+    );
+}
