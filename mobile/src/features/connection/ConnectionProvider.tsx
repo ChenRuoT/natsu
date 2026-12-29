@@ -25,6 +25,7 @@ import {
   nativeCall,
   parseInvitation,
   request,
+  type Address,
   type Pairing,
   type Desktop,
   type Identity,
@@ -189,10 +190,24 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         !Array.isArray(next.sessions)
       )
         throw new Error(tNow("workspace.connectionProvider.invalidWorkspace"));
-      if (next.addresses?.length) {
+      if (
+        next.addresses?.length &&
+        !sameAddresses(value.desktop.addresses, next.addresses)
+      ) {
+        const previous = value.desktop.addresses;
         value.desktop.addresses = next.addresses;
-        await Storage.setItem(PAIRING, JSON.stringify(value.desktop));
-        await savePairing(value.desktop);
+        try {
+          // The list first: it must learn the addresses even when the user
+          // switches computers meanwhile, as later polls see no change.
+          await savePairing(value.desktop);
+          if (active.current !== value || version !== generation.current) return;
+          await Storage.setItem(PAIRING, JSON.stringify(value.desktop));
+        } catch (reason) {
+          // Not saved, so the next poll has to see the change again.
+          value.desktop.addresses = previous;
+          throw reason;
+        }
+        if (active.current !== value || version !== generation.current) return;
       }
       // The poll repeats every few seconds; only a changed workspace is saved
       // and re-rendered.
@@ -384,6 +399,15 @@ function withUnchanged(previous: Catalog, next: Catalog): Catalog {
     monos: sameItems(previous.monos, next.monos),
     sessions: sameItems(previous.sessions, next.sessions),
   };
+}
+function sameAddresses(previous: Address[], next: Address[]): boolean {
+  return (
+    previous.length === next.length &&
+    previous.every(
+      (address, index) =>
+        address.host === next[index].host && address.port === next[index].port,
+    )
+  );
 }
 function sameItems<T extends { id: string }>(previous: T[], next: T[]): T[] {
   const known = new Map(previous.map((item) => [item.id, item]));
