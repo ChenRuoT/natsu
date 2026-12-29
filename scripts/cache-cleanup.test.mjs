@@ -46,8 +46,25 @@ test("cacheFamily groups active Rust, npm, and host-runtime keys and drops retir
     "v0-rust-native-desktop-macOS-v2",
   );
   assert.equal(
+    cacheFamily("v0-rust-native-desktop-Windows-v2-11223344-55667788"),
+    "v0-rust-native-desktop-Windows-v2",
+  );
+  assert.equal(
     cacheFamily("v0-rust-native-desktop-linux-11223344-55667788"),
     "v0-rust-native-desktop-linux",
+  );
+  assert.equal(
+    cacheFamily(
+      "v0-rust-native-release-x86_64-pc-windows-msvc-11223344-55667788",
+    ),
+    "v0-rust-native-release-x86_64-pc-windows-msvc",
+  );
+  // Changing the 8-char envHash (e.g. via VENDOR_GPUI_HASH) keeps the same family.
+  assert.equal(
+    cacheFamily(
+      "v0-rust-native-release-x86_64-pc-windows-msvc-99887766-55667788",
+    ),
+    "v0-rust-native-release-x86_64-pc-windows-msvc",
   );
   assert.equal(
     cacheFamily(
@@ -90,6 +107,7 @@ test("isActiveMainFamily allowlists only current workflow cache families", () =>
     "v0-rust-native-desktop-macOS-v2",
     "v0-rust-native-desktop-Windows-v2",
     "v0-rust-native-desktop-linux",
+    "v0-rust-native-release-x86_64-pc-windows-msvc",
     "v0-rust-host-link-x86_64-unknown-linux-musl",
     "npm-Linux",
     "npm-macOS",
@@ -132,7 +150,7 @@ test("retains newest entry of active families and prunes older superseded genera
     }),
     makeCache({
       id: 20,
-      key: "v0-rust-native-desktop-macOS-v2-11223344-aaaaaaaa",
+      key: "v0-rust-native-desktop-macOS-v2-99887766-aaaaaaaa",
       created_at: isoAgo(1 * 60 * 60 * 1000),
       last_accessed_at: isoAgo(1 * 60 * 60 * 1000),
     }),
@@ -142,6 +160,18 @@ test("retains newest entry of active families and prunes older superseded genera
       created_at: isoAgo(3 * 60 * 60 * 1000),
       last_accessed_at: isoAgo(2 * 60 * 60 * 1000),
     }),
+    makeCache({
+      id: 30,
+      key: "v0-rust-native-release-x86_64-pc-windows-msvc-99887766-aaaaaaaa",
+      created_at: isoAgo(1 * 60 * 60 * 1000),
+      last_accessed_at: isoAgo(1 * 60 * 60 * 1000),
+    }),
+    makeCache({
+      id: 29,
+      key: "v0-rust-native-release-x86_64-pc-windows-msvc-11223344-aaaaaaaa",
+      created_at: isoAgo(4 * 60 * 60 * 1000),
+      last_accessed_at: isoAgo(3 * 60 * 60 * 1000),
+    }),
   ];
 
   const plan = planCacheCleanup(caches, new Set(), { now: NOW });
@@ -150,9 +180,10 @@ test("retains newest entry of active families and prunes older superseded genera
     [
       { id: 9, reason: "superseded" },
       { id: 19, reason: "superseded" },
+      { id: 29, reason: "superseded" },
     ],
   );
-  assert.equal(plan.stats.superseded, 2);
+  assert.equal(plan.stats.superseded, 3);
   assert.equal(plan.stats.retired, 0);
   assert.equal(plan.stats.stale, 0);
 });

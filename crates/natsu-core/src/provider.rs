@@ -1238,6 +1238,28 @@ impl Protocol {
         }));
         Ok(())
     }
+    /// A local button dismisses its card immediately, but the runtime also
+    /// tracks unresolved requests at the workspace handoff boundary. Resolve
+    /// only a known request after writing its reply. Async Codex answers have
+    /// a separate acknowledgement and can still be rejected by the server.
+    fn respond_to_user(
+        &mut self,
+        control: Control,
+        stdin: &mut impl Write,
+    ) -> Result<Option<Event>, String> {
+        let resolved = if matches!(control.decision, Decision::KeepOpen) {
+            None
+        } else if let Some((_, kind, _, _)) = self.questions.get(&control.id) {
+            (kind != "codex-async").then(|| Event::QuestionResolved(control.id.clone()))
+        } else {
+            self.approvals
+                .contains_key(&control.id)
+                .then(|| Event::ApprovalResolved(control.id.clone()))
+        };
+        self.respond(control, stdin)?;
+        Ok(resolved)
+    }
+
     fn respond(&mut self, control: Control, stdin: &mut impl Write) -> Result<(), String> {
         if matches!(control.decision, Decision::KeepOpen) {
             if let Some((_, _, _, question)) = self.questions.get_mut(&control.id) {
@@ -1384,27 +1406,39 @@ impl Protocol {
                 "parsed_cmd",
                 "parsedCmd",
                 "cwd",
+                "workdir",
+                "workingDirectory",
+                "working_directory",
                 "exitCode",
                 "durationMs",
             ] {
-                if let Some(value) = item.get(field) {
+                if let Some(value) = item.get(field).filter(|v| !v.is_null()) {
                     input[field] = value.clone();
                 }
             }
             tool.input = input.to_string();
         }
         if name == "fileChange" {
+            if !item["changes"].is_array() && !previous_input.is_empty() {
+                tool.input = previous_input.clone();
+            }
             self.announce_changes(Some(id), &item["changes"]);
         }
         let Some(tool) = self.tools.get_mut(id) else {
             return;
         };
         if let Some(changes) = item["changes"].as_array().filter(|_| name == "fileChange") {
-            tool.input = json!({
+            let mut input = json!({
                 "path": changes.first().and_then(|c| c["path"].as_str()).unwrap_or("Files"),
                 "paths": changes.iter().filter_map(|c| c["path"].as_str()).collect::<Vec<_>>(),
-            })
-            .to_string();
+            });
+            let previous = serde_json::from_str::<Value>(&previous_input).unwrap_or_default();
+            for key in ["cwd", "workdir", "workingDirectory", "working_directory"] {
+                if let Some(dir) = item[key].as_str().or_else(|| previous[key].as_str()) {
+                    input[key] = json!(dir);
+                }
+            }
+            tool.input = input.to_string();
             tool.output = changes
                 .iter()
                 .map(|c| {
@@ -1615,6 +1649,9 @@ fn run_operation(
     match request.kind {
         Kind::Codex => {
             command.arg("app-server");
+            if !request.settings.text_only {
+                crate::workspace_bridge::codex(&mut command, &request.settings.environment);
+            }
             crate::visual_bridge::configure_codex(&mut command, &request.settings.environment);
             crate::control::configure_codex(&mut command, &request.settings.environment);
             crate::mono::bridge::configure_codex(
@@ -1690,6 +1727,12 @@ fn run_operation(
             let mut system = Vec::new();
             if let Some(mono) = settings.mono.as_ref().filter(|_| !settings.text_only) {
                 system.push(crate::mono::instructions(&mono.mono, &mono.executable));
+            }
+            if !settings.text_only {
+                if let Some(server) = crate::workspace_bridge::server(&settings.environment) {
+                    servers.insert(crate::workspace_bridge::NAME.into(), server);
+                    allowed.push("mcp__natsu_workspace");
+                }
             }
             if let Some(server) = visual_server {
                 servers.insert("natsu_visual".into(), server);
@@ -1880,7 +1923,7 @@ fn run_operation(
                                 Err(error) => pending.push(Event::FollowUpFailed { id, error }),
                             }
                         } else {
-                            protocol.respond(control, &mut stdin)?;
+                            pending.extend(protocol.respond_to_user(control, &mut stdin)?);
                         }
                     }
                 }
@@ -2473,6 +2516,62 @@ mod tests {
             .contains("Resume failed"));
     }
     #[test]
+    fn workspace_move_resolves_only_answered_mcp_approvals_and_questions() {
+        let mut codex = protocol(Kind::Codex);
+        let mut out = Vec::new();
+        let events = codex
+            .frame(
+                json!({
+                    "id":42, "method":"mcpServer/elicitation/request",
+                    "params":{"mode":"form","message":"Allow workspace_propose_move?",
+                        "requestedSchema":{"type":"object","properties":{}}}
+                }),
+                &mut out,
+            )
+            .unwrap();
+        let Event::Approval(a) = &events[0] else {
+            panic!("expected approval")
+        };
+        let reply = |decision| Control {
+            id: a.id.clone(),
+            decision,
+        };
+        assert!(codex
+            .respond_to_user(reply(Decision::KeepOpen), &mut out)
+            .unwrap()
+            .is_none());
+        assert!(out.is_empty());
+        let resolution = codex
+            .respond_to_user(reply(Decision::Allow), &mut out)
+            .unwrap();
+        assert!(matches!(resolution, Some(Event::ApprovalResolved(id)) if id == a.id));
+        assert!(codex
+            .respond_to_user(reply(Decision::Allow), &mut out)
+            .unwrap()
+            .is_none());
+        let response: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(response["result"]["action"], "accept");
+        let events = codex
+            .frame(
+                json!({
+                    "id":43, "method":"item/tool/requestUserInput",
+                    "params":{"questions":[{"id":"q","question":"Choose"}]}
+                }),
+                &mut out,
+            )
+            .unwrap();
+        let Event::Question(q) = &events[0] else {
+            panic!("expected question")
+        };
+        let answer = Control {
+            id: q.id.clone(),
+            decision: Decision::Answer(vec![vec!["B".into()]]),
+        };
+        let resolution = codex.respond_to_user(answer, &mut out).unwrap();
+        assert!(matches!(resolution, Some(Event::QuestionResolved(id)) if id == q.id));
+    }
+
+    #[test]
     fn approvals_wait_for_a_decision_and_keep_the_requested_input() {
         let mut codex = protocol(Kind::Codex);
         let mut out = Vec::new();
@@ -2557,6 +2656,26 @@ mod tests {
             matches!(&completed[0], Event::Tool(t) if t.id == "cmd-1" && t.state == ToolState::Completed && t.output == "Checking 🙂\nFinished")
         );
         assert_eq!(p.tools.len(), 1);
+    }
+    #[test]
+    fn codex_windows_file_provenance_preserves_drive_in_read_command() {
+        let mut p = protocol(Kind::Codex);
+        let events = p
+            .frame(
+                json!({"method":"item/started","params":{"item":{
+                    "id":"windows-read","type":"commandExecution","status":"inProgress",
+                    "command":r"cat E:\trees\b\src\lib.rs","cwd":r"E:\trees\a"
+                }}}),
+                &mut Vec::new(),
+            )
+            .unwrap();
+        let Event::Tool(tool) = &events[0] else {
+            panic!()
+        };
+        assert_eq!(
+            tool.presentation().file_path.as_deref(),
+            Some(r"E:\trees\b\src\lib.rs")
+        );
     }
     #[test]
     fn codex_live_tool_preserves_argv_and_semantic_rollout_metadata() {

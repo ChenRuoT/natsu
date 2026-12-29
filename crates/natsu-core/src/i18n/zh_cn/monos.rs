@@ -226,4 +226,6 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("{used} / {window} tokens", "{used} / {window} 个 token"),
     ("Add emoji", "添加表情"),
     ("Open project…", "打开项目…"),
+    ("Commits, reviews, and PRs will appear here once it has worked.", "开始工作后，提交、审查和 PR 会显示在这里。"),
+    ("Today’s PRs, line changes, sessions, and habits will appear here once it has worked.", "开始工作后，今日的 PR、代码行更改、会话和习惯会显示在这里。"),
 ];

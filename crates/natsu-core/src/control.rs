@@ -45,7 +45,11 @@ pub fn granted(environment: &HashMap<String, String>) -> bool {
 /// registry) are removed first, and only a complete grant in `environment`
 /// (a lead's, from [`ControlHost::environment`]) puts them back.
 pub fn configure_child(command: &mut std::process::Command, environment: &HashMap<String, String>) {
-    for key in ENV_KEYS {
+    for key in ENV_KEYS
+        .into_iter()
+        .chain(crate::workspace_bridge::KEYS)
+        .chain(["NATSU_APP_ENDPOINT", "NATSU_APP_SESSION", "NATSU_APP_TOKEN"])
+    {
         command.env_remove(key);
     }
     let lead = granted(environment);
