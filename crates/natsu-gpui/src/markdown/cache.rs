@@ -80,6 +80,7 @@ pub(crate) struct PreparedRow {
     pub(super) inline: Option<PreparedInline>,
 }
 struct Entry {
+    context: Arc<crate::file_editor::FileContext>,
     source: Arc<MarkdownRow>,
     prepared: Arc<PreparedRow>,
     frame: u64,
@@ -133,8 +134,24 @@ impl RenderCache {
         self.entries.retain(|_, entry| entry.frame == previous);
         self.frame = self.frame.wrapping_add(1);
     }
-    pub fn get(&mut self, key: (usize, usize), source: &Arc<MarkdownRow>) -> Arc<PreparedRow> {
+    #[cfg(test)]
+    fn get(&mut self, key: (usize, usize), source: &Arc<MarkdownRow>) -> Arc<PreparedRow> {
+        self.get_in(
+            key,
+            source,
+            Arc::new(crate::file_editor::FileContext::new(
+                self.bases.first().map(String::as_str).unwrap_or(""),
+            )),
+        )
+    }
+    pub fn get_in(
+        &mut self,
+        key: (usize, usize),
+        source: &Arc<MarkdownRow>,
+        context: Arc<crate::file_editor::FileContext>,
+    ) -> Arc<PreparedRow> {
         if let Some(entry) = self.entries.get_mut(&key)
+            && entry.context == context
             && (Arc::ptr_eq(&entry.source, source) || entry.source == *source)
         {
             entry.frame = self.frame;
@@ -147,11 +164,9 @@ impl RenderCache {
                 self.entries.clear();
             }
         }
-        let row = if !self.bases.is_empty() || self.search.is_some() {
+        let row = if !context.root.is_empty() || !context.dirs.is_empty() || self.search.is_some() {
             let mut row = (**source).clone();
-            if !self.bases.is_empty() {
-                resolve_file_links_in(&mut row, &self.bases);
-            }
+            bind_file_links(&mut row, &context);
             if let Some((at, query)) = &self.search {
                 mark_row(&mut row, query, *at == key.0);
             }
@@ -210,6 +225,7 @@ impl RenderCache {
         self.entries.insert(
             key,
             Entry {
+                context,
                 source: source.clone(),
                 prepared: prepared.clone(),
                 frame: self.frame,

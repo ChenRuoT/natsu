@@ -787,6 +787,7 @@ pub(crate) struct TranscriptView {
     /// short of a fast disclosure, so an anchored prompt bounces.
     frame_now: Instant,
     measurements: measurements::Measurements,
+    file_contexts: HashMap<(usize, usize), Arc<crate::file_editor::FileContext>>,
     markdown_cache: markdown::RenderCache,
     messages: Vec<Message>,
     rows: Vec<UiRow>,
@@ -2630,6 +2631,7 @@ impl TranscriptView {
             started_at: Instant::now(),
             frame_now: Instant::now(),
             measurements: Default::default(),
+            file_contexts: Default::default(),
             markdown_cache: Default::default(),
             messages: Vec::new(),
             rows: Vec::new(),
@@ -3069,6 +3071,7 @@ impl TranscriptView {
         self.patch_view(self.base + start, rows, cx);
     }
     fn patch_view(&mut self, start: usize, rows: Vec<Row>, cx: &mut Context<Self>) {
+        self.file_contexts.retain(|&(_, at), _| at <= start);
         if rows.is_empty() {
             return;
         }
@@ -3145,13 +3148,17 @@ impl TranscriptView {
         {
             let provider = self.provider.clone();
             let model = self.model.clone();
-            self.turns
+            let info = self
+                .turns
                 .entry(turn)
                 .or_insert_with(|| natsu_core::agent::TurnInfo {
                     provider,
                     model,
                     ..Default::default()
                 });
+            if info.execution_cwd.is_none() {
+                info.execution_cwd.clone_from(&self.file_link_base);
+            }
         }
         if self.streaming {
             for prompt in known..self.source.len() {
@@ -3172,6 +3179,7 @@ impl TranscriptView {
                             model,
                             provider_turn_id,
                             joined_turn,
+                            execution_cwd: self.file_link_base.clone(),
                             ..Default::default()
                         });
                 }
@@ -4833,6 +4841,7 @@ impl TranscriptView {
     }
     fn code(
         &mut self,
+        context: &crate::file_editor::FileContext,
         fence: Arc<Fence>,
         lines: std::ops::Range<usize>,
         ix: usize,
@@ -4844,12 +4853,10 @@ impl TranscriptView {
         let key = fence.key;
         let code = fence.code.clone();
         let copied = self.copied == Some(key);
-        let roots = self.file_link_roots();
-        let file_link = fence.path.as_ref().map(|raw| {
-            let (path, location, _) = crate::file_editor::resolve_file_location_in(raw, &roots);
-            let (line, column) = location.unwrap_or((fence.start_line, 1));
-            format!("{path}:{line}:{column}")
-        });
+        let file_link = fence
+            .path
+            .as_ref()
+            .map(|raw| context.link(raw, Some((fence.start_line, 1))));
         div()
             .relative()
             .w_full()
@@ -4917,7 +4924,8 @@ impl TranscriptView {
                                             gpui::MouseButton::Right,
                                             move |event, window, cx| {
                                                 markdown::link_menu(
-                                                    &menu_path,
+                                                    &menu_path.label(),
+                                                    Some(Arc::new(menu_path.clone())),
                                                     event.position,
                                                     window,
                                                     cx,
@@ -5580,10 +5588,11 @@ impl TranscriptView {
                     .into_any_element()
             }
             Body::Markdown(ref md) => {
-                let prepared = self.markdown_cache.get(row.key, md);
+                let context = self.reply_context(message_turn, message_start);
+                let prepared = self.markdown_cache.get_in(row.key, md, context.clone());
                 let md = &prepared.row;
                 let body = if let Part::Code { fence, lines } = &md.part {
-                    self.code(fence.clone(), lines.clone(), ix, cx)
+                    self.code(&context, fence.clone(), lines.clone(), ix, cx)
                 } else if let Part::Visual { id, caption } = &md.part {
                     self.placed_visual(id, caption, cx)
                 } else {

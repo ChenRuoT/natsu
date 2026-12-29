@@ -490,6 +490,10 @@ mod tests {
         let settings = store.agent_settings(id).unwrap().unwrap();
         assert!(!settings.new_worktree);
         assert_eq!(settings.worktree_cwd.as_deref(), Some(cwd.as_str()));
+        assert_eq!(
+            settings.turns[&1].execution_cwd.as_deref(),
+            Some(cwd.as_str())
+        );
         let rows = store.load(id).unwrap().rows;
         assert_eq!(
             rows.iter()

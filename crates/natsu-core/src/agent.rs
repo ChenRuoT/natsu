@@ -176,6 +176,9 @@ pub struct MonoContext {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TurnInfo {
+    /// Execution directory at dispatch. Independent of later session/worktree changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub execution_cwd: Option<String>,
     /// An accepted steer belongs to the provider run that opened this receipt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joined_turn: Option<usize>,

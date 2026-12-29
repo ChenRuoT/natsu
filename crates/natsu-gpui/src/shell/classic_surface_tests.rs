@@ -1152,11 +1152,8 @@ fn mono_open_path_uses_owning_assigned_project_cwd_and_syncs_transcript_bases(
 
     window
         .read_with(visual, |shell, cx| {
-            let bases = &shell.sessions[&session]
-                .read(cx)
-                .transcript
-                .read(cx)
-                .file_link_bases;
+            let transcript = shell.sessions[&session].read(cx).transcript.read(cx);
+            let bases = &transcript.file_link_bases;
             assert!(
                 bases.len() >= 2,
                 "expected mono project bases, got {bases:?}"
@@ -1164,18 +1161,33 @@ fn mono_open_path_uses_owning_assigned_project_cwd_and_syncs_transcript_bases(
             assert_eq!(bases[0], project_a_str);
             assert_eq!(bases[1], project_b_str);
 
-            let (resolved_path, _, resolved_cwd) =
-                shell.resolve_open_path(&report_str, &project_a_str, cx);
+            let context = transcript.turn_context(0);
+            let direct = context.link(&report_str, None);
+            let target = direct
+                .single()
+                .expect("absolute path should resolve directly");
+            assert_eq!(target.path, report_str);
+            assert_eq!(
+                target.base.as_deref(),
+                Some(project_b_str.as_str()),
+                "direct Mono file link must bind to its owning assigned project"
+            );
+            let (resolved_cwd, resolved_path) = target.clone().checkout().unwrap();
             assert_eq!(resolved_path, report_str);
             assert_eq!(
                 resolved_cwd, project_b_str,
-                "OpenPath must derive owning assigned project cwd instead of active workspace"
+                "checkout must derive owning assigned project cwd instead of active workspace"
             );
 
-            let (rel_path, _, rel_cwd) =
-                shell.resolve_open_path("docs/report.md", &project_a_str, cx);
-            assert_eq!(rel_path, report_str);
-            assert_eq!(rel_cwd, project_b_str);
+            let rel = context.link("docs/report.md", None);
+            assert!(
+                rel.choices
+                    .iter()
+                    .any(|c| c.path == report_str
+                        && c.base.as_deref() == Some(project_b_str.as_str())),
+                "relative Mono link choices must include owning assigned project: {:?}",
+                rel.choices
+            );
         })
         .unwrap();
     let _ = std::fs::remove_dir_all(&root);
