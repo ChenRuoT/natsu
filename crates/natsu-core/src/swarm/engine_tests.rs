@@ -620,6 +620,7 @@ fn reopens_a_finished_or_stopped_swarm_with_fresh_control_budget_top_up_and_pres
     act(&mut engine, &mut host, "merge", json!({"member": "parser"})).unwrap();
     act(&mut engine, &mut host, "finish", json!({})).unwrap();
     assert_eq!(plan(&engine).status, SwarmStatus::Finished);
+    assert!(plan(&engine).ended_at.is_some());
     assert!(!plan(&engine).requests.is_empty());
 
     let epoch = plan(&engine).epoch.clone();
@@ -633,6 +634,7 @@ fn reopens_a_finished_or_stopped_swarm_with_fresh_control_budget_top_up_and_pres
         )
         .unwrap();
     assert_eq!(plan(&engine).status, SwarmStatus::Active);
+    assert_eq!(plan(&engine).ended_at, None);
     assert_ne!(plan(&engine).epoch, epoch);
     assert_eq!(plan(&engine).limits.turns, turns + 20);
     assert!(plan(&engine).requests.is_empty());
@@ -659,6 +661,7 @@ fn reopens_a_finished_or_stopped_swarm_with_fresh_control_budget_top_up_and_pres
     assert_eq!(plan(&engine).members[0].state, MemberState::Running);
     engine.stop(&mut host, "plan");
     assert_eq!(plan(&engine).status, SwarmStatus::Stopped);
+    assert!(plan(&engine).ended_at.is_some());
     let stopped = &plan(&engine).members[0];
     assert_eq!(
         (stopped.state, stopped.stopped_by, stopped.note.as_deref()),
@@ -679,6 +682,7 @@ fn reopens_a_finished_or_stopped_swarm_with_fresh_control_budget_top_up_and_pres
         )
         .unwrap();
     assert_eq!(plan(&engine).status, SwarmStatus::Active);
+    assert_eq!(plan(&engine).ended_at, None);
     assert_eq!(plan(&engine).members[0].state, MemberState::Idle);
     // Only the lead woke; parser did not spuriously re-run the pre-stop task.
     assert_eq!(host.pending(&parser).len(), before);
