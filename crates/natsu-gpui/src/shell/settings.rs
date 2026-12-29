@@ -169,7 +169,7 @@ impl Shell {
                     let hidden = this.workspace.preferences.hidden_providers.clone();
                     this.notification_state
                         .harness
-                        .update(cx, |notice, cx| notice.check_now(hidden, cx));
+                        .update(cx, |notice, cx| notice.check_manual(hidden, cx));
                 }
                 SettingsEvent::Changed(prefs) => {
                     #[cfg(target_os = "linux")]

@@ -357,6 +357,56 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Updating", "正在更新"),
     ("Update", "更新"),
     ("Harness updates", "运行环境更新"),
+    ("Checks {harnesses}.", "检查范围：{harnesses}。"),
+    ("Checking {harnesses}…", "正在检查 {harnesses}…"),
+    (
+        "All supported harnesses are hidden ({harnesses}).",
+        "所有支持的运行环境均已隐藏（{harnesses}）。",
+    ),
+    ("checked just now", "刚刚检查"),
+    ("checked {minutes}m ago", "{minutes} 分钟前检查"),
+    ("checked {hours}h ago", "{hours} 小时前检查"),
+    (
+        "1 update available ({harnesses}) · {time}",
+        "有 1 个可用更新（{harnesses}）· {time}",
+    ),
+    (
+        "{count} updates available ({harnesses}) · {time}",
+        "有 {count} 个可用更新（{harnesses}）· {time}",
+    ),
+    (
+        "All checked harnesses are up to date ({harnesses}) · {time}",
+        "已检查的运行环境均已是最新（{harnesses}）· {time}",
+    ),
+    (
+        "No supported harnesses installed ({harnesses}) · {time}",
+        "未安装受支持的运行环境（{harnesses}）· {time}",
+    ),
+    (
+        "Couldn’t check {failures} · {time}",
+        "无法检查 {failures} · {time}",
+    ),
+    (
+        "{summary}; couldn’t check {failures} · {time}",
+        "{summary}；无法检查 {failures} · {time}",
+    ),
+    (
+        "1 update available ({harnesses})",
+        "有 1 个可用更新（{harnesses}）",
+    ),
+    (
+        "{count} updates available ({harnesses})",
+        "有 {count} 个可用更新（{harnesses}）",
+    ),
+    ("{harnesses} up to date", "{harnesses} 已是最新"),
+    (
+        "1 update available, {harnesses} up to date",
+        "有 1 个可用更新，{harnesses} 已是最新",
+    ),
+    (
+        "{count} updates available, {harnesses} up to date",
+        "有 {count} 个可用更新，{harnesses} 已是最新",
+    ),
     ("Model picker refreshed with the new version’s models.", "模型选择器已更新为新版本的模型。"),
     ("New models often need the latest version.", "新模型通常需要最新版本。"),
     ("Try the Focused layout", "试用专注布局"),
