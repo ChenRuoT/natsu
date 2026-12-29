@@ -712,13 +712,16 @@ fn main() {
     // creates nothing (no session, no project) until it finishes or is
     // skipped; a window closed mid-setup then shows it again next launch.
     let first_launch = natsu_core::onboarding::needed(&db);
-    let mut sessions = db.sessions().expect("read native sessions");
-    if sessions.is_empty() && !first_launch {
-        sessions.push(db.new_chat("codex", &cwd).expect("create initial session"));
+    let mut snapshot = db.startup_snapshot().expect("read native sessions");
+    if snapshot.sessions.is_empty() && !first_launch {
+        let initial = db.new_chat("codex", &cwd).expect("create initial session");
+        snapshot.worktrees.insert(initial.id, None);
+        snapshot.sessions.push(initial);
     }
     // Gather compact sidebar state before entering the platform event loop.
-    // The shell does not query thousands of saved agents on the UI thread.
-    let metadata = sessions
+    // The shell loads the saved model and branch labels after the window opens.
+    let metadata = snapshot
+        .sessions
         .iter()
         .map(|s| (s.id, s.cwd.clone()))
         .collect::<Vec<_>>();
@@ -727,7 +730,7 @@ fn main() {
     if !projects.contains(&workspace.project) {
         projects.push(workspace.project);
     }
-    let sidebar_metadata = db.session_sidebar_metadata(&projects);
+    let (sessions, sidebar_metadata) = snapshot.into_sidebar_metadata(&db, &projects);
     let db = Arc::new(Mutex::new(db));
     app_log::init();
     let platform = gpui_platform::current_platform(false);
