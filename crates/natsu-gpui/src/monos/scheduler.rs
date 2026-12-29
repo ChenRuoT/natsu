@@ -284,21 +284,20 @@ impl Monos {
                 views.push(run.view.clone());
             }
             if let Some(owner) = self.owner.upgrade() {
-                for launch in self
-                    .roster
-                    .monos
-                    .iter()
-                    .flat_map(|m| m.launches.iter())
-                    .filter(|l| {
-                        (l.origin_turn >> 32) as i64 == session && !l.completed && !l.dismissed
-                    })
-                {
-                    if let Some(view) = owner
-                        .read(cx)
-                        .mono_session_entity(launch.session_id)
-                        .filter(|v| v.read(cx).needs_approval())
-                    {
-                        views.push(view);
+                for mono in &self.roster.monos {
+                    let candidates = self.origin_candidates(mono, cx);
+                    for launch in mono.launches.iter().filter(|l| {
+                        l.matches_origin_session(session, candidates.iter().copied())
+                            && !l.completed
+                            && !l.dismissed
+                    }) {
+                        if let Some(view) = owner
+                            .read(cx)
+                            .mono_session_entity(launch.session_id)
+                            .filter(|v| v.read(cx).needs_approval())
+                        {
+                            views.push(view);
+                        }
                     }
                 }
             }
@@ -1414,25 +1413,28 @@ impl Monos {
                 run.mailbox.clear();
                 run.view.update(cx, |v, cx| v.mono_stop(cx));
             }
-            let children = self
+            let candidates_by_mono: Vec<Vec<i64>> = self
                 .roster
                 .monos
-                .iter_mut()
-                .flat_map(|m| m.launches.iter_mut())
-                .filter(|l| (l.origin_turn >> 32) as i64 == id && !l.completed && !l.dismissed)
-                .filter_map(|l| {
-                    l.dismissed = true;
-                    // Non-owned sessions belong to the user: detach the
-                    // subscription instead of stopping their work.
-                    l.owned.then_some(l.session_id)
-                })
-                .collect::<Vec<_>>();
-            if let Some(owner) = self.owner.upgrade() {
-                for child in children {
-                    if let Some(view) = owner.read(cx).mono_session_entity(child) {
-                        view.update(cx, |v, cx| v.stop_if_busy(cx));
+                .iter()
+                .map(|mono| self.origin_candidates(mono, cx))
+                .collect();
+            let mut dismissed = false;
+            for (mono, candidates) in self.roster.monos.iter_mut().zip(candidates_by_mono) {
+                for launch in &mut mono.launches {
+                    if launch.matches_origin_session(id, candidates.iter().copied())
+                        && !launch.completed
+                        && !launch.dismissed
+                    {
+                        // Detach the habit's subscription so long-running child
+                        // sessions continue safely after the habit times out.
+                        launch.dismissed = true;
+                        dismissed = true;
                     }
                 }
+            }
+            if dismissed {
+                self.save(cx);
             }
             self.habit_changed(id, cx);
         }
@@ -1676,18 +1678,15 @@ impl Monos {
             view.update(cx, |v, cx| v.mono_dispatch(&message, cx));
             return;
         }
-        if self
-            .roster
-            .monos
-            .iter()
-            .flat_map(|m| m.launches.iter())
-            .any(|l| {
-                (l.origin_turn >> 32) as i64 == session
+        if self.roster.monos.iter().any(|mono| {
+            let candidates = self.origin_candidates(mono, cx);
+            mono.launches.iter().any(|l| {
+                l.matches_origin_session(session, candidates.iter().copied())
                     && l.notify_on_complete
                     && !l.completed
                     && !l.dismissed
             })
-        {
+        }) {
             self.changed(cx);
             return;
         }

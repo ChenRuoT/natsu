@@ -129,7 +129,8 @@ impl Monos {
                                     title: summary.title.clone(),
                                     harness: summary.provider.clone(),
                                     model: settings.model.clone(),
-                                    origin_turn: ((caller as u64) << 32) | origin,
+                                    origin_session_id: Some(caller),
+                                    origin_turn: origin,
                                     notify_on_complete: flag(
                                         &call.input,
                                         "notifyOnComplete",
@@ -467,14 +468,25 @@ impl Monos {
                             }
                             if flag(&input, "notifyOnComplete", false) {
                                 if let Some(m) = self.roster.get_mut(&mono.id) {
-                                    let origin = source.map(|v| v.read(cx).mono_turn).unwrap_or(0);
+                                    let origin = self
+                                        .running
+                                        .get(&call.session)
+                                        .map(|r| r.view.read(cx).mono_turn)
+                                        .or_else(|| {
+                                            source
+                                                .as_ref()
+                                                .filter(|v| v.read(cx).summary.id == call.session)
+                                                .map(|v| v.read(cx).mono_turn)
+                                        })
+                                        .unwrap_or(0);
                                     if let Some(launch) =
                                         m.launches.iter_mut().find(|l| l.session_id == session)
                                     {
                                         launch.completed = false;
                                         launch.dismissed = false;
                                         launch.notify_on_complete = true;
-                                        launch.origin_turn = ((call.session as u64) << 32) | origin;
+                                        launch.origin_session_id = Some(call.session);
+                                        launch.origin_turn = origin;
                                     } else {
                                         let summary = &view.read(cx).summary;
                                         m.launches.push(Launch {
@@ -483,7 +495,8 @@ impl Monos {
                                             title: summary.title.clone(),
                                             harness: summary.provider.clone(),
                                             model: view.read(cx).mono_model(),
-                                            origin_turn: ((call.session as u64) << 32) | origin,
+                                            origin_session_id: Some(call.session),
+                                            origin_turn: origin,
                                             notify_on_complete: true,
                                             completed: false,
                                             dismissed: false,
@@ -806,19 +819,20 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
             .unwrap_or_default();
         let mut ready = Vec::new();
         for mono in &self.roster.monos {
+            let candidates = self.origin_candidates(mono, cx);
             let groups: HashSet<_> = mono
                 .launches
                 .iter()
                 .filter(|l| l.notify_on_complete && !l.completed && !l.dismissed)
-                .map(|l| l.origin_turn)
+                .map(|l| l.completion_group(candidates.iter().copied()))
                 .collect();
             for group in groups {
-                let source = (group >> 32) as i64;
-                if self
-                    .chats
-                    .values()
-                    .chain(self.running.values().map(|r| &r.view))
-                    .any(|v| v.read(cx).summary.id == source && v.read(cx).busy)
+                if let Some(source) = group.0
+                    && self
+                        .chats
+                        .values()
+                        .chain(self.running.values().map(|r| &r.view))
+                        .any(|v| v.read(cx).summary.id == source && v.read(cx).busy)
                 {
                     continue;
                 }
@@ -826,7 +840,7 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                     .launches
                     .iter()
                     .filter(|l| {
-                        l.origin_turn == group
+                        l.completion_group(candidates.iter().copied()) == group
                             && l.notify_on_complete
                             && !l.completed
                             && !l.dismissed
@@ -903,10 +917,30 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                     // check rebuilds it from that turn once it settles.
                     let views=this.owner.upgrade().map(|o|o.read(cx).mono_session_views(cx)).unwrap_or_default();
                     if generations.iter().any(|(s,seen)|views.iter().find(|v|v.id==*s).is_some_and(|v|v.busy||Some(v.updated_at)!=*seen)){return;}
-                    if let Some(mono)=this.roster.get_mut(&id){for launch in &mut mono.launches{if launch.origin_turn==group{launch.completed=true;}}}
-                    let message=format!("[Delegated work completed]\nAll sessions in this group have stopped. Inspect their results and give an integrated update.\n\n{report}");
-                    let source=(group>>32) as i64;
-                    if let Some(run)=this.running.get_mut(&source){run.mailbox.push(message);this.save(cx);this.habit_changed(source,cx);}else{this.enqueue(&id,message,Vec::new(),true,cx);this.ensure_chat(&id,cx);}
+                    let candidates = this
+                        .roster
+                        .get(&id)
+                        .map(|mono| this.origin_candidates(mono, cx))
+                        .unwrap_or_default();
+                    if let Some(mono) = this.roster.get_mut(&id) {
+                        for launch in &mut mono.launches {
+                            if launch.completion_group(candidates.iter().copied()) == group {
+                                launch.completed = true;
+                            }
+                        }
+                    }
+                    let message = format!("[Delegated work completed]\nAll sessions in this group have stopped. Inspect their results and give an integrated update.\n\n{report}");
+                    if let Some((source, run)) = group
+                        .0
+                        .and_then(|source| this.running.get_mut(&source).map(|run| (source, run)))
+                    {
+                        run.mailbox.push(message);
+                        this.save(cx);
+                        this.habit_changed(source, cx);
+                    } else {
+                        this.enqueue(&id, message, Vec::new(), true, cx);
+                        this.ensure_chat(&id, cx);
+                    }
                 });
             }).detach();
         }

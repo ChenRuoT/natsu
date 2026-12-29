@@ -306,6 +306,7 @@ impl super::Mono {
                 .iter()
                 .find(|old| old.session_id == launch.session_id)
             {
+                launch.origin_session_id = previous.origin_session_id;
                 launch.origin_turn = previous.origin_turn;
                 launch.notify_on_complete = previous.notify_on_complete;
                 launch.completed = previous.completed;
@@ -414,5 +415,90 @@ mod tests {
         mono.apply_work(Vec::new(), Vec::new()).unwrap();
         assert_eq!(mono.documents.len(), 1);
         assert_eq!(mono.documents[0].id, "native");
+    }
+
+    #[test]
+    fn apply_work_preserves_origin_session_id_and_launch_origin_resolution_handles_legacy() {
+        let origin_53: i64 = (1_i64 << 45) | 0x1234_5678;
+        let colliding_53: i64 = (2_i64 << 45) | 0x1234_5678;
+        let other_53: i64 = (3_i64 << 45) | 0x9999_0001;
+
+        let mut mono = super::super::Mono::default();
+        mono.launches.push(super::super::Launch {
+            session_id: 77,
+            cwd: "/repo".into(),
+            title: "Child".into(),
+            harness: "codex".into(),
+            model: None,
+            origin_session_id: Some(origin_53),
+            origin_turn: 3,
+            notify_on_complete: true,
+            completed: false,
+            dismissed: false,
+            owned: true,
+        });
+        let refreshed = super::super::Launch {
+            session_id: 77,
+            cwd: "/repo".into(),
+            title: "Child".into(),
+            harness: "codex".into(),
+            model: None,
+            origin_session_id: None,
+            origin_turn: 0,
+            notify_on_complete: false,
+            completed: true,
+            dismissed: false,
+            owned: true,
+        };
+        mono.apply_work(Vec::new(), vec![refreshed]).unwrap();
+        assert_eq!(mono.launches.len(), 1);
+        assert_eq!(mono.launches[0].origin_session_id, Some(origin_53));
+        assert_eq!(mono.launches[0].origin_turn, 3);
+        assert!(mono.launches[0].notify_on_complete);
+        assert!(!mono.launches[0].completed);
+
+        // Legacy JSON without originSessionId deserializes cleanly.
+        let packed = ((origin_53 as u64) << 32) | 4;
+        let legacy_json = json!({
+            "sessionId": 88,
+            "cwd": "/repo",
+            "title": "Legacy",
+            "harness": "codex",
+            "model": null,
+            "originTurn": packed,
+            "notifyOnComplete": true
+        });
+        let legacy: super::super::Launch = serde_json::from_value(legacy_json).unwrap();
+        assert_eq!(legacy.origin_session_id, None);
+        assert_eq!(legacy.origin_turn_number(), 4);
+        // Unique match (even with duplicate entries in candidates) succeeds.
+        assert_eq!(
+            legacy.resolved_origin_session([origin_53, origin_53, other_53]),
+            Some(origin_53)
+        );
+        assert!(legacy.matches_origin_session(origin_53, [origin_53, other_53]));
+        assert_eq!(
+            legacy.completion_group([origin_53, other_53]),
+            (Some(origin_53), 4)
+        );
+        // Zero matches or ambiguous low-32 collisions conservatively return None.
+        assert_eq!(legacy.resolved_origin_session([other_53]), None);
+        assert_eq!(
+            legacy.resolved_origin_session([origin_53, colliding_53]),
+            None
+        );
+        assert!(!legacy.matches_origin_session(origin_53, [origin_53, colliding_53]));
+        assert_eq!(
+            legacy.completion_group([origin_53, colliding_53]),
+            (None, packed)
+        );
+
+        // Zero upper 32 bits (e.g. desktop history recovery) does not match.
+        let mut desktop_recovered = legacy.clone();
+        desktop_recovered.origin_turn = 2;
+        assert_eq!(
+            desktop_recovered.resolved_origin_session([origin_53, 0]),
+            None
+        );
     }
 }
