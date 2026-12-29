@@ -3,6 +3,7 @@ import type {
   SessionSync,
   SessionSyncChunk,
   SessionSyncResponse,
+  SessionSyncTransfer,
 } from "./shared/features/connections/model/protocol";
 
 // The desktop rejects host responses over 16 MiB. Syncs above the inline limit
@@ -39,6 +40,23 @@ export class SyncTransfers {
       Buffer.byteLength(text) <= this.limits.inline
     )
       return sync;
+    return this.stage(sessionId, text);
+  }
+
+  /** Serializes a sync response once so inline responses can be written directly
+   * without a second JSON.stringify pass in the HTTP handler. */
+  respondJson(sessionId: string, sync: SessionSync): string {
+    if (sync.kind === "unchanged") return JSON.stringify(sync);
+    const text = JSON.stringify(sync);
+    if (
+      text.length * 3 <= this.limits.inline ||
+      Buffer.byteLength(text) <= this.limits.inline
+    )
+      return text;
+    return JSON.stringify(this.stage(sessionId, text));
+  }
+
+  private stage(sessionId: string, text: string): SessionSyncTransfer {
     this.prune();
     const transfer = randomUUID();
     this.transfers.set(transfer, {

@@ -268,7 +268,7 @@ fn stopping_before_the_worker_runs_keeps_the_optimistic_message(cx: &mut TestApp
                     input.set_text("Keep this message".into(), cx)
                 });
                 view.send(cx);
-                view.stop(cx);
+                view.stop(natsu_core::agent::StopReason::Composer, cx);
                 assert!(!view.busy);
                 assert_eq!(
                     view.transcript.read(cx).source_rows()[0].text,
@@ -307,7 +307,9 @@ fn stopping_before_the_worker_runs_keeps_the_optimistic_message(cx: &mut TestApp
                 // for completion reports after a reload.
                 assert_eq!(
                     natsu_core::response::turn_end(rows, &turns),
-                    natsu_core::response::TurnEnd::Stopped
+                    natsu_core::response::TurnEnd::Stopped(Some(
+                        natsu_core::agent::StopReason::Composer,
+                    ))
                 );
             })
             .unwrap();

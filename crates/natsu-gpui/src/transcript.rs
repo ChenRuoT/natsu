@@ -825,6 +825,7 @@ pub(crate) struct TranscriptView {
     document: bool,
     side_question: bool,
     pub(crate) file_link_base: Option<String>,
+    pub(crate) file_link_bases: Vec<String>,
     expanded: HashSet<usize>,
     agent_panels: tasks::AgentPanels,
     /// User messages opened past their four-line clamp, by start.
@@ -1098,22 +1099,37 @@ impl TranscriptView {
         };
         self.turns.entry(turn).or_default().provider_turn_id = Some(id);
     }
-    pub(crate) fn response_rows(&self, turn: usize) -> (Vec<Row>, Vec<Row>) {
-        let end = (turn..self.source.len())
+    fn response_range(&self, turn: usize) -> std::ops::Range<usize> {
+        let len = self.source.len();
+        if turn > len {
+            return len..len;
+        }
+        let end = (turn..len)
             .find(|&i| {
                 self.source[i].is_prompt() && !(self.mono && self.mono_next_run_continues(turn, i))
             })
-            .unwrap_or(self.source.len());
-        let mut start = self.source[..turn.min(self.source.len())]
+            .unwrap_or(len);
+        let mut start = self.source[..turn]
             .iter()
             .rposition(|r| r.is_prompt())
-            .unwrap_or(turn);
-        while start > 0 && !self.source[start].first {
+            .unwrap_or(turn)
+            .min(end);
+        while start > 0 && start < len && !self.source[start].first {
             start -= 1;
         }
+        start..end
+    }
+    fn response_slice(&self, turn: usize) -> &[Row] {
+        &self.source[self.response_range(turn)]
+    }
+    fn response_prose(&self, turn: usize) -> String {
+        natsu_core::response::prose(self.response_slice(turn))
+    }
+    pub(crate) fn response_rows(&self, turn: usize) -> (Vec<Row>, Vec<Row>) {
+        let range = self.response_range(turn);
         (
-            self.source[start..end].to_vec(),
-            self.source[..end].to_vec(),
+            self.source[range.clone()].to_vec(),
+            self.source[..range.end].to_vec(),
         )
     }
     pub(crate) fn note_result(
@@ -1147,7 +1163,7 @@ impl TranscriptView {
     fn mono_actions(
         &mut self,
         turn: usize,
-        output: String,
+        has_output: bool,
         before_user: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -1175,11 +1191,9 @@ impl TranscriptView {
                 .bg(content(0.25))
         };
         let mut actions = div().flex().flex_shrink_0().items_center().gap_1();
-        if output.is_empty() {
+        if !has_output {
             actions = actions.child(icon("check", 14.).text_color(content(0.4)));
         } else {
-            let text = output.clone();
-            let quote = output.clone();
             actions = actions
                 .child(
                     response_actions::button(
@@ -1194,7 +1208,11 @@ impl TranscriptView {
                         false,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                        let text = this.response_prose(turn);
+                        if text.is_empty() {
+                            return;
+                        }
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
                         let born = Instant::now();
                         this.copied_response = Some((turn, born));
                         cx.notify();
@@ -1228,11 +1246,15 @@ impl TranscriptView {
                     )
                     .when(pending, |d| d.opacity(0.4))
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        let text = this.response_prose(turn);
+                        if text.is_empty() {
+                            return;
+                        }
                         if this.note_pending.insert(turn) {
                             this.note_feedback.remove(&turn);
                             cx.emit(ResponseRequest::SaveNote {
                                 turn,
-                                text: output.clone(),
+                                text,
                                 selection: false,
                             });
                             cx.notify();
@@ -1247,9 +1269,13 @@ impl TranscriptView {
                         "comment-add",
                         false,
                     )
-                    .on_click(cx.listener(move |_, _, window, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let text = this.response_prose(turn);
+                        if text.is_empty() {
+                            return;
+                        }
                         cx.emit(MonoResponseAction::Quote {
-                            text: quote.clone(),
+                            text,
                             window: window.window_handle(),
                         })
                     })),
@@ -2144,10 +2170,17 @@ impl TranscriptView {
                             .when(!message.text.is_empty(), |d| d.child(message.text.clone())),
                     )
                     .when_some(message.error.clone(), |d, error| {
+                        let summary =
+                            crate::conversation::composer_features::compact_error_summary(&error);
                         d.child(
                             div()
+                                .w_full()
+                                .max_w(px(576.))
+                                .min_w_0()
+                                .overflow_hidden()
                                 .flex()
                                 .items_center()
+                                .justify_end()
                                 .gap_2()
                                 .px_3()
                                 .pt_1()
@@ -2160,14 +2193,30 @@ impl TranscriptView {
                                             "mono-pending-error-{}",
                                             message.id
                                         )))
+                                        .debug_selector({
+                                            let id = message.id.clone();
+                                            move || format!("mono-pending-error-{id}")
+                                        })
+                                        .min_w_0()
+                                        .max_w_full()
+                                        .overflow_hidden()
+                                        .truncate()
                                         .role(Role::Alert)
-                                        .child(tr_fmt("Not sent · {error}", &[("error", &error)])),
+                                        .child(tr_fmt(
+                                            "Not sent · {error}",
+                                            &[("error", &summary)],
+                                        )),
                                 )
                                 .child(
                                     div()
                                         .id(SharedString::from(format!(
                                             "mono-pending-retry-{retry}"
                                         )))
+                                        .debug_selector({
+                                            let id = retry.clone();
+                                            move || format!("mono-pending-retry-{id}")
+                                        })
+                                        .flex_shrink_0()
                                         .role(Role::Button)
                                         .rounded(px(4.))
                                         .px_1()
@@ -2187,6 +2236,11 @@ impl TranscriptView {
                                         .id(SharedString::from(format!(
                                             "mono-pending-discard-{discard}"
                                         )))
+                                        .debug_selector({
+                                            let id = discard.clone();
+                                            move || format!("mono-pending-discard-{id}")
+                                        })
+                                        .flex_shrink_0()
                                         .role(Role::Button)
                                         .rounded(px(4.))
                                         .px_1()
@@ -2312,10 +2366,9 @@ impl TranscriptView {
                 }))
                 .into_any_element();
         }
-        let (rows, _) = self.response_rows(turn);
-        let output = natsu_core::response::prose(&rows);
+        let has_output = natsu_core::response::has_prose(self.response_slice(turn));
         if self.mono {
-            return self.mono_actions(turn, output, before_user, cx);
+            return self.mono_actions(turn, has_output, before_user, cx);
         }
         let copied = self.copied_response.is_some_and(|(id, _)| id == turn);
         let saved = self.note_feedback.get(&turn).is_some_and(|r| r.is_ok());
@@ -2324,7 +2377,7 @@ impl TranscriptView {
         let metrics = info.metrics.filter(|m| m.reported());
         // Reserve the full icon strip before the sibling clock is laid out.
         // Intrinsic flex measurement otherwise reports only its widest button.
-        let strip_width = if output.is_empty() { 14. } else { 44. }
+        let strip_width = if has_output { 44. } else { 14. }
             + if self.side_question { 0. } else { 52. }
             + if metrics.is_some() { 29. } else { 0. };
         let mut actions = div()
@@ -2333,7 +2386,7 @@ impl TranscriptView {
             .gap(px(4.))
             .flex_shrink_0()
             .w(px(strip_width));
-        if !output.is_empty() {
+        if has_output {
             let copy_label = if copied {
                 tr("Copied")
             } else {
@@ -2344,7 +2397,6 @@ impl TranscriptView {
                 .entry((turn, "copy"))
                 .or_default()
                 .clone();
-            let text = output.clone();
             actions = actions.child(
                 response_actions::button(
                     turn,
@@ -2359,7 +2411,11 @@ impl TranscriptView {
                     this.action_hover(turn, "copy", *hovered, cx)
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                    let text = this.response_prose(turn);
+                    if text.is_empty() {
+                        return;
+                    }
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
                     let born = Instant::now();
                     this.copied_response = Some((turn, born));
                     cx.notify();
@@ -2402,11 +2458,15 @@ impl TranscriptView {
                     this.action_hover(turn, "note", *hovered, cx)
                 }))
                 .on_click(cx.listener(move |this, _, _, cx| {
+                    let text = this.response_prose(turn);
+                    if text.is_empty() {
+                        return;
+                    }
                     if this.note_pending.insert(turn) {
                         this.note_feedback.remove(&turn);
                         cx.emit(ResponseRequest::SaveNote {
                             turn,
-                            text: output.clone(),
+                            text,
                             selection: false,
                         });
                         cx.notify();
@@ -2662,6 +2722,7 @@ impl TranscriptView {
             document: false,
             side_question: false,
             file_link_base: None,
+            file_link_bases: Vec::new(),
             swarm_attached: false,
             expanded: HashSet::new(),
             agent_panels: Default::default(),
@@ -6259,8 +6320,8 @@ impl Render for TranscriptView {
         for reveal in self.reveals.values_mut() {
             reveal.fades.advance(self.frame_now);
         }
-        self.markdown_cache
-            .begin_frame(&self.file_link_base, &self.search_match);
+        let roots = self.file_link_roots();
+        self.markdown_cache.begin_frame(&roots, &self.search_match);
         self.begin_measurements(window, cx);
         if !self.scroll_bound {
             self.scroll_bound = true;
@@ -6307,10 +6368,17 @@ impl Render for TranscriptView {
                 }),
             )
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" && this.selection.active() {
-                    this.selection.clear();
-                    cx.notify();
-                    cx.stop_propagation()
+                if event.keystroke.key == "escape" {
+                    if this.links.has_error() {
+                        this.clear_link_error(cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if this.selection.active() {
+                        this.selection.clear();
+                        cx.notify();
+                        cx.stop_propagation()
+                    }
                 }
             }))
             .on_mouse_move(cx.listener(Self::move_selection))
@@ -6337,6 +6405,8 @@ impl Render for TranscriptView {
                                 // otherwise advances chat motion needlessly.
                                 if this.outline_visible_at(this.viewport.size.width)
                                     != this.outline_visible_at(bounds.size.width)
+                                    || (this.links.has_error()
+                                        && this.viewport.size.width != bounds.size.width)
                                 {
                                     let view = cx.entity();
                                     cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));
@@ -8248,5 +8318,152 @@ mod scroll_tests {
             );
             assert!(!view.mono_prose_hidden(12));
         });
+    }
+
+    #[gpui::test]
+    fn response_slice_prose_and_rows_handle_boundaries_and_out_of_bounds_clamping(
+        cx: &mut TestAppContext,
+    ) {
+        let view = cx.new(|_| TranscriptView::new());
+        view.update(cx, |view, cx| {
+            // Empty transcript clamps safely without panicking.
+            assert!(view.response_slice(0).is_empty());
+            assert!(view.response_slice(99).is_empty());
+            assert_eq!(view.response_prose(0), "");
+            assert_eq!(view.response_prose(99), "");
+            assert_eq!(view.response_rows(99), (Vec::new(), Vec::new()));
+
+            // Multi-row prompt + multi-chunk assistant reply + second tool-only turn.
+            view.patch(
+                0,
+                vec![
+                    row("user", "Line 1"),
+                    Row {
+                        first: false,
+                        ..row("user", "Line 2")
+                    },
+                    row("assistant", "Hello "),
+                    Row {
+                        first: false,
+                        ..row("assistant", "world\r\n")
+                    },
+                    row("tool", r#"{"name":"Read","state":"completed"}"#),
+                    row("assistant", "Second paragraph."),
+                    row("user", "Run tool only"),
+                    row("tool", r#"{"name":"Bash","state":"completed"}"#),
+                    row("assistant", "   \r\n\t  "),
+                ],
+                cx,
+            );
+
+            // Turn 2 includes its multi-row prompt (0..2) and all rows up to the next prompt (6).
+            let slice = view.response_slice(2);
+            assert_eq!(slice.len(), 6);
+            assert!(natsu_core::response::has_prose(slice));
+            assert_eq!(view.response_prose(2), "Hello world\n\nSecond paragraph.");
+
+            // response_rows returns (turn_rows, full_prefix_through_end) for Handoff/Second opinion.
+            let (turn_rows, through) = view.response_rows(2);
+            assert_eq!(turn_rows.as_slice(), slice);
+            assert_eq!(through.len(), 6);
+
+            // Turn 7 has only a tool row and whitespace-only assistant row.
+            let tool_only = view.response_slice(7);
+            assert_eq!(tool_only.len(), 3);
+            assert!(!natsu_core::response::has_prose(tool_only));
+            assert_eq!(view.response_prose(7), "");
+            let (turn2_rows, through2) = view.response_rows(7);
+            assert_eq!(turn2_rows.as_slice(), tool_only);
+            assert_eq!(through2.len(), 9);
+
+            // Out-of-bounds turn after truncation clamps safely to an empty slice.
+            let len = view.source.len();
+            assert!(view.response_slice(len + 10).is_empty());
+            assert_eq!(view.response_prose(len + 10), "");
+            let (oob_turn, oob_through) = view.response_rows(len + 10);
+            assert!(oob_turn.is_empty());
+            assert_eq!(oob_through.len(), len);
+        });
+    }
+
+    #[gpui::test]
+    fn standard_response_actions_compute_prose_on_click_for_copy_and_save_note(
+        cx: &mut TestAppContext,
+    ) {
+        let saved_notes: std::rc::Rc<std::cell::RefCell<Vec<(usize, String, bool)>>> =
+            Default::default();
+        let captured = saved_notes.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(900.), px(600.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| {
+                    let view = cx.new(|cx| {
+                        let mut view = TranscriptView::new();
+                        view.patch(
+                            0,
+                            vec![
+                                row("user", "Summarize"),
+                                row("assistant", "First part "),
+                                Row {
+                                    first: false,
+                                    ..row("assistant", "and rest.\r\n")
+                                },
+                                row("user", "Silent turn"),
+                                row("assistant", "   \r\n  "),
+                            ],
+                            cx,
+                        );
+                        view.streaming(false, cx);
+                        view
+                    });
+                    cx.subscribe(&view, move |_, event: &ResponseRequest, _| {
+                        if let ResponseRequest::SaveNote {
+                            turn,
+                            text,
+                            selection,
+                        } = event
+                        {
+                            captured
+                                .borrow_mut()
+                                .push((*turn, text.clone(), *selection));
+                        }
+                    })
+                    .detach();
+                    view
+                },
+            )
+            .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        // Turn 1 has prose -> copy and note buttons render; turn 4 is whitespace-only -> neither renders.
+        let copy_bounds = visual.debug_bounds("response-copy-1").unwrap();
+        let note_bounds = visual.debug_bounds("response-note-1").unwrap();
+        assert!(visual.debug_bounds("response-copy-4").is_none());
+        assert!(visual.debug_bounds("response-note-4").is_none());
+
+        visual.simulate_click(copy_bounds.center(), Default::default());
+        visual.run_until_parked();
+        assert_eq!(
+            visual
+                .read_from_clipboard()
+                .and_then(|item| item.text())
+                .as_deref(),
+            Some("First part and rest.")
+        );
+
+        visual.simulate_click(note_bounds.center(), Default::default());
+        visual.run_until_parked();
+        assert_eq!(
+            *saved_notes.borrow(),
+            vec![(1, "First part and rest.".to_owned(), false)]
+        );
     }
 }

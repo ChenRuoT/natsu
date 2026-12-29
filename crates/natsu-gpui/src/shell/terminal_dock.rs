@@ -979,7 +979,7 @@ impl Shell {
     /// UsageFooter's right side: the running-terminal chip, else the
     /// Terminal button.
     pub(super) fn terminal_footer(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.app_view_open() || self.workspace.project.is_empty() {
+        if self.terminal_footer_hidden(cx) {
             self.live_mark = None;
             return None;
         }

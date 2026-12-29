@@ -349,7 +349,9 @@ impl Element for ParticleText {
                 style: style.clone(),
                 transition: None,
             });
-            let frame = state.prepare(&self.text, style, bounds, Instant::now(), window, cx);
+            // The executor's clock, so tests decide when a transition ends.
+            let now = cx.background_executor().now();
+            let frame = state.prepare(&self.text, style, bounds, now, window, cx);
             (frame, state)
         })
     }

@@ -108,6 +108,7 @@ impl Conversation {
                     }
                     Err(error) if this.follow_ups.state.revision == revision => {
                         this.follow_ups.state.paused = true;
+                        this.follow_ups.requested = None;
                         this.status =
                             tr_fmt("Could not save messages: {error}", &[("error", &error)]);
                         if let Some(head) = this.follow_ups.state.messages.first_mut() {
@@ -313,10 +314,11 @@ impl Conversation {
                 self.follow_ups.requested = None;
             }
             self.save_follow_ups(cx);
+            cx.emit(SessionChanged);
         }
     }
     pub(super) fn pump_follow_ups(&mut self, cx: &mut Context<Self>) {
-        if self.editing_last_turn.pending() || self.stopping {
+        if self.workspace_waiting() || self.editing_last_turn.pending() || self.stopping {
             return;
         }
         if !self.history_ready() {
@@ -363,7 +365,7 @@ impl Conversation {
             let requested = self.follow_ups.requested.as_deref() == Some(message.id.as_str());
             if self.settings.pending_provider_switch.is_some() {
                 if requested {
-                    self.stop(cx);
+                    self.stop(natsu_core::agent::StopReason::ProviderSwitch, cx);
                     self.follow_ups.requested = Some(message.id.clone());
                     self.follow_ups.continuations.push_back(message.id);
                 }
@@ -444,6 +446,9 @@ impl Conversation {
         ) = previous;
     }
     fn resume_queue(&mut self, cx: &mut Context<Self>) {
+        if self.workspace_waiting() {
+            return;
+        }
         if self.stopping {
             self.defer_history_action(|this, cx| this.resume_queue(cx), cx);
             return;
@@ -546,7 +551,20 @@ impl Conversation {
             .messages
             .iter()
             .any(|m| m.error.is_some());
+        let destination = self
+            .workspace_intent
+            .as_ref()
+            .filter(|i| i.status == "authorized")
+            .and_then(|i| i.destination());
+        let label = if let Some(path) = destination {
+            tr_fmt("Queued after successful move to {path}", &[("path", &path)])
+        } else if self.workspace_waiting() {
+            tr("Queue held for workspace decision").to_owned()
+        } else {
+            tr_fmt("Queued in {path}", &[("path", &self.execution_cwd())])
+        };
         let card = composer_shelf::card("message-queue-card", self.classic_layout)
+            .child(div().px_2().text_size(px(11.)).child(label))
             .when(self.follow_ups.state.paused && !self.follow_ups.resuming, |d| d.child(
                 div().h(px(28.)).flex().items_center().gap_2().border_b_1().border_color(content(0.1))
                     .child(icon("queue-pause", 14.))
@@ -877,7 +895,7 @@ mod tests {
                 view.input
                     .update(cx, |input, cx| input.set_text("keep this".into(), cx));
                 view.send(cx);
-                view.stop(cx);
+                view.stop(natsu_core::agent::StopReason::Composer, cx);
                 assert!(view.stopping);
                 assert!(view.follow_ups.state.paused);
                 assert!(!view.follow_ups.ready);

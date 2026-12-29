@@ -1055,7 +1055,10 @@ impl Shell {
                                                                     this.sessions.get(&worker)
                                                                 {
                                                                     view.update(cx, |v, cx| {
-                                                                        v.stop_if_busy(cx)
+                                                                        v.stop_if_busy(
+                                                                            natsu_core::agent::StopReason::Orchestration,
+                                                                            cx,
+                                                                        )
                                                                     });
                                                                 }
                                                             },
