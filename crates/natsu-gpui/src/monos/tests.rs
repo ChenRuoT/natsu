@@ -3496,7 +3496,8 @@ fn shared_db_habit_waits_for_delegated_sessions_and_receives_reports_in_mailbox(
         }
     });
     sent_view.update(cx, |v, _| {
-        v.settings.usage_limit = Some(Default::default());
+        // Block dispatch even when a real CLI is installed.
+        v.settings.worktree_removed = true;
     });
     let sent = call_from(
         &s,
