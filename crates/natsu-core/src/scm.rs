@@ -582,13 +582,13 @@ struct PorcelainStatus {
     has_tracked_changes: bool,
 }
 
+/// The change from HEAD to the working tree that an `XY` pair stands for.
 fn porcelain_xy_status(x: u8, y: u8) -> &'static str {
-    if y == b'D' || x == b'D' {
-        "deleted"
-    } else if x == b'A' {
-        "added"
-    } else {
-        "modified"
+    match (x, y) {
+        (_, b'D') | (b'D', b'.') => "deleted",
+        // `.A` is an intent-to-add entry (`git add -N`).
+        (b'A', _) | (b'.', b'A') => "added",
+        _ => "modified",
     }
 }
 
@@ -651,7 +651,8 @@ fn parse_porcelain_v2(root: &Path, text: &str, prefix: &str) -> PorcelainStatus 
             let mut parts = record.splitn(9, ' ');
             let _tag = parts.next();
             let Some(xy) = parts.next() else { continue };
-            let Some(raw_path) = parts.nth(6) else {
+            let submodule = parts.next().unwrap_or_default();
+            let Some(raw_path) = parts.nth(5) else {
                 continue;
             };
             let Some(rel) = raw_path.strip_prefix(prefix) else {
@@ -664,7 +665,16 @@ fn parse_porcelain_v2(root: &Path, text: &str, prefix: &str) -> PorcelainStatus 
             if xy_bytes.len() < 2 {
                 continue;
             }
-            let (x, y) = (xy_bytes[0], xy_bytes[1]);
+            let (x, mut y) = (xy_bytes[0], xy_bytes[1]);
+            // Unlike `git diff`, status also reports a submodule that only has
+            // untracked files. Nothing in this repository can stage or discard
+            // those, so they are not a change here.
+            if submodule == "S..U" && y == b'M' {
+                y = b'.';
+                if x == b'.' {
+                    continue;
+                }
+            }
             let relative = path_to_js(Path::new(rel));
             let entry = files.entry(relative.clone()).or_default();
             if x != b'.' {
@@ -942,7 +952,7 @@ fn add_name_status(text: &str, statuses: &mut HashMap<String, &'static str>) {
 }
 
 fn literal_diff_path(path: &str) -> String {
-    let path = path.trim();
+    // `-z` output is verbatim: spaces around a name belong to it.
     if path.is_empty() {
         String::new()
     } else {
@@ -1543,9 +1553,16 @@ fn sync_for(root: &Path, status: &StatusBranch) -> Sync {
         } else {
             ((0, 0), 0)
         };
+    // The upstream can be a local branch, which says nothing about a remote.
+    let tracks_remote = match (&remote, &upstream) {
+        (Some(remote), Some(upstream)) => upstream
+            .strip_prefix(remote.as_str())
+            .is_some_and(|rest| rest.starts_with('/')),
+        _ => false,
+    };
     let head_pushed = if remote.is_none() {
         false
-    } else if upstream.is_some() && ahead == 0 {
+    } else if ahead == 0 && tracks_remote {
         true
     } else {
         git_stdout(

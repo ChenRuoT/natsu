@@ -1706,3 +1706,81 @@ fn discard_all_skips_remote_sync_queries() {
         );
     }
 }
+
+#[test]
+fn diff_index_keeps_unusual_paths_and_intent_to_add_in_one_entry() {
+    let dir = tmp();
+    let root = dir.path();
+    assert!(init_git_commit(root, &[("keep.txt", "base\n")]));
+    let nested = root.join("sub dir");
+    std::fs::create_dir(&nested).unwrap();
+    std::fs::write(nested.join(" 中文 a.txt"), "one\n").unwrap();
+    std::fs::write(nested.join("intent.txt"), "new\n").unwrap();
+    assert!(git(root, &["add", "sub dir/ 中文 a.txt"]));
+    assert!(git(root, &["commit", "-m", "nested"]));
+    std::fs::write(nested.join(" 中文 a.txt"), "one\ntwo\n").unwrap();
+    assert!(git(root, &["add", "-N", "sub dir/intent.txt"]));
+
+    for (at, prefix) in [(root, "sub dir/"), (nested.as_path(), "")] {
+        let files = index(at).files;
+        assert_eq!(files.len(), 2, "{files:?}");
+        let edited = files
+            .iter()
+            .find(|f| f.relative == format!("{prefix} 中文 a.txt"))
+            .unwrap();
+        assert_eq!((edited.additions, edited.deletions), (1, 0));
+        assert_eq!(edited.status, "modified");
+        let intent = files
+            .iter()
+            .find(|f| f.relative == format!("{prefix}intent.txt"))
+            .unwrap();
+        assert_eq!(intent.status, "added");
+        assert!(intent.unstaged && !intent.staged);
+    }
+}
+
+#[test]
+fn diff_index_ignores_submodules_that_only_have_untracked_files() {
+    let (dir, source) = (tmp(), tmp());
+    let root = dir.path();
+    assert!(init_git_commit(source.path(), &[("lib.txt", "lib\n")]));
+    assert!(init_git_commit(root, &[("a.txt", "base\n")]));
+    let url = source.path().to_string_lossy().into_owned();
+    assert!(git(
+        root,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            &url,
+            "lib",
+        ]
+    ));
+    assert!(git(root, &["commit", "-m", "submodule"]));
+
+    std::fs::write(root.join("lib/untracked.txt"), "x\n").unwrap();
+    assert!(index(root).files.is_empty());
+
+    std::fs::write(root.join("lib/lib.txt"), "edited\n").unwrap();
+    let changed = file(root, "lib");
+    assert_eq!(changed.status, "modified");
+    assert!(changed.unstaged && !changed.staged);
+}
+
+#[test]
+fn a_local_upstream_does_not_count_as_pushed() {
+    let (repo, origin) = (tmp(), tmp());
+    let repo = repo.path();
+    assert!(init_git_commit(repo, &[("a.txt", "alpha\n")]));
+    with_origin(repo, origin.path());
+    std::fs::write(repo.join("a.txt"), "beta\n").unwrap();
+    stage_file(repo, "a.txt").unwrap();
+    commit(repo, "only local", false).unwrap();
+    assert!(git(repo, &["checkout", "-b", "topic", "--track", "main"]));
+
+    let snapshot = index(repo);
+    assert_eq!(snapshot.upstream.as_deref(), Some("main"));
+    assert_eq!((snapshot.ahead, snapshot.ahead_of_default), (0, 1));
+    assert!(!snapshot.head_pushed);
+}
