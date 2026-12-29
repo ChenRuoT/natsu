@@ -2049,11 +2049,34 @@ impl Conversation {
             .as_deref()
             .unwrap_or(&self.summary.cwd)
     }
-    fn sync_tool_paths(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn file_link_bases(&self) -> Vec<String> {
         let cwd = self.execution_cwd().to_owned();
+        if let Some(mono) = &self.settings.mono {
+            let mut bases: Vec<String> = mono
+                .mono
+                .projects
+                .iter()
+                .filter(|p| !p.is_empty())
+                .cloned()
+                .collect();
+            if !cwd.is_empty() && !bases.contains(&cwd) {
+                bases.push(cwd);
+            }
+            bases
+        } else if cwd.is_empty() {
+            Vec::new()
+        } else {
+            vec![cwd]
+        }
+    }
+    pub(super) fn sync_tool_paths(&mut self, cx: &mut Context<Self>) {
+        let bases = self.file_link_bases();
+        let primary = Some(self.execution_cwd().to_owned());
         self.transcript.update(cx, |view, cx| {
-            if view.file_link_base.as_deref() != Some(cwd.as_str()) {
-                view.file_link_base = Some(cwd);
+            if view.file_link_base != primary || view.file_link_bases != bases {
+                view.file_link_base = primary;
+                view.file_link_bases = bases;
+                view.clear_file_contexts();
                 cx.notify();
             }
         });

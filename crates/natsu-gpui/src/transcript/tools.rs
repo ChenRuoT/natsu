@@ -160,7 +160,7 @@ impl TranscriptView {
                 }))
                 .into_any_element();
         }
-        let base = self.tool_context(start);
+        let base = self.tool_context(start).for_tool(&tool.id);
         let shown = tool.presentation_in(Some(&base.root));
         let context = base.operation(&shown.directories);
         let visual = tool.visual_step().is_some();
