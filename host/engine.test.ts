@@ -1639,6 +1639,119 @@ describe("headless session ownership", () => {
     turns[0].finish();
   });
 
+  it.each([
+    "DELETE FROM session_deltas WHERE revision=3",
+    "UPDATE session_deltas SET revision=5 WHERE revision=4",
+    "UPDATE session_deltas SET payload=json_set(payload,'$.host.revision',4) WHERE revision=3",
+    "DELETE FROM session_deltas WHERE revision=4",
+    "DELETE FROM session_deltas",
+    "UPDATE sessions SET snapshot_revision=2",
+    "UPDATE sessions SET snapshot=json_set(snapshot,'$.session.id','wrong')",
+    "UPDATE sessions SET snapshot=json_set(snapshot,'$.revision',0)",
+    "UPDATE sessions SET snapshot=json_set(snapshot,'$.session.blocks',json('[null]'))",
+  ])("isolates a corrupt log without rewriting it: %s", async (sql) => {
+    const { store, id, directory } = await setup();
+    expect(store.db.prepare("PRAGMA synchronous").get()?.synchronous).toBe(2);
+    const initial = store.session(id);
+    for (const revision of [2, 3, 4])
+      store.save(
+        {
+          ...initial,
+          revision,
+          session: { ...initial.session, title: String(revision) },
+        },
+        {},
+        { incremental: true },
+      );
+    // Simulate on-disk damage beneath the downgrade guard. Reopening restores it.
+    if (sql.startsWith("UPDATE sessions SET snapshot="))
+      store.db.exec("DROP TRIGGER protect_pending_snapshot");
+    store.db.exec(sql);
+    store.save(
+      { ...initial, session: { ...initial.session, id: "healthy" } },
+      {},
+    );
+    const rows = () =>
+      ["sessions", "session_deltas", "events"].map((table) =>
+        store.db.prepare(`SELECT * FROM ${table}`).all(),
+      );
+    const before = rows();
+    const reopened = new HostStore(join(directory, "host.db"));
+    cleanups.push(() => reopened.close());
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(reopened.recovery().map((s) => s.id)).toEqual(["healthy"]);
+      expect(reopened.readable(id)).toBeUndefined();
+      expect(reopened.allSummaries().map((s) => s.id)).toEqual(["healthy"]);
+      for (const rev of [1, 3, 4])
+        expect(() => reopened.sync(id, rev)).toThrow(/damaged/);
+      expect(() => reopened.save({ ...initial, revision: 5 }, {})).toThrow(
+        /damaged/,
+      );
+      reopened.fillSummaries(100);
+      reopened.compactPending();
+      expect(errors).toHaveBeenCalledTimes(1);
+      expect(rows()).toEqual(before);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("counts UTF-8 bytes across restart and preserves appended blocks", async () => {
+    const { store, id, directory } = await setup();
+    const base = store.session(id);
+    const block = {
+      id: "a",
+      role: "assistant" as const,
+      text: "雪".repeat(90000),
+    };
+    store.save(
+      { ...base, revision: 2, session: { ...base.session, blocks: [block] } },
+      {},
+      { incremental: true },
+    );
+    const db = new HostStore(join(directory, "host.db"));
+    cleanups.push(() => db.close());
+    const next = db.session(id);
+    expect(next.session.blocks).toEqual([block]);
+    expect(db.sync(id, 2).kind).toBe("unchanged");
+    const blocks = [block, { ...block, id: "b" }];
+    db.save(
+      { ...next, revision: 3, session: { ...next.session, blocks } },
+      {},
+      { incremental: true },
+    );
+    expect(db.db.prepare("SELECT 1 FROM session_deltas").get()).toBeUndefined();
+    const row = db.db.prepare("SELECT snapshot FROM sessions").get();
+    expect(JSON.parse(String(row?.snapshot)).session.blocks).toEqual(blocks);
+  });
+
+  it("allows old host writes only after compaction and reopens the result", async () => {
+    const { store, id, directory } = await setup();
+    const next = store.save(
+      { ...store.session(id), revision: 2 },
+      {},
+      { incremental: true },
+    );
+    const oldWrite = () =>
+      store.transaction(() => {
+        store.db
+          .prepare("UPDATE sessions SET snapshot=?,summary=? WHERE id=?")
+          .run(
+            JSON.stringify({ ...next, revision: 3 }),
+            JSON.stringify({ ...store.allSummaries()[0], revision: 3 }),
+            id,
+          );
+        store.db.prepare("INSERT INTO events VALUES (?,3,'{}')").run(id);
+      });
+    expect(oldWrite).toThrow(/pending session deltas/);
+    store.compactPending();
+    oldWrite();
+    const db = new HostStore(join(directory, "host.db"));
+    cleanups.push(() => db.close());
+    expect(db.session(id).revision).toBe(3);
+  });
+
   it("compacts incremental deltas when count or byte thresholds are reached", async () => {
     const { store, id } = await setup();
     let current = store.session(id);
