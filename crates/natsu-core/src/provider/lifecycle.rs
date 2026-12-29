@@ -97,6 +97,7 @@ impl Protocol {
     pub(super) fn stop_background_task(
         &mut self,
         task_id: &str,
+        ticket: &str,
         stdin: &mut impl Write,
     ) -> Result<(), String> {
         if self.request.kind != Kind::Claude {
@@ -105,10 +106,7 @@ impl Protocol {
         if !self.activities.claude_background.contains_key(task_id) {
             return Ok(());
         }
-        let request_id = format!(
-            "native-stop-task-{}",
-            CONTROL_SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        );
+        let request_id = format!("native-stop-task-{ticket}");
         write_json(
             stdin,
             json!({

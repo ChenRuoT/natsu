@@ -24,6 +24,7 @@ mod response_menu;
 #[cfg(test)]
 mod submission_tests;
 mod title;
+mod workspace_intent;
 mod worktree_naming;
 use crate::{
     composer_motion::ComposerMotion,
@@ -133,6 +134,8 @@ struct OpenMenu {
 }
 use response_menu::ResponseMenu;
 pub(crate) struct SessionChanged;
+pub(crate) struct LinkedDraft(pub i64);
+pub(crate) struct CheckoutChanged;
 pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
 /// The review card asked to open the session's recorded changes.
 /// The worktree's notice leads to Settings > Worktrees.
@@ -179,6 +182,13 @@ pub(crate) struct Conversation {
     file_drag: bool,
     attachment_error: Option<String>,
     app_environment: std::collections::HashMap<String, String>,
+    workspace_intent: Option<crate::runtime::workspace::Intent>,
+    workspace_epoch: u64,
+    workspace_deciding: bool,
+    workspace_checking: bool,
+    workspace_settings_deferred: bool,
+    workspace_cancel: Option<Arc<AtomicBool>>,
+    previous_workspace: Option<crate::runtime::workspace::Intent>,
     /// The running turn's policy, independent of the next composer's mode.
     pub(crate) app_read_only: bool,
     planning_orchestration: bool,
@@ -227,6 +237,9 @@ pub(crate) struct Conversation {
     catalog: Vec<Model>,
     catalog_epoch: u64,
     account_switching: bool,
+    usage_resume_generation: u64,
+    usage_resume_pending: bool,
+    pending_workspace_usage_resume: Option<(bool, Option<i64>, u64)>,
     _usage_clock: gpui::Task<()>,
     _account_usage: Option<Subscription>,
     approvals: std::collections::VecDeque<Approval>,
@@ -614,10 +627,12 @@ impl Conversation {
             this.open_typed_btw(cx);
         });
         input.update(cx, |input, _| input.set_alternate_submit(true));
-        let submission = cx.subscribe(&input, |this, _, _: &input::Submitted, cx| this.send(cx));
+        let submission = cx.subscribe(&input, |this, _, _: &input::Submitted, cx| {
+            this.send_composer(false, cx)
+        });
         let alternate_submission = cx
             .subscribe(&input, |this, _, _: &input::AlternateSubmitted, cx| {
-                this.send_follow_up(true, cx)
+                this.send_composer(true, cx)
             });
         let review =
             cx.new(|_| crate::session_review::SessionReview::new(summary.id, summary.cwd.clone()));
@@ -715,6 +730,13 @@ impl Conversation {
             file_drag: false,
             attachment_error: None,
             app_environment: Default::default(),
+            workspace_intent: None,
+            workspace_epoch: 0,
+            workspace_deciding: false,
+            workspace_checking: false,
+            workspace_settings_deferred: false,
+            workspace_cancel: None,
+            previous_workspace: None,
             app_read_only: false,
             planning_orchestration: false,
             orchestration_plan: None,
@@ -752,6 +774,9 @@ impl Conversation {
             catalog: Vec::new(),
             catalog_epoch: 0,
             account_switching: false,
+            usage_resume_generation: 0,
+            usage_resume_pending: false,
+            pending_workspace_usage_resume: None,
             _usage_clock: usage_clock,
             _account_usage: account_usage,
             approvals: Default::default(),
@@ -847,7 +872,18 @@ impl Conversation {
                 let edits = if mono {
                     Vec::new()
                 } else {
-                    crate::runtime::edited_paths(&loaded.transcript.rows)
+                    let turns = loaded
+                        .settings
+                        .as_ref()
+                        .ok()
+                        .and_then(Option::as_ref)
+                        .map(|s| &s.turns);
+                    let empty = Default::default();
+                    crate::runtime::edited_paths(
+                        &loaded.transcript.rows,
+                        turns.unwrap_or(&empty),
+                        None,
+                    )
                 };
                 Ok((loaded, edits))
             });
@@ -889,6 +925,12 @@ impl Conversation {
                     }
                     Err(error) => {
                         this.status = error;
+                        this.usage_resume_pending = false;
+                        if this.mono_ui.launch_pending || this.mono_ui.external.take().is_some() {
+                            this.mono_ui.launch_pending = false;
+                            this.mono_ui.launch_error = Some(this.status.clone());
+                            cx.emit(SessionChanged);
+                        }
                         this.load_git(cx);
                         return;
                     }
@@ -936,6 +978,7 @@ impl Conversation {
                         });
                         this.status = "Ready".into();
                         this.loaded = true;
+                        this.refresh_workspace_intent(cx);
                         if let Some((row, query)) = this.pending_search.take() {
                             this.reveal_search(row, query, cx);
                         }
@@ -943,7 +986,14 @@ impl Conversation {
                         this.run_history_actions(cx);
                         this.pump_follow_ups(cx);
                     }
-                    Err(e) => this.status = e,
+                    Err(e) => {
+                        this.usage_resume_pending = false;
+                        this.status = e;
+                        if this.mono_ui.launch_pending || this.mono_ui.external.take().is_some() {
+                            this.mono_ui.launch_pending = false;
+                            this.mono_ui.launch_error = Some(this.status.clone());
+                        }
+                    }
                 }
                 // Git can take tens of milliseconds; history shows first.
                 if let Some(git) = crate::git_cache::get(this.execution_cwd()) {
@@ -1153,7 +1203,8 @@ impl Conversation {
     }
     /// A message sent now joins the follow-ups instead of starting a turn.
     fn sends_as_follow_up(&self) -> bool {
-        self.stopping
+        self.workspace_waiting()
+            || self.stopping
             || self.busy
             || self.settings.pending_provider_switch.is_some()
             || (!self.follow_ups.state.messages.is_empty() && !self.follow_ups.state.paused)
@@ -1182,7 +1233,11 @@ impl Conversation {
             },
         )
     }
-    fn launch_prompt(&mut self, prompt: String, cx: &mut Context<Self>) {
+    fn launch_prompt(&mut self, prompt: String, cx: &mut Context<Self>) -> bool {
+        if self.workspace_waiting() && !self.busy {
+            self.enqueue_follow_up(prompt, None, cx);
+            return false;
+        }
         if self.stopping {
             let mode = if self.settings.orchestrator {
                 Some("orchestrator")
@@ -1206,14 +1261,19 @@ impl Conversation {
                     self.follow_ups.requested = self.follow_ups.continuations.front().cloned();
                 }
             }
-            return;
+            return false;
         }
         if !self.history_ready() {
-            self.defer_history_action(move |this, cx| this.launch_prompt(prompt, cx), cx);
-            return;
+            self.defer_history_action(
+                move |this, cx| {
+                    let _ = this.launch_prompt(prompt, cx);
+                },
+                cx,
+            );
+            return false;
         }
         if self.account_switching {
-            return;
+            return false;
         }
         let kind = Kind::from_id(&self.summary.provider);
         if self.settings.account.id != natsu_core::accounts::DEFAULT
@@ -1221,9 +1281,15 @@ impl Conversation {
                 .is_some_and(|center| !center.read(cx).book.exists(kind, &self.settings.account.id))
         {
             self.account_unavailable(cx);
-            return;
+            return false;
         }
-        self.settings.usage_limit = None;
+        if self.settings.usage_limit.take().is_some() {
+            self.bump_usage_resume_generation();
+            if self.settings.automatic_resume.is_none() {
+                self.settings.usage_grant = None;
+                self.save_settings(cx);
+            }
+        }
         self.attach_account(cx);
         let worktree_message = if prompt.trim().is_empty() {
             self.settings
@@ -1279,6 +1345,7 @@ impl Conversation {
             }
         }
         settings.turn_model = Some(natsu_core::agent::TurnInfo {
+            request_id: settings.mono_message_id.clone(),
             provider: self.summary.provider.clone(),
             model: model_label.to_string(),
             model_id: self
@@ -1329,6 +1396,10 @@ impl Conversation {
         }
         self.preparing_worktree = settings.new_worktree && settings.worktree_cwd.is_none();
         if self.preparing_worktree {
+            // No checkout exists yet. The runtime will publish the reserved
+            // directory before it starts the provider.
+            self.transcript
+                .update(cx, |view, _| view.file_link_base = None);
             settings.worktree_base = settings.worktree_base.or(self.branch.clone());
             self.status = tr("Creating worktree…").into();
         }
@@ -1420,6 +1491,13 @@ impl Conversation {
                                 || this.settings.new_worktree)
                         {
                             this.preparing_worktree = false;
+                            this.transcript.update(cx, |view, _| {
+                                if let Some(turn) = view.active_turn() {
+                                    view.turns.entry(turn).or_default().execution_cwd =
+                                        Some(cwd.clone());
+                                }
+                                view.file_link_base = Some(cwd.clone());
+                            });
                             this.settings.worktree_cwd = Some(cwd);
                             this.settings.new_worktree = false;
                             this.save_settings(cx);
@@ -1438,6 +1516,15 @@ impl Conversation {
                                 completion.set_native_commands(commands, cx)
                             });
                         }
+                        for child in update.linked_drafts {
+                            cx.emit(LinkedDraft(child));
+                        }
+                        if update.checkout_visits.is_some() {
+                            if !finished {
+                                this.refresh_workspace_intent(cx);
+                            }
+                            cx.emit(CheckoutChanged);
+                        }
                         let needed_approval = this.needs_approval();
                         let incoming_notification_input = !stopping
                             && (!update.approvals.is_empty() || !update.questions.is_empty());
@@ -1453,6 +1540,11 @@ impl Conversation {
                         }
                         this.transcript.update(cx, |v, cx| {
                             v.patch(update.start, update.rows, cx);
+                            if let Some(visits) = update.checkout_visits
+                                && let Some(turn) = v.active_turn()
+                            {
+                                v.turns.entry(turn).or_default().checkouts = visits;
+                            }
                             if let Some(yielded) = update.yielded.filter(|_| !stopping) {
                                 v.set_yielded(yielded, cx);
                             }
@@ -1546,6 +1638,12 @@ impl Conversation {
                             } else {
                                 this.follow_up_delivered(&id, cx);
                             }
+                        }
+                        if !update.rejected_stops.is_empty() {
+                            this.background
+                                .stopping
+                                .retain(|_, ticket| !update.rejected_stops.contains(ticket));
+                            cx.notify();
                         }
                         for (id, error) in update.follow_up_errors {
                             if this.settings.mono.is_some() {
@@ -1668,8 +1766,9 @@ impl Conversation {
                                 this.refresh_remote_snapshot(cx);
                             }
                             this.preparing_worktree = false;
-                            if !stopping && let Some(limit) = update.usage_limit {
+                            if let Some(limit) = update.usage_limit {
                                 this.settings.usage_limit = Some(limit);
+                                this.bump_usage_resume_generation();
                             }
                             if !this.is_remote() {
                                 this.detect_usage_limit(cx);
@@ -1749,6 +1848,7 @@ impl Conversation {
                             this.settings.turns = this.transcript.read(cx).window_turns();
                             this.save_settings(cx);
                             this.refresh_git(cx);
+                            this.refresh_workspace_intent(cx);
                             this.run_history_actions(cx);
                             this.mono_flush_external(cx);
                             cx.emit(SessionChanged);
@@ -1771,6 +1871,7 @@ impl Conversation {
         .detach();
         cx.emit(SessionChanged);
         cx.notify();
+        true
     }
     fn begin_turn(&mut self, cx: &mut Context<Self>) {
         self.submission_generation = self.submission_generation.wrapping_add(1);
@@ -1779,6 +1880,8 @@ impl Conversation {
         }
         self.busy = true;
         self.yielded = false;
+        self.mono_ui.launch_pending = false;
+        self.mono_ui.launch_error = None;
         self.turn_notice = None;
         self.stopping = false;
         self.notification_cancelled = false;
@@ -1796,7 +1899,9 @@ impl Conversation {
     }
 }
 
+impl EventEmitter<LinkedDraft> for Conversation {}
 impl EventEmitter<SessionChanged> for Conversation {}
+impl EventEmitter<CheckoutChanged> for Conversation {}
 impl EventEmitter<ChooseFolder> for Conversation {}
 impl EventEmitter<OpenSessionChanges> for Conversation {}
 impl EventEmitter<OpenWorktreeSettings> for Conversation {}
@@ -1993,11 +2098,34 @@ impl Conversation {
             .as_deref()
             .unwrap_or(&self.summary.cwd)
     }
-    fn sync_tool_paths(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn file_link_bases(&self) -> Vec<String> {
         let cwd = self.execution_cwd().to_owned();
+        if let Some(mono) = &self.settings.mono {
+            let mut bases: Vec<String> = mono
+                .mono
+                .projects
+                .iter()
+                .filter(|p| !p.is_empty())
+                .cloned()
+                .collect();
+            if !cwd.is_empty() && !bases.contains(&cwd) {
+                bases.push(cwd);
+            }
+            bases
+        } else if cwd.is_empty() {
+            Vec::new()
+        } else {
+            vec![cwd]
+        }
+    }
+    pub(super) fn sync_tool_paths(&mut self, cx: &mut Context<Self>) {
+        let bases = self.file_link_bases();
+        let primary = Some(self.execution_cwd().to_owned());
         self.transcript.update(cx, |view, cx| {
-            if view.file_link_base.as_deref() != Some(cwd.as_str()) {
-                view.file_link_base = Some(cwd);
+            if view.file_link_base != primary || view.file_link_bases != bases {
+                view.file_link_base = primary;
+                view.file_link_bases = bases;
+                view.clear_file_contexts();
                 cx.notify();
             }
         });
@@ -2057,6 +2185,7 @@ impl Conversation {
         .detach();
     }
     fn prepare_worktree(&mut self, cx: &mut Context<Self>) {
+        let epoch = self.mono_ui.launch_epoch;
         self.preparing_worktree = true;
         self.status = tr("Creating worktree…").into();
         let cwd = self.summary.cwd.clone();
@@ -2074,12 +2203,16 @@ impl Conversation {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 this.preparing_worktree = false;
+                let cancelled = epoch != this.mono_ui.launch_epoch;
                 match result {
                     Ok(path) => {
                         this.settings.worktree_cwd = Some(path.to_string_lossy().into_owned());
                         this.settings.new_worktree = false;
                         this.save_settings(cx);
                         this.refresh_git(cx);
+                        if cancelled {
+                            return;
+                        }
                         if this.follow_ups.state.messages.is_empty() {
                             this.send(cx);
                         } else {
@@ -2087,6 +2220,9 @@ impl Conversation {
                         }
                     }
                     Err(error) => {
+                        if cancelled {
+                            return;
+                        }
                         this.status = error.clone();
                         if let Some(message) = this.follow_ups.state.messages.first() {
                             let id = message.id.clone();
@@ -2230,6 +2366,11 @@ impl Conversation {
         cx.notify();
     }
     fn save_settings(&mut self, cx: &mut Context<Self>) {
+        if let Some(cancel) = &self.workspace_cancel {
+            cancel.store(true, Ordering::Release);
+            self.workspace_settings_deferred = true;
+            return;
+        }
         self.settings.revision = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -3395,6 +3536,7 @@ impl Conversation {
             .children(if self.is_remote() { None } else { self.usage_notice(false, cx) })
             .children(self.review_notice(cx))
             .children(self.worktree_setup_notice(cx))
+            .children(self.workspace_card(cx))
             .child(self.changes_shelf(window, cx))
             .child(self.background_shelf(window, cx))
             .child(self.message_queue(window, cx))
@@ -3939,7 +4081,7 @@ impl Conversation {
                         modifiers.control
                     };
                     this.last_send_click = Some(Instant::now());
-                    this.send_follow_up(alternate, cx);
+                    this.send_composer(alternate, cx);
                 }
             }))
     }

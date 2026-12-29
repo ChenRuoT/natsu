@@ -160,7 +160,7 @@ impl Shell {
                         this.confirm_exit(ExitRequest::Install(reply.clone()), window, cx)
                     }
                     Event::Error(_) => this.finish_exit_failed(window, cx),
-                    Event::Changed => {}
+                    Event::Changed | Event::PeriodicTick => {}
                 }
             },
         ));
@@ -248,7 +248,7 @@ impl Shell {
         self.notification_chats(cx)
             .iter()
             .map(|view| view.read(cx))
-            .filter(|chat| chat.responding() && !chat.summary.cwd.starts_with("remote://"))
+            .filter(|chat| chat.busy && !chat.summary.cwd.starts_with("remote://"))
             .map(|chat| chat.display_title())
             .collect()
     }
@@ -548,6 +548,7 @@ mod tests {
             .update(cx, |shell, window, cx| {
                 shell.sessions[&a].update(cx, |chat, _| {
                     chat.summary.title = "Review database migration".into();
+                    chat.yielded = true;
                     chat.busy = true;
                 });
                 shell.request_quit(window, cx);
@@ -566,7 +567,8 @@ mod tests {
         let (tx, rx) = async_channel::bounded(1);
         window
             .update(cx, |shell, _, cx| {
-                assert!(shell.sessions[&a].read(cx).responding());
+                assert!(!shell.sessions[&a].read(cx).responding());
+                assert!(!shell.responding_chats(cx).is_empty());
                 shell.notification_state.updater.update(cx, |_, cx| {
                     cx.emit(crate::notifications::updater::Event::ConfirmInstall(tx));
                 });

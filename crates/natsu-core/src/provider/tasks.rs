@@ -1116,12 +1116,13 @@ mod tests {
 
         // Unknown task ID writes nothing.
         let mut unknown = Vec::new();
-        p.stop_background_task("missing", &mut unknown).unwrap();
+        p.stop_background_task("missing", "0", &mut unknown)
+            .unwrap();
         assert!(unknown.is_empty());
 
         // Stopping one background task writes a targeted stop_task control_request.
         let mut stdin = Vec::new();
-        p.stop_background_task("dev", &mut stdin).unwrap();
+        p.stop_background_task("dev", "1", &mut stdin).unwrap();
         let line: Value = serde_json::from_slice(&stdin).unwrap();
         assert_eq!(line["type"], "control_request");
         assert_eq!(line["request"]["subtype"], "stop_task");
@@ -1130,6 +1131,8 @@ mod tests {
             .as_str()
             .is_some_and(|id| id.starts_with("native-stop-task-")));
 
+        let rejected=p.frame(json!({"type":"control_response","response":{"request_id":line["request_id"],"subtype":"error"}}),&mut Vec::new()).unwrap();
+        assert!(rejected.contains(&Event::TaskStopRejected(1)));
         // Once Claude notifies that "dev" stopped, "watch" still keeps the turn open.
         p.frame(
             json!({"type":"system","subtype":"task_notification","task_id":"dev","status":"stopped"}),
@@ -1141,7 +1144,7 @@ mod tests {
 
         // Stopping the remaining task and receiving its notification lets lifecycle_tick emit Done.
         let mut stdin2 = Vec::new();
-        p.stop_background_task("watch", &mut stdin2).unwrap();
+        p.stop_background_task("watch", "2", &mut stdin2).unwrap();
         let line2: Value = serde_json::from_slice(&stdin2).unwrap();
         assert_eq!(line2["request"]["subtype"], "stop_task");
         assert_eq!(line2["request"]["task_id"], "watch");

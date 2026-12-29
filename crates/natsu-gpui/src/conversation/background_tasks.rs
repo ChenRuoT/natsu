@@ -13,7 +13,8 @@ const LIVE: u32 = 0x4ade80;
 #[derive(Default)]
 pub(super) struct BackgroundTasks {
     pub tasks: Vec<BackgroundTask>,
-    pub stopping: std::collections::HashSet<String>,
+    pub stopping: std::collections::HashMap<String, u64>,
+    next_stop: u64,
     pub collapsed: bool,
     pub motion: composer_shelf::Motion,
 }
@@ -30,7 +31,7 @@ impl Conversation {
         }
         self.background
             .stopping
-            .retain(|id| tasks.iter().any(|task| task.id == *id));
+            .retain(|id, _| tasks.iter().any(|task| task.id == *id));
         self.background.tasks = tasks;
         cx.notify();
     }
@@ -42,16 +43,39 @@ impl Conversation {
 
     pub(super) fn stop_background_task(&mut self, task_id: String, cx: &mut Context<Self>) {
         if !self.background.tasks.iter().any(|task| task.id == task_id)
-            || !self.background.stopping.insert(task_id.clone())
+            || self.background.stopping.contains_key(&task_id)
         {
             return;
         }
-        if let Some(controls) = &self.controls {
-            let _ = controls.send(Control {
-                id: task_id.clone(),
-                decision: Decision::StopTask(task_id),
-            });
+        let Some(controls) = &self.controls else {
+            return;
+        };
+        self.background.next_stop = self.background.next_stop.wrapping_add(1);
+        let ticket = self.background.next_stop;
+        if controls
+            .send(Control {
+                id: ticket.to_string(),
+                decision: Decision::StopTask(task_id.clone()),
+            })
+            .is_err()
+        {
+            return;
         }
+        self.background.stopping.insert(task_id.clone(), ticket);
+        // A closed task disappears in set_background. Missing acknowledgements must
+        // leave a retry path without a stale timeout unlocking a newer attempt.
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(10))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.background.stopping.get(&task_id) == Some(&ticket) {
+                    this.background.stopping.remove(&task_id);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         cx.notify();
     }
 
@@ -150,7 +174,7 @@ impl Conversation {
                     }),
             )
             .when_some(single, |d, task| {
-                let stopping = self.background.stopping.contains(&task.id);
+                let stopping = self.background.stopping.contains_key(&task.id);
                 let task_id = task.id.clone();
                 let label = tr("Stop background task");
                 d.child(live_clock(task)).child(stop_task_button(
@@ -168,7 +192,7 @@ impl Conversation {
             .when(collapsible, |d| {
                 let all_stopping = tasks
                     .iter()
-                    .all(|task| self.background.stopping.contains(&task.id));
+                    .all(|task| self.background.stopping.contains_key(&task.id));
                 d.child(stop_task_button(
                     SharedString::from("background-tasks-stop-all"),
                     "background-tasks-stop-all".into(),
@@ -205,7 +229,7 @@ impl Conversation {
             .max_h(px(ROW_HEIGHT * VISIBLE_ROWS))
             .overflow_y_scroll()
             .children(tasks.iter().map(|task| {
-                let stopping = self.background.stopping.contains(&task.id);
+                let stopping = self.background.stopping.contains_key(&task.id);
                 let row = background_row(task, stopping, cx);
                 self.background.motion.row(&task.id, row, row_width, window)
             }));
@@ -636,6 +660,30 @@ mod tests {
                 );
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn background_stop_recovers_after_timeout_and_disconnect(cx: &mut TestAppContext) {
+        let db = Store::open(Path::new(":memory:")).unwrap();
+        let summary = db.create("claude", "/tmp").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let view = cx.new(|cx| Conversation::new(summary, Arc::new(Mutex::new(db)), cx));
+        view.update(cx, |v, cx| {
+            v.controls = Some(tx);
+            v.set_background(vec![task("dev", false)], cx);
+            v.stop_background_task("dev".into(), cx);
+            assert!(v.background.stopping.contains_key("dev"));
+        });
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(11));
+        cx.run_until_parked();
+        drop(rx);
+        view.update(cx, |v, cx| {
+            assert!(v.background.stopping.is_empty());
+            v.stop_background_task("dev".into(), cx);
+            assert!(v.background.stopping.is_empty());
+        });
     }
 
     #[gpui::test]

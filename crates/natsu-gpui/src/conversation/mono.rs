@@ -15,7 +15,11 @@ pub(super) struct ChatState {
     pub(super) delivered: std::collections::HashSet<String>,
     pub(super) sending: Option<String>,
     pub(super) failed: Vec<(String, String)>,
-    pub(super) external: Option<(String, bool)>,
+    pub(super) external: Option<(String, String, bool)>,
+    pub(super) launch_epoch: u64,
+    pub(super) queued_launch: Option<String>,
+    pub(super) launch_pending: bool,
+    pub(super) launch_error: Option<String>,
     /// ModelPicker with `hideSettings`: the model list opens on its own.
     pub(super) models: Option<(Entity<ModelList>, Vec<Subscription>)>,
     /// The setting pills' anchors, by `ComposerMenu::Setting` index.
@@ -51,14 +55,29 @@ impl Conversation {
         cx: &mut Context<Self>,
     ) {
         if !self.history_ready() {
+            if send {
+                self.mono_ui.launch_pending = true;
+                self.mono_ui.launch_error = None;
+            }
+            let epoch = self.mono_ui.launch_epoch;
             self.defer_history_action(
-                move |this, cx| this.install_app_launch(settings, send, cx),
+                move |this, cx| {
+                    if !send || (this.mono_ui.launch_epoch == epoch && this.mono_ui.launch_pending)
+                    {
+                        this.install_app_launch(settings, send, cx)
+                    }
+                },
                 cx,
             );
             return;
         }
+        self.mono_ui.launch_pending = false;
         self.install_transfer(settings, None, cx);
         if send {
+            self.mono_ui.queued_launch = self.follow_ups.state.draft.as_ref().map(|m| m.id.clone());
+            if self.mono_ui.queued_launch.is_none() {
+                self.mono_ui.launch_error = Some("the launch draft was not found".into());
+            }
             self.draft_action(true, cx);
         }
         cx.emit(SessionChanged);
@@ -101,11 +120,115 @@ impl Conversation {
     pub(crate) fn mono_set_stopping(&mut self, stopping: bool) {
         self.stopping = stopping;
     }
+    #[cfg(test)]
+    pub(crate) fn mono_test_queue_launch(&mut self, id: &str, text: &str, hold_persist: bool) {
+        self.follow_ups
+            .state
+            .messages
+            .push(natsu_core::follow_up::Message {
+                id: id.into(),
+                text: text.into(),
+                ..Default::default()
+            });
+        self.follow_ups.state.paused = false;
+        self.follow_ups.requested = Some(id.into());
+        self.follow_ups.state.revision += 1;
+        if !hold_persist {
+            self.follow_ups.persisted = self.follow_ups.state.revision;
+        }
+        self.summary.has_messages = true;
+    }
+    #[cfg(test)]
+    pub(crate) fn mono_test_fail_launch(&mut self, id: &str, error: &str, cx: &mut Context<Self>) {
+        self.fail_follow_up(id, error.into(), cx);
+    }
+    #[cfg(test)]
+    pub(crate) fn mono_test_clear_queue(&mut self) {
+        self.follow_ups.state.messages.clear();
+        self.follow_ups.state.paused = false;
+        self.follow_ups.requested = None;
+        self.follow_ups.sending = None;
+        self.follow_ups.persisted = self.follow_ups.state.revision;
+    }
     pub(crate) fn mono_external_pending(&self) -> bool {
         self.mono_ui.external.is_some()
     }
+    /// A delegated launch or queued prompt is still waiting for history load,
+    /// queue persistence, worktree setup, or dispatch to begin its turn.
+    pub(crate) fn mono_launch_pending(&self) -> bool {
+        if self.mono_ui.launch_pending
+            || (self.preparing_worktree && self.mono_ui.queued_launch.is_some())
+            || self.follow_ups.sending.is_some()
+            || self.follow_ups.resuming
+        {
+            return true;
+        }
+        let queue = &self.follow_ups;
+        !queue.state.messages.is_empty()
+            && (!queue.state.paused || queue.requested.is_some())
+            && queue.edit.is_none()
+            && self.settings.usage_limit.is_none()
+            && !self.settings.worktree_removed
+            && self.settings.mono.is_none()
+    }
+    /// Explicit startup failure preventing a queued delegated turn from running.
+    pub(crate) fn mono_launch_failure(&self) -> Option<String> {
+        if self.busy || self.mono_launch_pending() {
+            return None;
+        }
+        if let Some(error) = &self.mono_ui.launch_error {
+            return Some(error.clone());
+        }
+        let queue = &self.follow_ups;
+        if queue.state.messages.is_empty() {
+            return None;
+        }
+        if let Some(error) = queue
+            .state
+            .messages
+            .iter()
+            .find_map(|message| message.error.as_deref())
+        {
+            let trimmed = error.trim();
+            if !trimmed.is_empty() && trimmed != "Ready" {
+                return Some(trimmed.to_owned());
+            }
+            let status = self.status.trim();
+            if !status.is_empty() && status != "Ready" {
+                return Some(status.to_owned());
+            }
+            return Some("the provider did not start".into());
+        }
+        if self.settings.usage_limit.is_some() {
+            return Some("usage limit reached".into());
+        }
+        if self.settings.worktree_removed {
+            return Some("the worktree was removed".into());
+        }
+        if queue.state.paused && queue.requested.is_none() {
+            return Some("the queued prompt was paused before starting".into());
+        }
+        None
+    }
+    pub(crate) fn cancel_mono_start(&mut self, cx: &mut Context<Self>) {
+        self.mono_ui.launch_epoch = self.mono_ui.launch_epoch.wrapping_add(1);
+        self.mono_ui.launch_pending = false;
+        self.mono_ui.external = None;
+        if let Some(id) = self.mono_ui.queued_launch.take() {
+            self.follow_ups.state.messages.retain(|m| m.id != id);
+            if self.follow_ups.requested.as_ref() == Some(&id) {
+                self.follow_ups.requested = None;
+            }
+            if self.follow_ups.sending.as_ref() == Some(&id) {
+                self.follow_ups.sending = None;
+            }
+            self.save_follow_ups(cx);
+        }
+        cx.emit(SessionChanged);
+    }
     pub(crate) fn mono_external_send(
         &mut self,
+        request: String,
         prompt: String,
         draft: bool,
         cx: &mut Context<Self>,
@@ -117,7 +240,8 @@ impl Conversation {
         {
             return Err(tr("Session is busy or has an unsent draft").into());
         }
-        self.mono_ui.external = Some((prompt, draft));
+        self.mono_ui.launch_error = None;
+        self.mono_ui.external = Some((request, prompt, draft));
         if self.history_ready() {
             self.mono_flush_external(cx);
         } else {
@@ -130,11 +254,17 @@ impl Conversation {
         if !self.history_ready() || self.stopping {
             return;
         }
-        if let Some((prompt, draft)) = self.mono_ui.external.take() {
+        if let Some((request, prompt, draft)) = self.mono_ui.external.take() {
             if draft {
                 self.input.update(cx, |i, cx| i.set_text(prompt, cx));
             } else {
-                self.install_transfer(self.settings.clone(), Some(prompt), cx);
+                let mut message = self.message(prompt, Vec::new(), None, cx);
+                message.id = request.clone();
+                self.mono_ui.queued_launch = Some(request.clone());
+                self.follow_ups.requested = Some(request);
+                self.follow_ups.state.messages.push(message);
+                self.summary.has_messages = true;
+                self.save_follow_ups(cx);
             }
         }
     }
@@ -169,6 +299,7 @@ impl Conversation {
             root,
             executable: std::env::current_exe().unwrap_or_default(),
         });
+        self.sync_tool_paths(cx);
         cx.notify();
     }
     /// The user's queued messages show in the transcript as bubbles; the one
@@ -209,6 +340,7 @@ impl Conversation {
             self.stop(natsu_core::agent::StopReason::ProviderSwitch, cx);
         }
         if self.stopping
+            || self.workspace_waiting()
             || !self.loaded
             || self.settings.usage_limit.is_some()
             || self.account_switching
@@ -255,7 +387,7 @@ impl Conversation {
         self.settings.internal_message = message.internal;
         self.settings.attachments = message.attachments.iter().map(PathBuf::from).collect();
         self.launch_prompt(message.text.clone(), cx);
-        true
+        self.busy
     }
     pub(crate) fn mono_rows<'a>(&self, cx: &'a App) -> &'a [natsu_core::transcript::Row] {
         self.transcript.read(cx).source_rows()
@@ -601,6 +733,12 @@ impl Conversation {
             }
             self.mono_ui.queue_scroll = gpui::ScrollHandle::new();
             self.mono_ui.queue_ids.clone_from(&failed_ids);
+            if !failed_ids.is_empty() {
+                let entity = cx.entity().downgrade();
+                window.on_next_frame(move |_, cx| {
+                    let _ = entity.update(cx, |_, cx| cx.notify());
+                });
+            }
         }
         if self.mono_ui.queue_window != Some(window.window_handle()) {
             self.mono_ui.queue_focus.clear();
@@ -743,7 +881,10 @@ impl Conversation {
                                             .justify_end()
                                             .child(
                                                 div()
+                                                    .w_full()
                                                     .max_w(px(440.))
+                                                    .min_w_0()
+                                                    .overflow_hidden()
                                                     .px_3()
                                                     .py_2()
                                                     .rounded_xl()
@@ -764,7 +905,10 @@ impl Conversation {
                                                                 .gap_2()
                                                                 .child(
                                                                     icon_button(
-                                                                        "mono-queue-retry",
+                                                                        SharedString::from(format!(
+                                                                            "mono-queue-retry-{}",
+                                                                            message.id
+                                                                        )),
                                                                         tr("Retry queued message"),
                                                                         "refresh-cw",
                                                                     )
@@ -782,7 +926,10 @@ impl Conversation {
                                                                 )
                                                                 .child(
                                                                     icon_button(
-                                                                        "mono-queue-discard",
+                                                                        SharedString::from(format!(
+                                                                            "mono-queue-discard-{}",
+                                                                            message.id
+                                                                        )),
                                                                         tr("Discard queued message"),
                                                                         "close",
                                                                     )
@@ -802,12 +949,16 @@ impl Conversation {
                                                     })
                                                     .child(
                                                         div()
+                                                            .w_full()
+                                                            .min_w_0()
+                                                            .overflow_hidden()
                                                             .text_size(px(11.))
                                                             .text_color(content(0.4))
                                                             .child(
                                                                 message
                                                                     .error
-                                                                    .clone()
+                                                                    .as_deref()
+                                                                    .map(crate::conversation::composer_features::compact_queue_error)
                                                                     .unwrap_or_else(|| {
                                                                         tr("Pending").into()
                                                                     }),
@@ -817,9 +968,19 @@ impl Conversation {
                                     }),
                             ),
                     ))
-                    .when(!failed_ids.is_empty(), |d| {
-                        d.child(div().text_size(px(11.)).text_color(content(0.5)).child(tr("Scroll for completion updates")))
-                    })
+                    .when(
+                        !failed_ids.is_empty()
+                            && self.mono_ui.queue_scroll.max_offset().y > px(0.),
+                        |d| {
+                            d.child(
+                                div()
+                                    .debug_selector(|| "mono-internal-queue-scroll-hint".into())
+                                    .text_size(px(11.))
+                                    .text_color(content(0.5))
+                                    .child(tr("Scroll for completion updates")),
+                            )
+                        },
+                    )
                     .children(self.usage_notice(true, cx))
                     .children(self.auth_notice(cx))
                     .child(self.approval_shelf(window, cx))

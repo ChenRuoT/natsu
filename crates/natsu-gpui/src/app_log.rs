@@ -8,18 +8,86 @@
 //! and `*-dev.log` diagnostics instead, so a dev build running next to the
 //! installed app never appends to or rotates the release log.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     ffi::OsStr,
     fs::{File, OpenOptions},
     io::Write,
     path::PathBuf,
-    sync::Mutex,
+    sync::{
+        LazyLock, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
 const MAX_BYTES: u64 = 4 * 1024 * 1024;
+/// Fixed-capacity in-memory ring buffer for the Settings → Diagnostics log view.
+pub(crate) const MAX_MEMORY_ENTRIES: usize = 1_000;
 /// A failing draw logs every frame; keep one line per message per period.
 const REPEAT: Duration = Duration::from_secs(1);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LogEntry {
+    pub(crate) seq: u64,
+    pub(crate) timestamp: String,
+    pub(crate) level: log::Level,
+    pub(crate) target: String,
+    pub(crate) message: String,
+}
+
+static LOG_REVISION: AtomicU64 = AtomicU64::new(0);
+static LOG_BUFFER: LazyLock<Mutex<VecDeque<LogEntry>>> =
+    LazyLock::new(|| Mutex::new(VecDeque::with_capacity(MAX_MEMORY_ENTRIES)));
+
+fn push_memory_entry(timestamp: String, level: log::Level, target: String, message: String) {
+    let seq = LOG_REVISION.fetch_add(1, Ordering::Relaxed) + 1;
+    if let Ok(mut buffer) = LOG_BUFFER.lock() {
+        if buffer.len() >= MAX_MEMORY_ENTRIES {
+            buffer.pop_front();
+        }
+        buffer.push_back(LogEntry {
+            seq,
+            timestamp,
+            level,
+            target,
+            message,
+        });
+    }
+}
+
+/// Lock-free monotonic revision counter for polling whether new log entries arrived.
+pub(crate) fn revision() -> u64 {
+    LOG_REVISION.load(Ordering::Relaxed)
+}
+
+/// Returns a read-only snapshot of recent deduplicated log entries in chronological order.
+pub(crate) fn recent_entries() -> Vec<LogEntry> {
+    LOG_BUFFER
+        .lock()
+        .map(|buffer| buffer.iter().cloned().collect())
+        .unwrap_or_default()
+}
+
+/// Returns the active `gpui.log` / `gpui-dev.log` file path when `log_dir` is available.
+pub(crate) fn log_file_path() -> Option<PathBuf> {
+    Some(log_dir()?.join(file_name("gpui")))
+}
+
+#[cfg(test)]
+pub(crate) fn record_for_test(level: log::Level, target: &str, message: &str) {
+    let timestamp = chrono::Local::now()
+        .format("%Y-%m-%d %H:%M:%S%.3f")
+        .to_string();
+    push_memory_entry(timestamp, level, target.to_owned(), message.to_owned());
+}
+
+#[cfg(test)]
+pub(crate) fn clear_for_test() {
+    if let Ok(mut buffer) = LOG_BUFFER.lock() {
+        buffer.clear();
+    }
+    LOG_REVISION.fetch_add(1, Ordering::Relaxed);
+}
 
 struct FileLog {
     path: PathBuf,
@@ -191,54 +259,56 @@ impl log::Log for FileLog {
             return;
         }
         let message = record.args().to_string();
-        let Ok(mut state) = self.state.lock() else {
-            return;
-        };
-        let now = Instant::now();
-        let repeats = match state.recent.get_mut(&message) {
-            Some((last, suppressed)) if now.duration_since(*last) < REPEAT => {
-                *suppressed += 1;
+        let target = record.target().to_owned();
+        let level = record.level();
+        let timestamp = chrono::Local::now()
+            .format("%Y-%m-%d %H:%M:%S%.3f")
+            .to_string();
+        let entry_message = {
+            let Ok(mut state) = self.state.lock() else {
                 return;
-            }
-            Some((last, suppressed)) => {
-                *last = now;
-                std::mem::take(suppressed)
-            }
-            None => {
-                if state.recent.len() > 256 {
-                    state
-                        .recent
-                        .retain(|_, (last, _)| now.duration_since(*last) < REPEAT);
+            };
+            let now = Instant::now();
+            let repeats = match state.recent.get_mut(&message) {
+                Some((last, suppressed)) if now.duration_since(*last) < REPEAT => {
+                    *suppressed += 1;
+                    return;
                 }
-                state.recent.insert(message.clone(), (now, 0));
-                0
+                Some((last, suppressed)) => {
+                    *last = now;
+                    std::mem::take(suppressed)
+                }
+                None => {
+                    if state.recent.len() > 256 {
+                        state
+                            .recent
+                            .retain(|_, (last, _)| now.duration_since(*last) < REPEAT);
+                    }
+                    state.recent.insert(message.clone(), (now, 0));
+                    0
+                }
+            };
+            let full_message = if repeats > 0 {
+                format!("{message} (+{repeats} repeats)")
+            } else {
+                message
+            };
+            if state
+                .file
+                .as_ref()
+                .and_then(|file| file.metadata().ok())
+                .is_some_and(|meta| meta.len() > MAX_BYTES)
+            {
+                state.file = None;
+                rotate(&self.path);
+                state.file = open(&self.path);
             }
+            if let Some(file) = state.file.as_mut() {
+                let _ = writeln!(file, "{timestamp} {:<5} {target}: {full_message}", level);
+            }
+            full_message
         };
-        if state
-            .file
-            .as_ref()
-            .and_then(|file| file.metadata().ok())
-            .is_some_and(|meta| meta.len() > MAX_BYTES)
-        {
-            state.file = None;
-            rotate(&self.path);
-            state.file = open(&self.path);
-        }
-        let Some(file) = state.file.as_mut() else {
-            return;
-        };
-        let repeated = if repeats > 0 {
-            format!(" (+{repeats} repeats)")
-        } else {
-            String::new()
-        };
-        let _ = writeln!(
-            file,
-            "{} {:<5} {}: {message}{repeated}",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
-            record.level(),
-            record.target(),
-        );
+        push_memory_entry(timestamp, level, target, entry_message);
     }
 
     fn flush(&self) {
@@ -323,5 +393,23 @@ mod tests {
         assert!(platform_info("gpui_linux::platform"));
         assert!(!platform_info("gpui_windows::direct_write"));
         assert!(!platform_info("natsu_gpui::shell"));
+    }
+
+    #[test]
+    fn memory_ring_buffer_is_bounded_and_tracks_revision() {
+        clear_for_test();
+        let base_rev = revision();
+        for i in 0..(MAX_MEMORY_ENTRIES + 25) {
+            record_for_test(log::Level::Warn, "natsu_gpui::test", &format!("msg-{i}"));
+        }
+        let entries = recent_entries();
+        assert_eq!(entries.len(), MAX_MEMORY_ENTRIES);
+        assert_eq!(entries.first().unwrap().message, "msg-25");
+        assert_eq!(
+            entries.last().unwrap().message,
+            format!("msg-{}", MAX_MEMORY_ENTRIES + 24)
+        );
+        assert!(revision() >= base_rev + (MAX_MEMORY_ENTRIES as u64) + 25);
+        clear_for_test();
     }
 }
