@@ -831,18 +831,6 @@ pub(crate) fn resolve_file_links(row: &mut MarkdownRow, base: &str) {
     bind_file_links(row, &crate::file_editor::FileContext::new(base));
 }
 
-/// Bind preview links against an ordered list of candidate root directories
-/// (for example a Mono's assigned projects followed by `mono_home()`).
-/// Explicit Markdown links always stay clickable; bare inline-code filenames
-/// without path separators are only promoted when they exist in a candidate root.
-#[cfg(test)]
-pub(crate) fn resolve_file_links_in(row: &mut MarkdownRow, bases: &[String]) {
-    let mut context =
-        crate::file_editor::FileContext::new(bases.last().map(String::as_str).unwrap_or(""));
-    context.dirs = bases.to_vec();
-    bind_file_links(row, &context);
-}
-
 pub(crate) fn bind_file_links(row: &mut MarkdownRow, base: &crate::file_editor::FileContext) {
     fn resolve(runs: &mut [InlineRun], base: &crate::file_editor::FileContext) {
         for run in runs {
@@ -860,9 +848,11 @@ pub(crate) fn bind_file_links(row: &mut MarkdownRow, base: &crate::file_editor::
                 if !explicit && is_bare_file_chip(&target) {
                     // Bare inline-code filenames (no `/` or `\`) are only promoted
                     // when at least one resolved target exists on disk (or is remote).
+                    // Disappearance of one historical candidate cannot prove another.
+                    file.confirm |= file.choices.len() > 1;
                     file.choices.retain(|choice| {
                         natsu_core::remote::parse_remote_path(&choice.path).is_some()
-                            || std::path::Path::new(&choice.path).exists()
+                            || std::path::Path::new(&choice.path).is_file()
                     });
                     if file.choices.is_empty() {
                         continue;
@@ -1434,20 +1424,21 @@ mod file_link_tests {
             },
         ];
         let mut row = rows(&Block::Paragraph { runs }).remove(0);
-        resolve_file_links_in(&mut row, &bases);
+        let mut context = crate::file_editor::FileContext::new(&bases[2]);
+        context.dirs = bases.clone();
+        bind_file_links(&mut row, &context);
         let Part::Text { runs, .. } = row.part else {
             panic!()
         };
-        assert_eq!(
-            runs[0].style.link.as_deref(),
-            Some(project_b.join("Cargo.toml").to_string_lossy().as_ref()),
-            "bare filename should match second assigned project"
-        );
-        assert_eq!(
-            runs[1].style.link.as_deref(),
-            Some(mono_home.join("notes.md").to_string_lossy().as_ref()),
-            "bare filename should fall back to mono_home when not in projects"
-        );
+        for (run, expected) in runs
+            .iter()
+            .zip([project_b.join("Cargo.toml"), mono_home.join("notes.md")])
+        {
+            let link = run.style.file.as_ref().unwrap();
+            assert_eq!(link.choices.len(), 1);
+            assert_eq!(std::path::Path::new(&link.choices[0].path), expected);
+            assert!(link.confirm && link.single().is_none());
+        }
         assert_eq!(
             runs[2].style.link, None,
             "non-existent bare filename must not become a clickable file chip"
@@ -1461,6 +1452,38 @@ mod file_link_tests {
             runs[3].style.file.as_ref().map(|file| file.choices.len()),
             Some(3),
             "explicit Markdown links keep all candidate roots for disambiguation"
+        );
+        // A new assignment with the same filename cannot replace the missing origin.
+        let mut saved = crate::file_editor::FileContext::new(&bases[0]);
+        saved.candidates = vec![bases[1].clone()];
+        let old = saved.link("Cargo.toml", None);
+        assert!(old.single().unwrap().clone().checkout().is_err());
+        saved.legacy = true;
+        let mut unbound = rows(&Block::Paragraph {
+            runs: vec![InlineRun {
+                text: "Cargo.toml".into(),
+                style: InlineStyle {
+                    code: true,
+                    ..Default::default()
+                },
+            }],
+        })
+        .remove(0);
+        bind_file_links(&mut unbound, &saved);
+        let Part::Text { runs, .. } = unbound.part else {
+            panic!()
+        };
+        let choice = runs[0].style.file.as_ref().unwrap();
+        assert_eq!(choice.choices.len(), 1);
+        assert!(choice.confirm && choice.single().is_none());
+        let inner = project_b.join("inner");
+        std::fs::create_dir_all(project_b.join(".git")).unwrap();
+        std::fs::create_dir_all(inner.join(".git")).unwrap();
+        std::fs::write(inner.join("a.rs"), "").unwrap();
+        let nested = saved.link(inner.join("a.rs").to_str().unwrap(), None);
+        assert_eq!(
+            nested.single().unwrap().clone().checkout().unwrap().0,
+            inner.to_string_lossy()
         );
         let _ = std::fs::remove_dir_all(&root);
     }

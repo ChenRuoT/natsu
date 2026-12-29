@@ -96,10 +96,15 @@ impl TranscriptView {
         cx.notify();
     }
     pub(crate) fn turn_context(&self, turn: usize) -> FileContext {
-        let saved = self
-            .turns
-            .get(&turn)
-            .and_then(|info| info.execution_cwd.as_deref());
+        let info = self.turns.get(&turn);
+        let root = info
+            .and_then(|t| t.joined_turn)
+            .and_then(|t| self.turns.get(&t))
+            .or(info);
+        let saved = info
+            .and_then(|t| t.execution_cwd.as_deref())
+            .filter(|s| !s.is_empty())
+            .or_else(|| root.and_then(|t| t.execution_cwd.as_deref()));
         // The host is a session property. In particular, a host-supplied
         // absolute cwd can never turn a remote link into a local disk read.
         let session = self.file_link_base.as_deref().unwrap_or("");
@@ -122,29 +127,26 @@ impl TranscriptView {
                     .to_string_lossy()
                     .into_owned();
         }
+        context.legacy = !self.document && saved.is_none();
         if remote.is_none()
-            && let Some(info) = self.turns.get(&turn)
+            && let Some(root) = root
         {
-            let root = info
-                .joined_turn
-                .and_then(|t| self.turns.get(&t))
-                .unwrap_or(info);
             for visit in &root.checkouts {
                 if !context.checkouts.iter().any(|c| c.id == visit.tree.id) {
                     context.checkouts.push(visit.tree.clone());
                 }
-            }
-        }
-        context.legacy = !self.document && saved.is_none();
-        if self.file_link_bases.len() > 1 {
-            for base in &self.file_link_bases {
-                if !base.is_empty() && !context.dirs.contains(base) {
-                    context.dirs.push(base.clone());
+                if let Some(tool) = &visit.tool {
+                    context
+                        .tool_roots
+                        .push((tool.clone(), visit.tree.path.clone()));
+                } else if context.legacy {
+                    context.root.clone_from(&visit.tree.path);
+                    context.legacy = false;
                 }
             }
-            if !context.root.is_empty() && !context.dirs.contains(&context.root) {
-                context.dirs.push(context.root.clone());
-            }
+        }
+        if remote.is_none() && context.legacy {
+            context.candidates.clone_from(&self.file_link_bases);
         }
         context
     }
@@ -168,6 +170,8 @@ impl TranscriptView {
             && cached.root == base.root
             && cached.legacy == base.legacy
             && cached.checkouts == base.checkouts
+            && cached.tool_roots == base.tool_roots
+            && cached.candidates == base.candidates
         {
             return cached.clone();
         }
@@ -178,7 +182,9 @@ impl TranscriptView {
             }
             if let Some(tool) = self.ensure_tool_parsed(at) {
                 let shown = tool.summary.presentation();
-                let op = base.operation(&shown.directories);
+                let op = base
+                    .for_tool(&tool.summary.id)
+                    .operation(&shown.directories);
                 context.record(&op, shown.file_path.as_deref());
                 for step in &shown.steps {
                     context.record(&op, step.file_path.as_deref());
@@ -508,6 +514,26 @@ mod tests {
                 );
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn file_provenance_project_replacement_does_not_rebind_history(cx: &mut TestAppContext) {
+        let view = cx.new(|_| TranscriptView::new());
+        view.update(cx, |view, _| {
+            view.file_link_base = Some("/home".into());
+            view.file_link_bases = vec!["/new".into()];
+            let unknown = view.turn_context(1).operation(&[]).link("same.rs", None);
+            assert!(unknown.confirm && unknown.single().is_none());
+            view.turns.entry(1).or_default().execution_cwd = Some("/removed".into());
+            view.turns.entry(3).or_default().joined_turn = Some(1);
+            for turn in [1, 3] {
+                let link = view.turn_context(turn).link("same.rs", None);
+                assert_eq!(
+                    link.single().unwrap().path.replace('\\', "/"),
+                    "/removed/same.rs"
+                );
+            }
+        });
     }
 
     #[gpui::test]
