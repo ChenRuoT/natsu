@@ -1,0 +1,20 @@
+# Natsu UI in the GPUI desktop
+
+The [component index](https://github.com/ChenRuoT/natsu-ui/blob/v0.5.1/docs/components.md) and [gallery](https://github.com/ChenRuoT/natsu-ui/tree/v0.5.1/examples/gallery) match the revision pinned in [Cargo.toml](../../crates/natsu-gpui/Cargo.toml). Change the revision and the desktop lockfile together. Run `cargo tree --locked -i gpui-pre` from `crates/natsu-gpui` to check that the app and controls use the same patched GPUI. The host owns the backend. Enable `glass` with the current renderer. Liquid refraction needs a separate backend review and optical tests.
+
+## Where to make changes
+
+- [ui.rs](../../crates/natsu-gpui/src/ui.rs) maps the current host palette, font and transparency settings to Natsu UI. For each glass group, subtract the coverage of the window and pane with `Veil::total`. A card cannot make its parent clearer. Avoid adding a second background to a group.
+- [Appearance](../../crates/natsu-gpui/src/settings/pages/appearance.rs) demonstrates translated labels, persisted values and controls. [Settings bindings](../../crates/natsu-gpui/src/settings/kit.rs) connect search targets, preferences and the pinned preview. Other pages use the shared group, switch, segmented and select helpers in [widgets.rs](../../crates/natsu-gpui/src/settings/widgets.rs).
+- [First launch](../../crates/natsu-gpui/src/onboarding.rs) uses the same option mapping, notices and footer buttons. Its garden, import flow, scale steps and rich project and Agent rows stay with the host. Keep one click target per checkable row.
+- [Modal surfaces](../../crates/natsu-gpui/src/modal.rs) share a Natsu UI panel with popovers and in-app notifications. The host owns placement, focus, cancellation, menu subtrees and notification lifetimes. Canvas-only readouts retain their own paint path.
+- Keep rich or long option lists with the host when they need custom icons, truncation or an unlisted saved value. Model selection, nested menus and notification actions still have application-specific behavior. Discuss missing control variants before expanding the library.
+
+## Manual acceptance
+
+Use an isolated profile and sample projects. Check the following with English and Simplified Chinese labels.
+
+1. Change language, font and theme during setup. Navigate back, continue, pause the garden and verify that busy controls cannot dispatch twice.
+2. Open Appearance in a narrow and a wide window. Check the pinned preview, restore defaults, restart and verify saved values. Try 30% sidebar and 50% card opacity, then lower the card below the window. Check light mode, solid mode and reduced motion.
+3. In Settings, test search, keyboard selection, an unlisted model and a long project name. Escape should dismiss a list before closing Settings.
+4. Exercise nested menus at window edges, cancellation of destructive prompts and dismissal of an in-app notification. Check keyboard focus returns to the opener.

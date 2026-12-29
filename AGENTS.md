@@ -11,6 +11,10 @@ What stays because users still upgrade from it: the import of its WebView prefer
 
 ---
 
+## GPUI components
+
+For desktop controls, check the [Natsu UI component index](https://github.com/ChenRuoT/natsu-ui/blob/v0.5.1/docs/components.md) and [integration notes](docs/native/natsu-ui.md). Reuse the pinned library's controls where they fit. Keep translations, preferences, commands and application state in Natsu.
+
 ## 1. Project Identity & Origin
 - **Project**: **Natsu** — Multi-Agent CLI Workbench (desktop workbench for orchestrating multiple CLI coding agents across Git worktrees, terminals, diffs, and remote hosts).
 - **Origin & License**: Independent open-source continuation and fork of `hardbeat920/monocode` under the **MIT License**.
