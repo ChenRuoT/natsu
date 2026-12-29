@@ -13,6 +13,7 @@ pub(crate) enum Section {
     Connections,
     Appearance,
     Keybindings,
+    Diagnostics,
     Chat,
     Providers,
     Mcp,
@@ -33,6 +34,7 @@ pub(crate) const GROUPS: [(&str, &[Section]); 3] = [
             Section::Connections,
             Section::Appearance,
             Section::Keybindings,
+            Section::Diagnostics,
         ],
     ),
     (
@@ -52,13 +54,14 @@ pub(crate) const GROUPS: [(&str, &[Section]); 3] = [
 ];
 
 impl Section {
-    pub(crate) const ALL: [Section; 14] = [
+    pub(crate) const ALL: [Section; 15] = [
         Section::General,
         Section::Statistics,
         Section::Limits,
         Section::Connections,
         Section::Appearance,
         Section::Keybindings,
+        Section::Diagnostics,
         Section::Chat,
         Section::Providers,
         Section::Mcp,
@@ -76,6 +79,7 @@ impl Section {
             Section::Connections => "connections",
             Section::Appearance => "appearance",
             Section::Keybindings => "keybindings",
+            Section::Diagnostics => "diagnostics",
             Section::Chat => "chat",
             Section::Providers => "providers",
             Section::Mcp => "mcp",
@@ -98,6 +102,7 @@ impl Section {
             Section::Connections => "Connections",
             Section::Appearance => "Appearance",
             Section::Keybindings => "Keybindings",
+            Section::Diagnostics => "Diagnostics",
             Section::Chat => "Chat",
             Section::Providers => "Providers",
             Section::Mcp => "MCP",
@@ -127,6 +132,9 @@ impl Section {
             }
             Section::Keybindings => {
                 tr("Every shortcut the workspace handles, from the app menu and the key handler.")
+            }
+            Section::Diagnostics => {
+                tr("Live logs, recent errors, resource history, and managed subprocesses.")
             }
             Section::Chat => tr(
                 "How transcripts read, what the composer does with a follow-up, how files save, and how diffs open.",
@@ -160,6 +168,9 @@ impl Section {
                 "theme dark light color accent glass blur zoom scale wallpaper rail sidebar"
             }
             Section::Keybindings => "shortcut hotkey keyboard binding",
+            Section::Diagnostics => {
+                "diagnostics logs errors warnings processes cpu memory stall pid debug troubleshoot gpui.log frame memory 诊断 日志 报错 进程 卡死"
+            }
             Section::Chat => {
                 "transcript composer prompt message diff review layout format save editor"
             }
@@ -187,6 +198,7 @@ impl Section {
             Section::Connections => "internet",
             Section::Appearance => "palette",
             Section::Keybindings => "keyboard",
+            Section::Diagnostics => "response-activity",
             Section::Chat => "message-square",
             Section::Providers => "bot",
             Section::Mcp => "globe",
@@ -593,6 +605,30 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "api key issues teams connect",
     ),
     (
+        "diagnostics-resources",
+        Section::Diagnostics,
+        "System & resource status",
+        "diagnostics cpu memory pressure stall history usage performance",
+    ),
+    (
+        "diagnostics-processes",
+        Section::Diagnostics,
+        "Managed subprocesses",
+        "diagnostics process pid stop kill agent cli tool mcp hung stuck",
+    ),
+    (
+        "diagnostics-logs",
+        Section::Diagnostics,
+        "Recent logs & errors",
+        "diagnostics log warn error gpui.log folder copy summary troubleshoot",
+    ),
+    (
+        "diagnostics-profiling",
+        Section::Diagnostics,
+        "Performance profiling",
+        "diagnostics NATSU_FRAME_LOG NATSU_MEMORY_LOG frame memory snapshot profile",
+    ),
+    (
         "show-archived",
         Section::Archive,
         "Show archived in the sidebar",
@@ -712,6 +748,16 @@ mod tests {
             pages
                 .iter()
                 .any(|r| r.section == Section::Archive && r.setting.is_none())
+        );
+        assert!(
+            search("diagnostics", "Wayland")
+                .iter()
+                .any(|r| r.section == Section::Diagnostics)
+        );
+        assert!(
+            search("NATSU_FRAME_LOG", "Wayland")
+                .iter()
+                .any(|r| r.setting == Some("diagnostics-profiling"))
         );
     }
 }
