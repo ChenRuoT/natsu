@@ -625,10 +625,16 @@ impl Inbox {
                 .zip(keys[prefix..].iter().rev())
                 .take_while(|(old, new)| old == new)
                 .count();
+            // `splice` moves the scroll position with the rows: at the top, new
+            // items would land above the view, and an item that moves to the
+            // front would jump the list there. Rows are uniform, so keeping the
+            // index keeps the distance scrolled.
+            let top = self.list_scroll.logical_scroll_top();
             self.list_scroll.splice(
                 prefix..rows.keys.len() - suffix,
                 keys.len() - prefix - suffix,
             );
+            self.list_scroll.scroll_to(top);
         }
         rows.generation = cache.generation;
         rows.scope = scope;
@@ -3974,6 +3980,66 @@ mod tests {
                 });
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn refresh_keeps_the_scroll_distance_when_items_arrive_or_move_to_the_front(
+        cx: &mut TestAppContext,
+    ) {
+        let pr = |number: i64| Item {
+            provider: "github".into(),
+            kind: "pr".into(),
+            state: "open".into(),
+            number,
+            repo: "acme/natsu".into(),
+            title: format!("PR #{number}"),
+            ..Default::default()
+        };
+        let window = full_inbox_fixture((1..=200).map(pr).collect(), vec![], cx);
+        let scroll = |by: f32, cx: &mut TestAppContext| {
+            window
+                .update(cx, |f, _, cx| {
+                    f.inbox
+                        .update(cx, |inbox, _| inbox.list_scroll.scroll_by(px(by)))
+                })
+                .unwrap();
+            draw_full(window, cx);
+        };
+        let refresh = |change: &dyn Fn(&mut Vec<Item>), cx: &mut TestAppContext| {
+            window
+                .update(cx, |f, _, cx| {
+                    f.inbox.update(cx, |inbox, _| {
+                        change(&mut inbox.snapshot.items);
+                        inbox.snapshot_revision += 1;
+                    })
+                })
+                .unwrap();
+            draw_full(window, cx);
+        };
+        let top = |cx: &mut TestAppContext| {
+            window
+                .update(cx, |f, _, cx| {
+                    f.inbox.read(cx).list_scroll.logical_scroll_top().item_ix
+                })
+                .unwrap()
+        };
+        // Scrolled away and back: a new item shows at the top.
+        scroll(500., cx);
+        scroll(-500., cx);
+        refresh(&|items| items.insert(0, pr(900)), cx);
+        assert_eq!(top(cx), 0);
+        // An updated item moving to the front does not move the list.
+        scroll(3000., cx);
+        let before = top(cx);
+        assert!(before > 15);
+        refresh(
+            &|items| {
+                let moved = items.remove(100);
+                items.insert(0, moved);
+            },
+            cx,
+        );
+        assert_eq!(top(cx), before);
     }
 
     #[test]
