@@ -1517,4 +1517,441 @@ describe("headless session ownership", () => {
     await engine.close();
     expect(keepAwake.dispose).toHaveBeenCalledTimes(1);
   });
+
+  it("recovers mid-stream incremental deltas deterministically after an abrupt crash", async () => {
+    const { directory, engine, store, provider, turns, id, project } =
+      await setup();
+    await engine.command({
+      type: "send",
+      commandId: "crash-turn",
+      sessionId: id,
+      text: "Stream and crash",
+    });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+
+    turns[0].input.onEvent({
+      type: "session.providerBound",
+      providerSessionId: "provider-crash-id",
+    });
+    turns[0].input.onEvent({
+      type: "tool.started",
+      callId: "call-1",
+      title: "Read file",
+      kind: "read",
+      status: "running",
+    });
+    turns[0].input.onEvent({
+      type: "message.delta",
+      text: "Partial streamed reply",
+    });
+    await vi.waitFor(() =>
+      expect(
+        store
+          .session(id)
+          .session.blocks.some((b) => b.text === "Partial streamed reply"),
+      ).toBe(true),
+    );
+
+    const beforeCrash = store.session(id);
+    const deltaCountBefore = Number(
+      store.db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM session_deltas WHERE session_id=?",
+        )
+        .get(id)!.count,
+    );
+    expect(deltaCountBefore).toBeGreaterThan(0);
+    const snapRevBefore = Number(
+      store.db
+        .prepare("SELECT snapshot_revision FROM sessions WHERE id=?")
+        .get(id)!.snapshot_revision,
+    );
+    expect(snapRevBefore).toBeLessThan(beforeCrash.revision);
+
+    // Simulate abrupt process crash: copy the live DB + WAL/SHM files before closing
+    // the original engine so the restarted store sees the exact uncompacted crash state.
+    const crashDir = mkdtempSync(join(tmpdir(), "natsu-crash-copy-"));
+    cleanups.push(() => rmSync(crashDir, { recursive: true, force: true }));
+    const { copyFileSync, existsSync } = await import("node:fs");
+    for (const suffix of ["", "-wal", "-shm"]) {
+      const src = join(directory, `host.db${suffix}`);
+      if (existsSync(src))
+        copyFileSync(src, join(crashDir, `host.db${suffix}`));
+    }
+    const recoveredStore = new HostStore(join(crashDir, "host.db"));
+    cleanups.push(() => recoveredStore.close());
+    vi.mocked(provider.bind).mockClear();
+    const recoveredEngine = new HostEngine(recoveredStore, {
+      codex: provider,
+      claude: provider,
+    });
+    cleanups.push(() => recoveredEngine.close());
+
+    const afterRecovery = recoveredStore.session(id);
+    expect(afterRecovery.status).toBe("interrupted");
+    expect(afterRecovery.session.busy).toBe(false);
+    expect(afterRecovery.revision).toBe(beforeCrash.revision + 1);
+    expect(afterRecovery.session.providerSessionId).toBe("provider-crash-id");
+    // Preserve exact block IDs and contents from before the crash (plus the trailing interrupted system notice).
+    expect(
+      afterRecovery.session.blocks
+        .slice(0, beforeCrash.session.blocks.length)
+        .map((b) => ({ id: b.id, role: b.role, text: b.text })),
+    ).toEqual(
+      beforeCrash.session.blocks.map((b) => ({
+        id: b.id,
+        role: b.role,
+        text: b.text,
+      })),
+    );
+    expect(afterRecovery.session.blocks.at(-1)).toMatchObject({
+      role: "system",
+      text: "Host restarted. This turn was interrupted; inspect its work before continuing.",
+    });
+    expect(provider.bind).toHaveBeenCalledWith(
+      id,
+      "provider-crash-id",
+      beforeCrash.session.cwd,
+    );
+    expect(recoveredStore.summaries(project.id)[0]).toMatchObject({
+      id,
+      status: "interrupted",
+      revision: afterRecovery.revision,
+      providerSessionId: "provider-crash-id",
+    });
+    // Settlement compacted the delta log and advanced snapshot_revision.
+    const deltaCountAfter = Number(
+      recoveredStore.db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM session_deltas WHERE session_id=?",
+        )
+        .get(id)!.count,
+    );
+    expect(deltaCountAfter).toBe(0);
+    const snapRevAfter = Number(
+      recoveredStore.db
+        .prepare("SELECT snapshot_revision FROM sessions WHERE id=?")
+        .get(id)!.snapshot_revision,
+    );
+    expect(snapRevAfter).toBe(afterRecovery.revision);
+
+    // Clean up original turn promise so setup()'s engine.close() resolves cleanly.
+    turns[0].finish();
+  });
+
+  it.each([
+    "DELETE FROM session_deltas WHERE revision=3",
+    "UPDATE session_deltas SET revision=5 WHERE revision=4",
+    "UPDATE session_deltas SET payload=json_set(payload,'$.host.revision',4) WHERE revision=3",
+    "DELETE FROM session_deltas WHERE revision=4",
+    "DELETE FROM session_deltas",
+    "UPDATE sessions SET snapshot_revision=2",
+    "UPDATE sessions SET snapshot=json_set(snapshot,'$.session.id','wrong')",
+    "UPDATE sessions SET snapshot=json_set(snapshot,'$.revision',0)",
+    "UPDATE sessions SET snapshot=json_set(snapshot,'$.session.blocks',json('[null]'))",
+  ])("isolates a corrupt log without rewriting it: %s", async (sql) => {
+    const { store, id, directory } = await setup();
+    expect(store.db.prepare("PRAGMA synchronous").get()?.synchronous).toBe(2);
+    const initial = store.session(id);
+    for (const revision of [2, 3, 4])
+      store.save(
+        {
+          ...initial,
+          revision,
+          session: { ...initial.session, title: String(revision) },
+        },
+        {},
+        { incremental: true },
+      );
+    // Simulate on-disk damage beneath the downgrade guard. Reopening restores it.
+    if (sql.startsWith("UPDATE sessions SET snapshot="))
+      store.db.exec("DROP TRIGGER protect_pending_snapshot");
+    store.db.exec(sql);
+    store.save(
+      { ...initial, session: { ...initial.session, id: "healthy" } },
+      {},
+    );
+    const rows = () =>
+      ["sessions", "session_deltas", "events"].map((table) =>
+        store.db.prepare(`SELECT * FROM ${table}`).all(),
+      );
+    const before = rows();
+    const reopened = new HostStore(join(directory, "host.db"));
+    cleanups.push(() => reopened.close());
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(reopened.recovery().map((s) => s.id)).toEqual(["healthy"]);
+      expect(reopened.readable(id)).toBeUndefined();
+      expect(reopened.allSummaries().map((s) => s.id)).toEqual(["healthy"]);
+      for (const rev of [1, 3, 4])
+        expect(() => reopened.sync(id, rev)).toThrow(/damaged/);
+      expect(() => reopened.save({ ...initial, revision: 5 }, {})).toThrow(
+        /damaged/,
+      );
+      reopened.fillSummaries(100);
+      reopened.compactPending();
+      expect(errors).toHaveBeenCalledTimes(1);
+      expect(rows()).toEqual(before);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("counts UTF-8 bytes across restart and preserves appended blocks", async () => {
+    const { store, id, directory } = await setup();
+    const base = store.session(id);
+    const block = {
+      id: "a",
+      role: "assistant" as const,
+      text: "雪".repeat(90000),
+    };
+    store.save(
+      { ...base, revision: 2, session: { ...base.session, blocks: [block] } },
+      {},
+      { incremental: true },
+    );
+    const db = new HostStore(join(directory, "host.db"));
+    cleanups.push(() => db.close());
+    const next = db.session(id);
+    expect(next.session.blocks).toEqual([block]);
+    expect(db.sync(id, 2).kind).toBe("unchanged");
+    const blocks = [block, { ...block, id: "b" }];
+    db.save(
+      { ...next, revision: 3, session: { ...next.session, blocks } },
+      {},
+      { incremental: true },
+    );
+    expect(db.db.prepare("SELECT 1 FROM session_deltas").get()).toBeUndefined();
+    const row = db.db.prepare("SELECT snapshot FROM sessions").get();
+    expect(JSON.parse(String(row?.snapshot)).session.blocks).toEqual(blocks);
+  });
+
+  it("allows old host writes only after compaction and reopens the result", async () => {
+    const { store, id, directory } = await setup();
+    const next = store.save(
+      { ...store.session(id), revision: 2 },
+      {},
+      { incremental: true },
+    );
+    const oldWrite = () =>
+      store.transaction(() => {
+        store.db
+          .prepare("UPDATE sessions SET snapshot=?,summary=? WHERE id=?")
+          .run(
+            JSON.stringify({ ...next, revision: 3 }),
+            JSON.stringify({ ...store.allSummaries()[0], revision: 3 }),
+            id,
+          );
+        store.db.prepare("INSERT INTO events VALUES (?,3,'{}')").run(id);
+      });
+    expect(oldWrite).toThrow(/pending session deltas/);
+    store.compactPending();
+    oldWrite();
+    const db = new HostStore(join(directory, "host.db"));
+    cleanups.push(() => db.close());
+    expect(db.session(id).revision).toBe(3);
+  });
+
+  it("compacts incremental deltas when count or byte thresholds are reached", async () => {
+    const { store, id } = await setup();
+    let current = store.session(id);
+    const baseRev = current.revision;
+    // Append 99 tiny incremental deltas -> stays in session_deltas.
+    for (let i = 1; i <= 99; i++) {
+      current = store.save(
+        {
+          ...current,
+          revision: current.revision + 1,
+          updatedAt: current.updatedAt + i,
+          session: {
+            ...current.session,
+            blocks: [{ id: "b1", role: "assistant", text: `tick ${i}` }],
+          },
+        },
+        { type: "events", events: [] },
+        { incremental: true },
+      );
+    }
+    expect(
+      Number(
+        store.db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM session_deltas WHERE session_id=?",
+          )
+          .get(id)!.count,
+      ),
+    ).toBe(99);
+    expect(
+      Number(
+        store.db
+          .prepare("SELECT snapshot_revision FROM sessions WHERE id=?")
+          .get(id)!.snapshot_revision,
+      ),
+    ).toBe(baseRev);
+
+    // 100th incremental save triggers compaction.
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: current.updatedAt + 100,
+        session: {
+          ...current.session,
+          blocks: [{ id: "b1", role: "assistant", text: "tick 100" }],
+        },
+      },
+      { type: "events", events: [] },
+      { incremental: true },
+    );
+    expect(
+      Number(
+        store.db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM session_deltas WHERE session_id=?",
+          )
+          .get(id)!.count,
+      ),
+    ).toBe(0);
+    expect(
+      Number(
+        store.db
+          .prepare("SELECT snapshot_revision FROM sessions WHERE id=?")
+          .get(id)!.snapshot_revision,
+      ),
+    ).toBe(current.revision);
+
+    // Large incremental delta exceeding 512 KiB also triggers compaction.
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: current.updatedAt + 101,
+        session: {
+          ...current.session,
+          blocks: [
+            { id: "b1", role: "assistant", text: "x".repeat(520 * 1024) },
+          ],
+        },
+      },
+      { type: "events", events: [] },
+      { incremental: true },
+    );
+    expect(
+      Number(
+        store.db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM session_deltas WHERE session_id=?",
+          )
+          .get(id)!.count,
+      ),
+    ).toBe(0);
+    expect(
+      Number(
+        store.db
+          .prepare("SELECT snapshot_revision FROM sessions WHERE id=?")
+          .get(id)!.snapshot_revision,
+      ),
+    ).toBe(current.revision);
+  });
+
+  it("upgrades a legacy database without snapshot_revision or session_deltas and isolates damaged deltas", async () => {
+    const { directory, store, id, project } = await setup();
+    const other = store.save(
+      {
+        ...store.session(id),
+        revision: 1,
+        session: { ...store.session(id).session, id: "healthy-session" },
+      },
+      { type: "init" },
+    );
+    // Simulate legacy row where snapshot_revision is NULL and corrupt one session's delta.
+    store.db
+      .prepare("UPDATE sessions SET snapshot_revision = NULL WHERE id = ?")
+      .run(id);
+    store.db
+      .prepare("INSERT INTO session_deltas VALUES (?, ?, ?)")
+      .run(id, store.session(id).revision + 1, '{"host":');
+
+    const reopened = new HostStore(join(directory, "host.db"));
+    cleanups.push(() => reopened.close());
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(reopened.readable(id)).toBeUndefined();
+      // Logged once and does not affect healthy sessions.
+      expect(reopened.readable(id)).toBeUndefined();
+      expect(errors).toHaveBeenCalledTimes(1);
+      expect(reopened.readable(other.session.id)?.session.id).toBe(
+        other.session.id,
+      );
+      expect(reopened.summaries(project.id).map((s) => s.id)).toContain(
+        other.session.id,
+      );
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("pins >32 active streaming sessions in cache so flushes never fall back to JSON.stringify block diffing", async () => {
+    const { engine, store, turns, project } = await setup();
+    const sessionIds: string[] = [];
+    for (let i = 0; i < 36; i++) {
+      const created = await engine.command({
+        type: "create",
+        commandId: `pin-create-${i}`,
+        projectId: project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      });
+      const base = store.session(created.sessionId);
+      store.save(
+        {
+          ...base,
+          revision: base.revision + 1,
+          session: {
+            ...base.session,
+            blocks: Array.from({ length: 10 }, (_, idx) => ({
+              id: `hist-${i}-${idx}`,
+              role: "assistant" as const,
+              text: `history-sentinel-${i}-${idx}`,
+            })),
+          },
+        },
+        { type: "seed" },
+      );
+      await engine.command({
+        type: "send",
+        commandId: `pin-send-${i}`,
+        sessionId: created.sessionId,
+        text: `Prompt ${i}`,
+      });
+      sessionIds.push(created.sessionId);
+    }
+    await vi.waitFor(() => expect(turns).toHaveLength(36));
+
+    // Flush the very first session (index 0), which would have been evicted from the 32-entry LRU without pinning.
+    const spy = vi.spyOn(JSON, "stringify");
+    try {
+      turns[0].input.onEvent({ type: "message.delta", text: "pinned delta" });
+      await vi.waitFor(() =>
+        expect(
+          store
+            .session(sessionIds[0])
+            .session.blocks.some((b) => b.text === "pinned delta"),
+        ).toBe(true),
+      );
+      // None of the historical blocks should have been passed to JSON.stringify during the flush.
+      const stringifiedHistoryBlock = spy.mock.calls.some(([arg]) => {
+        if (!arg || typeof arg !== "object") return false;
+        const text = (arg as { text?: unknown }).text;
+        return (
+          typeof text === "string" && text.startsWith("history-sentinel-0-")
+        );
+      });
+      expect(stringifiedHistoryBlock).toBe(false);
+    } finally {
+      spy.mockRestore();
+      for (const turn of turns) turn.finish();
+    }
+  });
 });
