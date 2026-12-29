@@ -274,7 +274,7 @@ describe("ConnectionProvider polling address updates", () => {
     expect(connection.pairings[0].addresses).toEqual(next);
 
     const writtenKeys = mocks.setItem.mock.calls.map(([k]) => k);
-    expect(writtenKeys).toEqual([PAIRING_KEY, PAIRINGS_KEY]);
+    expect(writtenKeys).toEqual([PAIRINGS_KEY, PAIRING_KEY]);
     expect(JSON.parse(mocks.storage.get(PAIRING_KEY)!).addresses).toEqual(next);
     expect(JSON.parse(mocks.storage.get(PAIRINGS_KEY)!)[0].addresses).toEqual(next);
   });
@@ -305,7 +305,7 @@ describe("ConnectionProvider polling address updates", () => {
     expect(connection.pairings[0].addresses).toEqual(initial);
   });
 
-  it("skips savePairing if active desktop switches while PAIRING write is in flight", async () => {
+  it("saves the list but not PAIRING if the active desktop switches while the list is being written", async () => {
     const desktopA = makeDesktop("fp-a", [{ host: "10.0.0.1", port: 38416 }], "Desktop A");
     const desktopB = makeDesktop("fp-b", [{ host: "10.0.0.2", port: 38416 }], "Desktop B");
     let desktopAAddresses: Address[] = desktopA.addresses;
@@ -320,12 +320,12 @@ describe("ConnectionProvider polling address updates", () => {
     await mountProvider([desktopA, desktopB], "fp-a");
     mocks.setItem.mockClear();
 
-    const pendingPairingWrite = deferred<void>();
+    const pendingListWrite = deferred<void>();
     let intercepted = false;
     mocks.setItem.mockImplementation(async (key: string, value: string) => {
-      if (!intercepted && key === PAIRING_KEY && JSON.parse(value).fingerprint === "fp-a") {
+      if (!intercepted && key === PAIRINGS_KEY) {
         intercepted = true;
-        await pendingPairingWrite.promise;
+        await pendingListWrite.promise;
         mocks.storage.set(key, value);
         return;
       }
@@ -334,33 +334,56 @@ describe("ConnectionProvider polling address updates", () => {
 
     desktopAAddresses = [{ host: "10.0.0.99", port: 38416 }];
     const refreshPromise = connection.refresh();
-    // Allow request() to resolve and hit Storage.setItem(PAIRING, ...).
+    // Allow request() to resolve and hit Storage.setItem(PAIRINGS, ...).
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
     });
     expect(intercepted).toBe(true);
 
-    // Switch to Desktop B while Desktop A's PAIRING write is still pending.
+    // Switch to Desktop B while Desktop A's list write is still pending.
     await act(async () => {
       await connection.switchTo("fp-b");
     });
     expect(connection.pairing?.desktop.fingerprint).toBe("fp-b");
 
-    const pairingsWritesBeforeResolve = mocks.setItem.mock.calls.filter(
-      ([k]) => k === PAIRINGS_KEY,
-    ).length;
-
-    // Resolve the stale PAIRING write from Desktop A's refresh.
+    // Resolve the list write from Desktop A's refresh.
     await act(async () => {
-      pendingPairingWrite.resolve();
+      pendingListWrite.resolve();
       await refreshPromise;
     });
 
-    const pairingsWritesAfterResolve = mocks.setItem.mock.calls.filter(
-      ([k]) => k === PAIRINGS_KEY,
-    ).length;
-    expect(pairingsWritesAfterResolve).toBe(pairingsWritesBeforeResolve);
+    expect(JSON.parse(mocks.storage.get(PAIRINGS_KEY)!)[0].addresses).toEqual(desktopAAddresses);
+    expect(JSON.parse(mocks.storage.get(PAIRING_KEY)!).fingerprint).toBe("fp-b");
     expect(connection.pairing?.desktop.fingerprint).toBe("fp-b");
+  });
+
+  it.each([PAIRINGS_KEY, PAIRING_KEY])("retries on the next poll when writing %s fails", async (failing) => {
+    const initial: Address[] = [{ host: "10.0.0.1", port: 38416 }];
+    const next: Address[] = [{ host: "10.0.0.99", port: 38416 }];
+    let returned = initial;
+    mocks.request.mockImplementation(async () => makeCatalog(returned));
+    await mountProvider([makeDesktop("fp-1", initial)]);
+
+    let failed = false;
+    mocks.setItem.mockImplementation(async (key: string, value: string) => {
+      if (!failed && key === failing) {
+        failed = true;
+        throw new Error("disk full");
+      }
+      mocks.storage.set(key, value);
+    });
+    returned = next;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(failed).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(connection.connected).toBe(true);
+    expect(JSON.parse(mocks.storage.get(PAIRING_KEY)!).addresses).toEqual(next);
+    expect(JSON.parse(mocks.storage.get(PAIRINGS_KEY)!)[0].addresses).toEqual(next);
   });
 });

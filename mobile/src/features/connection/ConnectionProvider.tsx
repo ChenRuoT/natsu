@@ -194,10 +194,19 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         next.addresses?.length &&
         !sameAddresses(value.desktop.addresses, next.addresses)
       ) {
+        const previous = value.desktop.addresses;
         value.desktop.addresses = next.addresses;
-        await Storage.setItem(PAIRING, JSON.stringify(value.desktop));
-        if (active.current !== value || version !== generation.current) return;
-        await savePairing(value.desktop);
+        try {
+          // The list first: it must learn the addresses even when the user
+          // switches computers meanwhile, as later polls see no change.
+          await savePairing(value.desktop);
+          if (active.current !== value || version !== generation.current) return;
+          await Storage.setItem(PAIRING, JSON.stringify(value.desktop));
+        } catch (reason) {
+          // Not saved, so the next poll has to see the change again.
+          value.desktop.addresses = previous;
+          throw reason;
+        }
         if (active.current !== value || version !== generation.current) return;
       }
       // The poll repeats every few seconds; only a changed workspace is saved
