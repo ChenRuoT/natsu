@@ -190,6 +190,20 @@ pub(crate) fn status_color(status: &str) -> Hsla {
 fn count_text(count: i64, one: &'static str, many: &'static str) -> String {
     tr_fmt(if count == 1 { one } else { many }, &[("count", &count)])
 }
+fn empty_state_label(index: Option<&DiffIndex>) -> Option<String> {
+    match index {
+        None => Some(tr("Loading changes…").to_owned()),
+        Some(i) if i.files.is_empty() => Some(if i.branch.is_none() && i.head.is_none() {
+            tr("This folder is not tracked by Git, so there is nothing to compare.").into()
+        } else if i.ahead > 0 || i.behind > 0 {
+            sync_status_label(i)
+        } else {
+            tr("No uncommitted changes").into()
+        }),
+        _ => None,
+    }
+}
+
 fn sync_status_label(index: &DiffIndex) -> String {
     if index.ahead > 0 && index.behind > 0 {
         tr_fmt(
@@ -2763,15 +2777,7 @@ impl Render for Changes {
                 .into_any_element();
         }
         let index = self.git.read(cx).index.clone();
-        let empty = match &index {
-            None => Some(tr("Loading changes…").to_owned()),
-            Some(i) if i.files.is_empty() => Some(if i.ahead > 0 || i.behind > 0 {
-                sync_status_label(i)
-            } else {
-                tr("No uncommitted changes").into()
-            }),
-            _ => None,
-        };
+        let empty = empty_state_label(index.as_ref());
         let count = self.lines.len();
         let entity = cx.entity();
         let menu = self.menu.as_ref().map(|open| {
@@ -2906,5 +2912,59 @@ mod tests {
         assert_eq!(status_letter("untracked"), "U");
         assert_eq!(dirname("a/b/c.rs"), "a/b");
         assert_eq!(dirname("c.rs"), "");
+    }
+
+    #[test]
+    fn empty_state_distinguishes_non_git_folder_from_clean_repository() {
+        assert_eq!(empty_state_label(None).as_deref(), Some("Loading changes…"));
+
+        let non_git = DiffIndex {
+            branch: None,
+            head: None,
+            ..Default::default()
+        };
+        assert_eq!(
+            empty_state_label(Some(&non_git)).as_deref(),
+            Some("This folder is not tracked by Git, so there is nothing to compare.")
+        );
+
+        let clean = DiffIndex {
+            branch: Some("main".into()),
+            head: Some("abc1234".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            empty_state_label(Some(&clean)).as_deref(),
+            Some("No uncommitted changes")
+        );
+
+        let init_repo = DiffIndex {
+            branch: Some("main".into()),
+            head: None,
+            ..Default::default()
+        };
+        assert_eq!(
+            empty_state_label(Some(&init_repo)).as_deref(),
+            Some("No uncommitted changes")
+        );
+
+        let ahead = DiffIndex {
+            branch: Some("main".into()),
+            head: Some("abc1234".into()),
+            ahead: 2,
+            ..Default::default()
+        };
+        assert_eq!(
+            empty_state_label(Some(&ahead)).as_deref(),
+            Some("2 unpushed commits")
+        );
+
+        let dirty = DiffIndex {
+            branch: Some("main".into()),
+            head: Some("abc1234".into()),
+            files: vec![f("src/lib.rs", "modified")],
+            ..Default::default()
+        };
+        assert_eq!(empty_state_label(Some(&dirty)), None);
     }
 }

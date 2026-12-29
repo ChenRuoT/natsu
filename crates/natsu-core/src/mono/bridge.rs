@@ -239,6 +239,21 @@ fn call(action: String, input: Value, request_id: String) -> Result<Value, Strin
         .map_err(|_| "App session missing")?
         .parse()
         .map_err(|_| "Invalid app session")?;
+    exchange(endpoint, token, session, action, input, request_id)
+}
+
+// Shared framing only. Each service owns a different listener, secret and dispatcher.
+pub(crate) fn exchange(
+    endpoint: SocketAddr,
+    token: String,
+    session: i64,
+    action: String,
+    input: Value,
+    request_id: String,
+) -> Result<Value, String> {
+    if !endpoint.ip().is_loopback() {
+        return Err("Local endpoint required".into());
+    }
     let wire = Wire {
         session,
         token,
@@ -393,6 +408,10 @@ fn mcp_response(request: Value) -> Option<Value> {
 
 /// Runs before GUI initialization. stdout carries MCP JSON-RPC frames only.
 pub fn mcp_stdio() -> Result<(), String> {
+    stdio(mcp_response)
+}
+
+pub(crate) fn stdio(mcp_response: impl Fn(Value) -> Option<Value>) -> Result<(), String> {
     const MAX_FRAME: usize = 4 * 1024 * 1024;
     let mut input = std::io::stdin().lock();
     let mut output = std::io::stdout().lock();

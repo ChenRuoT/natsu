@@ -11,6 +11,7 @@ use std::path::Path;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Target {
     pub path: String,
+    expected: Option<natsu_core::git::inventory::Observation>,
     pub base: Option<String>,
     pub location: Option<(usize, usize)>,
 }
@@ -119,7 +120,11 @@ pub(crate) struct FileContext {
     pub root: String,
     pub legacy: bool,
     pub dirs: Vec<String>,
-    files: Vec<Target>,
+    pub checkouts: Vec<natsu_core::git::inventory::Observation>,
+    // Current assignments are suggestions for unbound history, never operation evidence.
+    pub candidates: Vec<String>,
+    pub tool_roots: Vec<(String, String)>,
+    files: Vec<(Target, bool)>,
 }
 
 impl FileContext {
@@ -130,10 +135,24 @@ impl FileContext {
         }
     }
 
+    pub fn for_tool(&self, id: &str) -> Self {
+        let mut result = self.clone();
+        for (tool, dir) in &self.tool_roots {
+            if tool == id && !result.dirs.contains(dir) {
+                result.dirs.push(dir.clone());
+                result.legacy = false;
+            }
+        }
+        result
+    }
+
     pub fn operation(&self, dirs: &[String]) -> Self {
         let mut result = Self::new(&self.root);
         result.legacy = self.legacy;
+        result.checkouts.clone_from(&self.checkouts);
         if dirs.is_empty() {
+            result.dirs.clone_from(&self.dirs);
+            result.candidates.clone_from(&self.candidates);
             return result;
         }
         let mut independent = true;
@@ -166,7 +185,9 @@ impl FileContext {
             }
         }
         if let Some(path) = path {
-            self.files.extend(op.link(path, None).choices);
+            let link = op.link(path, None);
+            self.files
+                .extend(link.choices.into_iter().map(|t| (t, link.confirm)));
         }
     }
 
@@ -191,7 +212,10 @@ impl FileContext {
                     .iter()
                     .any(|t| files::path_key(&t.path) == files::path_key(&path))
             {
+                let expected =
+                    natsu_core::git::inventory::checkout_at(&self.checkouts, &path).cloned();
                 link.choices.push(Target {
+                    expected,
                     path,
                     base,
                     location,
@@ -203,20 +227,29 @@ impl FileContext {
             let base = self
                 .dirs
                 .iter()
+                .chain(&self.candidates)
                 .chain([&self.root])
-                .find(|b| !b.is_empty() && files::is_equal_or_inside(&path, b))
+                .chain(self.checkouts.iter().map(|c| &c.path))
+                .filter(|b| !b.is_empty() && files::is_equal_or_inside(&path, b))
+                .max_by_key(|b| b.len())
                 .cloned();
             add(path, base);
         } else {
             let mut matched = false;
-            for target in &self.files {
+            let mut confirm = false;
+            for (target, uncertain) in &self.files {
                 if Path::new(&target.path).ends_with(&path) {
                     add(target.path.clone(), target.base.clone());
                     matched = true;
+                    confirm |= uncertain;
                 }
             }
-            if !matched {
-                let dirs = if self.dirs.is_empty() {
+            if matched {
+                link.confirm = confirm;
+            } else {
+                let dirs = if self.dirs.is_empty() && self.legacy && !self.candidates.is_empty() {
+                    &self.candidates[..]
+                } else if self.dirs.is_empty() {
                     std::slice::from_ref(&self.root)
                 } else {
                     &self.dirs[..]
@@ -231,6 +264,21 @@ impl FileContext {
 }
 
 impl Target {
+    pub(crate) fn verify(&self) -> Result<(), String> {
+        if let Some(expected) = &self.expected
+            && natsu_core::git::inventory::Inventory::read(Path::new(&expected.path))
+                .ok()
+                .and_then(|i| i.at(&self.path).map(|c| c.id.clone()))
+                .as_ref()
+                != Some(&expected.id)
+        {
+            return Err(natsu_core::i18n::tr_fmt(
+                "Could not open {path}",
+                &[("path", &self.path)],
+            ));
+        }
+        Ok(())
+    }
     /// Run off the UI thread. A linked checkout uses a .git file instead of a directory.
     /// Never substitute a sibling checkout for a path that has disappeared.
     pub fn checkout(self) -> Result<(String, String), String> {
@@ -240,6 +288,7 @@ impl Target {
                 self.path,
             ));
         }
+        self.verify()?;
         let path = Path::new(&self.path);
         if !path.is_absolute() || !path.is_file() {
             return Err(natsu_core::i18n::tr_fmt(
@@ -295,6 +344,41 @@ mod tests {
                 .link("missing.rs", None)
                 .choices
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn file_provenance_tool_without_cwd_and_nested_checkout() {
+        let mut ctx = FileContext::new("/home");
+        ctx.legacy = true;
+        ctx.candidates = vec!["/new".into(), "/new/inner".into()];
+        let unbound = ctx.operation(&[]).link("same.rs", None);
+        assert!(unbound.confirm);
+        assert_eq!(unbound.choices.len(), 2);
+        assert_eq!(
+            ctx.link("/new/inner/a.rs", None)
+                .single()
+                .unwrap()
+                .base
+                .as_deref(),
+            Some("/new/inner")
+        );
+        ctx.tool_roots.push(("read".into(), "/old".into()));
+        let op = ctx.for_tool("read").operation(&[]);
+        ctx.record(&op, Some("src/same.rs"));
+        let link = ctx.link("same.rs", None);
+        assert_eq!(
+            link.single().unwrap().path.replace('\\', "/"),
+            "/old/src/same.rs"
+        );
+        assert_eq!(
+            ctx.operation(&[])
+                .link("file.rs", None)
+                .single()
+                .unwrap()
+                .path
+                .replace('\\', "/"),
+            "/old/file.rs"
         );
     }
 

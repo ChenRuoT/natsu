@@ -67,12 +67,7 @@ impl SettingsView {
                     .children(trees.into_iter().enumerate().map(|(ix, tree)| {
                         let t = &tree.tree;
                         let path = std::path::PathBuf::from(&t.path);
-                        let count = self
-                            .ctx
-                            .sessions
-                            .iter()
-                            .filter(|(_, p, _)| natsu_core::files::is_equal_or_inside(p, &t.path))
-                            .count();
+                        let count=self.ctx.primary_counts.get(&natsu_core::files::path_key(&t.path)).copied().unwrap_or(0);
                         let status = if t.missing {
                             tr("Missing folder")
                         } else if tree.dirty == Some(true) {

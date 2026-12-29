@@ -135,6 +135,7 @@ fn tab_stats(
     tabs
 }
 pub(crate) struct WorktreeSwitcher {
+    pub(crate) counts: HashMap<String, usize>,
     cwd: String,
     focused: Option<WorktreeFocus>,
     state: Option<Snapshot>,
@@ -232,6 +233,7 @@ impl WorktreeSwitcher {
             load_error: None,
             error: None,
             tabs,
+            counts: HashMap::new(),
             _changed: changed,
         }
     }
@@ -398,6 +400,20 @@ impl Render for WorktreeSwitcher {
                                 .is_some_and(|focus| path_key(&focus.path) == path_key(&row.path))
                         };
                         let is_project = row.path == self.cwd;
+                        let count = if row.all {
+                            self.counts.values().sum()
+                        } else {
+                            self.counts.get(&path_key(&row.path)).copied().unwrap_or(0)
+                        };
+                        let detail = if count > 0 {
+                            format!(
+                                "{} · {}",
+                                tr_fmt("{count} primary sessions", &[("count", &count)]),
+                                row.detail
+                            )
+                        } else {
+                            row.detail
+                        };
                         let all_stats = row.all.then(|| {
                             self.tabs.values().fold(Tabs::default(), |mut all, t| {
                                 all.tabs.extend(&t.tabs);
@@ -416,7 +432,7 @@ impl Render for WorktreeSwitcher {
                             .role(Role::ListBoxOption)
                             .aria_label(tr_fmt(
                                 "{label} · {detail}",
-                                &[("label", &row.label), ("detail", &row.detail)],
+                                &[("label", &row.label), ("detail", &detail)],
                             ))
                             .aria_description(row.path)
                             .aria_selected(selected)
@@ -468,7 +484,7 @@ impl Render for WorktreeSwitcher {
                                             .text_size(px(10.))
                                             .line_height(px(15.))
                                             .text_color(content(0.4))
-                                            .child(row.detail),
+                                            .child(detail),
                                     ),
                             )
                             .when_some(stats.filter(|s| !s.tabs.is_empty()), |d, stats| {

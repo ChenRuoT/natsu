@@ -383,6 +383,8 @@ fn original_desktop_schema_opens_without_schema_or_history_migration() {
         "old-string-id"
     );
     assert_eq!(store.load(session.id).unwrap().rows[0].text, "Old history");
+    assert!(store.ownership(session.id).unwrap().is_none());
+    assert!(store.checkout_owners().unwrap().is_empty());
     assert_eq!(
         conn.query_row("PRAGMA schema_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),

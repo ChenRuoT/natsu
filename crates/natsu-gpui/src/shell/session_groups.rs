@@ -796,7 +796,9 @@ impl Shell {
         }
         self.close_preview(cx);
         if let Some(view) = self.sessions.get(&id) {
-            view.update(cx, |session, cx| session.stop_if_busy(cx));
+            view.update(cx, |session, cx| {
+                session.stop_if_busy(natsu_core::agent::StopReason::ChatRemoved, cx)
+            });
         }
         if self.workspace.tab_of(id).is_some() {
             self.close_pane(id, window, cx);
@@ -856,6 +858,7 @@ impl Shell {
         self.take_detached(id, cx);
         crate::diff_view::forget(&crate::diff_view::DraftOwner::Session(id), cx);
         self.sessions.remove(&id);
+        self.owners.remove(&id);
         self.session_summaries.remove(&id);
         self.draft_sessions.remove(&id);
         self.history_recency.remove(&id);

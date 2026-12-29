@@ -1416,7 +1416,7 @@ impl EntityInputHandler for Input {
         )
         .into();
         let end = r.start + text.len();
-        self.code_changed();
+        self.code_edited(r, text);
         self.selection = end..end;
         self.reversed = false;
         self.marked = None;
@@ -1469,7 +1469,7 @@ impl EntityInputHandler for Input {
         )
         .into();
         let text = text.to_owned();
-        self.code_changed();
+        self.code_edited(r.clone(), &text);
         self.marked = (!text.is_empty()).then_some(r.start..r.start + text.len());
         let selection = selection
             .map(|s| r.start + from16(&text, s.start)..r.start + from16(&text, s.end))

@@ -1,0 +1,389 @@
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  ConnectionProvider,
+  useConnection,
+  type Catalog,
+} from "@/features/connection/ConnectionProvider";
+import type { Address, Desktop, Identity } from "@/features/connection/nativeLink";
+
+const PAIRING_KEY = "natsu.mobile.pairing";
+const PAIRINGS_KEY = "natsu.mobile.pairings";
+const ACTIVE_KEY = "natsu.mobile.activePairing";
+
+const mocks = vi.hoisted(() => {
+  const storage = new Map<string, string>();
+  const setItem = vi.fn(async (key: string, value: string) => {
+    storage.set(key, value);
+  });
+  const getItem = vi.fn(async (key: string) => storage.get(key) ?? null);
+  const removeItem = vi.fn(async (key: string) => {
+    storage.delete(key);
+  });
+  return {
+    storage,
+    setItem,
+    getItem,
+    removeItem,
+    request: vi.fn(),
+    nativeCall: vi.fn(),
+    parseInvitation: vi.fn(),
+    storedIdentity: vi.fn(),
+    proveIdentity: vi.fn(),
+    resumeReceipts: vi.fn(),
+    abandonReceipts: vi.fn(),
+  };
+});
+
+vi.mock("react-native", () => ({
+  AppState: {
+    currentState: "active",
+    addEventListener: () => ({ remove() {} }),
+  },
+  Platform: { OS: "ios" },
+}));
+
+vi.mock("expo-constants", () => ({
+  default: { deviceName: "Test iPhone" },
+}));
+
+vi.mock("expo-sqlite/kv-store", () => ({
+  default: {
+    getItem: mocks.getItem,
+    setItem: mocks.setItem,
+    removeItem: mocks.removeItem,
+  },
+}));
+
+vi.mock("@/features/connection/nativeLink", () => ({
+  nativeCall: mocks.nativeCall,
+  parseInvitation: mocks.parseInvitation,
+  request: mocks.request,
+}));
+
+vi.mock("@/features/connection/identity", () => ({
+  storedIdentity: mocks.storedIdentity,
+  proveIdentity: mocks.proveIdentity,
+}));
+
+vi.mock("@/features/connection/receipts", () => ({
+  resumeReceipts: mocks.resumeReceipts,
+  abandonReceipts: mocks.abandonReceipts,
+}));
+
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })
+  .IS_REACT_ACT_ENVIRONMENT = true;
+
+const IDENTITY: Identity = { certificate: "cert-1", privateKey: "key-1" };
+
+function makeDesktop(
+  fingerprint: string,
+  addresses: Address[],
+  name = "Desktop",
+): Desktop {
+  return {
+    name,
+    fingerprint,
+    addresses,
+    deviceId: `device-${fingerprint}`,
+  };
+}
+
+function makeCatalog(addresses?: Address[]): Catalog {
+  return {
+    projects: [
+      {
+        id: "p1",
+        name: "Natsu",
+        path: "/repo",
+        machine: "Desktop",
+        branch: "main",
+        color: "#6b9bd2",
+        additions: 0,
+        deletions: 0,
+      },
+    ],
+    monos: [],
+    sessions: [],
+    ...(addresses !== undefined ? { addresses } : {}),
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+describe("ConnectionProvider polling address updates", () => {
+  let root: ReturnType<typeof createRoot>;
+  let connection!: ReturnType<typeof useConnection>;
+  let consumerRenders = 0;
+
+  function Consumer() {
+    connection = useConnection();
+    consumerRenders++;
+    return null;
+  }
+
+  async function mountProvider(desktops: Desktop[], activeFingerprint = desktops[0].fingerprint) {
+    mocks.storage.set(PAIRINGS_KEY, JSON.stringify(desktops));
+    mocks.storage.set(ACTIVE_KEY, activeFingerprint);
+    mocks.storage.set(
+      PAIRING_KEY,
+      JSON.stringify(desktops.find((d) => d.fingerprint === activeFingerprint) ?? desktops[0]),
+    );
+
+    await act(async () => {
+      root.render(
+        <ConnectionProvider>
+          <Consumer />
+        </ConnectionProvider>,
+      );
+      await Promise.resolve();
+    });
+    // Flush restore + initial poll microtasks.
+    for (let i = 0; i < 6; i++) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    mocks.storage.clear();
+    mocks.setItem.mockImplementation(async (key: string, value: string) => {
+      mocks.storage.set(key, value);
+    });
+    mocks.getItem.mockImplementation(async (key: string) => mocks.storage.get(key) ?? null);
+    mocks.removeItem.mockImplementation(async (key: string) => {
+      mocks.storage.delete(key);
+    });
+    mocks.storedIdentity.mockResolvedValue(IDENTITY);
+    consumerRenders = 0;
+    root = createRoot(document.createElement("div"));
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    vi.useRealTimers();
+  });
+
+  it("performs zero SQLite writes and zero extra consumer renders on unchanged idle polls", async () => {
+    const addresses: Address[] = [
+      { host: "192.168.1.10", port: 38416 },
+      { host: "100.64.0.2", port: 38416 },
+    ];
+    const desktop = makeDesktop("fp-1", addresses);
+    mocks.request.mockImplementation(async () =>
+      makeCatalog([
+        { host: "192.168.1.10", port: 38416 },
+        { host: "100.64.0.2", port: 38416 },
+      ]),
+    );
+
+    await mountProvider([desktop]);
+    expect(connection.connected).toBe(true);
+    expect(mocks.request).toHaveBeenCalledTimes(1);
+
+    mocks.setItem.mockClear();
+    const rendersBeforeIdlePolls = consumerRenders;
+    const pairingBefore = connection.pairing;
+    const pairingsBefore = connection.pairings;
+
+    // Run 3 consecutive 5-second idle polls with identical addresses and catalog.
+    for (let poll = 0; poll < 3; poll++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+    }
+
+    expect(mocks.request).toHaveBeenCalledTimes(4);
+    expect(mocks.setItem).toHaveBeenCalledTimes(0);
+    expect(consumerRenders - rendersBeforeIdlePolls).toBe(0);
+    expect(connection.pairing).toBe(pairingBefore);
+    expect(connection.pairings).toBe(pairingsBefore);
+  });
+
+  it.each<{
+    label: string;
+    initial: Address[];
+    next: Address[];
+  }>([
+    {
+      label: "adding an address",
+      initial: [{ host: "192.168.1.10", port: 38416 }],
+      next: [
+        { host: "192.168.1.10", port: 38416 },
+        { host: "100.64.0.2", port: 38416 },
+      ],
+    },
+    {
+      label: "removing an address",
+      initial: [
+        { host: "192.168.1.10", port: 38416 },
+        { host: "100.64.0.2", port: 38416 },
+      ],
+      next: [{ host: "192.168.1.10", port: 38416 }],
+    },
+    {
+      label: "changing host",
+      initial: [{ host: "192.168.1.10", port: 38416 }],
+      next: [{ host: "192.168.1.20", port: 38416 }],
+    },
+    {
+      label: "changing port",
+      initial: [{ host: "192.168.1.10", port: 38416 }],
+      next: [{ host: "192.168.1.10", port: 39000 }],
+    },
+    {
+      label: "reordering addresses",
+      initial: [
+        { host: "192.168.1.10", port: 38416 },
+        { host: "100.64.0.2", port: 38416 },
+      ],
+      next: [
+        { host: "100.64.0.2", port: 38416 },
+        { host: "192.168.1.10", port: 38416 },
+      ],
+    },
+  ])("updates desktop addresses, storage, and pairings state when $label", async ({ initial, next }) => {
+    const desktop = makeDesktop("fp-1", initial);
+    let currentAddresses = initial;
+    mocks.request.mockImplementation(async () => makeCatalog(currentAddresses));
+
+    await mountProvider([desktop]);
+    const pairingBefore = connection.pairing;
+    mocks.setItem.mockClear();
+
+    currentAddresses = next;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    // Pairing object reference stays stable so the polling effect does not restart,
+    // while desktop.addresses, PAIRING, PAIRINGS, and pairings state all update.
+    expect(connection.pairing).toBe(pairingBefore);
+    expect(connection.pairing?.desktop.addresses).toEqual(next);
+    expect(connection.pairings[0].addresses).toEqual(next);
+
+    const writtenKeys = mocks.setItem.mock.calls.map(([k]) => k);
+    expect(writtenKeys).toEqual([PAIRINGS_KEY, PAIRING_KEY]);
+    expect(JSON.parse(mocks.storage.get(PAIRING_KEY)!).addresses).toEqual(next);
+    expect(JSON.parse(mocks.storage.get(PAIRINGS_KEY)!)[0].addresses).toEqual(next);
+  });
+
+  it("treats missing or empty addresses as a no-op without wiping stored endpoints", async () => {
+    const initial: Address[] = [{ host: "192.168.1.10", port: 38416 }];
+    const desktop = makeDesktop("fp-1", initial);
+    let returnedAddresses: Address[] | undefined = initial;
+    mocks.request.mockImplementation(async () => makeCatalog(returnedAddresses));
+
+    await mountProvider([desktop]);
+    mocks.setItem.mockClear();
+    const rendersBefore = consumerRenders;
+
+    returnedAddresses = [];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    returnedAddresses = undefined;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(mocks.setItem).toHaveBeenCalledTimes(0);
+    expect(consumerRenders - rendersBefore).toBe(0);
+    expect(connection.pairing?.desktop.addresses).toEqual(initial);
+    expect(connection.pairings[0].addresses).toEqual(initial);
+  });
+
+  it("saves the list but not PAIRING if the active desktop switches while the list is being written", async () => {
+    const desktopA = makeDesktop("fp-a", [{ host: "10.0.0.1", port: 38416 }], "Desktop A");
+    const desktopB = makeDesktop("fp-b", [{ host: "10.0.0.2", port: 38416 }], "Desktop B");
+    let desktopAAddresses: Address[] = desktopA.addresses;
+
+    mocks.request.mockImplementation(async (pairing: { desktop: Desktop }) => {
+      if (pairing.desktop.fingerprint === "fp-a") {
+        return makeCatalog(desktopAAddresses);
+      }
+      return makeCatalog(desktopB.addresses);
+    });
+
+    await mountProvider([desktopA, desktopB], "fp-a");
+    mocks.setItem.mockClear();
+
+    const pendingListWrite = deferred<void>();
+    let intercepted = false;
+    mocks.setItem.mockImplementation(async (key: string, value: string) => {
+      if (!intercepted && key === PAIRINGS_KEY) {
+        intercepted = true;
+        await pendingListWrite.promise;
+        mocks.storage.set(key, value);
+        return;
+      }
+      mocks.storage.set(key, value);
+    });
+
+    desktopAAddresses = [{ host: "10.0.0.99", port: 38416 }];
+    const refreshPromise = connection.refresh();
+    // Allow request() to resolve and hit Storage.setItem(PAIRINGS, ...).
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(intercepted).toBe(true);
+
+    // Switch to Desktop B while Desktop A's list write is still pending.
+    await act(async () => {
+      await connection.switchTo("fp-b");
+    });
+    expect(connection.pairing?.desktop.fingerprint).toBe("fp-b");
+
+    // Resolve the list write from Desktop A's refresh.
+    await act(async () => {
+      pendingListWrite.resolve();
+      await refreshPromise;
+    });
+
+    expect(JSON.parse(mocks.storage.get(PAIRINGS_KEY)!)[0].addresses).toEqual(desktopAAddresses);
+    expect(JSON.parse(mocks.storage.get(PAIRING_KEY)!).fingerprint).toBe("fp-b");
+    expect(connection.pairing?.desktop.fingerprint).toBe("fp-b");
+  });
+
+  it.each([PAIRINGS_KEY, PAIRING_KEY])("retries on the next poll when writing %s fails", async (failing) => {
+    const initial: Address[] = [{ host: "10.0.0.1", port: 38416 }];
+    const next: Address[] = [{ host: "10.0.0.99", port: 38416 }];
+    let returned = initial;
+    mocks.request.mockImplementation(async () => makeCatalog(returned));
+    await mountProvider([makeDesktop("fp-1", initial)]);
+
+    let failed = false;
+    mocks.setItem.mockImplementation(async (key: string, value: string) => {
+      if (!failed && key === failing) {
+        failed = true;
+        throw new Error("disk full");
+      }
+      mocks.storage.set(key, value);
+    });
+    returned = next;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(failed).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    expect(connection.connected).toBe(true);
+    expect(JSON.parse(mocks.storage.get(PAIRING_KEY)!).addresses).toEqual(next);
+    expect(JSON.parse(mocks.storage.get(PAIRINGS_KEY)!)[0].addresses).toEqual(next);
+  });
+});

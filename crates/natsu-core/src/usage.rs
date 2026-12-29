@@ -243,6 +243,25 @@ pub struct Limit {
     pub resets_at: Option<i64>,
     pub resume_at_reset: bool,
 }
+/// Consent for one retry, tied to the prompt and execution context at arming.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ResumeGrant {
+    pub id: String,
+    pub provider: String,
+    pub account: String,
+    pub model: Option<String>,
+    pub cwd: String,
+    pub reset: Option<i64>,
+    pub prompt: Option<(Option<u64>, String)>,
+}
+impl ResumeGrant {
+    pub fn prompt_key(rows: &[crate::transcript::Row]) -> Option<(Option<u64>, String)> {
+        rows.iter()
+            .rev()
+            .find(|r| r.is_prompt())
+            .map(|r| (r.sent_at, crate::mono::files::content_hash(&r.text)))
+    }
+}
 impl Limit {
     /// Manual continuation becomes available when the reported reset passes.
     pub fn waiting(&self, now: i64) -> bool {

@@ -602,14 +602,14 @@ pub(crate) fn provider_icon(provider: &str, side: f32) -> Div {
         .child(mark)
 }
 pub(crate) fn icon_button(
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     label: &'static str,
     path: &'static str,
 ) -> Stateful<Div> {
     icon_button_hover(id, label, path, 0.1)
 }
 pub(crate) fn icon_button_hover(
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     label: &'static str,
     path: &'static str,
     hover_alpha: f32,
@@ -617,7 +617,7 @@ pub(crate) fn icon_button_hover(
     chrome_button(id, label, path, true, hover_alpha)
 }
 pub(crate) fn icon_button_enabled(
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     label: &'static str,
     path: &'static str,
     enabled: bool,
@@ -625,7 +625,7 @@ pub(crate) fn icon_button_enabled(
     chrome_button(id, label, path, enabled, 0.1)
 }
 fn chrome_button(
-    id: &'static str,
+    id: impl Into<gpui::ElementId>,
     label: &'static str,
     path: &'static str,
     enabled: bool,

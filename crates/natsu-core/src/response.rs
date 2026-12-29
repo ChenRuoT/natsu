@@ -81,6 +81,12 @@ pub fn prose(rows: &[Row]) -> String {
         .collect::<Vec<_>>()
         .join("\n\n")
 }
+/// Whether `rows` contains any non-blank assistant prose.
+/// Equivalent to `!prose(rows).is_empty()` without allocating.
+pub fn has_prose(rows: &[Row]) -> bool {
+    rows.iter()
+        .any(|row| row.role == "assistant" && !row.text.trim().is_empty())
+}
 /// The final assistant message, including its virtualized continuation rows.
 pub fn final_prose(rows: &[Row]) -> String {
     let start = rows
@@ -118,7 +124,7 @@ pub enum TurnEnd {
     /// The receipt was closed without a stop: the turn ran to its end.
     Settled,
     /// The user or the Mono stopped it. Native stops leave no row.
-    Stopped,
+    Stopped(Option<crate::agent::StopReason>),
     /// The receipt was opened but never closed: the app quit or restarted.
     Interrupted,
 }
@@ -136,13 +142,44 @@ pub fn turn_end(
         info = root;
     }
     if info.stopped {
-        TurnEnd::Stopped
+        TurnEnd::Stopped(info.stop_reason)
     } else if info.has_duration() {
         TurnEnd::Settled
     } else if info.started_at.is_some() {
         TurnEnd::Interrupted
     } else {
         TurnEnd::Unknown
+    }
+}
+/// Whether the latest turn has direct evidence of an outcome: either a turn
+/// receipt or, for legacy/remote turns without receipts, row-level output
+/// (a non-blank assistant reply, an error row, or a tool record).
+pub fn turn_has_outcome(rows: &[Row], end: TurnEnd) -> bool {
+    if end != TurnEnd::Unknown {
+        return true;
+    }
+    let turn = &rows[rows.iter().rposition(Row::is_prompt).map_or(0, |i| i + 1)..];
+    turn.iter().any(|row| match row.role.as_str() {
+        "assistant" => !normalized(&row.text).is_empty(),
+        "error" => true,
+        "tool" => serde_json::from_str::<ToolCall>(&row.text).is_ok(),
+        _ => false,
+    })
+}
+/// Completion report line when a delegated session's turn could not start.
+pub fn launch_failure_report(reason: &str) -> String {
+    let summary = normalized(reason)
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(300)
+        .collect::<String>();
+    if summary.is_empty() {
+        "(its turn could not start)".into()
+    } else {
+        format!("(its turn could not start: {summary})")
     }
 }
 /// The `sessions.read` input that returns `session`'s latest final message.
@@ -194,7 +231,13 @@ pub fn completion_report(
         .find(|r| r.role == "error")
         .map(|r| normalized(&r.text));
     let unfinished = match error.as_deref() {
-        Some("Stopped") => Some("it was stopped".to_string()),
+        Some("Stopped") => Some(
+            match end {
+                TurnEnd::Stopped(Some(reason)) => reason.report_phrase(),
+                _ => "it was stopped",
+            }
+            .to_string(),
+        ),
         Some(error) => Some(format!(
             "it failed with an error: {}",
             error
@@ -206,7 +249,12 @@ pub fn completion_report(
                 .collect::<String>()
         )),
         None => match end {
-            TurnEnd::Stopped => Some("it was stopped".into()),
+            TurnEnd::Stopped(reason) => Some(
+                reason
+                    .map(crate::agent::StopReason::report_phrase)
+                    .unwrap_or("it was stopped")
+                    .into(),
+            ),
             TurnEnd::Interrupted => Some("the app quit or restarted while it was running".into()),
             // A closed receipt is authoritative: a tool the provider cancelled
             // on its own, or one left Failed by an ACP background handoff, is
@@ -670,7 +718,7 @@ mod tests {
                     ("assistant", progress),
                     ("tool", cancelled.as_str()),
                 ],
-                TurnEnd::Stopped,
+                TurnEnd::Stopped(None),
                 "it was stopped.",
             ),
             (
@@ -684,7 +732,7 @@ mod tests {
             ),
             (
                 vec![("user", "Go"), ("assistant", progress)],
-                TurnEnd::Stopped,
+                TurnEnd::Stopped(None),
                 "it was stopped.",
             ),
             // The app quit mid-turn: the receipt is open and a tool never settled.
@@ -711,7 +759,9 @@ mod tests {
             let report = completion_report(&rows(&steps), end, None, 12000);
             assert_eq!(
                 report,
-                format!("(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{progress}"),
+                format!(
+                    "(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{progress}"
+                ),
             );
         }
         assert_eq!(
@@ -758,7 +808,7 @@ mod tests {
         let end = |items| turn_end(&rows, &turns(items));
         assert_eq!(end(vec![(3, open.clone())]), TurnEnd::Interrupted);
         assert_eq!(end(vec![(3, settled.clone())]), TurnEnd::Settled);
-        assert_eq!(end(vec![(3, stopped.clone())]), TurnEnd::Stopped);
+        assert_eq!(end(vec![(3, stopped.clone())]), TurnEnd::Stopped(None));
         assert_eq!(
             end(vec![(1, open.clone())]),
             TurnEnd::Unknown,
@@ -772,7 +822,7 @@ mod tests {
             end(vec![(1, settled), (3, steer.clone())]),
             TurnEnd::Settled
         );
-        assert_eq!(end(vec![(1, stopped), (3, steer)]), TurnEnd::Stopped);
+        assert_eq!(end(vec![(1, stopped), (3, steer)]), TurnEnd::Stopped(None));
         assert_eq!(
             end(vec![]),
             TurnEnd::Unknown,
@@ -782,15 +832,140 @@ mod tests {
         // receipts serialize as before.
         let saved = serde_json::to_value(TurnInfo {
             stopped: true,
+            stop_reason: Some(crate::agent::StopReason::HabitTimeout),
             ..Default::default()
         })
         .unwrap();
         assert_eq!(saved["stopped"], true);
-        assert!(serde_json::from_value::<TurnInfo>(saved).unwrap().stopped);
+        assert_eq!(saved["stop_reason"], "habit-timeout");
+        let loaded = serde_json::from_value::<TurnInfo>(saved).unwrap();
+        assert!(loaded.stopped);
+        assert_eq!(
+            loaded.stop_reason,
+            Some(crate::agent::StopReason::HabitTimeout)
+        );
         assert!(serde_json::to_value(TurnInfo::default())
             .unwrap()
             .get("stopped")
             .is_none());
+        assert!(serde_json::to_value(TurnInfo::default())
+            .unwrap()
+            .get("stop_reason")
+            .is_none());
+        // Forward-compatible: unknown future stop reasons deserialize as Unknown.
+        let future: crate::agent::StopReason =
+            serde_json::from_value(serde_json::json!("future-source")).unwrap();
+        assert_eq!(future, crate::agent::StopReason::Unknown);
+        assert_eq!(future.report_phrase(), "it was stopped");
+
+        // Completion reports name the specific stop reason when available.
+        let reply = self::rows(&[("user", "Go"), ("assistant", "Partial")]);
+        for (reason, expected) in [
+            (
+                crate::agent::StopReason::Composer,
+                "it was stopped by the user",
+            ),
+            (
+                crate::agent::StopReason::Escape,
+                "it was stopped by the user",
+            ),
+            (
+                crate::agent::StopReason::Resources,
+                "it was stopped from the resource panel",
+            ),
+            (
+                crate::agent::StopReason::Phone,
+                "it was stopped from a paired phone",
+            ),
+            (
+                crate::agent::StopReason::Agent,
+                "it was stopped by another agent",
+            ),
+            (
+                crate::agent::StopReason::HabitTimeout,
+                "it was stopped by a habit timeout",
+            ),
+            (
+                crate::agent::StopReason::Account,
+                "it was stopped because the provider account became unavailable",
+            ),
+            (
+                crate::agent::StopReason::ProviderSwitch,
+                "it was stopped for a provider switch",
+            ),
+            (
+                crate::agent::StopReason::ChatRemoved,
+                "it was stopped because the chat was archived or removed",
+            ),
+        ] {
+            let report = completion_report(&reply, TurnEnd::Stopped(Some(reason)), None, 12000);
+            assert!(
+                report.starts_with(&format!("(its latest turn did not finish: {expected}.")),
+                "unexpected report for {reason:?}: {report}"
+            );
+        }
+    }
+
+    #[test]
+    fn turn_has_outcome_gates_unstarted_turns_and_preserves_legacy_fallbacks() {
+        let cancelled = tool(ToolState::Cancelled);
+        let running = tool(ToolState::Running);
+        let completed = tool(ToolState::Completed);
+
+        assert!(!turn_has_outcome(&[], TurnEnd::Unknown));
+        assert!(!turn_has_outcome(
+            &rows(&[("user", "Go")]),
+            TurnEnd::Unknown
+        ));
+        assert!(!turn_has_outcome(
+            &rows(&[("user", "Go"), ("assistant", "  \n\t ")]),
+            TurnEnd::Unknown
+        ));
+
+        // Any turn receipt is authoritative, including a silent settled turn.
+        assert!(turn_has_outcome(&rows(&[("user", "Go")]), TurnEnd::Settled));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go")]),
+            TurnEnd::Stopped(None)
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go")]),
+            TurnEnd::Interrupted
+        ));
+
+        // Legacy/remote turns without receipts fall back to row-level evidence.
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("assistant", "Done")]),
+            TurnEnd::Unknown
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("error", "boom")]),
+            TurnEnd::Unknown
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("tool", cancelled.as_str())]),
+            TurnEnd::Unknown
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("tool", running.as_str())]),
+            TurnEnd::Unknown
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("tool", completed.as_str())]),
+            TurnEnd::Unknown
+        ));
+    }
+
+    #[test]
+    fn launch_failure_report_formats_reason_cleanly() {
+        assert_eq!(
+            launch_failure_report("Could not create worktree\ndetails"),
+            "(its turn could not start: Could not create worktree)"
+        );
+        assert_eq!(
+            launch_failure_report("   \n  "),
+            "(its turn could not start)"
+        );
     }
 
     /// Tools update their row in place, so a stopped tool can sit before the
@@ -803,7 +978,9 @@ mod tests {
         let failed = tool(ToolState::Failed);
         let waiting = "Waiting for the delegated results";
         let header = |how: &str| {
-            format!("(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{waiting}")
+            format!(
+                "(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{waiting}"
+            )
         };
         let before = |state: &str| rows(&[("user", "Go"), ("tool", state), ("assistant", waiting)]);
         assert_eq!(report(&before(&cancelled)), header("it was stopped."));
@@ -819,7 +996,7 @@ mod tests {
             "a tool the provider cancelled on its own, in a turn that settled"
         );
         assert_eq!(
-            completion_report(&before(&failed), TurnEnd::Stopped, None, 12000),
+            completion_report(&before(&failed), TurnEnd::Stopped(None), None, 12000),
             header("it was stopped.")
         );
     }
@@ -849,7 +1026,7 @@ mod tests {
             "of 21014 characters were cut. sessions.read {call} returns"
         )));
         // Unfinished turns keep their header within the same budget.
-        let unfinished = completion_report(&rows, TurnEnd::Stopped, Some(&call), 12000);
+        let unfinished = completion_report(&rows, TurnEnd::Stopped(None), Some(&call), 12000);
         assert_eq!(unfinished.chars().count(), 12000);
         assert!(unfinished.starts_with("(its latest turn did not finish: it was stopped."));
         assert!(unfinished.ends_with("THE CONCLUSION"));
@@ -1157,5 +1334,81 @@ mod tests {
         assert_eq!(local_clock(epoch_ms), clock_in(epoch_ms, &chrono::Local));
         // Out-of-range u64 falls back safely without panicking.
         assert_eq!(local_clock(u64::MAX).len(), 5);
+    }
+
+    #[test]
+    fn has_prose_matches_prose_non_empty_across_edge_cases() {
+        let cases: Vec<(&str, Vec<Row>, bool)> = vec![
+            ("empty slice", vec![], false),
+            (
+                "user and tool only",
+                rows(&[
+                    ("user", "Run checks"),
+                    ("tool", &tool(ToolState::Completed)),
+                    ("reasoning", "Thinking..."),
+                    ("error", "Failed"),
+                ]),
+                false,
+            ),
+            (
+                "whitespace and crlf only assistant rows",
+                vec![
+                    Row {
+                        role: "assistant".into(),
+                        text: "   \t  ".into(),
+                        first: true,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                    Row {
+                        role: "assistant".into(),
+                        text: "\r\n\r\n\r".into(),
+                        first: false,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                ],
+                false,
+            ),
+            (
+                "blank first chunk followed by non-blank continuation",
+                vec![
+                    Row {
+                        role: "assistant".into(),
+                        text: " \r\n ".into(),
+                        first: true,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                    Row {
+                        role: "assistant".into(),
+                        text: "Hello\r\nworld".into(),
+                        first: false,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                ],
+                true,
+            ),
+            (
+                "multi-row assistant prose with tools between messages",
+                rows(&[
+                    ("user", "Inspect"),
+                    ("assistant", "   "),
+                    ("tool", &tool(ToolState::Completed)),
+                    ("assistant", "Done.\r\n"),
+                ]),
+                true,
+            ),
+        ];
+
+        for (name, sample, expected) in cases {
+            assert_eq!(has_prose(&sample), expected, "has_prose failed for {name}");
+            assert_eq!(
+                has_prose(&sample),
+                !prose(&sample).is_empty(),
+                "has_prose diverged from !prose().is_empty() for {name}"
+            );
+        }
     }
 }

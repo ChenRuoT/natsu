@@ -20,20 +20,121 @@ struct MarkerHit {
     message: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum DirtyLayout {
+    Clean,
+    Rows(Range<usize>),
+    Full,
+}
+
+#[derive(Clone, Copy)]
+struct FontWidthBounds {
+    font_size: f32,
+    ascii: f32,
+    tab: f32,
+    wide: f32,
+}
+
+struct CodeSnapshot {
+    offsets: Arc<Vec<usize>>,
+    folded: Arc<Vec<crate::editor_analysis::Fold>>,
+    analysis: Arc<Analysis>,
+    search_matches: Arc<Vec<Range<usize>>>,
+    diff: bool,
+}
+
+impl CodeSnapshot {
+    fn fold_at(&self, row: usize) -> Option<&crate::editor_analysis::Fold> {
+        fold_at_row(&self.offsets, &self.folded, row)
+    }
+    fn display_offset(&self, row: usize, at: usize) -> usize {
+        display_offset_for_row(&self.offsets, &self.folded, row, at)
+    }
+    fn source_end(&self, row: usize, len: usize) -> usize {
+        source_end_for_row(&self.offsets, &self.folded, row, len)
+    }
+    fn gutter(&self) -> f32 {
+        gutter_width(self.offsets.len(), self.diff)
+    }
+}
+
+fn row_for_offset(offsets: &[usize], offset: usize) -> usize {
+    offsets
+        .partition_point(|start| *start <= offset)
+        .saturating_sub(1)
+}
+
+fn fold_at_row<'a>(
+    offsets: &[usize],
+    folded: &'a [crate::editor_analysis::Fold],
+    row: usize,
+) -> Option<&'a crate::editor_analysis::Fold> {
+    if folded.is_empty() {
+        return None;
+    }
+    let start = offsets[row];
+    let end = offsets.get(row + 1).copied().unwrap_or(usize::MAX);
+    let idx = folded.partition_point(|f| f.from < start);
+    folded.get(idx).filter(|f| f.from < end)
+}
+
+fn display_offset_for_row(
+    offsets: &[usize],
+    folded: &[crate::editor_analysis::Fold],
+    row: usize,
+    at: usize,
+) -> usize {
+    let start = offsets[row];
+    if let Some(f) = fold_at_row(offsets, folded, row) {
+        if at >= f.to {
+            return f.from - start + "…".len() + at - f.to;
+        }
+        if at > f.from {
+            return f.from - start;
+        }
+    }
+    at.saturating_sub(start)
+}
+
+fn source_end_for_row(
+    offsets: &[usize],
+    folded: &[crate::editor_analysis::Fold],
+    row: usize,
+    len: usize,
+) -> usize {
+    let row = fold_at_row(offsets, folded, row).map_or(row, |f| row_for_offset(offsets, f.to));
+    offsets.get(row + 1).map_or(len, |s| s - 1)
+}
+
+fn gutter_width(line_count: usize, diff: bool) -> f32 {
+    let digits = line_count.to_string().len() as f32;
+    if diff {
+        4. + 12. + digits * 7.5 + 5. + 16. + 1. + 6.
+    } else {
+        4. + (digits * 7.5 + 12.).max(36.) + 12. + 1. + 6.
+    }
+}
+
 pub(super) struct Code {
     hovered_change: Option<usize>,
     can_stage: bool,
     suppress_completion: bool,
     diff: bool,
     deleted_rows: Vec<(f32, f32, String, usize, Vec<crate::editor_analysis::Token>)>,
+    deleted_sources: Vec<(usize, usize)>,
+    deleted_height_cache: std::collections::HashMap<String, Vec<f32>>,
+    deleted_dirty: bool,
     path: String,
     completions: Vec<crate::editor_analysis::Completion>,
     completion_index: usize,
     completion_task: Option<Task<()>>,
     completion_source: Option<(SharedString, usize)>,
-    folded: Vec<crate::editor_analysis::Fold>,
-    search_matches: Vec<Range<usize>>,
-    offsets: Vec<usize>,
+    folded: Arc<Vec<crate::editor_analysis::Fold>>,
+    search_matches: Arc<Vec<Range<usize>>>,
+    offsets: Arc<Vec<usize>>,
+    row_heights: Vec<f32>,
+    dirty: DirtyLayout,
+    width_bounds: Option<FontWidthBounds>,
     visible: Vec<(usize, WrappedLine)>,
     reveal: bool,
     max_width: Pixels,
@@ -41,7 +142,7 @@ pub(super) struct Code {
     redo: Vec<(SharedString, Range<usize>)>,
     wrap: bool,
     layout_width: Option<Pixels>,
-    tops: Vec<f32>,
+    tops: Arc<Vec<f32>>,
     analysis: Arc<Analysis>,
     /// The buffer as of the last change, which `analysis` offsets follow.
     text: SharedString,
@@ -51,6 +152,10 @@ pub(super) struct Code {
     markers: Vec<MarkerHit>,
     hovered_marker: Option<usize>,
     affinity: Cell<Option<(usize, bool)>>,
+    #[cfg(test)]
+    layout_shape_calls: Cell<usize>,
+    #[cfg(test)]
+    full_layout_passes: Cell<usize>,
 }
 impl Code {
     fn new() -> Self {
@@ -60,14 +165,20 @@ impl Code {
             suppress_completion: false,
             diff: false,
             deleted_rows: Vec::new(),
+            deleted_sources: Vec::new(),
+            deleted_height_cache: std::collections::HashMap::new(),
+            deleted_dirty: true,
             path: String::new(),
             completions: Vec::new(),
             completion_index: 0,
             completion_task: None,
             completion_source: None,
-            folded: Vec::new(),
-            search_matches: Vec::new(),
-            offsets: vec![0],
+            folded: Arc::new(Vec::new()),
+            search_matches: Arc::new(Vec::new()),
+            offsets: Arc::new(vec![0]),
+            row_heights: vec![20.],
+            dirty: DirtyLayout::Full,
+            width_bounds: None,
             visible: Vec::new(),
             reveal: true,
             max_width: px(0.),
@@ -75,7 +186,7 @@ impl Code {
             redo: Vec::new(),
             wrap: true,
             layout_width: None,
-            tops: vec![TOP_PADDING, TOP_PADDING + 20.],
+            tops: Arc::new(vec![TOP_PADDING, TOP_PADDING + 20.]),
             analysis: Arc::new(Analysis::default()),
             text: SharedString::default(),
             rail: None,
@@ -84,39 +195,67 @@ impl Code {
             markers: Vec::new(),
             hovered_marker: None,
             affinity: Cell::new(None),
+            #[cfg(test)]
+            layout_shape_calls: Cell::new(0),
+            #[cfg(test)]
+            full_layout_passes: Cell::new(0),
         }
     }
+    fn snapshot(&self) -> CodeSnapshot {
+        CodeSnapshot {
+            offsets: Arc::clone(&self.offsets),
+            folded: Arc::clone(&self.folded),
+            analysis: Arc::clone(&self.analysis),
+            search_matches: Arc::clone(&self.search_matches),
+            diff: self.diff,
+        }
+    }
+    fn mark_dirty_full(&mut self) {
+        self.dirty = DirtyLayout::Full;
+        if self.diff {
+            self.deleted_dirty = true;
+        }
+    }
+    fn mark_dirty_rows(&mut self, range: Range<usize>) {
+        if range.is_empty() {
+            return;
+        }
+        self.dirty = match &self.dirty {
+            DirtyLayout::Full => DirtyLayout::Full,
+            DirtyLayout::Clean => DirtyLayout::Rows(range),
+            DirtyLayout::Rows(prev) => {
+                DirtyLayout::Rows(prev.start.min(range.start)..prev.end.max(range.end))
+            }
+        };
+    }
     fn row(&self, offset: usize) -> usize {
-        self.offsets
-            .partition_point(|start| *start <= offset)
-            .saturating_sub(1)
+        row_for_offset(&self.offsets, offset)
     }
     fn fold_at(&self, row: usize) -> Option<&crate::editor_analysis::Fold> {
-        self.folded.iter().find(|f| self.row(f.from) == row)
+        fold_at_row(&self.offsets, &self.folded, row)
     }
     fn hidden(&self, row: usize) -> bool {
-        self.folded
-            .iter()
-            .any(|f| row > self.row(f.from) && row <= self.row(f.to))
+        if self.folded.is_empty() {
+            return false;
+        }
+        let start = self.offsets[row];
+        let idx = self.folded.partition_point(|f| f.from < start);
+        self.folded[..idx].iter().rev().any(|f| start <= f.to)
     }
     fn display_row(&self, at: usize) -> usize {
         let row = self.row(at);
-        self.folded
+        if self.folded.is_empty() {
+            return row;
+        }
+        let start = self.offsets[row];
+        let idx = self.folded.partition_point(|f| f.from < start);
+        self.folded[..idx]
             .iter()
-            .find(|f| row > self.row(f.from) && row <= self.row(f.to))
+            .find(|f| start <= f.to)
             .map_or(row, |f| self.row(f.from))
     }
     fn display_offset(&self, row: usize, at: usize) -> usize {
-        let start = self.offsets[row];
-        if let Some(f) = self.fold_at(row) {
-            if at >= f.to {
-                return f.from - start + "…".len() + at - f.to;
-            }
-            if at > f.from {
-                return f.from - start;
-            }
-        }
-        at.saturating_sub(start)
+        display_offset_for_row(&self.offsets, &self.folded, row, at)
     }
     fn source_offset(&self, row: usize, at: usize) -> usize {
         let start = self.offsets[row];
@@ -129,16 +268,10 @@ impl Code {
         start + at
     }
     fn source_end(&self, row: usize, len: usize) -> usize {
-        let row = self.fold_at(row).map_or(row, |f| self.row(f.to));
-        self.offsets.get(row + 1).map_or(len, |s| s - 1)
+        source_end_for_row(&self.offsets, &self.folded, row, len)
     }
     fn gutter(&self) -> f32 {
-        let digits = self.offsets.len().to_string().len() as f32;
-        if self.diff {
-            4. + 12. + digits * 7.5 + 5. + 16. + 1. + 6.
-        } else {
-            4. + (digits * 7.5 + 12.).max(36.) + 12. + 1. + 6.
-        }
+        gutter_width(self.offsets.len(), self.diff)
     }
     fn top(&self, row: usize, line_height: f32) -> f32 {
         self.tops
@@ -179,6 +312,13 @@ impl Input {
         {
             code.diff = diff;
             code.layout_width = None;
+            code.dirty = DirtyLayout::Full;
+            code.deleted_dirty = true;
+            if !diff {
+                code.deleted_rows.clear();
+                code.deleted_sources.clear();
+                code.deleted_height_cache.clear();
+            }
         }
     }
     pub(crate) fn set_editor_path(&mut self, path: String) {
@@ -211,7 +351,7 @@ impl Input {
         let at = range.start + cursor.min(text.len());
         self.selection = at..at;
         self.reversed = false;
-        self.code_changed();
+        self.code_edited(range, text);
         if let Some(code) = &mut self.code {
             code.suppress_completion = true;
         }
@@ -220,23 +360,42 @@ impl Input {
     }
     pub(super) fn unfold_range(&mut self, range: &Range<usize>) {
         if let Some(code) = &mut self.code {
-            let before = code.folded.len();
-            code.folded.retain(|f| {
-                !(range.start > f.from && range.start < f.to
-                    || range.end > f.from && range.end < f.to)
+            if code.folded.is_empty() {
+                return;
+            }
+            let mut dirty_range: Option<Range<usize>> = None;
+            let offsets = Arc::clone(&code.offsets);
+            Arc::make_mut(&mut code.folded).retain(|f| {
+                let keep = !(range.start > f.from && range.start < f.to
+                    || range.end > f.from && range.end < f.to);
+                if !keep {
+                    let from_row = row_for_offset(&offsets, f.from);
+                    let to_row = row_for_offset(&offsets, f.to) + 1;
+                    dirty_range = Some(match dirty_range.take() {
+                        Some(prev) => prev.start.min(from_row)..prev.end.max(to_row),
+                        None => from_row..to_row,
+                    });
+                }
+                keep
             });
-            if code.folded.len() != before {
-                code.layout_width = None;
+            if let Some(dirty_range) = dirty_range {
+                code.mark_dirty_rows(dirty_range);
+                if code.diff {
+                    code.deleted_dirty = true;
+                }
             }
         }
     }
     pub(crate) fn set_search_matches(
         &mut self,
-        matches: Vec<Range<usize>>,
+        mut matches: Vec<Range<usize>>,
         cx: &mut Context<Self>,
     ) {
         if let Some(code) = &mut self.code {
-            code.search_matches = matches;
+            if !matches.is_sorted_by_key(|r| r.start) {
+                matches.sort_by_key(|r| r.start);
+            }
+            code.search_matches = Arc::new(matches);
         }
         cx.notify();
     }
@@ -494,21 +653,38 @@ impl Input {
         let Some(code) = &mut self.code else {
             return;
         };
-        if let Some(n) = code.folded.iter().position(|f| code.row(f.from) == row) {
-            code.folded.remove(n);
-        } else if let Some(fold) = code
-            .analysis
-            .folds
-            .iter()
-            .find(|f| code.row(f.from) == row)
-            .cloned()
-        {
-            if self.selection.end > fold.from && self.selection.start < fold.to {
-                self.selection = fold.from..fold.from;
+        let affected = if let Some(n) = code.folded.iter().position(|f| code.row(f.from) == row) {
+            let fold = Arc::make_mut(&mut code.folded).remove(n);
+            Some(code.row(fold.from)..code.row(fold.to) + 1)
+        } else {
+            let start = code.offsets[row];
+            let end = code.offsets.get(row + 1).copied().unwrap_or(usize::MAX);
+            let idx = code.analysis.folds.partition_point(|f| f.from < start);
+            if let Some(fold) = code
+                .analysis
+                .folds
+                .get(idx)
+                .filter(|f| f.from < end)
+                .cloned()
+            {
+                if self.selection.end > fold.from && self.selection.start < fold.to {
+                    self.selection = fold.from..fold.from;
+                }
+                let range = code.row(fold.from)..code.row(fold.to) + 1;
+                let folded = Arc::make_mut(&mut code.folded);
+                let insert_at = folded.partition_point(|f| f.from < fold.from);
+                folded.insert(insert_at, fold);
+                Some(range)
+            } else {
+                None
             }
-            code.folded.push(fold);
+        };
+        if let Some(range) = affected {
+            code.mark_dirty_rows(range);
+            if code.diff {
+                code.deleted_dirty = true;
+            }
         }
-        code.layout_width = None;
         cx.notify();
     }
     pub(super) fn fold(&mut self, _: &FoldCode, _: &mut Window, cx: &mut Context<Self>) {
@@ -517,7 +693,7 @@ impl Input {
             return;
         };
         let row = code.row(self.cursor());
-        if !code.folded.iter().any(|f| code.row(f.from) == row) {
+        if code.fold_at(row).is_none() {
             self.toggle_fold_row(row, cx);
         }
     }
@@ -536,10 +712,10 @@ impl Input {
             cx.propagate();
             return;
         };
-        code.folded = code.analysis.folds.clone();
-        code.folded.sort_by_key(|f| f.from);
+        let mut next = code.analysis.folds.clone();
+        next.sort_by_key(|f| f.from);
         let mut end = 0;
-        code.folded.retain(|f| {
+        next.retain(|f| {
             if f.from < end {
                 false
             } else {
@@ -547,14 +723,19 @@ impl Input {
                 true
             }
         });
-        code.layout_width = None;
+        if *code.folded != next {
+            code.folded = Arc::new(next);
+            code.mark_dirty_full();
+        }
         self.selection = 0..0;
         cx.notify();
     }
     pub(super) fn unfold_all(&mut self, _: &UnfoldAll, _: &mut Window, cx: &mut Context<Self>) {
         if let Some(code) = &mut self.code {
-            code.folded.clear();
-            code.layout_width = None;
+            if !code.folded.is_empty() {
+                Arc::make_mut(&mut code.folded).clear();
+                code.mark_dirty_full();
+            }
             cx.notify();
         }
     }
@@ -590,6 +771,9 @@ impl Input {
         {
             code.wrap = wrap;
             code.layout_width = None;
+            code.dirty = DirtyLayout::Full;
+            code.deleted_dirty = true;
+            code.deleted_height_cache.clear();
             code.reveal = true;
             if wrap {
                 self.scroll_x = px(0.);
@@ -597,11 +781,42 @@ impl Input {
             cx.notify();
         }
     }
-    pub(crate) fn set_editor_analysis(&mut self, analysis: Analysis, cx: &mut Context<Self>) {
+    pub(crate) fn set_editor_analysis(&mut self, mut analysis: Analysis, cx: &mut Context<Self>) {
         if let Some(code) = &mut self.code {
-            code.folded.retain(|fold| analysis.folds.contains(fold));
+            if !analysis.folds.is_sorted_by_key(|f| f.from) {
+                analysis.folds.sort_by_key(|f| f.from);
+            }
+            if !analysis.changes.is_sorted_by_key(|c| c.from) {
+                analysis.changes.sort_by_key(|c| c.from);
+            }
+            let mut folded_dirty: Option<Range<usize>> = None;
+            if !code.folded.is_empty() {
+                let offsets = Arc::clone(&code.offsets);
+                Arc::make_mut(&mut code.folded).retain(|fold| {
+                    let keep = analysis.folds.contains(fold);
+                    if !keep {
+                        let from_row = row_for_offset(&offsets, fold.from);
+                        let to_row = row_for_offset(&offsets, fold.to) + 1;
+                        folded_dirty = Some(match folded_dirty.take() {
+                            Some(prev) => prev.start.min(from_row)..prev.end.max(to_row),
+                            None => from_row..to_row,
+                        });
+                    }
+                    keep
+                });
+            }
+            let changes_changed =
+                code.diff && !deletion_changes_equal(&code.analysis.changes, &analysis.changes);
             code.analysis = Arc::new(analysis);
-            code.layout_width = None;
+            if let Some(range) = folded_dirty {
+                code.mark_dirty_rows(range);
+                if code.diff {
+                    code.deleted_dirty = true;
+                }
+            }
+            if changes_changed {
+                code.deleted_dirty = true;
+            }
             cx.notify();
         }
     }
@@ -677,21 +892,33 @@ impl Input {
     }
     pub(super) fn map_code_folds(&mut self, range: &Range<usize>, inserted: usize) {
         if let Some(code) = &mut self.code {
-            code.folded.retain_mut(|f| {
+            if code.folded.is_empty() {
+                return;
+            }
+            let mut removed = false;
+            Arc::make_mut(&mut code.folded).retain_mut(|f| {
                 if range.end <= f.from {
                     f.from = f.from + inserted - range.len();
                     f.to = f.to + inserted - range.len();
                     true
+                } else if range.start >= f.to {
+                    true
                 } else {
-                    range.start >= f.to
+                    removed = true;
+                    false
                 }
             });
+            if removed {
+                code.mark_dirty_full();
+            }
         }
     }
     pub(super) fn clear_folds(&mut self) {
-        if let Some(code) = &mut self.code {
-            code.folded.clear();
-            code.layout_width = None;
+        if let Some(code) = &mut self.code
+            && !code.folded.is_empty()
+        {
+            Arc::make_mut(&mut code.folded).clear();
+            code.mark_dirty_full();
         }
     }
     pub(super) fn folded_boundary(&self, at: usize, backwards: bool) -> Option<usize> {
@@ -711,22 +938,125 @@ impl Input {
             code.completion_task = None;
             code.completion_source = None;
             code.deleted_rows.clear();
+            code.deleted_sources.clear();
+            code.deleted_dirty = true;
             code.hovered_change = None;
-            code.offsets = std::iter::once(0)
+            let offsets: Vec<usize> = std::iter::once(0)
                 .chain(self.content.match_indices('\n').map(|(at, _)| at + 1))
                 .collect();
+            let count = offsets.len();
+            code.offsets = Arc::new(offsets);
+            code.row_heights = vec![self.line_height; count];
             code.visible.clear();
             code.reveal = true;
             code.max_width = px(0.);
             code.layout_width = None;
-            code.tops = (0..=code.offsets.len())
-                .map(|row| TOP_PADDING + row as f32 * self.line_height)
-                .collect();
+            code.dirty = DirtyLayout::Full;
+            code.tops = Arc::new(
+                (0..=count)
+                    .map(|row| TOP_PADDING + row as f32 * self.line_height)
+                    .collect(),
+            );
             // Carry the last results through the edit until fresh analysis
             // lands; clearing them would flash the whole buffer uncoloured.
             let previous = std::mem::replace(&mut code.text, self.content.clone());
             if let Some(edit) = crate::editor_analysis::Edit::between(&previous, &self.content) {
                 code.analysis = Arc::new(code.analysis.remapped(edit));
+            }
+            code.markers.clear();
+            code.affinity.set(None);
+        }
+    }
+    pub(super) fn code_edited(&mut self, range: Range<usize>, inserted: &str) {
+        if let Some(code) = &mut self.code {
+            code.completions.clear();
+            code.completion_task = None;
+            code.completion_source = None;
+            code.hovered_change = None;
+            // Formatting and Emmet replace the whole document. Only the text
+            // that differs is dirty; the rest keeps its rows and highlighting.
+            let (range, inserted) = match code.text.get(range.clone()) {
+                Some(old) => match crate::editor_analysis::Edit::between(old, inserted) {
+                    Some(edit) => (
+                        range.start + edit.start..range.start + edit.old_end,
+                        &inserted[edit.start..edit.new_end],
+                    ),
+                    None => (range.start..range.start, ""),
+                },
+                None => (range, inserted),
+            };
+            let start_row = code.row(range.start);
+            let end_row = code.row(range.end);
+            let display_start = code.display_row(range.start);
+            let removed_rows = end_row - start_row;
+            let new_line_starts: Vec<usize> = inserted
+                .match_indices('\n')
+                .map(|(at, _)| range.start + at + 1)
+                .collect();
+            let added_rows = new_line_starts.len();
+            let row_delta = added_rows as isize - removed_rows as isize;
+            let byte_delta = inserted.len() as isize - range.len() as isize;
+            {
+                let offsets = Arc::make_mut(&mut code.offsets);
+                if added_rows != 0 || removed_rows != 0 {
+                    offsets.splice((start_row + 1)..(end_row + 1), new_line_starts);
+                }
+                if byte_delta != 0 {
+                    let tail = start_row + 1 + added_rows;
+                    for offset in &mut offsets[tail..] {
+                        *offset = (*offset as isize + byte_delta) as usize;
+                    }
+                }
+            }
+            if added_rows != 0 || removed_rows != 0 {
+                code.row_heights.splice(
+                    (start_row + 1)..(end_row + 1),
+                    std::iter::repeat_n(self.line_height, added_rows),
+                );
+                let tops = Arc::make_mut(&mut code.tops);
+                let base_top = tops[start_row];
+                let old_after = tops[end_row + 1];
+                let new_after = base_top + (added_rows + 1) as f32 * self.line_height;
+                let dy = new_after - old_after;
+                tops.splice(
+                    (start_row + 1)..(end_row + 1),
+                    (1..=added_rows).map(|k| base_top + k as f32 * self.line_height),
+                );
+                if dy != 0. {
+                    for top in &mut tops[(start_row + added_rows + 1)..] {
+                        *top += dy;
+                    }
+                }
+            }
+            let dirty_start = display_start.min(start_row);
+            let dirty_end = start_row + added_rows + 1;
+            code.dirty = match &code.dirty {
+                DirtyLayout::Full => DirtyLayout::Full,
+                DirtyLayout::Clean => DirtyLayout::Rows(dirty_start..dirty_end),
+                DirtyLayout::Rows(prev) => {
+                    let mapped_start = prev.start.min(dirty_start);
+                    let mapped_end = if prev.end <= end_row + 1 {
+                        dirty_end
+                    } else {
+                        ((prev.end as isize + row_delta) as usize).max(dirty_end)
+                    };
+                    DirtyLayout::Rows(mapped_start..mapped_end)
+                }
+            };
+            code.visible.clear();
+            code.reveal = true;
+            code.max_width = px(0.);
+            code.text = self.content.clone();
+            if range.start != range.end || !inserted.is_empty() {
+                let edit = crate::editor_analysis::Edit {
+                    start: range.start,
+                    old_end: range.end,
+                    new_end: range.start + inserted.len(),
+                };
+                code.analysis = Arc::new(code.analysis.remapped(edit));
+                if code.diff && !code.analysis.changes.is_empty() {
+                    code.deleted_dirty = true;
+                }
             }
             code.markers.clear();
             code.affinity.set(None);
@@ -1343,6 +1673,180 @@ impl IntoElement for CodeElement {
         self
     }
 }
+fn deletion_changes_equal(
+    a: &[crate::editor_analysis::Change],
+    b: &[crate::editor_analysis::Change],
+) -> bool {
+    // `deleted_sources` refers to changes by index, so an added block that
+    // shifts a deletion counts as a difference too.
+    let mut ia = a.iter().enumerate().filter(|(_, c)| c.kind != "add");
+    let mut ib = b.iter().enumerate().filter(|(_, c)| c.kind != "add");
+    loop {
+        match (ia.next(), ib.next()) {
+            (None, None) => return true,
+            (Some((ix, x)), Some((iy, y))) => {
+                if ix != iy
+                    || x.from != y.from
+                    || x.to != y.to
+                    || x.old_line != y.old_line
+                    || x.original != y.original
+                {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+}
+
+fn font_width_bounds(font_size: f32, w: &mut Window) -> FontWidthBounds {
+    let measure = |sample: &'static str, w: &mut Window| -> f32 {
+        w.text_system()
+            .shape_line(
+                sample.into(),
+                px(font_size),
+                &[TextRun {
+                    len: sample.len(),
+                    font: gpui::font(crate::fonts::mono()),
+                    color: crate::theme::content(1.),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                }],
+                None,
+            )
+            .width
+            .as_f32()
+    };
+    let ascii = measure("M", w).max(1.);
+    let tab = measure("\t", w).max(ascii * 8.);
+    let wide = measure("漢", w).max(measure("🙂", w)).max(ascii * 2.2);
+    FontWidthBounds {
+        font_size,
+        ascii,
+        tab,
+        wide,
+    }
+}
+
+fn line_width_upper_bound(text: &str, bounds: FontWidthBounds) -> f32 {
+    if text.is_ascii() {
+        let tabs = text.bytes().filter(|&b| b == b'\t').count();
+        (text.len() - tabs) as f32 * bounds.ascii + tabs as f32 * bounds.tab
+    } else {
+        let mut total = 0.0_f32;
+        for ch in text.chars() {
+            total += if ch == '\t' {
+                bounds.tab
+            } else if ch.is_ascii() {
+                bounds.ascii
+            } else {
+                bounds.wide
+            };
+        }
+        total
+    }
+}
+
+#[derive(Clone, Copy)]
+struct LayoutMeasure {
+    wrap: bool,
+    width: Pixels,
+    font_size: f32,
+    line_height: f32,
+    bounds: FontWidthBounds,
+}
+
+fn measure_text_height(
+    text: &str,
+    measure: LayoutMeasure,
+    w: &mut Window,
+    #[cfg(test)] shape_counter: &Cell<usize>,
+) -> f32 {
+    if !measure.wrap || line_width_upper_bound(text, measure.bounds) <= measure.width.as_f32() {
+        return measure.line_height;
+    }
+    #[cfg(test)]
+    shape_counter.set(shape_counter.get() + 1);
+    plain_line(
+        text,
+        Some(measure.width),
+        measure.font_size,
+        w,
+        crate::theme::content(1.),
+    )
+    .size(px(measure.line_height))
+    .height
+    .as_f32()
+}
+
+fn measure_row_height(
+    content: &str,
+    code: &Code,
+    row: usize,
+    measure: LayoutMeasure,
+    w: &mut Window,
+) -> f32 {
+    if code.hidden(row) {
+        return 0.;
+    }
+    let start = code.offsets[row];
+    if let Some(fold) = code.fold_at(row) {
+        let end = code.source_end(row, content.len());
+        let prefix = &content[start..fold.from];
+        let suffix = &content[fold.to..end];
+        if !measure.wrap
+            || line_width_upper_bound(prefix, measure.bounds)
+                + measure.bounds.wide
+                + line_width_upper_bound(suffix, measure.bounds)
+                <= measure.width.as_f32()
+        {
+            return measure.line_height;
+        }
+        let folded = format!("{prefix}…{suffix}");
+        #[cfg(test)]
+        code.layout_shape_calls
+            .set(code.layout_shape_calls.get() + 1);
+        return plain_line(
+            &folded,
+            Some(measure.width),
+            measure.font_size,
+            w,
+            crate::theme::content(1.),
+        )
+        .size(px(measure.line_height))
+        .height
+        .as_f32();
+    }
+    let end = code.offsets.get(row + 1).map_or(content.len(), |n| n - 1);
+    let text = &content[start..end];
+    measure_text_height(
+        text,
+        measure,
+        w,
+        #[cfg(test)]
+        &code.layout_shape_calls,
+    )
+}
+
+fn slice_change_tokens(
+    tokens: &[crate::editor_analysis::Token],
+    offset: usize,
+    len: usize,
+) -> Vec<crate::editor_analysis::Token> {
+    let end = offset + len;
+    let first = tokens.partition_point(|t| t.to <= offset);
+    tokens[first..]
+        .iter()
+        .take_while(|t| t.from < end)
+        .map(|t| crate::editor_analysis::Token {
+            from: t.from.saturating_sub(offset),
+            to: t.to.min(end) - offset,
+            kind: t.kind.clone(),
+        })
+        .collect()
+}
+
 fn plain_line(
     text: &str,
     width: Option<Pixels>,
@@ -1604,110 +2108,213 @@ impl Element for CodeElement {
         w: &mut Window,
         cx: &mut App,
     ) -> CodePaint {
-        // Measure wrapped block heights only when the document or pane width
-        // changes. Short lines use a conservative UTF-8 byte-width bound;
-        // offscreen lines do not retain glyph runs.
+        // Measure wrapped block heights incrementally for dirty rows, or
+        // across the document when pane width, gutter width, or wrap changes.
+        // Short lines use a conservative column-width bound; offscreen lines
+        // use lightweight plain-text shaping and do not retain glyph runs.
         self.input.update(cx, |i, _| {
-            let code = i.code.as_ref().unwrap();
-            let gutter = px(code.gutter());
+            let gutter = px(i.code.as_ref().unwrap().gutter());
             let width = (bounds.size.width - gutter - px(WIDTH + 12.)).max(px(1.));
-            if code.layout_width != Some(width) {
-                let mut tops = Vec::with_capacity(code.offsets.len() + 1);
+            let (width_changed, need_full, dirty_rows, need_deleted) = {
+                let code = i.code.as_ref().unwrap();
+                let width_changed = code.layout_width != Some(width);
+                let need_full = width_changed || matches!(code.dirty, DirtyLayout::Full);
+                let dirty_rows = match &code.dirty {
+                    DirtyLayout::Rows(range) if !need_full => Some(range.clone()),
+                    _ => None,
+                };
+                let need_deleted = code.diff && (width_changed || code.deleted_dirty || need_full);
+                (width_changed, need_full, dirty_rows, need_deleted)
+            };
+            if !need_full && dirty_rows.is_none() && !need_deleted {
+                return;
+            }
+            let width_bounds = {
+                let code = i.code.as_mut().unwrap();
+                if width_changed {
+                    code.deleted_height_cache.clear();
+                }
+                match code.width_bounds {
+                    Some(cached) if cached.font_size == i.font_size => cached,
+                    _ => {
+                        let computed = font_width_bounds(i.font_size, w);
+                        code.width_bounds = Some(computed);
+                        computed
+                    }
+                }
+            };
+            let row_count = i.code.as_ref().unwrap().offsets.len();
+            let measure = LayoutMeasure {
+                wrap: i.code.as_ref().unwrap().wrap,
+                width,
+                font_size: i.font_size,
+                line_height: i.line_height,
+                bounds: width_bounds,
+            };
+            if need_full {
+                #[cfg(test)]
+                {
+                    let code = i.code.as_ref().unwrap();
+                    code.full_layout_passes
+                        .set(code.full_layout_passes.get() + 1);
+                }
+                let mut heights = Vec::with_capacity(row_count);
+                {
+                    let code = i.code.as_ref().unwrap();
+                    for row in 0..row_count {
+                        heights.push(measure_row_height(&i.content, code, row, measure, w));
+                    }
+                }
+                let code = i.code.as_mut().unwrap();
+                code.row_heights = heights;
+            } else if let Some(range) = &dirty_rows {
+                let start = range.start.min(row_count);
+                let end = range.end.min(row_count);
+                let mut updated = Vec::with_capacity(end.saturating_sub(start));
+                {
+                    let code = i.code.as_ref().unwrap();
+                    for row in start..end {
+                        updated.push(measure_row_height(&i.content, code, row, measure, w));
+                    }
+                }
+                let code = i.code.as_mut().unwrap();
+                for (offset, height) in updated.into_iter().enumerate() {
+                    code.row_heights[start + offset] = height;
+                }
+            }
+            let diff = i.code.as_ref().unwrap().diff;
+            if diff {
+                let code = i.code.as_mut().unwrap();
+                let mut tops = Vec::with_capacity(row_count + 1);
                 let mut y = TOP_PADDING;
                 let mut deleted_rows = Vec::new();
+                let mut deleted_sources = Vec::new();
+                let mut next_cache = std::collections::HashMap::new();
                 let mut deletion_changes = code
                     .analysis
                     .changes
                     .iter()
-                    .filter(|c| c.kind != "add")
+                    .enumerate()
+                    .filter(|(_, c)| c.kind != "add")
                     .peekable();
-                let sample = w.text_system().shape_line(
-                    "M".into(),
-                    px(i.font_size),
-                    &[TextRun {
-                        len: 1,
-                        font: gpui::font(crate::fonts::mono()),
-                        color: crate::theme::content(1.),
-                        background_color: None,
-                        underline: None,
-                        strikethrough: None,
-                    }],
-                    None,
-                );
-                for row in 0..code.offsets.len() {
+                for row in 0..row_count {
                     while deletion_changes
                         .peek()
-                        .is_some_and(|c| code.row(c.from) < row)
+                        .is_some_and(|(_, c)| code.row(c.from) < row)
                     {
                         deletion_changes.next();
                     }
-                    if !code.hidden(row) && code.diff {
+                    if !code.hidden(row) {
                         while deletion_changes
                             .peek()
-                            .is_some_and(|c| code.row(c.from) == row)
+                            .is_some_and(|(_, c)| code.row(c.from) == row)
                         {
-                            let change = deletion_changes.next().unwrap();
-                            let mut offset = 0;
-                            for (n, text) in change
+                            let (change_idx, change) = deletion_changes.next().unwrap();
+                            let lines: Vec<&str> = change
                                 .original
                                 .strip_suffix('\n')
                                 .unwrap_or(&change.original)
                                 .split('\n')
-                                .enumerate()
+                                .collect();
+                            let cached_heights =
+                                if let Some(h) = code.deleted_height_cache.get(&change.original) {
+                                    h.clone()
+                                } else {
+                                    lines
+                                        .iter()
+                                        .map(|text| {
+                                            measure_text_height(
+                                                text,
+                                                measure,
+                                                w,
+                                                #[cfg(test)]
+                                                &code.layout_shape_calls,
+                                            )
+                                        })
+                                        .collect()
+                                };
+                            let mut offset = 0;
+                            for (n, (&text, &height)) in
+                                lines.iter().zip(&cached_heights).enumerate()
                             {
-                                let tokens: Vec<_> = change
-                                    .tokens
-                                    .iter()
-                                    .filter(|t| t.to > offset && t.from < offset + text.len())
-                                    .map(|t| crate::editor_analysis::Token {
-                                        from: t.from.saturating_sub(offset),
-                                        to: t.to.min(offset + text.len()) - offset,
-                                        kind: t.kind.clone(),
-                                    })
-                                    .collect();
-                                offset += text.len() + 1;
-                                let line = token_line(
-                                    text,
-                                    &tokens,
-                                    code.wrap.then_some(width),
-                                    i.font_size,
-                                    w,
-                                );
-                                let height = line.size(i.line_height()).height.as_f32();
                                 deleted_rows.push((
                                     y,
                                     height,
                                     text.to_owned(),
                                     change.old_line + n,
-                                    tokens,
+                                    Vec::new(),
                                 ));
+                                deleted_sources.push((change_idx, offset));
+                                offset += text.len() + 1;
                                 y += height;
                             }
+                            next_cache.insert(change.original.clone(), cached_heights);
                         }
                     }
                     tops.push(y);
-                    if code.hidden(row) {
-                        continue;
-                    }
-                    let start = code.offsets[row];
-                    let end = code.offsets.get(row + 1).map_or(i.content.len(), |n| n - 1);
-                    let text = &i.content[start..end];
-                    let short = !text.contains('\t') && sample.width * text.len() <= width;
-                    y += if !code.wrap || short {
-                        i.line_height
-                    } else {
-                        shape(i, row, Some(width), w)
-                            .size(i.line_height())
-                            .height
-                            .as_f32()
-                    };
+                    y += code.row_heights[row];
                 }
                 tops.push(y);
-                let code = i.code.as_mut().unwrap();
-                code.tops = tops;
+                code.tops = Arc::new(tops);
                 code.deleted_rows = deleted_rows;
-                code.layout_width = Some(width);
+                code.deleted_sources = deleted_sources;
+                code.deleted_height_cache = next_cache;
+            } else if need_full {
+                let code = i.code.as_mut().unwrap();
+                let mut tops = Vec::with_capacity(row_count + 1);
+                let mut y = TOP_PADDING;
+                for &height in &code.row_heights {
+                    tops.push(y);
+                    y += height;
+                }
+                tops.push(y);
+                code.tops = Arc::new(tops);
+                code.deleted_rows.clear();
+                code.deleted_sources.clear();
+            } else if let Some(range) = dirty_rows {
+                let code = i.code.as_mut().unwrap();
+                let start = range.start.min(row_count);
+                let end = range.end.min(row_count);
+                let mut y = if start == 0 {
+                    TOP_PADDING
+                } else {
+                    code.tops[start]
+                };
+                let mut changed = start == 0 && code.tops[0] != TOP_PADDING;
+                if !changed {
+                    for row in start..end {
+                        y += code.row_heights[row];
+                        if code.tops[row + 1] != y {
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+                if changed {
+                    let prev_after = code.tops[end];
+                    let tops = Arc::make_mut(&mut code.tops);
+                    let mut y = if start == 0 {
+                        tops[0] = TOP_PADDING;
+                        TOP_PADDING
+                    } else {
+                        tops[start]
+                    };
+                    for row in start..end {
+                        y += code.row_heights[row];
+                        tops[row + 1] = y;
+                    }
+                    if end < row_count && prev_after != y {
+                        for row in end..row_count {
+                            y += code.row_heights[row];
+                            tops[row + 1] = y;
+                        }
+                    }
+                }
             }
+            let code = i.code.as_mut().unwrap();
+            code.layout_width = Some(width);
+            code.dirty = DirtyLayout::Clean;
+            code.deleted_dirty = false;
         });
         let i = self.input.read(cx);
         let code = i.code.as_ref().unwrap();
@@ -1758,17 +2365,25 @@ impl Element for CodeElement {
             .filter(|row| !code.hidden(*row))
             .map(|row| (row, shape(i, row, wrap, w)))
             .collect();
-        let deleted = code
+        let view_top = scroll.y.as_f32();
+        let view_bottom = (scroll.y + bounds.size.height).as_f32();
+        let first_deleted = code
             .deleted_rows
+            .partition_point(|(top, height, _, _, _)| *top + *height < view_top);
+        let deleted = code.deleted_rows[first_deleted..]
             .iter()
-            .filter(|(top, height, _, _, _)| {
-                *top + *height >= scroll.y.as_f32()
-                    && *top < (scroll.y + bounds.size.height).as_f32()
-            })
-            .map(|(top, _, text, number, tokens)| {
+            .zip(&code.deleted_sources[first_deleted..])
+            .take_while(|((top, _, _, _, _), _)| *top < view_bottom)
+            .map(|((top, _, text, number, _), &(change_idx, offset))| {
+                let tokens = code
+                    .analysis
+                    .changes
+                    .get(change_idx)
+                    .map(|c| slice_change_tokens(&c.tokens, offset, text.len()))
+                    .unwrap_or_default();
                 (
                     *top,
-                    token_line(text, tokens, wrap, i.font_size, w),
+                    token_line(text, &tokens, wrap, i.font_size, w),
                     *number,
                 )
             })
@@ -1815,13 +2430,7 @@ impl Element for CodeElement {
         );
         let markers = paint_rail(i, rail, state.scroll.y, w, cx);
         let content_len = i.content.len();
-        let mut snapshot = Code::new();
-        snapshot.offsets = code.offsets.clone();
-        snapshot.tops = code.tops.clone();
-        snapshot.folded = code.folded.clone();
-        snapshot.analysis = code.analysis.clone();
-        snapshot.search_matches = code.search_matches.clone();
-        snapshot.diff = code.diff;
+        let snapshot = code.snapshot();
         let code = &snapshot;
         w.handle_input(
             &i.focus,
@@ -1871,13 +2480,21 @@ impl Element for CodeElement {
                         cx,
                     );
                 }
-                for ((row, line), top) in state.lines.iter().zip(&tops) {
-                    let start = code.offsets[*row];
-                    if code
-                        .analysis
+                let mut change_idx = starts.first().map_or(0, |&first_start| {
+                    code.analysis
                         .changes
+                        .partition_point(|c| c.to < first_start)
+                });
+                for (((_, line), &start), top) in state.lines.iter().zip(&starts).zip(&tops) {
+                    while change_idx < code.analysis.changes.len()
+                        && code.analysis.changes[change_idx].to < start
+                    {
+                        change_idx += 1;
+                    }
+                    if code.analysis.changes[change_idx..]
                         .iter()
-                        .any(|c| c.kind != "del" && start >= c.from && start <= c.to)
+                        .take_while(|c| c.from <= start)
+                        .any(|c| c.kind != "del" && start <= c.to)
                     {
                         let y = bounds.top() + px(*top) - state.scroll.y;
                         w.paint_quad(fill(
@@ -1900,23 +2517,22 @@ impl Element for CodeElement {
                     }
                 }
             }
-            for ((row, shaped), top) in state.lines.iter().zip(&tops) {
-                if code.analysis.folds.iter().any(|f| code.row(f.from) == *row) {
-                    let arrow: SharedString = if code.fold_at(*row).is_some() {
-                        "›"
-                    } else {
-                        "⌄"
-                    }
-                    .into();
+            for (((row, shaped), &start), top) in state.lines.iter().zip(&starts).zip(&tops) {
+                let line_end = code.offsets.get(*row + 1).copied().unwrap_or(usize::MAX);
+                let fold_idx = code.analysis.folds.partition_point(|f| f.from < start);
+                if code
+                    .analysis
+                    .folds
+                    .get(fold_idx)
+                    .is_some_and(|f| f.from < line_end)
+                {
+                    let is_folded = code.fold_at(*row).is_some();
+                    let arrow: SharedString = if is_folded { "›" } else { "⌄" }.into();
                     let arrow_line = w.text_system().shape_line(
                         arrow,
                         px(12.),
                         &[TextRun {
-                            len: if code.fold_at(*row).is_some() {
-                                "›".len()
-                            } else {
-                                "⌄".len()
-                            },
+                            len: if is_folded { "›".len() } else { "⌄".len() },
                             font: gpui::font(crate::fonts::mono()),
                             color: crate::theme::content(0.45),
                             background_color: None,
@@ -1987,7 +2603,8 @@ impl Element for CodeElement {
                 for (((row, line), &start), top) in state.lines.iter().zip(&starts).zip(&tops) {
                     let y = bounds.top() + px(*top) - state.scroll.y;
                     let x = state.text_bounds.left() - state.scroll.x;
-                    if cursor >= start && cursor <= code.source_end(*row, content_len) {
+                    let row_end = code.source_end(*row, content_len);
+                    if cursor >= start && cursor <= row_end {
                         w.paint_quad(fill(
                             Bounds::new(
                                 point(state.text_bounds.left(), y),
@@ -1996,20 +2613,26 @@ impl Element for CodeElement {
                             crate::theme::content(0.1),
                         ));
                     }
-                    for range in &code.search_matches {
-                        let a = code.display_offset(*row, range.start).min(line.len());
-                        let b = code.display_offset(*row, range.end).min(line.len());
-                        if a < b {
-                            let a = line_position(line, a, lh, false);
-                            let b = line.position_for_index(b, lh).unwrap_or_default();
-                            if a.y == b.y {
-                                w.paint_quad(fill(
-                                    Bounds::new(
-                                        point(x + a.x, y + a.y),
-                                        size((b.x - a.x).max(px(2.)), lh),
-                                    ),
-                                    rgb(0xe2c08d).opacity(0.46),
-                                ));
+                    if !code.search_matches.is_empty() {
+                        let first_match = code.search_matches.partition_point(|r| r.end <= start);
+                        for range in code.search_matches[first_match..]
+                            .iter()
+                            .take_while(|r| r.start < row_end)
+                        {
+                            let a = code.display_offset(*row, range.start).min(line.len());
+                            let b = code.display_offset(*row, range.end).min(line.len());
+                            if a < b {
+                                let a = line_position(line, a, lh, false);
+                                let b = line.position_for_index(b, lh).unwrap_or_default();
+                                if a.y == b.y {
+                                    w.paint_quad(fill(
+                                        Bounds::new(
+                                            point(x + a.x, y + a.y),
+                                            size((b.x - a.x).max(px(2.)), lh),
+                                        ),
+                                        rgb(0xe2c08d).opacity(0.46),
+                                    ));
+                                }
                             }
                         }
                     }
@@ -2408,6 +3031,471 @@ mod tests {
     fn document_limit() -> usize {
         natsu_core::files::document::MAX_LINE_BYTES + 1
     }
+
+    #[gpui::test]
+    fn incremental_layout_shapes_only_dirty_rows_and_matches_full_recompute_on_10k_lines(
+        cx: &mut TestAppContext,
+    ) {
+        let window = cx.update(|cx| {
+            bind(cx);
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(500.), px(300.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| cx.new(Input::editor),
+            )
+            .unwrap()
+        });
+        // 10,000 lines: 20% wrapped long lines, 20% Tab-indented short lines,
+        // 20% short Chinese lines, 40% normal short ASCII lines.
+        let mut text = String::with_capacity(600_000);
+        for n in 0..10_000 {
+            match n % 5 {
+                0 => text.push_str(&format!(
+                    "\t\tlet long_wrapped_line_{n} = \"{}\";\n",
+                    "word ".repeat(24)
+                )),
+                1 => text.push_str(&format!("\t\tif err != nil {{ return {n} }}\n")),
+                2 => text.push_str(&format!("中文短行测试第 {n} 行\n")),
+                _ => text.push_str(&format!("const value_{n} = {n};\n")),
+            }
+        }
+        window
+            .update(cx, |i, w, cx| {
+                w.focus(&i.focus, cx);
+                i.set_text(text.clone(), cx);
+                i.move_to(0, cx);
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+
+        let (base_passes, initial_shapes, offsets_ptr, tops_ptr, folded_ptr, search_ptr) = window
+            .update(cx, |i, _, cx| {
+                let code = i.code.as_ref().unwrap();
+                let passes = code.full_layout_passes.get();
+                assert!(passes >= 1);
+                // Only the ~2,000 wrapped lines should have been shaped;
+                // short Tab and short Chinese lines must hit the fast path.
+                let shapes = code.layout_shape_calls.get();
+                assert!(
+                    (1_900..=2_500).contains(&shapes),
+                    "expected ~2000 wrapped shapes on 10k lines, got {shapes}"
+                );
+                // Trigger a pure repaint frame (no edits) to verify zero O(N) cloning.
+                cx.notify();
+                (
+                    passes,
+                    shapes,
+                    Arc::as_ptr(&code.offsets),
+                    Arc::as_ptr(&code.tops),
+                    Arc::as_ptr(&code.folded),
+                    Arc::as_ptr(&code.search_matches),
+                )
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, _, _| {
+                let code = i.code.as_ref().unwrap();
+                assert_eq!(code.full_layout_passes.get(), base_passes);
+                assert_eq!(code.layout_shape_calls.get(), initial_shapes);
+                assert_eq!(Arc::as_ptr(&code.offsets), offsets_ptr);
+                assert_eq!(Arc::as_ptr(&code.tops), tops_ptr);
+                assert_eq!(Arc::as_ptr(&code.folded), folded_ptr);
+                assert_eq!(Arc::as_ptr(&code.search_matches), search_ptr);
+            })
+            .unwrap();
+
+        // 1) Single-char edit on a short line -> 0 layout shapes, 0 full passes.
+        let short_line_offset = window
+            .update(cx, |i, _, _| i.code.as_ref().unwrap().offsets[3] + 5)
+            .unwrap();
+        window
+            .update(cx, |i, w, cx| {
+                i.move_to(short_line_offset, cx);
+                i.replace_text_in_range(None, "x", w, cx);
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, _, _| {
+                let code = i.code.as_ref().unwrap();
+                assert_eq!(code.full_layout_passes.get(), base_passes);
+                assert_eq!(
+                    code.layout_shape_calls.get() - initial_shapes,
+                    0,
+                    "short line edit must hit fast path with 0 layout shapes"
+                );
+            })
+            .unwrap();
+
+        // 2) Single-char edit on a wrapped line -> at most 1 layout shape, 0 full passes.
+        let before_wrapped = window
+            .update(cx, |i, w, cx| {
+                let before = i.code.as_ref().unwrap().layout_shape_calls.get();
+                i.move_to(4, cx);
+                i.replace_text_in_range(None, "a", w, cx);
+                before
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, _, _| {
+                let code = i.code.as_ref().unwrap();
+                assert_eq!(code.full_layout_passes.get(), base_passes);
+                assert_eq!(
+                    code.layout_shape_calls.get() - before_wrapped,
+                    1,
+                    "wrapped line edit must shape only the 1 dirty row"
+                );
+            })
+            .unwrap();
+
+        // 3) Enter newline + IME preedit + commit + backspace newline.
+        let before_multi = window
+            .update(cx, |i, w, cx| {
+                let before = i.code.as_ref().unwrap().layout_shape_calls.get();
+                i.replace_text_in_range(None, "\n", w, cx);
+                i.replace_and_mark_text_in_range(None, "漢", None, w, cx);
+                i.replace_text_in_range(None, "漢字", w, cx);
+                before
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, w, cx| {
+                let code = i.code.as_ref().unwrap();
+                assert_eq!(code.full_layout_passes.get(), base_passes);
+                assert!(
+                    code.layout_shape_calls.get() - before_multi <= 2,
+                    "multi-edit on 2 rows must shape at most 2 dirty rows"
+                );
+                // Delete the newline we inserted to merge lines back.
+                let row1 = code.offsets[1];
+                i.select_range(row1 - 1..row1, cx);
+                i.replace_text_in_range(None, "", w, cx);
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+
+        // Verify incremental tops match a fresh full recomputation row-for-row.
+        let incremental_tops = window
+            .update(cx, |i, _, cx| {
+                let code = i.code.as_mut().unwrap();
+                assert_eq!(code.full_layout_passes.get(), base_passes);
+                let snap = (*code.tops).clone();
+                code.mark_dirty_full();
+                cx.notify();
+                snap
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, _, _| {
+                let code = i.code.as_ref().unwrap();
+                assert_eq!(code.full_layout_passes.get(), base_passes + 1);
+                assert_eq!(*code.tops, incremental_tops);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn diff_and_folds_keep_layout_sync_and_skip_relayout_on_highlight_only_analysis(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::editor_analysis::{Change, Diagnostic, Fold, Token};
+        let window = cx.update(|cx| {
+            bind(cx);
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(500.), px(300.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| cx.new(Input::editor),
+            )
+            .unwrap()
+        });
+        let source =
+            "const a = 1;\nfunction block() {\n  const x = 1;\n  return x;\n}\nconst z = 2;\n";
+        let fold_from = source.find('{').unwrap() + 1;
+        let fold_to = source.find('}').unwrap();
+        let change_from = source.find("const z").unwrap();
+        let base_analysis = Analysis {
+            diagnostics: Vec::new(),
+            changes: vec![Change {
+                kind: "mod".into(),
+                from: change_from,
+                to: change_from + 12,
+                deleted: 2,
+                original: "const old_1 = 0;\nconst old_2 = 0;\n".into(),
+                old_line: 6,
+                tokens: vec![Token {
+                    from: 0,
+                    to: 5,
+                    kind: "keyword".into(),
+                }],
+            }],
+            folds: vec![Fold {
+                from: fold_from,
+                to: fold_to,
+            }],
+            tokens: Vec::new(),
+        };
+        window
+            .update(cx, |i, w, cx| {
+                w.focus(&i.focus, cx);
+                i.set_text(source.into(), cx);
+                i.set_editor_diff(true, true);
+                i.set_editor_analysis(base_analysis.clone(), cx);
+                i.toggle_fold_row(1, cx);
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+
+        let (passes_before, shapes_before) = window
+            .update(cx, |i, _, cx| {
+                let code = i.code.as_ref().unwrap();
+                assert_eq!(code.folded.len(), 1);
+                assert_eq!(code.deleted_rows.len(), 2);
+                let passes = code.full_layout_passes.get();
+                let shapes = code.layout_shape_calls.get();
+                // Push an async analysis that only updates tokens & diagnostics.
+                let mut updated = base_analysis.clone();
+                updated.tokens.push(Token {
+                    from: 0,
+                    to: 5,
+                    kind: "keyword".into(),
+                });
+                updated.diagnostics.push(Diagnostic {
+                    from: 0,
+                    to: 5,
+                    severity: "warning".into(),
+                    message: "hint".into(),
+                });
+                i.set_editor_analysis(updated, cx);
+                (passes, shapes)
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, _, cx| {
+                let code = i.code.as_ref().unwrap();
+                assert_eq!(
+                    code.full_layout_passes.get(),
+                    passes_before,
+                    "highlight/diagnostic-only analysis must not trigger full relayout"
+                );
+                assert_eq!(
+                    code.layout_shape_calls.get(),
+                    shapes_before,
+                    "highlight/diagnostic-only analysis must not re-shape layout"
+                );
+                // Edit before the fold and verify fold + deleted rows stay valid.
+                i.replace_bytes(0..0, "// top\n", 7, cx);
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        let incremental_tops = window
+            .update(cx, |i, _, cx| {
+                let code = i.code.as_mut().unwrap();
+                assert_eq!(code.full_layout_passes.get(), passes_before);
+                assert_eq!(code.folded.len(), 1);
+                assert_eq!(code.deleted_rows.len(), 2);
+                let snap = (*code.tops).clone();
+                code.mark_dirty_full();
+                cx.notify();
+                snap
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, _, _| {
+                assert_eq!(*i.code.as_ref().unwrap().tops, incremental_tops);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn gutter_digit_boundary_resize_and_word_wrap_trigger_full_resync(cx: &mut TestAppContext) {
+        let window = cx.update(|cx| {
+            bind(cx);
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(400.), px(240.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| cx.new(Input::editor),
+            )
+            .unwrap()
+        });
+        // 99 lines with diff=true (gutter depends on 2 digits vs 3 digits).
+        let text: String = (0..98)
+            .map(|n| format!("line {n} {}\n", "abcd ".repeat(14)))
+            .collect();
+        window
+            .update(cx, |i, w, cx| {
+                w.focus(&i.focus, cx);
+                i.set_editor_diff(true, false);
+                i.set_text(text, cx);
+                i.move_to(i.content.len(), cx);
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        let passes_at_99 = window
+            .update(cx, |i, w, cx| {
+                assert_eq!(i.editor_line_count(), 99);
+                let passes = i.code.as_ref().unwrap().full_layout_passes.get();
+                // Crossing 99 -> 100 lines widens gutter() and shrinks text width.
+                i.replace_text_in_range(None, "line 99\n", w, cx);
+                passes
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        let total_at_100 = window
+            .update(cx, |i, _, _| {
+                assert_eq!(i.editor_line_count(), 100);
+                let code = i.code.as_ref().unwrap();
+                assert_eq!(
+                    code.full_layout_passes.get(),
+                    passes_at_99 + 1,
+                    "crossing 99 -> 100 lines with diff must trigger full resync"
+                );
+                code.total()
+            })
+            .unwrap();
+
+        // Window resize triggers full resync and updates total().
+        cx.simulate_window_resize(window.into(), size(px(260.), px(240.)));
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, _, cx| {
+                let code = i.code.as_ref().unwrap();
+                assert_eq!(code.full_layout_passes.get(), passes_at_99 + 2);
+                assert!(code.total() > total_at_100);
+                i.set_word_wrap(false, cx);
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, _, _| {
+                let code = i.code.as_ref().unwrap();
+                assert_eq!(code.full_layout_passes.get(), passes_at_99 + 3);
+                assert_eq!(
+                    code.total(),
+                    TOP_PADDING + 100. * i.line_height + BOTTOM_PADDING
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn benchmark_incremental_vs_full_prepaint_on_10k_lines(cx: &mut TestAppContext) {
+        use std::time::Instant;
+        let window = cx.update(|cx| {
+            bind(cx);
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(500.), px(300.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| cx.new(Input::editor),
+            )
+            .unwrap()
+        });
+        let mut text = String::with_capacity(650_000);
+        for n in 0..10_000 {
+            if n % 5 == 0 {
+                text.push_str(&format!(
+                    "\tlet wrapped_{n} = \"{}\";\n",
+                    "token ".repeat(22)
+                ));
+            } else if n % 5 == 1 {
+                text.push_str(&format!("\t\treturn value_{n};\n"));
+            } else if n % 5 == 2 {
+                text.push_str(&format!("中文内容行 {n}\n"));
+            } else {
+                text.push_str(&format!("let x_{n} = {n};\n"));
+            }
+        }
+        window
+            .update(cx, |i, w, cx| {
+                w.focus(&i.focus, cx);
+                i.set_text(text, cx);
+                i.move_to(0, cx);
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+
+        let before_full_shapes = window
+            .update(cx, |i, _, _| {
+                i.code.as_ref().unwrap().layout_shape_calls.get()
+            })
+            .unwrap();
+        let t_full = Instant::now();
+        window
+            .update(cx, |i, _, cx| {
+                i.code.as_mut().unwrap().mark_dirty_full();
+                cx.notify();
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        let full_elapsed = t_full.elapsed();
+        let full_shapes = window
+            .update(cx, |i, _, _| {
+                i.code.as_ref().unwrap().layout_shape_calls.get() - before_full_shapes
+            })
+            .unwrap();
+
+        let before_inc_shapes = window
+            .update(cx, |i, _, _| {
+                i.code.as_ref().unwrap().layout_shape_calls.get()
+            })
+            .unwrap();
+        let edits = 20usize;
+        let t_inc = Instant::now();
+        for _ in 0..edits {
+            window
+                .update(cx, |i, w, cx| {
+                    i.replace_text_in_range(None, "a", w, cx);
+                })
+                .unwrap();
+            cx.refresh().unwrap();
+        }
+        let inc_elapsed = t_inc.elapsed();
+        let inc_shapes = window
+            .update(cx, |i, _, _| {
+                i.code.as_ref().unwrap().layout_shape_calls.get() - before_inc_shapes
+            })
+            .unwrap();
+        let avg_inc_us = inc_elapsed.as_micros() / edits as u128;
+        eprintln!(
+            "[bench 10k lines] full={}us ({full_shapes} shapes), incremental_avg={}us ({inc_shapes} shapes over {edits} edits)",
+            full_elapsed.as_micros(),
+            avg_inc_us,
+        );
+        assert!(
+            inc_shapes <= edits,
+            "expected <= 1 layout shape per edit, got {inc_shapes} over {edits} edits"
+        );
+        assert!(
+            inc_elapsed / edits as u32 <= full_elapsed,
+            "incremental edit ({avg_inc_us}us) should be faster than full layout ({}us)",
+            full_elapsed.as_micros()
+        );
+    }
 }
 
 #[cfg(test)]
@@ -2429,6 +3517,80 @@ mod feature_tests {
             )
             .unwrap()
         })
+    }
+    #[gpui::test]
+    fn whole_document_replacements_only_dirty_what_differs(cx: &mut TestAppContext) {
+        use crate::editor_analysis::{Change, Token};
+        let window = editor(cx);
+        let source = "let a = 1;\nlet b = 2;\nlet 中 = 3;\nlet d = 4;\n";
+        let next = source.replace("中 = 3;", "文 =\n  3;");
+        let token = |from| Token {
+            from,
+            to: from + 3,
+            kind: "keyword".into(),
+        };
+        let deleted = |from| Change {
+            kind: "del".into(),
+            from,
+            to: from,
+            deleted: 1,
+            original: "let old = 0;\n".into(),
+            old_line: 2,
+            tokens: vec![token(0)],
+        };
+        let last = source.find("let d").unwrap();
+        window
+            .update(cx, |i, _, cx| {
+                i.set_text(source.into(), cx);
+                i.set_editor_diff(true, true);
+                i.set_editor_analysis(
+                    Analysis {
+                        tokens: vec![token(0), token(last)],
+                        changes: vec![deleted(last)],
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, _, cx| {
+                i.replace_bytes(0..source.len(), &next, 0, cx);
+                let code = i.code.as_ref().unwrap();
+                assert_eq!(code.dirty, DirtyLayout::Rows(2..4));
+                let starts: Vec<_> = next.match_indices('\n').map(|(at, _)| at + 1).collect();
+                assert_eq!(code.offsets[1..], starts[..]);
+                // Colours outside the edit survive until fresh analysis lands.
+                let last = next.find("let d").unwrap();
+                let tokens: Vec<_> = code.analysis.tokens.iter().map(|t| t.from).collect();
+                assert_eq!(tokens, [0, last]);
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        // An added block before the deletion shifts its index, nothing else.
+        window
+            .update(cx, |i, _, cx| {
+                assert_eq!(i.code.as_ref().unwrap().deleted_sources, [(0, 0)]);
+                let mut add = deleted(0);
+                add.kind = "add".into();
+                add.original.clear();
+                add.tokens.clear();
+                i.set_editor_analysis(
+                    Analysis {
+                        changes: vec![add, deleted(next.find("let d").unwrap())],
+                        ..Default::default()
+                    },
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |i, _, _| {
+                assert_eq!(i.code.as_ref().unwrap().deleted_sources, [(1, 0)]);
+            })
+            .unwrap();
     }
     #[gpui::test]
     fn folds_keep_source_offsets_and_expand_when_search_reveals_hidden_text(

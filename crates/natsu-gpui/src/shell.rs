@@ -67,6 +67,7 @@ mod window_chrome;
 mod window_lifecycle;
 #[cfg(all(windows, not(test)))]
 use window_lifecycle::tray_window;
+mod inventory;
 mod worktrees;
 
 use crate::{
@@ -646,6 +647,9 @@ pub(crate) struct Shell {
     /// Milliseconds until the next elapsed label in the live agents card changes.
     live_next_change: u64,
     busy_sessions: HashSet<i64>,
+    armed_resets: HashMap<i64, i64>,
+    usage_resume_polling: bool,
+    usage_resuming: HashSet<i64>,
     notification_state: notifications::State,
     github_star: github_star::State,
     quick: crate::quick_composer::Controller,
@@ -745,6 +749,8 @@ pub(crate) struct Shell {
     pending_project_blanks: HashSet<String>,
     new_tab_task: Option<gpui::Task<()>>,
     worktree_focus: HashMap<String, crate::worktree_switcher::WorktreeFocus>,
+    discovery: inventory::Discovery,
+    owners: HashMap<i64, natsu_core::store::ownership::Ownership>,
     session_worktrees: HashMap<i64, Option<String>>,
     session_details: HashMap<i64, natsu_core::store::MobileSessionMetadata>,
     sidebar_hidden_sessions: HashSet<i64>,
@@ -944,6 +950,7 @@ impl Shell {
                     .update(cx, |this, cx| {
                         this.poll_reminders(cx);
                         this.poll_automations(cx);
+                        this.poll_usage_resumes(cx);
                         this.swarm_forget_deleted();
                         this.update_chat_visibility(cx);
                         if this.workspace.sidebar_visible {
@@ -1011,7 +1018,9 @@ impl Shell {
         let resource_observation = cx.observe(&resources, |_, _, cx| cx.notify());
         let resource_stops = cx.subscribe(&resources, |this, _, StopSession(id), cx| {
             if let Some(session) = this.sessions.get(id) {
-                session.update(cx, |session, cx| session.stop_if_busy(cx));
+                session.update(cx, |session, cx| {
+                    session.stop_if_busy(natsu_core::agent::StopReason::Resources, cx)
+                });
             } else if let Some(m) = this.monos.clone() {
                 m.update(cx, |m, cx| m.stop_session(*id, cx));
             }
@@ -1112,6 +1121,9 @@ impl Shell {
             live_tick: None,
             live_next_change: 1000,
             busy_sessions: HashSet::new(),
+            armed_resets: HashMap::new(),
+            usage_resume_polling: false,
+            usage_resuming: HashSet::new(),
             notification_state,
             github_star: Default::default(),
             quick: Default::default(),
@@ -1195,6 +1207,8 @@ impl Shell {
             pending_project_blanks: HashSet::new(),
             new_tab_task: None,
             worktree_focus,
+            discovery: Default::default(),
+            owners: sidebar_metadata.owners,
             session_worktrees,
             session_details: sidebar_metadata.details,
             sidebar_hidden_sessions: sidebar_metadata.sidebar_hidden,
@@ -1360,6 +1374,7 @@ impl Shell {
             this.session_summaries.insert(summary.id, summary);
         }
         this.init_mobile_host(cx);
+        this.start_discovery(cx);
         if let Some(id) = this.workspace.active {
             this.ensure_session(this.workspace.session_for_pane(id), cx);
             this.record_worktree_session(id, cx);
@@ -1373,6 +1388,7 @@ impl Shell {
         this.apply_preferences(cx);
         this.poll_reminders(cx);
         this.initialize_automations(cx);
+        this.poll_usage_resumes(cx);
         if this.workspace.active.is_none() {
             cx.spawn(async move |this, cx| {
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -1467,11 +1483,26 @@ impl Shell {
                 transcript.apply_preferences(&self.workspace.preferences, cx)
             });
         });
+        self.observations.push(cx.subscribe(
+            &view,
+            move |this, _, event: &crate::conversation::LinkedDraft, cx| {
+                this.open_workspace_draft(id, event.0, cx);
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
+            move |this, view, _: &crate::conversation::CheckoutChanged, cx| {
+                this.refresh_checkouts(view.read(cx).summary.cwd.clone(), Some(id), cx);
+            },
+        ));
         self.observations
             .push(cx.subscribe(&view, move |this, _, _: &SessionChanged, cx| {
                 let Some(view) = this.sessions.get(&id) else {
                     return;
                 };
+                if this.usage_resuming.contains(&id) && !view.read(cx).usage_resume_pending() {
+                    this.usage_resuming.remove(&id);
+                }
                 this.session_worktrees
                     .insert(id, view.read(cx).settings.worktree_cwd.clone());
                 // A finished turn may have edited files or moved to a worktree.
@@ -1626,7 +1657,10 @@ impl Shell {
                             view.update(cx, |session, cx| {
                                 session.summary.archived = archived;
                                 if archived {
-                                    session.stop_if_busy(cx);
+                                    session.stop_if_busy(
+                                        natsu_core::agent::StopReason::ChatRemoved,
+                                        cx,
+                                    );
                                 }
                             });
                         }
@@ -4788,6 +4822,7 @@ impl Shell {
             monos.update(cx, |m, cx| m.close(cx));
         }
         self.workspace.project = path.clone();
+        self.refresh_checkouts(path.clone(), None, cx);
         self.workspace.active = None;
         if let Some(ix) = self.workspace.projects.iter().position(|p| p == &path) {
             if ix < self.spaces_start {
@@ -6617,7 +6652,24 @@ impl Shell {
             mark.update(cx, |mark, cx| mark.set_size(side, cx));
         }
         let work_item = self.work_item_badge(id, compact, cx);
-        let has_badges = work_item.is_some()
+        use crate::swarm::Tip as _;
+        let armed_reset = match self
+            .sessions
+            .get(&id)
+            .map(|v| v.read(cx))
+            .filter(|v| v.history_loaded())
+        {
+            Some(view) => view
+                .settings
+                .usage_limit
+                .as_ref()
+                .filter(|l| l.resume_at_reset)
+                .and_then(|l| l.resets_at),
+            None => self.armed_resets.get(&id).copied(),
+        }
+        .and_then(chrono::DateTime::from_timestamp_millis);
+        let has_badges = armed_reset.is_some()
+            || work_item.is_some()
             || mode.is_some()
             || self.automation_state.session_automations.contains_key(&id);
         let session = self.session_metadata(id, cx);
@@ -6666,6 +6718,7 @@ impl Shell {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or(cwd);
+            let branch = self.session_branch(id, cx, branch);
             let workspace_label = branch.clone().unwrap_or_else(|| directory.to_owned());
             (model, branch, workspace_label)
         };
@@ -6744,6 +6797,18 @@ impl Shell {
             .gap_1()
             .flex_shrink_0()
             .children(work_item)
+            .when_some(armed_reset, |row, at| {
+                row.child(
+                    div()
+                        .id(("usage-clock", id as usize))
+                        .tip(format!(
+                            "{} · {}",
+                            tr("Resume at reset"),
+                            at.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")
+                        ))
+                        .child(icon("clock", 12.).text_color(content(0.6))),
+                )
+            })
             .when(
                 self.automation_state.session_automations.contains_key(&id),
                 |row| row.child(icon("zap", 12.).text_color(content(0.35))),
@@ -7472,7 +7537,8 @@ impl Shell {
                                         view.read(cx)
                                             .preview(self.unseen_finished.get(&preview.id).copied())
                                     },
-                                )),
+                                ))
+                                .child(self.ownership_details(id, cx)),
                         ),
                 )
             })

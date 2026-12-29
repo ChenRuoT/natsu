@@ -146,7 +146,9 @@ fn stopped_operator_cannot_replay_a_result_or_start_another_session(cx: &mut Tes
     );
     window
         .update(cx, |shell, _, cx| {
-            shell.sessions[&caller].update(cx, |v, cx| v.stop_if_busy(cx));
+            shell.sessions[&caller].update(cx, |v, cx| {
+                v.stop_if_busy(natsu_core::agent::StopReason::Composer, cx)
+            });
         })
         .unwrap();
     for request in ["before-stop", "after-stop"] {

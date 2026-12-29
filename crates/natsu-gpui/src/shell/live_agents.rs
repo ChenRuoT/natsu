@@ -2,10 +2,77 @@
 //! sessions, across every project.
 use super::*;
 
-const LIVE_AGENT_CAP: usize = 4;
+const WAITING_CAP: usize = 2;
 // Tailwind amber-400 and emerald-400.
 const AMBER: u32 = 0xfbbf24;
 const EMERALD: u32 = 0x34d399;
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ActivitySummary {
+    waiting: usize,
+    working: usize,
+    done: usize,
+    any_done_succeeded: bool,
+}
+
+impl ActivitySummary {
+    fn from_agents(agents: &[LiveAgent]) -> Self {
+        let mut summary = Self::default();
+        for agent in agents {
+            if agent.needs_approval {
+                summary.waiting += 1;
+            } else if let Some(outcome) = agent.outcome {
+                summary.done += 1;
+                if outcome == Outcome::Done {
+                    summary.any_done_succeeded = true;
+                }
+            } else {
+                summary.working += 1;
+            }
+        }
+        summary
+    }
+
+    fn collapsed_rows(&self) -> usize {
+        self.waiting.min(WAITING_CAP)
+    }
+
+    fn can_expand(&self) -> bool {
+        let total = self.waiting + self.working + self.done;
+        total > self.collapsed_rows()
+    }
+
+    /// Concise localized summary of the remaining (or all non-waiting) agents.
+    fn summary_line(&self) -> String {
+        let mut parts = Vec::new();
+        let extra_waiting = self.waiting.saturating_sub(WAITING_CAP);
+        if extra_waiting > 0 {
+            parts.push(tr_fmt("{n} more", &[("n", &extra_waiting)]));
+        }
+        if self.working > 0 {
+            parts.push(tr_fmt("{n} working", &[("n", &self.working)]));
+        }
+        if self.done > 0 {
+            parts.push(tr_fmt("{n} done", &[("n", &self.done)]));
+        }
+        parts.join(" · ")
+    }
+
+    /// Localized accessible name reflecting the true status counts.
+    fn aria_label(&self) -> String {
+        let mut parts = Vec::new();
+        if self.waiting > 0 {
+            parts.push(tr_fmt("{n} waiting for you", &[("n", &self.waiting)]));
+        }
+        if self.working > 0 {
+            parts.push(tr_fmt("{n} working", &[("n", &self.working)]));
+        }
+        if self.done > 0 {
+            parts.push(tr_fmt("{n} done", &[("n", &self.done)]));
+        }
+        parts.join(", ")
+    }
+}
 
 struct LiveAgent {
     id: i64,
@@ -150,21 +217,121 @@ impl Shell {
             self.live_agents_expanded = false;
             return None;
         }
-        let count = agents.len();
-        let extra = count.saturating_sub(LIVE_AGENT_CAP);
+        let summary = ActivitySummary::from_agents(&agents);
+        let can_expand = summary.can_expand();
+        if !can_expand {
+            self.live_agents_expanded = false;
+        }
         let expanded = self.live_agents_expanded;
+        let visible_count = if expanded {
+            agents.len()
+        } else {
+            summary.collapsed_rows()
+        };
         let now = natsu_core::time::now_ms();
         let cards: Vec<_> = agents
             .into_iter()
-            .take(if expanded { count } else { LIVE_AGENT_CAP })
+            .take(visible_count)
             .map(|agent| self.live_agent_card(agent, now, cx))
             .collect();
+        let summary_line = summary.summary_line();
+        let dot_color: gpui::Hsla = if summary.waiting > 0 {
+            rgb(AMBER).into()
+        } else if summary.working > 0 {
+            accent_color()
+        } else if summary.any_done_succeeded {
+            rgb(EMERALD).into()
+        } else {
+            rgb(crate::session_mark::FAILED).into()
+        };
+        let header: AnyElement = if summary.waiting > 0 {
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .px(px(14.))
+                .py_1p5()
+                .child(
+                    div()
+                        .size(px(6.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(dot_color),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(content(0.65))
+                        .child(tr("Waiting for you")),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(content(0.45))
+                        .child(summary.waiting.to_string()),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .id("live-agents-more")
+                .debug_selector(|| "live-agents-more".into())
+                .group("live-agents-more")
+                .role(Role::Button)
+                .aria_expanded(expanded)
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
+                .cursor_pointer()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap_2()
+                .px(px(14.))
+                .py_1p5()
+                .hover(|s| s.bg(content(0.08)))
+                .child(
+                    div()
+                        .size(px(6.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(dot_color),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(content(0.65))
+                        .child(summary_line.clone()),
+                )
+                .child(
+                    icon(
+                        if expanded {
+                            "chevron-up"
+                        } else {
+                            "chevron-down"
+                        },
+                        12.,
+                    )
+                    .text_color(content(0.5))
+                    .group_hover("live-agents-more", |s| s.text_color(content(1.))),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.live_agents_expanded = !this.live_agents_expanded;
+                    this.notify_sidebar(cx);
+                }))
+                .into_any_element()
+        };
+        let show_footer_toggle = can_expand && (summary.waiting > 0 || expanded);
         Some(
             div()
                 .id("live-agents")
                 .debug_selector(|| "sidebar-activity-card".into())
                 .role(Role::Group)
-                .aria_label(format!("{count} working agents"))
+                .aria_label(summary.aria_label())
                 .flex_shrink_0()
                 .px_2()
                 .when(self.workspace.boxy_layout(), |d| d.pb_2())
@@ -173,56 +340,31 @@ impl Shell {
                         .overflow_hidden()
                         .rounded_lg()
                         .bg(content(0.05))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .px(px(14.))
-                                .py_1p5()
-                                .child(
-                                    div()
-                                        .size(px(6.))
-                                        .flex_shrink_0()
-                                        .rounded_full()
-                                        .bg(accent_color())
-                                        .shadow(vec![
-                                            BoxShadow::new(px(0.), px(0.), accent_color())
-                                                .blur_radius(px(8.)),
-                                        ]),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_size(px(12.))
-                                        .text_color(content(0.5))
-                                        .child(tr("Working")),
-                                )
-                                .child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(content(0.4))
-                                        .child(count.to_string()),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .id("live-agents-list")
-                                .flex()
-                                .flex_col()
-                                .gap_px()
-                                .px_1()
-                                .when(extra == 0, |d| d.pb_1())
-                                .when(expanded, |d| d.max_h(px(360.)).overflow_y_scroll())
-                                .children(cards),
-                        )
-                        .when(extra > 0, |d| {
+                        .child(header)
+                        .when(!cards.is_empty(), |d| {
                             d.child(
                                 div()
-                                    .id("live-agents-more")
-                                    .group("live-agents-more")
+                                    .id("live-agents-list")
+                                    .flex()
+                                    .flex_col()
+                                    .gap_px()
+                                    .px_1()
+                                    .when(!show_footer_toggle, |d| d.pb_1())
+                                    .when(expanded, |d| d.max_h(px(360.)).overflow_y_scroll())
+                                    .children(cards),
+                            )
+                        })
+                        .when(show_footer_toggle, |d| {
+                            let toggle_id = if summary.waiting > 0 {
+                                "live-agents-more"
+                            } else {
+                                "live-agents-less"
+                            };
+                            d.child(
+                                div()
+                                    .id(toggle_id)
+                                    .debug_selector(move || toggle_id.into())
+                                    .group("live-agents-toggle")
                                     .role(Role::Button)
                                     .aria_expanded(expanded)
                                     .cursor_pointer()
@@ -246,14 +388,14 @@ impl Shell {
                                             12.,
                                         )
                                         .text_color(content(0.5))
-                                        .group_hover("live-agents-more", |s| {
+                                        .group_hover("live-agents-toggle", |s| {
                                             s.text_color(content(1.))
                                         }),
                                     )
                                     .child(if expanded {
                                         tr("Show less").to_owned()
                                     } else {
-                                        format!("{extra} more")
+                                        summary_line
                                     })
                                     .tab_index(0)
                                     .focus_visible(crate::theme::focus_ring)
@@ -633,5 +775,73 @@ mod tests {
             })
             .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn activity_summary_splits_waiting_working_and_done_and_caps_collapsed_rows(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, a, b) = crate::shell::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.workspace.preferences.working_agents = true;
+                shell.workspace.sidebar_activity_visible = true;
+                shell.unseen_finished.clear();
+                let c = add_session(shell, "/project", "Chat C", cx);
+                let d = add_session(shell, "/project", "Chat D", cx);
+
+                // 1 waiting, 1 working, 2 done -> 1 collapsed row and "1 working · 2 done".
+                shell.sessions[&a].update(cx, |s, cx| {
+                    s.busy = true;
+                    s.push_test_approval("req-a", "Approve?", cx);
+                });
+                shell.sessions[&b].update(cx, |s, _| s.busy = true);
+                shell.sessions[&c].update(cx, |s, _| s.busy = false);
+                shell.sessions[&d].update(cx, |s, _| s.busy = false);
+                shell.unseen_finished.insert(c, Outcome::Done);
+                shell.unseen_finished.insert(d, Outcome::Done);
+
+                let summary = ActivitySummary::from_agents(&shell.live_agents(cx));
+                assert_eq!(summary.waiting, 1);
+                assert_eq!(summary.working, 1);
+                assert_eq!(summary.done, 2);
+                assert_eq!(summary.collapsed_rows(), 1);
+                assert!(summary.can_expand());
+                assert_eq!(summary.summary_line(), "1 working · 2 done");
+                assert_eq!(summary.aria_label(), "1 waiting for you, 1 working, 2 done");
+
+                // 3 waiting + 1 working -> capped at 2 waiting rows + "1 more · 1 working".
+                shell.unseen_finished.clear();
+                shell.sessions[&c].update(cx, |s, cx| {
+                    s.busy = true;
+                    s.push_test_approval("req-c", "Approve?", cx);
+                });
+                shell.sessions[&d].update(cx, |s, cx| {
+                    s.busy = true;
+                    s.push_test_approval("req-d", "Approve?", cx);
+                });
+                let summary = ActivitySummary::from_agents(&shell.live_agents(cx));
+                assert_eq!(summary.waiting, 3);
+                assert_eq!(summary.working, 1);
+                assert_eq!(summary.collapsed_rows(), 2);
+                assert_eq!(summary.summary_line(), "1 more · 1 working");
+
+                // 10 working chats -> 0 collapsed rows, single summary line "10 working".
+                for id in [a, c, d] {
+                    shell.sessions[&id].update(cx, |s, _| s.busy = false);
+                }
+                for ix in 0..9 {
+                    let id = add_session(shell, "/project", &format!("Worker {ix}"), cx);
+                    shell.sessions[&id].update(cx, |s, _| s.busy = true);
+                }
+                let summary = ActivitySummary::from_agents(&shell.live_agents(cx));
+                assert_eq!(summary.waiting, 0);
+                assert_eq!(summary.working, 10);
+                assert_eq!(summary.done, 0);
+                assert_eq!(summary.collapsed_rows(), 0);
+                assert!(summary.can_expand());
+                assert_eq!(summary.summary_line(), "10 working");
+            })
+            .unwrap();
     }
 }

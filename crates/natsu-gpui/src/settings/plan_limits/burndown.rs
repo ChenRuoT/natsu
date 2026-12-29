@@ -4,24 +4,28 @@
 use super::{
     Meter, PlanLimits,
     plot::{
-        LEFT, RIGHT, dash, display_value, dot, measured_line, stretches, stroke_mark, time_axis,
-        trace, unrecorded,
+        ChartContent, ChartPlot, LEFT, RIGHT, attach_hover, dash, display_value, dot,
+        measured_line, stretches, stroke_mark, time_axis, trace, unrecorded,
     },
-    widgets::{critical_color, format_clock_time, rate_text, recorded_samples, risk_bar_color},
+    widgets::{
+        critical_color, format_clock_time, rate_text, recorded_samples_in_cycle, risk_bar_color,
+    },
 };
 use crate::{
+    popover::AnchorSlot,
     settings::charts::{Align, measure, paint_text, paint_tick, tooltip, tooltip_row},
     swarm::Tip,
     theme::*,
 };
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, FontWeight, Hsla, MouseMoveEvent, PathBuilder, Pixels,
-    Point, Role, Window, canvas, div, fill, point, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, Div, FontWeight, Hsla, PathBuilder, Pixels, Point, Role,
+    Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use natsu_core::{
     i18n::{tr, tr_fmt},
     usage::forecast::{self, BurndownCurve, BurndownPoint, ForecastSource, WindowForecast},
 };
+use std::sync::Arc;
 
 /// Plot geometry below the shared left and right edges.
 const TOP: f32 = 24.;
@@ -97,15 +101,15 @@ fn readout(curve: &BurndownCurve, frac: f32) -> Readout {
     }
 }
 
-struct Plot {
-    curve: BurndownCurve,
-    show_remaining: bool,
-    hover: Option<f32>,
-    projected: Hsla,
+#[derive(Clone, PartialEq)]
+pub(super) struct PlotData {
+    pub(super) curve: BurndownCurve,
+    pub(super) show_remaining: bool,
+    pub(super) projected: Hsla,
 }
 
-impl Plot {
-    fn paint(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+impl PlotData {
+    fn paint(&self, hover: Option<f32>, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
         let curve = &self.curve;
         let origin = bounds.origin;
         let right = bounds.size.width.as_f32().max(160.) - RIGHT;
@@ -204,7 +208,7 @@ impl Plot {
             cx,
         );
 
-        if let Some(frac) = self.hover {
+        if let Some(frac) = hover {
             let hover_x = LEFT + frac.clamp(0., 1.) * (right - LEFT);
             window.paint_quad(fill(
                 Bounds::new(at(hover_x - 0.5, TOP), size(px(1.), px(BOTTOM - TOP))),
@@ -240,7 +244,7 @@ impl Plot {
                 );
             }
         }
-        if let Some(sample) = self.hover.and_then(|frac| readout(curve, frac).actual) {
+        if let Some(sample) = hover.and_then(|frac| readout(curve, frac).actual) {
             dot(spot(&sample), 5., measured(), window);
         }
     }
@@ -361,34 +365,90 @@ fn details(
     out
 }
 
+/// Cached lightweight Burndown header/details metadata so hover repaints skip
+/// `build_burndown_with_forecast` and `recorded_samples_in_cycle`.
+#[derive(Clone)]
+pub(super) struct CachedBurndown {
+    has_curve: bool,
+    has_history: bool,
+    projected: Option<Hsla>,
+    gaps: bool,
+    recorded: Option<usize>,
+}
+
 impl PlanLimits {
-    pub(super) fn burndown(
+    pub(super) fn prepare_burndown(
         &mut self,
         meter: &Meter,
         now: i64,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> CachedBurndown {
+        #[cfg(test)]
+        {
+            self.burndown_build_count += 1;
+        }
         let (w, f) = (&meter.window, &meter.forecast);
         let samples = self.sample_slice(&meter.key);
-        let curve = forecast::build_burndown(w, meter.updated_at, now, samples);
+        let curve = forecast::build_burndown_with_forecast(w, now, *f, &meter.cycle_samples);
         // Without a reset there is no cycle to count samples in.
         let recorded = w
             .resets_at
-            .map(|_| recorded_samples(w, meter.updated_at, now, samples));
-        let details = div()
-            .min_h(px(DETAILS))
-            .pt_1()
-            .pl(px(LEFT))
-            .flex()
-            .flex_wrap()
-            .gap_x_6()
-            .gap_y_2()
-            .font_features(crate::right_panel::tabular())
-            .line_height(px(16.))
-            .children(
-                details(f, w.minutes, recorded)
-                    .into_iter()
-                    .map(|(label, value)| {
+            .map(|_| recorded_samples_in_cycle(&meter.cycle_samples, samples));
+        match curve {
+            Some(curve) if curve.has_history => {
+                let projected = risk_bar_color(f.risk).opacity(1.);
+                let shown = (curve.projection.len() == 2).then_some(projected);
+                let gaps = stretches(&curve.actual).count() > 1;
+                let data = PlotData {
+                    curve,
+                    show_remaining: self.show_remaining,
+                    projected,
+                };
+                self.chart.update(cx, |plot, cx| {
+                    plot.set_content(ChartContent::Burndown(Arc::new(data)), cx);
+                });
+                CachedBurndown {
+                    has_curve: true,
+                    has_history: true,
+                    projected: shown,
+                    gaps,
+                    recorded,
+                }
+            }
+            other => {
+                self.chart
+                    .update(cx, |plot, cx| plot.set_content(ChartContent::Empty, cx));
+                CachedBurndown {
+                    has_curve: other.is_some(),
+                    has_history: false,
+                    projected: None,
+                    gaps: false,
+                    recorded,
+                }
+            }
+        }
+    }
+
+    pub(super) fn render_burndown(
+        &self,
+        meter: &Meter,
+        cached: &CachedBurndown,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (w, f) = (&meter.window, &meter.forecast);
+        let details =
+            div()
+                .min_h(px(DETAILS))
+                .pt_1()
+                .pl(px(LEFT))
+                .flex()
+                .flex_wrap()
+                .gap_x_6()
+                .gap_y_2()
+                .font_features(crate::right_panel::tabular())
+                .line_height(px(16.))
+                .children(details(f, w.minutes, cached.recorded).into_iter().map(
+                    |(label, value)| {
                         div()
                             .child(
                                 div()
@@ -403,37 +463,34 @@ impl PlanLimits {
                                     .text_color(content(0.85))
                                     .child(value),
                             )
-                    }),
-            );
-        let (legend, body) = match curve {
-            Some(curve) if curve.has_history => {
-                let projected = risk_bar_color(f.risk).opacity(1.);
-                let shown = (curve.projection.len() == 2).then_some(projected);
-                let gaps = stretches(&curve.actual).count() > 1;
-                (Some(legend(shown, gaps)), self.plot(curve, projected, cx))
-            }
-            other => {
-                let reason = if other.is_some() {
-                    tr(
-                        "The curve appears after two samples in this window. Each refresh adds one when usage has changed.",
-                    )
-                } else if f.reset_due {
-                    tr("Window reset passed — refresh for new quota.")
-                } else {
-                    tr("Reset time unavailable; burndown chart and forecast are disabled.")
-                };
-                let note = div()
-                    .h(px(HEIGHT))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .px_4()
-                    .text_size(px(12.))
-                    .line_height(px(19.5))
-                    .text_color(content(0.45))
-                    .child(reason);
-                (None, note.into_any_element())
-            }
+                    },
+                ));
+        let (legend, body) = if cached.has_history {
+            (
+                Some(legend(cached.projected, cached.gaps)),
+                self.chart.clone().into_any_element(),
+            )
+        } else {
+            let reason = if cached.has_curve {
+                tr(
+                    "The curve appears after two samples in this window. Each refresh adds one when usage has changed.",
+                )
+            } else if f.reset_due {
+                tr("Window reset passed — refresh for new quota.")
+            } else {
+                tr("Reset time unavailable; burndown chart and forecast are disabled.")
+            };
+            let note = div()
+                .h(px(HEIGHT))
+                .flex()
+                .items_center()
+                .justify_center()
+                .px_4()
+                .text_size(px(12.))
+                .line_height(px(19.5))
+                .text_color(content(0.45))
+                .child(reason);
+            (None, note.into_any_element())
         };
         let back = div()
             .id("limits-chart-back")
@@ -492,111 +549,89 @@ impl PlanLimits {
             .child(details)
             .into_any_element()
     }
+}
 
-    fn plot(
-        &mut self,
-        curve: BurndownCurve,
-        projected: Hsla,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let slot = self.chart_slot.clone();
-        let hover = self.hover;
-        let show_remaining = self.show_remaining;
-        let card = hover.map(|frac| {
-            let width = slot.get().map_or(640., |b| b.size.width.as_f32()).max(160.);
-            let at = readout(&curve, frac);
-            let percent = |used: f64| format!("{:.0}%", display_value(used, show_remaining));
-            let headline = at.actual.map(|p| p.used_percent).or(at.projected_used);
-            let mut rows = vec![
-                div()
-                    .text_color(content(0.6))
-                    .child(format_clock_time(at.at_ms, curve.now_ms))
-                    .into_any_element(),
-            ];
-            rows.extend(headline.map(|used| {
-                let shown = format!("{:.0}", display_value(used, show_remaining));
-                div()
-                    .mb_1()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(if show_remaining {
-                        tr_fmt("{percent}% left", &[("percent", &shown)])
-                    } else {
-                        tr_fmt("{percent}% used", &[("percent", &shown)])
-                    })
-                    .into_any_element()
-            }));
-            if let Some(sample) = at.actual {
-                rows.push(tooltip_row(
-                    Some(stroke_mark(measured(), false)),
-                    tr("Measured"),
-                    percent(sample.used_percent),
-                ));
-            }
-            if at.unrecorded {
-                rows.push(tooltip_row(
-                    Some(stroke_mark(unrecorded(measured()), false)),
-                    tr("Measured"),
-                    tr("Not recorded").to_owned(),
-                ));
-            }
-            if let Some(used) = at.projected_used {
-                rows.push(tooltip_row(
-                    Some(stroke_mark(projected, true)),
-                    tr("Projected"),
-                    percent(used),
-                ));
-            }
+pub(super) fn render_plot(
+    data: Arc<PlotData>,
+    hover: Option<f32>,
+    slot: &AnchorSlot,
+    cx: &mut Context<ChartPlot>,
+) -> AnyElement {
+    let show_remaining = data.show_remaining;
+    let projected = data.projected;
+    let curve = &data.curve;
+    let card = hover.map(|frac| {
+        let width = slot.get().map_or(640., |b| b.size.width.as_f32()).max(160.);
+        let at = readout(curve, frac);
+        let percent = |used: f64| format!("{:.0}%", display_value(used, show_remaining));
+        let headline = at.actual.map(|p| p.used_percent).or(at.projected_used);
+        let mut rows = vec![
+            div()
+                .text_color(content(0.6))
+                .child(format_clock_time(at.at_ms, curve.now_ms))
+                .into_any_element(),
+        ];
+        rows.extend(headline.map(|used| {
+            let shown = format!("{:.0}", display_value(used, show_remaining));
+            div()
+                .mb_1()
+                .text_size(px(13.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(if show_remaining {
+                    tr_fmt("{percent}% left", &[("percent", &shown)])
+                } else {
+                    tr_fmt("{percent}% used", &[("percent", &shown)])
+                })
+                .into_any_element()
+        }));
+        if let Some(sample) = at.actual {
             rows.push(tooltip_row(
-                Some(stroke_mark(content(0.3), true)),
-                tr("Even pace"),
-                percent(at.pace_used),
+                Some(stroke_mark(measured(), false)),
+                tr("Measured"),
+                percent(sample.used_percent),
             ));
-            let x = LEFT + frac * (width - RIGHT - LEFT);
-            tooltip(x, TOP, width, rows)
-        });
-        let plot = Plot {
-            curve,
-            show_remaining,
-            hover,
-            projected,
-        };
-        div()
-            .id("limits-burndown-chart")
-            .debug_selector(|| "limits-burndown-chart".into())
-            .role(Role::Image)
-            .aria_label(tr("Burndown curve"))
-            .relative()
-            .w_full()
-            .h(px(HEIGHT))
-            .child(slot.width_probe(cx.entity_id()))
-            .child(
-                canvas(
-                    |_, _, _| {},
-                    move |bounds, _, window, cx| plot.paint(bounds, window, cx),
-                )
-                .size_full(),
+        }
+        if at.unrecorded {
+            rows.push(tooltip_row(
+                Some(stroke_mark(unrecorded(measured()), false)),
+                tr("Measured"),
+                tr("Not recorded").to_owned(),
+            ));
+        }
+        if let Some(used) = at.projected_used {
+            rows.push(tooltip_row(
+                Some(stroke_mark(projected, true)),
+                tr("Projected"),
+                percent(used),
+            ));
+        }
+        rows.push(tooltip_row(
+            Some(stroke_mark(content(0.3), true)),
+            tr("Even pace"),
+            percent(at.pace_used),
+        ));
+        let x = LEFT + frac * (width - RIGHT - LEFT);
+        tooltip(x, TOP, width, rows)
+    });
+    let paint_data = Arc::clone(&data);
+    let el = div()
+        .id("limits-burndown-chart")
+        .debug_selector(|| "limits-burndown-chart".into())
+        .role(Role::Image)
+        .aria_label(tr("Burndown curve"))
+        .relative()
+        .w_full()
+        .h(px(HEIGHT))
+        .child(slot.width_probe(cx.entity_id()))
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, cx| paint_data.paint(hover, bounds, window, cx),
             )
-            .children(card)
-            .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
-                let Some(bounds) = slot.get() else { return };
-                let x = (event.position.x - bounds.origin.x).as_f32();
-                let right = bounds.size.width.as_f32().max(160.) - RIGHT;
-                let next = (LEFT..=right)
-                    .contains(&x)
-                    .then_some((x - LEFT) / (right - LEFT));
-                if next != this.hover {
-                    this.hover = next;
-                    cx.notify();
-                }
-            }))
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !hovered && this.hover.take().is_some() {
-                    cx.notify();
-                }
-            }))
-            .into_any_element()
-    }
+            .size_full(),
+        )
+        .children(card);
+    attach_hover(el, slot.clone(), cx).into_any_element()
 }
 
 #[cfg(test)]

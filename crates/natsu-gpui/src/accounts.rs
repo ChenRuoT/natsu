@@ -173,6 +173,7 @@ pub(crate) enum Tone {
     Checking,
     Unknown,
 }
+#[derive(Clone)]
 pub(crate) struct Status {
     pub tone: Tone,
     pub label: String,
