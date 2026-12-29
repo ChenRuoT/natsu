@@ -3,6 +3,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -478,8 +479,8 @@ fn azure_devops_mr_diff_for(
     let mut truncated = response.truncated;
     let mut hunked = 0_usize;
     let mut cursor = 0_usize;
-    let mut budget_exhausted = false;
-    while cursor < changes.len() && !budget_exhausted {
+    let rate_limited = AtomicBool::new(false);
+    while cursor < changes.len() {
         if hunked >= MAX_DIFF_HUNK_FILES {
             truncated = true;
             break;
@@ -489,8 +490,15 @@ fn azure_devops_mr_diff_for(
             .min(super::MAX_CONCURRENT_REQUESTS)
             .min(changes.len() - cursor);
         let wave = &changes[cursor..cursor + wave_len];
-        let fetched =
-            fetch_iteration_wave(config, &project, &repo_name, wave, &source_sha, &base_sha);
+        let fetched = fetch_iteration_wave(
+            config,
+            &project,
+            &repo_name,
+            wave,
+            &source_sha,
+            &base_sha,
+            &rate_limited,
+        );
         let diffs = super::map_bounded(
             wave.iter().zip(fetched).collect(),
             super::MAX_CONCURRENT_REQUESTS,
@@ -512,18 +520,12 @@ fn azure_devops_mr_diff_for(
                         file.deletions = file_dels;
                     }
                     if patch.len() + block.len() > MAX_DIFF_BYTES {
+                        // Later files keep their counts, and smaller ones
+                        // may still fit.
                         truncated = true;
-                        budget_exhausted = true;
-                        break;
+                        continue;
                     }
                     patch.push_str(&block);
-                    if patch.len() >= MAX_DIFF_BYTES {
-                        if index + 1 < changes.len() {
-                            truncated = true;
-                        }
-                        budget_exhausted = true;
-                        break;
-                    }
                 }
                 Ok(FileDiff::Unchanged) => {
                     hunked += 1;
@@ -538,6 +540,12 @@ fn azure_devops_mr_diff_for(
             }
         }
         cursor += wave_len;
+        // Every further file would wait out its own retries and add to the
+        // load the server just refused.
+        if rate_limited.load(AtomicOrdering::Relaxed) {
+            truncated = true;
+            break;
+        }
     }
     Ok(AzureDevOpsMrDiff {
         additions,
@@ -1083,6 +1091,7 @@ fn fetch_iteration_wave(
     wave: &[IterationChange],
     source_sha: &str,
     base_sha: &str,
+    rate_limited: &AtomicBool,
 ) -> Vec<FetchedFileSides> {
     let mut slots: Vec<FetchedFileSides> = (0..wave.len())
         .map(|_| FetchedFileSides {
@@ -1120,7 +1129,14 @@ fn fetch_iteration_wave(
         }
     }
     let results = super::map_bounded(tasks, super::MAX_CONCURRENT_REQUESTS, |task| {
-        let content = azure_file_content(config, project, repo_name, task.path, task.sha);
+        let content = azure_file_content(
+            config,
+            project,
+            repo_name,
+            task.path,
+            task.sha,
+            rate_limited,
+        );
         (task.slot, task.side, content)
     });
     for (slot, side, content) in results {
@@ -1225,7 +1241,11 @@ fn azure_file_content(
     repo_name: &str,
     path: &str,
     sha: &str,
+    rate_limited: &AtomicBool,
 ) -> Result<Option<FileContent>, String> {
+    if rate_limited.load(AtomicOrdering::Relaxed) {
+        return Err(azure_http_error(429, ""));
+    }
     let encoded = path
         .split('/')
         .map(encode_segment)
@@ -1239,7 +1259,7 @@ fn azure_file_content(
         encode_segment(sha.trim()),
         API_VERSION
     );
-    let (bytes, _) = match azure_get_bytes(config, &url_path) {
+    let (bytes, _) = match azure_get_bytes(config, &url_path, rate_limited) {
         Ok(content) => content,
         Err(error) if error == "Azure DevOps did not find that item" => return Ok(None),
         Err(error) => return Err(error),
@@ -1792,9 +1812,18 @@ fn read_azure_response(
 }
 
 /// Raw-bytes variant for file content, which is not necessarily UTF-8 JSON.
-fn azure_get_bytes(config: &AzureDevOpsConfig, path: &str) -> Result<(Vec<u8>, bool), String> {
+/// Sets `rate_limited` when the server still refuses after the retries.
+fn azure_get_bytes(
+    config: &AzureDevOpsConfig,
+    path: &str,
+    rate_limited: &AtomicBool,
+) -> Result<(Vec<u8>, bool), String> {
+    let result = azure_send_get(config, path);
+    if matches!(&result, Err(ureq::Error::Status(429, _))) {
+        rate_limited.store(true, AtomicOrdering::Relaxed);
+    }
     let (bytes, status, truncated) = read_azure_bytes(
-        azure_send_get(config, path),
+        result,
         // One byte past the cap is enough to flag the content as too large
         // without buffering an unbounded blob.
         Some(MAX_DIFF_FILE_BYTES),
@@ -2681,17 +2710,18 @@ mod tests {
     }
 
     #[test]
-    fn azure_devops_mr_diff_stops_fetching_after_max_diff_bytes() {
+    fn azure_devops_mr_diff_keeps_counts_and_small_files_past_max_diff_bytes() {
         use super::super::http::testing::{one_at_a_time, Server};
         use std::sync::Arc;
 
         let _turn = one_at_a_time();
         // Each added file is 400 KiB (< MAX_DIFF_FILE_BYTES = 512 KiB), so 5
         // files produce ~2 MiB and file 6 exceeds MAX_DIFF_BYTES (2 MiB).
-        let total_files = 20;
-        let entries: Vec<(String, &str)> = (0..total_files)
+        let total_files = 9;
+        let mut entries: Vec<(String, &str)> = (0..total_files - 1)
             .map(|i| (format!("big/f_{i:02}.txt"), "add"))
             .collect();
+        entries.push(("small.txt".into(), "add"));
         let iter_body = Arc::new(iterations_json());
         let changes_body = Arc::new(changes_json(&entries));
         let large_text: Arc<Vec<u8>> = Arc::new(
@@ -2713,6 +2743,9 @@ mod tests {
                 if seen.line.contains("/changes?") {
                     return raw_ok(changes_body.as_bytes().to_vec());
                 }
+                if query_param(&seen.line, "path").as_deref() == Some("/small.txt") {
+                    return raw_ok(b"tiny\n".to_vec());
+                }
                 raw_ok((*large_text).clone())
             }
         });
@@ -2724,15 +2757,49 @@ mod tests {
         let diff = azure_devops_mr_diff_for(&config, "proj/repo", 12).unwrap();
         assert!(diff.truncated);
         assert!(diff.patch.len() <= MAX_DIFF_BYTES);
-        let item_requests = server
+        assert!(diff.patch.contains("+tiny"));
+        assert!(diff.files[..total_files - 1]
+            .iter()
+            .all(|file| file.additions == 4000));
+        assert_eq!(diff.files[total_files - 1].additions, 1);
+    }
+
+    #[test]
+    fn azure_devops_mr_diff_stops_once_the_server_keeps_refusing() {
+        use super::super::http::testing::{one_at_a_time, Reply, Server};
+
+        let _turn = one_at_a_time();
+        let entries: Vec<(String, &str)> = (0..20)
+            .map(|i| (format!("src/f_{i:02}.txt"), "edit"))
+            .collect();
+        let (iter_body, changes_body) = (iterations_json(), changes_json(&entries));
+        let server = Server::start(move |seen| {
+            if seen.line.contains("/iterations?") {
+                return raw_ok(iter_body.as_bytes().to_vec());
+            }
+            if seen.line.contains("/changes?") {
+                return raw_ok(changes_body.as_bytes().to_vec());
+            }
+            Reply::Raw {
+                status: "429 Too Many Requests".into(),
+                headers: vec![("Retry-After".into(), "120".into())],
+                body: Vec::new(),
+            }
+        });
+        let config = AzureDevOpsConfig {
+            url: server.url.clone(),
+            token: "test-token".into(),
+        };
+        let diff = azure_devops_mr_diff_for(&config, "proj/repo", 14).unwrap();
+        assert!(diff.truncated);
+        assert_eq!(diff.files.len(), 20);
+        let refused = server
             .seen()
             .into_iter()
             .filter(|s| s.line.contains("/items?"))
             .count();
-        assert!(
-            item_requests < total_files,
-            "expected early stop before fetching all {total_files} files, fetched {item_requests}"
-        );
+        // One wave of four files, both sides each.
+        assert!(refused <= 8, "sent {refused} requests after a refusal");
     }
 
     #[test]
