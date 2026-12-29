@@ -883,18 +883,144 @@ fn workspace_move_rejects_replaced_changed_reserved_and_missing_targets() {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    Start,
+    Trial,
+    Authorized,
+    Moved,
+    Restarted,
+    Continued,
+    Returned,
+    Removed,
+    Recreated,
+}
+
+/// Read persisted receipts independently of the workspace preview. Old links
+/// and Review must refuse even a replacement with the same path and branch.
+fn verify_workspace(f: &Fixture, db: &Database, stage: Stage) {
+    use Stage::*;
+    use natsu_core::store::workspace_map::Location;
+    let id = f.scope.id;
+    let sid = id.to_string();
+    let a = &f.scope.source;
+    let b = f.visits.first().map(|v| &v.tree);
+    let in_b = matches!(stage, Moved | Restarted | Continued);
+    let gone = matches!(stage, Removed | Recreated);
+    let git = Inventory::read(&f.repo.a).unwrap();
+    let store = locked(db).unwrap();
+    let map = store
+        .workspace_summaries()
+        .unwrap()
+        .project(&f.scope.project, Some(&git), []);
+    let current = if in_b { b.unwrap() } else { a };
+    let entry = map.sessions.iter().find(|s| s.id == id).unwrap();
+    assert_eq!(
+        entry.primary,
+        Location::Current(current.id.clone()),
+        "{stage:?}"
+    );
+    assert_eq!(git.at(&entry.cwd), Some(current));
+    let settings = store.agent_settings(id).unwrap().unwrap();
+    assert_eq!(
+        git.at(settings.worktree_cwd.as_deref().unwrap_or(&f.scope.project)),
+        Some(current)
+    );
+    if matches!(stage, Trial | Authorized) {
+        let b = b.unwrap();
+        assert_eq!(
+            entry.temporary,
+            vec![(b.clone(), Location::Current(b.id.clone()))]
+        );
+    } else {
+        assert!(entry.temporary.is_empty());
+    }
+    let trees = map.checkouts.unwrap();
+    assert_eq!(trees.len(), if stage == Removed { 1 } else { 2 });
+    assert_eq!(map.sessions.len(), if stage == Start { 1 } else { 2 });
+    for tree in trees {
+        let old_b = b.is_some_and(|old| old.id == tree.current.id);
+        assert_eq!(
+            tree.unarchived,
+            usize::from(tree.current.id == current.id),
+            "{stage:?}"
+        );
+        assert_eq!(tree.archived, usize::from(old_b), "{stage:?}");
+    }
+    if gone {
+        let archive = map.sessions.iter().find(|s| s.archived).unwrap();
+        assert_eq!(archive.primary, Location::Removed);
+        assert_eq!(archive.temporary[0].1, Location::Current(a.id.clone()));
+    }
+    let cp = natsu_core::checkpoint::Store::new(f.repo.root.join("checkpoints"));
+    let review = cp.status_readonly(&sid, &a.path).unwrap();
+    assert_eq!(review.files.len(), usize::from(stage != Start));
+    if stage != Start {
+        assert_eq!(review.files[0].relative, "only-a.txt");
+    }
+    let open = |tree: &Observation| {
+        let mut ctx = crate::file_editor::FileContext::new(&tree.path);
+        ctx.checkouts.push(tree.clone());
+        ctx.link("file.txt", None)
+            .single()
+            .unwrap()
+            .clone()
+            .checkout()
+            .map(|(_, file)| fs::read(file).unwrap())
+    };
+    assert_eq!(open(a).unwrap(), b"one");
+    if let Some(b) = b {
+        let review = cp.status_readonly(&sid, &b.path);
+        if gone {
+            assert!(open(b).is_err());
+            assert!(review.is_err());
+        } else {
+            assert_eq!(open(b).unwrap(), b"two");
+            let files = review.unwrap().files;
+            if matches!(stage, Continued | Returned) {
+                assert!(files.iter().any(|file| file.relative == "observed"));
+                assert!(!files.iter().any(|file| file.relative == "file.txt"));
+            } else {
+                assert!(files.is_empty());
+            }
+        }
+        let receipt = &settings.turns[&1];
+        assert_eq!(receipt.checkouts[1].tree, *b);
+        assert_eq!(receipt.checkouts[0].tree, *a);
+    }
+}
+
 #[test]
 fn workspace_move_reopens_in_target_with_fresh_provider_and_preserves_old_links_and_queue() {
     use natsu_core::follow_up::{Message, State};
     let mut f = Fixture::new("/workspace move feature");
     let id = f.scope.id;
     let control = f.scope.control.clone().unwrap();
-    let intent = f.authorize();
+    verify_workspace(&f, &f.db, Stage::Start);
+    let cp = natsu_core::checkpoint::Store::new(f.repo.root.join("checkpoints"));
+    let sid = id.to_string();
+    cp.begin_turn(&sid, &f.scope.cwd, "trial").unwrap();
+    fs::write(f.repo.a.join("only-a.txt"), "pending").unwrap();
+    let target = f.target();
+    assert_eq!(
+        f.call(WRITES[0], json!({"target":target,"requestId":"trial"}))
+            .unwrap()["status"],
+        "temporary"
+    );
     let other;
     fs::write(f.repo.b.join("file.txt"), "two").unwrap();
+    cp.finish_turn(&sid, &f.scope.cwd, "trial").unwrap();
     {
         let mut store = locked(&f.db).unwrap();
         other = store.create("codex", &f.scope.cwd).unwrap().id;
+        store
+            .record_execution(other, &f.visits[0].tree, false)
+            .unwrap();
+        store.record_temporary(other, &f.scope.source).unwrap();
+        let mut archived = store.agent_settings(other).unwrap().unwrap();
+        archived.worktree_cwd = Some(f.visits[0].tree.path.clone());
+        store.save_agent_settings(other, &archived).unwrap();
+        store.set_archived(other, true).unwrap();
         store.provider_id(id, "thread-a").unwrap();
         let mut transcript = natsu_core::transcript::Transcript::default();
         transcript.begin("user");
@@ -909,6 +1035,7 @@ fn workspace_move_reopens_in_target_with_fresh_provider_and_preserves_old_links_
             tree: f.scope.source.clone(),
             tool: None,
         });
+        info.checkouts.extend(f.visits.clone());
         store.save_agent_settings(id, &settings).unwrap();
         let message = |name: &str| Message {
             id: name.into(),
@@ -927,10 +1054,15 @@ fn workspace_move_reopens_in_target_with_fresh_provider_and_preserves_old_links_
             )
             .unwrap();
     }
+    verify_workspace(&f, &f.db, Stage::Trial);
+    let intent = f.authorize();
+    verify_workspace(&f, &f.db, Stage::Authorized);
     f.settle();
     intent.transfer(&f.db, Some(&control), &f.cancel).unwrap();
     assert!(intent.transfer(&f.db, Some(&control), &f.cancel).is_err());
+    verify_workspace(&f, &f.db, Stage::Moved);
     let db = f.repo.open();
+    verify_workspace(&f, &db, Stage::Restarted);
     let (summary, settings, prompt) = {
         let store = locked(&db).unwrap();
         let sessions = store.sessions().unwrap();
@@ -979,6 +1111,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
 "#,
     )
     .unwrap();
+    let b = f.repo.b.to_str().unwrap();
+    cp.begin_turn(&sid, b, "in-b").unwrap();
     let (tx, updates) = async_channel::bounded(64);
     let (_sender, rx) = std::sync::mpsc::channel();
     super::super::run_turn_using(
@@ -1013,6 +1147,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
         "{observed}"
     );
     assert!(!f.repo.a.join("observed").exists());
+    cp.finish_turn(&sid, b, "in-b").unwrap();
+    verify_workspace(&f, &db, Stage::Continued);
     let last = previous(&locked(&db).unwrap(), id).unwrap().unwrap();
     let back = last.return_request(&db).unwrap();
     back.transfer(&db, Some(&control), &f.cancel).unwrap();
@@ -1038,6 +1174,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
             .iter()
             .any(|r| r.text.contains("Earlier work in A"))
     );
+    drop(store);
+    verify_workspace(&f, &db, Stage::Returned);
+    git(&f.repo.a, &["worktree", "remove", "--force", b]);
+    verify_workspace(&f, &db, Stage::Removed);
+    git(&f.repo.a, &["worktree", "add", b, "feature"]);
+    verify_workspace(&f, &db, Stage::Recreated);
 }
 
 #[gpui::test]
