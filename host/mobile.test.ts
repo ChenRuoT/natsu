@@ -32,6 +32,7 @@ import { createHostServer } from "./server";
 import { approvalRequest } from "./shared/integrations/harness/core/approvalRequest";
 import type { SendTurnInput } from "./shared/integrations/harness/core/types";
 import { HostStore } from "./store";
+import * as workspace from "./workspace";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -1103,6 +1104,53 @@ describe("a project's pages from a directly paired phone", () => {
       {},
     );
     expect(git("diff", "--cached", "--name-only").trim()).toBe("");
+  });
+
+  it("serves project.changes via hostGitWorkingTreeFiles without calling hostGitIndex, while project.git keeps full sync metadata", async () => {
+    const { send, directory, git } = await repository();
+    writeFileSync(join(directory, "src", "main.ts"), "one\nchanged\n");
+    writeFileSync(join(directory, "z-untracked.ts"), "u1\nu2\n");
+
+    const indexSpy = vi.spyOn(workspace, "hostGitIndex");
+    const treeSpy = vi.spyOn(workspace, "hostGitWorkingTreeFiles");
+
+    const changesReply = await send("project.changes");
+    expect(indexSpy).not.toHaveBeenCalled();
+    expect(treeSpy).toHaveBeenCalledTimes(1);
+    expect(changesReply.branch).toBe("main");
+    expect(changesReply.files.map((f: any) => f.relative)).toEqual([
+      "src/main.ts",
+      "z-untracked.ts",
+    ]);
+    expect(changesReply.files[1]).toMatchObject({
+      relative: "z-untracked.ts",
+      status: "untracked",
+      additions: 2,
+      deletions: 0,
+    });
+
+    // Detached HEAD returns empty string for branch without calling hostGitIndex.
+    git("checkout", "-q", "--detach", "HEAD");
+    const detachedChanges = await send("project.changes");
+    expect(detachedChanges.branch).toBe("");
+    expect(indexSpy).not.toHaveBeenCalled();
+
+    // project.git (status) still uses hostGitIndex for full sync metadata.
+    const statusReply = await send("project.git");
+    expect(indexSpy).toHaveBeenCalledTimes(1);
+    expect(statusReply).toMatchObject({
+      branch: "",
+      files: 2,
+      remote: false,
+      upstream: false,
+      defaultBranch: "",
+      ahead: 0,
+      behind: 0,
+      aheadOfDefault: 0,
+    });
+
+    indexSpy.mockRestore();
+    treeSpy.mockRestore();
   });
 });
 

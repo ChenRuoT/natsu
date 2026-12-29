@@ -12,6 +12,7 @@ import {
   hostGitAction,
   hostGitAheadCount,
   hostGitIndex,
+  hostGitWorkingTreeFiles,
   indexHostFiles,
   listHostFiles,
   mapWithConcurrency,
@@ -77,7 +78,7 @@ async function file(root: string, path: string) {
 }
 
 async function changes(root: string, worktreePath: unknown) {
-  const index = await hostGitIndex(root);
+  const index = await hostGitWorkingTreeFiles(root);
   const diffCandidates = index.files.slice(0, DIFF_FILES);
   const diffs = await mapWithConcurrency(
     diffCandidates,
