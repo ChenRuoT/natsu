@@ -127,6 +127,23 @@ impl Shell {
                 .iter()
                 .map(|path| (path.clone(), self.project_label(path)))
                 .collect(),
+            diagnostics_sessions: {
+                let mut sessions: HashMap<i64, (String, String)> = self
+                    .sessions
+                    .iter()
+                    .map(|(id, session)| {
+                        let summary = &session.read(cx).summary;
+                        (*id, (summary.title.clone(), summary.provider.clone()))
+                    })
+                    .collect();
+                if let Some(m) = &self.monos {
+                    for (id, info) in m.read(cx).resource_sessions(cx) {
+                        sessions.insert(id, (info.title.to_string(), info.provider));
+                    }
+                }
+                sessions
+            },
+            diagnostics_terminals: self.terminal_programs(cx),
         }
     }
     pub(super) fn open_settings(
@@ -258,6 +275,13 @@ impl Shell {
                 SettingsEvent::MobileRevoke(id) => this.mobile_revoke(id, cx),
                 SettingsEvent::MobilePushDetails(on) => this.mobile_push_details(*on, cx),
                 SettingsEvent::DirectAccessChanged => this.publish_mobile_catalog(cx),
+                SettingsEvent::StopSession(id) => {
+                    if let Some(session) = this.sessions.get(id) {
+                        session.update(cx, |session, cx| session.stop_if_busy(cx));
+                    } else if let Some(m) = this.monos.clone() {
+                        m.update(cx, |m, cx| m.stop_session(*id, cx));
+                    }
+                }
             },
         ));
         // This dialog is painted at the window root, like React's portal.
@@ -789,6 +813,7 @@ mod tests {
             "settings-nav-connections",
             "settings-nav-appearance",
             "settings-nav-keybindings",
+            "settings-nav-diagnostics",
             "settings-nav-chat",
             "settings-nav-providers",
             "settings-nav-mcp",

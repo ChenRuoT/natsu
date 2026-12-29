@@ -71,6 +71,10 @@ pub(crate) struct SettingsContext {
     pub mobile: Option<natsu_core::mobile::Status>,
     /// The pairing code on show.
     pub mobile_invite: Option<natsu_core::mobile::Invite>,
+    /// Session metadata (id -> (title, provider)) for Settings → Diagnostics.
+    pub diagnostics_sessions: HashMap<i64, (String, String)>,
+    /// Running terminal labels for Settings → Diagnostics (read-only).
+    pub diagnostics_terminals: Vec<String>,
 }
 impl PartialEq for SettingsContext {
     fn eq(&self, other: &Self) -> bool {
@@ -93,6 +97,8 @@ impl PartialEq for SettingsContext {
             && self.inbox_connections == other.inbox_connections
             && self.mobile == other.mobile
             && self.mobile_invite == other.mobile_invite
+            && self.diagnostics_sessions == other.diagnostics_sessions
+            && self.diagnostics_terminals == other.diagnostics_terminals
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -146,6 +152,8 @@ pub(crate) enum SettingsEvent {
     MobilePushDetails(bool),
     /// Phones began or stopped reaching a host directly.
     DirectAccessChanged,
+    /// Stop an active agent session from Settings → Diagnostics.
+    StopSession(i64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -271,6 +279,7 @@ pub(crate) struct SettingsView {
     accent_custom_open: bool,
     accent_anchor: AnchorSlot,
     mobile: pages::MobileState,
+    diagnostics: pages::DiagnosticsState,
     /// Settings › Statistics, made the first time it opens.
     usage_stats: Option<Entity<usage_stats::UsageStats>>,
     /// Settings › Plan limits, made the first time it opens.
@@ -435,12 +444,14 @@ impl SettingsView {
             accent_custom_open: false,
             accent_anchor: AnchorSlot::default(),
             mobile: pages::MobileState::default(),
+            diagnostics: pages::DiagnosticsState::default(),
             usage_stats: None,
             plan_limits: None,
             _subscriptions: subscriptions,
         };
         this.watch_mobile(cx);
         this.watch_connections(cx);
+        this.watch_diagnostics(cx);
         if this.prefs.notifications {
             this.probe_notification_permission(false, cx);
         }
@@ -509,9 +520,11 @@ impl SettingsView {
             self.management_generation += 1;
             self.leave_mobile(cx);
             self.leave_connections(cx);
+            self.leave_diagnostics();
             self.section = section;
             self.watch_mobile(cx);
             self.watch_connections(cx);
+            self.watch_diagnostics(cx);
             if section == Section::Mcp {
                 self.refresh_mcp_health(cx);
             }
