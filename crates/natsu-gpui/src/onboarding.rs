@@ -10,7 +10,7 @@ pub(crate) use garden::HydrangeaGarden;
 
 use crate::runtime::{Database, locked};
 use crate::settings::Preferences;
-use crate::settings::widgets::{primary_button, secondary_button};
+use crate::settings::widgets::secondary_button;
 use crate::theme::*;
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
@@ -23,6 +23,7 @@ use natsu_core::onboarding::{
     project_name,
 };
 use natsu_core::provider::Kind;
+use natsu_ui::Button;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -667,14 +668,14 @@ fn status(id: &'static str, text: impl Into<SharedString>, alert: bool) -> AnyEl
         .debug_selector(move || id.into())
         .role(if alert { Role::Alert } else { Role::Status })
         .mb(px(12.))
-        .px(px(10.))
-        .py(px(8.))
-        .rounded(px(7.))
-        .border_1()
-        .border_color(content(0.1))
-        .text_size(px(12.))
-        .line_height(px(18.))
-        .child(text.into())
+        .child(natsu_ui::Notice::new(
+            text,
+            if alert {
+                natsu_ui::Tone::Warning
+            } else {
+                natsu_ui::Tone::Info
+            },
+        ))
         .into_any_element()
 }
 
@@ -720,46 +721,15 @@ impl Onboarding {
         cx: &mut Context<Self>,
         change: impl Fn(&mut Preferences, &'static str) + Clone + 'static,
     ) -> AnyElement {
-        div()
-            .id(SharedString::from(format!("first-launch-{id}")))
-            .role(Role::RadioGroup)
-            .aria_label(label)
-            .flex()
-            .flex_shrink_0()
-            .gap(px(2.))
-            .rounded_md()
-            .border_1()
-            .border_color(content(0.1))
-            .p(px(2.))
-            .children(options.iter().map(|&(option, text)| {
-                let selected = value == option;
-                let change = change.clone();
-                div()
-                    .id(SharedString::from(format!("first-launch-{id}-{option}")))
-                    .debug_selector(move || format!("first-launch-{id}-{option}"))
-                    .role(Role::RadioButton)
-                    .aria_label(text.to_owned())
-                    .aria_selected(selected)
-                    .whitespace_nowrap()
-                    .rounded(px(5.))
-                    .px(px(9.))
-                    .py(px(3.))
-                    .cursor_pointer()
-                    .map(|d| {
-                        if selected {
-                            d.bg(content(0.1)).text_color(content(1.))
-                        } else {
-                            d.text_color(content(0.55))
-                                .hover(|s| s.text_color(content(1.)))
-                        }
-                    })
-                    .child(text.to_owned())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let change = change.clone();
-                        this.change(cx, move |prefs| change(prefs, option));
-                    }))
-            }))
-            .into_any_element()
+        crate::ui::segmented(
+            SharedString::from(format!("first-launch-{id}")),
+            label,
+            value,
+            options,
+            cx,
+            move |this, key, cx| this.change(cx, |prefs| change(prefs, key)),
+        )
+        .into_any_element()
     }
 
     fn setting(label: &'static str, control: AnyElement) -> AnyElement {
@@ -1535,12 +1505,10 @@ impl Onboarding {
             .border_t_1()
             .border_color(content(0.1))
             .child(
-                secondary_button("first-launch-skip", tr("Skip setup"), false, busy)
-                    .border_0()
-                    .child(tr("Skip setup"))
-                    .when(!busy, |d| {
-                        d.on_click(cx.listener(|this, _, _, cx| this.skip(cx)))
-                    }),
+                Button::new("first-launch-skip", tr("Skip setup"))
+                    .ghost()
+                    .when(busy, |b| b.disabled(tr("Loading…")))
+                    .on_click(cx.listener(|this, _, _, cx| this.skip(cx))),
             )
             .child(
                 div()
@@ -1550,20 +1518,16 @@ impl Onboarding {
                     .when(self.step != Step::Appearance, |d| {
                         let back = Step::ALL[self.step.index() - 1];
                         d.child(
-                            secondary_button("first-launch-back", tr("Back"), false, busy)
-                                .child(tr("Back"))
-                                .when(!busy, |d| {
-                                    d.on_click(cx.listener(move |this, _, _, cx| this.go(back, cx)))
-                                }),
+                            Button::new("first-launch-back", tr("Back"))
+                                .when(busy, |b| b.disabled(tr("Loading…")))
+                                .on_click(cx.listener(move |this, _, _, cx| this.go(back, cx))),
                         )
                     })
                     .child(
-                        primary_button("first-launch-continue", label, waiting)
-                            .h(px(31.))
-                            .child(label)
-                            .when(!waiting, |d| {
-                                d.on_click(cx.listener(|this, _, _, cx| this.continue_setup(cx)))
-                            }),
+                        Button::new("first-launch-continue", label)
+                            .primary()
+                            .when(waiting, |b| b.disabled(tr("Loading…")))
+                            .on_click(cx.listener(|this, _, _, cx| this.continue_setup(cx))),
                     ),
             )
             .into_any_element()
@@ -1612,6 +1576,7 @@ impl Onboarding {
 
 impl Render for Onboarding {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::ui::adopt(&self.prefs, false, cx);
         let step = self.step;
         let body = match step {
             Step::Appearance => self.appearance_step(cx),

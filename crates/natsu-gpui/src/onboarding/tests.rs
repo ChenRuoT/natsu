@@ -44,9 +44,9 @@ fn the_three_steps_scan_agents_then_projects_and_save_agent_choices(cx: &mut Tes
     let (fixture, cx) = open(cx);
     let view = fixture.view.clone();
     assert!(cx.debug_bounds("first-launch-panel").is_some());
-    assert!(cx.debug_bounds("first-launch-font-serif").is_some());
+    assert!(cx.debug_bounds(tr("Serif")).is_some());
 
-    view.update(cx, |view, cx| view.continue_setup(cx));
+    click(cx, tr("Continue"));
     cx.run_until_parked();
     view.read_with(cx, |view, _| {
         assert_eq!(view.step, Step::Agents);
@@ -86,7 +86,7 @@ fn the_three_steps_scan_agents_then_projects_and_save_agent_choices(cx: &mut Tes
 #[gpui::test]
 fn appearance_choices_apply_as_they_are_made(cx: &mut TestAppContext) {
     let (fixture, cx) = open(cx);
-    click(cx, "first-launch-font-serif");
+    click(cx, tr("Serif"));
     click(cx, "first-launch-scale-up");
     click(cx, "first-launch-accent-1");
     cx.run_until_parked();
