@@ -447,6 +447,7 @@ impl Monos {
                 if action == "sessions.send" || action == "sessions.draft" {
                     if view.read(cx).busy
                         || view.read(cx).mono_external_pending()
+                        || view.read(cx).mono_launch_pending()
                         || !view.read(cx).input.read(cx).content.trim().is_empty()
                     {
                         self.finish_call(
@@ -849,10 +850,9 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                             .map(|l| {
                                 let project = mono.session_project(&l.cwd);
                                 // Any turn started or settled since bumps updated_at.
-                                let generation = views
-                                    .iter()
-                                    .find(|v| v.id == l.session_id)
-                                    .map(|v| v.updated_at);
+                                let view = views.iter().find(|v| v.id == l.session_id);
+                                let generation = view.map(|v| v.updated_at);
+                                let launch_failure = view.and_then(|v| v.launch_failure.clone());
                                 (
                                     l.session_id,
                                     l.title.clone(),
@@ -861,6 +861,7 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                                         project.as_deref(),
                                     ),
                                     generation,
+                                    launch_failure,
                                 )
                             })
                             .collect::<Vec<_>>(),
@@ -874,41 +875,81 @@ if let Some(enabled)=input.get("enabled").and_then(Value::as_bool){h.enabled=ena
                 children.iter().map(|c| (c.0, c.3)).collect();
             let store = self.store.clone();
             let work = cx.background_executor().spawn(async move {
-                children
-                    .into_iter()
-                    .map(|(id, title, read, _)| {
-                        let report = locked(&store)
-                            .and_then(|db| {
-                                let rows = db.load(id)?.rows;
-                                let turns = db.agent_settings(id)?.unwrap_or_default().turns;
-                                Ok(natsu_core::response::completion_report(
-                                    &rows,
-                                    natsu_core::response::turn_end(&rows, &turns),
-                                    read.as_ref(),
-                                    12000,
-                                ))
-                            })
-                            .unwrap_or_else(|_: String| "Session was removed".into());
-                        format!("Session {id}: {title}\n{report}")
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n\n")
+                let mut reports = Vec::with_capacity(children.len());
+                for (id, title, read, _, launch_failure) in children {
+                    let report = match locked(&store).and_then(|db| {
+                        let rows = db.load(id)?.rows;
+                        let turns = db.agent_settings(id)?.unwrap_or_default().turns;
+                        let end = natsu_core::response::turn_end(&rows, &turns);
+                        if natsu_core::response::turn_has_outcome(&rows, end) {
+                            Ok(Some(natsu_core::response::completion_report(
+                                &rows,
+                                end,
+                                read.as_ref(),
+                                12000,
+                            )))
+                        } else {
+                            let failure = launch_failure.or_else(|| {
+                                db.follow_ups(id).ok().and_then(|state| {
+                                    state.messages.into_iter().find_map(|m| m.error)
+                                })
+                            });
+                            Ok(failure
+                                .as_deref()
+                                .map(natsu_core::response::launch_failure_report))
+                        }
+                    }) {
+                        Ok(Some(report)) => report,
+                        Ok(None) => return None,
+                        Err(_) => "Session was removed".into(),
+                    };
+                    reports.push(format!("Session {id}: {title}\n{report}"));
+                }
+                Some(reports.join("\n\n"))
             });
-            cx.spawn(async move |this,cx| {
-                let report=work.await;
-                let _=this.update(cx,|this,cx|{
-                    this.completion_work.remove(&(id.clone(),group));
+            cx.spawn(async move |this, cx| {
+                let report = work.await;
+                let _ = this.update(cx, |this, cx| {
+                    this.completion_work.remove(&(id.clone(), group));
+                    let Some(report) = report else {
+                        return;
+                    };
                     // The report describes the turns seen at the readiness check. If one
                     // is running, or a newer turn ran meanwhile, drop it: the next
                     // check rebuilds it from that turn once it settles.
-                    let views=this.owner.upgrade().map(|o|o.read(cx).mono_session_views(cx)).unwrap_or_default();
-                    if generations.iter().any(|(s,seen)|views.iter().find(|v|v.id==*s).is_some_and(|v|v.busy||Some(v.updated_at)!=*seen)){return;}
-                    if let Some(mono)=this.roster.get_mut(&id){for launch in &mut mono.launches{if launch.origin_turn==group{launch.completed=true;}}}
-                    let message=format!("[Delegated work completed]\nAll sessions in this group have stopped. Inspect their results and give an integrated update.\n\n{report}");
-                    let source=(group>>32) as i64;
-                    if let Some(run)=this.running.get_mut(&source){run.mailbox.push(message);this.save(cx);this.habit_changed(source,cx);}else{this.enqueue(&id,message,Vec::new(),true,cx);this.ensure_chat(&id,cx);}
+                    let views = this
+                        .owner
+                        .upgrade()
+                        .map(|o| o.read(cx).mono_session_views(cx))
+                        .unwrap_or_default();
+                    if generations.iter().any(|(s, seen)| {
+                        views
+                            .iter()
+                            .find(|v| v.id == *s)
+                            .is_some_and(|v| v.busy || Some(v.updated_at) != *seen)
+                    }) {
+                        return;
+                    }
+                    if let Some(mono) = this.roster.get_mut(&id) {
+                        for launch in &mut mono.launches {
+                            if launch.origin_turn == group {
+                                launch.completed = true;
+                            }
+                        }
+                    }
+                    let message = format!("[Delegated work completed]\nAll sessions in this group have stopped. Inspect their results and give an integrated update.\n\n{report}");
+                    let source = (group >> 32) as i64;
+                    if let Some(run) = this.running.get_mut(&source) {
+                        run.mailbox.push(message);
+                        this.save(cx);
+                        this.habit_changed(source, cx);
+                    } else {
+                        this.enqueue(&id, message, Vec::new(), true, cx);
+                        this.ensure_chat(&id, cx);
+                    }
                 });
-            }).detach();
+            })
+            .detach();
         }
     }
 }

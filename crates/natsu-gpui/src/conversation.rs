@@ -884,6 +884,11 @@ impl Conversation {
                     }
                     Err(error) => {
                         this.status = error;
+                        if this.mono_ui.launch_pending {
+                            this.mono_ui.launch_pending = false;
+                            this.mono_ui.launch_error = Some(this.status.clone());
+                            cx.emit(SessionChanged);
+                        }
                         this.load_git(cx);
                         return;
                     }
@@ -938,7 +943,13 @@ impl Conversation {
                         this.run_history_actions(cx);
                         this.pump_follow_ups(cx);
                     }
-                    Err(e) => this.status = e,
+                    Err(e) => {
+                        this.status = e;
+                        if this.mono_ui.launch_pending {
+                            this.mono_ui.launch_pending = false;
+                            this.mono_ui.launch_error = Some(this.status.clone());
+                        }
+                    }
                 }
                 // Git can take tens of milliseconds; history shows first.
                 if let Some(git) = crate::git_cache::get(this.execution_cwd()) {
@@ -1757,6 +1768,8 @@ impl Conversation {
             self.composer_motion.capture(self.composer_anchor.get());
         }
         self.busy = true;
+        self.mono_ui.launch_pending = false;
+        self.mono_ui.launch_error = None;
         self.turn_notice = None;
         self.stopping = false;
         self.notification_cancelled = false;
