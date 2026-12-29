@@ -73,6 +73,7 @@ const NATIVE_RULES = {
     /^crates\/natsu-core\//,
     /^crates\/mobile-link\//,
     /^vendor\/gpui-pre[^/]*\//,
+    /^scripts\/normalize-vendor-mtime\.mjs$/,
     // The Windows icon and the macOS menu-bar image are compiled in.
     /^assets\/desktop\//,
     /^\.config\/nextest\.toml$/,
@@ -89,6 +90,7 @@ const NATIVE_RULES = {
     /^crates\/natsu-core\/Cargo\.toml$/,
     /^crates\/mobile-link\/Cargo\.toml$/,
     /^vendor\/gpui-pre[^/]*\//,
+    /^scripts\/normalize-vendor-mtime\.mjs$/,
     // A toolchain bump changes the cache key.
     /^rust-toolchain\.toml$/,
     /^\.github\/actions\/setup-rust\//,
