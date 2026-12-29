@@ -72,21 +72,7 @@ enum View {
     Projects,
 }
 
-/// Display-only error translation for Antigravity quota failures (mirrors `usage_footer`).
-fn error_text(message: &str) -> String {
-    use natsu_core::usage::antigravity as agy;
-    match message {
-        agy::CLI_UNAVAILABLE => tr("Install or update the Antigravity CLI, then refresh."),
-        agy::SIGN_IN_REQUIRED => tr("Run agy acp --login in your terminal, then refresh."),
-        agy::TIMED_OUT => {
-            tr("Quota check timed out. Check your sign-in with agy acp --login and try again.")
-        }
-        agy::UNAVAILABLE => tr("The CLI did not report quota for this account."),
-        agy::ERROR => tr("Could not check Antigravity quota. Try refreshing."),
-        _ => return message.to_owned(),
-    }
-    .to_owned()
-}
+use crate::accounts::error_text;
 
 #[derive(Clone)]
 struct AccountEntry {

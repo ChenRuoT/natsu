@@ -20,7 +20,6 @@ use natsu_core::{
     provider::Kind,
     session_groups::Folder,
 };
-use serde::Deserialize;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -28,6 +27,7 @@ use std::{
 
 mod editor;
 mod gallery;
+mod templates;
 mod trigger_menu;
 
 /// Event providers and schedules are separate from agent harness branding.
@@ -56,20 +56,7 @@ pub(crate) enum Event {
     OpenSession(String),
 }
 
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Template {
-    id: String,
-    category: String,
-    #[serde(default)]
-    popular: bool,
-    icon: String,
-    name: String,
-    description: String,
-    prompt: String,
-    trigger: serde_json::Value,
-    trigger_label: String,
-}
+use templates::Template;
 struct TriggerFields {
     id: String,
     time: Entity<Input>,
@@ -182,8 +169,7 @@ impl Automations {
             running: false,
             gallery: true,
             category: "popular".into(),
-            templates: serde_json::from_str(include_str!("automations/templates.json"))
-                .unwrap_or_default(),
+            templates: templates::TEMPLATES.to_vec(),
             filter,
             focus: cx.focus_handle(),
             _filter_subscription: subscription,
@@ -348,21 +334,9 @@ impl Automations {
             .unwrap_or_default();
         let mut draft = AutomationUpsert::new(self.cwd.clone(), kind.id().into(), model);
         if let Some(template) = template {
-            draft.name = template.name;
-            draft.prompt = template.prompt;
-            let kind = template.trigger["kind"].as_str().unwrap_or("time");
-            let event = template.trigger["event"].as_str().unwrap_or("weekdays");
-            let mut trigger = AutomationTrigger::new(kind, event);
-            if let Some(value) = template.trigger["time"].as_str() {
-                trigger.time = value.into();
-            }
-            if let Some(value) = template.trigger["dayOfWeek"].as_i64() {
-                trigger.day_of_week = value;
-            }
-            if let Some(value) = template.trigger["minute"].as_i64() {
-                trigger.minute = value;
-            }
-            draft.triggers = Some(vec![trigger]);
+            draft.name = tr(template.name).into();
+            draft.prompt = tr(template.prompt).into();
+            draft.triggers = Some(vec![template.trigger.to_automation_trigger()]);
         }
         self.selected = None;
         self.runs.clear();

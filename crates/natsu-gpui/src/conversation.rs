@@ -3095,7 +3095,7 @@ impl Conversation {
                             .map(|account| {
                                 MenuAction::new(
                                     format!("usage-account:{}", account.id),
-                                    account.label,
+                                    crate::accounts::account_label(&account),
                                 )
                                 .checked(account.id == self.settings.account.id)
                                 .into()
