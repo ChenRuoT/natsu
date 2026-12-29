@@ -671,154 +671,9 @@ async function hostGitFileStatus(
   );
 }
 
-async function hostGitUpstream(root: string): Promise<string | null> {
-  const upstreamText = await git(root, [
-    "rev-parse",
-    "--abbrev-ref",
-    "--symbolic-full-name",
-    "@{upstream}",
-  ]).catch(() => "");
-  return upstreamText.trim() || null;
-}
-
-export async function hostGitAheadCount(root: string): Promise<number> {
-  const [upstreamText, countsText] = await Promise.all([
-    git(root, [
-      "rev-parse",
-      "--abbrev-ref",
-      "--symbolic-full-name",
-      "@{upstream}",
-    ]).catch(() => ""),
-    git(root, [
-      "rev-list",
-      "--left-right",
-      "--count",
-      "@{upstream}...HEAD",
-    ]).catch(() => ""),
-  ]);
-  if (upstreamText.trim()) {
-    const [, ahead] = countsText.trim().split(/\s+/).map(Number);
-    return ahead || 0;
-  }
-  const [remoteText, defaultText, originRefsText] = await Promise.all([
-    git(root, ["remote", "get-url", "origin"]).catch(() => ""),
-    git(root, [
-      "symbolic-ref",
-      "--quiet",
-      "--short",
-      "refs/remotes/origin/HEAD",
-    ]).catch(() => ""),
-    git(root, [
-      "for-each-ref",
-      "--format=%(refname)",
-      "refs/remotes/origin/main",
-      "refs/remotes/origin/master",
-    ]).catch(() => ""),
-  ]);
-  const defaultBranch = resolveDefaultBranch(
-    defaultText,
-    remoteText,
-    originRefsText,
-  );
-  if (!defaultBranch) return 0;
-  const fallback = await git(root, [
-    "rev-list",
-    "--left-right",
-    "--count",
-    `origin/${defaultBranch}...HEAD`,
-  ]).catch(() => "");
-  const [, ahead] = fallback.trim().split(/\s+/).map(Number);
-  return ahead || 0;
-}
-
-export async function hostGitIndex(root: string): Promise<GitDiffIndex> {
-  // An ordinary folder has an empty Changes view, just as it does locally.
-  const repository = await git(root, [
-    "rev-parse",
-    "--is-inside-work-tree",
-  ]).catch((error) => {
-    if (String(error).includes("not a git repository")) return "";
-    throw error;
-  });
-  if (repository.trim() !== "true") {
-    return {
-      branch: null,
-      head: null,
-      files: [],
-      additions: 0,
-      deletions: 0,
-      remote: null,
-      upstream: null,
-      defaultBranch: null,
-      ahead: 0,
-      behind: 0,
-      aheadOfDefault: 0,
-      headPushed: false,
-    };
-  }
-  const [
-    branchText,
-    headText,
-    statusText,
-    numstat,
-    remoteText,
-    upstreamText,
-    countsText,
-    defaultText,
-    originRefsText,
-    headPushedText,
-  ] = await Promise.all([
-    git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).catch(() => ""),
-    git(root, ["rev-parse", "--verify", "HEAD"]).catch(() => ""),
-    git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
-    git(root, [
-      "diff",
-      "--no-ext-diff",
-      "--no-textconv",
-      "--numstat",
-      "HEAD",
-      "--",
-    ]).catch(() => ""),
-    git(root, ["remote", "get-url", "origin"]).catch(() => ""),
-    git(root, [
-      "rev-parse",
-      "--abbrev-ref",
-      "--symbolic-full-name",
-      "@{upstream}",
-    ]).catch(() => ""),
-    git(root, [
-      "rev-list",
-      "--left-right",
-      "--count",
-      "@{upstream}...HEAD",
-    ]).catch(() => ""),
-    git(root, [
-      "symbolic-ref",
-      "--quiet",
-      "--short",
-      "refs/remotes/origin/HEAD",
-    ]).catch(() => ""),
-    git(root, [
-      "for-each-ref",
-      "--format=%(refname)",
-      "refs/remotes/origin/main",
-      "refs/remotes/origin/master",
-    ]).catch(() => ""),
-    git(root, [
-      "for-each-ref",
-      "--count=1",
-      "--contains",
-      "HEAD",
-      "refs/remotes",
-    ]).catch(() => ""),
-  ]);
-  let [behind, ahead] = countsText.trim().split(/\s+/).map(Number);
-  const defaultBranch = resolveDefaultBranch(
-    defaultText,
-    remoteText,
-    originRefsText,
-  );
-  const headPushed = Boolean(headPushedText.trim());
+function parseNumstat(
+  numstat: string,
+): Map<string, { additions: number; deletions: number }> {
   const counts = new Map<string, { additions: number; deletions: number }>();
   for (const line of numstat.split("\n")) {
     const match = /^(\d+|-)\t(\d+|-)\t(.+)$/.exec(line);
@@ -828,50 +683,52 @@ export async function hostGitIndex(root: string): Promise<GitDiffIndex> {
         deletions: Number(match[2]) || 0,
       });
   }
-  const parsedEntries = parsePorcelainStatus(statusText);
-  const untrackedEntries = parsedEntries.filter((entry) => entry.code === "??");
+  return counts;
+}
 
-  const [fallbackText, aheadOfDefaultText, untrackedCounts] = await Promise.all(
-    [
-      !upstreamText.trim() && defaultBranch
-        ? git(root, [
-            "rev-list",
-            "--left-right",
-            "--count",
-            `origin/${defaultBranch}...HEAD`,
-          ]).catch(() => "")
-        : Promise.resolve(""),
-      defaultBranch
-        ? git(root, [
-            "rev-list",
-            "--count",
-            `origin/${defaultBranch}..HEAD`,
-          ]).catch(() => "0")
-        : Promise.resolve("0"),
-      mapWithConcurrency(untrackedEntries, HOST_CONCURRENCY, async (entry) => {
-        try {
-          const fullPath = resolve(root, entry.relative);
-          const info = await lstat(fullPath);
-          if (info.size <= MAX_FILE && info.isFile()) {
-            const content = await readFile(fullPath, "utf8");
-            return content
-              ? content.split("\n").length - Number(content.endsWith("\n"))
-              : 0;
-          }
-        } catch {
-          /* a file may change during refresh */
+async function isInsideWorkTree(root: string): Promise<boolean> {
+  // An ordinary folder has an empty Changes view, just as it does locally.
+  const repository = await git(root, [
+    "rev-parse",
+    "--is-inside-work-tree",
+  ]).catch((error) => {
+    if (String(error).includes("not a git repository")) return "";
+    throw error;
+  });
+  return repository.trim() === "true";
+}
+
+async function countUntrackedLines(
+  root: string,
+  untrackedEntries: readonly GitStatusEntry[],
+): Promise<number[]> {
+  return mapWithConcurrency(
+    untrackedEntries,
+    HOST_CONCURRENCY,
+    async (entry) => {
+      try {
+        const fullPath = resolve(root, entry.relative);
+        const info = await lstat(fullPath);
+        if (info.size <= MAX_FILE && info.isFile()) {
+          const content = await readFile(fullPath, "utf8");
+          return content
+            ? content.split("\n").length - Number(content.endsWith("\n"))
+            : 0;
         }
-        return 0;
-      }),
-    ],
+      } catch {
+        /* a file may change during refresh */
+      }
+      return 0;
+    },
   );
-  if (!upstreamText.trim() && defaultBranch) {
-    [behind, ahead] = fallbackText.trim().split(/\s+/).map(Number);
-  }
-  const aheadOfDefault = defaultBranch
-    ? Number(aheadOfDefaultText.trim()) || 0
-    : 0;
+}
 
+function buildChangedFiles(
+  parsedEntries: readonly GitStatusEntry[],
+  counts: ReadonlyMap<string, { additions: number; deletions: number }>,
+  untrackedEntries: readonly GitStatusEntry[],
+  untrackedCounts: readonly number[],
+): { files: GitChangedFile[]; additions: number; deletions: number } {
   const untrackedAdditions = new Map<string, number>();
   for (let index = 0; index < untrackedEntries.length; index++) {
     untrackedAdditions.set(
@@ -898,14 +755,256 @@ export async function hostGitIndex(root: string): Promise<GitDiffIndex> {
   });
   files.sort((a, b) => a.relative.localeCompare(b.relative));
   return {
-    branch: branchText.trim() || null,
-    head: headText.trim() || null,
     files,
     additions: files.reduce((sum, file) => sum + file.additions, 0),
     deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+  };
+}
+
+export async function hostGitBranch(root: string): Promise<string | null> {
+  const branchText = await git(root, [
+    "symbolic-ref",
+    "--quiet",
+    "--short",
+    "HEAD",
+  ]).catch(() => "");
+  return branchText.trim() || null;
+}
+
+export async function hostGitRemoteDefaultBranch(root: string): Promise<{
+  remote: string | null;
+  defaultBranch: string | null;
+}> {
+  const [remoteText, defaultText, originRefsText] = await Promise.all([
+    git(root, ["remote", "get-url", "origin"]).catch(() => ""),
+    git(root, [
+      "symbolic-ref",
+      "--quiet",
+      "--short",
+      "refs/remotes/origin/HEAD",
+    ]).catch(() => ""),
+    git(root, [
+      "for-each-ref",
+      "--format=%(refname)",
+      "refs/remotes/origin/main",
+      "refs/remotes/origin/master",
+    ]).catch(() => ""),
+  ]);
+  const defaultBranch = resolveDefaultBranch(
+    defaultText,
+    remoteText,
+    originRefsText,
+  );
+  return {
     remote: remoteText.trim() ? "origin" : null,
-    upstream: upstreamText.trim() || null,
     defaultBranch: defaultBranch || null,
+  };
+}
+
+export async function hostGitDiffStats(root: string): Promise<{
+  files: number;
+  additions: number;
+  deletions: number;
+}> {
+  if (!(await isInsideWorkTree(root))) {
+    return { files: 0, additions: 0, deletions: 0 };
+  }
+  const [statusText, numstat] = await Promise.all([
+    git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
+    git(root, [
+      "diff",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--numstat",
+      "HEAD",
+      "--",
+    ]).catch(() => ""),
+  ]);
+  const counts = parseNumstat(numstat);
+  const parsedEntries = parsePorcelainStatus(statusText);
+  const untrackedEntries = parsedEntries.filter((entry) => entry.code === "??");
+  const untrackedCounts = await countUntrackedLines(root, untrackedEntries);
+  const { files, additions, deletions } = buildChangedFiles(
+    parsedEntries,
+    counts,
+    untrackedEntries,
+    untrackedCounts,
+  );
+  return { files: files.length, additions, deletions };
+}
+
+export async function hostGitWorkingTreeFiles(root: string): Promise<{
+  branch: string | null;
+  files: GitChangedFile[];
+  additions: number;
+  deletions: number;
+}> {
+  if (!(await isInsideWorkTree(root))) {
+    return { branch: null, files: [], additions: 0, deletions: 0 };
+  }
+  const [branch, statusText, numstat] = await Promise.all([
+    hostGitBranch(root),
+    git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
+    git(root, [
+      "diff",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--numstat",
+      "HEAD",
+      "--",
+    ]).catch(() => ""),
+  ]);
+  const counts = parseNumstat(numstat);
+  const parsedEntries = parsePorcelainStatus(statusText);
+  const untrackedEntries = parsedEntries.filter((entry) => entry.code === "??");
+  const untrackedCounts = await countUntrackedLines(root, untrackedEntries);
+  const { files, additions, deletions } = buildChangedFiles(
+    parsedEntries,
+    counts,
+    untrackedEntries,
+    untrackedCounts,
+  );
+  return { branch, files, additions, deletions };
+}
+
+async function hostGitUpstream(root: string): Promise<string | null> {
+  const upstreamText = await git(root, [
+    "rev-parse",
+    "--abbrev-ref",
+    "--symbolic-full-name",
+    "@{upstream}",
+  ]).catch(() => "");
+  return upstreamText.trim() || null;
+}
+
+export async function hostGitAheadCount(root: string): Promise<number> {
+  const [upstream, countsText] = await Promise.all([
+    hostGitUpstream(root),
+    git(root, [
+      "rev-list",
+      "--left-right",
+      "--count",
+      "@{upstream}...HEAD",
+    ]).catch(() => ""),
+  ]);
+  if (upstream) {
+    const [, ahead] = countsText.trim().split(/\s+/).map(Number);
+    return ahead || 0;
+  }
+  const { defaultBranch } = await hostGitRemoteDefaultBranch(root);
+  if (!defaultBranch) return 0;
+  const fallback = await git(root, [
+    "rev-list",
+    "--left-right",
+    "--count",
+    `origin/${defaultBranch}...HEAD`,
+  ]).catch(() => "");
+  const [, ahead] = fallback.trim().split(/\s+/).map(Number);
+  return ahead || 0;
+}
+
+export async function hostGitIndex(root: string): Promise<GitDiffIndex> {
+  if (!(await isInsideWorkTree(root))) {
+    return {
+      branch: null,
+      head: null,
+      files: [],
+      additions: 0,
+      deletions: 0,
+      remote: null,
+      upstream: null,
+      defaultBranch: null,
+      ahead: 0,
+      behind: 0,
+      aheadOfDefault: 0,
+      headPushed: false,
+    };
+  }
+  const [
+    branch,
+    headText,
+    statusText,
+    numstat,
+    { remote, defaultBranch },
+    upstream,
+    countsText,
+    headPushedText,
+  ] = await Promise.all([
+    hostGitBranch(root),
+    git(root, ["rev-parse", "--verify", "HEAD"]).catch(() => ""),
+    git(root, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]),
+    git(root, [
+      "diff",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--numstat",
+      "HEAD",
+      "--",
+    ]).catch(() => ""),
+    hostGitRemoteDefaultBranch(root),
+    hostGitUpstream(root),
+    git(root, [
+      "rev-list",
+      "--left-right",
+      "--count",
+      "@{upstream}...HEAD",
+    ]).catch(() => ""),
+    git(root, [
+      "for-each-ref",
+      "--count=1",
+      "--contains",
+      "HEAD",
+      "refs/remotes",
+    ]).catch(() => ""),
+  ]);
+  let [behind, ahead] = countsText.trim().split(/\s+/).map(Number);
+  const headPushed = Boolean(headPushedText.trim());
+  const counts = parseNumstat(numstat);
+  const parsedEntries = parsePorcelainStatus(statusText);
+  const untrackedEntries = parsedEntries.filter((entry) => entry.code === "??");
+
+  const [fallbackText, aheadOfDefaultText, untrackedCounts] = await Promise.all(
+    [
+      !upstream && defaultBranch
+        ? git(root, [
+            "rev-list",
+            "--left-right",
+            "--count",
+            `origin/${defaultBranch}...HEAD`,
+          ]).catch(() => "")
+        : Promise.resolve(""),
+      defaultBranch
+        ? git(root, [
+            "rev-list",
+            "--count",
+            `origin/${defaultBranch}..HEAD`,
+          ]).catch(() => "0")
+        : Promise.resolve("0"),
+      countUntrackedLines(root, untrackedEntries),
+    ],
+  );
+  if (!upstream && defaultBranch) {
+    [behind, ahead] = fallbackText.trim().split(/\s+/).map(Number);
+  }
+  const aheadOfDefault = defaultBranch
+    ? Number(aheadOfDefaultText.trim()) || 0
+    : 0;
+
+  const { files, additions, deletions } = buildChangedFiles(
+    parsedEntries,
+    counts,
+    untrackedEntries,
+    untrackedCounts,
+  );
+  return {
+    branch,
+    head: headText.trim() || null,
+    files,
+    additions,
+    deletions,
+    remote,
+    upstream,
+    defaultBranch,
     ahead: ahead || 0,
     behind: behind || 0,
     aheadOfDefault,

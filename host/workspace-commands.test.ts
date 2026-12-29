@@ -11,9 +11,79 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+
+const probes = vi.hoisted(() => ({
+  active: false,
+  gitCalls: [] as string[][],
+  readFiles: [] as string[],
+}));
+
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  const customSymbol = Symbol.for("nodejs.util.promisify.custom");
+  const record = (file: unknown, args: unknown) => {
+    if (probes.active && file === "git" && Array.isArray(args)) {
+      probes.gitCalls.push(args.map(String));
+    }
+  };
+  const custom = (
+    actual.execFile as unknown as Record<
+      symbol,
+      (...args: unknown[]) => unknown
+    >
+  )[customSymbol];
+  const execFile = Object.assign(
+    (...args: Parameters<typeof actual.execFile>) => {
+      record(args[0], args[1]);
+      return actual.execFile(...args);
+    },
+    {
+      [customSymbol]: (...args: unknown[]) => {
+        record(args[0], args[1]);
+        return custom(...args);
+      },
+    },
+  );
+  return { ...actual, execFile };
+});
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    readFile: ((...args: Parameters<typeof actual.readFile>) => {
+      if (probes.active && typeof args[0] === "string") {
+        probes.readFiles.push(args[0]);
+      }
+      return actual.readFile(...args);
+    }) as typeof actual.readFile,
+  };
+});
+
 import * as gitWorktrees from "./git-worktrees";
 import { HostStore } from "./store";
+import * as workspace from "./workspace";
 import { WorkspaceCommands } from "./workspace-commands";
+
+async function measure<T>(action: () => Promise<T>): Promise<{
+  result: T;
+  gitCalls: string[][];
+  readFiles: string[];
+}> {
+  probes.gitCalls = [];
+  probes.readFiles = [];
+  probes.active = true;
+  try {
+    const result = await action();
+    return {
+      result,
+      gitCalls: [...probes.gitCalls],
+      readFiles: [...probes.readFiles],
+    };
+  } finally {
+    probes.active = false;
+  }
+}
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -482,4 +552,162 @@ it("falls back to project.cwd for non-Git projects and cleans up in-flight state
   })) as Array<{ path: string; mtimeMs: number | null }>;
   expect(typeof retry[0].mtimeMs).toBe("number");
   expect(spy).toHaveBeenCalledTimes(2);
+});
+
+it("uses lightweight git queries without hostGitIndex or untracked reads for diff_stats, history, staged_context, and range_context", async () => {
+  const { home, commands, repo } = fixture();
+  const remote = join(home, "remote.git");
+  mkdirSync(remote, { recursive: true });
+  execFileSync("git", ["init", "--bare", "-q"], { cwd: remote });
+
+  const { cwd, git, write } = repo("proj");
+  git("remote", "add", "origin", remote);
+  git("push", "-u", "origin", "main");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+
+  // Create a feature branch with a commit ahead of origin/main and a custom base branch.
+  git("checkout", "-qb", "develop");
+  git("push", "origin", "develop");
+  git("checkout", "-qb", "feature");
+  write("chosen.txt", "feature line\n");
+  git("add", "chosen.txt");
+  git("commit", "-q", "-m", "Feature commit");
+
+  // Stage a change and add untracked files to verify untracked files are not read when unnecessary.
+  write("other.txt", "staged change\n");
+  git("add", "other.txt");
+  const untrackedPath = join(cwd, "untracked-noise.txt");
+  write("untracked-noise.txt", "line1\nline2\nline3\n");
+
+  // Warm roots cache so worktree discovery does not add git calls to measurements.
+  await commands.run("git_diff_index", { cwd });
+
+  const indexSpy = vi.spyOn(workspace, "hostGitIndex");
+
+  // 1. git_diff_stats: <= 3 git subprocesses, no hostGitIndex.
+  const fullIndex = (await commands.run("git_diff_index", { cwd })) as {
+    files: unknown[];
+    additions: number;
+    deletions: number;
+  };
+  expect(indexSpy).toHaveBeenCalledTimes(1);
+  indexSpy.mockClear();
+
+  const statsRun = await measure(() => commands.run("git_diff_stats", { cwd }));
+  expect(statsRun.result).toEqual({
+    files: fullIndex.files.length,
+    additions: fullIndex.additions,
+    deletions: fullIndex.deletions,
+  });
+  expect(indexSpy).not.toHaveBeenCalled();
+  expect(statsRun.gitCalls.length).toBeLessThanOrEqual(3);
+
+  // 2. git_history: no hostGitIndex, 0 untracked file reads, includes origin/main tip.
+  const historyRun = await measure(() =>
+    commands.run("git_history", { cwd, limit: 10 }),
+  );
+  const history = historyRun.result as {
+    head: string | null;
+    commits: Array<{ subject: string }>;
+  };
+  expect(history.head).toBeTruthy();
+  expect(history.commits.map((c) => c.subject)).toContain("Feature commit");
+  expect(indexSpy).not.toHaveBeenCalled();
+  expect(historyRun.readFiles).not.toContain(untrackedPath);
+  expect(historyRun.gitCalls.length).toBeLessThanOrEqual(8);
+
+  // 3. git_staged_context (without paths): 1 branch + 2 diff = 3 git calls, no hostGitIndex, 0 untracked reads.
+  const stagedRun = await measure(() =>
+    commands.run("git_staged_context", { cwd }),
+  );
+  expect(stagedRun.result).toMatchObject({
+    branch: "feature",
+    patch: expect.stringContaining("+staged change"),
+  });
+  expect(indexSpy).not.toHaveBeenCalled();
+  expect(stagedRun.readFiles).not.toContain(untrackedPath);
+  expect(stagedRun.gitCalls).toHaveLength(3);
+
+  // 3b. git_staged_context (with paths): no hostGitIndex, 0 reads of excluded untracked file.
+  const selectedRun = await measure(() =>
+    commands.run("git_staged_context", { cwd, paths: ["other.txt"] }),
+  );
+  expect(selectedRun.result).toMatchObject({
+    branch: "feature",
+    patch: expect.stringContaining("+staged change"),
+  });
+  expect(indexSpy).not.toHaveBeenCalled();
+  expect(selectedRun.readFiles).not.toContain(untrackedPath);
+
+  // 4a. git_range_context with explicit base (onto): 1 branch + 3 range git calls = 4, no hostGitIndex, 0 untracked reads.
+  const rangeOntoRun = await measure(() =>
+    commands.run("git_range_context", { cwd, base: "develop" }),
+  );
+  expect(rangeOntoRun.result).toMatchObject({
+    base: "develop",
+    head: "feature",
+    commitSummary: expect.stringContaining("Feature commit"),
+  });
+  expect(indexSpy).not.toHaveBeenCalled();
+  expect(rangeOntoRun.readFiles).not.toContain(untrackedPath);
+  expect(rangeOntoRun.gitCalls).toHaveLength(4);
+
+  // 4b. git_range_context without base (onto): 1 branch + 3 default-branch + 3 range = 7, no hostGitIndex, 0 untracked reads.
+  const rangeDefaultRun = await measure(() =>
+    commands.run("git_range_context", { cwd }),
+  );
+  expect(rangeDefaultRun.result).toMatchObject({
+    base: "main",
+    head: "feature",
+    commitSummary: expect.stringContaining("Feature commit"),
+  });
+  expect(indexSpy).not.toHaveBeenCalled();
+  expect(rangeDefaultRun.readFiles).not.toContain(untrackedPath);
+  expect(rangeDefaultRun.gitCalls).toHaveLength(7);
+
+  // Invalid base throws "Invalid base branch".
+  await expect(
+    commands.run("git_range_context", { cwd, base: "..bad" }),
+  ).rejects.toThrow("Invalid base branch");
+
+  // Detached HEAD preserves branch: null for staged_context and head: "HEAD" for range_context.
+  git("checkout", "-q", "--detach", "HEAD");
+  const detachedStaged = (await commands.run("git_staged_context", {
+    cwd,
+  })) as { branch: string | null };
+  expect(detachedStaged.branch).toBeNull();
+  const detachedRange = (await commands.run("git_range_context", {
+    cwd,
+    base: "main",
+  })) as { head: string };
+  expect(detachedRange.head).toBe("HEAD");
+  expect(indexSpy).not.toHaveBeenCalled();
+
+  // Repo with no origin remote throws "Default branch is unknown" when onto is omitted.
+  const localOnly = repo("local-only");
+  await expect(
+    commands.run("git_range_context", { cwd: localOnly.cwd }),
+  ).rejects.toThrow("Default branch is unknown");
+
+  // Non-Git directory returns zeros for git_diff_stats and empty history for git_history.
+  const nonGitDir = join(home, "non-git-stats");
+  mkdirSync(nonGitDir, { recursive: true });
+  const store = new HostStore(join(home, "non-git-stats.db"));
+  cleanups.push(() => store.close());
+  store.addProject(nonGitDir, "non-git-stats");
+  const nonGitCommands = new WorkspaceCommands(store, async (_id, action) =>
+    action(),
+  );
+  expect(
+    await nonGitCommands.run("git_diff_stats", { cwd: nonGitDir }),
+  ).toEqual({
+    files: 0,
+    additions: 0,
+    deletions: 0,
+  });
+  expect(await nonGitCommands.run("git_history", { cwd: nonGitDir })).toEqual({
+    head: null,
+    commits: [],
+  });
+  expect(indexSpy).not.toHaveBeenCalled();
 });
