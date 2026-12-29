@@ -270,11 +270,16 @@ impl Inventory {
     pub fn at(&self, path: &str) -> Option<&Observation> {
         checkout_at(&self.checkouts, path)
     }
+    pub fn contains_repository(&self, id: &Identity) -> bool {
+        id.host == "local" && id.repository == self.repository
+    }
+    pub fn unavailable_paths(&self) -> &[String] {
+        &self.unavailable
+    }
     pub fn presence(&self, saved: &Observation) -> Presence<'_> {
         if let Some(current) = self.checkouts.iter().find(|c| c.id == saved.id) {
             Presence::Present(current)
-        } else if saved.id.host != "local"
-            || saved.id.repository != self.repository
+        } else if !self.contains_repository(&saved.id)
             || self.unavailable_ids.contains(&saved.id.checkout)
             || self
                 .unavailable
