@@ -2214,6 +2214,8 @@ fn habit_detail_preserves_long_content_history_and_actions_without_edit_fields(
         at: natsu_core::time::now_ms() - 60_000,
         duration_ms: 72_000,
         outcome: "posted".into(),
+        execution_cwd: None,
+        operation_dirs: Vec::new(),
         report: Some("**Result**\n\nThe project is ready to review.".into()),
         error: None,
     });
@@ -2673,7 +2675,8 @@ fn completion_report_flags_an_interrupted_child_and_names_its_project(cx: &mut T
             title: "Child".into(),
             harness: "codex".into(),
             model: None,
-            origin_turn: ((s.session as u64) << 32) | 1,
+            origin_session_id: Some(s.session),
+            origin_turn: 1,
             notify_on_complete: true,
             completed: false,
             dismissed: false,
@@ -2768,7 +2771,8 @@ fn completion_is_held_until_the_child_settles(
                 title: "Child".into(),
                 harness: "codex".into(),
                 model: None,
-                origin_turn: ((s.session as u64) << 32) | 1,
+                origin_session_id: Some(s.session),
+                origin_turn: 1,
                 notify_on_complete: true,
                 completed: false,
                 dismissed: false,
@@ -2866,7 +2870,8 @@ fn completion_report_flags_a_child_stopped_before_a_restart(cx: &mut TestAppCont
                 title: "Child".into(),
                 harness: "codex".into(),
                 model: None,
-                origin_turn: ((s.session as u64) << 32) | 1,
+                origin_session_id: Some(s.session),
+                origin_turn: 1,
                 notify_on_complete: true,
                 completed: false,
                 dismissed: false,
@@ -2952,7 +2957,8 @@ fn completion_waits_through_queued_launch_persistence_and_unstarted_turn(cx: &mu
                 title: "Queued child".into(),
                 harness: "codex".into(),
                 model: None,
-                origin_turn: ((s.session as u64) << 32) | 1,
+                origin_session_id: Some(s.session),
+                origin_turn: 1,
                 notify_on_complete: true,
                 completed: false,
                 dismissed: false,
@@ -3081,7 +3087,8 @@ fn completion_waits_while_app_launch_awaits_history_load(cx: &mut TestAppContext
                 title: "Loading child".into(),
                 harness: "codex".into(),
                 model: None,
-                origin_turn: ((s.session as u64) << 32) | 1,
+                origin_session_id: Some(s.session),
+                origin_turn: 1,
                 notify_on_complete: true,
                 completed: false,
                 dismissed: false,
@@ -3169,7 +3176,8 @@ fn completion_reports_explicit_startup_failures(cx: &mut TestAppContext) {
                 title: title.into(),
                 harness: "codex".into(),
                 model: None,
-                origin_turn: ((s.session as u64) << 32) | 1,
+                origin_session_id: Some(s.session),
+                origin_turn: 1,
                 notify_on_complete: true,
                 completed: false,
                 dismissed: false,
@@ -3267,7 +3275,8 @@ fn completion_reports_silent_settled_turn_and_receiptless_legacy_sessions(cx: &m
                 title: title.into(),
                 harness: "codex".into(),
                 model: None,
-                origin_turn: ((s.session as u64) << 32) | 1,
+                origin_session_id: Some(s.session),
+                origin_turn: 1,
                 notify_on_complete: true,
                 completed: false,
                 dismissed: false,
@@ -3744,4 +3753,838 @@ fn upgraded_legacy_mono_conflict_reports_error_and_keeps_both_folders(cx: &mut T
             .contains("old-project-mono")
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn call_from(
+    s: &Setup,
+    session: i64,
+    request: &str,
+    action: &str,
+    input: Value,
+    cx: &mut TestAppContext,
+) -> mpsc::Receiver<Result<Value, String>> {
+    let (reply, rx) = mpsc::channel();
+    let call = mono::bridge::Call {
+        session,
+        request_id: request.into(),
+        action: action.into(),
+        input,
+        reply,
+    };
+    let handle: gpui::AnyWindowHandle = s.window.into();
+    handle
+        .update(cx, |_, w, cx| {
+            s.manager.update(cx, |m, cx| m.app_call(call, w, cx))
+        })
+        .unwrap();
+    cx.run_until_parked();
+    rx
+}
+
+fn create_settled_child(
+    s: &Setup,
+    answer: &str,
+    cx: &mut TestAppContext,
+) -> (i64, Entity<Conversation>) {
+    let child = {
+        let mut store = s.store.lock().unwrap();
+        let child = store.create("codex", &s.project).unwrap().id;
+        let mut transcript = natsu_core::transcript::Transcript::default();
+        for (role, text) in [("user", "Investigate"), ("assistant", answer)] {
+            transcript.begin(role);
+            transcript.append(text);
+        }
+        store.write_rows(child, 0, &transcript.rows).unwrap();
+        child
+    };
+    s.window
+        .update(cx, |shell, _, cx| {
+            shell.mono_track_sessions(vec![child], cx)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let view = s
+        .window
+        .update(cx, |shell, _, cx| shell.mono_ensure_session(child, cx))
+        .unwrap()
+        .unwrap();
+    cx.run_until_parked();
+    (child, view)
+}
+
+fn install_running_habit(s: &Setup, cx: &mut TestAppContext) -> (i64, Entity<Conversation>) {
+    let summary = {
+        let store = s.store.lock().unwrap();
+        store.create("codex", &s.project).unwrap()
+    };
+    let habit_session = summary.id;
+    let view = cx.update(|cx| {
+        let store = s.store.clone();
+        let view = cx.new(|cx| Conversation::new(summary, store, cx));
+        view.update(cx, |v, _| {
+            v.mono_turn = 1;
+            v.settings.usage_limit = Some(Default::default());
+        });
+        view
+    });
+    s.manager.update(cx, |m, _| {
+        let mono = m.roster.get_mut(&s.id).unwrap();
+        mono.habit_sessions.push(habit_session);
+        let now = natsu_core::time::now_ms();
+        m.running.insert(
+            habit_session,
+            RunningHabit {
+                mono: s.id.clone(),
+                habit: "habit-1".into(),
+                view: view.clone(),
+                started: now,
+                launched: now,
+                failure: None,
+                waiting_since: None,
+                cards: Vec::new(),
+                mailbox: Vec::new(),
+            },
+        );
+        m.active_run = Some(habit_session);
+    });
+    (habit_session, view)
+}
+
+#[gpui::test]
+fn shared_db_habit_waits_for_delegated_sessions_and_receives_reports_in_mailbox(
+    cx: &mut TestAppContext,
+) {
+    let s = setup_shared(cx);
+    assert!(s.session > u32::MAX as i64, "shared DB uses 53-bit IDs");
+    let (habit_session, habit_view) = install_running_habit(&s, cx);
+    assert!(habit_session > u32::MAX as i64);
+
+    // 1. Habit delegates via sessions.start (draft=true avoids spawning a real CLI).
+    let start = call_from(
+        &s,
+        habit_session,
+        "habit-start",
+        "sessions.start",
+        json!({
+            "project": s.project,
+            "prompt": "Run check",
+            "title": "Habit Child",
+            "draft": true
+        }),
+        cx,
+    )
+    .try_recv()
+    .unwrap()
+    .unwrap();
+    let started_child = start["sessionId"].as_i64().unwrap();
+    assert!(started_child > u32::MAX as i64);
+
+    // Verify full 53-bit origin_session_id and unshifted origin_turn were persisted.
+    s.manager.update(cx, |m, _| {
+        let launch = m
+            .roster
+            .get_mut(&s.id)
+            .unwrap()
+            .launches
+            .iter_mut()
+            .find(|l| l.session_id == started_child)
+            .unwrap();
+        assert_eq!(launch.origin_session_id, Some(habit_session));
+        assert_eq!(launch.origin_turn, 1);
+        launch.notify_on_complete = true;
+    });
+
+    // 2. Habit stays open while delegated child is unfinished.
+    s.manager
+        .update(cx, |m, cx| m.habit_changed(habit_session, cx));
+    cx.run_until_parked();
+    s.manager.read_with(cx, |m, _| {
+        assert!(
+            m.running.contains_key(&habit_session),
+            "habit must stay running until its delegated child completes"
+        );
+    });
+
+    // 3. Test sessions.send with notifyOnComplete=true (both insert and update branches).
+    let (sent_child, sent_view) = create_settled_child(&s, "HABIT RESULT", cx);
+    s.manager.update(cx, |m, _| {
+        // Dismiss the draft child so only sent_child is pending.
+        for l in &mut m.roster.get_mut(&s.id).unwrap().launches {
+            l.dismissed = true;
+        }
+    });
+    sent_view.update(cx, |v, _| {
+        // Block dispatch even when a real CLI is installed.
+        v.settings.worktree_removed = true;
+    });
+    let sent = call_from(
+        &s,
+        habit_session,
+        "habit-send",
+        "sessions.send",
+        json!({
+            "sessionId": sent_child,
+            "prompt": "Follow up",
+            "notifyOnComplete": true
+        }),
+        cx,
+    )
+    .try_recv()
+    .unwrap();
+    assert!(sent.is_ok(), "{sent:?}");
+
+    s.manager.read_with(cx, |m, _| {
+        let launch = m
+            .roster
+            .get(&s.id)
+            .unwrap()
+            .launches
+            .iter()
+            .find(|l| l.session_id == sent_child)
+            .unwrap();
+        assert_eq!(launch.origin_session_id, Some(habit_session));
+        assert_eq!(launch.origin_turn, 1);
+    });
+
+    // Clear unsent input and bump habit turn, then call sessions.send again to exercise the update branch.
+    sent_view.update(cx, |v, cx| {
+        v.busy = false;
+        v.input.update(cx, |input, _| input.content = "".into());
+    });
+    habit_view.update(cx, |v, _| v.mono_turn = 2);
+    let sent_again = call_from(
+        &s,
+        habit_session,
+        "habit-send-2",
+        "sessions.send",
+        json!({
+            "sessionId": sent_child,
+            "prompt": "Follow up 2",
+            "notifyOnComplete": true
+        }),
+        cx,
+    )
+    .try_recv()
+    .unwrap();
+    assert!(sent_again.is_ok(), "{sent_again:?}");
+
+    s.manager.read_with(cx, |m, _| {
+        let launch = m
+            .roster
+            .get(&s.id)
+            .unwrap()
+            .launches
+            .iter()
+            .find(|l| l.session_id == sent_child)
+            .unwrap();
+        assert_eq!(launch.origin_session_id, Some(habit_session));
+        assert_eq!(launch.origin_turn, 2);
+    });
+
+    // While habit_view is busy, completion report is deferred.
+    habit_view.update(cx, |v, _| v.busy = true);
+    s.manager.update(cx, |m, cx| m.check_completions(cx));
+    cx.run_until_parked();
+    s.manager.read_with(cx, |m, _| {
+        let launch = m
+            .roster
+            .get(&s.id)
+            .unwrap()
+            .launches
+            .iter()
+            .find(|l| l.session_id == sent_child)
+            .unwrap();
+        assert!(!launch.completed, "report must wait while habit is busy");
+        assert!(m.running[&habit_session].mailbox.is_empty());
+    });
+
+    // Once habit_view is idle, completion starts; mark busy during async read so
+    // the delivered message remains inspectable in run.mailbox.
+    habit_view.update(cx, |v, _| v.busy = false);
+    s.manager.update(cx, |m, cx| {
+        m.check_completions(cx);
+        habit_view.update(cx, |v, _| v.busy = true);
+    });
+    cx.run_until_parked();
+    s.manager.read_with(cx, |m, _| {
+        let mono = m.roster.get(&s.id).unwrap();
+        let launch = mono
+            .launches
+            .iter()
+            .find(|l| l.session_id == sent_child)
+            .unwrap();
+        assert!(launch.completed);
+        assert!(
+            mono.outbox
+                .iter()
+                .all(|msg| !msg.text.starts_with("[Delegated work completed]")),
+            "habit report must not leak into main chat outbox"
+        );
+        let mailbox = &m.running[&habit_session].mailbox;
+        assert_eq!(mailbox.len(), 1);
+        assert!(mailbox[0].text.starts_with("[Delegated work completed]"));
+        assert!(mailbox[0].text.contains(&format!("Session {sent_child}:")));
+    });
+}
+
+#[gpui::test]
+fn shared_db_main_chat_busy_defers_completion_until_idle(cx: &mut TestAppContext) {
+    let s = setup_shared(cx);
+    assert!(s.session > u32::MAX as i64);
+    let (child, _view) = create_settled_child(&s, "MAIN RESULT", cx);
+
+    s.manager.update(cx, |m, cx| {
+        m.chats[&s.id].update(cx, |chat, _| {
+            chat.settings.usage_limit = Some(Default::default());
+            chat.busy = true;
+        });
+        m.roster
+            .get_mut(&s.id)
+            .unwrap()
+            .launches
+            .push(natsu_core::mono::Launch {
+                session_id: child,
+                cwd: s.project.clone(),
+                title: "Child".into(),
+                harness: "codex".into(),
+                model: None,
+                origin_session_id: Some(s.session),
+                origin_turn: 1,
+                notify_on_complete: true,
+                completed: false,
+                dismissed: false,
+                owned: true,
+            });
+        m.check_completions(cx);
+    });
+    cx.run_until_parked();
+    s.manager.read_with(cx, |m, _| {
+        let mono = m.roster.get(&s.id).unwrap();
+        assert!(!mono.launches[0].completed);
+        assert!(mono.outbox.is_empty());
+    });
+
+    s.manager.update(cx, |m, cx| {
+        m.chats[&s.id].update(cx, |chat, _| chat.busy = false);
+        m.check_completions(cx);
+    });
+    cx.run_until_parked();
+    s.manager.read_with(cx, |m, _| {
+        let mono = m.roster.get(&s.id).unwrap();
+        assert!(mono.launches[0].completed);
+        assert!(
+            mono.outbox
+                .iter()
+                .any(|msg| msg.text.starts_with("[Delegated work completed]"))
+        );
+    });
+}
+
+#[gpui::test]
+fn shared_db_habit_child_approval_surfaces_in_attention_views_and_extends_timeout(
+    cx: &mut TestAppContext,
+) {
+    let s = setup_shared(cx);
+    let (habit_session, _habit_view) = install_running_habit(&s, cx);
+    let (child, child_view) = create_settled_child(&s, "Pending", cx);
+
+    child_view.update(cx, |v, cx| {
+        v.push_test_approval("approval-1", "Run git status", cx);
+    });
+    s.manager.update(cx, |m, _| {
+        m.roster
+            .get_mut(&s.id)
+            .unwrap()
+            .launches
+            .push(natsu_core::mono::Launch {
+                session_id: child,
+                cwd: s.project.clone(),
+                title: "Child".into(),
+                harness: "codex".into(),
+                model: None,
+                origin_session_id: Some(habit_session),
+                origin_turn: 1,
+                notify_on_complete: true,
+                completed: false,
+                dismissed: false,
+                owned: true,
+            });
+        // Exceed the 60-minute normal timeout; approval wait should grant 12h grace.
+        m.running.get_mut(&habit_session).unwrap().started =
+            natsu_core::time::now_ms().saturating_sub(habits::TIMEOUT_MS + 60_000);
+    });
+
+    s.manager.read_with(cx, |m, cx| {
+        let views = m.attention_views(&s.id, cx);
+        assert!(
+            views.iter().any(|v| v.read(cx).summary.id == child),
+            "habit child approval must appear in attention_views on 53-bit IDs"
+        );
+    });
+
+    s.manager.update(cx, |m, cx| m.check_habits(cx));
+    cx.run_until_parked();
+    s.manager.read_with(cx, |m, _| {
+        let run = m
+            .running
+            .get(&habit_session)
+            .expect("habit stays alive under 12h approval grace");
+        assert!(run.waiting_since.is_some());
+        assert!(run.failure.is_none());
+    });
+}
+
+#[gpui::test]
+fn shared_db_habit_timeout_detaches_without_stopping_running_child(cx: &mut TestAppContext) {
+    let s = setup_shared(cx);
+    let (habit_session, _habit_view) = install_running_habit(&s, cx);
+    let (child, child_view) = create_settled_child(&s, "Long running", cx);
+
+    s.manager.update(cx, |m, _| {
+        m.roster
+            .get_mut(&s.id)
+            .unwrap()
+            .launches
+            .push(natsu_core::mono::Launch {
+                session_id: child,
+                cwd: s.project.clone(),
+                title: "Long Child".into(),
+                harness: "codex".into(),
+                model: None,
+                origin_session_id: Some(habit_session),
+                origin_turn: 1,
+                notify_on_complete: true,
+                completed: false,
+                dismissed: false,
+                owned: true,
+            });
+        m.running.get_mut(&habit_session).unwrap().started =
+            natsu_core::time::now_ms().saturating_sub(habits::TIMEOUT_MS + 60_000);
+    });
+
+    s.manager.update(cx, |m, cx| {
+        m.check_completions(cx);
+        assert!(!m.completion_work.is_empty());
+        child_view.update(cx, |v, _| v.busy = true);
+        m.check_habits(cx);
+        assert!(child_view.read(cx).busy);
+        child_view.update(cx, |v, _| v.busy = false);
+    });
+    cx.run_until_parked();
+    s.manager.read_with(cx, |m, _| {
+        assert!(
+            !m.running.contains_key(&habit_session),
+            "timed-out habit should finish and release active_run"
+        );
+        assert!(m.active_run.is_none());
+        let launch = m
+            .roster
+            .get(&s.id)
+            .unwrap()
+            .launches
+            .iter()
+            .find(|l| l.session_id == child)
+            .unwrap();
+        assert!(launch.dismissed && !launch.completed);
+        assert!(
+            m.roster
+                .get(&s.id)
+                .unwrap()
+                .outbox
+                .iter()
+                .all(|msg| !msg.text.starts_with("[Delegated work completed]"))
+        );
+    });
+}
+
+#[gpui::test]
+fn shared_db_legacy_launch_recovers_unique_low32_and_rejects_ambiguous(cx: &mut TestAppContext) {
+    let s = setup_shared(cx);
+    let (habit_session, habit_view) = install_running_habit(&s, cx);
+    let (child, _child_view) = create_settled_child(&s, "LEGACY RESULT", cx);
+
+    // Deserialize legacy JSON missing originSessionId, with truncated 32-bit packed originTurn.
+    let legacy: natsu_core::mono::Launch = serde_json::from_value(json!({
+        "sessionId": child,
+        "cwd": s.project,
+        "title": "Legacy Child",
+        "harness": "codex",
+        "model": null,
+        "originTurn": ((habit_session as u64) << 32) | 1,
+        "notifyOnComplete": true
+    }))
+    .unwrap();
+    assert_eq!(legacy.origin_session_id, None);
+
+    s.manager.update(cx, |m, _| {
+        m.roster.get_mut(&s.id).unwrap().launches.push(legacy);
+    });
+
+    // Unique low-32 match keeps the habit waiting and routes completion to its mailbox.
+    s.manager
+        .update(cx, |m, cx| m.habit_changed(habit_session, cx));
+    cx.run_until_parked();
+    assert!(
+        s.manager
+            .read_with(cx, |m, _| m.running.contains_key(&habit_session))
+    );
+
+    s.manager.update(cx, |m, cx| {
+        m.check_completions(cx);
+        habit_view.update(cx, |v, _| v.busy = true);
+    });
+    cx.run_until_parked();
+    s.manager.read_with(cx, |m, _| {
+        assert_eq!(m.running[&habit_session].mailbox.len(), 1);
+        assert!(
+            m.roster
+                .get(&s.id)
+                .unwrap()
+                .outbox
+                .iter()
+                .all(|msg| !msg.text.starts_with("[Delegated work completed]"))
+        );
+    });
+
+    // Ambiguous low-32 match (two distinct sessions share the same low 32 bits) must not match.
+    let colliding = habit_session ^ (1_i64 << 40);
+    s.manager.update(cx, |m, _| {
+        let mono = m.roster.get_mut(&s.id).unwrap();
+        mono.habit_sessions.push(colliding);
+        mono.launches[0].completed = false;
+        m.running.get_mut(&habit_session).unwrap().mailbox.clear();
+    });
+    habit_view.update(cx, |v, _| v.busy = false);
+    s.manager.update(cx, |m, cx| {
+        m.chats[&s.id].update(cx, |chat, _| {
+            chat.settings.usage_limit = Some(Default::default());
+        });
+        m.check_completions(cx);
+    });
+    cx.run_until_parked();
+    s.manager.read_with(cx, |m, _| {
+        assert!(
+            m.running[&habit_session].mailbox.is_empty(),
+            "ambiguous legacy record must not guess the habit session"
+        );
+        assert!(
+            m.roster
+                .get(&s.id)
+                .unwrap()
+                .outbox
+                .iter()
+                .all(|msg| !msg.text.starts_with("[Delegated work completed]")),
+            "ambiguous legacy record must not leak to main"
+        );
+    });
+}
+#[test]
+fn compact_error_summary_drops_multiline_markdown_prose_and_caps_length() {
+    let raw = format!(
+        "Codex: session/prompt timed out\n\n# Heading\n{}",
+        "**Markdown prose** ".repeat(500)
+    );
+    let summary = crate::conversation::composer_features::compact_error_summary(&raw);
+    assert_eq!(summary, "Codex: session/prompt timed out");
+    assert!(!summary.contains('\n'));
+
+    let single_long = "Long single line error detail. ".repeat(100);
+    let clipped = crate::conversation::composer_features::compact_error_summary(&single_long);
+    assert!(clipped.encode_utf16().count() <= 240);
+    assert!(clipped.ends_with('…'));
+    assert!(!clipped.contains('\n'));
+}
+
+#[gpui::test]
+fn delivered_mono_turn_failure_is_not_reinserted_into_outbox(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let handle: gpui::AnyWindowHandle = s.window.into();
+    let chat = s.manager.read_with(cx, |m, _| m.chats[&s.id].clone());
+    handle
+        .update(cx, |_, window, cx| {
+            s.manager.update(cx, |m, cx| m.dismiss_settings(window, cx));
+        })
+        .unwrap();
+
+    // Simulate a delivered turn that produced assistant prose and then timed out.
+    let delivered_msg = Message {
+        id: "delivered-1".into(),
+        text: "Commit and push the release".into(),
+        sent_at: Some(1_000),
+        internal: false,
+        error: None,
+        attachments: Vec::new(),
+    };
+    chat.update(cx, |c, cx| {
+        c.mono_post("user", delivered_msg.text.clone(), cx).unwrap();
+        c.mono_post(
+            "assistant",
+            format!("# Release notes\n{}", "Long markdown reply. ".repeat(200)),
+            cx,
+        )
+        .unwrap();
+        c.mono_post("error", "Codex: session/prompt timed out".into(), cx)
+            .unwrap();
+        c.mark_test_delivered(delivered_msg.id.clone(), cx);
+        c.busy = false;
+        c.set_test_status("Codex: session/prompt timed out");
+    });
+    s.manager.update(cx, |m, cx| {
+        // Already removed from outbox once delivered; still tracked in inflight until turn ends.
+        m.roster.get_mut(&s.id).unwrap().outbox.clear();
+        m.inflight.insert(s.id.clone(), delivered_msg.clone());
+        m.chat_changed(&s.id, cx);
+    });
+
+    let visual = &mut gpui::VisualTestContext::from_window(s.window.into(), cx);
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    assert!(
+        s.manager.read_with(visual, |m, _| m
+            .roster
+            .get(&s.id)
+            .unwrap()
+            .outbox
+            .is_empty()),
+        "delivered turn must never be re-inserted into mono.outbox on failure"
+    );
+    assert!(
+        visual.debug_bounds("mono-pending-message").is_none(),
+        "delivered turn must not render a duplicate Not sent bubble or Retry button"
+    );
+}
+
+#[gpui::test]
+fn undelivered_mono_turn_failure_stores_concise_diagnostic_without_prose(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let chat = s.manager.read_with(cx, |m, _| m.chats[&s.id].clone());
+    let queued_msg = Message {
+        id: "undelivered-1".into(),
+        text: "Run tests".into(),
+        sent_at: Some(2_000),
+        internal: false,
+        error: None,
+        attachments: Vec::new(),
+    };
+    chat.update(cx, |c, cx| {
+        c.mono_post("user", "Previous turn".into(), cx).unwrap();
+        c.mono_post(
+            "assistant",
+            format!("Previous prose {}", "**markdown** ".repeat(300)),
+            cx,
+        )
+        .unwrap();
+        c.busy = false;
+        c.set_test_status("Provider: connection refused");
+    });
+    s.manager.update(cx, |m, cx| {
+        m.roster
+            .get_mut(&s.id)
+            .unwrap()
+            .outbox
+            .push(queued_msg.clone());
+        m.inflight.insert(s.id.clone(), queued_msg.clone());
+        m.chat_changed(&s.id, cx);
+    });
+
+    s.manager.read_with(cx, |m, _| {
+        let outbox = &m.roster.get(&s.id).unwrap().outbox;
+        assert_eq!(outbox.len(), 1);
+        assert_eq!(outbox[0].id, "undelivered-1");
+        let err = outbox[0].error.as_deref().unwrap();
+        assert_eq!(err, "Provider: connection refused");
+        assert!(!err.contains("Previous prose"));
+        assert!(!err.contains('\n'));
+    });
+}
+
+#[gpui::test]
+fn mono_system_turn_boundary_excludes_previous_user_prose(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let chat = s.manager.read_with(cx, |m, _| m.chats[&s.id].clone());
+    chat.update(cx, |c, cx| {
+        c.mono_post("user", "Earlier user prompt".into(), cx)
+            .unwrap();
+        c.mono_post(
+            "assistant",
+            "Previous user reply with **secret markdown** prose.".into(),
+            cx,
+        )
+        .unwrap();
+        c.mono_post("mono-system", "[Delegated work completed]".into(), cx)
+            .unwrap();
+        c.mono_post("error", "ACP: session/prompt timed out".into(), cx)
+            .unwrap();
+        c.set_test_status("ACP: session/prompt timed out");
+    });
+
+    chat.read_with(cx, |c, cx| {
+        let (ok, outcome) = c.external_outcome(cx);
+        assert!(!ok);
+        assert!(
+            !outcome.contains("Previous user reply"),
+            "mono-system turn outcome must not sweep up previous user turn prose: {outcome}"
+        );
+        let diagnostic = c.external_failure_diagnostic(cx).unwrap();
+        assert_eq!(diagnostic, "ACP: session/prompt timed out");
+        assert!(!diagnostic.contains("Previous user reply"));
+        assert_eq!(c.external_status_state(cx), "failed");
+    });
+
+    // Verify full-prose contract of external_outcome() remains intact for normal completed turns.
+    chat.update(cx, |c, cx| {
+        c.mono_post("user", "Summarize status".into(), cx).unwrap();
+        c.mono_post("assistant", "All systems nominal.".into(), cx)
+            .unwrap();
+        c.set_test_status("Ready");
+    });
+    chat.read_with(cx, |c, cx| {
+        let (ok, outcome) = c.external_outcome(cx);
+        assert!(ok);
+        assert!(outcome.contains("All systems nominal."));
+        assert!(c.external_failure_diagnostic(cx).is_none());
+        assert_eq!(c.external_status_state(cx), "done");
+    });
+}
+
+#[gpui::test]
+fn pending_row_long_error_stays_within_viewport_without_scroll_hint(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let handle: gpui::AnyWindowHandle = s.window.into();
+    let long_error = format!(
+        "Codex: session/prompt timed out {}\n\n# Raw Markdown\n{}",
+        "extra context ".repeat(40),
+        "**prose** ".repeat(300)
+    );
+    handle
+        .update(cx, |_, window, cx| {
+            s.manager.update(cx, |m, cx| {
+                m.dismiss_settings(window, cx);
+                // Ensure the transcript body is mounted (`has_messages == true`).
+                m.chats[&s.id].update(cx, |c, cx| {
+                    c.mono_post("user", "Earlier message".into(), cx).unwrap();
+                });
+                m.roster.get_mut(&s.id).unwrap().outbox.push(Message {
+                    id: "user-failed".into(),
+                    text: "Run migration".into(),
+                    sent_at: Some(3_000),
+                    internal: false,
+                    error: Some(long_error),
+                    attachments: Vec::new(),
+                });
+                m.configure_chat(&s.id, cx);
+            });
+        })
+        .unwrap();
+
+    let visual = &mut gpui::VisualTestContext::from_window(s.window.into(), cx);
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+
+    let viewport = s
+        .window
+        .update(visual, |_, w, _| w.viewport_size())
+        .unwrap();
+    let error_bounds = visual
+        .debug_bounds("mono-pending-error-user-failed")
+        .expect("pending error alert must render");
+    let retry_bounds = visual
+        .debug_bounds("mono-pending-retry-user-failed")
+        .expect("pending retry button must render");
+    let discard_bounds = visual
+        .debug_bounds("mono-pending-discard-user-failed")
+        .expect("pending discard button must render");
+
+    assert!(
+        error_bounds.left() >= gpui::px(0.),
+        "pending error must not overflow left edge: {error_bounds:?}"
+    );
+    assert!(
+        discard_bounds.right() <= viewport.width,
+        "pending controls must stay inside viewport: {discard_bounds:?} vs {viewport:?}"
+    );
+    assert!(
+        retry_bounds.right() <= discard_bounds.left(),
+        "retry and discard buttons must not overlap: {retry_bounds:?} vs {discard_bounds:?}"
+    );
+    assert!(
+        error_bounds.size.height <= gpui::px(24.),
+        "pending error alert must remain compact single-line: {error_bounds:?}"
+    );
+    assert!(
+        visual
+            .debug_bounds("mono-internal-queue-scroll-hint")
+            .is_none(),
+        "scroll hint must not render when only user-message failures exist"
+    );
+}
+
+#[gpui::test]
+fn internal_queue_scroll_hint_only_renders_when_list_overflows(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let handle: gpui::AnyWindowHandle = s.window.into();
+    handle
+        .update(cx, |_, window, cx| {
+            s.manager.update(cx, |m, cx| {
+                m.dismiss_settings(window, cx);
+                m.roster.get_mut(&s.id).unwrap().outbox.push(Message {
+                    id: "short-internal".into(),
+                    text: "completion".into(),
+                    sent_at: None,
+                    internal: true,
+                    error: Some("Offline".into()),
+                    attachments: Vec::new(),
+                });
+                m.configure_chat(&s.id, cx);
+            });
+        })
+        .unwrap();
+
+    let visual = &mut gpui::VisualTestContext::from_window(s.window.into(), cx);
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+    handle
+        .update(visual, |_, w, cx| {
+            w.simulate_next_frame(cx);
+        })
+        .unwrap();
+    visual.refresh().unwrap();
+
+    assert!(visual.debug_bounds("mono-internal-queue-list").is_some());
+    assert!(
+        visual
+            .debug_bounds("mono-internal-queue-scroll-hint")
+            .is_none(),
+        "short non-overflowing internal completion error must not show scroll hint"
+    );
+
+    s.manager.update(visual, |m, cx| {
+        for id in ["overflow-1", "overflow-2", "overflow-3"] {
+            m.roster.get_mut(&s.id).unwrap().outbox.push(Message {
+                id: id.into(),
+                text: "completion".into(),
+                sent_at: None,
+                internal: true,
+                error: Some("Long failure. ".repeat(100)),
+                attachments: Vec::new(),
+            });
+        }
+        m.configure_chat(&s.id, cx);
+    });
+    visual.run_until_parked();
+    visual.refresh().unwrap();
+    handle
+        .update(visual, |_, w, cx| {
+            w.simulate_next_frame(cx);
+        })
+        .unwrap();
+    visual.refresh().unwrap();
+
+    assert!(
+        visual
+            .debug_bounds("mono-internal-queue-scroll-hint")
+            .is_some(),
+        "overflowing internal completion list must show scroll hint"
+    );
 }

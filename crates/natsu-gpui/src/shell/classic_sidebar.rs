@@ -957,15 +957,18 @@ impl Shell {
             })
             .collect();
         let focused = self.worktree_focus.get(&project).cloned();
+        let counts = self.primary_counts(&project, cx);
         let view = cx.new(|cx| {
-            WorktreeSwitcher::new(
+            let mut switcher = WorktreeSwitcher::new(
                 project.clone(),
                 focused,
                 sessions,
                 ids,
                 self.store.clone(),
                 cx,
-            )
+            );
+            switcher.counts = counts;
+            switcher
         });
         let observed_project = project.clone();
         let events = cx.subscribe_in(&view, window, move |this, _, event: &Event, window, cx| {
@@ -1073,7 +1076,8 @@ impl Shell {
                                 view.read(cx)
                                     .preview(self.unseen_finished.get(&id).copied())
                             },
-                        )),
+                        ))
+                        .child(self.ownership_details(id, cx)),
                 )
                 .into_any_element(),
         )

@@ -31,10 +31,13 @@ pub(crate) fn defer_quit(cx: &App) -> bool {
     gate.quitting = true;
     gate.installing
 }
+pub(crate) const CHECK_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
+
 pub(crate) enum Event {
     ConfirmInstall(async_channel::Sender<bool>),
     Changed,
     Error(String),
+    PeriodicTick,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
@@ -113,10 +116,14 @@ impl Updater {
             this.check(false, cx);
             this.poll = Some(cx.spawn(async move |this, cx| {
                 loop {
-                    cx.background_executor()
-                        .timer(Duration::from_secs(4 * 60 * 60))
-                        .await;
-                    if this.update(cx, |this, cx| this.check(false, cx)).is_err() {
+                    cx.background_executor().timer(CHECK_INTERVAL).await;
+                    if this
+                        .update(cx, |this, cx| {
+                            this.check(false, cx);
+                            cx.emit(Event::PeriodicTick);
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }

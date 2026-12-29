@@ -309,7 +309,7 @@ impl Conversation {
         }
     }
     pub(super) fn pump_follow_ups(&mut self, cx: &mut Context<Self>) {
-        if self.editing_last_turn.pending() || self.stopping {
+        if self.workspace_waiting() || self.editing_last_turn.pending() || self.stopping {
             return;
         }
         if !self.history_ready() {
@@ -437,6 +437,9 @@ impl Conversation {
         ) = previous;
     }
     fn resume_queue(&mut self, cx: &mut Context<Self>) {
+        if self.workspace_waiting() {
+            return;
+        }
         if self.stopping {
             self.defer_history_action(|this, cx| this.resume_queue(cx), cx);
             return;
@@ -539,7 +542,20 @@ impl Conversation {
             .messages
             .iter()
             .any(|m| m.error.is_some());
+        let destination = self
+            .workspace_intent
+            .as_ref()
+            .filter(|i| i.status == "authorized")
+            .and_then(|i| i.destination());
+        let label = if let Some(path) = destination {
+            tr_fmt("Queued after successful move to {path}", &[("path", &path)])
+        } else if self.workspace_waiting() {
+            tr("Queue held for workspace decision").to_owned()
+        } else {
+            tr_fmt("Queued in {path}", &[("path", &self.execution_cwd())])
+        };
         let card = composer_shelf::card("message-queue-card", self.classic_layout)
+            .child(div().px_2().text_size(px(11.)).child(label))
             .when(self.follow_ups.state.paused && !self.follow_ups.resuming, |d| d.child(
                 div().h(px(28.)).flex().items_center().gap_2().border_b_1().border_color(content(0.1))
                     .child(icon("queue-pause", 14.))

@@ -3,6 +3,53 @@
 use super::*;
 
 impl Shell {
+    pub(super) fn open_link_file(
+        &mut self,
+        link: crate::file_editor::FileLink,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let selected = link.single().cloned();
+        let choose = selected.is_none().then(|| link.prompt(window, cx));
+        cx.spawn_in(window, async move |this, cx| {
+            let target = match choose {
+                Some(prompt) => prompt.await,
+                None => selected,
+            };
+            let Some(target) = target else { return };
+            let location = target.location;
+            let resolved = cx
+                .background_executor()
+                .spawn(async move { target.checkout() })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let (cwd, path) = match resolved {
+                    Ok(pair) => pair,
+                    Err(error) => {
+                        this.error = Some(error);
+                        cx.notify();
+                        return;
+                    }
+                };
+                this.open_review(crate::review::ReviewTab::File { cwd, path }, window, cx);
+                // Keep the Mono tab and live conversation while opening the file
+                // through the usual independent pane navigation.
+                if this.mono_active(cx)
+                    && let Some(owner) = this.workspace.active
+                    && let Some(pane) = this.independent_file_pane(owner, cx)
+                {
+                    this.open_file_pane(pane, window, cx);
+                }
+                if let Some((line, column)) = location
+                    && let Some(pane) = this.active_review(cx)
+                {
+                    pane.update(cx, |pane, cx| pane.navigate_file(line, column, cx));
+                }
+            });
+        })
+        .detach();
+    }
+
     /// A title-bar file gets its own pane without moving the chat's attached
     /// review or replacing another file's editor. Closed panes retain edits.
     pub(super) fn open_title_file(
@@ -187,6 +234,181 @@ mod tests {
     use gpui::{EntityInputHandler, TestAppContext, VisualTestContext, point};
 
     #[gpui::test]
+    fn file_provenance_opens_linked_bytes_and_git_after_reload_and_sidebar_switch(
+        cx: &mut TestAppContext,
+    ) {
+        use natsu_core::{store::Store, tool::ToolCall, transcript::Transcript};
+        use std::{fs, path::Path, process::Command};
+        let root =
+            std::env::temp_dir().join(format!("natsu-file-origin-{}", natsu_core::mono::new_id()));
+        #[cfg(unix)]
+        let root = root
+            .parent()
+            .unwrap()
+            .canonicalize()
+            .unwrap()
+            .join(root.file_name().unwrap());
+        let a = root.join("a");
+        let b = root.join("b");
+        let db = root.join("history.db");
+        fs::create_dir_all(&a).unwrap();
+        let git = |cwd: &Path, args: &[&str]| {
+            let out = Command::new("git")
+                .current_dir(cwd)
+                .args([
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.com",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "-c",
+                    "core.autocrlf=false",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        git(&a, &["init", "-q"]);
+        fs::write(a.join("same.txt"), "base A\n").unwrap();
+        git(&a, &["add", "same.txt"]);
+        git(&a, &["commit", "-qm", "initial"]);
+        git(&a, &["worktree", "add", "--detach", b.to_str().unwrap()]);
+        fs::write(b.join("same.txt"), "base B\n").unwrap();
+        git(&b, &["commit", "-qam", "change B"]);
+        fs::write(a.join("same.txt"), "bytes A\n").unwrap();
+        fs::write(b.join("same.txt"), "bytes B\n").unwrap();
+        let id = {
+            let mut store = Store::open_natsu(&db).unwrap();
+            let session = store.create("codex", a.to_str().unwrap()).unwrap();
+            let mut t = Transcript::default();
+            t.begin("user");
+            t.append("Compare files");
+            let mut tool = ToolCall::new("read", "commandExecution");
+            tool.input = serde_json::json!({"command":"cat same.txt","cwd":b}).to_string();
+            tool.state = natsu_core::tool::ToolState::Completed;
+            t.begin("tool");
+            t.append(&serde_json::to_string(&tool).unwrap());
+            t.begin("assistant");
+            t.append("[result](same.txt:1:3)");
+            store.write_rows(session.id, 0, &t.rows).unwrap();
+            let mut settings = store.agent_settings(session.id).unwrap().unwrap();
+            settings.turns.entry(1).or_default().execution_cwd =
+                Some(a.to_string_lossy().into_owned());
+            let inventory = natsu_core::git::inventory::Inventory::read(&a).unwrap();
+            for (path, tool) in [(&a, None), (&b, Some("read".to_owned()))] {
+                settings.turns.get_mut(&1).unwrap().checkouts.push(
+                    natsu_core::git::inventory::Visit {
+                        tree: inventory.at(path.to_str().unwrap()).unwrap().clone(),
+                        tool,
+                    },
+                );
+            }
+            store.save_agent_settings(session.id, &settings).unwrap();
+            session.id
+        };
+        let (link_a, link_b) = {
+            let store = Store::open_natsu(&db).unwrap();
+            let rows = store.load(id).unwrap().rows;
+            let turns = store.agent_settings(id).unwrap().unwrap().turns;
+            assert_eq!(turns[&1].execution_cwd.as_deref(), a.to_str());
+            let view = cx.new(|_| crate::transcript::TranscriptView::new());
+            view.update(cx, |view, cx| {
+                view.file_link_base = Some(b.to_string_lossy().into_owned());
+                view.set_turns(turns);
+                view.patch(0, rows, cx);
+                let direct = view.reply_context(1, 1).link("same.txt", None);
+                view.file_link_base = Some(a.to_string_lossy().into_owned());
+                let context = view.reply_context(1, 2);
+                let tree = crate::markdown_model::parse_full("[result](same.txt:1:3)");
+                let mut row = crate::markdown::rows(&tree.blocks[0].block).remove(0);
+                crate::markdown::bind_file_links(&mut row, &context);
+                let crate::markdown::Part::Text { runs, .. } = row.part else {
+                    panic!()
+                };
+                let link = runs[0].style.file.as_ref().unwrap().as_ref().clone();
+                assert_eq!(link.single().unwrap().location, Some((1, 3)));
+                (direct, link)
+            })
+        };
+        cx.update(|cx| cx.set_reduce_motion(true));
+        assert_eq!(
+            link_a.single().unwrap().path,
+            a.join("same.txt").to_string_lossy()
+        );
+        assert_eq!(
+            link_b.single().unwrap().path,
+            b.join("same.txt").to_string_lossy()
+        );
+        let (window, _, session) = window(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                w.focus(
+                    &shell.sessions[&session].read(cx).input.focus_handle(cx),
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.run_until_parked();
+        for (link, selected, expected, bytes, original) in [
+            (link_a, &b, &a, "bytes A\n", "base A\n"),
+            (link_b.clone(), &a, &b, "bytes B\n", "base B\n"),
+        ] {
+            window
+                .update(cx, |shell, w, cx| {
+                    shell.git.update(cx, |git, cx| {
+                        git.set_project(selected.to_string_lossy().into_owned(), cx)
+                    });
+                    w.dispatch_action(Box::new(crate::file_editor::OpenPath(link)), cx);
+                })
+                .unwrap();
+            cx.run_until_parked();
+            window
+                .update(cx, |shell, _, cx| {
+                    let review = shell
+                        .active_review(cx)
+                        .unwrap_or_else(|| panic!("no active review: {:?}", shell.error));
+                    let editor = review.read(cx).active_editor().unwrap();
+                    let editor = editor.read(cx);
+                    assert_eq!(editor.input.read(cx).content.as_ref(), bytes);
+                    assert_eq!(
+                        editor.test_git_source(),
+                        (expected.to_str().unwrap(), Some(original))
+                    );
+                })
+                .unwrap();
+        }
+        git(&a, &["worktree", "remove", "--force", b.to_str().unwrap()]);
+        assert!(link_b.single().unwrap().clone().checkout().is_err());
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open_link_file(link_b.clone(), w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert!(
+                    shell
+                        .error
+                        .as_deref()
+                        .is_some_and(|message| message.contains(b.to_str().unwrap()))
+                );
+            })
+            .unwrap();
+        git(&a, &["worktree", "add", "--detach", b.to_str().unwrap()]);
+        assert!(b.join("same.txt").is_file());
+        assert!(link_b.single().unwrap().clone().checkout().is_err());
+        assert_eq!(fs::read(a.join("same.txt")).unwrap(), b"bytes A\n");
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[gpui::test]
     fn top_bar_files_preserve_chat_review_and_reuse_only_clean_previews(cx: &mut TestAppContext) {
         cx.update(|cx| cx.set_reduce_motion(true));
         let (window, _, owner) = window(cx);
@@ -266,7 +488,10 @@ mod tests {
         window
             .update(visual, |_, w, cx| {
                 w.dispatch_action(
-                    Box::new(crate::file_editor::OpenPath(format!("{path}:2:3"))),
+                    Box::new(crate::file_editor::OpenPath(
+                        crate::file_editor::FileContext::default()
+                            .link(&format!("{path}:2:3"), None),
+                    )),
                     cx,
                 );
             })
@@ -323,7 +548,12 @@ mod tests {
                     "Keep my Mono draft"
                 );
                 assert!(restored.read(cx).input.focus_handle(cx).is_focused(w));
-                w.dispatch_action(Box::new(crate::file_editor::OpenPath(path.clone())), cx);
+                w.dispatch_action(
+                    Box::new(crate::file_editor::OpenPath(
+                        crate::file_editor::FileContext::default().link(&path, None),
+                    )),
+                    cx,
+                );
             })
             .unwrap();
         visual.run_until_parked();

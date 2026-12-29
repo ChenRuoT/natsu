@@ -24,6 +24,7 @@ mod response_menu;
 #[cfg(test)]
 mod submission_tests;
 mod title;
+mod workspace_intent;
 mod worktree_naming;
 use crate::{
     composer_motion::ComposerMotion,
@@ -133,6 +134,8 @@ struct OpenMenu {
 }
 use response_menu::ResponseMenu;
 pub(crate) struct SessionChanged;
+pub(crate) struct LinkedDraft(pub i64);
+pub(crate) struct CheckoutChanged;
 pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
 /// The review card asked to open the session's recorded changes.
 /// The worktree's notice leads to Settings > Worktrees.
@@ -179,6 +182,13 @@ pub(crate) struct Conversation {
     file_drag: bool,
     attachment_error: Option<String>,
     app_environment: std::collections::HashMap<String, String>,
+    workspace_intent: Option<crate::runtime::workspace::Intent>,
+    workspace_epoch: u64,
+    workspace_deciding: bool,
+    workspace_checking: bool,
+    workspace_settings_deferred: bool,
+    workspace_cancel: Option<Arc<AtomicBool>>,
+    previous_workspace: Option<crate::runtime::workspace::Intent>,
     /// The running turn's policy, independent of the next composer's mode.
     pub(crate) app_read_only: bool,
     planning_orchestration: bool,
@@ -611,10 +621,12 @@ impl Conversation {
             this.open_typed_btw(cx);
         });
         input.update(cx, |input, _| input.set_alternate_submit(true));
-        let submission = cx.subscribe(&input, |this, _, _: &input::Submitted, cx| this.send(cx));
+        let submission = cx.subscribe(&input, |this, _, _: &input::Submitted, cx| {
+            this.send_composer(false, cx)
+        });
         let alternate_submission = cx
             .subscribe(&input, |this, _, _: &input::AlternateSubmitted, cx| {
-                this.send_follow_up(true, cx)
+                this.send_composer(true, cx)
             });
         let review =
             cx.new(|_| crate::session_review::SessionReview::new(summary.id, summary.cwd.clone()));
@@ -712,6 +724,13 @@ impl Conversation {
             file_drag: false,
             attachment_error: None,
             app_environment: Default::default(),
+            workspace_intent: None,
+            workspace_epoch: 0,
+            workspace_deciding: false,
+            workspace_checking: false,
+            workspace_settings_deferred: false,
+            workspace_cancel: None,
+            previous_workspace: None,
             app_read_only: false,
             planning_orchestration: false,
             orchestration_plan: None,
@@ -842,7 +861,18 @@ impl Conversation {
                 let edits = if mono {
                     Vec::new()
                 } else {
-                    crate::runtime::edited_paths(&loaded.transcript.rows)
+                    let turns = loaded
+                        .settings
+                        .as_ref()
+                        .ok()
+                        .and_then(Option::as_ref)
+                        .map(|s| &s.turns);
+                    let empty = Default::default();
+                    crate::runtime::edited_paths(
+                        &loaded.transcript.rows,
+                        turns.unwrap_or(&empty),
+                        None,
+                    )
                 };
                 Ok((loaded, edits))
             });
@@ -936,6 +966,7 @@ impl Conversation {
                         });
                         this.status = "Ready".into();
                         this.loaded = true;
+                        this.refresh_workspace_intent(cx);
                         if let Some((row, query)) = this.pending_search.take() {
                             this.reveal_search(row, query, cx);
                         }
@@ -1159,7 +1190,8 @@ impl Conversation {
     }
     /// A message sent now joins the follow-ups instead of starting a turn.
     fn sends_as_follow_up(&self) -> bool {
-        self.stopping
+        self.workspace_waiting()
+            || self.stopping
             || self.busy
             || self.settings.pending_provider_switch.is_some()
             || (!self.follow_ups.state.messages.is_empty() && !self.follow_ups.state.paused)
@@ -1189,6 +1221,10 @@ impl Conversation {
         )
     }
     fn launch_prompt(&mut self, prompt: String, cx: &mut Context<Self>) {
+        if self.workspace_waiting() && !self.busy {
+            self.enqueue_follow_up(prompt, None, cx);
+            return;
+        }
         if self.stopping {
             let mode = if self.settings.orchestrator {
                 Some("orchestrator")
@@ -1333,6 +1369,10 @@ impl Conversation {
         }
         self.preparing_worktree = settings.new_worktree && settings.worktree_cwd.is_none();
         if self.preparing_worktree {
+            // No checkout exists yet. The runtime will publish the reserved
+            // directory before it starts the provider.
+            self.transcript
+                .update(cx, |view, _| view.file_link_base = None);
             settings.worktree_base = settings.worktree_base.or(self.branch.clone());
             self.status = tr("Creating worktree…").into();
         }
@@ -1423,6 +1463,13 @@ impl Conversation {
                                 || this.settings.new_worktree)
                         {
                             this.preparing_worktree = false;
+                            this.transcript.update(cx, |view, _| {
+                                if let Some(turn) = view.active_turn() {
+                                    view.turns.entry(turn).or_default().execution_cwd =
+                                        Some(cwd.clone());
+                                }
+                                view.file_link_base = Some(cwd.clone());
+                            });
                             this.settings.worktree_cwd = Some(cwd);
                             this.settings.new_worktree = false;
                             this.save_settings(cx);
@@ -1441,6 +1488,15 @@ impl Conversation {
                                 completion.set_native_commands(commands, cx)
                             });
                         }
+                        for child in update.linked_drafts {
+                            cx.emit(LinkedDraft(child));
+                        }
+                        if update.checkout_visits.is_some() {
+                            if !finished {
+                                this.refresh_workspace_intent(cx);
+                            }
+                            cx.emit(CheckoutChanged);
+                        }
                         let needed_approval = this.needs_approval();
                         let incoming_notification_input = !stopping
                             && (!update.approvals.is_empty() || !update.questions.is_empty());
@@ -1451,6 +1507,11 @@ impl Conversation {
                                 || !update.follow_up_errors.is_empty());
                         this.transcript.update(cx, |v, cx| {
                             v.patch(update.start, update.rows, cx);
+                            if let Some(visits) = update.checkout_visits
+                                && let Some(turn) = v.active_turn()
+                            {
+                                v.turns.entry(turn).or_default().checkouts = visits;
+                            }
                             if let Some(yielded) = update.yielded.filter(|_| !stopping) {
                                 v.set_yielded(yielded, cx);
                             }
@@ -1740,6 +1801,7 @@ impl Conversation {
                             this.settings.turns = this.transcript.read(cx).window_turns();
                             this.save_settings(cx);
                             this.refresh_git(cx);
+                            this.refresh_workspace_intent(cx);
                             this.run_history_actions(cx);
                             this.mono_flush_external(cx);
                             cx.emit(SessionChanged);
@@ -1787,7 +1849,9 @@ impl Conversation {
     }
 }
 
+impl EventEmitter<LinkedDraft> for Conversation {}
 impl EventEmitter<SessionChanged> for Conversation {}
+impl EventEmitter<CheckoutChanged> for Conversation {}
 impl EventEmitter<ChooseFolder> for Conversation {}
 impl EventEmitter<OpenSessionChanges> for Conversation {}
 impl EventEmitter<OpenWorktreeSettings> for Conversation {}
@@ -2221,6 +2285,11 @@ impl Conversation {
         cx.notify();
     }
     fn save_settings(&mut self, cx: &mut Context<Self>) {
+        if let Some(cancel) = &self.workspace_cancel {
+            cancel.store(true, Ordering::Release);
+            self.workspace_settings_deferred = true;
+            return;
+        }
         self.settings.revision = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -3353,6 +3422,7 @@ impl Conversation {
             .children(if self.is_remote() { None } else { self.usage_notice(false, cx) })
             .children(self.review_notice(cx))
             .children(self.worktree_setup_notice(cx))
+            .children(self.workspace_card(cx))
             .child(self.changes_shelf(window, cx))
             .child(self.background_shelf(window, cx))
             .child(self.message_queue(window, cx))
@@ -3897,7 +3967,7 @@ impl Conversation {
                         modifiers.control
                     };
                     this.last_send_click = Some(Instant::now());
-                    this.send_follow_up(alternate, cx);
+                    this.send_composer(alternate, cx);
                 }
             }))
     }

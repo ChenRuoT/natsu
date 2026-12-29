@@ -303,6 +303,7 @@ impl Conversation {
             self.stop(cx);
         }
         if self.stopping
+            || self.workspace_waiting()
             || !self.loaded
             || self.settings.usage_limit.is_some()
             || self.account_switching
@@ -349,7 +350,7 @@ impl Conversation {
         self.settings.internal_message = message.internal;
         self.settings.attachments = message.attachments.iter().map(PathBuf::from).collect();
         self.launch_prompt(message.text.clone(), cx);
-        true
+        self.busy
     }
     pub(crate) fn mono_rows<'a>(&self, cx: &'a App) -> &'a [natsu_core::transcript::Row] {
         self.transcript.read(cx).source_rows()
@@ -691,6 +692,12 @@ impl Conversation {
             }
             self.mono_ui.queue_scroll = gpui::ScrollHandle::new();
             self.mono_ui.queue_ids.clone_from(&failed_ids);
+            if !failed_ids.is_empty() {
+                let entity = cx.entity().downgrade();
+                window.on_next_frame(move |_, cx| {
+                    let _ = entity.update(cx, |_, cx| cx.notify());
+                });
+            }
         }
         if self.mono_ui.queue_window != Some(window.window_handle()) {
             self.mono_ui.queue_focus.clear();
@@ -833,7 +840,10 @@ impl Conversation {
                                             .justify_end()
                                             .child(
                                                 div()
+                                                    .w_full()
                                                     .max_w(px(440.))
+                                                    .min_w_0()
+                                                    .overflow_hidden()
                                                     .px_3()
                                                     .py_2()
                                                     .rounded_xl()
@@ -854,7 +864,10 @@ impl Conversation {
                                                                 .gap_2()
                                                                 .child(
                                                                     icon_button(
-                                                                        "mono-queue-retry",
+                                                                        SharedString::from(format!(
+                                                                            "mono-queue-retry-{}",
+                                                                            message.id
+                                                                        )),
                                                                         tr("Retry queued message"),
                                                                         "refresh-cw",
                                                                     )
@@ -872,7 +885,10 @@ impl Conversation {
                                                                 )
                                                                 .child(
                                                                     icon_button(
-                                                                        "mono-queue-discard",
+                                                                        SharedString::from(format!(
+                                                                            "mono-queue-discard-{}",
+                                                                            message.id
+                                                                        )),
                                                                         tr("Discard queued message"),
                                                                         "close",
                                                                     )
@@ -892,12 +908,16 @@ impl Conversation {
                                                     })
                                                     .child(
                                                         div()
+                                                            .w_full()
+                                                            .min_w_0()
+                                                            .overflow_hidden()
                                                             .text_size(px(11.))
                                                             .text_color(content(0.4))
                                                             .child(
                                                                 message
                                                                     .error
-                                                                    .clone()
+                                                                    .as_deref()
+                                                                    .map(crate::conversation::composer_features::compact_queue_error)
                                                                     .unwrap_or_else(|| {
                                                                         tr("Pending").into()
                                                                     }),
@@ -907,9 +927,19 @@ impl Conversation {
                                     }),
                             ),
                     ))
-                    .when(!failed_ids.is_empty(), |d| {
-                        d.child(div().text_size(px(11.)).text_color(content(0.5)).child(tr("Scroll for completion updates")))
-                    })
+                    .when(
+                        !failed_ids.is_empty()
+                            && self.mono_ui.queue_scroll.max_offset().y > px(0.),
+                        |d| {
+                            d.child(
+                                div()
+                                    .debug_selector(|| "mono-internal-queue-scroll-hint".into())
+                                    .text_size(px(11.))
+                                    .text_color(content(0.5))
+                                    .child(tr("Scroll for completion updates")),
+                            )
+                        },
+                    )
                     .children(self.usage_notice(true, cx))
                     .children(self.auth_notice(cx))
                     .child(self.approval_shelf(window, cx))

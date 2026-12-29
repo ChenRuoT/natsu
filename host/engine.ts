@@ -34,7 +34,7 @@ import type {
   HarnessEvent,
   HarnessSessionInput,
 } from "./shared/integrations/harness/core/types";
-import type { HostStore } from "./store";
+import type { HostStore, SaveOptions } from "./store";
 
 /** Why a decision came too late, naming who made the first one when known. */
 export function settledApproval(session: Session, requestId: number): string {
@@ -372,11 +372,16 @@ export class HostEngine {
     return provider;
   }
 
-  private save(value: HostSession, event: unknown): HostSession {
+  private save(
+    value: HostSession,
+    event: unknown,
+    options?: SaveOptions,
+  ): HostSession {
     return this.store.transaction(() =>
       this.store.save(
         { ...value, revision: value.revision + 1, updatedAt: Date.now() },
         event,
+        options,
       ),
     );
   }
@@ -396,7 +401,11 @@ export class HostEngine {
     live.timer = undefined;
     if (!live.events.length) return;
     const events = live.events;
-    live.value = this.save(live.value, { type: "events", events });
+    live.value = this.save(
+      live.value,
+      { type: "events", events },
+      { incremental: true },
+    );
     live.events = [];
   }
 
@@ -441,6 +450,7 @@ export class HostEngine {
           if (this.running.delete(id)) {
             this.keepAwake?.release();
           }
+          this.store.unpin(id);
           if (latest.session.providerSessionId)
             provider.bind(
               id,
@@ -925,6 +935,7 @@ export class HostEngine {
       persistenceFailed: false,
     };
     this.running.set(session.id, active);
+    this.store.pin(session.id);
     this.keepAwake?.acquire();
     this.live.set(session.id, { value, events: [] });
     active.done = Promise.resolve()
@@ -1003,6 +1014,7 @@ export class HostEngine {
         if (this.running.delete(session.id)) {
           this.keepAwake?.release();
         }
+        this.store.unpin(session.id);
         // stop/forget releases callbacks and native resources; bind only retained
         // provider conversation identity for an explicit future follow-up.
         const persisted = this.store.session(session.id).session;
@@ -1082,6 +1094,7 @@ export class HostEngine {
       ),
     );
     await Promise.all([...this.running.values()].map((active) => active.done));
+    this.store.compactPending();
     this.keepAwake?.dispose();
   }
 }
