@@ -95,6 +95,7 @@ impl TranscriptView {
     /// Saved turn receipts, keyed by store row, for the window's turns.
     pub(crate) fn set_turns(&mut self, turns: HashMap<usize, natsu_core::agent::TurnInfo>) {
         let base = self.base;
+        self.file_contexts.clear();
         self.turns.retain(|&turn, _| turn <= base);
         self.turns
             .extend(turns.into_iter().map(|(turn, info)| (turn + base, info)));
@@ -295,6 +296,7 @@ impl TranscriptView {
             }
         };
         map(&mut self.visuals, f);
+        self.file_contexts.clear();
         map(&mut self.parsed_tools, f);
         map(&mut self.rendered_agent_panel_turns, f);
         self.source_agent_panel_turns = std::mem::take(&mut self.source_agent_panel_turns)
@@ -476,6 +478,7 @@ impl TranscriptView {
         self.mono_groups = Default::default();
         self.attachment_images = HashMap::new();
         self.visuals = HashMap::new();
+        self.file_contexts.clear();
         self.parsed_tools = HashMap::new();
         self.source_agent_panel_turns = HashMap::new();
         self.rendered_agent_panel_turns = HashMap::new();
@@ -522,6 +525,7 @@ impl TranscriptView {
         // Reopening also handles a source that became empty in another window.
         self.source = Vec::new();
         self.source_bytes = 0;
+        self.file_contexts.clear();
         self.parsed_tools.clear();
         self.source_agent_panel_turns.clear();
         self.rendered_agent_panel_turns.clear();

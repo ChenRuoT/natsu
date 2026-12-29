@@ -1,12 +1,13 @@
 import { View } from "react-native";
 
-import { withAlpha, themedStyles } from "@/ui/theme";
+import { MonoStatusBadge, type MonoStatus } from "@/ui/StatusIndicator";
+import { themedStyles } from "@/ui/theme";
 
 import { BULB, PIXEL_GRID, pixelLayers, pixelOffset, type PixelRect } from "./pixelMascots";
 import { useFrameToggle } from "./useFrameToggle";
 
 /** What a mascot's agent is doing, as on desktop. */
-export type MascotStatus = "idle" | "working" | "needs-you";
+export type MascotStatus = MonoStatus;
 
 function Rects({ rects, unit }: { rects: readonly PixelRect[]; unit: number }) {
   return (
@@ -67,7 +68,7 @@ export function PixelMascot({
   );
 }
 
-/** Mascot plus the desktop's status circle in the top-right corner. */
+/** Mascot plus the desktop's status badge in the top-right corner. */
 export function MonoMascot({
   name,
   color,
@@ -83,35 +84,15 @@ export function MonoMascot({
   return (
     <View style={{ width: size, height: size }}>
       <PixelMascot name={name} color={color} status={status} size={size} />
-      <View
-        style={[
-          styles.dot,
-          status === "working"
-            ? { backgroundColor: color }
-            : status === "needs-you"
-              ? styles.dotNeedsYou
-              : styles.dotIdle,
-        ]}
-      />
+      <MonoStatusBadge status={status} color={color} size={9} style={styles.badge} />
     </View>
   );
 }
 
-const useStyles = themedStyles((colors) => ({
-  dot: {
+const useStyles = themedStyles(() => ({
+  badge: {
     position: "absolute",
     top: -2,
     right: -2,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: colors.drawer,
-  },
-  dotNeedsYou: {
-    backgroundColor: colors.accent,
-  },
-  dotIdle: {
-    backgroundColor: withAlpha(colors.content, 0.3),
   },
 }));

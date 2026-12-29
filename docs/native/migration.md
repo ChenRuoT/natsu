@@ -89,6 +89,13 @@ one floating-point step for device-pixel conversion at fractional zoom. This
 keeps exact-fit text beside inline code on one line. The native Markdown
 `rich_wrap_tests` cover both that case and wrapping in a narrow column.
 
+In `vendor/gpui-pre/src/elements/div.rs`, `write_a11y_info` sets the AccessKit
+live region: assertive for `Role::Alert`, polite for `Role::Status` and
+`Role::Log`. Upstream sets none, so screen readers never announced these nodes.
+`aria_live(Live)`, with `Live` re-exported from `gpui.rs`, overrides the default;
+use `Live::Off` for text that streams, counts or never changes. Tests in the same
+file cover the defaults and the override.
+
 The vendored framework/platform crates remove the unused `zed-scap` dependency.
 The native build rejects lockfiles that reintroduce it, and the `screen-capture`
 feature remains disabled. Preserve these guards and the licenses in

@@ -197,14 +197,9 @@ pub(crate) fn summary(tools: &[ToolCall], live: bool) -> (String, &'static str) 
     }
     let file_label = |paths: &HashSet<String>| {
         if paths.len() == 1 {
-            paths
-                .iter()
-                .next()
-                .unwrap()
-                .rsplit('/')
-                .next()
-                .unwrap_or("")
-                .to_owned()
+            let path = paths.iter().next().unwrap();
+            let leaf = natsu_core::files::leaf_name(path);
+            if leaf.is_empty() { path.clone() } else { leaf }
         } else {
             tr_fmt("{count} files", &[("count", &paths.len())])
         }
@@ -445,5 +440,19 @@ mod shimmer_tests {
                 first = Some(current);
             }
         }
+    }
+
+    #[test]
+    fn summary_uses_leaf_name_for_windows_and_unix_single_file_paths() {
+        let read = |path: &str| {
+            let mut call = natsu_core::tool::ToolCall::new("1", "Read");
+            call.input = serde_json::json!({ "file_path": path }).to_string();
+            call.state = natsu_core::tool::ToolState::Completed;
+            call
+        };
+        let win = summary(&[read(r"D:\Work\photo-index\src\main.rs")], false);
+        assert_eq!(win.0, "Read main.rs");
+        let unix = summary(&[read("/Users/me/photo-index/src/iOSView.swift")], false);
+        assert_eq!(unix.0, "Read iOSView.swift");
     }
 }

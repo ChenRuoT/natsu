@@ -629,7 +629,7 @@ impl Shell {
     fn rail_limits_compact(&self, cx: &mut Context<Self>) -> AnyElement {
         let (worst, has_error) = self.limits_rail_badge(cx);
         let label = crate::settings::Section::Limits.label();
-        let dot = Self::limits_badge_color(worst, has_error);
+        let risk = crate::status_indicator::QuotaRiskLevel::from_summary(worst, has_error);
         let tip = Self::limits_badge_tip(worst, has_error, label);
         div()
             .relative()
@@ -640,15 +640,15 @@ impl Shell {
                         this.open_settings(crate::settings::Section::Limits, w, cx)
                     })),
             )
-            .when_some(dot, |d, color| {
+            .when_some(risk, |d, level| {
                 d.child(
                     div()
                         .absolute()
-                        .top(px(6.))
-                        .right(px(6.))
-                        .size(px(6.))
+                        .top(px(3.))
+                        .right(px(3.))
                         .rounded_full()
-                        .bg(color),
+                        .bg(shell_fill())
+                        .child(crate::status_indicator::quota_risk_icon(level, 10.)),
                 )
             })
             .into_any_element()
@@ -657,7 +657,7 @@ impl Shell {
     fn rail_limits(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let (worst, has_error) = self.limits_rail_badge(cx);
         let label = crate::settings::Section::Limits.label();
-        let dot = Self::limits_badge_color(worst, has_error);
+        let risk = crate::status_indicator::QuotaRiskLevel::from_summary(worst, has_error);
         let tip = Self::limits_badge_tip(worst, has_error, label);
         div()
             .id("rail-limits")
@@ -678,9 +678,19 @@ impl Shell {
             .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
             .child(icon("gauge", 16.).text_color(content(0.35)))
             .when(!compact, |d| {
-                d.child(div().flex_1().truncate().child(label))
-                    .when_some(dot, |d, color| {
-                        d.child(div().size(px(6.)).flex_shrink_0().rounded_full().bg(color))
+                d.child(div().flex_1().min_w_0().truncate().child(label))
+                    .when_some(risk, |d, level| {
+                        d.child(
+                            div()
+                                .flex_shrink_0()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.))
+                                .text_size(px(11.))
+                                .text_color(level.color())
+                                .child(crate::status_indicator::quota_risk_icon(level, 11.))
+                                .child(level.short_label()),
+                        )
                     })
             })
             .on_click(cx.listener(|this, _, window, cx| {
@@ -699,19 +709,6 @@ impl Shell {
                     .limits_rail_summary(natsu_core::usage::now_ms())
             })
             .unwrap_or((None, false))
-    }
-    fn limits_badge_color(
-        worst: Option<natsu_core::usage::forecast::Risk>,
-        has_error: bool,
-    ) -> Option<gpui::Hsla> {
-        use crate::settings::plan_limits::widgets::{critical_color, warning_color};
-        use natsu_core::usage::forecast::Risk;
-        match worst {
-            Some(Risk::Exhausted | Risk::Critical) => Some(critical_color(1.)),
-            Some(Risk::Watch) => Some(warning_color(1.)),
-            _ if has_error => Some(warning_color(1.)),
-            _ => None,
-        }
     }
     fn limits_badge_tip(
         worst: Option<natsu_core::usage::forecast::Risk>,

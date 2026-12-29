@@ -148,6 +148,26 @@ test("native: script-only change runs only scripts job", () => {
   }
 });
 
+test("native: dependency and screen-capture guard files trigger scripts and gpui", () => {
+  for (const file of [
+    "vendor/gpui-pre/build.rs",
+    "crates/natsu-gpui/dependency_guard.rs",
+  ]) {
+    const out = classifyChanges("native", [file]);
+    assert.equal(out.scripts, true, file);
+    assert.equal(out.gpui, true, file);
+    assert.equal(out.core, false, file);
+    assert.equal(out.macos_icon, false, file);
+  }
+
+  const vendorLib = classifyChanges("native", ["vendor/gpui-pre/src/lib.rs"]);
+  assert.equal(vendorLib.scripts, false);
+  assert.equal(vendorLib.gpui, true);
+  assert.equal(vendorLib.core, false);
+  assert.equal(vendorLib.macos_icon, false);
+  assert.equal(vendorLib.windows_release_cache, true);
+});
+
 test("native: workflow_dispatch enables all native jobs", () => {
   assert.deepEqual(
     classifyChanges("native", [], { event: "workflow_dispatch" }),
@@ -162,6 +182,7 @@ test("native: windows_release_cache triggers on dependency or native workflow ch
     "crates/natsu-core/Cargo.toml",
     "crates/mobile-link/Cargo.toml",
     "vendor/gpui-pre/src/lib.rs",
+    "scripts/normalize-vendor-mtime.mjs",
     "rust-toolchain.toml",
     ".github/workflows/native.yml",
     ".github/workflows/native-release.yml",

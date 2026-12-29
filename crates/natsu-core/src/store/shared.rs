@@ -35,6 +35,12 @@ struct NewChat {
     settings: Option<Settings>,
 }
 
+pub(super) enum SessionIndex {
+    All,
+    WithoutTeamMembers,
+    WorkspacePreview,
+}
+
 pub(super) struct Shared {
     new_chats: RefCell<HashMap<i64, NewChat>>,
     columns: HashSet<String>,
@@ -479,6 +485,7 @@ pub(super) fn project_turns(
                 || metrics.is_some()
                 || !subagents.is_empty()
                 || block["providerTurnId"].is_string()
+                || block["executionCwd"].is_string()
                 || block["checkpointTurnId"].is_string()
                 || joined_turn.is_some()
             {
@@ -486,7 +493,11 @@ pub(super) fn project_turns(
                     offset + prompt + 1,
                     crate::agent::TurnInfo {
                         joined_turn,
+                        checkouts: serde_json::from_value(block["checkoutVisits"].clone())
+                            .unwrap_or_default(),
+                        execution_cwd: block["executionCwd"].as_str().map(str::to_owned),
                         provider_turn_id: block["providerTurnId"].as_str().map(str::to_owned),
+                        request_id: block["appRequestId"].as_str().map(str::to_owned),
                         checkpoint_turn_id: block["checkpointTurnId"].as_str().map(str::to_owned),
                         provider: model["harness"].as_str().unwrap_or("").into(),
                         model: model["name"].as_str().unwrap_or("").into(),
@@ -865,11 +876,16 @@ impl Store {
     /// Orchestrator workers and swarm members on their lead's rail itself, and
     /// must still be able to open them after a restart.
     pub(super) fn shared_sessions(&self) -> Result<Vec<Session>, String> {
-        self.shared_sessions_where(false)
+        self.shared_session_index(SessionIndex::All)
     }
-    /// `hide_team_members` drops sessions indexed in `orchestration_workers`,
-    /// as the desktop app's own session list does.
-    fn shared_sessions_where(&self, hide_team_members: bool) -> Result<Vec<Session>, String> {
+    pub(super) fn shared_session_index(&self, index: SessionIndex) -> Result<Vec<Session>, String> {
+        let hide_team_members = matches!(index, SessionIndex::WithoutTeamMembers);
+        let legacy_history = match index {
+            // Never inspect a blob for a preview. Assume history when the
+            // database lacks the flag, so old sessions aren't treated as drafts.
+            SessionIndex::WorkspacePreview => "1",
+            _ => "CASE WHEN blocks_json!='[]' THEN 1 ELSE 0 END",
+        };
         let columns = [
             "id",
             "title",
@@ -882,10 +898,7 @@ impl Store {
         .map(str::to_string)
         .chain(
             [
-                (
-                    "has_user_message",
-                    "CASE WHEN blocks_json!='[]' THEN 1 ELSE 0 END",
-                ),
+                ("has_user_message", legacy_history),
                 ("archived", "0"),
                 ("pinned", "0"),
                 ("linked_work_item_json", "NULL"),
@@ -1200,6 +1213,17 @@ impl Store {
         settings.service_tier = controls.get("serviceTier").cloned();
         settings.thinking = controls.get("thinking").and_then(|s| s.parse().ok());
         settings.model_settings = controls;
+        // A move commits to the main DB before the next composer save.
+        // Older sidecar revisions cannot restore the former binding.
+        if let Some((_, _, revision)) = self.workspace_boundary(id)? {
+            if settings.revision < revision {
+                settings.usage_grant = None;
+                if let Some(limit) = settings.usage_limit.as_mut() {
+                    limit.resume_at_reset = false;
+                }
+            }
+            settings.revision = settings.revision.max(revision);
+        }
         settings.worktree_cwd = cwd;
         settings.worktree_removed = removed.unwrap_or(false);
         settings.account.id = account.unwrap_or_else(|| crate::accounts::DEFAULT.into());
@@ -1226,6 +1250,12 @@ impl Store {
             older.is_some_and(|older| older.operator) || blocks.iter().any(grants_operator);
         for (turn, source) in project_turns(blocks)? {
             let info = settings.turns.entry(turn).or_default();
+            if !source.checkouts.is_empty() {
+                info.checkouts = source.checkouts;
+            }
+            if source.execution_cwd.is_some() {
+                info.execution_cwd = source.execution_cwd;
+            }
             if !source.provider.is_empty() {
                 info.provider = source.provider;
             }
@@ -1405,6 +1435,12 @@ impl Store {
                 }
                 fields.push(("turnModel", model));
             }
+            if !info.checkouts.is_empty() {
+                fields.push(("checkoutVisits", json!(info.checkouts)));
+            }
+            if let Some(cwd) = &info.execution_cwd {
+                fields.push(("executionCwd", json!(cwd)));
+            }
             if info.has_duration() {
                 fields.push(("durationMs", json!(info.duration_ms)));
             }
@@ -1475,6 +1511,22 @@ impl Store {
                 if block[key].is_null() {
                     block[key] = value;
                     changed = true;
+                } else if key == "checkoutVisits" {
+                    // The execution visit is saved before the provider starts.
+                    // Later tool calls and native decisions can only append to
+                    // that same root. A stale composer save must not erase them.
+                    if let (Some(saved), Some(incoming)) =
+                        (block[key].as_array_mut(), value.as_array())
+                    {
+                        if !saved.is_empty() && saved.first() == incoming.first() {
+                            for visit in incoming.iter().skip(1) {
+                                if visit["tool"].is_string() && !saved.contains(visit) {
+                                    saved.push(visit.clone());
+                                    changed = true;
+                                }
+                            }
+                        }
+                    }
                 } else if matches!(key, "turnModel" | "turnMetrics") {
                     if let (Some(saved), Some(incoming)) =
                         (block[key].as_object_mut(), value.as_object())
@@ -2188,6 +2240,58 @@ impl Store {
         }
         Ok(out)
     }
+    pub(super) fn shared_armed_usage_resumes(
+        &self,
+    ) -> Result<Vec<super::ArmedUsageResume>, String> {
+        let mut out = Vec::new();
+        let account_field = self.shared_field("provider_account_id", "NULL");
+        let sql_text = format!("SELECT harness, model, {account_field} FROM sessions WHERE id=?1");
+        let mut stmt = sql(self.conn.prepare(&sql_text))?;
+        for (id, raw) in self.shared_settings_with_prefix("agent:")? {
+            if id < 0 || !raw.contains("resume_at_reset") {
+                continue;
+            }
+            let Ok(parsed) = serde_json::from_str::<super::ArmedUsageSettings>(&raw) else {
+                continue;
+            };
+            let Some(limit) = parsed.usage_limit.filter(|limit| limit.resume_at_reset) else {
+                continue;
+            };
+            if self.remote_session(id)?.is_some() {
+                continue;
+            }
+            let Ok(persisted_id) = self.persisted_session_id(id) else {
+                continue;
+            };
+            let Some((provider, raw_model, account_id)) = sql(stmt
+                .query_row([persisted_id], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                })
+                .optional())?
+            else {
+                continue;
+            };
+            let mut account = parsed.account;
+            if let Some(account_id) = account_id.filter(|id| !id.is_empty()) {
+                account.id = account_id;
+            }
+            let model =
+                super::monocode_import::native_model(&raw_model, &provider).or(parsed.model);
+            out.push(super::ArmedUsageResume {
+                session_id: id,
+                provider,
+                account,
+                model,
+                resets_at: limit.resets_at,
+            });
+        }
+        out.sort_unstable_by_key(|item| (item.resets_at.unwrap_or(i64::MAX), item.session_id));
+        Ok(out)
+    }
     pub(super) fn shared_sidebar_hidden(&self) -> Result<HashSet<i64>, String> {
         let mut query = sql(self.conn.prepare(&format!(
             "SELECT id FROM sessions WHERE {}!=0",
@@ -2639,7 +2743,7 @@ impl Store {
             .progress_handler(2000, Some(move || flag.load(Ordering::Acquire))))?;
         let result = (|| {
             // Search lists chats, so team members stay out as in the desktop app.
-            let summaries = self.shared_sessions_where(true)?;
+            let summaries = self.shared_session_index(SessionIndex::WithoutTeamMembers)?;
             let mut hits = Vec::new();
             let mut truncated = false;
             if summaries.iter().any(|s| !s.archived && s.has_messages) {

@@ -4,6 +4,9 @@ use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolPresentation {
+    /// Structured provider evidence only. Do not infer this from the caption or output.
+    pub directories: Vec<String>,
+    pub column: Option<u64>,
     pub action: String,
     pub target: String,
     /// Original path, before shortening it against the working directory.
@@ -79,6 +82,8 @@ pub(super) fn present(call: &ToolCall, fallback_cwd: Option<&str>) -> ToolPresen
             }
             .into(),
             target: String::new(),
+            directories: Vec::new(),
+            column: None,
             file_path: None,
             start_line: None,
             command: None,
@@ -97,6 +102,8 @@ pub(super) fn present(call: &ToolCall, fallback_cwd: Option<&str>) -> ToolPresen
                 ToolState::Cancelled => format!("Transfer from {from} cancelled"),
             },
             target: String::new(),
+            directories: Vec::new(),
+            column: None,
             file_path: None,
             start_line: None,
             command: None,
@@ -122,6 +129,8 @@ pub(super) fn present(call: &ToolCall, fallback_cwd: Option<&str>) -> ToolPresen
         return ToolPresentation {
             action: action.into(),
             target,
+            directories: Vec::new(),
+            column: None,
             file_path: None,
             start_line: None,
             command: None,
@@ -138,6 +147,8 @@ pub(super) fn present(call: &ToolCall, fallback_cwd: Option<&str>) -> ToolPresen
         return ToolPresentation {
             action: action.into(),
             target: target.into(),
+            directories: Vec::new(),
+            column: None,
             file_path: None,
             start_line: None,
             command: None,
@@ -153,7 +164,26 @@ pub(super) fn present(call: &ToolCall, fallback_cwd: Option<&str>) -> ToolPresen
     inputs(&input, 0, &mut records);
     inputs(desktop, 0, &mut records);
     let field = |keys: &[&str]| -> Option<String> { records.iter().find_map(|v| string(v, keys)) };
-    let cwd = field(&["cwd", "workingDirectory", "working_directory"])
+    let mut directories = Vec::new();
+    for record in &records {
+        for key in [
+            "cwd",
+            "workdir",
+            "workDir",
+            "workingDirectory",
+            "working_directory",
+            "workingDir",
+        ] {
+            if let Some(dir) = string(record, &[key]) {
+                if !directories.contains(&dir) {
+                    directories.push(dir);
+                }
+            }
+        }
+    }
+    let cwd = directories
+        .first()
+        .cloned()
         .or_else(|| fallback_cwd.map(str::to_owned));
     let path = field(&[
         "file_path",
@@ -207,7 +237,26 @@ pub(super) fn present(call: &ToolCall, fallback_cwd: Option<&str>) -> ToolPresen
         .as_deref()
         .map(shell_command)
         .filter(|s| !s.is_empty());
+    if execute {
+        if let Some(target) = command.as_deref().and_then(command_directory) {
+            if target.starts_with('/')
+                || target.as_bytes().get(1) == Some(&b':')
+                || directories.is_empty()
+            {
+                directories = vec![target];
+            } else {
+                for base in &mut directories {
+                    *base = crate::files::join_path(base, &target);
+                }
+            }
+        }
+    }
     let mut shown = ToolPresentation {
+        directories,
+        column: records
+            .iter()
+            .find_map(|v| number(v, &["column", "startColumn"]))
+            .or_else(|| location(desktop).and_then(|v| number(v, &["column"]))),
         action: match name.as_str() {
             "read" => "Read",
             "write" => "Write",
@@ -248,6 +297,8 @@ pub(super) fn present(call: &ToolCall, fallback_cwd: Option<&str>) -> ToolPresen
                 } else {
                     display_path(path.as_deref().unwrap(), cwd.as_deref())
                 };
+                shown.start_line = number(action, &["line", "startLine"]).or(shown.start_line);
+                shown.column = number(action, &["column", "startColumn"]).or(shown.column);
                 shown.file_path = path;
                 return shown;
             }
@@ -545,7 +596,7 @@ fn command_value(value: &Value) -> Option<String> {
 pub(super) fn shell_command(command: &str) -> String {
     let mut current = command.trim().to_owned();
     for _ in 0..2 {
-        let Some(parts) = shlex::split(&current) else {
+        let Some(parts) = command_words(&current) else {
             break;
         };
         let Some(binary) = parts.first().and_then(|s| s.rsplit(['/', '\\']).next()) else {
@@ -686,6 +737,54 @@ fn command_steps(command: &str, cwd: Option<&str>) -> Vec<CommandStep> {
         })
         .collect()
 }
+/// Recognize only an explicit, literal scope. Never evaluate shell text,
+/// use the output of pwd, or infer a directory from worktree creation.
+fn command_directory(command: &str) -> Option<String> {
+    let words = command_words(command)?;
+    let target = match words.as_slice() {
+        [git, flag, path, ..] if git == "git" && flag == "-C" => path,
+        [cd, path, op, ..] if cd == "cd" && op == "&&" => path,
+        _ => return None,
+    };
+    if target.is_empty()
+        || target.starts_with(['-', '~'])
+        || target.contains(['$', '\x60', '%', '*', '?', ';', '|', '&', '\n'])
+    {
+        return None;
+    }
+    Some(target.clone())
+}
+
+/// POSIX shlex consumes unquoted Windows separators. Protect them in
+/// drive-qualified arguments, while retaining normal shell quoting elsewhere.
+fn command_words(command: &str) -> Option<Vec<String>> {
+    let mut escaped = String::new();
+    let mut quote = None;
+    let mut drive = false;
+    for (ix, ch) in command.char_indices() {
+        if quote.is_none() {
+            if ch.is_whitespace() {
+                drive = false;
+            }
+            if ch.is_ascii_alphabetic() && command[ix + 1..].starts_with(":\\") {
+                drive = true;
+            }
+            if drive && ch == '\\' {
+                escaped.push('\\');
+            }
+        }
+        if matches!(ch, '\'' | '"') {
+            if quote == Some(ch) {
+                quote = None;
+            } else if quote.is_none() {
+                quote = Some(ch);
+            }
+        }
+        escaped.push(ch);
+    }
+    shlex::split(&escaped)
+}
+
 /// Deliberately conservative fallback: reject substitution, redirects and opaque
 /// stages. A command that happens to mention `cat` must never become a Read.
 fn shell_intent(command: &str) -> Option<Intent> {
@@ -737,7 +836,7 @@ fn shell_intent(command: &str) -> Option<Intent> {
     }
     let mut last = None;
     for stage in stages {
-        let args = shlex::split(stage)?;
+        let args = command_words(stage)?;
         let bin = args.first()?.rsplit('/').next()?;
         let value_flags: &[&str] = match bin {
             "head" | "tail" => &["-n", "-c", "--lines", "--bytes"],
@@ -946,6 +1045,27 @@ mod tests {
             "/repository/file"
         );
     }
+    #[test]
+    fn file_provenance_prefers_explicit_operations_and_keeps_conflicts() {
+        for command in [
+            r"git -C E:\trees\b add -- src/lib.rs",
+            r"cd E:\trees\b && cat src/lib.rs",
+        ] {
+            let shown =
+                call("commandExecution", json!({"command":command,"cwd":"E:/a"})).presentation();
+            assert_eq!(shown.directories, [r"E:\trees\b"]);
+        }
+        let shown=call("Read",json!({"arguments":{"workdir":"/b","file_path":"src/lib.rs","line":4,"column":8},"cwd":"/a"})).presentation();
+        assert_eq!(shown.directories, ["/a", "/b"]);
+        assert_eq!((shown.start_line, shown.column), (Some(4), Some(8)));
+        for command in ["git worktree add /b", "echo git -C /b", "cd $HOME && cat x"] {
+            assert!(call("Bash", json!({"command":command}))
+                .presentation_in(Some("/a"))
+                .directories
+                .is_empty());
+        }
+    }
+
     #[test]
     fn read_supports_nested_arguments_and_line() {
         let call = call(

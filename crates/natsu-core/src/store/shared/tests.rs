@@ -383,6 +383,8 @@ fn original_desktop_schema_opens_without_schema_or_history_migration() {
         "old-string-id"
     );
     assert_eq!(store.load(session.id).unwrap().rows[0].text, "Old history");
+    assert!(store.ownership(session.id).unwrap().is_none());
+    assert!(store.checkout_owners().unwrap().is_empty());
     assert_eq!(
         conn.query_row("PRAGMA schema_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
@@ -1045,6 +1047,7 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
         crate::agent::TurnInfo {
             provider: "codex".into(),
             model: "Chosen Model".into(),
+            execution_cwd: Some("/original".into()),
             started_at: Some(100),
             ..Default::default()
         },
@@ -1057,6 +1060,7 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
         "a live turn has no invented duration"
     );
     let receipt = settings.turns.get_mut(&turn).unwrap();
+    receipt.execution_cwd = Some("/later".into());
     receipt.model_id = Some("actual-model".into());
     receipt.resolved_model = Some("actual-model-2".into());
     receipt.provider_turn_id = Some("provider-turn".into());
@@ -1103,6 +1107,10 @@ fn fresh_native_turn_receipts_persist_source_fields_without_changing_saved_prove
     assert!(source[0]["turnMetrics"].get("timedOutputMs").is_none());
     let restored = store.agent_settings(session.id).unwrap().unwrap();
     assert_eq!(restored.turns[&turn].completed_at, Some(5100));
+    assert_eq!(
+        restored.turns[&turn].execution_cwd.as_deref(),
+        Some("/original")
+    );
     assert_eq!(
         restored.turns[&turn].subagents,
         [
@@ -1179,6 +1187,7 @@ fn indexed_mono_turn_receipts_restore_and_save_in_the_original_block_table() {
             provider: "claude".into(),
             model: "New Model".into(),
             model_id: Some("new-model".into()),
+            execution_cwd: Some("/linked".into()),
             started_at: Some(9000),
             duration_ms: 2000,
             duration_known: true,
@@ -1188,6 +1197,12 @@ fn indexed_mono_turn_receipts_restore_and_save_in_the_original_block_table() {
     store.save_agent_settings(id, &settings).unwrap();
     assert_eq!(store.shared_blocks(id).unwrap()[0], source[0]);
     assert_eq!(store.shared_blocks(id).unwrap()[2]["durationMs"], 2000);
+    assert_eq!(
+        store.agent_settings(id).unwrap().unwrap().turns[&turn]
+            .execution_cwd
+            .as_deref(),
+        Some("/linked")
+    );
     assert_eq!(
         store.agent_settings(id).unwrap().unwrap().turns[&turn].completed_at,
         Some(11000)

@@ -266,13 +266,18 @@ pub fn filenames(files: &[ProjectFile], query: &str, recent: &[String]) -> Vec<H
     });
     hits
 }
-pub fn literal_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
+pub fn literal_pattern(query: &str, match_case: bool) -> Option<regex::Regex> {
     if query.is_empty() {
-        return vec![];
+        return None;
     }
     regex::RegexBuilder::new(&regex::escape(query))
-        .case_insensitive(true)
+        .case_insensitive(!match_case)
         .build()
+        .ok()
+}
+
+pub fn literal_ranges(text: &str, query: &str) -> Vec<Range<usize>> {
+    literal_pattern(query, false)
         .map(|r| r.find_iter(text).map(|m| m.range()).collect())
         .unwrap_or_default()
 }

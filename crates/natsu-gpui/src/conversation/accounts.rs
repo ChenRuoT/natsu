@@ -118,6 +118,7 @@ impl Conversation {
                 handoff.reason = natsu_core::agent::SwitchReason::QuotaExhausted;
             }
             self.settings.usage_limit = Some(limit);
+            self.bump_usage_resume_generation();
             self.save_settings(cx);
             self.follow_ups.state.paused = true;
             self.save_follow_ups(cx);
@@ -162,7 +163,7 @@ impl Conversation {
                 })
             })
     }
-    pub(super) fn tick_usage(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn tick_usage(&mut self, cx: &mut Context<Self>) {
         let Some(limit) = self.settings.usage_limit.clone() else {
             return;
         };
@@ -189,44 +190,153 @@ impl Conversation {
                 self.save_settings(cx);
             }
         }
-        if self
-            .settings
-            .usage_limit
-            .as_ref()
-            .is_some_and(|l| l.resume_due(usage::now_ms(), self.busy))
-        {
-            self.resume_usage(cx);
-        }
         cx.notify();
     }
-    pub(crate) fn resume_usage(&mut self, cx: &mut Context<Self>) {
-        if self.needs_history_restore() {
-            self.defer_history_action(|this, cx| this.resume_usage(cx), cx);
-            return;
-        }
-        if self.busy
-            || self.stopping
-            || self.account_switching
-            || self.settings.usage_limit.take().is_none()
+    pub(super) fn bump_usage_resume_generation(&mut self) {
+        self.usage_resume_generation = self.usage_resume_generation.wrapping_add(1);
+    }
+    pub(crate) fn usage_resume_pending(&self) -> bool {
+        self.usage_resume_pending
+    }
+    pub(super) fn run_pending_workspace_usage_resume(&mut self, cx: &mut Context<Self>) {
+        if let Some((automatic, resets_at, generation)) = self.pending_workspace_usage_resume.take()
         {
-            return;
+            self.usage_resume_pending = false;
+            if !self.resume_usage_inner(automatic, resets_at, Some(generation), cx) {
+                cx.emit(SessionChanged);
+            }
         }
-        self.status = "Ready".into();
-        self.save_settings(cx);
-        if self.settings.mono.is_some() {
+    }
+    pub(crate) fn set_usage_reset_at(&mut self, resets_at: i64, cx: &mut Context<Self>) {
+        if let Some(limit) = self.settings.usage_limit.as_mut()
+            && limit.resets_at.is_none()
+        {
+            limit.resets_at = Some(resets_at);
+            self.save_settings(cx);
+        }
+    }
+    pub(crate) fn resume_usage(&mut self, cx: &mut Context<Self>) -> bool {
+        self.resume_usage_inner(false, None, None, cx)
+    }
+    pub(crate) fn resume_usage_auto(
+        &mut self,
+        expected_resets_at: Option<i64>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.resume_usage_inner(true, expected_resets_at, None, cx)
+    }
+    fn resume_usage_inner(
+        &mut self,
+        automatic: bool,
+        expected_resets_at: Option<i64>,
+        expected_generation: Option<u64>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.needs_history_restore() || (!self.loaded && self.settings.usage_limit.is_none()) {
+            if self.usage_resume_pending {
+                return false;
+            }
+            self.usage_resume_pending = true;
+            let generation = expected_generation.unwrap_or(self.usage_resume_generation);
+            let resets_at = expected_resets_at
+                .or_else(|| self.settings.usage_limit.as_ref().and_then(|l| l.resets_at));
+            self.defer_history_action(
+                move |this, cx| {
+                    this.usage_resume_pending = false;
+                    let _ = this.resume_usage_inner(automatic, resets_at, Some(generation), cx);
+                },
+                cx,
+            );
+            return false;
+        }
+        if self.workspace_checking {
+            if self.usage_resume_pending {
+                return false;
+            }
+            self.usage_resume_pending = true;
+            let generation = expected_generation.unwrap_or(self.usage_resume_generation);
+            let resets_at = expected_resets_at
+                .or_else(|| self.settings.usage_limit.as_ref().and_then(|l| l.resets_at));
+            self.pending_workspace_usage_resume = Some((automatic, resets_at, generation));
+            return false;
+        }
+        if expected_generation.is_some_and(|generation| generation != self.usage_resume_generation)
+        {
+            return false;
+        }
+        if self.busy || self.stopping || self.account_switching || self.workspace_waiting() {
+            return false;
+        }
+        let Some(limit) = self.settings.usage_limit.as_ref() else {
+            return false;
+        };
+        if automatic
+            && (!limit.resume_at_reset
+                || expected_resets_at.is_some_and(|at| limit.resets_at != Some(at)))
+        {
+            return false;
+        }
+        if automatic {
+            if !limit.resume_due(usage::now_ms(), false)
+                || self.settings.worktree_removed
+                || self.settings.new_worktree
+                || self.is_remote()
+                || self.summary.archived
+                || self.editing_last_turn.pending()
+                || self.settings.pending_provider_switch.is_some()
+                || self.settings.handoff.is_some()
+            {
+                return false;
+            }
+            let Some(grant) = self.settings.usage_grant.as_ref() else {
+                return false;
+            };
+            if grant.provider != self.summary.provider
+                || grant.account != self.settings.account.id
+                || grant.model != self.model
+                || grant.cwd != self.execution_cwd()
+                || grant.reset != limit.resets_at
+                || grant.prompt
+                    != usage::ResumeGrant::prompt_key(self.transcript.read(cx).source_rows())
+            {
+                return false;
+            }
+        }
+        if self.settings.mono.is_some() && !automatic {
+            let kind = Kind::from_id(&self.summary.provider);
+            if self.settings.account.id != natsu_core::accounts::DEFAULT
+                && crate::accounts::get(cx).is_some_and(|center| {
+                    !center.read(cx).book.exists(kind, &self.settings.account.id)
+                })
+            {
+                self.account_unavailable(cx);
+                return false;
+            }
+            self.settings.usage_limit = None;
+            self.bump_usage_resume_generation();
+            self.status = "Ready".into();
+            self.save_settings(cx);
             cx.emit(UsageResumed);
             cx.emit(SessionChanged);
             cx.notify();
-            return;
+            return true;
         }
-        self.launch_prompt("Continue from where you left off.".into(), cx);
-        cx.emit(SessionChanged);
-        cx.notify();
+        self.settings.automatic_resume = automatic.then(|| limit.clone());
+        let staged = std::mem::take(&mut self.attachments);
+        let launched = self.launch_prompt("Continue from where you left off.".into(), cx);
+        self.settings.automatic_resume = None;
+        self.attachments = staged;
+        if launched {
+            cx.emit(SessionChanged);
+            cx.notify();
+        }
+        launched
     }
     pub(super) fn recover_usage_after_model_change(&mut self, cx: &mut Context<Self>) {
         if self.busy || self.stopping || self.settings.usage_limit.take().is_none() {
             return;
         }
+        self.bump_usage_resume_generation();
         self.status = "Ready".into();
         self.follow_ups.state.paused = false;
         for message in &mut self.follow_ups.state.messages {
@@ -381,11 +491,12 @@ impl Conversation {
     pub(super) fn usage_notice(&self, mono: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         let limit = self.settings.usage_limit.as_ref()?;
         let now = usage::now_ms();
-        let waiting = limit.waiting(now);
         let armed = limit.resume_at_reset;
+        let waiting = limit.waiting(now) || armed;
         let switching = self.account_switching;
         let kind = Kind::from_id(&self.summary.provider);
-        let reset = usage_reset_label(limit, now);
+        let reset = usage_reset_label(limit, now)
+            .or_else(|| Some(tr("Reset time unknown. Resume manually.").to_owned()));
         let mut controls = div()
             .flex()
             .when(!mono, |d| d.flex_shrink_0())
@@ -459,7 +570,9 @@ impl Conversation {
             );
         }
         let resume = if waiting {
-            if armed {
+            if armed && !limit.waiting(now) {
+                tr("Cancel the automatic resume")
+            } else if armed {
                 tr("Resuming at reset")
             } else {
                 tr("Resume at reset")
@@ -522,6 +635,7 @@ impl Conversation {
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.settings.usage_limit = None;
+                        this.bump_usage_resume_generation();
                         this.save_settings(cx);
                         cx.notify();
                     })),
@@ -918,6 +1032,8 @@ mod tests {
             assert!(v.settings.usage_limit.is_some());
             v.settings.usage_limit.as_mut().unwrap().resume_at_reset = true;
             v.tick_usage(cx);
+            assert!(v.settings.usage_limit.is_some());
+            v.resume_usage(cx);
             assert!(v.settings.usage_limit.is_none());
             v.tick_usage(cx);
         });
@@ -949,6 +1065,156 @@ mod tests {
             }
             v.status = "Network timeout".into();
             assert!(v.auth_notice(cx).is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn resume_usage_keeps_persisted_limit_when_account_is_unavailable(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let store = Arc::new(std::sync::Mutex::new(
+            natsu_core::store::Store::open(Path::new(":memory:")).unwrap(),
+        ));
+        cx.update(|cx| crate::accounts::install(store.clone(), cx));
+        let summary = locked(&store)
+            .unwrap()
+            .create("claude", "/fixture")
+            .unwrap();
+        let id = summary.id;
+        let past = usage::now_ms() - 60_000;
+        let mut settings = natsu_core::agent::Settings::default();
+        settings.account.id = "removed-account".into();
+        settings.usage_limit = Some(Limit {
+            resets_at: Some(past),
+            resume_at_reset: true,
+        });
+        locked(&store)
+            .unwrap()
+            .save_agent_settings(id, &settings)
+            .unwrap();
+        let view = cx.new(|cx| Conversation::new(summary, store.clone(), cx));
+        view.update(cx, |v, cx| v.load(cx));
+        cx.run_until_parked();
+
+        view.update(cx, |v, cx| {
+            assert!(!v.resume_usage_auto(Some(past), cx));
+            assert!(!v.busy);
+            assert_eq!(v.settings.usage_limit, settings.usage_limit);
+            assert!(!v.resume_usage(cx));
+            assert!(!v.busy);
+            assert_eq!(v.settings.usage_limit, settings.usage_limit);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            locked(&store)
+                .unwrap()
+                .agent_settings(id)
+                .unwrap()
+                .unwrap()
+                .usage_limit,
+            settings.usage_limit
+        );
+    }
+
+    #[gpui::test]
+    fn deferred_resume_usage_aborts_when_cancelled_during_history_restore(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let store = Arc::new(std::sync::Mutex::new(
+            natsu_core::store::Store::open(Path::new(":memory:")).unwrap(),
+        ));
+        let summary = locked(&store).unwrap().create("codex", "/fixture").unwrap();
+        let id = summary.id;
+        locked(&store)
+            .unwrap()
+            .write_rows(
+                id,
+                0,
+                &[natsu_core::transcript::Row {
+                    role: "user".into(),
+                    text: "previous turn".into(),
+                    first: true,
+                    sent_at: None,
+                    delivered: true,
+                }],
+            )
+            .unwrap();
+        let past = usage::now_ms() - 60_000;
+        let settings = natsu_core::agent::Settings {
+            usage_limit: Some(Limit {
+                resets_at: Some(past),
+                resume_at_reset: true,
+            }),
+            ..Default::default()
+        };
+        locked(&store)
+            .unwrap()
+            .save_agent_settings(id, &settings)
+            .unwrap();
+        let view = cx.new(|cx| Conversation::new(summary, store.clone(), cx));
+        view.update(cx, |v, cx| v.load(cx));
+        cx.run_until_parked();
+
+        // Simulate evicted history reloading while an automatic resume is deferred,
+        // and the user cancelling resume_at_reset before reload completes.
+        view.update(cx, |v, cx| {
+            v.history_unloaded = true;
+            assert!(!v.resume_usage_auto(Some(past), cx));
+            assert!(v.usage_resume_pending());
+            v.set_usage_resume_at_reset(false, cx);
+        });
+        cx.run_until_parked();
+
+        view.update(cx, |v, cx| {
+            assert!(!v.usage_resume_pending());
+            assert!(!v.busy);
+            assert_eq!(
+                v.settings.usage_limit,
+                Some(Limit {
+                    resets_at: Some(past),
+                    resume_at_reset: false,
+                })
+            );
+            let prompts = v
+                .transcript
+                .read(cx)
+                .source_rows()
+                .iter()
+                .filter(|row| row.text.contains("Continue from where you left off."))
+                .count();
+            assert_eq!(prompts, 0);
+        });
+    }
+
+    #[gpui::test]
+    fn resume_usage_preserves_staged_composer_attachments(cx: &mut gpui::TestAppContext) {
+        let store = Arc::new(std::sync::Mutex::new(
+            natsu_core::store::Store::open(Path::new(":memory:")).unwrap(),
+        ));
+        let summary = locked(&store).unwrap().create("codex", "/fixture").unwrap();
+        let id = summary.id;
+        let past = usage::now_ms() - 60_000;
+        let settings = natsu_core::agent::Settings {
+            usage_limit: Some(Limit {
+                resets_at: Some(past),
+                resume_at_reset: true,
+            }),
+            ..Default::default()
+        };
+        locked(&store)
+            .unwrap()
+            .save_agent_settings(id, &settings)
+            .unwrap();
+        let view = cx.new(|cx| Conversation::new(summary, store.clone(), cx));
+        view.update(cx, |v, cx| v.load(cx));
+        cx.run_until_parked();
+
+        let staged = std::path::PathBuf::from("/fixture/staged-note.txt");
+        view.update(cx, |v, cx| {
+            v.attachments.push(staged.clone());
+            assert!(v.resume_usage(cx));
+            assert_eq!(v.attachments, vec![staged]);
+            assert!(v.settings.usage_limit.is_none());
         });
     }
 }

@@ -445,6 +445,75 @@ fn double_clicking_send_does_not_immediately_stop_the_turn(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn a_turn_shows_only_notices_beside_the_composer(cx: &mut TestAppContext) {
+    let window = conversation(cx);
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+    let shown = |visual: &mut gpui::VisualTestContext| {
+        visual.refresh().unwrap();
+        visual.debug_bounds("provider-status").is_some()
+    };
+    window
+        .update(visual, |view, _, _| {
+            view.summary.provider = "claude".into();
+            view.summary.provider_id = Some("session-1".into());
+            view.busy = true;
+            view.controls = Some(tx);
+        })
+        .unwrap();
+
+    // What the provider reports during a turn stays out of the footer.
+    for status in [
+        "Connecting…",
+        "Preparing handoff…",
+        "Streaming…",
+        "Working…",
+    ] {
+        window
+            .update(visual, |view, _, cx| {
+                view.status = status.into();
+                assert_eq!(view.footer_status(), None, "{status}");
+                cx.notify();
+            })
+            .unwrap();
+        assert!(!shown(visual), "{status}");
+    }
+
+    // A refused command says why, and the next provider update keeps it.
+    let refusal = tr("Wait for the current turn and queued messages before compacting context.");
+    window
+        .update(visual, |view, _, cx| {
+            view.input
+                .update(cx, |input, cx| input.set_text("/compact".into(), cx));
+            view.send(cx);
+            view.status = "Streaming…".into();
+            assert_eq!(view.footer_status(), Some(refusal));
+            assert_eq!(view.input.read(cx).content, "/compact");
+            cx.notify();
+        })
+        .unwrap();
+    assert!(shown(visual));
+
+    // The turn's end drops it, and a finished turn's error still shows.
+    window
+        .update(visual, |view, _, cx| {
+            view.busy = false;
+            view.controls = None;
+            view.status = "Ready".into();
+            assert_eq!(view.footer_status(), None);
+            view.status = "Network timeout".into();
+            assert_eq!(view.footer_status(), Some("Network timeout"));
+            view.begin_turn(cx);
+            assert_eq!(view.footer_status(), None);
+            // Compaction is a turn of its own; its progress shows.
+            view.show_notice(tr("Compacting context…"), cx);
+            assert_eq!(view.footer_status(), Some(tr("Compacting context…")));
+        })
+        .unwrap();
+    assert!(shown(visual));
+}
+
+#[gpui::test]
 fn compact_context_shows_wait_status_while_turn_is_running(cx: &mut TestAppContext) {
     let window = conversation(cx);
     let (tx, _rx) = std::sync::mpsc::channel();

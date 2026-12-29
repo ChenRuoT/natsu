@@ -15,19 +15,58 @@
 //!   adapters. The DirectX renderer keeps no atlas statistics of its own.
 //! - Linux: resident and anonymous resident memory from `/proc/self/status`.
 use gpui::App;
-use std::{io::Write, time::Duration};
+use std::{
+    io::Write,
+    path::PathBuf,
+    sync::{LazyLock, Mutex},
+    time::Duration,
+};
 
 const PERIOD: Duration = Duration::from_secs(10);
+
+static ACTIVE_PATH: LazyLock<Mutex<Option<PathBuf>>> = LazyLock::new(|| Mutex::new(None));
+
+/// Returns the active memory log file path if memory logging is running.
+pub(crate) fn active_path() -> Option<PathBuf> {
+    ACTIVE_PATH.lock().ok().and_then(|guard| guard.clone())
+}
+
+/// Captures a single on-demand memory readout line for Settings → Diagnostics.
+pub(crate) fn snapshot_line() -> String {
+    format!("{} {}", chrono::Local::now().format("%H:%M:%S"), sample())
+}
 
 pub(crate) fn start(cx: &mut App) {
     let Some(path) = crate::app_log::diagnostics_path("NATSU_MEMORY_LOG", "memory") else {
         return;
     };
+    spawn_with_path(path, cx);
+}
+
+/// Enables periodic memory logging on demand for the current session.
+pub(crate) fn enable_now(cx: &mut App) -> Option<PathBuf> {
+    if let Some(existing) = active_path() {
+        return Some(existing);
+    }
+    let dir = crate::app_log::log_dir()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    let path = dir.join(crate::app_log::file_name("memory"));
+    spawn_with_path(path.clone(), cx);
+    Some(path)
+}
+
+fn spawn_with_path(path: PathBuf, cx: &mut App) {
+    if let Ok(mut guard) = ACTIVE_PATH.lock() {
+        if guard.is_some() {
+            return;
+        }
+        *guard = Some(path.clone());
+    }
     let executor = cx.background_executor().clone();
     cx.background_executor()
         .spawn(async move {
             loop {
-                let line = format!("{} {}", chrono::Local::now().format("%H:%M:%S"), sample());
+                let line = snapshot_line();
                 if let Ok(mut file) = std::fs::OpenOptions::new()
                     .create(true)
                     .append(true)

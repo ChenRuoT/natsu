@@ -115,9 +115,9 @@ impl WorkspaceTabs {
 
 pub(super) fn session_search(cx: &mut Context<Shell>) -> Entity<input::Input> {
     cx.new(|cx| {
-        let mut input = input::Input::field(
-            tr("Search conversations"),
-            tr("Search conversations..."),
+        let mut input = input::Input::localized_field(
+            "Search conversations",
+            "Search conversations...",
             content(0.35),
             cx,
         );
@@ -957,15 +957,18 @@ impl Shell {
             })
             .collect();
         let focused = self.worktree_focus.get(&project).cloned();
+        let counts = self.primary_counts(&project, cx);
         let view = cx.new(|cx| {
-            WorktreeSwitcher::new(
+            let mut switcher = WorktreeSwitcher::new(
                 project.clone(),
                 focused,
                 sessions,
                 ids,
                 self.store.clone(),
                 cx,
-            )
+            );
+            switcher.counts = counts;
+            switcher
         });
         let observed_project = project.clone();
         let events = cx.subscribe_in(&view, window, move |this, _, event: &Event, window, cx| {
@@ -1067,7 +1070,8 @@ impl Shell {
                                 view.read(cx)
                                     .preview(self.unseen_finished.get(&id).copied())
                             },
-                        )),
+                        ))
+                        .child(self.ownership_details(id, cx)),
                 )
                 .into_any_element(),
         )
