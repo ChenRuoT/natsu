@@ -40,7 +40,7 @@ enum RowState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ManualCheckReport {
     results: Vec<HarnessCheck>,
-    checked: Vec<Kind>,
+
     completed_at_ms: u64,
 }
 
@@ -50,6 +50,8 @@ struct State {
     rows: HashMap<Kind, RowState>,
     dismissed: HashMap<Kind, String>,
     last_installed: HashMap<Kind, String>,
+    scope: Vec<(Kind, Option<std::path::PathBuf>)>,
+    generation: u64,
     checking: bool,
     check_manual: bool,
     last_check_completed_at: Option<u64>,
@@ -57,6 +59,36 @@ struct State {
 }
 
 impl State {
+    fn configure(&mut self, scope: Vec<(Kind, Option<std::path::PathBuf>)>) -> bool {
+        if self.scope == scope {
+            return false;
+        }
+        for entry in &self.scope {
+            if !scope.contains(entry) {
+                let kind = entry.0;
+                self.updates.retain(|u| u.harness != kind);
+                if !matches!(self.rows.get(&kind), Some(RowState::Updating)) {
+                    self.rows.remove(&kind);
+                }
+                self.dismissed.remove(&kind);
+                self.last_installed.remove(&kind);
+            }
+        }
+        self.scope = scope;
+        self.generation += 1;
+        self.manual_report = None;
+        self.last_check_completed_at = None;
+        true
+    }
+
+    fn discard_stale(&mut self, generation: u64) -> bool {
+        if self.generation == generation {
+            return false;
+        }
+        self.checking = false;
+        true
+    }
+
     fn is_visible(&self) -> bool {
         !self.updates.is_empty()
     }
@@ -92,7 +124,7 @@ impl State {
 
     /// Merges structured check results into the active notice state while
     /// preserving failed harnesses and rows currently `Updating`. Returns any
-    /// harnesses whose local version advanced externally so their model caches
+    /// harnesses whose local version changed externally so their model caches
     /// can be invalidated.
     fn finish_check(
         &mut self,
@@ -105,14 +137,9 @@ impl State {
         self.check_manual = false;
         self.last_check_completed_at = Some(now_ms);
 
-        let checked: Vec<Kind> = harness_updates::SUPPORTED
-            .into_iter()
-            .filter(|k| !hidden.iter().any(|id| id == k.id()))
-            .collect();
         if manual {
             self.manual_report = Some(ManualCheckReport {
                 results: results.clone(),
-                checked,
                 completed_at_ms: now_ms,
             });
         }
@@ -144,15 +171,26 @@ impl State {
             if matches!(self.rows.get(&kind), Some(RowState::Updating)) {
                 continue;
             }
+            if hidden_set.contains(kind.id()) {
+                continue;
+            }
+            // A successful local probe is useful even if npm is offline.
+            let installed = match &check.outcome {
+                HarnessCheckOutcome::UpdateAvailable(update) => Some(&update.installed),
+                HarnessCheckOutcome::UpToDate { installed, .. } => Some(installed),
+                HarnessCheckOutcome::CheckFailed { installed, .. } => installed.as_ref(),
+                _ => None,
+            };
+            if let Some(version) = installed
+                && self
+                    .last_installed
+                    .insert(kind, version.clone())
+                    .is_some_and(|prev| prev != *version)
+            {
+                externally_updated.push(kind);
+            }
             match check.outcome {
                 HarnessCheckOutcome::UpdateAvailable(update) => {
-                    if let Some(prev) = self.last_installed.get(&kind)
-                        && harness_updates::compare_versions(&update.installed, prev).is_gt()
-                    {
-                        externally_updated.push(kind);
-                    }
-                    self.last_installed.insert(kind, update.installed.clone());
-
                     let suppressed = !manual
                         && self.dismissed.get(&kind).is_some_and(|dismissed| {
                             harness_updates::compare_versions(&update.latest, dismissed).is_le()
@@ -166,22 +204,15 @@ impl State {
                     }
                     by_kind.insert(kind, update);
                 }
-                HarnessCheckOutcome::UpToDate { installed, .. } => {
-                    let was_pending = by_kind.contains_key(&kind)
-                        && !matches!(self.rows.get(&kind), Some(RowState::Updated(_)));
-                    let version_advanced = self.last_installed.get(&kind).is_some_and(|prev| {
-                        harness_updates::compare_versions(&installed, prev).is_gt()
-                    });
-                    if was_pending || version_advanced {
-                        externally_updated.push(kind);
-                    }
-                    self.last_installed.insert(kind, installed);
+                HarnessCheckOutcome::UpToDate { .. } => {
                     self.dismissed.remove(&kind);
                     by_kind.remove(&kind);
                     self.rows.remove(&kind);
                 }
                 HarnessCheckOutcome::NotInstalled => {
-                    self.last_installed.remove(&kind);
+                    if self.last_installed.remove(&kind).is_some() {
+                        externally_updated.push(kind);
+                    }
                     self.dismissed.remove(&kind);
                     by_kind.remove(&kind);
                     self.rows.remove(&kind);
@@ -233,37 +264,43 @@ impl State {
 
 pub(crate) struct HarnessUpdates {
     state: State,
-    _poll: gpui::Task<()>,
+    poll: Option<gpui::Task<()>>,
 }
 impl EventEmitter<HarnessUpdatesEvent> for HarnessUpdates {}
 
 impl HarnessUpdates {
     pub(crate) fn new(hidden: Vec<String>, cx: &mut Context<Self>) -> Self {
-        let poll = cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(super::updater::CHECK_INTERVAL)
-                    .await;
-                if this
-                    .update(cx, |this, cx| {
-                        let hidden = cx
-                            .try_global::<crate::settings::Preferences>()
-                            .map(|prefs| prefs.hidden_providers.clone())
-                            .unwrap_or_default();
-                        this.check_if_due(hidden, cx);
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
         let mut this = Self {
             state: State::default(),
-            _poll: poll,
+            poll: None,
         };
-        this.check(hidden, false, cx);
+        this.configure(hidden, cx);
         this
+    }
+
+    pub(crate) fn configure(&mut self, hidden: Vec<String>, cx: &mut Context<Self>) {
+        let scope = harness_updates::SUPPORTED
+            .into_iter()
+            .filter(|k| !hidden.iter().any(|id| id == k.id()))
+            .map(|k| (k, natsu_core::cli::configured(k)))
+            .collect();
+        if self.state.configure(scope) {
+            self.poll = None;
+            self.check_if_due(cx);
+            cx.emit(HarnessUpdatesEvent::Changed);
+            cx.notify();
+        }
+    }
+
+    // Arm one timer from completion. A launch-aligned tick can arrive just
+    // before the deadline and otherwise delay the next check by four hours.
+    fn schedule(&mut self, cx: &mut Context<Self>) {
+        self.poll = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(super::updater::CHECK_INTERVAL)
+                .await;
+            let _ = this.update(cx, |this, cx| this.check(false, cx));
+        }));
     }
 
     pub(crate) fn is_visible(&self) -> bool {
@@ -276,19 +313,19 @@ impl HarnessUpdates {
 
     /// Triggers a background check if at least 4 hours have passed on the wall
     /// clock since the last completed check.
-    pub(crate) fn check_if_due(&mut self, hidden: Vec<String>, cx: &mut Context<Self>) {
+    pub(crate) fn check_if_due(&mut self, cx: &mut Context<Self>) {
         if self.state.is_due(natsu_core::time::now_ms()) {
-            self.check(hidden, false, cx);
+            self.check(self.state.check_manual, cx);
         }
     }
 
     /// Explicit refresh triggered from Settings. Ignores dismissed versions and
     /// records a status report for the Settings row.
-    pub(crate) fn check_manual(&mut self, hidden: Vec<String>, cx: &mut Context<Self>) {
-        self.check(hidden, true, cx);
+    pub(crate) fn check_manual(&mut self, cx: &mut Context<Self>) {
+        self.check(true, cx);
     }
 
-    fn check(&mut self, hidden: Vec<String>, manual: bool, cx: &mut Context<Self>) {
+    fn check(&mut self, manual: bool, cx: &mut Context<Self>) {
         if !self.state.begin_check(manual) {
             if manual {
                 cx.emit(HarnessUpdatesEvent::Changed);
@@ -298,6 +335,13 @@ impl HarnessUpdates {
         }
         cx.emit(HarnessUpdatesEvent::Changed);
         cx.notify();
+        self.poll = None;
+        let generation = self.state.generation;
+        let hidden: Vec<String> = harness_updates::SUPPORTED
+            .into_iter()
+            .filter(|k| !self.state.scope.iter().any(|(kind, _)| kind == k))
+            .map(|k| k.id().to_owned())
+            .collect();
         let worker_hidden = hidden.clone();
         let work = cx
             .background_executor()
@@ -305,6 +349,11 @@ impl HarnessUpdates {
         cx.spawn(async move |this, cx| {
             let results = work.await;
             let _ = this.update(cx, |this, cx| {
+                if this.state.discard_stale(generation) {
+                    this.check(this.state.check_manual, cx);
+                    return;
+                }
+                this.schedule(cx);
                 let externally_updated =
                     this.state
                         .finish_check(results, &hidden, natsu_core::time::now_ms());
@@ -330,12 +379,21 @@ impl HarnessUpdates {
     fn start(&mut self, targets: Vec<Update>, cx: &mut Context<Self>) {
         for update in targets {
             let kind = update.harness;
-            if matches!(
-                self.state.rows.get(&kind),
-                Some(RowState::Updating | RowState::Updated(_))
-            ) {
+            if !self.state.updates.contains(&update)
+                || matches!(
+                    self.state.rows.get(&kind),
+                    Some(RowState::Updating | RowState::Updated(_))
+                )
+            {
                 continue;
             }
+            // A probe started before installation could finish after it.
+            if self.state.checking {
+                self.state.generation += 1;
+                self.state.last_check_completed_at = None;
+            }
+            self.state.manual_report = None;
+            let generation = self.state.generation;
             self.state.rows.insert(kind, RowState::Updating);
             let work = cx
                 .background_executor()
@@ -343,9 +401,14 @@ impl HarnessUpdates {
             cx.spawn(async move |this, cx| {
                 let result = work.await;
                 let _ = this.update(cx, |this, cx| {
-                    if this.state.record_in_app_update(kind, result) {
+                    if generation != this.state.generation
+                        && !this.state.updates.iter().any(|u| u.harness == kind)
+                    {
+                        this.state.rows.remove(&kind);
+                    } else if this.state.record_in_app_update(kind, result) {
                         cx.emit(HarnessUpdatesEvent::Updated(kind));
                     }
+                    this.check_if_due(cx);
                     cx.emit(HarnessUpdatesEvent::Changed);
                     cx.notify();
                 });
@@ -417,132 +480,70 @@ fn format_status(state: &State, hidden: &[String], now_ms: u64) -> String {
         visible.join(", ")
     };
 
+    if visible.is_empty() {
+        return tr_fmt(
+            "All supported harnesses are hidden ({harnesses}).",
+            &[("harnesses", &coverage)],
+        );
+    }
     if state.checking {
         return tr_fmt("Checking {harnesses}…", &[("harnesses", &coverage)]);
     }
-
     let Some(report) = &state.manual_report else {
-        if visible.is_empty() {
-            return tr_fmt(
-                "All supported harnesses are hidden ({harnesses}).",
-                &[("harnesses", &coverage)],
-            );
-        }
         return tr_fmt("Checks {harnesses}.", &[("harnesses", &coverage)]);
     };
-
-    let report_coverage = if report.checked.is_empty() {
-        all_supported_labels()
-    } else {
-        report
-            .checked
-            .iter()
-            .map(|k| k.label())
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let time = format_checked_age(report.completed_at_ms, now_ms);
-
-    if report.checked.is_empty() {
-        return tr_fmt(
-            "All supported harnesses are hidden ({harnesses}).",
-            &[("harnesses", &report_coverage)],
-        );
-    }
-
     let mut available = Vec::new();
-    let mut up_to_date = Vec::new();
+    let mut current = Vec::new();
+    let mut missing = Vec::new();
     let mut failures = Vec::new();
     for check in &report.results {
+        let label = check.harness.label();
         match &check.outcome {
-            HarnessCheckOutcome::UpdateAvailable(_) => available.push(check.harness.label()),
-            HarnessCheckOutcome::UpToDate { .. } => up_to_date.push(check.harness.label()),
-            HarnessCheckOutcome::CheckFailed { reason } => {
-                failures.push(format!(
-                    "{}: {}",
-                    check.harness.label(),
-                    compact_reason(reason)
-                ));
+            HarnessCheckOutcome::UpdateAvailable(_) => available.push(label),
+            HarnessCheckOutcome::UpToDate { .. } => current.push(label),
+            HarnessCheckOutcome::NotInstalled => missing.push(label),
+            HarnessCheckOutcome::CheckFailed { reason, .. } => {
+                failures.push(format!("{}: {}", label, compact_reason(reason)));
             }
-            HarnessCheckOutcome::NotInstalled | HarnessCheckOutcome::Unsupported => {}
+            HarnessCheckOutcome::Unsupported => {}
         }
     }
 
-    if failures.is_empty() {
-        if !available.is_empty() {
-            let names = available.join(", ");
-            if available.len() == 1 {
-                return tr_fmt(
-                    "1 update available ({harnesses}) · {time}",
-                    &[("harnesses", &names), ("time", &time)],
-                );
-            }
-            let count = available.len();
-            return tr_fmt(
-                "{count} updates available ({harnesses}) · {time}",
-                &[("count", &count), ("harnesses", &names), ("time", &time)],
-            );
-        }
-        if up_to_date.is_empty() {
-            return tr_fmt(
-                "No supported harnesses installed ({harnesses}) · {time}",
-                &[("harnesses", &report_coverage), ("time", &time)],
-            );
-        }
-        return tr_fmt(
-            "All checked harnesses are up to date ({harnesses}) · {time}",
-            &[("harnesses", &report_coverage), ("time", &time)],
-        );
+    let mut parts = Vec::new();
+    if available.len() == 1 {
+        parts.push(tr_fmt(
+            "1 update available ({harnesses})",
+            &[("harnesses", &available[0])],
+        ));
+    } else if !available.is_empty() {
+        parts.push(tr_fmt(
+            "{count} updates available ({harnesses})",
+            &[
+                ("count", &available.len()),
+                ("harnesses", &available.join(", ")),
+            ],
+        ));
     }
-
-    let failure_text = failures.join("; ");
-    if available.is_empty() && up_to_date.is_empty() {
-        return tr_fmt(
-            "Couldn’t check {failures} · {time}",
-            &[("failures", &failure_text), ("time", &time)],
-        );
+    if !current.is_empty() {
+        parts.push(tr_fmt(
+            "{harnesses} up to date",
+            &[("harnesses", &current.join(", "))],
+        ));
     }
-
-    let ok_summary = match (available.len(), up_to_date.is_empty()) {
-        (0, false) => {
-            let names = up_to_date.join(", ");
-            tr_fmt("{harnesses} up to date", &[("harnesses", &names)])
-        }
-        (1, true) => {
-            let names = available.join(", ");
-            tr_fmt("1 update available ({harnesses})", &[("harnesses", &names)])
-        }
-        (count, true) => {
-            let names = available.join(", ");
-            tr_fmt(
-                "{count} updates available ({harnesses})",
-                &[("count", &count), ("harnesses", &names)],
-            )
-        }
-        (1, false) => {
-            let names = up_to_date.join(", ");
-            tr_fmt(
-                "1 update available, {harnesses} up to date",
-                &[("harnesses", &names)],
-            )
-        }
-        (count, false) => {
-            let names = up_to_date.join(", ");
-            tr_fmt(
-                "{count} updates available, {harnesses} up to date",
-                &[("count", &count), ("harnesses", &names)],
-            )
-        }
-    };
-
-    tr_fmt(
-        "{summary}; couldn’t check {failures} · {time}",
-        &[
-            ("summary", &ok_summary),
-            ("failures", &failure_text),
-            ("time", &time),
-        ],
-    )
+    if !missing.is_empty() {
+        parts.push(tr_fmt(
+            "Not installed ({harnesses})",
+            &[("harnesses", &missing.join(", "))],
+        ));
+    }
+    if !failures.is_empty() {
+        parts.push(tr_fmt(
+            "Couldn’t check {failures}",
+            &[("failures", &failures.join("; "))],
+        ));
+    }
+    parts.push(format_checked_age(report.completed_at_ms, now_ms));
+    parts.join(" · ")
 }
 
 pub(crate) fn status(entity: &Entity<HarnessUpdates>, hidden: &[String], cx: &App) -> String {
@@ -778,6 +779,7 @@ mod tests {
         HarnessCheck {
             harness,
             outcome: HarnessCheckOutcome::CheckFailed {
+                installed: None,
                 reason: reason.into(),
             },
         }
@@ -974,7 +976,7 @@ mod tests {
         );
         assert_eq!(
             format_status(&state, &[], 10_000),
-            "1 update available (Claude Code) · checked just now"
+            "1 update available (Claude Code) · Codex up to date · Not installed (OpenCode, Pi) · checked just now"
         );
 
         // 3. All up to date (with elapsed minutes).
@@ -989,7 +991,7 @@ mod tests {
         );
         assert_eq!(
             format_status(&state, &[], 10_000 + 5 * 60_000),
-            "All checked harnesses are up to date (Claude Code, Codex, OpenCode, Pi) · checked 5m ago"
+            "Claude Code, Codex up to date · checked 5m ago"
         );
 
         // 4. Partial failure (lists succeeded & failed items).
@@ -1004,7 +1006,7 @@ mod tests {
         );
         assert_eq!(
             format_status(&state, &[], 10_000),
-            "1 update available (Claude Code); couldn’t check Codex: timed out · checked just now"
+            "1 update available (Claude Code) · Couldn’t check Codex: timed out · checked just now"
         );
 
         // 5. All failed.
@@ -1023,6 +1025,74 @@ mod tests {
         );
     }
 
+    #[test]
+    fn changed_scope_rejects_old_checks_even_after_switching_back() {
+        let mut state = State::default();
+        let auto = vec![(Kind::Pi, None)];
+        assert!(state.configure(auto.clone()));
+        state.finish_check(vec![available(Kind::Pi, "1.0.0", "2.0.0")], &[], 100);
+        assert!(state.begin_check(true));
+        let generation = state.generation;
+        assert!(!state.configure(auto.clone()));
+        assert!(state.configure(vec![(Kind::Pi, Some("custom".into()))]));
+        assert!(!state.is_visible());
+        assert!(state.configure(vec![]));
+        assert!(state.configure(auto));
+        assert!(state.discard_stale(generation));
+        assert!(state.is_due(101));
+        assert!(state.check_manual);
+        assert!(state.manual_report.is_none());
+    }
+
+    #[test]
+    fn downgrades_invalidate_with_or_without_a_registry_response() {
+        let mut state = State::default();
+        state.finish_check(vec![current(Kind::Pi, "3.0.0")], &[], 1);
+        assert_eq!(
+            state.finish_check(vec![available(Kind::Pi, "2.0.0", "3.0.0")], &[], 2),
+            vec![Kind::Pi]
+        );
+        let offline = HarnessCheck {
+            harness: Kind::Pi,
+            outcome: HarnessCheckOutcome::CheckFailed {
+                installed: Some("1.5.0".into()),
+                reason: "offline".into(),
+            },
+        };
+        assert_eq!(state.finish_check(vec![offline], &[], 3), vec![Kind::Pi]);
+        assert!(state.is_visible());
+        assert_eq!(
+            state.finish_check(vec![current(Kind::Pi, "1.0.0")], &[], 4),
+            vec![Kind::Pi]
+        );
+    }
+
+    #[gpui::test]
+    fn timer_starts_at_completion_even_after_a_slow_check(cx: &mut gpui::TestAppContext) {
+        use std::time::Duration;
+        // Empty scope keeps the simulated check free of CLI and network I/O.
+        let view = cx.update(|cx| {
+            cx.new(|_| HarnessUpdates {
+                state: State::default(),
+                poll: None,
+            })
+        });
+        cx.executor().advance_clock(Duration::from_secs(15));
+        view.update(cx, |this, cx| this.schedule(cx));
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(Duration::from_millis(CHECK_INTERVAL_MS - 1));
+        cx.run_until_parked();
+        view.update(cx, |this, _| {
+            assert!(this.state.last_check_completed_at.is_none())
+        });
+        cx.executor().advance_clock(Duration::from_millis(1));
+        cx.run_until_parked();
+        view.update(cx, |this, _| {
+            assert!(this.state.last_check_completed_at.is_some())
+        });
+    }
+
     #[gpui::test]
     fn windows_share_one_harness_updater_and_prevent_reentrant_checks(
         cx: &mut gpui::TestAppContext,
@@ -1034,7 +1104,7 @@ mod tests {
         first.update(cx, |view, cx| {
             view.state.checking = true;
             view.state.check_manual = false;
-            view.check_manual(Vec::new(), cx);
+            view.check_manual(cx);
             assert!(view.state.checking);
             assert!(view.state.check_manual);
         });

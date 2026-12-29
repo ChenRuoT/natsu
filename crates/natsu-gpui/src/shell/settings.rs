@@ -174,10 +174,9 @@ impl Shell {
                         .update(cx, |updater, cx| updater.check(true, cx));
                 }
                 SettingsEvent::CheckHarnessUpdates => {
-                    let hidden = this.workspace.preferences.hidden_providers.clone();
                     this.notification_state
                         .harness
-                        .update(cx, |notice, cx| notice.check_manual(hidden, cx));
+                        .update(cx, |notice, cx| notice.check_manual(cx));
                 }
                 SettingsEvent::Changed(prefs) => {
                     #[cfg(target_os = "linux")]
@@ -391,6 +390,10 @@ impl Shell {
         // After the keymap, so the menu shows rebound shortcuts.
         crate::app_menu::install(&self.workspace.preferences, cx);
         cx.set_global(self.workspace.preferences.clone());
+        let hidden = self.workspace.preferences.hidden_providers.clone();
+        self.notification_state
+            .harness
+            .update(cx, |notice, cx| notice.configure(hidden, cx));
         self.sync_right_panel(cx);
         if let Some(center) = crate::accounts::get(cx) {
             center.update(cx, |center, cx| {

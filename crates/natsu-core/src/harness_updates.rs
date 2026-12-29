@@ -19,9 +19,15 @@ pub struct Update {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HarnessCheckOutcome {
     UpdateAvailable(Update),
-    UpToDate { installed: String, latest: String },
+    UpToDate {
+        installed: String,
+        latest: String,
+    },
     NotInstalled,
-    CheckFailed { reason: String },
+    CheckFailed {
+        reason: String,
+        installed: Option<String>,
+    },
     Unsupported,
 }
 
@@ -137,7 +143,10 @@ where
         InstalledProbe::Failed(reason) => {
             return HarnessCheck {
                 harness: kind,
-                outcome: HarnessCheckOutcome::CheckFailed { reason },
+                outcome: HarnessCheckOutcome::CheckFailed {
+                    reason,
+                    installed: None,
+                },
             };
         }
     };
@@ -146,7 +155,10 @@ where
         Err(reason) => {
             return HarnessCheck {
                 harness: kind,
-                outcome: HarnessCheckOutcome::CheckFailed { reason },
+                outcome: HarnessCheckOutcome::CheckFailed {
+                    reason,
+                    installed: Some(installed),
+                },
             };
         }
     };
@@ -184,6 +196,7 @@ pub fn check_updates(hidden: &[String]) -> Vec<HarnessCheck> {
                 job.join().unwrap_or_else(|_| HarnessCheck {
                     harness,
                     outcome: HarnessCheckOutcome::CheckFailed {
+                        installed: None,
                         reason: "Update check worker panicked".into(),
                     },
                 })
@@ -193,7 +206,7 @@ pub fn check_updates(hidden: &[String]) -> Vec<HarnessCheck> {
 }
 
 /// Invalidates cached model catalogs and provider availability after an
-/// externally observed CLI upgrade.
+/// externally observed CLI version change.
 pub fn invalidate_external_update(kind: Kind) {
     catalog::invalidate_all(kind);
     provider::invalidate_availability(Some(kind));
@@ -278,6 +291,7 @@ mod tests {
             HarnessCheck {
                 harness: Kind::Codex,
                 outcome: HarnessCheckOutcome::CheckFailed {
+                    installed: None,
                     reason: "timed out".into(),
                 },
             }
@@ -293,6 +307,7 @@ mod tests {
             HarnessCheck {
                 harness: Kind::OpenCode,
                 outcome: HarnessCheckOutcome::CheckFailed {
+                    installed: Some("1.2.0".into()),
                     reason: "dns lookup failed".into(),
                 },
             }

@@ -140,10 +140,10 @@ impl Shell {
                 if this.window_active {
                     this.refresh_projects(cx);
                     this.finish_exit_window_activated();
-                    let hidden = this.workspace.preferences.hidden_providers.clone();
+
                     this.notification_state
                         .harness
-                        .update(cx, |notice, cx| notice.check_if_due(hidden, cx));
+                        .update(cx, |notice, cx| notice.check_if_due(cx));
                 }
                 this.refresh_notification_permission();
                 cx.notify();
@@ -219,10 +219,9 @@ impl Shell {
                         this.error = Some(error.clone());
                     }
                     UpdaterEvent::PeriodicTick => {
-                        let hidden = this.workspace.preferences.hidden_providers.clone();
                         this.notification_state
                             .harness
-                            .update(cx, |notice, cx| notice.check_if_due(hidden, cx));
+                            .update(cx, |notice, cx| notice.check_if_due(cx));
                     }
                     UpdaterEvent::ConfirmInstall(_) | UpdaterEvent::Changed => {}
                 }
