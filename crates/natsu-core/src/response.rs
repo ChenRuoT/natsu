@@ -742,7 +742,9 @@ mod tests {
             let report = completion_report(&rows(&steps), end, None, 12000);
             assert_eq!(
                 report,
-                format!("(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{progress}"),
+                format!(
+                    "(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{progress}"
+                ),
             );
         }
         assert_eq!(
@@ -893,7 +895,9 @@ mod tests {
         let failed = tool(ToolState::Failed);
         let waiting = "Waiting for the delegated results";
         let header = |how: &str| {
-            format!("(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{waiting}")
+            format!(
+                "(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{waiting}"
+            )
         };
         let before = |state: &str| rows(&[("user", "Go"), ("tool", state), ("assistant", waiting)]);
         assert_eq!(report(&before(&cancelled)), header("it was stopped."));

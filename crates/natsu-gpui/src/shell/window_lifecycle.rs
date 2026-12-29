@@ -160,7 +160,7 @@ impl Shell {
                         this.confirm_exit(ExitRequest::Install(reply.clone()), window, cx)
                     }
                     Event::Error(_) => this.finish_exit_failed(window, cx),
-                    Event::Changed => {}
+                    Event::Changed | Event::PeriodicTick => {}
                 }
             },
         ));

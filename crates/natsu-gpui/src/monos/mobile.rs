@@ -58,7 +58,9 @@ impl Monos {
             },
         };
 
-        let (days, merged_today) = self.contributions_for(&mono, today, cx);
+        let (days, merged_today) = self
+            .contributions_for(&mono, today, cx)
+            .unwrap_or_else(|| (std::sync::Arc::new(dashboard::days_from(&[], today)), 0));
         let today_stats = days.last().copied();
         let habits: Vec<Habit> = if self.active.as_deref() == Some(id) {
             self.habits.clone()

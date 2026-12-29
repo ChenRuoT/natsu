@@ -9,6 +9,7 @@ pub(crate) struct InlineStyle {
     pub code: bool,
     pub strikethrough: bool,
     pub link: Option<String>,
+    pub file: Option<Arc<crate::file_editor::FileLink>>,
     pub task: Option<TaskMarker>,
     pub math: bool,
     pub search: Option<bool>,
