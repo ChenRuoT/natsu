@@ -194,12 +194,8 @@ impl FileContext {
                     .iter()
                     .any(|t| files::path_key(&t.path) == files::path_key(&path))
             {
-                let expected = self
-                    .checkouts
-                    .iter()
-                    .filter(|tree| files::is_equal_or_inside(&path, &tree.path))
-                    .max_by_key(|tree| tree.path.len())
-                    .cloned();
+                let expected =
+                    natsu_core::git::inventory::checkout_at(&self.checkouts, &path).cloned();
                 link.choices.push(Target {
                     expected,
                     path,

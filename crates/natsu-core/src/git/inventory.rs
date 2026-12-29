@@ -94,6 +94,46 @@ fn identity(path: &Path) -> Option<String> {
     ))
 }
 
+// Git expands Windows 8.3 names even when the shell (or TEMP) uses
+// a short parent. Expand just the existing prefix through the last alias.
+// Unlike canonicalize, this does not follow a symlink into another checkout.
+#[cfg(windows)]
+fn expand_short_parent(path: &str) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetLongPathNameW;
+    let last = path.rfind('~')?;
+    let end = path[last..]
+        .find(['/', '\\'])
+        .map_or(path.len(), |i| last + i);
+    let parent = Path::new(&path[..end]);
+    if !parent.is_absolute() || path.contains('\0') {
+        return None;
+    }
+    let input: Vec<_> = parent.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut output = vec![0u16; 32768];
+    // SAFETY: input is NUL-terminated and the supplied capacity is in WCHARs.
+    let n = unsafe { GetLongPathNameW(input.as_ptr(), output.as_mut_ptr(), output.len() as u32) }
+        as usize;
+    if n == 0 || n >= output.len() {
+        return None;
+    }
+    let mut result = String::from_utf16(&output[..n]).ok()?;
+    result.push_str(&path[end..]);
+    Some(result)
+}
+
+/// Match both live observations and recorded visits using the same path spelling.
+pub fn checkout_at<'a>(trees: &'a [Observation], path: &str) -> Option<&'a Observation> {
+    #[cfg(windows)]
+    let expanded = expand_short_parent(path);
+    #[cfg(windows)]
+    let path = expanded.as_deref().unwrap_or(path);
+    trees
+        .iter()
+        .filter(|c| is_equal_or_inside(path, &c.path))
+        .max_by_key(|c| c.path.len())
+}
+
 fn pointer(file: &Path, prefix: &str) -> Option<PathBuf> {
     let text = fs::read_to_string(file).ok()?;
     let path = text.trim_end_matches(['\r', '\n']).strip_prefix(prefix)?;
@@ -210,10 +250,7 @@ impl Inventory {
         identity(&self.common).as_ref() != Some(&self.repository) || self.metadata() != self.stamp
     }
     pub fn at(&self, path: &str) -> Option<&Observation> {
-        self.checkouts
-            .iter()
-            .filter(|c| is_equal_or_inside(path, &c.path))
-            .max_by_key(|c| c.path.len())
+        checkout_at(&self.checkouts, path)
     }
     pub fn presence(&self, saved: &Observation) -> Presence<'_> {
         if let Some(current) = self.checkouts.iter().find(|c| c.id == saved.id) {
@@ -273,6 +310,22 @@ mod tests {
         assert!(one.changed());
         let two = scan();
         let saved = two.at(b.to_str().unwrap()).unwrap().clone();
+        #[cfg(windows)]
+        {
+            use std::os::windows::ffi::OsStrExt;
+            use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+            let input: Vec<_> = b.as_os_str().encode_wide().chain(Some(0)).collect();
+            let mut short = vec![0u16; 32768];
+            // SAFETY: NUL-terminated source, output capacity in WCHARs.
+            let n = unsafe {
+                GetShortPathNameW(input.as_ptr(), short.as_mut_ptr(), short.len() as u32)
+            } as usize;
+            // Volumes with 8.3 disabled can return the original spelling.
+            if n > 0 && n < short.len() {
+                let alias = String::from_utf16(&short[..n]).unwrap();
+                assert_eq!(two.at(&format!(r"{alias}\new.txt")), Some(&saved));
+            }
+        }
         assert_ne!(saved.id, two.checkouts[0].id);
         assert_eq!(saved.branch.as_deref(), Some("feature"));
         run(&b, &["switch", "-c", "other"]);

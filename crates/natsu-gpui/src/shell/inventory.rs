@@ -227,11 +227,14 @@ impl Shell {
 
     pub(super) fn primary_counts(&self, project: &str, cx: &App) -> HashMap<String, usize> {
         let mut counts = HashMap::new();
+        // Keep the sidebar key in the user's spelling even if Git expanded
+        // a short Windows path. Compare against the verified project root.
+        let project_root = self.inventory(project).and_then(|i| i.at(project));
         for &id in self.session_summaries.keys() {
             if self.session_metadata(id, cx).summary.cwd == project
                 && let Some(path) = self.primary_path(id, cx)
             {
-                let path = if natsu_core::files::is_equal_or_inside(project, path) {
+                let path = if project_root.is_some_and(|tree| tree.path == path) {
                     project
                 } else {
                     path
