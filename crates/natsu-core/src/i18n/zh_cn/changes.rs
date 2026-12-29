@@ -337,4 +337,5 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Quit Without Sending", "不发送并退出"),
     ("1 diff comment that was not sent will be lost.", "1 条未发送的批注将会丢失。"),
     ("{count} diff comments that were not sent will be lost.", "{count} 条未发送的批注将会丢失。"),
+    ("This folder is not tracked by Git, so there is nothing to compare.", "此文件夹不受 Git 跟踪，因此没有可比较的更改。"),
 ];
