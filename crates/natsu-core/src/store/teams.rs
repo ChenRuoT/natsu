@@ -16,8 +16,10 @@ pub const MAX_SWARM_STATE: usize = 8_000_000;
 /// The first schema version whose files both apps open without migration.
 const SHARED_VERSION: i64 = 19;
 
-/// Exactly the Tauri DDL (session_store.rs `migrate`, swarm.rs `ensure_table`).
-const TEAM_TABLES: &str = "CREATE TABLE IF NOT EXISTS worktree_removals (
+/// Shared desktop tables plus the native checkout summary and removal journal.
+const TEAM_TABLES: &str = "CREATE TABLE IF NOT EXISTS checkout_ownership (
+    session_id TEXT PRIMARY KEY, summary TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS worktree_removals (
    path TEXT PRIMARY KEY,
    sessions_json TEXT NOT NULL
  );
@@ -357,6 +359,12 @@ fn json_column(conn: &Connection, query: &str, id: &str) -> rusqlite::Result<Opt
 /// database lacks are skipped.
 pub(super) fn forget_session(conn: &Connection, session_id: &str) -> Result<(), String> {
     let has = |table| has_table(conn, table);
+    if has("checkout_ownership")? {
+        sql(conn.execute(
+            "DELETE FROM checkout_ownership WHERE session_id=?1",
+            [session_id],
+        ))?;
+    }
     let workers_table = has("orchestration_workers")?;
     let parent: Option<String> = if workers_table {
         sql(conn

@@ -43,7 +43,10 @@ impl Drop for CheckoutTurn {
     }
 }
 
+mod ownership;
+
 pub(crate) struct Update {
+    pub(crate) checkout_visits: Option<Vec<natsu_core::git::inventory::Visit>>,
     pub(crate) worktree_cwd: Option<String>,
     pub(crate) commands: Option<Vec<provider::NativeCommand>>,
     pub(crate) provider_turn_id: Option<String>,
@@ -184,6 +187,7 @@ fn run_turn_using(
             session,
         }))
     };
+    let mut activity = ownership::Activity::default();
     let result = (|| {
         if let Some(reason) = locked(&store)?.edit_recovery_reason(summary.id)? {
             return Err(reason);
@@ -204,6 +208,14 @@ fn run_turn_using(
         let creating_worktree = settings.new_worktree && settings.worktree_cwd.is_none();
         if !creating_worktree {
             checkout = reserve_checkout(settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd))?;
+        }
+        if !creating_worktree {
+            activity.observe(
+                &store,
+                summary.id,
+                &summary.cwd,
+                settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd),
+            )?;
         }
         transcript = locked(&store)?.load(summary.id)?;
         history_loaded = true;
@@ -267,6 +279,10 @@ fn run_turn_using(
             .iter()
             .rposition(Row::is_prompt)
             .map_or(0, |at| at + 1);
+        if !creating_worktree {
+            activity.begin(&store, summary.id, start != 0)?;
+        }
+        info.checkouts.clone_from(&activity.visits);
         persistence::save_turn_receipt(&store, summary.id, turn, info.clone())?;
         turn_receipt = Some((turn, info));
         initial_delivery = settings.mono_message_id.clone();
@@ -274,6 +290,7 @@ fn run_turn_using(
             &tx,
             &cancel,
             Update {
+                checkout_visits: Some(activity.visits.clone()),
                 worktree_cwd: None,
                 commands: None,
                 provider_turn_id: None,
@@ -328,7 +345,10 @@ fn run_turn_using(
                 store.save_agent_settings(summary.id, &persisted)?;
             }
             checkout = reserve_checkout(&cwd)?;
+            activity.observe(&store, summary.id, &summary.cwd, &cwd)?;
+            activity.begin(&store, summary.id, start != 0)?;
             if let Some((turn, info)) = &mut turn_receipt {
+                info.checkouts.clone_from(&activity.visits);
                 info.execution_cwd = Some(cwd.clone());
                 persistence::save_turn_receipt(&store, summary.id, *turn, info.clone())?;
             }
@@ -336,6 +356,7 @@ fn run_turn_using(
                 &tx,
                 &cancel,
                 Update {
+                    checkout_visits: Some(activity.visits.clone()),
                     worktree_cwd: Some(cwd),
                     commands: None,
                     provider_turn_id: None,
@@ -384,6 +405,7 @@ fn run_turn_using(
                 &tx,
                 &cancel,
                 Update {
+                    checkout_visits: None,
                     worktree_cwd: None,
                     commands: None,
                     provider_turn_id: None,
@@ -449,6 +471,7 @@ fn run_turn_using(
                 &tx,
                 &cancel,
                 Update {
+                    checkout_visits: None,
                     worktree_cwd: None,
                     commands: None,
                     provider_turn_id: None,
@@ -684,6 +707,7 @@ fn run_turn_using(
                 let mut turn_ready = false;
                 let mut follow_up_delivered = Vec::new();
                 let mut follow_up_errors = Vec::new();
+                let mut refresh_checkouts = false;
                 let mut boundary = false;
                 let mut commands = None;
                 let mut provider_turn_id = None;
@@ -736,6 +760,7 @@ fn run_turn_using(
                                 // A steer keeps its send time and model identity,
                                 // while timing/metrics belong to the original run.
                                 let steer = natsu_core::agent::TurnInfo {
+                                    checkouts: activity.visits.clone(),
                                     joined_turn: Some(*root_turn),
                                     execution_cwd: root.execution_cwd.clone(),
                                     provider: root.provider.clone(),
@@ -781,6 +806,7 @@ fn run_turn_using(
                             pending.changed(at);
                         }
                         Event::Tool(tool) => {
+                            refresh_checkouts |= activity.tool(&store, summary.id, &tool)?;
                             if tool.is_compaction() {
                                 status = if tool.state == natsu_core::tool::ToolState::Running {
                                     "Compacting context…"
@@ -956,13 +982,21 @@ fn run_turn_using(
                 }
                 let now = std::time::Instant::now();
                 let publication_result = (|| {
-                    if pending.due(boundary, now) {
+                    let new_visit = turn_receipt
+                        .as_ref()
+                        .is_some_and(|(_, info)| info.checkouts.len() != activity.visits.len());
+                    if pending.due(boundary || new_visit, now) {
                         pending.flush(&store, summary.id, &transcript, &context, now)?;
+                    }
+                    if new_visit && let Some((turn, info)) = &mut turn_receipt {
+                        info.checkouts.clone_from(&activity.visits);
+                        persistence::save_turn_receipt(&store, summary.id, *turn, info.clone())?;
                     }
                     publish(
                         &tx,
                         &cancel,
                         Update {
+                            checkout_visits: refresh_checkouts.then(|| activity.visits.clone()),
                             worktree_cwd: None,
                             commands,
                             provider_turn_id,
@@ -1154,6 +1188,7 @@ fn run_turn_using(
     // its window has closed or the provider was cancelled.
     let mut settled_metrics = None;
     if let Some((turn, mut info)) = turn_receipt {
+        info.checkouts.clone_from(&activity.visits);
         let completed = natsu_core::time::now_ms();
         info.duration_ms = info.started_at.map_or(0, |at| completed.saturating_sub(at));
         info.duration_known = true;
@@ -1188,6 +1223,7 @@ fn run_turn_using(
     // Final status must still arrive after cancellation. Dropping a window closes
     // the receiver, so the worker never keeps a closed viewport alive.
     let _ = tx.send_blocking(Update {
+        checkout_visits: Some(activity.visits.clone()),
         // A stop can make the UI skip intermediate updates. Keep the created
         // checkout in the final receipt so the next Send cannot create it twice.
         worktree_cwd: created_worktree,

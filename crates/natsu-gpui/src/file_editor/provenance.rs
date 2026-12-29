@@ -11,6 +11,7 @@ use std::path::Path;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Target {
     pub path: String,
+    expected: Option<natsu_core::git::inventory::Observation>,
     pub base: Option<String>,
     pub location: Option<(usize, usize)>,
 }
@@ -119,6 +120,7 @@ pub(crate) struct FileContext {
     pub root: String,
     pub legacy: bool,
     pub dirs: Vec<String>,
+    pub checkouts: Vec<natsu_core::git::inventory::Observation>,
     files: Vec<Target>,
 }
 
@@ -133,6 +135,7 @@ impl FileContext {
     pub fn operation(&self, dirs: &[String]) -> Self {
         let mut result = Self::new(&self.root);
         result.legacy = self.legacy;
+        result.checkouts.clone_from(&self.checkouts);
         if dirs.is_empty() {
             return result;
         }
@@ -191,7 +194,14 @@ impl FileContext {
                     .iter()
                     .any(|t| files::path_key(&t.path) == files::path_key(&path))
             {
+                let expected = self
+                    .checkouts
+                    .iter()
+                    .filter(|tree| files::is_equal_or_inside(&path, &tree.path))
+                    .max_by_key(|tree| tree.path.len())
+                    .cloned();
                 link.choices.push(Target {
+                    expected,
                     path,
                     base,
                     location,
@@ -231,6 +241,21 @@ impl FileContext {
 }
 
 impl Target {
+    pub(crate) fn verify(&self) -> Result<(), String> {
+        if let Some(expected) = &self.expected
+            && natsu_core::git::inventory::Inventory::read(Path::new(&expected.path))
+                .ok()
+                .and_then(|i| i.at(&self.path).map(|c| c.id.clone()))
+                .as_ref()
+                != Some(&expected.id)
+        {
+            return Err(natsu_core::i18n::tr_fmt(
+                "Could not open {path}",
+                &[("path", &self.path)],
+            ));
+        }
+        Ok(())
+    }
     /// Run off the UI thread. A linked checkout uses a .git file instead of a directory.
     /// Never substitute a sibling checkout for a path that has disappeared.
     pub fn checkout(self) -> Result<(String, String), String> {
@@ -240,6 +265,7 @@ impl Target {
                 self.path,
             ));
         }
+        self.verify()?;
         let path = Path::new(&self.path);
         if !path.is_absolute() || !path.is_file() {
             return Err(natsu_core::i18n::tr_fmt(
