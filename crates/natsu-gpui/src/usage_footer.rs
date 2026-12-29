@@ -83,6 +83,7 @@ pub(crate) struct UsageFooter {
     open: bool,
     /// UsageFooter's `footer` variant: the classic layout's bordered strip.
     classic: bool,
+    visible: bool,
     show_remaining: bool,
     keep_awake_mode: KeepAwakeMode,
     keep_awake_active: bool,
@@ -111,7 +112,9 @@ impl UsageFooter {
             self.confirm_reset = None;
             self.confirm_query = false;
             self.cache[index(kind)] = Default::default();
-            self.refresh(false, cx);
+            if self.visible {
+                self.refresh(false, cx);
+            }
             cx.notify();
         }
     }
@@ -123,8 +126,10 @@ impl UsageFooter {
                     .await;
                 if this
                     .update(cx, |this, cx| {
-                        this.refresh(false, cx);
-                        cx.notify();
+                        if this.visible {
+                            this.refresh(false, cx);
+                            cx.notify();
+                        }
                     })
                     .is_err()
                 {
@@ -181,6 +186,7 @@ impl UsageFooter {
             previous_focus: None,
             open: false,
             classic: false,
+            visible: true,
             show_remaining: false,
             keep_awake_mode: KeepAwakeMode::Agent,
             keep_awake_active: false,
@@ -240,6 +246,18 @@ impl UsageFooter {
             self.classic = classic;
             cx.notify();
         }
+    }
+    pub(crate) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if self.visible != visible {
+            self.visible = visible;
+            if visible {
+                self.refresh(false, cx);
+            }
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn is_visible(&self) -> bool {
+        self.visible
     }
     #[cfg(test)]
     pub(crate) fn provider(&mut self, kind: Kind, cx: &mut Context<Self>) {
@@ -1051,6 +1069,7 @@ impl Render for UsageFooter {
         let classic = self.classic;
         div()
             .id("usage-footer")
+            .debug_selector(|| "usage-footer".into())
             .role(Role::Group)
             .aria_label(tr("Provider usage"))
             .h(px(if classic { 28. } else { 30. }))

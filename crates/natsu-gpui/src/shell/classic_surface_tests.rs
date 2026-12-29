@@ -1000,3 +1000,195 @@ fn settings_back_and_sidebar_toggle_in_new_layout(cx: &mut TestAppContext) {
 fn settings_back_and_sidebar_toggle_in_original_layout(cx: &mut TestAppContext) {
     assert_settings_navigation(true, cx);
 }
+
+#[gpui::test]
+fn footer_keeps_usage_and_pressure_on_mono_and_app_views_and_hides_terminal_footer(
+    cx: &mut TestAppContext,
+) {
+    for classic in [true, false] {
+        let (window, session) = setup(cx, classic, false);
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        window
+            .update(visual, |shell, _, cx| {
+                shell
+                    .resources
+                    .update(cx, |monitor, cx| monitor.saturate(cx));
+                cx.notify();
+            })
+            .unwrap();
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+
+        // Workspace chat shows usage, pressure, and terminal controls.
+        assert!(visual.debug_bounds("usage-footer").is_some());
+        assert!(visual.debug_bounds("pressure-chip").is_some());
+        assert!(visual.debug_bounds("footer-terminal").is_some());
+
+        // Mono keeps usage + pressure visible and hides workspace terminal_footer in both layouts.
+        window
+            .update(visual, |shell, window, cx| {
+                Surface::Mono.open(shell, window, cx)
+            })
+            .unwrap();
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+        assert!(
+            visual.debug_bounds("usage-footer").is_some(),
+            "usage_footer must stay visible on Mono (classic={classic})"
+        );
+        assert!(
+            visual.debug_bounds("pressure-chip").is_some(),
+            "pressure_chip must stay visible on Mono (classic={classic})"
+        );
+        assert!(
+            visual.debug_bounds("footer-terminal").is_none(),
+            "terminal_footer must hide on Mono (classic={classic})"
+        );
+        window
+            .read_with(visual, |shell, cx| {
+                assert!(shell.usage_footer.read(cx).is_visible());
+            })
+            .unwrap();
+
+        // Return to workspace and open an AppView (Notes).
+        window
+            .update(visual, |shell, window, cx| {
+                Surface::Mono.close(shell, session, window, cx);
+                Surface::Notes.open(shell, window, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+        assert!(
+            visual.debug_bounds("usage-footer").is_some(),
+            "usage_footer must stay visible on AppView (classic={classic})"
+        );
+        assert!(
+            visual.debug_bounds("pressure-chip").is_some(),
+            "pressure_chip must stay visible on AppView (classic={classic})"
+        );
+        assert!(
+            visual.debug_bounds("footer-terminal").is_none(),
+            "terminal_footer must hide on AppView (classic={classic})"
+        );
+
+        // In classic layout, Settings hides the footer and pauses UsageFooter polling.
+        window
+            .update(visual, |shell, window, cx| {
+                shell.open_settings(crate::settings::Section::General, window, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        visual.refresh().unwrap();
+        window
+            .read_with(visual, |shell, cx| {
+                assert_eq!(shell.usage_footer.read(cx).is_visible(), !classic);
+            })
+            .unwrap();
+        if classic {
+            assert!(visual.debug_bounds("usage-footer").is_none());
+        }
+    }
+}
+
+#[gpui::test]
+fn mono_open_path_uses_owning_assigned_project_cwd_and_syncs_transcript_bases(
+    cx: &mut TestAppContext,
+) {
+    let root = std::env::temp_dir().join(format!(
+        "natsu-mono-open-path-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let project_a = root.join("project-a");
+    let project_b = root.join("project-b");
+    let docs_b = project_b.join("docs");
+    std::fs::create_dir_all(&project_a).unwrap();
+    std::fs::create_dir_all(&docs_b).unwrap();
+    let report = docs_b.join("report.md");
+    std::fs::write(&report, "# Report\n").unwrap();
+
+    let project_a_str = project_a.to_string_lossy().into_owned();
+    let project_b_str = project_b.to_string_lossy().into_owned();
+    let report_str = report.to_string_lossy().into_owned();
+
+    let (window, session) = setup(cx, true, false);
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    window
+        .update(visual, |shell, window, cx| {
+            shell.workspace.projects = vec![project_a_str.clone(), project_b_str.clone()];
+            shell.workspace.project = project_a_str.clone();
+            shell.git.update(cx, |git, cx| {
+                git.set_project(project_a_str.clone(), cx);
+            });
+            let mono_id = shell.mono_manager().update(cx, |monos, cx| {
+                let id = monos
+                    .roster
+                    .create(vec![project_a_str.clone(), project_b_str.clone()])
+                    .id
+                    .clone();
+                let mono = monos.roster.get_mut(&id).unwrap();
+                mono.name = "Multi-Project Mono".into();
+                mono.session_id = Some(session);
+                monos.open(&id, window, cx);
+                id
+            });
+            let mono = shell
+                .mono_manager()
+                .read(cx)
+                .roster
+                .get(&mono_id)
+                .unwrap()
+                .clone();
+            shell.sessions[&session].update(cx, |view, cx| {
+                view.configure_mono(mono, root.clone(), Default::default(), cx);
+            });
+        })
+        .unwrap();
+    visual.run_until_parked();
+
+    window
+        .read_with(visual, |shell, cx| {
+            let transcript = shell.sessions[&session].read(cx).transcript.read(cx);
+            let bases = &transcript.file_link_bases;
+            assert!(
+                bases.len() >= 2,
+                "expected mono project bases, got {bases:?}"
+            );
+            assert_eq!(bases[0], project_a_str);
+            assert_eq!(bases[1], project_b_str);
+
+            let context = transcript.turn_context(0);
+            let direct = context.link(&report_str, None);
+            let target = direct
+                .single()
+                .expect("absolute path should resolve directly");
+            assert_eq!(target.path, report_str);
+            assert_eq!(
+                target.base.as_deref(),
+                Some(project_b_str.as_str()),
+                "direct Mono file link must bind to its owning assigned project"
+            );
+            let (resolved_cwd, resolved_path) = target.clone().checkout().unwrap();
+            assert_eq!(resolved_path, report_str);
+            assert_eq!(
+                resolved_cwd, project_b_str,
+                "checkout must derive owning assigned project cwd instead of active workspace"
+            );
+
+            let rel = context.link("docs/report.md", None);
+            assert!(
+                rel.choices
+                    .iter()
+                    .any(|c| c.path == report_str
+                        && c.base.as_deref() == Some(project_b_str.as_str())),
+                "relative Mono link choices must include owning assigned project: {:?}",
+                rel.choices
+            );
+        })
+        .unwrap();
+    let _ = std::fs::remove_dir_all(&root);
+}
