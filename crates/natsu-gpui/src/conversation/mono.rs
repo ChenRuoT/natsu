@@ -75,6 +75,9 @@ impl Conversation {
         self.install_transfer(settings, None, cx);
         if send {
             self.mono_ui.queued_launch = self.follow_ups.state.draft.as_ref().map(|m| m.id.clone());
+            if self.mono_ui.queued_launch.is_none() {
+                self.mono_ui.launch_error = Some("the launch draft was not found".into());
+            }
             self.draft_action(true, cx);
         }
         cx.emit(SessionChanged);
@@ -154,7 +157,7 @@ impl Conversation {
     /// queue persistence, worktree setup, or dispatch to begin its turn.
     pub(crate) fn mono_launch_pending(&self) -> bool {
         if self.mono_ui.launch_pending
-            || self.preparing_worktree
+            || (self.preparing_worktree && self.mono_ui.queued_launch.is_some())
             || self.follow_ups.sending.is_some()
             || self.follow_ups.resuming
         {

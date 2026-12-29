@@ -3067,7 +3067,9 @@ fn completion_waits_while_app_launch_awaits_history_load(cx: &mut TestAppContext
 
     s.window
         .update(cx, |shell, _, cx| {
-            shell.mono_install_app(summary.clone(), Settings::default(), false, cx);
+            let mut settings = Settings::default();
+            settings.account.id = "offline-history-fixture".into();
+            shell.mono_install_app(summary.clone(), settings, false, cx);
             let views = shell.mono_session_views(cx);
             let child_view = views.iter().find(|v| v.id == child).unwrap();
             assert!(
@@ -3931,7 +3933,11 @@ fn shared_db_habit_waits_for_delegated_sessions_and_receives_reports_in_mailbox(
             l.dismissed = true;
         }
     });
+    sent_view.update(cx, |v, cx| v.load(cx));
+    cx.run_until_parked();
     sent_view.update(cx, |v, _| {
+        assert!(v.history_loaded());
+        v.settings.account.id = "offline-mailbox-fixture".into();
         // Block dispatch even when a real CLI is installed.
         v.settings.worktree_removed = true;
     });
