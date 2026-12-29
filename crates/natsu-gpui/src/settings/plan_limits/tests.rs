@@ -775,6 +775,15 @@ fn pointer_hover_updates_only_chart_plot_entity_and_clears_on_mode_changes(
         "expected chart slot width to shrink on resize: before={width_before:?} after={width_after:?}"
     );
 
+    // New content set while the page renders is drawn in that same frame.
+    let renders = chart.read_with(visual, |c, _| c.render_count);
+    page.update(visual, |p, cx| {
+        p.sync_prefs(true, false, "");
+        cx.notify();
+    });
+    visual.run_until_parked();
+    assert!(chart.read_with(visual, |c, _| c.render_count) > renders);
+
     // Switching Burndown back to Trend clears child hover.
     let burndown_bounds = visual.debug_bounds("limits-burndown-chart").unwrap();
     visual.simulate_mouse_move(burndown_bounds.center(), None, gpui::Modifiers::none());

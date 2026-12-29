@@ -17,8 +17,8 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    AnyElement, App, Bounds, Context, FontWeight, Hsla, Pixels, Role, SharedString,
-    StyleRefinement, Window, canvas, div, fill, point, prelude::*, px, size,
+    AnyElement, App, Bounds, Context, FontWeight, Hsla, Pixels, Role, SharedString, Window, canvas,
+    div, fill, point, prelude::*, px, size,
 };
 use natsu_core::{
     i18n::{tr, tr_fmt},
@@ -689,11 +689,7 @@ impl PlanLimits {
                     .child(legend)
                     .children(switch.map(|d| div().flex_shrink_0().child(d))),
             )
-            .child(
-                self.chart
-                    .clone()
-                    .cached(StyleRefinement::default().w_full().h(px(HEIGHT))),
-            )
+            .child(self.chart.clone())
             .into_any_element()
     }
 

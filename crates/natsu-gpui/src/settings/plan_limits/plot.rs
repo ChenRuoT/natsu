@@ -223,6 +223,8 @@ pub(super) enum ChartContent {
 }
 
 /// Interactive Trend / Burndown plot surface isolated as a child GPUI entity.
+/// Mount it without `.cached`: `PlanLimits` sets its content while rendering,
+/// and a notification from inside a draw does not reach that frame.
 pub(super) struct ChartPlot {
     content: ChartContent,
     hover: Option<f32>,

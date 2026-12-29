@@ -24,12 +24,12 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    AnyElement, Context, Entity, EventEmitter, Live, Render, Role, SharedString, Subscription,
-    Task, Window, div, prelude::*, px,
+    AnyElement, Context, Entity, EventEmitter, Hsla, Live, Render, Role, SharedString,
+    Subscription, Task, Window, div, prelude::*, px,
 };
 use natsu_core::{
     accounts as core_accounts,
-    i18n::{locale, tr, tr_fmt},
+    i18n::{Locale, locale, tr, tr_fmt},
     provider::Kind,
     usage::{
         self, QuotaSample, QuotaSampleKey,
@@ -152,6 +152,7 @@ struct Overview {
 struct CachedEntries {
     data_version: u64,
     now_bucket: i64,
+    locale: Locale,
     entries: Vec<AccountEntry>,
     overview: Overview,
 }
@@ -173,6 +174,8 @@ struct ChartCacheKey {
     show_remaining: bool,
     open: bool,
     light_theme: bool,
+    ink: Hsla,
+    locale: Locale,
 }
 
 pub(crate) struct PlanLimits {
@@ -874,9 +877,13 @@ impl Render for PlanLimits {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = usage::now_ms();
         let now_bucket = now / 30_000;
+        // Names, window titles and account states are cached translated.
+        let locale = locale();
         let derived = match &self.cached_entries {
             Some(cached)
-                if cached.data_version == self.data_version && cached.now_bucket == now_bucket =>
+                if cached.data_version == self.data_version
+                    && cached.now_bucket == now_bucket
+                    && cached.locale == locale =>
             {
                 Arc::clone(cached)
             }
@@ -885,6 +892,7 @@ impl Render for PlanLimits {
                 let cached = Arc::new(CachedEntries {
                     data_version: self.data_version,
                     now_bucket,
+                    locale,
                     entries,
                     overview,
                 });
@@ -910,6 +918,8 @@ impl Render for PlanLimits {
             show_remaining: self.show_remaining,
             open,
             light_theme: is_light(),
+            ink: content(1.),
+            locale,
         };
         if self.last_chart_key.as_ref() != Some(&chart_key) {
             self.cached_chart_chrome = if open {

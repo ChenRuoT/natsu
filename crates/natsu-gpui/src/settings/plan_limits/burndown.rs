@@ -19,7 +19,7 @@ use crate::{
 };
 use gpui::{
     AnyElement, App, Bounds, Context, Div, FontWeight, Hsla, PathBuilder, Pixels, Point, Role,
-    StyleRefinement, Window, canvas, div, fill, point, prelude::*, px, size,
+    Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use natsu_core::{
     i18n::{tr, tr_fmt},
@@ -468,10 +468,7 @@ impl PlanLimits {
         let (legend, body) = if cached.has_history {
             (
                 Some(legend(cached.projected, cached.gaps)),
-                self.chart
-                    .clone()
-                    .cached(StyleRefinement::default().w_full().h(px(HEIGHT)))
-                    .into_any_element(),
+                self.chart.clone().into_any_element(),
             )
         } else {
             let reason = if cached.has_curve {
