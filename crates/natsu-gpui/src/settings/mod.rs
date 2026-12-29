@@ -63,6 +63,9 @@ pub(crate) struct SettingsContext {
     pub archived_projects: Vec<(String, String)>,
     /// Projects the Worktrees, Providers and Inbox pages offer.
     pub projects: Vec<(String, String)>,
+    /// Verified memberships are for display. Removal preflight still needs
+    /// every configured execution path, including unknown legacy sessions.
+    pub primary_counts: HashMap<String, usize>,
     pub sessions: Vec<(i64, String, bool)>,
     pub quick_error: Option<String>,
     pub catalogs: HashMap<String, Vec<(String, String)>>,
@@ -87,6 +90,7 @@ impl PartialEq for SettingsContext {
             && self.archived == other.archived
             && self.archived_projects == other.archived_projects
             && self.projects == other.projects
+            && self.primary_counts == other.primary_counts
             && self.sessions == other.sessions
             && self.quick_error == other.quick_error
             && self.catalogs == other.catalogs

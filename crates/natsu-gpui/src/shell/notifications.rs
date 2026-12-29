@@ -138,6 +138,7 @@ impl Shell {
             .push(cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
                 if this.window_active {
+                    this.refresh_projects(cx);
                     this.finish_exit_window_activated();
                     let hidden = this.workspace.preferences.hidden_providers.clone();
                     this.notification_state
