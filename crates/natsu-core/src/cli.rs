@@ -30,6 +30,7 @@ pub fn initialize(overrides: &HashMap<String, String>) {
         changed
     };
     for kind in changed {
+        crate::catalog::invalidate_all(kind);
         crate::provider::invalidate_availability(Some(kind));
     }
 }
@@ -266,6 +267,9 @@ mod tests {
         assert_eq!(before.known(Kind::Codex), Some(true));
         assert_eq!(before.known(Kind::Claude), Some(true));
         let epoch_before = before.epoch();
+        let version = |kind| crate::catalog::cached_for(kind, &Default::default()).version;
+        let codex = version(Kind::Codex);
+        let claude = version(Kind::Claude);
 
         // Identical effective paths (including whitespace-only entries) must not invalidate.
         let same_effective = HashMap::from([
@@ -273,6 +277,7 @@ mod tests {
             (Kind::Claude.id().to_owned(), "   ".to_owned()),
         ]);
         initialize(&same_effective);
+        assert_eq!(version(Kind::Codex), codex);
         let unchanged = crate::provider::cached_availability().unwrap();
         assert_eq!(unchanged.known(Kind::Codex), Some(true));
         assert_eq!(unchanged.known(Kind::Claude), Some(true));
@@ -281,6 +286,8 @@ mod tests {
         // Changing Codex invalidates only Codex, leaving Claude cached.
         let updated = HashMap::from([(Kind::Codex.id().to_owned(), "/v2/codex".to_owned())]);
         initialize(&updated);
+        let changed = version(Kind::Codex);
+        assert_ne!(changed, codex);
         let after_update = crate::provider::cached_availability().unwrap();
         assert_eq!(after_update.known(Kind::Codex), None);
         assert_eq!(after_update.known(Kind::Claude), Some(true));
@@ -296,6 +303,8 @@ mod tests {
         );
         initialize(&HashMap::new());
         assert_eq!(configured(Kind::Codex), None);
+        assert_ne!(version(Kind::Codex), changed);
+        assert_eq!(version(Kind::Claude), claude);
         let after_clear = crate::provider::cached_availability().unwrap();
         assert_eq!(after_clear.known(Kind::Codex), None);
         assert_eq!(after_clear.known(Kind::Claude), Some(true));

@@ -145,6 +145,17 @@ impl SettingsView {
             return;
         };
         let draft = editor.name.read(cx).content.trim().to_owned();
+        // Removing an override must work even when no CLI is installed.
+        if save && draft.is_empty() {
+            self.update(cx, |p| {
+                p.binary_paths.remove(kind.id());
+            });
+            natsu_core::cli::initialize(&self.prefs.binary_paths);
+            self.management = None;
+            self.refresh(cx);
+            return;
+        }
+        let validated_path = save.then(|| draft.clone());
         editor.busy = true;
         editor.error = None;
         let generation = self.management_generation;
@@ -162,14 +173,11 @@ impl SettingsView {
                     match result {
                         Ok(inspection) => {
                             editor.inspection = Some(inspection);
-                            if save {
-                                let value = editor.name.read(cx).content.trim().to_owned();
+                            if let Some(path) = validated_path
+                                && editor.name.read(cx).content.trim() == path
+                            {
                                 this.update(cx, |p| {
-                                    if value.is_empty() {
-                                        p.binary_paths.remove(kind.id());
-                                    } else {
-                                        p.binary_paths.insert(kind.id().into(), value);
-                                    }
+                                    p.binary_paths.insert(kind.id().into(), path);
                                 });
                                 natsu_core::cli::initialize(&this.prefs.binary_paths);
                                 this.management = None;
