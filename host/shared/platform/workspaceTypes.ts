@@ -47,6 +47,28 @@ export type GitFileDiff = {
   tooLarge: boolean;
 };
 
+export type GitDiffVersionEntry = {
+  relative: string;
+  staged: boolean;
+  unstaged: boolean;
+};
+
+export type GitDiskVersion = {
+  len: number;
+  modifiedNs: string | null;
+  createdNs: string | null;
+  dev?: number;
+  ino?: number;
+  ctime?: number;
+  ctimeNsec?: number;
+};
+
+export type GitFileDiffVersion = {
+  index: string;
+  head: string | null;
+  disk: GitDiskVersion | null;
+};
+
 export type GitPr = {
   number: number;
   title: string;

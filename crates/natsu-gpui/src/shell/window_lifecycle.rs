@@ -113,11 +113,28 @@ impl ExitRequest {
     }
 }
 
+/// Queued diff comments are kept in memory only.
+fn unsent_comments(cx: &App) -> Option<String> {
+    match crate::diff_view::unsent(cx) {
+        0 => None,
+        1 => Some(tr("1 diff comment that was not sent will be lost.").into()),
+        count => Some(tr_fmt(
+            "{count} diff comments that were not sent will be lost.",
+            &[("count", &count)],
+        )),
+    }
+}
+
 impl Shell {
     pub(super) fn unsaved_files(&self, cx: &App) -> bool {
         self.reviews
             .values()
             .any(|pane| pane.read(cx).unsaved_files(cx))
+    }
+    /// What only the person can save or send: Natsu never leaves with it on
+    /// its own, and asks before quitting.
+    pub(super) fn unsaved_work(&self, cx: &App) -> bool {
+        self.unsaved_files(cx) || crate::diff_view::unsent(cx) > 0
     }
     /// Close to tray's icon and the close request. Runs once, when the
     /// shell first renders into its window.
@@ -162,7 +179,7 @@ impl Shell {
                         return false;
                     }
                     if !shell.detached.is_empty()
-                        || shell.unsaved_files(cx)
+                        || shell.unsaved_work(cx)
                         || !shell.running_work(cx).is_empty()
                     {
                         shell.request_quit(window, cx);
@@ -267,15 +284,19 @@ impl Shell {
             return;
         }
         self.quit_prompted = true;
-        let detail = if self.unsaved_files(cx) {
+        let mut detail = if self.unsaved_files(cx) {
             tr("Running agents and terminals will stop, and unsaved file edits will be lost.")
         } else {
             tr("Running agents and terminals will stop.")
-        };
+        }
+        .to_owned();
+        if let Some(comments) = unsent_comments(cx) {
+            detail = format!("{detail}\n{comments}");
+        }
         let answer = window.prompt(
             gpui::PromptLevel::Warning,
             tr("Reload Natsu?"),
-            Some(detail),
+            Some(&detail),
             &crate::modal::confirm_buttons(tr("Reload")),
             cx,
         );
@@ -299,7 +320,9 @@ impl Shell {
             request.resolve(false, cx);
             return;
         }
-        let unsaved = self.unsaved_files(cx);
+        let unsaved_files = self.unsaved_files(cx);
+        let comments = unsent_comments(cx);
+        let unsaved = unsaved_files || comments.is_some();
         let mut work = self.running_work(cx);
         // Unsaved edits need the person, so Natsu can't leave by itself.
         let unfinished = if unsaved {
@@ -314,18 +337,24 @@ impl Shell {
         }
         let (title, action) = if matches!(request, ExitRequest::Install(_)) {
             (tr("Install the update and quit?"), tr("Install and Quit"))
-        } else if unsaved {
+        } else if unsaved_files {
             (
                 tr("Quit with unsaved file edits?"),
                 tr("Quit Without Saving"),
+            )
+        } else if comments.is_some() {
+            (
+                tr("Quit with unsent diff comments?"),
+                tr("Quit Without Sending"),
             )
         } else {
             (tr("Quit while work is running?"), tr("Quit"))
         };
         let mut detail = Vec::new();
-        if unsaved {
+        if unsaved_files {
             detail.push(tr("Unsaved file edits will be lost.").to_owned());
         }
+        detail.extend(comments);
         let mut list = |title: &str, names: &[String]| {
             if names.is_empty() {
                 return;
@@ -452,7 +481,7 @@ impl Shell {
             crate::tray::TrayEvent::KeepRunning => self.keep_running(window, cx),
             // Its label is Quit Now while Natsu waits, so it doesn't ask again.
             crate::tray::TrayEvent::Quit
-                if self.finish_exit.is_some() && !self.unsaved_files(cx) =>
+                if self.finish_exit.is_some() && !self.unsaved_work(cx) =>
             {
                 crate::quit(cx)
             }
@@ -557,5 +586,48 @@ mod tests {
             .unwrap();
         assert_eq!(rx.try_recv(), Ok(true));
         assert!(!cx.has_pending_prompt());
+    }
+
+    #[gpui::test]
+    fn quitting_asks_about_unsent_diff_comments(cx: &mut TestAppContext) {
+        let (window, _, _) = crate::shell::tests::window(cx);
+        cx.run_until_parked();
+        let view = cx.new(crate::diff_view::DiffView::new);
+        view.update(cx, |view, cx| {
+            let unified = natsu_core::diff::build_unified_file("old\n", "new\n", 3);
+            view.set_files(
+                vec![crate::diff_view::DiffFile {
+                    id: "a.rs".into(),
+                    path: "a.rs".into(),
+                    label: "a.rs".into(),
+                    binary: false,
+                    too_large: false,
+                    empty_message: None,
+                    additions: unified.additions,
+                    deletions: unified.deletions,
+                    blocks: std::sync::Arc::new(unified.blocks),
+                    can_stage: false,
+                    can_discard: false,
+                    can_stage_hunk: false,
+                }],
+                cx,
+            );
+            view.queue_for_test("not sent yet");
+        });
+        window
+            .update(cx, |shell, window, cx| {
+                assert!(!shell.unsaved_files(cx) && shell.unsaved_work(cx));
+                shell.request_quit(window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        let (title, detail) = cx.pending_prompt().unwrap();
+        assert_eq!(title, "Quit with unsent diff comments?");
+        assert!(detail.contains("1 diff comment that was not sent will be lost."));
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+        view.read_with(cx, |view, _| {
+            assert_eq!(view.queued_for_test(), ["not sent yet"]);
+        });
     }
 }

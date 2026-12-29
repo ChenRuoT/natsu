@@ -204,12 +204,14 @@ mod tests {
                         text: "Finish the integration".into(),
                         first: true,
                         sent_at: None,
+                        delivered: false,
                     },
                     Row {
                         role: "assistant".into(),
                         text: "The integration is partly implemented".into(),
                         first: true,
                         sent_at: None,
+                        delivered: false,
                     },
                 ];
                 if limited {
@@ -220,6 +222,7 @@ mod tests {
                         text: "rate_limit".into(),
                         first: true,
                         sent_at: None,
+                        delivered: false,
                     });
                 }
                 {
@@ -292,9 +295,12 @@ mod tests {
                 } else {
                     assert!(view.summary.provider_id.is_none());
                     let pending = view.settings.pending_provider_switch.as_ref().unwrap();
-                    assert_eq!(pending.skip_outgoing_recap, limited);
                     assert_eq!(pending.provider_id.as_deref(), Some("saved-thread"));
                     assert_ne!(pending.account.id, target);
+                    assert_eq!(
+                        pending.reason == natsu_core::agent::SwitchReason::QuotaExhausted,
+                        limited
+                    );
                 }
             })
             .unwrap();

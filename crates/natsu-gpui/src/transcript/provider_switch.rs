@@ -71,6 +71,7 @@ mod tests {
             text: text.into(),
             first: true,
             sent_at: None,
+            delivered: false,
         }
     }
     fn answered_by(provider: &str) -> natsu_core::agent::TurnInfo {

@@ -92,6 +92,7 @@ impl Conversation {
             || self.pending_search.is_some()
             || self.response_request.is_some()
             || self.response_menu.is_some()
+            || self.writing_handoff_summary()
         {
             return false;
         }
@@ -246,6 +247,7 @@ mod tests {
                         text: "Saved answer".into(),
                         first: true,
                         sent_at: None,
+                        delivered: false,
                     }],
                     cx,
                 );
@@ -344,6 +346,7 @@ mod tests {
                         text: "Restored history".into(),
                         first: true,
                         sent_at: None,
+                        delivered: false,
                     }],
                     cx,
                 )

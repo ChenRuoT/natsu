@@ -1161,3 +1161,259 @@ fn commit_files_and_diffs_include_the_root_commit() {
     assert_eq!(commit_files(dir.path(), &root).unwrap().len(), 1);
     assert!(commit_files(dir.path(), "not-a-sha").is_err());
 }
+
+#[test]
+fn remote_file_diff_versions_sends_one_batch_rpc_and_deserializes_metadata() {
+    let cwd = Path::new("remote://linux/home/code");
+    let files: Vec<ChangedFile> = (0..25)
+        .map(|i| ChangedFile {
+            path: format!("remote://linux/home/code/file-{i}.rs"),
+            relative: format!("file-{i}.rs"),
+            status: "modified".into(),
+            additions: 1,
+            deletions: 1,
+            staged: true,
+            unstaged: true,
+        })
+        .collect();
+    let snapshot = DiffIndex {
+        head: Some("deadbeef".into()),
+        files,
+        ..Default::default()
+    };
+
+    let mut calls = Vec::new();
+    let versions = review::remote_file_diff_versions(cwd, &snapshot, &mut |command, args| {
+        calls.push(command.to_string());
+        remote_workspace::run_with(command, args, |env, params| {
+            assert_eq!(env, "linux");
+            assert_eq!(params["command"], "git_file_diff_versions");
+            assert_eq!(params["args"]["cwd"], "/home/code");
+            assert_eq!(params["args"]["head"], "deadbeef");
+            assert_eq!(params["args"]["files"].as_array().unwrap().len(), 25);
+
+            let mut map = serde_json::Map::new();
+            for i in 0..25 {
+                map.insert(
+                    format!("staged:file-{i}.rs"),
+                    json!({
+                        "index": format!("100644 {i:040x} 0\n"),
+                        "head": "deadbeef",
+                        "disk": null,
+                    }),
+                );
+                map.insert(
+                    format!("unstaged:file-{i}.rs"),
+                    json!({
+                        "index": format!("100644 {i:040x} 0\n"),
+                        "head": null,
+                        "disk": {
+                            "len": 12,
+                            "modifiedNs": "1735344000123456789",
+                            "createdNs": "1735343000000000000",
+                            "dev": 7,
+                            "ino": 100 + i,
+                            "ctime": 1735344000,
+                            "ctimeNsec": 123456789,
+                        },
+                    }),
+                );
+            }
+            Ok(serde_json::Value::Object(map))
+        })
+    })
+    .unwrap();
+
+    assert_eq!(calls, vec!["git_file_diff_versions"]);
+    assert_eq!(versions.len(), 50);
+
+    // Equal-line-count unstaged edit (only ctimeNsec/modifiedNs changes) invalidates unstaged side.
+    let edited = review::remote_file_diff_versions(cwd, &snapshot, &mut |command, args| {
+        remote_workspace::run_with(command, args, |_, _| {
+            let mut map = serde_json::Map::new();
+            for i in 0..25 {
+                map.insert(
+                    format!("staged:file-{i}.rs"),
+                    json!({
+                        "index": format!("100644 {i:040x} 0\n"),
+                        "head": "deadbeef",
+                        "disk": null,
+                    }),
+                );
+                map.insert(
+                    format!("unstaged:file-{i}.rs"),
+                    json!({
+                        "index": format!("100644 {i:040x} 0\n"),
+                        "head": null,
+                        "disk": if i == 0 {
+                            json!({
+                                "len": 12,
+                                "modifiedNs": "1735344001999999999",
+                                "createdNs": "1735343000000000000",
+                                "dev": 7,
+                                "ino": 100,
+                                "ctime": 1735344001,
+                                "ctimeNsec": 999999999,
+                            })
+                        } else if i == 1 {
+                            // Deleted file records no disk metadata.
+                            serde_json::Value::Null
+                        } else {
+                            json!({
+                                "len": 12,
+                                "modifiedNs": "1735344000123456789",
+                                "createdNs": "1735343000000000000",
+                                "dev": 7,
+                                "ino": 100 + i,
+                                "ctime": 1735344000,
+                                "ctimeNsec": 123456789,
+                            })
+                        },
+                    }),
+                );
+            }
+            Ok(serde_json::Value::Object(map))
+        })
+    })
+    .unwrap();
+
+    assert_ne!(versions["unstaged:file-0.rs"], edited["unstaged:file-0.rs"]);
+    assert_eq!(versions["staged:file-0.rs"], edited["staged:file-0.rs"]);
+    assert_ne!(versions["unstaged:file-1.rs"], edited["unstaged:file-1.rs"]);
+    assert_eq!(versions["unstaged:file-2.rs"], edited["unstaged:file-2.rs"]);
+}
+
+fn remote_snapshot(count: usize) -> DiffIndex {
+    DiffIndex {
+        head: Some("deadbeef".into()),
+        files: (0..count)
+            .map(|i| ChangedFile {
+                path: format!("remote://linux/home/code/{i}.rs"),
+                relative: format!("{i}.rs"),
+                status: "modified".into(),
+                additions: 1,
+                deletions: 1,
+                staged: i % 2 == 0,
+                unstaged: true,
+            })
+            .collect(),
+        ..Default::default()
+    }
+}
+
+/// A host's reply to `git_file_diff_versions`, one entry per changed side.
+fn versions_reply(files: &[serde_json::Value]) -> serde_json::Map<String, serde_json::Value> {
+    let mut map = serde_json::Map::new();
+    for file in files {
+        for side in ["staged", "unstaged"] {
+            if file[side] == true {
+                map.insert(
+                    format!("{side}:{}", file["relative"].as_str().unwrap()),
+                    json!({"index": "100644 oid 0\n", "head": null, "disk": null}),
+                );
+            }
+        }
+    }
+    map
+}
+
+#[test]
+fn an_older_host_still_reports_edits_that_keep_the_line_count() {
+    let cwd = Path::new("remote://linux/home/code");
+    let snapshot = remote_snapshot(2);
+    let mut calls = Vec::new();
+    let mut read = |contents: &str| {
+        review::remote_file_diff_versions(cwd, &snapshot, &mut |command, args| {
+            remote_workspace::run_with(command, args, |env, params| {
+                assert_eq!(env, "linux");
+                let (command, args) = (params["command"].as_str().unwrap(), &params["args"]);
+                calls.push(command.to_string());
+                if command != "git_file_diff" {
+                    return Err("Unsupported workspace command".into());
+                }
+                assert_eq!(args["cwd"], "/home/code");
+                let current = if args["relative"] == "1.rs" && args["staged"] == false {
+                    contents
+                } else {
+                    "same\n"
+                };
+                Ok(json!({
+                    "path": args["relative"], "relative": args["relative"],
+                    "status": "modified", "original": "base\n", "current": current,
+                    "binary": false, "tooLarge": false,
+                }))
+            })
+        })
+        .unwrap()
+    };
+    let first = read("one\n");
+    let again = read("one\n");
+    let edited = read("two\n");
+    assert_eq!(first, again);
+    assert_eq!(first.len(), 3);
+    assert_ne!(first["unstaged:1.rs"], edited["unstaged:1.rs"]);
+    assert_eq!(first["staged:0.rs"], edited["staged:0.rs"]);
+    assert_eq!(first["unstaged:0.rs"], edited["unstaged:0.rs"]);
+    assert_eq!(
+        calls[..4],
+        [
+            "git_file_diff_versions",
+            "git_file_diff",
+            "git_file_diff",
+            "git_file_diff"
+        ]
+    );
+}
+
+#[test]
+fn only_an_older_host_gets_the_file_by_file_requests() {
+    let mut calls = 0;
+    let error = review::remote_file_diff_versions(
+        Path::new("remote://linux/home/code"),
+        &remote_snapshot(2),
+        &mut |command, args| {
+            calls += 1;
+            remote_workspace::run_with(command, args, |_, _| {
+                Err("Path is outside the workspace".into())
+            })
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error, "Path is outside the workspace");
+    assert_eq!(calls, 1);
+}
+
+#[test]
+fn long_change_lists_are_requested_in_parts_without_losing_a_file() {
+    let cwd = Path::new("remote://linux/home/code");
+    let count = review::REMOTE_VERSION_FILES * 2 + 5;
+    let snapshot = remote_snapshot(count);
+    let mut parts = Vec::new();
+    let versions = review::remote_file_diff_versions(cwd, &snapshot, &mut |_, args| {
+        let files = args["files"].as_array().unwrap();
+        parts.push(files.len());
+        Ok(versions_reply(files).into())
+    })
+    .unwrap();
+    assert_eq!(
+        parts,
+        [
+            review::REMOTE_VERSION_FILES,
+            review::REMOTE_VERSION_FILES,
+            5
+        ]
+    );
+    assert_eq!(versions.len(), count + count.div_ceil(2));
+    for file in &snapshot.files {
+        assert!(versions.contains_key(&format!("unstaged:{}", file.relative)));
+    }
+
+    // A reply that leaves a file out is an error, not a file that never changes.
+    let error = review::remote_file_diff_versions(cwd, &remote_snapshot(3), &mut |_, args| {
+        let mut reply = versions_reply(args["files"].as_array().unwrap());
+        reply.remove("unstaged:1.rs");
+        Ok(reply.into())
+    })
+    .unwrap_err();
+    assert!(error.contains("no version for unstaged:1.rs"), "{error}");
+}

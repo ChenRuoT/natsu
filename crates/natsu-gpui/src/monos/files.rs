@@ -288,6 +288,7 @@ impl Monos {
         }
         self.roster.monos.retain(|m| m.id != id);
         self.panel_views.remove(id);
+        crate::diff_view::forget(&crate::diff_view::DraftOwner::Mono(id.into()), cx);
         if self.active.as_deref() == Some(id) {
             self.active = None;
         }

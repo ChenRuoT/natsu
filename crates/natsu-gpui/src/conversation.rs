@@ -13,6 +13,7 @@ mod find;
 pub(crate) use find::bind_find;
 mod follow_up;
 pub(crate) mod git_actions;
+mod handoff_summary;
 mod history;
 mod mobile;
 mod mono;
@@ -62,8 +63,10 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
+/// Brief guard after clicking Send so a double-click cannot immediately hit Stop.
+const SEND_STOP_COOLDOWN: Duration = Duration::from_millis(400);
 // Keep empty and docked composers aligned with the transcript column. Below
 // this width the empty session drops its title.
 const COMPOSER_COLUMN: f32 = COLUMN;
@@ -130,6 +133,7 @@ struct OpenMenu {
 }
 use response_menu::ResponseMenu;
 pub(crate) struct SessionChanged;
+pub(crate) struct CheckoutChanged;
 pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
 /// The review card asked to open the session's recorded changes.
 /// The worktree's notice leads to Settings > Worktrees.
@@ -196,6 +200,8 @@ pub(crate) struct Conversation {
     /// The saved card and swarm are read once, when the composer first shows.
     swarm_hydrated: bool,
     status: String,
+    /// The one status shown during a turn; see [`Self::footer_status`].
+    turn_notice: Option<String>,
     loaded: bool,
     history_unloaded: bool,
     history_actions: std::collections::VecDeque<history::HistoryAction>,
@@ -243,6 +249,8 @@ pub(crate) struct Conversation {
     send_morph: std::cell::RefCell<crate::send_morph::Morph>,
     /// ⌘ (Ctrl elsewhere) as last seen, which flips Queue and Steer.
     send_alternate: bool,
+    /// When the Send button was last clicked, to ignore an accidental double-click on Stop.
+    last_send_click: Option<Instant>,
     menu: Option<OpenMenu>,
     add_anchor: AnchorSlot,
     model_anchor: AnchorSlot,
@@ -277,6 +285,8 @@ pub(crate) struct Conversation {
     response_menu: Option<ResponseMenu>,
     response_request: Option<(usize, natsu_core::response::TransferKind, Instant)>,
     handoff_editor: Option<(Entity<input::Input>, Subscription)>,
+    /// The outgoing agent writing the handoff card's text, once asked to.
+    handoff_summary: Option<handoff_summary::State>,
 }
 impl Drop for Conversation {
     fn drop(&mut self) {
@@ -718,6 +728,7 @@ impl Conversation {
             swarm_events: None,
             swarm_hydrated: false,
             status: tr("Loading conversation…").into(),
+            turn_notice: None,
             loaded: false,
             history_unloaded: false,
             history_actions: Default::default(),
@@ -759,6 +770,7 @@ impl Conversation {
             context_hovered: false,
             send_morph: Default::default(),
             send_alternate: false,
+            last_send_click: None,
             menu: None,
             add_anchor: AnchorSlot::default(),
             model_anchor: AnchorSlot::default(),
@@ -788,6 +800,7 @@ impl Conversation {
             response_menu: None,
             response_request: None,
             handoff_editor: None,
+            handoff_summary: None,
             summary,
             remote_state: remote::State::default(),
             remote_plans: remote_plans::State::default(),
@@ -833,7 +846,18 @@ impl Conversation {
                 let edits = if mono {
                     Vec::new()
                 } else {
-                    crate::runtime::edited_paths(&loaded.transcript.rows)
+                    let turns = loaded
+                        .settings
+                        .as_ref()
+                        .ok()
+                        .and_then(Option::as_ref)
+                        .map(|s| &s.turns);
+                    let empty = Default::default();
+                    crate::runtime::edited_paths(
+                        &loaded.transcript.rows,
+                        turns.unwrap_or(&empty),
+                        None,
+                    )
                 };
                 Ok((loaded, edits))
             });
@@ -984,9 +1008,33 @@ impl Conversation {
     fn send(&mut self, cx: &mut Context<Self>) {
         self.send_follow_up(false, cx);
     }
+    /// The status beside the composer. During a turn `status` follows the
+    /// provider ("Connecting…", "Streaming…") and changes with every update, so
+    /// only what [`Self::show_notice`] set is shown and announced.
+    fn footer_status(&self) -> Option<&str> {
+        if self.loading || self.settings.usage_limit.is_some() {
+            return None;
+        }
+        if self.busy {
+            return self.turn_notice.as_deref();
+        }
+        (!self.status.is_empty() && self.status != "Ready").then_some(self.status.as_str())
+    }
+    /// Tell the user something they must see even during a turn, such as why a
+    /// command did nothing. Provider updates replace `status` but not this; it
+    /// goes away with the next send or turn. `text` must be translated.
+    fn show_notice(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.status = text.into();
+        self.turn_notice = Some(self.status.clone());
+        cx.notify();
+    }
     /// `invert` sends a mid-turn message the opposite way from the follow-up
     /// preference: queued when it steers, steering when it queues.
     fn send_follow_up(&mut self, invert: bool, cx: &mut Context<Self>) {
+        // Compaction runs without controls; its progress stays.
+        if self.controls.is_some() {
+            self.turn_notice = None;
+        }
         if self.is_remote() && self.remote_send_guard(cx) {
             return;
         }
@@ -998,6 +1046,9 @@ impl Conversation {
             return;
         }
         if self.handle_local_command(cx) {
+            return;
+        }
+        if !self.draft_active(cx) && self.hold_for_handoff_summary(cx) {
             return;
         }
         if self.settings.mono.is_some() {
@@ -1304,6 +1355,10 @@ impl Conversation {
         }
         self.preparing_worktree = settings.new_worktree && settings.worktree_cwd.is_none();
         if self.preparing_worktree {
+            // No checkout exists yet. The runtime will publish the reserved
+            // directory before it starts the provider.
+            self.transcript
+                .update(cx, |view, _| view.file_link_base = None);
             settings.worktree_base = settings.worktree_base.or(self.branch.clone());
             self.status = tr("Creating worktree…").into();
         }
@@ -1323,6 +1378,8 @@ impl Conversation {
         }
         if self.settings.handoff.take().is_some() {
             self.handoff_editor = None;
+            // A queued message or one from a phone does not wait for it.
+            self.handoff_summary = None;
             self.save_settings(cx);
         }
         let (controls, control_rx) = std::sync::mpsc::channel();
@@ -1392,6 +1449,13 @@ impl Conversation {
                                 || this.settings.new_worktree)
                         {
                             this.preparing_worktree = false;
+                            this.transcript.update(cx, |view, _| {
+                                if let Some(turn) = view.active_turn() {
+                                    view.turns.entry(turn).or_default().execution_cwd =
+                                        Some(cwd.clone());
+                                }
+                                view.file_link_base = Some(cwd.clone());
+                            });
                             this.settings.worktree_cwd = Some(cwd);
                             this.settings.new_worktree = false;
                             this.save_settings(cx);
@@ -1410,6 +1474,9 @@ impl Conversation {
                                 completion.set_native_commands(commands, cx)
                             });
                         }
+                        if update.checkout_visits.is_some() {
+                            cx.emit(CheckoutChanged);
+                        }
                         let needed_approval = this.needs_approval();
                         let incoming_notification_input = !stopping
                             && (!update.approvals.is_empty() || !update.questions.is_empty());
@@ -1420,6 +1487,14 @@ impl Conversation {
                                 || !update.follow_up_errors.is_empty());
                         this.transcript.update(cx, |v, cx| {
                             v.patch(update.start, update.rows, cx);
+                            if let Some(visits) = update.checkout_visits
+                                && let Some(turn) = v.active_turn()
+                            {
+                                v.turns.entry(turn).or_default().checkouts = visits;
+                            }
+                            if let Some(yielded) = update.yielded.filter(|_| !stopping) {
+                                v.set_yielded(yielded, cx);
+                            }
                             if stopping {
                                 v.stop_streaming(cx);
                             }
@@ -1569,10 +1644,10 @@ impl Conversation {
                                             })
                                             .is_err()
                                     }) {
-                                        this.status =
-                                            tr("The provider is no longer waiting for this answer")
-                                                .into();
-                                        cx.notify();
+                                        this.show_notice(
+                                            tr("The provider is no longer waiting for this answer"),
+                                            cx,
+                                        );
                                         return;
                                     }
                                     if let Some((card, _)) = this.questions.pop_front() {
@@ -1734,6 +1809,7 @@ impl Conversation {
             self.composer_motion.capture(self.composer_anchor.get());
         }
         self.busy = true;
+        self.turn_notice = None;
         self.stopping = false;
         self.notification_cancelled = false;
         self.turn_error = None;
@@ -1751,6 +1827,7 @@ impl Conversation {
 }
 
 impl EventEmitter<SessionChanged> for Conversation {}
+impl EventEmitter<CheckoutChanged> for Conversation {}
 impl EventEmitter<ChooseFolder> for Conversation {}
 impl EventEmitter<OpenSessionChanges> for Conversation {}
 impl EventEmitter<OpenWorktreeSettings> for Conversation {}
@@ -2497,6 +2574,7 @@ impl Conversation {
                 self.settings.pending_provider_switch = None;
                 self.settings.handoff = None;
                 self.handoff_editor = None;
+                self.handoff_summary = None;
             } else {
                 let has_history = self.busy
                     || self
@@ -2532,8 +2610,6 @@ impl Conversation {
                             fast: self.settings.fast,
                             service_tier: self.settings.service_tier.clone(),
                             thinking: self.settings.thinking,
-                            skip_outgoing_recap: switch_reason
-                                != natsu_core::agent::SwitchReason::ManualSwitch,
                             reason: switch_reason,
                             account: self.settings.account.clone(),
                             provider_id: self.summary.provider_id.clone(),
@@ -2646,9 +2722,8 @@ impl Conversation {
                 handoff.brief = text;
                 handoff.edited = true;
             }
-            if let Some(pending) = &mut this.settings.pending_provider_switch {
-                pending.skip_outgoing_recap = true;
-            }
+            // Going back would now lose what the user typed.
+            this.handoff_summary = None;
             this.save_settings(cx);
             cx.notify();
         });
@@ -2664,6 +2739,7 @@ impl Conversation {
             handoff.edited = false;
         }
         self.handoff_editor = None;
+        self.handoff_summary = None;
         self.save_settings(cx);
         cx.notify();
     }
@@ -2741,21 +2817,26 @@ impl Conversation {
                                     .child(reason_label),
                             ),
                     )
-                    .child(
-                        tool_pill(
-                            "handoff-edit-toggle",
-                            if editing {
-                                tr("Done")
-                            } else {
-                                tr("Edit handoff brief")
-                            },
+                    // The text is about to be replaced while it is written.
+                    .when(!self.writing_handoff_summary(), |header| {
+                        header.child(
+                            tool_pill(
+                                "handoff-edit-toggle",
+                                if editing {
+                                    tr("Done")
+                                } else {
+                                    tr("Edit handoff brief")
+                                },
+                            )
+                            .debug_selector(|| "handoff-edit-toggle".into())
+                            .child(if editing { tr("Done") } else { tr("Edit") })
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
+                                    this.toggle_handoff_editor(window, cx);
+                                },
+                            )),
                         )
-                        .debug_selector(|| "handoff-edit-toggle".into())
-                        .child(if editing { tr("Done") } else { tr("Edit") })
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_handoff_editor(window, cx);
-                        })),
-                    )
+                    })
                     .child(
                         tool_pill("dismiss-handoff", tr("Dismiss handoff"))
                             .debug_selector(|| "dismiss-handoff".into())
@@ -2792,6 +2873,7 @@ impl Conversation {
                     .child(preview)
                     .into_any_element()
             })
+            .children(self.handoff_summary_line(cx))
             .into_any_element()
     }
     fn menu_is(&self, kind: ComposerMenu) -> bool {
@@ -3189,6 +3271,7 @@ impl Conversation {
         }
         self.stopping = true;
         self.busy = false;
+        self.last_send_click = None;
         self.follow_ups.resuming = false;
         self.follow_ups.continuations.clear();
         self.notification_cancelled = true;
@@ -3711,26 +3794,21 @@ impl Conversation {
                                 })),
                         )
                     })
-                    .when(
-                        self.status != "Ready"
-                            && !self.busy
-                            && !self.loading
-                            && self.settings.usage_limit.is_none(),
-                        |d| {
-                            d.child(
-                                div()
-                                    .id("provider-status")
-                                    .debug_selector(|| "provider-status".into())
-                                    .role(Role::Status)
-                                    .aria_label(self.status.clone())
-                                    .max_w(px(220.))
-                                    .truncate()
-                                    .text_size(px(11.))
-                                    .text_color(content(0.45))
-                                    .child(self.status.clone()),
-                            )
-                        },
-                    )
+                    .when_some(self.footer_status().map(str::to_owned), |d, status| {
+                        d.child(
+                            div()
+                                .id("provider-status")
+                                .debug_selector(|| "provider-status".into())
+                                .role(Role::Status)
+                                .aria_label(status.clone())
+                                // A notice is a sentence; a cut one loses its point.
+                                .max_w(px(if self.busy { 420. } else { 220. }))
+                                .truncate()
+                                .text_size(px(11.))
+                                .text_color(content(0.45))
+                                .child(status),
+                        )
+                    })
                     .when(show_context, |d| {
                         d.child(
                             div()
@@ -3845,6 +3923,13 @@ impl Conversation {
                     return;
                 }
                 if busy {
+                    if event.click_count() > 1
+                        || this
+                            .last_send_click
+                            .is_some_and(|at| at.elapsed() < SEND_STOP_COOLDOWN)
+                    {
+                        return;
+                    }
                     this.stop(cx);
                 } else {
                     let modifiers = event.modifiers();
@@ -3853,6 +3938,7 @@ impl Conversation {
                     } else {
                         modifiers.control
                     };
+                    this.last_send_click = Some(Instant::now());
                     this.send_follow_up(alternate, cx);
                 }
             }))
@@ -4549,7 +4635,7 @@ impl Render for Conversation {
 }
 
 // The composer's `h-6.5` toolbar pills share `bg-selection` and its hover.
-fn tool_pill(id: &'static str, label: &'static str) -> gpui::Stateful<gpui::Div> {
+fn tool_pill(id: &'static str, label: impl Into<SharedString>) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .role(Role::Button)
@@ -4869,12 +4955,14 @@ mod menu_tests {
                                 text: "Review the footer".into(),
                                 first: true,
                                 sent_at: None,
+                                delivered: false,
                             },
                             natsu_core::transcript::Row {
                                 role: "assistant".into(),
                                 text: "The footer is ready.".into(),
                                 first: true,
                                 sent_at: None,
+                                delivered: false,
                             },
                         ],
                         cx,
@@ -4975,6 +5063,55 @@ mod menu_tests {
             .unwrap();
         visual.refresh().unwrap();
         assert!(visual.debug_bounds("provider-status").is_some());
+    }
+
+    #[test]
+    fn aria_live_region_defaults_and_overrides_apply_via_gpui_element() {
+        use gpui::{Element, Live};
+
+        let status = div().id("provider-status").role(Role::Status);
+        let mut status_node = gpui::accesskit::Node::new(Role::Status);
+        status.write_a11y_info(&mut status_node);
+        assert_eq!(status_node.live(), Some(Live::Polite));
+
+        let alert = div().id("error-card").role(Role::Alert);
+        let mut alert_node = gpui::accesskit::Node::new(Role::Alert);
+        alert.write_a11y_info(&mut alert_node);
+        assert_eq!(alert_node.live(), Some(Live::Assertive));
+
+        let log = div().id("log-region").role(Role::Log);
+        let mut log_node = gpui::accesskit::Node::new(Role::Log);
+        log.write_a11y_info(&mut log_node);
+        assert_eq!(log_node.live(), Some(Live::Polite));
+
+        let muted_status = div()
+            .id("static-status")
+            .role(Role::Status)
+            .aria_live(Live::Off);
+        let mut muted_status_node = gpui::accesskit::Node::new(Role::Status);
+        muted_status.write_a11y_info(&mut muted_status_node);
+        assert_eq!(muted_status_node.live(), Some(Live::Off));
+
+        let urgent_status = div()
+            .id("urgent-status")
+            .role(Role::Status)
+            .aria_live(Live::Assertive);
+        let mut urgent_status_node = gpui::accesskit::Node::new(Role::Status);
+        urgent_status.write_a11y_info(&mut urgent_status_node);
+        assert_eq!(urgent_status_node.live(), Some(Live::Assertive));
+
+        let muted_log = div()
+            .id("transcript-log")
+            .role(Role::Log)
+            .aria_live(Live::Off);
+        let mut muted_log_node = gpui::accesskit::Node::new(Role::Log);
+        muted_log.write_a11y_info(&mut muted_log_node);
+        assert_eq!(muted_log_node.live(), Some(Live::Off));
+
+        let button = div().id("plain-button").role(Role::Button);
+        let mut button_node = gpui::accesskit::Node::new(Role::Button);
+        button.write_a11y_info(&mut button_node);
+        assert_eq!(button_node.live(), None);
     }
 
     #[gpui::test]
@@ -5577,6 +5714,7 @@ mod menu_tests {
                     text: text.into(),
                     first: true,
                     sent_at: None,
+                    delivered: false,
                 };
                 let show =
                     |view: &mut Conversation, reply: &str, cx: &mut Context<Conversation>| {
@@ -5622,18 +5760,21 @@ mod menu_tests {
                                 text: "Refactor quota handling".into(),
                                 first: true,
                                 sent_at: None,
+                                delivered: false,
                             },
                             natsu_core::transcript::Row {
                                 role: "assistant".into(),
                                 text: "Updated usage.rs with reset parser.".into(),
                                 first: true,
                                 sent_at: None,
+                                delivered: false,
                             },
                             natsu_core::transcript::Row {
                                 role: "error".into(),
                                 text: "⚠ Individual quota reached. Resets in 4h36m24s.".into(),
                                 first: true,
                                 sent_at: None,
+                                delivered: false,
                             },
                         ],
                         cx,
@@ -5650,7 +5791,6 @@ mod menu_tests {
                     .pending_provider_switch
                     .as_ref()
                     .expect("pending switch must be armed");
-                assert!(pending.skip_outgoing_recap);
                 assert_eq!(
                     pending.reason,
                     natsu_core::agent::SwitchReason::QuotaExhausted
@@ -5702,13 +5842,6 @@ mod menu_tests {
                 let handoff = view.settings.handoff.as_ref().unwrap();
                 assert_eq!(handoff.brief, "Edited brief: continue with GPUI tests.");
                 assert!(handoff.edited);
-                assert!(
-                    view.settings
-                        .pending_provider_switch
-                        .as_ref()
-                        .unwrap()
-                        .skip_outgoing_recap
-                );
             })
             .unwrap();
 

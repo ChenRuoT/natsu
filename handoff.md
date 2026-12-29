@@ -8,6 +8,8 @@ Start with the [Windows M5 upgrade checks](docs/native/verification.md). The app
 
 GPUI workspace changes (#48, #49, #73) add a collapsible global pin list and three sidebar tab policies under Settings → General. New tabs remain the default. Smart reuse keeps a preview on double-click or input without persisting unsent text. Use a chat’s context menu to open it beside the current chat or move it into a separate window. Closing a secondary window returns its tabs to the main window. Before release, verify dragging between displays with different scaling, notification focus, and restoring after a monitor is disconnected.
 
+Local worktree discovery (#403 phase 2) keeps execution ownership separate from sidebar selection. Session previews show live and first-observed checkout information and up to three recent temporary checkouts. Older history remains unknown until an execution is observed, and earlier turns retain that uncertainty. A missing or replaced checkout cannot resume a bound session. External moves update the inventory only. Test with `checkout_discovery`, `checkout_activity`, `checkout_ownership`, `inventory_tracks` and `file_provenance`. Session migration and the workspace map remain separate.
+
 ## 1. Project Context & Background
 - **Repository Path**: `E:\natsu`
 - **GitHub Remote (`origin`)**: `https://github.com/ChenRuoT/natsu` (Independent open-source repository)

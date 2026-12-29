@@ -3,14 +3,15 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::http::{Body, Client};
+
 const DEFAULT_LIMIT: u32 = 40;
-const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+static HTTP: Client = Client::new(0);
 const MAX_DIFF_BYTES: usize = 2 * 1024 * 1024;
 /// Per-file content cap for hunk generation; larger files stay listed.
 const MAX_DIFF_FILE_BYTES: usize = 512 * 1024;
@@ -190,6 +191,45 @@ pub fn azure_devops_list_work_items(
         &state,
         limit.unwrap_or(DEFAULT_LIMIT),
     )
+}
+
+pub fn azure_devops_list_work_items_for_repo(
+    app: PathBuf,
+    repo: String,
+    kind: String,
+    assigned_to_me: bool,
+    state: String,
+    limit: Option<u32>,
+) -> Result<Vec<AzureDevOpsWorkItem>, String> {
+    let config = require_config(&app)?;
+    let repo = validate_repo(&repo)?;
+    azure_devops_list_work_items_for(
+        &config,
+        &repo,
+        &kind,
+        assigned_to_me,
+        &state,
+        limit.unwrap_or(DEFAULT_LIMIT),
+    )
+}
+
+/// The "all" view asks for each status on its own. Abandoned PRs surface there
+/// too, like closed GitHub PRs.
+pub(super) const ALL_PR_STATUSES: [&str; 3] = ["active", "completed", "abandoned"];
+
+/// One status of a repository's pull requests, for a caller that runs several
+/// repositories side by side and merges the statuses itself.
+pub(super) fn azure_devops_list_prs_with_status(
+    app: PathBuf,
+    repo: String,
+    status: &str,
+    limit: u32,
+) -> Result<Vec<AzureDevOpsWorkItem>, String> {
+    let config = require_config(&app)?;
+    let repo = validate_repo(&repo)?;
+    let (project, repo_name) = split_repo(&repo)?;
+    let repo = format!("{project}/{repo_name}");
+    azure_fetch_prs(&config, &project, &repo_name, &repo, status, limit, None)
 }
 
 pub fn azure_devops_list_todos(
@@ -488,43 +528,38 @@ fn azure_list_prs_for(
     let repo = format!("{project}/{repo_name}");
     let reviewer = assigned_user_id.map(str::trim).filter(|id| !id.is_empty());
     if state.trim().eq_ignore_ascii_case("all") {
-        let mut active = azure_fetch_prs(
-            config,
-            project,
-            repo_name,
-            &repo,
-            "active",
-            limit * 2,
-            reviewer,
-        )?;
-        let mut completed = azure_fetch_prs(
-            config,
-            project,
-            repo_name,
-            &repo,
-            "completed",
-            limit * 2,
-            reviewer,
-        )?;
-        // Abandoned PRs surface through the "all" view too, like closed GitHub PRs.
-        let mut abandoned = azure_fetch_prs(
-            config,
-            project,
-            repo_name,
-            &repo,
-            "abandoned",
-            limit * 2,
-            reviewer,
-        )?;
-        let mut items = Vec::new();
-        items.append(&mut active);
-        items.append(&mut completed);
-        items.append(&mut abandoned);
-        items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-        items.truncate(limit as usize);
-        return Ok(items);
+        return azure_list_prs_all_with(limit, |status, fetch_limit| {
+            azure_fetch_prs(
+                config,
+                project,
+                repo_name,
+                &repo,
+                status,
+                fetch_limit,
+                reviewer,
+            )
+        });
     }
     azure_fetch_prs(config, project, repo_name, &repo, "active", limit, reviewer)
+}
+
+fn azure_list_prs_all_with(
+    limit: u32,
+    fetch: impl Fn(&str, u32) -> Result<Vec<AzureDevOpsWorkItem>, String> + Sync,
+) -> Result<Vec<AzureDevOpsWorkItem>, String> {
+    let fetch_limit = limit * 2;
+    let batches = super::try_map_bounded(
+        ALL_PR_STATUSES.to_vec(),
+        super::MAX_CONCURRENT_REQUESTS,
+        |status| fetch(status, fetch_limit),
+    )?;
+    let mut items = Vec::new();
+    for mut batch in batches {
+        items.append(&mut batch);
+    }
+    items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    items.truncate(limit as usize);
+    Ok(items)
 }
 
 fn azure_fetch_prs(
@@ -633,7 +668,7 @@ fn azure_query_wit_ids(
     limit: u32,
 ) -> Result<Vec<i64>, String> {
     let path = format!("/_apis/wit/wiql?$top={limit}&api-version={API_VERSION}");
-    let response = azure_post_json(config, &path, json!({ "query": wiql }))?;
+    let response = azure_post_query(config, &path, json!({ "query": wiql }))?;
     let relations = response
         .value
         .get("workItems")
@@ -1537,35 +1572,53 @@ fn basic_auth(token: &str) -> String {
 }
 
 fn azure_get(config: &AzureDevOpsConfig, path: &str) -> Result<AzureResponse, String> {
+    read_azure_response(azure_send_get(config, path))
+}
+
+#[allow(clippy::result_large_err)]
+fn azure_send_get(config: &AzureDevOpsConfig, path: &str) -> Result<ureq::Response, ureq::Error> {
     let url = format!("{}{}", config.url.trim_end_matches('/'), path);
-    let agent = azure_agent();
-    read_azure_response(
+    HTTP.read(&[&config.url, &config.token], Body::Empty, |agent| {
         agent
             .get(&url)
             .set("Authorization", &basic_auth(&config.token))
             .set("Accept", "application/json")
             .set("User-Agent", USER_AGENT)
-            .call(),
-    )
+    })
 }
 
+/// Post a comment, or anything else that changes something.
 fn azure_post_json(
     config: &AzureDevOpsConfig,
     path: &str,
     body: Value,
 ) -> Result<AzureResponse, String> {
-    let url = format!("{}{}", config.url.trim_end_matches('/'), path);
     let payload = serde_json::to_string(&body).map_err(|error| error.to_string())?;
-    let agent = azure_agent();
-    read_azure_response(
-        agent
-            .post(&url)
-            .set("Authorization", &basic_auth(&config.token))
-            .set("Accept", "application/json")
-            .set("Content-Type", "application/json")
-            .set("User-Agent", USER_AGENT)
-            .send_string(&payload),
-    )
+    read_azure_response(HTTP.write(Body::Json(&payload), |agent| {
+        azure_post(agent, config, path)
+    }))
+}
+
+/// Run a query that Azure DevOps takes as a POST. It changes nothing.
+fn azure_post_query(
+    config: &AzureDevOpsConfig,
+    path: &str,
+    body: Value,
+) -> Result<AzureResponse, String> {
+    let payload = serde_json::to_string(&body).map_err(|error| error.to_string())?;
+    read_azure_response(HTTP.read(
+        &[&config.url, &config.token],
+        Body::Json(&payload),
+        |agent| azure_post(agent, config, path),
+    ))
+}
+
+fn azure_post(agent: &ureq::Agent, config: &AzureDevOpsConfig, path: &str) -> ureq::Request {
+    agent
+        .post(&format!("{}{}", config.url.trim_end_matches('/'), path))
+        .set("Authorization", &basic_auth(&config.token))
+        .set("Accept", "application/json")
+        .set("User-Agent", USER_AGENT)
 }
 
 fn azure_current_user_id(config: &AzureDevOpsConfig) -> Result<String, String> {
@@ -1591,13 +1644,6 @@ fn azure_current_user_id(config: &AzureDevOpsConfig) -> Result<String, String> {
     Ok(id)
 }
 
-fn azure_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout(HTTP_TIMEOUT)
-        .redirects(0)
-        .build()
-}
-
 fn read_azure_response(
     result: Result<ureq::Response, ureq::Error>,
 ) -> Result<AzureResponse, String> {
@@ -1614,15 +1660,8 @@ fn read_azure_response(
 
 /// Raw-bytes variant for file content, which is not necessarily UTF-8 JSON.
 fn azure_get_bytes(config: &AzureDevOpsConfig, path: &str) -> Result<(Vec<u8>, bool), String> {
-    let url = format!("{}{}", config.url.trim_end_matches('/'), path);
-    let agent = azure_agent();
     let (bytes, status, truncated) = read_azure_bytes(
-        agent
-            .get(&url)
-            .set("Authorization", &basic_auth(&config.token))
-            .set("Accept", "application/json")
-            .set("User-Agent", USER_AGENT)
-            .call(),
+        azure_send_get(config, path),
         // One byte past the cap is enough to flag the content as too large
         // without buffering an unbounded blob.
         Some(MAX_DIFF_FILE_BYTES),
@@ -2040,4 +2079,81 @@ fn expand_home(input: &str) -> PathBuf {
             .join(rest);
     }
     PathBuf::from(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn pr_item(number: i64, state: &str, updated_at: &str) -> AzureDevOpsWorkItem {
+        AzureDevOpsWorkItem {
+            kind: "pr".into(),
+            number,
+            title: format!("PR #{number}"),
+            url: format!("https://dev.azure.com/org/proj/_git/repo/pullrequest/{number}"),
+            state: state.into(),
+            updated_at: updated_at.into(),
+            labels: vec![],
+            assignees: vec![],
+            draft: false,
+            repo: "proj/repo".into(),
+            attention_reason: String::new(),
+        }
+    }
+
+    #[test]
+    fn azure_list_prs_all_fetches_statuses_concurrently_and_sorts_deterministically() {
+        let active = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let items = azure_list_prs_all_with(3, |status, fetch_limit| {
+            assert_eq!(fetch_limit, 6);
+            let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(now, Ordering::SeqCst);
+            std::thread::sleep(std::time::Duration::from_millis(35));
+            active.fetch_sub(1, Ordering::SeqCst);
+            Ok(match status {
+                "active" => vec![
+                    pr_item(1, "open", "2026-10-21T10:00:00Z"),
+                    pr_item(4, "open", "2026-10-21T13:00:00Z"),
+                ],
+                "completed" => vec![pr_item(2, "merged", "2026-10-21T12:00:00Z")],
+                "abandoned" => vec![pr_item(3, "closed", "2026-10-21T11:00:00Z")],
+                other => panic!("unexpected status {other}"),
+            })
+        })
+        .unwrap();
+        assert!(
+            peak.load(Ordering::SeqCst) >= 2,
+            "expected concurrent PR status fetches, peak was {}",
+            peak.load(Ordering::SeqCst)
+        );
+        assert_eq!(
+            items.iter().map(|i| i.number).collect::<Vec<_>>(),
+            vec![4, 2, 3]
+        );
+    }
+
+    #[test]
+    fn azure_devops_list_work_items_for_repo_rejects_invalid_repo_without_git_lookup() {
+        let dir = tempfile::tempdir().unwrap();
+        write_config(
+            dir.path(),
+            &AzureDevOpsConfig {
+                url: "https://dev.azure.com/myorg".into(),
+                token: "test-token".into(),
+            },
+        )
+        .unwrap();
+        let err = azure_devops_list_work_items_for_repo(
+            dir.path().to_path_buf(),
+            "not-a-valid-repo".into(),
+            "issue".into(),
+            false,
+            "open".into(),
+            Some(10),
+        )
+        .unwrap_err();
+        assert_eq!(err, "Invalid Azure DevOps repository");
+    }
 }

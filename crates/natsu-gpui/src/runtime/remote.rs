@@ -14,6 +14,7 @@ use std::{
 
 fn update(status: impl Into<String>, finished: bool) -> Update {
     Update {
+        checkout_visits: None,
         worktree_cwd: None,
         commands: None,
         provider_turn_id: None,
@@ -32,6 +33,7 @@ fn update(status: impl Into<String>, finished: bool) -> Update {
         metrics: None,
         usage_limit: None,
         background: None,
+        yielded: None,
         approvals: vec![],
         approvals_resolved: vec![],
         approvals_decided: vec![],

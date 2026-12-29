@@ -18,7 +18,7 @@ fn is_http_url(url: &str) -> bool {
 }
 
 use crate::{
-    diff_view::{DiffEvent, DiffView},
+    diff_view::{DiffEvent, DiffView, DraftKey, DraftOwner},
     input::{self, Input},
     popover::AnchorSlot,
     runtime::{Database, locked},
@@ -670,8 +670,16 @@ impl Inbox {
         self.tab = Tab::Summary;
         self.diff = None;
         self.extra_request += 1;
-        self.diff_view
-            .update(cx, |view, cx| view.set_files(vec![], cx));
+        // Queued comments stay with the pull request they were written on:
+        // the comment box they go to next posts in public.
+        let key = self.selected.clone().map(|item| DraftKey {
+            owner: DraftOwner::Inbox(item),
+            source: String::new(),
+        });
+        self.diff_view.update(cx, |view, cx| {
+            view.unload(cx);
+            view.set_draft_key(key, cx);
+        });
         self.checks = None;
         self.extra_loading = false;
         self.extra_error = None;

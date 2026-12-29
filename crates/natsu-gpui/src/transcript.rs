@@ -522,6 +522,19 @@ pub(crate) fn mono_continues(source: &[Row], turn: usize) -> Option<usize> {
             .map_or(0, |i| i + 1),
     )
 }
+/// Whether the tool message starting at `at` is a session milestone
+/// (e.g. `providerHandoff` or `contextCompaction`) rather than a tool step.
+pub(crate) fn is_milestone_row(source: &[Row], at: usize) -> bool {
+    if source.get(at).is_none_or(|r| r.role != "tool") {
+        return false;
+    }
+    let end = (at + 1..source.len())
+        .find(|&i| source[i].first)
+        .unwrap_or(source.len());
+    let text: String = source[at..end].iter().map(|r| r.text.as_str()).collect();
+    serde_json::from_str::<ToolCall>(&text).is_ok_and(|tool| tool.is_milestone())
+}
+
 /// monoWorkStatus: a short status for the turn's latest activity.
 pub(crate) fn mono_work_label(source: &[Row], group: usize) -> String {
     let turn = source[group.min(source.len())..]
@@ -774,10 +787,14 @@ pub(crate) struct TranscriptView {
     /// short of a fast disclosure, so an anchored prompt bounces.
     frame_now: Instant,
     measurements: measurements::Measurements,
+    file_contexts: HashMap<(usize, usize), Arc<crate::file_editor::FileContext>>,
     markdown_cache: markdown::RenderCache,
     messages: Vec<Message>,
     rows: Vec<UiRow>,
     streaming: bool,
+    /// Whether the provider yielded a finished answer while keeping the turn
+    /// open (e.g. waiting on background tasks).
+    yielded: bool,
     perf_scroll: perf_scroll::PerfScroll,
     chat_layout: bool,
     anchor_prompts: bool,
@@ -996,6 +1013,7 @@ impl TranscriptView {
                 text,
                 first: true,
                 sent_at: None,
+                delivered: false,
             }],
             cx,
         );
@@ -1296,6 +1314,10 @@ impl TranscriptView {
         if latest < self.live_start && self.source[..latest].iter().any(Row::is_prompt) {
             return None;
         }
+        let group = self.mono_group_start(latest);
+        if self.yielded {
+            return Some((group, tr("Waiting for background tasks…").into()));
+        }
         let typing = (latest..self.source.len())
             .rev()
             .find(|&at| self.source[at].first)
@@ -1306,7 +1328,6 @@ impl TranscriptView {
                         .any(|row| !row.text.trim().is_empty())
                     && self.mono_prose_hidden(message)
             });
-        let group = self.mono_group_start(latest);
         Some((
             group,
             if typing {
@@ -1943,18 +1964,23 @@ impl TranscriptView {
             .iter()
             .rposition(|r| r.first)
             .unwrap_or(at);
+        if !internal && self.source[start].delivered {
+            return false;
+        }
         let complete = (start + 1..self.source.len()).any(|i| self.source[i].first)
-            || !(self.streaming && start >= self.live_start);
+            || !(self.streaming && !self.yielded && start >= self.live_start);
         if !internal
-            && self.source[turn..start]
-                .iter()
-                .all(|r| !r.first || r.role == "reasoning")
+            && (turn..start).all(|i| {
+                !self.source[i].first
+                    || self.source[i].role == "reasoning"
+                    || is_milestone_row(&self.source, i)
+            })
         {
             return !complete;
         }
         // Starting a request precedes delivery of its prompt. History remains
         // settled during that gap, even though it is still the source's tail.
-        (self.streaming && at >= self.live_start && end == self.source.len())
+        (self.streaming && !self.yielded && at >= self.live_start && end == self.source.len())
             || (self.source.get(end).is_some_and(|row| row.role == "user")
                 && self.mono_next_run_continues(turn, end))
             || self.source[at + 1..end].iter().any(|r| {
@@ -2604,10 +2630,12 @@ impl TranscriptView {
             started_at: Instant::now(),
             frame_now: Instant::now(),
             measurements: Default::default(),
+            file_contexts: Default::default(),
             markdown_cache: Default::default(),
             messages: Vec::new(),
             rows: Vec::new(),
             streaming: false,
+            yielded: false,
             perf_scroll: Default::default(),
             chat_layout: true,
             anchor_prompts: true,
@@ -2768,6 +2796,18 @@ impl TranscriptView {
         cx.notify();
     }
 
+    pub(crate) fn set_yielded(&mut self, yielded: bool, cx: &mut Context<Self>) {
+        if self.yielded == yielded {
+            return;
+        }
+        self.yielded = yielded;
+        if self.mono && self.streaming {
+            self.rebuild(0, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
     pub(crate) fn streaming(&mut self, streaming: bool, cx: &mut Context<Self>) {
         if self.streaming == streaming {
             return;
@@ -2787,6 +2827,7 @@ impl TranscriptView {
             HashSet::new()
         };
         self.streaming = streaming;
+        self.yielded = false;
         if streaming {
             self.active_provider_turn_id = None;
             self.live_start = self.source.len();
@@ -3009,6 +3050,7 @@ impl TranscriptView {
                     .to_string(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             });
         }
         submitted.begin("assistant");
@@ -3027,6 +3069,7 @@ impl TranscriptView {
         self.patch_view(self.base + start, rows, cx);
     }
     fn patch_view(&mut self, start: usize, rows: Vec<Row>, cx: &mut Context<Self>) {
+        self.file_contexts.retain(|&(_, at), _| at <= start);
         if rows.is_empty() {
             return;
         }
@@ -3103,13 +3146,17 @@ impl TranscriptView {
         {
             let provider = self.provider.clone();
             let model = self.model.clone();
-            self.turns
+            let info = self
+                .turns
                 .entry(turn)
                 .or_insert_with(|| natsu_core::agent::TurnInfo {
                     provider,
                     model,
                     ..Default::default()
                 });
+            if info.execution_cwd.is_none() {
+                info.execution_cwd.clone_from(&self.file_link_base);
+            }
         }
         if self.streaming {
             for prompt in known..self.source.len() {
@@ -3130,6 +3177,7 @@ impl TranscriptView {
                             model,
                             provider_turn_id,
                             joined_turn,
+                            execution_cwd: self.file_link_base.clone(),
                             ..Default::default()
                         });
                 }
@@ -4791,6 +4839,7 @@ impl TranscriptView {
     }
     fn code(
         &mut self,
+        context: &crate::file_editor::FileContext,
         fence: Arc<Fence>,
         lines: std::ops::Range<usize>,
         ix: usize,
@@ -4802,14 +4851,10 @@ impl TranscriptView {
         let key = fence.key;
         let code = fence.code.clone();
         let copied = self.copied == Some(key);
-        let file_link = fence.path.as_ref().map(|raw| {
-            let (path, location) = crate::file_editor::file_location(
-                raw,
-                self.file_link_base.as_deref().unwrap_or(""),
-            );
-            let (line, column) = location.unwrap_or((fence.start_line, 1));
-            format!("{path}:{line}:{column}")
-        });
+        let file_link = fence
+            .path
+            .as_ref()
+            .map(|raw| context.link(raw, Some((fence.start_line, 1))));
         div()
             .relative()
             .w_full()
@@ -4877,7 +4922,8 @@ impl TranscriptView {
                                             gpui::MouseButton::Right,
                                             move |event, window, cx| {
                                                 markdown::link_menu(
-                                                    &menu_path,
+                                                    &menu_path.label(),
+                                                    Some(Arc::new(menu_path.clone())),
                                                     event.position,
                                                     window,
                                                     cx,
@@ -5540,10 +5586,11 @@ impl TranscriptView {
                     .into_any_element()
             }
             Body::Markdown(ref md) => {
-                let prepared = self.markdown_cache.get(row.key, md);
+                let context = self.reply_context(message_turn, message_start);
+                let prepared = self.markdown_cache.get_in(row.key, md, context.clone());
                 let md = &prepared.row;
                 let body = if let Part::Code { fence, lines } = &md.part {
-                    self.code(fence.clone(), lines.clone(), ix, cx)
+                    self.code(&context, fence.clone(), lines.clone(), ix, cx)
                 } else if let Part::Visual { id, caption } = &md.part {
                     self.placed_visual(id, caption, cx)
                 } else {
@@ -6270,6 +6317,7 @@ impl Render for TranscriptView {
             .on_mouse_up(gpui::MouseButton::Left, cx.listener(Self::finish_selection))
             .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(Self::finish_selection))
             .role(Role::Log)
+            .aria_live(gpui::Live::Off)
             .aria_label(if self.document {
                 tr("Note body")
             } else {
@@ -6490,6 +6538,7 @@ mod mono_status_tests {
             text: text.into(),
             first: true,
             sent_at: None,
+            delivered: false,
         }
     }
     fn tool(name: &str, input: serde_json::Value) -> Row {
@@ -6573,6 +6622,7 @@ mod scroll_tests {
             text: text.into(),
             first: true,
             sent_at: None,
+            delivered: false,
         }
     }
     fn settle(view: &mut TranscriptView, cx: &mut Context<TranscriptView>) {
@@ -8063,5 +8113,140 @@ mod scroll_tests {
                 assert!(!view.show_jump && view.list.is_following_tail());
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn mono_delivered_prose_and_milestone_opening_stay_visible_and_show_waiting_activity(
+        cx: &mut TestAppContext,
+    ) {
+        let view = cx.new(|_| {
+            let mut view = TranscriptView::new();
+            view.mono_mode("cat", 0xe86b5f, "MonoCat");
+            view
+        });
+        let mut handoff = ToolCall::new("provider-handoff", natsu_core::tool::HANDOFF);
+        handoff.state = ToolState::Completed;
+        let handoff_json = serde_json::to_string(&handoff).unwrap();
+        let grep = serde_json::to_string(&ToolCall {
+            id: "grep-1".into(),
+            name: "Bash".into(),
+            input: r#"{"command":"rg -n needle"}"#.into(),
+            output: String::new(),
+            state: ToolState::Completed,
+            panel: None,
+            display: None,
+        })
+        .unwrap();
+        let read = serde_json::to_string(&ToolCall {
+            id: "read-1".into(),
+            name: "Read".into(),
+            input: r#"{"file_path":"/repo/out.log"}"#.into(),
+            output: String::new(),
+            state: ToolState::Completed,
+            panel: None,
+            display: None,
+        })
+        .unwrap();
+
+        view.update(cx, |view, cx| {
+            view.streaming(true, cx);
+            view.patch(
+                0,
+                vec![
+                    row("user", "Search the repo"),
+                    row("tool", &handoff_json),
+                    row("assistant", "I'll run a background grep."),
+                ],
+                cx,
+            );
+            // Opening sentence is still streaming (no next row yet), so hidden while typing.
+            assert!(view.mono_prose_hidden(2));
+            assert_eq!(view.mono_activity(), Some((1, "Typing…".into())));
+
+            // Once a tool follows, the opening sentence is complete and stays visible
+            // despite the preceding provider-handoff milestone row.
+            view.patch(3, vec![row("tool", &grep)], cx);
+            assert!(
+                !view.mono_prose_hidden(2),
+                "provider-handoff milestone must not break opening-sentence exemption"
+            );
+
+            // Ordinary commentary between tools stays hidden while streaming and after later tools.
+            view.patch(
+                4,
+                vec![row("assistant", "Checking intermediate results.")],
+                cx,
+            );
+            assert!(view.mono_prose_hidden(4));
+            assert_eq!(view.mono_activity(), Some((1, "Typing…".into())));
+            view.patch(5, vec![row("tool", &read)], cx);
+            assert!(view.mono_prose_hidden(4));
+
+            // Provider writes finished answer and yields while background command runs.
+            let mut delivered = row("assistant", "The scan is running in the background.");
+            delivered.delivered = true;
+            view.patch(6, vec![delivered], cx);
+            view.set_yielded(true, cx);
+            assert!(
+                !view.mono_prose_hidden(6),
+                "delivered prose must be visible immediately while waiting on background tasks"
+            );
+            assert_eq!(
+                view.mono_activity(),
+                Some((1, "Waiting for background tasks…".into())),
+                "yielded header must show waiting label instead of Typing…"
+            );
+
+            // Background task completes, Claude wakes up and appends tool + reasoning + follow-up.
+            view.set_yielded(false, cx);
+            view.patch(
+                7,
+                vec![
+                    row("tool", &read),
+                    row("reasoning", "Summarizing output"),
+                    row("assistant", "The background scan found 0 matches."),
+                ],
+                cx,
+            );
+            assert!(
+                !view.mono_prose_hidden(6),
+                "wake-up tool/reasoning rows must not re-hide previously delivered prose"
+            );
+            assert!(
+                view.mono_prose_hidden(4),
+                "non-delivered commentary between tools must remain hidden"
+            );
+            assert!(
+                view.mono_prose_hidden(9),
+                "in-flight follow-up prose stays hidden until delivered or settled"
+            );
+            assert_eq!(view.mono_activity(), Some((1, "Typing…".into())));
+
+            // Turn settles; both delivered reply and final follow-up stay visible.
+            view.streaming(false, cx);
+            assert_eq!(view.mono_activity(), None);
+            assert!(!view.mono_prose_hidden(2));
+            assert!(view.mono_prose_hidden(4));
+            assert!(!view.mono_prose_hidden(6));
+            assert!(!view.mono_prose_hidden(9));
+
+            // Internal mono-system turns still show only their final message even if delivered.
+            let mut internal_first = row("assistant", "Intermediate internal note.");
+            internal_first.delivered = true;
+            view.patch(
+                10,
+                vec![
+                    row("mono-system", "Background job finished"),
+                    internal_first,
+                    row("assistant", "Final internal summary."),
+                ],
+                cx,
+            );
+            assert!(
+                view.mono_prose_hidden(11),
+                "mono-system turns must still show only their final message"
+            );
+            assert!(!view.mono_prose_hidden(12));
+        });
     }
 }

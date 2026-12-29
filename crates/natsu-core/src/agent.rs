@@ -96,6 +96,9 @@ pub struct Settings {
     /// Isolated background text jobs; never persisted as conversation settings.
     #[serde(skip)]
     pub text_only: bool,
+    /// How long such a job may take, when not the default.
+    #[serde(skip)]
+    pub text_limit: Option<std::time::Duration>,
     /// Transport-only context (for example selected MCP servers). The raw user
     /// message remains the transcript and queue label.
     #[serde(skip)]
@@ -160,7 +163,6 @@ pub struct ProviderSwitch {
     pub fast: bool,
     pub service_tier: Option<String>,
     pub thinking: Option<bool>,
-    pub skip_outgoing_recap: bool,
     pub reason: SwitchReason,
     pub account: crate::accounts::Profile,
     pub provider_id: Option<String>,
@@ -174,6 +176,11 @@ pub struct MonoContext {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TurnInfo {
+    /// Execution directory at dispatch. Independent of later session/worktree changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub execution_cwd: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checkouts: Vec<crate::git::inventory::Visit>,
     /// An accepted steer belongs to the provider run that opened this receipt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joined_turn: Option<usize>,

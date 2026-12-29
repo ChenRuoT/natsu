@@ -43,7 +43,10 @@ impl Drop for CheckoutTurn {
     }
 }
 
+mod ownership;
+
 pub(crate) struct Update {
+    pub(crate) checkout_visits: Option<Vec<natsu_core::git::inventory::Visit>>,
     pub(crate) worktree_cwd: Option<String>,
     pub(crate) commands: Option<Vec<provider::NativeCommand>>,
     pub(crate) provider_turn_id: Option<String>,
@@ -64,6 +67,8 @@ pub(crate) struct Update {
     pub(crate) usage_limit: Option<natsu_core::usage::Limit>,
     /// The tasks a yielded turn still waits on, when that changed.
     pub(crate) background: Option<Vec<provider::BackgroundTask>>,
+    /// Whether the provider yielded its answer while keeping the turn open.
+    pub(crate) yielded: Option<bool>,
     pub(crate) approvals: Vec<Approval>,
     pub(crate) approvals_resolved: Vec<String>,
     /// Those of them another device decided on the host: whether it allowed
@@ -182,6 +187,7 @@ fn run_turn_using(
             session,
         }))
     };
+    let mut activity = ownership::Activity::default();
     let result = (|| {
         if let Some(reason) = locked(&store)?.edit_recovery_reason(summary.id)? {
             return Err(reason);
@@ -202,6 +208,14 @@ fn run_turn_using(
         let creating_worktree = settings.new_worktree && settings.worktree_cwd.is_none();
         if !creating_worktree {
             checkout = reserve_checkout(settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd))?;
+        }
+        if !creating_worktree {
+            activity.observe(
+                &store,
+                summary.id,
+                &summary.cwd,
+                settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd),
+            )?;
         }
         transcript = locked(&store)?.load(summary.id)?;
         history_loaded = true;
@@ -253,12 +267,22 @@ fn run_turn_using(
                 ..Default::default()
             });
         info.started_at = info.started_at.or(started_at);
+        info.execution_cwd = (!creating_worktree).then(|| {
+            settings
+                .worktree_cwd
+                .clone()
+                .unwrap_or_else(|| summary.cwd.clone())
+        });
         // The receipt's key follows all continuation rows of the prompt.
         let turn = transcript
             .rows
             .iter()
             .rposition(Row::is_prompt)
             .map_or(0, |at| at + 1);
+        if !creating_worktree {
+            activity.begin(&store, summary.id, start != 0)?;
+        }
+        info.checkouts.clone_from(&activity.visits);
         persistence::save_turn_receipt(&store, summary.id, turn, info.clone())?;
         turn_receipt = Some((turn, info));
         initial_delivery = settings.mono_message_id.clone();
@@ -266,6 +290,7 @@ fn run_turn_using(
             &tx,
             &cancel,
             Update {
+                checkout_visits: Some(activity.visits.clone()),
                 worktree_cwd: None,
                 commands: None,
                 provider_turn_id: None,
@@ -284,6 +309,7 @@ fn run_turn_using(
                 metrics: None,
                 usage_limit: None,
                 background: None,
+                yielded: None,
                 approvals: Vec::new(),
                 approvals_resolved: Vec::new(),
                 approvals_decided: Vec::new(),
@@ -319,10 +345,18 @@ fn run_turn_using(
                 store.save_agent_settings(summary.id, &persisted)?;
             }
             checkout = reserve_checkout(&cwd)?;
+            activity.observe(&store, summary.id, &summary.cwd, &cwd)?;
+            activity.begin(&store, summary.id, start != 0)?;
+            if let Some((turn, info)) = &mut turn_receipt {
+                info.checkouts.clone_from(&activity.visits);
+                info.execution_cwd = Some(cwd.clone());
+                persistence::save_turn_receipt(&store, summary.id, *turn, info.clone())?;
+            }
             publish(
                 &tx,
                 &cancel,
                 Update {
+                    checkout_visits: Some(activity.visits.clone()),
                     worktree_cwd: Some(cwd),
                     commands: None,
                     provider_turn_id: None,
@@ -341,6 +375,7 @@ fn run_turn_using(
                     metrics: None,
                     usage_limit: None,
                     background: None,
+                    yielded: None,
                     approvals: Vec::new(),
                     approvals_resolved: Vec::new(),
                     approvals_decided: Vec::new(),
@@ -353,7 +388,7 @@ fn run_turn_using(
             )?;
         }
         if let Some(source) = settings.pending_provider_switch.take() {
-            // The turn's first step: the outgoing model's recap can take a while.
+            // The turn's first step.
             let mut transfer =
                 natsu_core::tool::ToolCall::new("provider-handoff", natsu_core::tool::HANDOFF);
             let from = if source.model_label.is_empty() {
@@ -370,6 +405,7 @@ fn run_turn_using(
                 &tx,
                 &cancel,
                 Update {
+                    checkout_visits: None,
                     worktree_cwd: None,
                     commands: None,
                     provider_turn_id: None,
@@ -388,6 +424,7 @@ fn run_turn_using(
                     metrics: None,
                     usage_limit: None,
                     background: None,
+                    yielded: None,
                     approvals: Vec::new(),
                     approvals_resolved: Vec::new(),
                     approvals_decided: Vec::new(),
@@ -398,24 +435,19 @@ fn run_turn_using(
                     finished: false,
                 },
             )?;
-            let root = locked(&store)?.data_dir().map(std::path::Path::to_path_buf);
             let source_cwd = settings.worktree_cwd.as_deref().unwrap_or(&summary.cwd);
+            handoff::forget_source(&source, source_cwd);
             // The card above the composer showed what this message carries, so
             // send exactly that, or nothing if the user closed it.
-            let prepared = if let Some(shown) = settings.handoff.clone() {
-                handoff::forget_source(&source, source_cwd);
-                shown
-            } else {
-                handoff::prepare(
-                    summary.id,
-                    &source,
-                    source_cwd,
-                    &user_request,
-                    &transcript.rows[..turn_start],
-                    root,
-                    cancel.clone(),
-                )
-            };
+            let prepared = settings
+                .handoff
+                .clone()
+                .unwrap_or_else(|| natsu_core::agent::Handoff {
+                    from: source.from.clone(),
+                    brief: natsu_core::response::handoff(&transcript.rows[..turn_start]),
+                    reason: source.reason,
+                    ..Default::default()
+                });
             transfer.state = if cancel.load(Ordering::Relaxed) {
                 natsu_core::tool::ToolState::Cancelled
             } else {
@@ -439,6 +471,7 @@ fn run_turn_using(
                 &tx,
                 &cancel,
                 Update {
+                    checkout_visits: None,
                     worktree_cwd: None,
                     commands: None,
                     provider_turn_id: None,
@@ -457,6 +490,7 @@ fn run_turn_using(
                     metrics: None,
                     usage_limit: None,
                     background: None,
+                    yielded: None,
                     approvals: Vec::new(),
                     approvals_resolved: Vec::new(),
                     approvals_decided: Vec::new(),
@@ -555,7 +589,11 @@ fn run_turn_using(
             // Capture errors are persisted and shown in the review.
             let _ = cp_store.exclusive(|cp_store| {
                 // An interrupted turn continues with this session's edit evidence.
-                cp_store.capture(&session, cwd, &edited_paths(&transcript.rows[..turn_start]))?;
+                cp_store.capture(
+                    &session,
+                    cwd,
+                    &edited_paths(&transcript.rows[..turn_start], &settings.turns, None),
+                )?;
                 cp_store.begin_turn(&session, cwd, &id)
             });
             if let Some((turn, info)) = &mut turn_receipt {
@@ -660,6 +698,7 @@ fn run_turn_using(
                 let mut context_changed = false;
                 let mut metrics = None;
                 let mut background = None;
+                let mut yielded = None;
                 let mut approvals = Vec::new();
                 let mut approvals_resolved = Vec::new();
                 let mut questions = Vec::new();
@@ -668,6 +707,7 @@ fn run_turn_using(
                 let mut turn_ready = false;
                 let mut follow_up_delivered = Vec::new();
                 let mut follow_up_errors = Vec::new();
+                let mut refresh_checkouts = false;
                 let mut boundary = false;
                 let mut commands = None;
                 let mut provider_turn_id = None;
@@ -720,7 +760,9 @@ fn run_turn_using(
                                 // A steer keeps its send time and model identity,
                                 // while timing/metrics belong to the original run.
                                 let steer = natsu_core::agent::TurnInfo {
+                                    checkouts: activity.visits.clone(),
                                     joined_turn: Some(*root_turn),
+                                    execution_cwd: root.execution_cwd.clone(),
                                     provider: root.provider.clone(),
                                     model: root.model.clone(),
                                     model_id: root.model_id.clone(),
@@ -764,6 +806,7 @@ fn run_turn_using(
                             pending.changed(at);
                         }
                         Event::Tool(tool) => {
+                            refresh_checkouts |= activity.tool(&store, summary.id, &tool)?;
                             if tool.is_compaction() {
                                 status = if tool.state == natsu_core::tool::ToolState::Running {
                                     "Compacting context…"
@@ -897,8 +940,32 @@ fn run_turn_using(
                         }
                         Event::Status(text) => status = text,
                         Event::Background(tasks) => background = Some(tasks),
+                        Event::Yielded(waiting) => {
+                            yielded = Some(waiting);
+                            if waiting {
+                                let turn = transcript
+                                    .rows
+                                    .iter()
+                                    .rposition(Row::is_prompt)
+                                    .map_or(0, |prompt| prompt + 1);
+                                if let Some(at) = (turn..transcript.rows.len())
+                                    .rev()
+                                    .find(|&i| transcript.rows[i].first)
+                                    && transcript.rows[at].role == "assistant"
+                                    && transcript.rows[at..]
+                                        .iter()
+                                        .any(|r| !r.text.trim().is_empty())
+                                {
+                                    transcript.rows[at].delivered = true;
+                                    start = start.min(at);
+                                    pending.changed(at);
+                                    boundary = true;
+                                }
+                            }
+                        }
                         Event::UsageLimited(limit) => usage_limit = Some(limit),
                         Event::Done => {
+                            yielded = Some(false);
                             status = "Ready".into();
                             boundary = true;
                         }
@@ -915,13 +982,21 @@ fn run_turn_using(
                 }
                 let now = std::time::Instant::now();
                 let publication_result = (|| {
-                    if pending.due(boundary, now) {
+                    let new_visit = turn_receipt
+                        .as_ref()
+                        .is_some_and(|(_, info)| info.checkouts.len() != activity.visits.len());
+                    if pending.due(boundary || new_visit, now) {
                         pending.flush(&store, summary.id, &transcript, &context, now)?;
+                    }
+                    if new_visit && let Some((turn, info)) = &mut turn_receipt {
+                        info.checkouts.clone_from(&activity.visits);
+                        persistence::save_turn_receipt(&store, summary.id, *turn, info.clone())?;
                     }
                     publish(
                         &tx,
                         &cancel,
                         Update {
+                            checkout_visits: refresh_checkouts.then(|| activity.visits.clone()),
                             worktree_cwd: None,
                             commands,
                             provider_turn_id,
@@ -940,6 +1015,7 @@ fn run_turn_using(
                             metrics,
                             usage_limit: None,
                             background,
+                            yielded,
                             approvals,
                             approvals_resolved,
                             approvals_decided: Vec::new(),
@@ -1045,7 +1121,15 @@ fn run_turn_using(
         // The provider has exited, so this snapshot is the turn's settled result.
         let session = summary.id.to_string();
         let _ = store.exclusive(|store| {
-            store.capture(&session, cwd, &edited_paths(&transcript.rows[turn_start..]))?;
+            store.capture(
+                &session,
+                cwd,
+                &edited_paths(
+                    &transcript.rows[turn_start..],
+                    &Default::default(),
+                    Some(cwd),
+                ),
+            )?;
             store.finish_turn(&session, cwd, id)
         });
     }
@@ -1104,6 +1188,7 @@ fn run_turn_using(
     // its window has closed or the provider was cancelled.
     let mut settled_metrics = None;
     if let Some((turn, mut info)) = turn_receipt {
+        info.checkouts.clone_from(&activity.visits);
         let completed = natsu_core::time::now_ms();
         info.duration_ms = info.started_at.map_or(0, |at| completed.saturating_sub(at));
         info.duration_known = true;
@@ -1138,6 +1223,7 @@ fn run_turn_using(
     // Final status must still arrive after cancellation. Dropping a window closes
     // the receiver, so the worker never keeps a closed viewport alive.
     let _ = tx.send_blocking(Update {
+        checkout_visits: Some(activity.visits.clone()),
         // A stop can make the UI skip intermediate updates. Keep the created
         // checkout in the final receipt so the next Send cannot create it twice.
         worktree_cwd: created_worktree,
@@ -1158,6 +1244,7 @@ fn run_turn_using(
         metrics: settled_metrics,
         usage_limit: if cancelled { None } else { usage_limit },
         background: None,
+        yielded: Some(false),
         approvals: Vec::new(),
         approvals_resolved: Vec::new(),
         approvals_decided: Vec::new(),
@@ -1170,9 +1257,24 @@ fn run_turn_using(
 }
 
 /// checkpointEdits.ts's sessionEditPaths: files named by successful edit tools.
-pub(crate) fn edited_paths(rows: &[Row]) -> Vec<String> {
+pub(crate) fn edited_paths(
+    rows: &[Row],
+    turns: &std::collections::HashMap<usize, natsu_core::agent::TurnInfo>,
+    live: Option<&str>,
+) -> Vec<String> {
     let mut paths = Vec::new();
-    for row in rows.iter().filter(|r| r.role == "tool") {
+    let mut cwd = live;
+    for (ix, row) in rows.iter().enumerate() {
+        if row.is_prompt() {
+            cwd = live.or_else(|| {
+                turns
+                    .get(&(ix + 1))
+                    .and_then(|t| t.execution_cwd.as_deref())
+            });
+        }
+        if row.role != "tool" {
+            continue;
+        }
         let Ok(tool) = serde_json::from_str::<natsu_core::tool::ToolCall>(&row.text) else {
             continue;
         };
@@ -1196,6 +1298,8 @@ pub(crate) fn edited_paths(rows: &[Row]) -> Vec<String> {
                 .into_iter()
                 .flatten()
                 .filter_map(|path| path.as_str());
+            let op = crate::file_editor::FileContext::new(cwd.unwrap_or(""))
+                .operation(&shown.directories);
             for path in shown
                 .file_path
                 .as_deref()
@@ -1203,7 +1307,20 @@ pub(crate) fn edited_paths(rows: &[Row]) -> Vec<String> {
                 .chain(many)
                 .chain(desktop_paths)
             {
-                if !path.is_empty() && !paths.iter().any(|p| p == path) {
+                // Keep checkpoint and session Git filtering scoped to their
+                // own checkout. Never rebase another checkout's edit into it.
+                let link = op.link(path, None);
+                if let Some(target) = link.single() {
+                    if !paths.contains(&target.path) {
+                        paths.push(target.path.clone());
+                    }
+                } else if link.choices.is_empty()
+                    && cwd.is_none()
+                    && shown.directories.is_empty()
+                    && !path.is_empty()
+                    && !paths.iter().any(|p| p == path)
+                {
+                    // Older transcripts have only session-relative file names.
                     paths.push(path.to_owned());
                 }
             }
@@ -1239,6 +1356,7 @@ mod edited_paths_tests {
                 text: serde_json::to_string(&tool).unwrap(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             }
         };
         let rows = vec![
@@ -1267,6 +1385,7 @@ mod edited_paths_tests {
                 text: "A plain question".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             row(
                 "fileChange",
@@ -1274,6 +1393,27 @@ mod edited_paths_tests {
                 json!({"path":"/repo/a.rs", "paths":["/repo/a.rs", "relative.rs"]}),
             ),
         ];
-        assert_eq!(edited_paths(&rows), ["/repo/a.rs", "relative.rs"]);
+        let paths = edited_paths(&rows, &Default::default(), None);
+        assert_eq!(
+            paths
+                .iter()
+                .map(|p| p.replace('\\', "/"))
+                .collect::<Vec<_>>(),
+            ["/repo/a.rs", "relative.rs"]
+        );
+        let mut rows = rows;
+        rows.push(row(
+            "Edit",
+            ToolState::Completed,
+            json!({"file_path":"relative.rs","workdir":"/other"}),
+        ));
+        let paths = edited_paths(&rows, &Default::default(), Some("/repo"));
+        assert_eq!(
+            paths
+                .iter()
+                .map(|p| p.replace('\\', "/"))
+                .collect::<Vec<_>>(),
+            ["/repo/a.rs", "/repo/relative.rs", "/other/relative.rs"]
+        );
     }
 }

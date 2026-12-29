@@ -206,6 +206,21 @@ pub fn bind(cx: &mut App) {
     ]);
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum LocalizedText {
+    Key(&'static str),
+    Custom(SharedString),
+}
+
+impl LocalizedText {
+    fn resolve(&self) -> SharedString {
+        match self {
+            Self::Key(key) => tr(key).into(),
+            Self::Custom(text) => text.clone(),
+        }
+    }
+}
+
 pub struct Input {
     context_menu: Option<context_menu::EditingMenu>,
     code: Option<code::Code>,
@@ -216,9 +231,9 @@ pub struct Input {
     secret: bool,
     max_chars: Option<usize>,
     centered: bool,
-    placeholder: SharedString,
+    placeholder: LocalizedText,
     placeholder_alpha: Option<f32>,
-    label: SharedString,
+    label: LocalizedText,
     font_size: f32,
     line_height: f32,
     min_height: f32,
@@ -274,9 +289,9 @@ impl Input {
             secret: false,
             max_chars: None,
             centered: false,
-            placeholder: tr("Ask, build, or describe a change…").into(),
+            placeholder: LocalizedText::Key("Ask, build, or describe a change…"),
             placeholder_alpha: None,
-            label: tr("Message composer").into(),
+            label: LocalizedText::Key("Message composer"),
             font_size: FONT_SIZE,
             line_height: LINE_HEIGHT,
             min_height: MIN_HEIGHT,
@@ -307,12 +322,15 @@ impl Input {
         let mut input = Self::new(cx);
         input.height = 20.;
         input.single_line = true;
-        input.placeholder = tr("Search").into();
-        input.label = tr("Search sessions").into();
+        input.placeholder = LocalizedText::Key("Search");
+        input.label = LocalizedText::Key("Search sessions");
         input
     }
-    pub(crate) fn placeholder(&self) -> &SharedString {
-        &self.placeholder
+    pub(crate) fn placeholder(&self) -> SharedString {
+        self.placeholder.resolve()
+    }
+    pub(crate) fn label(&self) -> SharedString {
+        self.label.resolve()
     }
     /// A one-line field inside a popover, such as a picker's search box.
     /// Only `placeholder_color`'s alpha is kept; its ink follows the theme.
@@ -323,10 +341,25 @@ impl Input {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut input = Self::search(cx);
-        input.label = label.into();
-        input.placeholder = placeholder.into();
+        input.label = LocalizedText::Custom(label.into());
+        input.placeholder = LocalizedText::Custom(placeholder.into());
         input.placeholder_alpha = Some(placeholder_color.a);
         // Picker search fields are `text-[13px]`.
+        input.font_size = 13.;
+        input
+    }
+    /// Like [`Self::field`], but keeps the English keys so language switches
+    /// update the label and placeholder without recreating the field.
+    pub fn localized_field(
+        label_key: &'static str,
+        placeholder_key: &'static str,
+        placeholder_color: Hsla,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut input = Self::search(cx);
+        input.label = LocalizedText::Key(label_key);
+        input.placeholder = LocalizedText::Key(placeholder_key);
+        input.placeholder_alpha = Some(placeholder_color.a);
         input.font_size = 13.;
         input
     }
@@ -337,8 +370,8 @@ impl Input {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut input = Self::search(cx);
-        input.label = label.into();
-        input.placeholder = placeholder.into();
+        input.label = LocalizedText::Custom(label.into());
+        input.placeholder = LocalizedText::Custom(placeholder.into());
         input.placeholder_alpha = Some(0.38);
         input.font_size = 17.;
         input.line_height = 24.;
@@ -349,7 +382,7 @@ impl Input {
     /// textarea growing to `max-h-40` less its `py-1`.
     pub fn commit_message(cx: &mut Context<Self>) -> Self {
         let mut input = Self::new(cx);
-        input.label = tr("Commit message").into();
+        input.label = LocalizedText::Key("Commit message");
         input.font_size = 13.;
         input.line_height = 20.;
         input.height = 20.;
@@ -361,9 +394,9 @@ impl Input {
     }
     pub(crate) fn multiline_field(label: &str, placeholder: &str, cx: &mut Context<Self>) -> Self {
         let mut input = Self::commit_message(cx);
-        input.label = label.to_owned().into();
+        input.label = LocalizedText::Custom(label.to_owned().into());
         input.font_size = 12.;
-        input.placeholder = placeholder.to_owned().into();
+        input.placeholder = LocalizedText::Custom(placeholder.to_owned().into());
         input.height = 124.;
         input.min_height = 124.;
         input.max_height = 124.;
@@ -372,8 +405,8 @@ impl Input {
     /// An action's shell command: three rows growing to six.
     pub(crate) fn action_command(cx: &mut Context<Self>) -> Self {
         let mut input = Self::commit_message(cx);
-        input.label = tr("Command").into();
-        input.placeholder = "bun test".into();
+        input.label = LocalizedText::Key("Command");
+        input.placeholder = LocalizedText::Custom("bun test".into());
         input.height = 60.;
         input.min_height = 60.;
         input.max_height = 120.;
@@ -382,13 +415,12 @@ impl Input {
     /// InboxComments' two-row textarea grows within the discussion page.
     pub(crate) fn inbox_comment(cx: &mut Context<Self>) -> Self {
         let mut input = Self::commit_message(cx);
-        input.label = tr("Comment").into();
-        input.placeholder = if cfg!(target_os = "macos") {
-            tr("Leave a comment (⌘↩)")
+        input.label = LocalizedText::Key("Comment");
+        input.placeholder = LocalizedText::Key(if cfg!(target_os = "macos") {
+            "Leave a comment (⌘↩)"
         } else {
-            tr("Leave a comment (Ctrl+Enter)")
-        }
-        .into();
+            "Leave a comment (Ctrl+Enter)"
+        });
         input.height = 40.;
         input.min_height = 40.;
         input.max_height = 144.;
@@ -397,8 +429,9 @@ impl Input {
     /// AutomationEditor uses a proportional, naturally growing prompt field.
     pub(crate) fn automation_instructions(cx: &mut Context<Self>) -> Self {
         let mut input = Self::commit_message(cx);
-        input.label = tr("Instructions").into();
-        input.placeholder = tr("Tell the agent what to do when this automation runs…").into();
+        input.label = LocalizedText::Key("Instructions");
+        input.placeholder =
+            LocalizedText::Key("Tell the agent what to do when this automation runs…");
         input.font_size = 14.;
         input.line_height = 22.;
         input.height = 88.;
@@ -409,8 +442,8 @@ impl Input {
     }
     pub(crate) fn automation_name(cx: &mut Context<Self>) -> Self {
         let mut input = Self::search(cx);
-        input.label = tr("Automation name").into();
-        input.placeholder = tr("Untitled").into();
+        input.label = LocalizedText::Key("Automation name");
+        input.placeholder = LocalizedText::Key("Untitled");
         input.font_size = 20.;
         input.line_height = 25.;
         input.height = 25.;
@@ -428,8 +461,9 @@ impl Input {
         if self.min_height != LINE_HEIGHT {
             self.height = LINE_HEIGHT;
         }
-        self.label = tr_fmt("Message {name}", &[("name", &name)]).into();
-        self.placeholder = self.label.clone();
+        let text: SharedString = tr_fmt("Message {name}", &[("name", &name)]).into();
+        self.label = LocalizedText::Custom(text.clone());
+        self.placeholder = LocalizedText::Custom(text);
         self.font_size = 13.;
         self.line_height = LINE_HEIGHT;
         self.min_height = LINE_HEIGHT;
@@ -440,9 +474,10 @@ impl Input {
     /// NewHabitPage's three-row AutoTextarea, capped like React's AutoTextarea.
     pub(crate) fn habit_instructions(cx: &mut Context<Self>) -> Self {
         let mut input = Self::commit_message(cx);
-        input.label = tr("What it does").into();
-        input.placeholder =
-            tr("What it should do on each run, and when it's worth telling you about.").into();
+        input.label = LocalizedText::Key("What it does");
+        input.placeholder = LocalizedText::Key(
+            "What it should do on each run, and when it's worth telling you about.",
+        );
         input.font_size = 12.;
         input.line_height = 20.;
         input.height = 60.;
@@ -453,7 +488,7 @@ impl Input {
     }
     pub(crate) fn markdown_editor(label: &str, cx: &mut Context<Self>) -> Self {
         let mut input = Self::commit_message(cx);
-        input.label = label.to_string().into();
+        input.label = LocalizedText::Custom(label.to_string().into());
         input.min_height = 120.;
         input.max_height = 2000.;
         input.height = 120.;
@@ -464,7 +499,7 @@ impl Input {
         text: impl Into<SharedString>,
         cx: &mut Context<Self>,
     ) {
-        let text = text.into();
+        let text = LocalizedText::Custom(text.into());
         if self.placeholder != text {
             self.placeholder = text;
             cx.notify();
@@ -497,7 +532,7 @@ impl Input {
     }
     pub(crate) fn memory_fact(label: &str, cx: &mut Context<Self>) -> Self {
         let mut input = Self::commit_message(cx);
-        input.label = label.to_string().into();
+        input.label = LocalizedText::Custom(label.to_string().into());
         input.font_size = 12.;
         input.line_height = 18.;
         input.min_height = 18.;
@@ -1896,7 +1931,7 @@ impl Render for Input {
             } else {
                 Role::MultilineTextInput
             })
-            .aria_label(self.label.clone())
+            .aria_label(self.label())
             .aria_value(if self.secret {
                 "*".repeat(self.content.chars().count()).into()
             } else {
@@ -2580,5 +2615,67 @@ mod native_input_tests {
                 assert_eq!(input.take(cx).as_deref(), Some("line one\nline two"));
             })
             .unwrap();
+    }
+    #[gpui::test]
+    fn default_placeholders_and_labels_follow_locale_changes_without_overwriting_custom_text(
+        cx: &mut TestAppContext,
+    ) {
+        struct LocaleGuard(natsu_core::i18n::Locale);
+        impl Drop for LocaleGuard {
+            fn drop(&mut self) {
+                natsu_core::i18n::set_locale(self.0);
+            }
+        }
+        let _guard = LocaleGuard(natsu_core::i18n::locale());
+        natsu_core::i18n::set_locale(natsu_core::i18n::Locale::En);
+
+        let composer = cx.new(Input::new);
+        let search = cx.new(Input::search);
+        let localized_search = cx.new(|cx| {
+            Input::localized_field(
+                "Search conversations",
+                "Search conversations...",
+                gpui::black(),
+                cx,
+            )
+        });
+        let custom_field = cx.new(|cx| Input::field("Custom", "0.2", gpui::black(), cx));
+
+        cx.read(|cx| {
+            assert_eq!(
+                composer.read(cx).placeholder().as_ref(),
+                "Ask, build, or describe a change…"
+            );
+            assert_eq!(composer.read(cx).label().as_ref(), "Message composer");
+            assert_eq!(search.read(cx).placeholder().as_ref(), "Search");
+            assert_eq!(
+                localized_search.read(cx).placeholder().as_ref(),
+                "Search conversations..."
+            );
+            assert_eq!(custom_field.read(cx).placeholder().as_ref(), "0.2");
+        });
+
+        natsu_core::i18n::set_locale(natsu_core::i18n::Locale::ZhCn);
+        cx.read(|cx| {
+            assert_eq!(
+                composer.read(cx).placeholder().as_ref(),
+                tr("Ask, build, or describe a change…")
+            );
+            assert_eq!(composer.read(cx).label().as_ref(), tr("Message composer"));
+            assert_eq!(search.read(cx).placeholder().as_ref(), tr("Search"));
+            assert_eq!(
+                localized_search.read(cx).placeholder().as_ref(),
+                tr("Search conversations...")
+            );
+            assert_eq!(custom_field.read(cx).placeholder().as_ref(), "0.2");
+            assert_eq!(custom_field.read(cx).label().as_ref(), "Custom");
+        });
+
+        composer.update(cx, |input, cx| input.set_placeholder("Custom override", cx));
+        natsu_core::i18n::set_locale(natsu_core::i18n::Locale::En);
+        cx.read(|cx| {
+            assert_eq!(composer.read(cx).placeholder().as_ref(), "Custom override");
+            assert_eq!(composer.read(cx).label().as_ref(), "Message composer");
+        });
     }
 }

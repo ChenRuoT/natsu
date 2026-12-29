@@ -31,19 +31,22 @@ pub struct Note {
     pub source_cwd: String,
 }
 pub use crate::time::now_ms;
+fn clock_in<Tz: chrono::TimeZone>(epoch_ms: u64, tz: &Tz) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    i64::try_from(epoch_ms)
+        .ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map(|dt| dt.with_timezone(tz).format("%H:%M").to_string())
+        .unwrap_or_else(|| {
+            let minutes = epoch_ms / 60_000;
+            format!("{:02}:{:02}", (minutes / 60) % 24, minutes % 60)
+        })
+}
+
 pub fn local_clock(epoch_ms: u64) -> String {
-    #[cfg(unix)]
-    {
-        let time = (epoch_ms / 1000) as libc::time_t;
-        let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
-        // localtime_r writes the caller-owned buffer and doesn't share tm storage.
-        if !unsafe { libc::localtime_r(&time, local.as_mut_ptr()) }.is_null() {
-            let local = unsafe { local.assume_init() };
-            return format!("{:02}:{:02}", local.tm_hour, local.tm_min);
-        }
-    }
-    let minutes = epoch_ms / 60_000;
-    format!("{:02}:{:02}", (minutes / 60) % 24, minutes % 60)
+    clock_in(epoch_ms, &chrono::Local)
 }
 pub fn limit(text: &str, count: usize) -> String {
     if text.chars().count() <= count {
@@ -333,20 +336,25 @@ pub fn handoff(rows: &[Row]) -> String {
 /// [`handoff`] for a chat of which `rows` are only the newest turns. `edited`
 /// holds every file the whole chat edited, as full paths.
 pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
-    let mut users = Vec::new();
-    let mut assistants = Vec::new();
+    let mut users: Vec<String> = Vec::new();
+    // Each reply with the turn it belongs to and whether it was delivered
+    // while that turn stayed open.
+    let mut assistants: Vec<(usize, bool, String)> = Vec::new();
     let mut current_role: Option<&str> = None;
     let mut current_text = String::new();
+    let mut delivered = false;
     let flush = |role: Option<&str>,
                  text: &mut String,
+                 delivered: bool,
                  users: &mut Vec<String>,
-                 assistants: &mut Vec<String>| {
+                 assistants: &mut Vec<(usize, bool, String)>| {
         let trimmed = text.trim();
         if !trimmed.is_empty() {
             match role {
                 Some("user") => users.push(trimmed.to_owned()),
                 Some("assistant") if !is_handoff_error_text(trimmed) => {
-                    assistants.push(without_quota_notice(trimmed).to_owned());
+                    let reply = without_quota_notice(trimmed).to_owned();
+                    assistants.push((users.len(), delivered, reply));
                 }
                 _ => {}
             }
@@ -357,18 +365,48 @@ pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
         let role = row.role.as_str();
         if matches!(role, "user" | "assistant") {
             if current_role != Some(role) || row.first {
-                flush(current_role, &mut current_text, &mut users, &mut assistants);
+                flush(
+                    current_role,
+                    &mut current_text,
+                    delivered,
+                    &mut users,
+                    &mut assistants,
+                );
                 current_role = Some(role);
+                delivered = row.delivered;
             }
             current_text.push_str(&row.text);
         } else {
-            flush(current_role, &mut current_text, &mut users, &mut assistants);
+            flush(
+                current_role,
+                &mut current_text,
+                delivered,
+                &mut users,
+                &mut assistants,
+            );
             current_role = None;
         }
     }
-    flush(current_role, &mut current_text, &mut users, &mut assistants);
+    flush(
+        current_role,
+        &mut current_text,
+        delivered,
+        &mut users,
+        &mut assistants,
+    );
 
-    let report = assistants.pop().unwrap_or_default();
+    // The last reply, after the answer it may only be adding to: one the user
+    // already got while background tasks kept the turn open.
+    let mut reports = Vec::new();
+    if let Some((turn, _, last)) = assistants.pop() {
+        reports.extend(
+            assistants
+                .into_iter()
+                .rfind(|(at, delivered, _)| *at == turn && *delivered)
+                .map(|(_, _, answer)| answer),
+        );
+        reports.push(last);
+    }
     let mut files = edited_files(rows);
     let listed: Vec<_> = files.iter().map(|file| file.replace('\\', "/")).collect();
     files.extend(
@@ -399,8 +437,8 @@ pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
                 .join("\n")
         ));
     }
-    if !report.is_empty() {
-        sections.push(format!("Assistant: {}", limit(&report, 500)));
+    for report in reports.iter().filter(|report| !report.is_empty()) {
+        sections.push(format!("Assistant: {}", limit(report, 500)));
     }
     if !files.is_empty() {
         sections.push(format!(
@@ -413,28 +451,6 @@ pub fn handoff_with(rows: &[Row], edited: &[String]) -> String {
         ));
     }
     limit(&strip_goal_sections(&sections.join("\n\n")), 1800)
-}
-
-pub fn outgoing_handoff_prompt(user_request: &str) -> String {
-    let request = user_request.trim();
-    let request = if request.is_empty() {
-        "(no text)"
-    } else {
-        request
-    };
-    format!(
-        "The user is switching to another coding agent. Their new message will be sent separately — do not repeat it, and do not add a Goal heading.\n\n<user_request>\n{}\n</user_request>\n\nWrite a short recap of this conversation so the next agent can continue. Under 120 words. Plain markdown. No title card. No greeting. Do not paste the whole transcript.\n\nRules:\n- Use only this conversation.\n- Do not run git, do not inspect the working tree, do not read files, do not call tools.\n- Mention files only if this chat edited them.\n- If the chat was a greeting or has no task yet, say that in one sentence. Do not invent work from uncommitted repo files.\n\nInclude only sections that have session-specific content:\n- Session so far (a few bullets, not a transcript)\n- Files edited in this session\n- Suggested next step",
-        limit(request, 1500)
-    )
-}
-
-pub fn choose_handoff_brief(agent: &str, rows: &[Row]) -> String {
-    let agent = strip_goal_sections(agent);
-    if agent.chars().count() >= 40 && !is_handoff_error_text(&agent) {
-        limit(&agent, 1800)
-    } else {
-        handoff(rows)
-    }
 }
 
 pub fn wrap_handoff_prompt(
@@ -867,36 +883,42 @@ mod tests {
                 text: "Check the footer".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "I’ll inspect ".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "the footer.".into(),
                 first: false,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "reasoning".into(),
                 text: "Private reasoning".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "tool".into(),
                 text: "Tool output".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "**The footer is ready.**\n\n```rust\nlet ready = true;\n```".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
         ];
         assert_eq!(
@@ -914,6 +936,7 @@ mod tests {
             text: serde_json::to_string(&edit).unwrap(),
             first: true,
             sent_at: None,
+            delivered: false,
         }];
         let recap = handoff_with(
             &edited,
@@ -937,36 +960,42 @@ mod tests {
                 text: "Refactor the parser module".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "tool".into(),
                 text: serde_json::to_string(&edit).unwrap(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "Updated src/parser.rs to stream tokens cleanly.".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "system".into(),
                 text: "Switched account".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "error".into(),
                 text: "transport error (ResourceExhausted, HTTP 429)".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
             Row {
                 role: "assistant".into(),
                 text: "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h36m24s.".into(),
                 first: true,
                 sent_at: None,
+                delivered: false,
             },
         ];
         let brief = handoff(&transcript);
@@ -983,17 +1012,6 @@ mod tests {
         assert!(!brief.contains("ResourceExhausted"), "{brief}");
         assert!(!brief.contains("Switched account"), "{brief}");
         assert!(brief.chars().count() <= 1800);
-
-        // choose_handoff_brief rejects an outgoing quota error line and falls back to local synthesis.
-        let chosen = choose_handoff_brief(
-            "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h46m0s.",
-            &transcript,
-        );
-        assert!(
-            chosen.contains("Updated src/parser.rs to stream tokens cleanly."),
-            "{chosen}"
-        );
-        assert!(!chosen.contains("Individual quota reached"), "{chosen}");
 
         // Saved before quota stops were recognised: the error follows progress
         // in one reply. The progress stays.
@@ -1012,7 +1030,6 @@ mod tests {
         let about = "Done. The banner now appears when the provider reports quota exceeded.";
         let brief = handoff(&rows(&[("user", "Add a banner"), ("assistant", about)]));
         assert!(brief.contains(about), "{brief}");
-        assert_eq!(choose_handoff_brief(about, &[]), about);
 
         // A session with only error/quota rows synthesizes an empty brief.
         let error_only = rows(&[
@@ -1020,6 +1037,39 @@ mod tests {
             ("assistant", "⚠ Individual quota reached. Resets in 1h20m."),
         ]);
         assert!(handoff(&error_only).is_empty());
+    }
+
+    #[test]
+    fn handoff_keeps_an_answer_delivered_before_background_work_ended() {
+        let mut chat = rows(&[
+            ("user", "Find unused code"),
+            ("assistant", "I'll search in the background."),
+            ("tool", &tool(ToolState::Completed)),
+            ("assistant", "The three unused modules are a, b and c."),
+            ("tool", &tool(ToolState::Completed)),
+            ("assistant", "Correction: c is used."),
+        ]);
+        assert!(!handoff(&chat).contains("three unused modules"));
+
+        chat[3].delivered = true;
+        let brief = handoff(&chat);
+        for reply in ["The three unused modules are a, b and c.", "Correction: c"] {
+            assert_eq!(brief.matches(reply).count(), 1, "{brief}");
+        }
+        assert!(!brief.contains("I'll search"), "{brief}");
+        let rotated = crate::mono::rotation_brief(&chat);
+        for reply in ["The three unused modules are a, b and c.", "Correction: c"] {
+            assert_eq!(rotated.matches(reply).count(), 1, "{rotated}");
+        }
+        assert!(!rotated.contains("I'll search"), "{rotated}");
+
+        // Before the follow-up, the answer is the last reply and appears once.
+        let brief = handoff(&chat[..5]);
+        assert_eq!(brief.matches("three unused modules").count(), 1, "{brief}");
+
+        // An answer of an earlier turn is not part of the last one.
+        chat.extend(rows(&[("user", "Thanks"), ("assistant", "Welcome.")]));
+        assert!(!handoff(&chat).contains("three unused modules"));
     }
 
     #[test]
@@ -1091,5 +1141,21 @@ mod tests {
             serde_json::from_str(r#"{"from":"claude","brief":"Prior summary"}"#).unwrap();
         assert_eq!(legacy.reason, SwitchReason::ManualSwitch);
         assert!(!legacy.edited);
+    }
+
+    #[test]
+    fn local_clock_applies_timezone_offset_and_handles_out_of_range_values() {
+        // 2023-11-14T13:05:00Z
+        let epoch_ms = 1_699_967_100_000;
+        let utc = chrono::FixedOffset::east_opt(0).unwrap();
+        let utc_plus_8 = chrono::FixedOffset::east_opt(8 * 3600).unwrap();
+        let utc_minus_5 = chrono::FixedOffset::west_opt(5 * 3600).unwrap();
+
+        assert_eq!(clock_in(epoch_ms, &utc), "13:05");
+        assert_eq!(clock_in(epoch_ms, &utc_plus_8), "21:05");
+        assert_eq!(clock_in(epoch_ms, &utc_minus_5), "08:05");
+        assert_eq!(local_clock(epoch_ms), clock_in(epoch_ms, &chrono::Local));
+        // Out-of-range u64 falls back safely without panicking.
+        assert_eq!(local_clock(u64::MAX).len(), 5);
     }
 }

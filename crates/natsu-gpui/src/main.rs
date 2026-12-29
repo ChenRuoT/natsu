@@ -87,6 +87,7 @@ mod session_review;
 mod settings;
 mod shell;
 mod sound;
+mod status_indicator;
 mod swarm;
 mod syntax;
 mod system_transparency;
@@ -298,6 +299,17 @@ fn guard_desktop_database(database: &Path) {
             std::process::exit(1);
         }
     }
+}
+
+fn saved_language_preference(saved: Option<&str>) -> Option<String> {
+    saved
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+        .and_then(|state| {
+            state["preferences"]["language"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+        })
 }
 
 /// The interface language for messages shown before the store is open: the
@@ -602,21 +614,25 @@ fn main() {
         }
         return;
     }
-    // The interface language follows the desktop app's choice, then the system.
+    let saved = db.ui_state().unwrap_or_else(|e| {
+        eprintln!("Cannot read workspace settings: {e}");
+        None
+    });
+    // The interface language follows the desktop app's choice, then the system,
+    // then the native app's saved preference so first-screen components match.
     natsu_core::i18n::init_locale(
         db.desktop_preferences()
             .and_then(|preferences| preferences.get("natsu.language")),
     );
+    if let Some(language) = saved_language_preference(saved.as_deref()) {
+        natsu_core::i18n::apply_preference(&language);
+    }
     natsu_core::checkpoint::init(
         database
             .parent()
             .unwrap_or(std::path::Path::new("."))
             .join("checkpoints"),
     );
-    let saved = db.ui_state().unwrap_or_else(|e| {
-        eprintln!("Cannot read workspace settings: {e}");
-        None
-    });
     let existing_project = if use_natsu {
         saved
             .as_deref()
@@ -948,6 +964,7 @@ mod native_tests {
                             text: "Changed streaming tail".into(),
                             first: true,
                             sent_at: None,
+                            delivered: false,
                         }],
                         cx,
                     );

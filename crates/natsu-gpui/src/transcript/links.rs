@@ -1,5 +1,6 @@
 //! AgentMarkdown's file-link actions, with browser actions for web links.
 use super::*;
+use crate::file_editor::{FileContext, FileLink, Target as FileTarget};
 use crate::popover::{Menu, MenuAction, MenuEvent, MenuItem, menu_popover};
 use gpui::{AnyElement, Entity, Point, Subscription};
 use natsu_core::files;
@@ -17,38 +18,17 @@ pub(super) struct OpenMenu {
     _events: Subscription,
 }
 enum Target {
-    File {
-        path: String,
-        location: Option<(usize, usize)>,
-        base: Option<String>,
-    },
+    File(FileTarget),
     Web(String),
 }
 impl Target {
-    fn resolve(url: &str, base: Option<&str>) -> Option<Self> {
-        if markdown::web_link(url) {
-            return Some(Self::Web(url.into()));
-        }
-        if !markdown::local_link(url) {
-            return None;
-        }
-        let (path, location) = crate::file_editor::file_location(url, base.unwrap_or(""));
-        if !Path::new(&path).is_absolute() {
-            return None;
-        }
-        Some(Self::File {
-            path,
-            location,
-            base: base.map(str::to_owned),
-        })
-    }
     fn items(&self) -> Vec<MenuItem> {
         match self {
             Self::Web(_) => vec![
                 MenuAction::new("open-web", tr("Open Link")).into(),
                 MenuAction::new("copy-link", tr("Copy Link Address")).into(),
             ],
-            Self::File { base, .. } => {
+            Self::File(FileTarget { base, path, .. }) => {
                 let reveal = if cfg!(target_os = "macos") {
                     tr("Reveal in Finder")
                 } else if cfg!(target_os = "windows") {
@@ -63,6 +43,9 @@ impl Target {
                     MenuItem::Separator,
                     MenuAction::new("copy-path", tr("Copy Path")).into(),
                 ];
+                if natsu_core::remote::parse_remote_path(path).is_some() {
+                    items.drain(1..4);
+                }
                 if base.is_some() {
                     items.push(
                         MenuAction::new("copy-relative-path", tr("Copy Relative Path")).into(),
@@ -74,15 +57,136 @@ impl Target {
     }
 }
 impl TranscriptView {
+    pub(super) fn turn_context(&self, turn: usize) -> FileContext {
+        let saved = self
+            .turns
+            .get(&turn)
+            .and_then(|info| info.execution_cwd.as_deref());
+        // The host is a session property. In particular, a host-supplied
+        // absolute cwd can never turn a remote link into a local disk read.
+        let session = self.file_link_base.as_deref().unwrap_or("");
+        let remote = natsu_core::remote::parse_remote_path(session);
+        let saved = saved.filter(|cwd| {
+            !cwd.is_empty()
+                && natsu_core::remote::parse_remote_path(cwd).is_none_or(|origin| {
+                    remote
+                        .as_ref()
+                        .is_some_and(|host| host.environment_id == origin.environment_id)
+                })
+        });
+        let mut context = FileContext::new(saved.unwrap_or(session));
+        if remote.is_some()
+            && let Some(cwd) = saved
+            && !cwd.starts_with("remote://")
+        {
+            context.root =
+                natsu_core::files::document::resolve_path(Path::new(cwd), Path::new(session))
+                    .to_string_lossy()
+                    .into_owned();
+        }
+        if remote.is_none()
+            && let Some(info) = self.turns.get(&turn)
+        {
+            let root = info
+                .joined_turn
+                .and_then(|t| self.turns.get(&t))
+                .unwrap_or(info);
+            for visit in &root.checkouts {
+                if !context.checkouts.iter().any(|c| c.id == visit.tree.id) {
+                    context.checkouts.push(visit.tree.clone());
+                }
+            }
+        }
+        context.legacy = !self.document && saved.is_none();
+        context
+    }
+
+    pub(super) fn tool_context(&self, start: usize) -> FileContext {
+        let turn = self.source[..start.min(self.source.len())]
+            .iter()
+            .rposition(Row::is_prompt)
+            .map_or(0, |i| i + 1);
+        self.turn_context(turn)
+    }
+
+    /// Only earlier operations in this prompt can explain a reply. This also
+    /// keeps a later tool update from redirecting an earlier Markdown message.
+    pub(crate) fn reply_context(&mut self, turn: usize, start: usize) -> Arc<FileContext> {
+        let base = self.turn_context(turn);
+        if self.document || start <= turn || start > self.source.len() {
+            return Arc::new(base);
+        }
+        if let Some(cached) = self.file_contexts.get(&(turn, start))
+            && cached.root == base.root
+            && cached.legacy == base.legacy
+            && cached.checkouts == base.checkouts
+        {
+            return cached.clone();
+        }
+        let mut context = base.clone();
+        for at in turn..start {
+            if self.source[at].role != "tool" || !self.source[at].first {
+                continue;
+            }
+            if let Some(tool) = self.ensure_tool_parsed(at) {
+                let shown = tool.summary.presentation();
+                let op = base.operation(&shown.directories);
+                context.record(&op, shown.file_path.as_deref());
+                for step in &shown.steps {
+                    context.record(&op, step.file_path.as_deref());
+                }
+            }
+        }
+        let context = Arc::new(context);
+        if self.file_contexts.len() >= 128 {
+            self.file_contexts.clear();
+        }
+        self.file_contexts.insert((turn, start), context.clone());
+        context
+    }
+
     pub(super) fn open_link_menu(
         &mut self,
         request: &markdown::LinkMenu,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(target) = Target::resolve(&request.url, self.file_link_base.as_deref()) else {
-            return;
-        };
+        if let Some(file) = &request.file {
+            if let Some(target) = file.single() {
+                self.show_link_menu(Target::File(target.clone()), request.position, window, cx);
+            } else {
+                let choose = file.prompt(window, cx);
+                let position = request.position;
+                cx.spawn_in(window, async move |this, cx| {
+                    if let Some(target) = choose.await {
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            this.show_link_menu(Target::File(target), position, window, cx)
+                        });
+                    }
+                })
+                .detach();
+            }
+        } else if markdown::web_link(&request.url) {
+            self.show_link_menu(
+                Target::Web(request.url.clone()),
+                request.position,
+                window,
+                cx,
+            );
+        } else if markdown::local_link(&request.url)
+            && let Some(target) = FileContext::default().link(&request.url, None).single()
+        {
+            self.show_link_menu(Target::File(target.clone()), request.position, window, cx);
+        }
+    }
+
+    fn show_link_menu(
+        &mut self,
+        target: Target,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.selection.hide_menu();
         self.links.error = None;
         self.links.open = None;
@@ -91,7 +195,7 @@ impl TranscriptView {
         if let Some(focus) = &self.selection_focus {
             window.focus(focus, cx);
         }
-        let label = if matches!(&target, Target::File { .. }) {
+        let label = if matches!(&target, Target::File(_)) {
             tr("File link actions")
         } else {
             tr("Link actions")
@@ -109,7 +213,7 @@ impl TranscriptView {
             },
         );
         self.links.open = Some(OpenMenu {
-            position: request.position,
+            position,
             menu,
             _events: events,
         });
@@ -135,23 +239,24 @@ impl TranscriptView {
             ("copy-link", Target::Web(url)) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(url.clone()))
             }
-            ("open-natsu", Target::File { path, location, .. }) => {
-                let target = location.map_or_else(
-                    || path.clone(),
-                    |(line, column)| format!("{path}:{line}:{column}"),
-                );
+            ("open-natsu", Target::File(target)) => {
+                let target = FileLink::from(target.clone());
                 window.dispatch_action(Box::new(crate::file_editor::OpenPath(target)), cx);
             }
-            ("copy-path", Target::File { path, .. }) => {
+            ("copy-path", Target::File(FileTarget { path, .. })) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(path.clone()))
             }
-            ("copy-relative-path", Target::File { path, base, .. }) => cx.write_to_clipboard(
-                ClipboardItem::new_string(files::display_path(path, base.as_deref())),
-            ),
-            ("open-default" | "reveal", Target::File { path, .. }) => {
-                let path = path.clone();
+            ("copy-relative-path", Target::File(FileTarget { path, base, .. })) => cx
+                .write_to_clipboard(ClipboardItem::new_string(files::display_path(
+                    path,
+                    base.as_deref(),
+                ))),
+            ("open-default" | "reveal", Target::File(target)) => {
+                let target = target.clone();
                 let external = action == "open-default";
                 let work = cx.background_executor().spawn(async move {
+                    target.verify()?;
+                    let path = target.path;
                     if external {
                         files::open_path_with_default_app(Path::new(&path))
                     } else {
@@ -226,5 +331,73 @@ impl TranscriptView {
                 )
             })
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn file_provenance_remote_turn_never_opens_a_host_path_locally(cx: &mut gpui::TestAppContext) {
+        let view = cx.new(|_| TranscriptView::new());
+        view.update(cx, |view, _| {
+            view.file_link_base = Some("remote://server/a".into());
+            view.turns.entry(1).or_default().execution_cwd = Some("/b".into());
+            let context = view.turn_context(1);
+            assert_eq!(
+                context
+                    .link("file:///tmp/a.rs", None)
+                    .single()
+                    .unwrap()
+                    .path,
+                "remote://server/tmp/a.rs"
+            );
+            assert_eq!(
+                context.link("same.rs", None).single().unwrap().path,
+                "remote://server/b/same.rs"
+            );
+            view.turns.entry(1).or_default().execution_cwd = Some("remote://other/b".into());
+            assert!(
+                view.turn_context(1)
+                    .link("same.rs", None)
+                    .single()
+                    .is_none()
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn file_provenance_menu_keeps_path_and_relative_base_across_switch(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|_| TranscriptView::new())
+            })
+            .unwrap()
+        });
+        window
+            .update(cx, |view, window, cx| {
+                let base = FileContext::new(if cfg!(windows) { "D:/b" } else { "/b" });
+                let link = base.link("natsu-literal-file:docs/a%20b#L7", None);
+                let target = Target::File(link.single().unwrap().clone());
+                view.file_link_base = Some("/other".into());
+                for (id, expected) in [
+                    ("copy-path", link.label()),
+                    ("copy-relative-path", "docs/a%20b#L7".into()),
+                ] {
+                    view.run_link_action(id, &target, window, cx);
+                    assert_eq!(
+                        cx.read_from_clipboard()
+                            .unwrap()
+                            .text()
+                            .unwrap()
+                            .replace('\\', "/"),
+                        expected.replace('\\', "/")
+                    );
+                }
+            })
+            .unwrap();
     }
 }

@@ -20,13 +20,21 @@ pub(crate) use search::{mark_row, mark_styles, row_text};
 #[action(namespace = markdown, no_json)]
 pub(crate) struct LinkMenu {
     pub url: String,
+    pub file: Option<Arc<crate::file_editor::FileLink>>,
     pub position: Point<Pixels>,
 }
 
-pub(crate) fn link_menu(url: &str, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
+pub(crate) fn link_menu(
+    url: &str,
+    file: Option<Arc<crate::file_editor::FileLink>>,
+    position: Point<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     window.dispatch_action(
         Box::new(LinkMenu {
             url: url.into(),
+            file,
             position,
         }),
         cx,
@@ -481,6 +489,13 @@ fn inline_selected(
     let text = prepared.text.clone();
     let links = prepared.links.clone();
     let urls = prepared.urls.clone();
+    let files: Vec<_> = prepared
+        .runs
+        .iter()
+        .filter(|r| r.style.link.is_some())
+        .map(|r| r.style.file.clone())
+        .collect();
+    let clicked_files = files.clone();
     let styled = StyledText::new(text.clone())
         .with_highlights(highlights)
         .with_font_family_overrides(prepared.fonts.clone());
@@ -523,14 +538,14 @@ fn inline_selected(
                         return;
                     }
                 }
-                open_link(&clicked_urls[ix], window, cx);
+                open_link(&clicked_urls[ix], clicked_files[ix].as_deref(), window, cx);
             }
         })
         .on_mouse_down(MouseButton::Right, move |event, window, cx| {
             if let Ok(byte) = menu_layout.index_for_position(event.position)
                 && let Some(ix) = menu_links.iter().position(|range| range.contains(&byte))
             {
-                link_menu(&urls[ix], event.position, window, cx);
+                link_menu(&urls[ix], files[ix].clone(), event.position, window, cx);
                 cx.stop_propagation();
             }
         })
@@ -633,6 +648,8 @@ fn rich_inline(
                     })
                     .when_some(target, |d, path| {
                         let menu_path = path.clone();
+                        let file = style.file.clone();
+                        let menu_file = file.clone();
                         let tip = path.clone();
                         d.when(local_link(&path), |d| {
                             d.child(crate::activity::file_icon(
@@ -645,13 +662,19 @@ fn rich_inline(
                         .hover(|s| s.bg(content(0.13)))
                         .on_click(move |event, window, cx| {
                             if activate_link(event, clicked_selection.as_ref()) {
-                                open_link(&path, window, cx)
+                                open_link(&path, file.as_deref(), window, cx)
                             }
                         })
                         .on_mouse_down(
                             MouseButton::Right,
                             move |event, window, cx| {
-                                link_menu(&menu_path, event.position, window, cx);
+                                link_menu(
+                                    &menu_path,
+                                    menu_file.clone(),
+                                    event.position,
+                                    window,
+                                    cx,
+                                );
                                 cx.stop_propagation();
                             },
                         )
@@ -698,6 +721,8 @@ fn rich_inline(
                 };
                 let link = style.link.clone();
                 let menu_link = link.clone();
+                let file = style.file.clone();
+                let menu_file = file.clone();
                 let styled =
                     StyledText::new(text.to_owned()).with_highlights([(0..text.len(), highlight)]);
                 let layout = styled.layout().clone();
@@ -732,12 +757,12 @@ fn rich_inline(
                         if let Some(url) = &link
                             && activate_link(event, clicked_selection.as_ref())
                         {
-                            open_link(url, window, cx);
+                            open_link(url, file.as_deref(), window, cx);
                         }
                     })
                     .on_mouse_down(MouseButton::Right, move |event, window, cx| {
                         if let Some(url) = &menu_link {
-                            link_menu(url, event.position, window, cx);
+                            link_menu(url, menu_file.clone(), event.position, window, cx);
                             cx.stop_propagation();
                         }
                     })
@@ -801,17 +826,29 @@ fn is_file_chip(text: &str) -> bool {
 }
 /// Bind preview links to their document, independent of the focused pane.
 pub(crate) fn resolve_file_links(row: &mut MarkdownRow, base: &str) {
-    fn resolve(runs: &mut [InlineRun], base: &str) {
+    bind_file_links(row, &crate::file_editor::FileContext::new(base));
+}
+
+pub(crate) fn bind_file_links(row: &mut MarkdownRow, base: &crate::file_editor::FileContext) {
+    fn resolve(runs: &mut [InlineRun], base: &crate::file_editor::FileContext) {
         for run in runs {
             let target =
                 run.style.link.clone().or_else(|| {
                     (run.style.code && is_file_chip(&run.text)).then(|| run.text.clone())
                 });
             if let Some(target) = target
+                && run.style.file.is_none()
                 && local_link(&target)
             {
                 let literal = crate::file_editor::strip_literal_file(&target).is_some();
-                let (path, location) = crate::file_editor::file_location(&target, base);
+                let file = Arc::new(base.link(&target, None));
+                run.style.file = Some(file.clone());
+                let Some(resolved) = file.single() else {
+                    run.style.link = Some(target);
+                    continue;
+                };
+                let path = resolved.path.clone();
+                let location = resolved.location;
                 run.style.link = Some(if literal {
                     crate::file_editor::literal_file_url(&path)
                 } else {
@@ -834,15 +871,27 @@ pub(crate) fn resolve_file_links(row: &mut MarkdownRow, base: &str) {
     }
 }
 
-fn open_link(url: &str, window: &mut Window, cx: &mut App) {
-    if web_link(url) {
+fn open_link(
+    url: &str,
+    file: Option<&crate::file_editor::FileLink>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if let Some(file) = file {
+        window.dispatch_action(Box::new(crate::file_editor::OpenPath(file.clone())), cx);
+    } else if web_link(url) {
         if crate::browser::is_localhost_url(url) {
             window.dispatch_action(Box::new(crate::browser::OpenBrowserUrl(url.into())), cx);
         } else {
             cx.open_url(url);
         }
     } else if local_link(url) {
-        window.dispatch_action(Box::new(crate::file_editor::OpenPath(url.into())), cx);
+        window.dispatch_action(
+            Box::new(crate::file_editor::OpenPath(
+                crate::file_editor::FileContext::default().link(url, None),
+            )),
+            cx,
+        );
     }
 }
 

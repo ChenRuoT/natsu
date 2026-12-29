@@ -85,6 +85,7 @@ mod tests {
                         text,
                         first: true,
                         sent_at: None,
+                        delivered: false,
                     }],
                 )
                 .unwrap();

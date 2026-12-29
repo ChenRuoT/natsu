@@ -39,6 +39,7 @@ import {
   createHostPath,
   existingPath,
   hostFileDiff,
+  hostFileDiffVersions,
   hostGitAction,
   hostGitIndex,
   indexHostFiles,
@@ -70,6 +71,7 @@ export const WORKSPACE_COMMANDS = [
   "git_diff_files",
   "git_diff_stats",
   "git_file_diff",
+  "git_file_diff_versions",
   "git_stage_contents",
   "git_stage_file",
   "git_unstage_file",
@@ -106,6 +108,7 @@ const MAX_TEXT_FILE = 1024 * 1024;
 const MAX_PREVIEW_FILE = 10 * 1024 * 1024;
 const MAX_STAT_FILES = 64;
 const ROOTS_TTL_MS = 5_000;
+const MAX_ROOT_REFRESH_CONCURRENCY = 4;
 
 const slashed = (path: string) => path.replace(/\\/g, "/");
 const joined = (parent: string, name: string) =>
@@ -117,11 +120,40 @@ type Located = { root: string; relative: string };
 
 export class WorkspaceCommands {
   private roots = new Map<string, { at: number; roots: string[] }>();
+  private rootsInFlight = new Map<
+    string,
+    { generation: number; promise: Promise<string[]> }
+  >();
   private rootsGeneration = 0;
+  private activeRootRefreshes = 0;
+  private pendingRootRefreshes: Array<() => void> = [];
 
   invalidateRoots(): void {
     this.rootsGeneration++;
     this.roots.clear();
+    this.rootsInFlight.clear();
+  }
+
+  private runRootRefresh<T>(task: () => Promise<T>): Promise<T> {
+    const start = () => {
+      this.activeRootRefreshes++;
+      let result: Promise<T>;
+      try {
+        result = task();
+      } catch (error) {
+        result = Promise.reject(error);
+      }
+      return result.finally(() => {
+        this.activeRootRefreshes--;
+        this.pendingRootRefreshes.shift()?.();
+      });
+    };
+    if (this.activeRootRefreshes < MAX_ROOT_REFRESH_CONCURRENCY) return start();
+    return new Promise<T>((resolve, reject) => {
+      this.pendingRootRefreshes.push(() => {
+        start().then(resolve, reject);
+      });
+    });
   }
 
   constructor(
@@ -175,6 +207,8 @@ export class WorkspaceCommands {
         }));
       case "git_file_diff":
         return this.gitFileDiff(input.cwd, input.relative, input.staged);
+      case "git_file_diff_versions":
+        return this.gitFileDiffVersions(input.cwd, input.head, input.files);
       case "git_stage_contents":
         return this.gitAction(
           input.cwd,
@@ -262,25 +296,42 @@ export class WorkspaceCommands {
   /** The project folders and worktrees files may be read and written in. */
   private async allowedRoots(): Promise<string[]> {
     const generation = this.rootsGeneration;
+    const projects = this.store.projects();
+    const groups = await Promise.all(
+      projects.map((project) => {
+        const cached = this.roots.get(project.cwd);
+        if (cached && Date.now() - cached.at < ROOTS_TTL_MS) {
+          return cached.roots;
+        }
+        const inFlight = this.rootsInFlight.get(project.cwd);
+        if (inFlight && inFlight.generation === generation) {
+          return inFlight.promise;
+        }
+        const promise = this.runRootRefresh(() =>
+          hostWorktrees(project.cwd)
+            .then((listed) => [
+              project.cwd,
+              ...listed.worktrees
+                .filter((tree) => !tree.missing && tree.path !== project.cwd)
+                .map((tree) => tree.path),
+            ])
+            .catch(() => [project.cwd]),
+        )
+          .then((roots) => {
+            if (generation === this.rootsGeneration)
+              this.roots.set(project.cwd, { at: Date.now(), roots });
+            return roots;
+          })
+          .finally(() => {
+            if (this.rootsInFlight.get(project.cwd)?.promise === promise)
+              this.rootsInFlight.delete(project.cwd);
+          });
+        this.rootsInFlight.set(project.cwd, { generation, promise });
+        return promise;
+      }),
+    );
     const out: string[] = [];
-    for (const project of this.store.projects()) {
-      const cached = this.roots.get(project.cwd);
-      if (cached && Date.now() - cached.at < ROOTS_TTL_MS) {
-        out.push(...cached.roots);
-        continue;
-      }
-      const roots = await hostWorktrees(project.cwd)
-        .then((listed) => [
-          project.cwd,
-          ...listed.worktrees
-            .filter((tree) => !tree.missing && tree.path !== project.cwd)
-            .map((tree) => tree.path),
-        ])
-        .catch(() => [project.cwd]);
-      if (generation === this.rootsGeneration)
-        this.roots.set(project.cwd, { at: Date.now(), roots });
-      out.push(...roots);
-    }
+    for (const roots of groups) out.push(...roots);
     return out;
   }
 
@@ -547,6 +598,14 @@ export class WorkspaceCommands {
 
   private async gitFileDiff(cwd: unknown, relative: unknown, staged: unknown) {
     return hostFileDiff(await this.gitRoot(cwd), relative, staged === true);
+  }
+
+  private async gitFileDiffVersions(
+    cwd: unknown,
+    head: unknown,
+    files: unknown,
+  ) {
+    return hostFileDiffVersions(await this.gitRoot(cwd), head, files);
   }
 
   private async gitAction(

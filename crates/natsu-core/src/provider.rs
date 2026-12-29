@@ -72,6 +72,11 @@ pub use kind::Kind;
 
 const BATCH_BYTES: usize = 64 * 1024;
 const TICK: Duration = Duration::from_millis(16);
+/// How long background text may take, unless its caller allows more.
+const TEXT_LIMIT: Duration = Duration::from_secs(45);
+fn text_timed_out(settings: &Settings, started: Instant) -> bool {
+    settings.text_only && started.elapsed() >= settings.text_limit.unwrap_or(TEXT_LIMIT)
+}
 
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -114,6 +119,9 @@ pub enum Event {
     Status(String),
     /// What the turn still waits on after the provider yielded; empty clears it.
     Background(Vec<BackgroundTask>),
+    /// Whether the provider yielded a finished answer while keeping the turn
+    /// open (e.g. waiting on background tasks or pending work).
+    Yielded(bool),
     UsageLimited(crate::usage::Limit),
     Interjection {
         text: String,
@@ -473,6 +481,7 @@ impl Protocol {
                 return Ok(Vec::new());
             }
         }
+        let mut woke = false;
         if self.request.kind == Kind::Claude {
             if v["type"] == "control_cancel_request" {
                 let id = v["request_id"].to_string();
@@ -503,13 +512,20 @@ impl Protocol {
                 self.claude_result_seen = false;
                 self.claude_resume_at = None;
                 self.text_key = None;
+                woke = true;
             }
         }
         let mut activity_events = Vec::new();
+        if woke {
+            activity_events.push(Event::Yielded(false));
+        }
         if self.activity(&v, &mut activity_events) {
             return Ok(activity_events);
         }
-        if let Some(events) = self.steer_response(&v) {
+        if let Some(mut events) = self.steer_response(&v) {
+            if woke {
+                events.insert(0, Event::Yielded(false));
+            }
             return Ok(events);
         }
         let mut started_turn = None;
@@ -1085,6 +1101,7 @@ impl Protocol {
                             events.push(Event::Done);
                             self.done = true;
                         } else {
+                            events.push(Event::Yielded(true));
                             events.push(Event::Status("Waiting for background tasks…".into()));
                         }
                     }
@@ -1367,27 +1384,39 @@ impl Protocol {
                 "parsed_cmd",
                 "parsedCmd",
                 "cwd",
+                "workdir",
+                "workingDirectory",
+                "working_directory",
                 "exitCode",
                 "durationMs",
             ] {
-                if let Some(value) = item.get(field) {
+                if let Some(value) = item.get(field).filter(|v| !v.is_null()) {
                     input[field] = value.clone();
                 }
             }
             tool.input = input.to_string();
         }
         if name == "fileChange" {
+            if !item["changes"].is_array() && !previous_input.is_empty() {
+                tool.input = previous_input.clone();
+            }
             self.announce_changes(Some(id), &item["changes"]);
         }
         let Some(tool) = self.tools.get_mut(id) else {
             return;
         };
         if let Some(changes) = item["changes"].as_array().filter(|_| name == "fileChange") {
-            tool.input = json!({
+            let mut input = json!({
                 "path": changes.first().and_then(|c| c["path"].as_str()).unwrap_or("Files"),
                 "paths": changes.iter().filter_map(|c| c["path"].as_str()).collect::<Vec<_>>(),
-            })
-            .to_string();
+            });
+            let previous = serde_json::from_str::<Value>(&previous_input).unwrap_or_default();
+            for key in ["cwd", "workdir", "workingDirectory", "working_directory"] {
+                if let Some(dir) = item[key].as_str().or_else(|| previous[key].as_str()) {
+                    input[key] = json!(dir);
+                }
+            }
+            tool.input = input.to_string();
             tool.output = changes
                 .iter()
                 .map(|c| {
@@ -1446,12 +1475,21 @@ pub fn run_with_controls(
 
 /// A bounded, separate conversation for titles and other background text work.
 /// Never resume the user's conversation or inherit its app capabilities/tools.
-pub fn run_text(mut request: Request, cancel: Arc<AtomicBool>) -> Result<String, String> {
+pub fn run_text(request: Request, cancel: Arc<AtomicBool>) -> Result<String, String> {
+    run_text_within(request, TEXT_LIMIT, cancel)
+}
+/// [`run_text`] for work that may take longer than a title.
+pub fn run_text_within(
+    mut request: Request,
+    limit: Duration,
+    cancel: Arc<AtomicBool>,
+) -> Result<String, String> {
     request.provider_id = None;
     request.cwd = text_cwd(request.kind, request.cwd)?;
     request.settings = Settings {
         account: request.settings.account.clone(),
         text_only: true,
+        text_limit: Some(limit),
         access: AccessMode::ReadOnly,
         effort: (request.kind == Kind::Codex).then(|| "low".into()),
         ..Default::default()
@@ -1872,7 +1910,7 @@ fn run_operation(
                 stop_confirmed = true;
                 return Err("Stopped".into());
             }
-            if protocol.request.settings.text_only && started.elapsed() >= Duration::from_secs(45) {
+            if text_timed_out(&protocol.request.settings, started) {
                 return Err("Background text request timed out".into());
             }
             match rx.recv_timeout(TICK) {
@@ -2531,6 +2569,26 @@ mod tests {
             matches!(&completed[0], Event::Tool(t) if t.id == "cmd-1" && t.state == ToolState::Completed && t.output == "Checking 🙂\nFinished")
         );
         assert_eq!(p.tools.len(), 1);
+    }
+    #[test]
+    fn codex_windows_file_provenance_preserves_drive_in_read_command() {
+        let mut p = protocol(Kind::Codex);
+        let events = p
+            .frame(
+                json!({"method":"item/started","params":{"item":{
+                    "id":"windows-read","type":"commandExecution","status":"inProgress",
+                    "command":r"cat E:\trees\b\src\lib.rs","cwd":r"E:\trees\a"
+                }}}),
+                &mut Vec::new(),
+            )
+            .unwrap();
+        let Event::Tool(tool) = &events[0] else {
+            panic!()
+        };
+        assert_eq!(
+            tool.presentation().file_path.as_deref(),
+            Some(r"E:\trees\b\src\lib.rs")
+        );
     }
     #[test]
     fn codex_live_tool_preserves_argv_and_semantic_rollout_metadata() {

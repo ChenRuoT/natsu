@@ -622,6 +622,46 @@ fn setup_with(cx: &mut TestAppContext, open: impl FnOnce(&std::path::Path) -> St
 }
 
 #[gpui::test]
+fn a_monos_diff_loads_and_its_comments_belong_to_the_mono(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let git = |args: &[&str]| {
+        let identity = ["-c", "user.name=T", "-c", "user.email=t@example.com"];
+        let done = std::process::Command::new("git")
+            .args(identity)
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(&s.project)
+            .output()
+            .unwrap();
+        assert!(done.status.success(), "{done:?}");
+    };
+    let file = std::path::Path::new(&s.project).join("a.txt");
+    std::fs::write(&file, "base\n").unwrap();
+    git(&["init"]);
+    git(&["add", "a.txt"]);
+    git(&["commit", "-m", "base"]);
+    std::fs::write(&file, "edited\n").unwrap();
+    let handle: gpui::AnyWindowHandle = s.window.into();
+    let review = handle
+        .update(cx, |_, window, cx| {
+            s.manager.update(cx, |m, cx| m.open_all_changes(window, cx))
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let diff = review
+        .read_with(cx, |review, _| review.loaded_diff())
+        .expect("the diff loads instead of showing a spinner for good");
+    diff.update(cx, |view, _| view.queue_for_test("for the Mono"));
+    cx.update(|cx| {
+        let owner = crate::diff_view::DraftOwner::Mono;
+        crate::diff_view::forget(&owner("another".into()), cx);
+        assert_eq!(diff.read(cx).queued_for_test(), ["for the Mono"]);
+        crate::diff_view::forget(&owner(s.id.clone()), cx);
+        assert!(diff.read(cx).queued_for_test().is_empty());
+    });
+}
+
+#[gpui::test]
 fn mono_switch_updates_inherited_model_before_save_completes(cx: &mut TestAppContext) {
     let s = setup(cx);
     s.manager.update(cx, |m, cx| {
@@ -2174,6 +2214,8 @@ fn habit_detail_preserves_long_content_history_and_actions_without_edit_fields(
         at: natsu_core::time::now_ms() - 60_000,
         duration_ms: 72_000,
         outcome: "posted".into(),
+        execution_cwd: None,
+        operation_dirs: Vec::new(),
         report: Some("**Result**\n\nThe project is ready to review.".into()),
         error: None,
     });

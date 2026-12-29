@@ -154,7 +154,7 @@ impl Cached {
                 self.error = None;
             }
             Err(error) => {
-                if error.unavailable {
+                if error.unavailable || error.signed_out() {
                     self.snapshot = None;
                     self.temporary_failures = 0;
                 } else {
@@ -437,6 +437,13 @@ impl Accounts {
         let Some(state) = self.usage.get(&key) else {
             return checking;
         };
+        if let Some(error) = state.error.as_ref().filter(|e| e.signed_out()) {
+            return Status {
+                tone: Tone::Unknown,
+                label: error.message.clone(),
+                detail: None,
+            };
+        }
         let now = usage::now_ms();
         if let Some(snapshot) = &state.snapshot
             && let Some(headroom) = snapshot.headroom(now)
@@ -565,6 +572,9 @@ impl Accounts {
         if cfg!(test) {
             return;
         }
+        if !force && natsu_core::catalog::is_auth_in_progress(key.kind, &key.profile) {
+            return;
+        }
         let state = self.usage.entry(key.clone()).or_default();
         if !state.begin_refresh(force, Instant::now()) {
             // Only an in-flight check can defer a forced refresh.
@@ -591,6 +601,8 @@ impl Accounts {
                 let queued = std::mem::take(&mut state.queued);
                 let refreshed = result.is_ok();
                 state.complete(result);
+                this.settle_footer_signin(&key);
+                let state = this.usage.entry(key.clone()).or_default();
                 let persisted_snapshot = refreshed.then(|| state.snapshot.clone()).flatten();
                 if refreshed
                     && let Some(action) = this.reset_actions.get_mut(&key)
@@ -962,6 +974,7 @@ impl Accounts {
                 state.generation += 1;
                 state.fetching = false;
                 state.snapshot = None;
+                state.error = None;
                 state.attempted = None;
                 state.temporary_failures = 0;
             }
@@ -1268,6 +1281,72 @@ mod tests {
                 center.status(Kind::Claude, accounts::DEFAULT).label,
                 "Signed in with Claude token"
             );
+        });
+    }
+
+    #[gpui::test]
+    fn codex_auth_expiry_overrides_stale_snapshot_and_stops_retry_backoff(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let store = Arc::new(std::sync::Mutex::new(
+            natsu_core::store::Store::open(Path::new(":memory:")).unwrap(),
+        ));
+        cx.update(|cx| install(store, cx));
+        let center = cx.update(|cx| get(cx).unwrap());
+        let expiry = "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.";
+
+        center.update(cx, |center, _cx| {
+            let key = Key::new(Kind::Codex, center.profile(accounts::DEFAULT), None);
+            let snapshot = Snapshot {
+                windows: vec![usage::Window {
+                    used_percent: 30.,
+                    minutes: 10080,
+                    resets_at: None,
+                }],
+                updated_at: usage::now_ms(),
+                ..Default::default()
+            };
+
+            // 1. Even if a stale snapshot with >20% headroom coexists with an auth error,
+            //    Accounts::status must not report Tone::Ready.
+            let state = center.usage.entry(key.clone()).or_default();
+            state.snapshot = Some(snapshot.clone());
+            state.error = Some(FetchError {
+                message: expiry.into(),
+                unavailable: false,
+            });
+            let status = center.status(Kind::Codex, accounts::DEFAULT);
+            assert!(status.tone == Tone::Unknown);
+            assert_eq!(status.label, expiry);
+
+            // 2. Completing a refresh with a Codex auth-expiry error clears the stale snapshot
+            //    and disables short-interval retry backoff.
+            let now = Instant::now();
+            let state = center.usage.get_mut(&key).unwrap();
+            state.attempted = Some(now);
+            state.complete(Ok(snapshot.clone()));
+            assert!(center.status(Kind::Codex, accounts::DEFAULT).tone == Tone::Ready);
+
+            let state = center.usage.get_mut(&key).unwrap();
+            state.complete(Err(FetchError {
+                message: "Offline".into(),
+                unavailable: false,
+            }));
+            assert!(state.snapshot.is_some());
+            assert_eq!(state.temporary_failures, 1);
+            assert!(center.status(Kind::Codex, accounts::DEFAULT).tone == Tone::Ready);
+
+            let state = center.usage.get_mut(&key).unwrap();
+            state.attempted = Some(now);
+            state.complete(Err(FetchError {
+                message: expiry.into(),
+                unavailable: false,
+            }));
+            assert!(state.snapshot.is_none());
+            assert_eq!(state.temporary_failures, 0);
+            assert!(!state.retry_after_turn());
+            assert!(!state.begin_refresh(false, now + Duration::from_secs(60)));
+            assert!(center.status(Kind::Codex, accounts::DEFAULT).tone == Tone::Unknown);
         });
     }
 }

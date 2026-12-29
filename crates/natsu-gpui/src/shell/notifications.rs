@@ -139,6 +139,7 @@ impl Shell {
             .push(cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
                 if this.window_active {
+                    this.refresh_projects(cx);
                     this.finish_exit_window_activated();
                 }
                 this.refresh_notification_permission();
@@ -1668,6 +1669,7 @@ mod whats_new_tests {
                     text: "A message in the history".into(),
                     first: true,
                     sent_at: None,
+                    delivered: false,
                 })
                 .collect();
             view.patch(0, rows, cx);
@@ -1730,6 +1732,7 @@ mod whats_new_tests {
             text: text.into(),
             first: true,
             sent_at: None,
+            delivered: false,
         };
         window
             .update(cx, |shell, w, cx| {

@@ -2,8 +2,8 @@ use super::*;
 use crate::popover::{Align, Anchor, popover};
 use gpui::{
     Animation, AnimationExt, AnyElement, ClipboardItem, CursorStyle, Div, FontWeight, Hsla,
-    MouseButton, Pixels, Role, SharedString, Stateful, Window, canvas, div, list, prelude::*, px,
-    rgb,
+    MouseButton, Pixels, Role, SharedString, Stateful, Toggled, Window, canvas, div, list,
+    prelude::*, px, rgb,
 };
 use natsu_core::i18n::{tr, tr_fmt};
 
@@ -2653,10 +2653,16 @@ impl Inbox {
             ]
             .into_iter()
             .map(|(name, label, description)| {
+                let selected = self.merge_action == name;
                 div()
                     .id(format!("inbox-merge-{name}"))
                     .role(Role::MenuItemRadio)
                     .aria_label(label)
+                    .aria_toggled(if selected {
+                        Toggled::True
+                    } else {
+                        Toggled::False
+                    })
                     .w_full()
                     .px(px(8.))
                     .py(px(8.))
@@ -2666,13 +2672,7 @@ impl Inbox {
                     .gap(px(8.))
                     .cursor_pointer()
                     .hover(|s| s.bg(content(0.08)))
-                    .child(div().mt(px(4.)).size(px(6.)).rounded_full().bg(
-                        if self.merge_action == name {
-                            accent_color()
-                        } else {
-                            content(0.2)
-                        },
-                    ))
+                    .child(crate::status_indicator::radio_indicator(selected, 12.).mt(px(2.)))
                     .child(
                         div()
                             .min_w_0()
@@ -3142,6 +3142,58 @@ mod tests {
                             .collect::<Vec<_>>(),
                         vec![item(2, &b).key()]
                     );
+                });
+            })
+            .unwrap();
+    }
+    #[gpui::test]
+    fn queued_comments_stay_with_their_pull_request(cx: &mut TestAppContext) {
+        let window = fixture(cx);
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, cx| {
+                    let diff = |inbox: &Inbox, text: &str, cx: &mut Context<Inbox>| {
+                        let unified = natsu_core::diff::build_unified_file("old\n", text, 3);
+                        let file = crate::diff_view::DiffFile {
+                            id: "a.rs".into(),
+                            path: "a.rs".into(),
+                            label: "a.rs".into(),
+                            binary: false,
+                            too_large: false,
+                            empty_message: None,
+                            additions: unified.additions,
+                            deletions: unified.deletions,
+                            blocks: std::sync::Arc::new(unified.blocks),
+                            can_stage: false,
+                            can_discard: false,
+                            can_stage_hunk: false,
+                        };
+                        inbox
+                            .diff_view
+                            .update(cx, |view, cx| view.set_files(vec![file], cx));
+                    };
+                    let queued = |inbox: &Inbox, cx: &Context<Inbox>| {
+                        inbox.diff_view.read(cx).queued_for_test()
+                    };
+                    inbox.selected = Some("pr-a".into());
+                    inbox.reset_detail(cx);
+                    diff(inbox, "new\n", cx);
+                    inbox
+                        .diff_view
+                        .update(cx, |view, _| view.queue_for_test("about A"));
+
+                    inbox.selected = Some("pr-b".into());
+                    inbox.reset_detail(cx);
+                    diff(inbox, "new\n", cx);
+                    assert!(queued(inbox, cx).is_empty());
+
+                    inbox.deselect(cx);
+                    assert!(queued(inbox, cx).is_empty());
+
+                    inbox.selected = Some("pr-a".into());
+                    inbox.reset_detail(cx);
+                    diff(inbox, "new\n", cx);
+                    assert_eq!(queued(inbox, cx), ["about A"]);
                 });
             })
             .unwrap();

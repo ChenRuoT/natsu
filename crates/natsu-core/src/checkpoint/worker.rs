@@ -15,12 +15,15 @@
 //! The state lives in `<checkpoints>/<session>/worker/` beside the session's
 //! turn recordings, so [`Store::forget`] removes it too. Synchronous: callers
 //! run these on a background executor, inside [`Store::exclusive`].
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{file_mode, path_contains_symlink, project_root, run_git, validate_id, Store};
+use super::{
+    chunk_paths, file_mode, path_contains_symlink, project_root, run_git, run_git_stdin, unique_id,
+    validate_id, Store,
+};
 use crate::scm::MAX_TEXT_FILE_BYTES;
 
 /// A worker that changes more files than this is refused, as in Tauri.
@@ -153,24 +156,28 @@ impl Store {
             ));
         }
 
+        let new_paths: Vec<String> = paths
+            .iter()
+            .filter(|relative| !manifest.files.contains_key(*relative))
+            .cloned()
+            .collect();
+        let new_set: HashSet<&str> = new_paths.iter().map(String::as_str).collect();
+        if !new_paths.is_empty() {
+            for (relative, kind) in snapshot_head_files(&dir, &root, &prefix, &new_paths)? {
+                manifest.files.insert(relative.clone(), kind);
+                manifest.from_head.insert(relative);
+            }
+        }
+
         let mut changed = Vec::new();
         for relative in paths {
-            let known = manifest.files.get(&relative).copied();
-            let before = match known {
-                Some(kind) => kind,
-                None => {
-                    let kind = snapshot_head_file(&dir, &root, &prefix, &relative)?;
-                    manifest.files.insert(relative.clone(), kind);
-                    manifest.from_head.insert(relative.clone());
-                    kind
-                }
-            };
+            let was_known = !new_set.contains(relative.as_str());
+            let before = manifest.files[&relative];
             let before_state = stored_snapshot(&dir, &relative, before, false);
             let current = worktree_snapshot(&root, &relative);
             // A path Git reports as changed is the worker's even when its
             // contents cannot be compared.
-            let differs =
-                current != before_state || (known.is_none() && current.0 == State::Skipped);
+            let differs = current != before_state || (!was_known && current.0 == State::Skipped);
             if !differs && !manifest.touched.contains(&relative) {
                 continue;
             }
@@ -206,14 +213,14 @@ impl Store {
         }
         let worker_head = ensure_worker_head_unchanged(&manifest, &from_root, Some(&to_root))?;
         let lead_head = git_head(&to_root)?;
-        let (from_prefix, to_prefix) = (repo_prefix(&from_root)?, repo_prefix(&to_root)?);
         let dir = self.worker_dir(session_id);
         let changed = verified_delta(&dir, &from_root, &manifest)?;
 
         let mut already_applied = 0;
         let mut merged = Vec::new();
         let mut planned: Vec<(String, State, Option<u32>)> = Vec::new();
-        for relative in &changed {
+        let mut head_check: Option<HeadApplyCheck> = None;
+        for (index, relative) in changed.iter().enumerate() {
             if path_contains_symlink(&to_root, relative) {
                 return Err(format!(
                     "Cannot integrate {relative}: the target path contains a symbolic link. The worker worktree was kept."
@@ -235,14 +242,22 @@ impl Store {
             if target == after_state {
                 already_applied += 1;
             } else if target == before_state
-                || (manifest.from_head.contains(relative)
-                    && unchanged_since_head(&to_root, &to_prefix, relative)
-                    && (worker_head == lead_head
-                        || same_head_blob(
-                            (&from_root, &from_prefix),
-                            (&to_root, &to_prefix),
-                            relative,
-                        )))
+                || (manifest.from_head.contains(relative) && {
+                    let check = head_check.get_or_insert_with(|| {
+                        let remaining: Vec<&str> = changed[index..]
+                            .iter()
+                            .filter(|path| manifest.from_head.contains(*path))
+                            .map(String::as_str)
+                            .collect();
+                        HeadApplyCheck::build(
+                            &from_root,
+                            &to_root,
+                            worker_head == lead_head,
+                            &remaining,
+                        )
+                    });
+                    check.unchanged_since_head(relative) && check.same_head_blob(relative)
+                })
             {
                 planned.push((relative.clone(), after_state.0, after_state.1));
             } else if let (State::Contents(ours), State::Contents(base), State::Contents(theirs)) =
@@ -477,76 +492,318 @@ fn ensure_worker_head_unchanged(
     Ok(worker_head)
 }
 
-fn in_head(root: &Path, prefix: &str, relative: &str) -> bool {
-    run_git(
-        root,
-        &["cat-file", "-e", &format!("HEAD:{prefix}{relative}")],
-    )
-    .is_ok()
+struct HeadTreeEntry {
+    mode: String,
+    oid: String,
+    size: Option<u64>,
 }
 
-/// Whether Git sees the lead's file as HEAD has it. A clean file need not
-/// match a fresh checkout byte for byte: its line endings may predate the
-/// repository's conversion settings.
-fn unchanged_since_head(root: &Path, prefix: &str, relative: &str) -> bool {
-    in_head(root, prefix, relative)
-        && run_git(root, &["diff", "--quiet", "HEAD", "--", relative]).is_ok()
+fn ls_tree_head_long(root: &Path, paths: &[&str]) -> HashMap<String, HeadTreeEntry> {
+    let mut entries = HashMap::new();
+    for chunk in chunk_paths(paths) {
+        let mut args = Vec::with_capacity(5 + chunk.len());
+        args.extend_from_slice(&["ls-tree", "-z", "-l", "HEAD", "--"]);
+        args.extend_from_slice(chunk);
+        let Ok(stdout) = run_git(root, &args) else {
+            continue;
+        };
+        for record in stdout
+            .split(|byte| *byte == 0)
+            .filter(|row| !row.is_empty())
+        {
+            let Some(tab) = record.iter().position(|byte| *byte == b'\t') else {
+                continue;
+            };
+            let Ok(meta) = std::str::from_utf8(&record[..tab]) else {
+                continue;
+            };
+            let Ok(path) = String::from_utf8(record[tab + 1..].to_vec()) else {
+                continue;
+            };
+            let mut fields = meta.split_whitespace();
+            let (Some(mode), Some(_obj_type), Some(oid), Some(size)) =
+                (fields.next(), fields.next(), fields.next(), fields.next())
+            else {
+                continue;
+            };
+            entries.insert(
+                path,
+                HeadTreeEntry {
+                    mode: mode.to_string(),
+                    oid: oid.to_string(),
+                    size: size.parse::<u64>().ok(),
+                },
+            );
+        }
+    }
+    entries
 }
 
-fn same_head_blob(from: (&Path, &str), to: (&Path, &str), relative: &str) -> bool {
-    let blob = |(root, prefix): (&Path, &str)| {
-        git_text(
-            root,
-            &["rev-parse", "--verify", &format!("HEAD:{prefix}{relative}")],
-        )
-        .ok()
-    };
-    matches!((blob(from), blob(to)), (Some(a), Some(b)) if a == b)
+fn ls_tree_head_oids(root: &Path, paths: &[&str]) -> HashMap<String, String> {
+    let mut oids = HashMap::new();
+    for chunk in chunk_paths(paths) {
+        let mut args = Vec::with_capacity(4 + chunk.len());
+        args.extend_from_slice(&["ls-tree", "-z", "HEAD", "--"]);
+        args.extend_from_slice(chunk);
+        let Ok(stdout) = run_git(root, &args) else {
+            continue;
+        };
+        for record in stdout
+            .split(|byte| *byte == 0)
+            .filter(|row| !row.is_empty())
+        {
+            let Some(tab) = record.iter().position(|byte| *byte == b'\t') else {
+                continue;
+            };
+            let Ok(meta) = std::str::from_utf8(&record[..tab]) else {
+                continue;
+            };
+            let Ok(path) = String::from_utf8(record[tab + 1..].to_vec()) else {
+                continue;
+            };
+            let mut fields = meta.split_whitespace();
+            let (Some(_mode), Some(_obj_type), Some(oid)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                continue;
+            };
+            oids.insert(path, oid.to_string());
+        }
+    }
+    oids
 }
 
-/// The file as a checkout of HEAD would write it, as the starting state of a
-/// path that was clean when the worker started.
-fn snapshot_head_file(
+fn diff_dirty_since_head(root: &Path, paths: &[&str]) -> HashSet<String> {
+    let mut dirty = HashSet::new();
+    for chunk in chunk_paths(paths) {
+        let mut args = Vec::with_capacity(9 + chunk.len());
+        args.extend_from_slice(&[
+            "diff",
+            "--relative",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--name-only",
+            "-z",
+            "HEAD",
+            "--",
+        ]);
+        args.extend_from_slice(chunk);
+        match run_git(root, &args) {
+            Ok(stdout) => {
+                for path in stdout
+                    .split(|byte| *byte == 0)
+                    .filter(|row| !row.is_empty())
+                {
+                    if let Ok(path) = String::from_utf8(path.to_vec()) {
+                        dirty.insert(path);
+                    }
+                }
+            }
+            Err(_) => {
+                for &path in chunk {
+                    dirty.insert(path.to_string());
+                }
+            }
+        }
+    }
+    dirty
+}
+
+struct HeadApplyCheck {
+    lead_head_oids: HashMap<String, String>,
+    lead_dirty: HashSet<String>,
+    worker_head_oids: Option<HashMap<String, String>>,
+}
+
+impl HeadApplyCheck {
+    fn build(from_root: &Path, to_root: &Path, same_head: bool, paths: &[&str]) -> Self {
+        let lead_head_oids = ls_tree_head_oids(to_root, paths);
+        let lead_dirty = diff_dirty_since_head(to_root, paths);
+        let worker_head_oids = (!same_head).then(|| ls_tree_head_oids(from_root, paths));
+        Self {
+            lead_head_oids,
+            lead_dirty,
+            worker_head_oids,
+        }
+    }
+
+    /// Whether Git sees the lead's file as HEAD has it. A clean file need not
+    /// match a fresh checkout byte for byte: its line endings may predate the
+    /// repository's conversion settings.
+    fn unchanged_since_head(&self, relative: &str) -> bool {
+        self.lead_head_oids.contains_key(relative) && !self.lead_dirty.contains(relative)
+    }
+
+    fn same_head_blob(&self, relative: &str) -> bool {
+        match &self.worker_head_oids {
+            None => true,
+            Some(worker) => {
+                matches!(
+                    (worker.get(relative), self.lead_head_oids.get(relative)),
+                    (Some(a), Some(b)) if a == b
+                )
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+fn unchanged_since_head(root: &Path, _prefix: &str, relative: &str) -> bool {
+    HeadApplyCheck::build(root, root, true, &[relative]).unchanged_since_head(relative)
+}
+
+struct HeadBlobFetch<'a> {
+    relative: &'a str,
+    mode: &'a str,
+    oid: &'a str,
+    size: u64,
+    blob: PathBuf,
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+fn parse_cat_file_batch<'a>(
+    stdout: &'a [u8],
+    sentinel: &str,
+    items: &[&HeadBlobFetch<'_>],
+) -> Option<Vec<&'a [u8]>> {
+    let mut bodies = Vec::with_capacity(items.len());
+    let mut pos = 0;
+    for (index, item) in items.iter().enumerate() {
+        let header = format!("{sentinel} {} blob {}\n", item.oid, item.size);
+        if !stdout.get(pos..)?.starts_with(header.as_bytes()) {
+            return None;
+        }
+        pos += header.len();
+        if index + 1 < items.len() {
+            let next = items[index + 1];
+            let next_header = format!("\n{sentinel} {} blob {}\n", next.oid, next.size);
+            let offset = find_subslice(&stdout[pos..], next_header.as_bytes())?;
+            bodies.push(&stdout[pos..pos + offset]);
+            pos += offset + 1;
+        } else {
+            let tail = stdout.get(pos..)?;
+            let body = tail.strip_suffix(b"\n")?;
+            bodies.push(body);
+        }
+    }
+    Some(bodies)
+}
+
+fn write_head_blob(blob: &Path, mode: &str, bytes: &[u8]) -> Result<(), String> {
+    std::fs::write(blob, bytes).map_err(|e| e.to_string())?;
+    if mode == "100755" {
+        if let Some(current) = file_mode(blob) {
+            // As Git does: executable for whoever may read it.
+            set_file_mode(blob, Some(current | ((current & 0o444) >> 2)))?;
+        }
+    }
+    Ok(())
+}
+
+/// Snapshot each path as a checkout of HEAD would write it, in batched
+/// `ls-tree -z -l` and `cat-file --batch --filters` calls.
+fn snapshot_head_files(
     dir: &Path,
     root: &Path,
     prefix: &str,
-    relative: &str,
-) -> Result<Kind, String> {
-    let blob = blob_path(&dir.join("files"), relative)?;
-    if let Some(parent) = blob.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    paths: &[String],
+) -> Result<Vec<(String, Kind)>, String> {
+    let path_refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let head_entries = ls_tree_head_long(root, &path_refs);
+    let files_dir = dir.join("files");
+
+    let mut kinds = Vec::with_capacity(paths.len());
+    let mut to_fetch = Vec::new();
+    for relative in paths {
+        let blob = blob_path(&files_dir, relative)?;
+        if let Some(parent) = blob.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        // A stale blob would keep its old permissions.
+        let _ = std::fs::remove_file(&blob);
+        let Some(entry) = head_entries.get(relative) else {
+            std::fs::write(&blob, []).map_err(|e| e.to_string())?;
+            kinds.push((relative.clone(), Kind::Missing));
+            continue;
+        };
+        // Symbolic links and submodules cannot be checkpointed.
+        if entry.mode != "100644" && entry.mode != "100755" {
+            kinds.push((relative.clone(), Kind::Skipped));
+            continue;
+        }
+        let Some(size) = entry.size.filter(|size| *size <= MAX_TEXT_FILE_BYTES) else {
+            kinds.push((relative.clone(), Kind::Skipped));
+            continue;
+        };
+        to_fetch.push(HeadBlobFetch {
+            relative: relative.as_str(),
+            mode: entry.mode.as_str(),
+            oid: entry.oid.as_str(),
+            size,
+            blob,
+        });
+        kinds.push((relative.clone(), Kind::Contents));
     }
-    // A stale blob would keep its old permissions.
-    let _ = std::fs::remove_file(&blob);
-    let entry = run_git(root, &["ls-tree", "-z", "HEAD", "--", relative]).unwrap_or_default();
-    let entry = String::from_utf8_lossy(&entry);
-    let Some(mode) = entry.split_whitespace().next() else {
-        std::fs::write(&blob, []).map_err(|e| e.to_string())?;
-        return Ok(Kind::Missing);
-    };
-    // Symbolic links and submodules cannot be checkpointed.
-    if mode != "100644" && mode != "100755" {
-        return Ok(Kind::Skipped);
+
+    if to_fetch.is_empty() {
+        return Ok(kinds);
     }
-    let object = format!("HEAD:{prefix}{relative}");
-    let size = git_text(root, &["cat-file", "-s", &object])?;
-    if size
-        .parse::<u64>()
-        .map_or(true, |size| size > MAX_TEXT_FILE_BYTES)
-    {
-        return Ok(Kind::Skipped);
-    }
-    // --filters applies a checkout's line-ending and smudge conversions, so
-    // the snapshot matches the bytes in the lead's working tree.
-    let bytes = run_git(root, &["cat-file", "--filters", &object])?;
-    std::fs::write(&blob, bytes).map_err(|e| e.to_string())?;
-    if mode == "100755" {
-        if let Some(current) = file_mode(&blob) {
-            // As Git does: executable for whoever may read it.
-            set_file_mode(&blob, Some(current | ((current & 0o444) >> 2)))?;
+
+    let mut batch: Vec<&HeadBlobFetch<'_>> = Vec::new();
+    let mut fallback: Vec<&HeadBlobFetch<'_>> = Vec::new();
+    for item in &to_fetch {
+        // Line-delimited `--batch` stdin cannot represent paths containing newlines.
+        if prefix.contains(['\n', '\r']) || item.relative.contains(['\n', '\r']) {
+            fallback.push(item);
+        } else {
+            batch.push(item);
         }
     }
-    Ok(Kind::Contents)
+
+    if !batch.is_empty() {
+        let sentinel = format!("NATSU_CAT_{}", unique_id());
+        let batch_arg = format!("--batch={sentinel} %(objectname) %(objecttype) %(objectsize)");
+        let mut stdin = Vec::new();
+        for item in &batch {
+            stdin.extend_from_slice(item.oid.as_bytes());
+            stdin.push(b' ');
+            stdin.extend_from_slice(prefix.as_bytes());
+            stdin.extend_from_slice(item.relative.as_bytes());
+            stdin.push(b'\n');
+        }
+        // --filters applies a checkout's line-ending and smudge conversions, so
+        // the snapshot matches the bytes in the lead's working tree.
+        let batch_result = run_git_stdin(root, &["cat-file", &batch_arg, "--filters"], &stdin);
+        let parsed = batch_result
+            .as_ref()
+            .ok()
+            .and_then(|stdout| parse_cat_file_batch(stdout, &sentinel, &batch));
+        if let Some(bodies) = parsed {
+            for (item, body) in batch.iter().zip(bodies) {
+                write_head_blob(&item.blob, item.mode, body)?;
+            }
+        } else {
+            // Safe per-file fallback if an older Git binary rejects `--batch --filters`.
+            fallback.extend(batch);
+        }
+    }
+
+    for item in fallback {
+        let object = format!("HEAD:{prefix}{}", item.relative);
+        let bytes = run_git(root, &["cat-file", "--filters", &object])?;
+        write_head_blob(&item.blob, item.mode, &bytes)?;
+    }
+
+    Ok(kinds)
 }
 
 fn snapshot_file(blob_root: &Path, root: &Path, relative: &str) -> Result<Kind, String> {

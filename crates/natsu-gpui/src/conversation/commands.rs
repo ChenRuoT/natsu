@@ -42,9 +42,10 @@ impl Conversation {
             return;
         }
         if self.busy || self.stopping || !self.follow_ups.state.messages.is_empty() {
-            self.status =
-                tr("Wait for the current turn and queued messages before /visualize.").into();
-            cx.notify();
+            self.show_notice(
+                tr("Wait for the current turn and queued messages before /visualize."),
+                cx,
+            );
             return;
         }
         if !self.history_ready()
@@ -76,22 +77,26 @@ impl Conversation {
             self.defer_history_action(|this, cx| this.compact_context(cx), cx);
             return;
         }
-        if self.editing_last_turn.pending()
+        if self.input.read(cx).is_composing() {
+            return;
+        }
+        if self.busy
             || self.stopping
-            || self.attaching
-            || self.input.read(cx).is_composing()
-            || self.account_switching
             || self.controls.is_some()
+            || !self.follow_ups.state.messages.is_empty()
+        {
+            self.show_notice(
+                tr("Wait for the current turn and queued messages before compacting context."),
+                cx,
+            );
+            return;
+        }
+        if self.editing_last_turn.pending()
+            || self.attaching
+            || self.account_switching
             || self.needs_approval()
             || !self.questions.is_empty()
         {
-            return;
-        }
-        if self.busy || !self.follow_ups.state.messages.is_empty() {
-            self.status =
-                tr("Wait for the current turn and queued messages before compacting context.")
-                    .into();
-            cx.notify();
             return;
         }
         let kind = Kind::from_id(&self.summary.provider);
@@ -139,7 +144,7 @@ impl Conversation {
         self.busy = true;
         self.submission_generation = self.submission_generation.wrapping_add(1);
         let generation = self.submission_generation;
-        self.status = tr("Compacting context…").into();
+        self.show_notice(tr("Compacting context…"), cx);
         let compact_start = self.transcript.read(cx).source_rows().len();
         let mut compact_tool = ToolCall::new(
             &format!(
@@ -153,6 +158,7 @@ impl Conversation {
             text: serde_json::to_string(&compact_tool).unwrap(),
             first: true,
             sent_at: Some(natsu_core::time::now_ms()),
+            delivered: false,
         };
         self.transcript.update(cx, |view, cx| {
             view.patch(compact_start, vec![compact_row.clone()], cx);

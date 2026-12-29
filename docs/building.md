@@ -32,7 +32,7 @@ See the [mobile README](../mobile/README.md) for the app. `npm run links:check` 
 
 ## Releases
 
-Releases come from [native-release.yml](../.github/workflows/native-release.yml), run by hand from a `native-v*` tag.
+Releases come from [native-release.yml](../.github/workflows/native-release.yml), run by hand from a `native-v*` tag. A preflight job checks the tag, the version and the update secrets first. With none of the update feed secrets the release has installers only; with some of them it stops and names the missing ones. To write the notes yourself, create the draft release for the tag before the run: the workflow adds the files and publishes it with your notes.
 
 ## The former Tauri app
 
