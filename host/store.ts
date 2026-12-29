@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type {
   CommandReceipt,
   HostProject,
@@ -9,13 +9,43 @@ import type {
   RemoteProvider,
   SessionSync,
 } from "./shared/features/connections/model/protocol";
-import type { LinkedWorkItem } from "./shared/features/sessions/model/session";
+import type {
+  Block,
+  LinkedWorkItem,
+  Session,
+} from "./shared/features/sessions/model/session";
 import {
   hasPendingApproval,
   sessionNeedsInput,
 } from "./shared/features/sessions/model/session";
 
 const CACHED_SESSIONS = 32;
+export const COMPACT_DELTA_COUNT = 100;
+export const COMPACT_DELTA_BYTES = 512 * 1024;
+
+type SessionDeltaPayload = {
+  host: Omit<HostSession, "session" | "blockRevisions">;
+  session: Omit<Session, "blocks">;
+  blocks: Block[];
+  blockIds?: string[];
+};
+
+type BlockMeta = {
+  pendingApprovalIds: Set<string>;
+  draftBlockIds: Set<string>;
+};
+
+type BlockDiff = {
+  blockRevisions: Record<string, number>;
+  changedBlocks: Block[];
+  removedIds: string[];
+  orderChanged: boolean;
+};
+
+export type SaveOptions = {
+  /** Append a lightweight delta instead of rewriting the full snapshot row. */
+  incremental?: boolean;
+};
 
 /** What a restarted host needs of every session. */
 export type SessionRecovery = {
@@ -35,6 +65,14 @@ export class HostStore {
   // served from memory instead of re-parsing whole transcripts. Callers must
   // treat returned values as immutable.
   private cache = new Map<string, HostSession>();
+  /** Active streaming sessions pinned in memory so they are never evicted. */
+  private pinned = new Set<string>();
+  /** Incremental block flags for cached sessions, avoiding O(blocks) summary scans. */
+  private blockMeta = new Map<string, BlockMeta>();
+  /** Latest summaries for sessions with uncompacted deltas (not yet in sessions.summary). */
+  private deltaSummaries = new Map<string, HostSessionSummary>();
+  /** Uncompacted delta count and serialized byte size per session. */
+  private pendingDeltas = new Map<string, { count: number; bytes: number }>();
   /** Sessions `recovery` found without a complete summary, which wait for
    * `fillSummaries`, with the summary if a list already needed it. A save
    * writes a newer one, so it takes the session out. */
@@ -44,20 +82,41 @@ export class HostStore {
   /** Told the session ID after every save, so watchers can wake. */
   readonly saved = new Set<(sessionId: string) => void>();
 
+  // Cached prepared statements for hot read/write paths.
+  private readonly stmtSelectSession: StatementSync;
+  private readonly stmtSelectDeltas: StatementSync;
+  private readonly stmtHasDeltas: StatementSync;
+  private readonly stmtDeltaSessionIds: StatementSync;
+  private readonly stmtUpsertSession: StatementSync;
+  private readonly stmtUpdateSummary: StatementSync;
+  private readonly stmtInsertDelta: StatementSync;
+  private readonly stmtDeleteDeltasUpTo: StatementSync;
+  private readonly stmtDeleteAllDeltas: StatementSync;
+  private readonly stmtInsertEvent: StatementSync;
+  private readonly stmtPruneEvents: StatementSync;
+  private readonly stmtSelectEvents: StatementSync;
+  private readonly stmtSelectSummariesByProject: StatementSync;
+  private readonly stmtSelectAllSummaries: StatementSync;
+  private readonly stmtSelectSessionIdsByProject: StatementSync;
+  private readonly stmtSelectAllSessionIds: StatementSync;
+
   constructor(path: string) {
     this.attachmentDir = join(dirname(path), "attachments");
     this.db = new DatabaseSync(path);
-    this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;
+    this.db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, cwd TEXT NOT NULL UNIQUE, name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), snapshot TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS idx_sessions_project_id ON sessions(project_id);
+      CREATE TABLE IF NOT EXISTS session_deltas (session_id TEXT NOT NULL REFERENCES sessions(id), revision INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(session_id, revision));
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, signature TEXT NOT NULL, receipt TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS events (session_id TEXT NOT NULL REFERENCES sessions(id), revision INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(session_id, revision));
       CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, name TEXT NOT NULL, hash TEXT NOT NULL UNIQUE);`);
     const columns = this.db.prepare("PRAGMA table_info(sessions)").all();
     if (!columns.some((column) => column.name === "summary"))
       this.db.exec("ALTER TABLE sessions ADD COLUMN summary TEXT");
+    if (!columns.some((column) => column.name === "snapshot_revision"))
+      this.db.exec("ALTER TABLE sessions ADD COLUMN snapshot_revision INTEGER");
     this.db
       .prepare("INSERT OR IGNORE INTO metadata VALUES ('environmentId', ?)")
       .run(randomUUID());
@@ -66,6 +125,62 @@ export class HostStore {
         .prepare("SELECT value FROM metadata WHERE key='environmentId'")
         .get()!.value,
     );
+
+    this.stmtSelectSession = this.db.prepare(
+      "SELECT snapshot, snapshot_revision FROM sessions WHERE id=?",
+    );
+    this.stmtSelectDeltas = this.db.prepare(
+      "SELECT revision, payload FROM session_deltas WHERE session_id=? AND revision>? ORDER BY revision",
+    );
+    this.stmtHasDeltas = this.db.prepare(
+      "SELECT 1 FROM session_deltas WHERE session_id=? LIMIT 1",
+    );
+    this.stmtDeltaSessionIds = this.db.prepare(
+      "SELECT DISTINCT session_id FROM session_deltas",
+    );
+    this.stmtUpsertSession = this.db.prepare(
+      "INSERT INTO sessions (id, project_id, snapshot, summary, snapshot_revision) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot, summary=excluded.summary, snapshot_revision=excluded.snapshot_revision",
+    );
+    this.stmtUpdateSummary = this.db.prepare(
+      "UPDATE sessions SET summary=? WHERE id=?",
+    );
+    this.stmtInsertDelta = this.db.prepare(
+      "INSERT OR REPLACE INTO session_deltas (session_id, revision, payload) VALUES (?, ?, ?)",
+    );
+    this.stmtDeleteDeltasUpTo = this.db.prepare(
+      "DELETE FROM session_deltas WHERE session_id=? AND revision<=?",
+    );
+    this.stmtDeleteAllDeltas = this.db.prepare(
+      "DELETE FROM session_deltas WHERE session_id=?",
+    );
+    this.stmtInsertEvent = this.db.prepare(
+      "INSERT INTO events VALUES (?, ?, ?)",
+    );
+    this.stmtPruneEvents = this.db.prepare(
+      "DELETE FROM events WHERE session_id=? AND revision<?",
+    );
+    this.stmtSelectEvents = this.db.prepare(
+      "SELECT revision, payload FROM events WHERE session_id=? AND revision>? ORDER BY revision",
+    );
+    this.stmtSelectSummariesByProject = this.db.prepare(
+      "SELECT id, summary FROM sessions WHERE project_id=?",
+    );
+    this.stmtSelectAllSummaries = this.db.prepare(
+      "SELECT id, summary FROM sessions",
+    );
+    this.stmtSelectSessionIdsByProject = this.db.prepare(
+      "SELECT id FROM sessions WHERE project_id=?",
+    );
+    this.stmtSelectAllSessionIds = this.db.prepare("SELECT id FROM sessions");
+  }
+
+  pin(id: string): void {
+    this.pinned.add(id);
+  }
+
+  unpin(id: string): void {
+    this.pinned.delete(id);
+    this.evictUnpinned();
   }
 
   transaction<T>(fn: () => T): T {
@@ -76,6 +191,9 @@ export class HostStore {
       return value;
     } catch (error) {
       this.cache.clear();
+      this.blockMeta.clear();
+      this.deltaSummaries.clear();
+      this.pendingDeltas.clear();
       try {
         this.db.exec("ROLLBACK");
       } catch (rollbackError) {
@@ -106,24 +224,48 @@ export class HostStore {
       .get(cwd) as unknown as HostProject;
   }
 
-  private remember(value: HostSession): HostSession {
-    this.cache.delete(value.session.id);
-    this.cache.set(value.session.id, value);
-    if (this.cache.size > CACHED_SESSIONS)
-      this.cache.delete(this.cache.keys().next().value!);
+  private evictUnpinned(): void {
+    if (this.cache.size <= CACHED_SESSIONS) return;
+    for (const key of this.cache.keys()) {
+      if (this.cache.size <= CACHED_SESSIONS) break;
+      if (this.pinned.has(key)) continue;
+      this.cache.delete(key);
+      this.blockMeta.delete(key);
+    }
+  }
+
+  private remember(value: HostSession, meta?: BlockMeta): HostSession {
+    const id = value.session.id;
+    this.cache.delete(id);
+    this.cache.set(id, value);
+    if (meta) this.blockMeta.set(id, meta);
+    else if (!this.blockMeta.has(id))
+      this.blockMeta.set(id, buildBlockMeta(value.session.blocks));
+    this.evictUnpinned();
     return value;
   }
 
   private readSnapshot(id: string): HostSession | undefined {
-    const row = this.db
-      .prepare("SELECT snapshot FROM sessions WHERE id=?")
-      .get(id);
-    return row ? (JSON.parse(String(row.snapshot)) as HostSession) : undefined;
+    const row = this.stmtSelectSession.get(id);
+    if (!row) return undefined;
+    const base = JSON.parse(String(row.snapshot)) as HostSession;
+    const baseRevision =
+      typeof row.snapshot_revision === "number"
+        ? row.snapshot_revision
+        : base.revision;
+    const deltaRows = this.stmtSelectDeltas.all(id, baseRevision);
+    if (deltaRows.length === 0) return base;
+    const folded = applyDeltas(base, deltaRows);
+    if (!folded) throw new Error(`Session ${id} delta log is damaged`);
+    let bytes = 0;
+    for (const deltaRow of deltaRows) bytes += String(deltaRow.payload).length;
+    this.pendingDeltas.set(id, { count: deltaRows.length, bytes });
+    return folded;
   }
 
   private find(id: string): HostSession | undefined {
     const cached = this.cache.get(id);
-    if (cached) return this.remember(cached);
+    if (cached) return this.remember(cached, this.blockMeta.get(id));
     const loaded = this.readSnapshot(id);
     return loaded ? this.remember(loaded) : undefined;
   }
@@ -140,17 +282,23 @@ export class HostStore {
     const cached = this.cache.get(id);
     if (cached) return cached;
     if (this.damaged.has(id)) return undefined;
-    const row = this.db
-      .prepare("SELECT snapshot FROM sessions WHERE id=?")
-      .get(id);
+    const row = this.stmtSelectSession.get(id);
     if (!row) return undefined;
     const value = parsed<HostSession>(row.snapshot);
     if (
       value?.session?.id === id &&
       Array.isArray(value.session.blocks) &&
       value.session.blocks.every(Boolean)
-    )
-      return value;
+    ) {
+      const baseRevision =
+        typeof row.snapshot_revision === "number"
+          ? row.snapshot_revision
+          : value.revision;
+      const deltaRows = this.stmtSelectDeltas.all(id, baseRevision);
+      if (deltaRows.length === 0) return value;
+      const folded = applyDeltas(value, deltaRows);
+      if (folded) return folded;
+    }
     this.damaged.add(id);
     console.error(
       `Session ${id} is damaged and was skipped. Its data was not changed.`,
@@ -160,12 +308,17 @@ export class HostStore {
 
   private hydrateSummary(row: Record<string, unknown>): HostSessionSummary[] {
     const id = String(row.id);
-    const cached = parsed<HostSessionSummary>(row.summary);
-    if (cached && complete(cached))
-      return cached.status === "running" && this.damaged.has(id)
-        ? // Recovery could not end this turn, but no provider is running it.
-          [{ ...cached, status: "interrupted" }]
-        : [cached];
+    const liveSummary = this.deltaSummaries.get(id);
+    if (liveSummary) return [liveSummary];
+    const hasDeltas = Boolean(this.stmtHasDeltas.get(id));
+    if (!hasDeltas) {
+      const cached = parsed<HostSessionSummary>(row.summary);
+      if (cached && complete(cached))
+        return cached.status === "running" && this.damaged.has(id)
+          ? // Recovery could not end this turn, but no provider is running it.
+            [{ ...cached, status: "interrupted" }]
+          : [cached];
+    }
     const waiting = this.unfilled.get(id);
     if (waiting) return [waiting];
     const snapshot = this.readable(id);
@@ -174,27 +327,23 @@ export class HostStore {
     // After an upgrade every session can need this. A list must not wait for
     // all those writes; `fillSummaries` makes them.
     if (this.unfilled.has(id)) this.unfilled.set(id, fresh);
-    else this.writeSummary(id, fresh);
+    else if (!hasDeltas) this.writeSummary(id, fresh);
     return [fresh];
   }
 
   private writeSummary(id: string, value: HostSessionSummary): void {
-    this.db
-      .prepare("UPDATE sessions SET summary=? WHERE id=?")
-      .run(JSON.stringify(value), id);
+    this.stmtUpdateSummary.run(JSON.stringify(value), id);
   }
 
   summaries(projectId: string): HostSessionSummary[] {
-    return this.db
-      .prepare("SELECT id, summary FROM sessions WHERE project_id=?")
+    return this.stmtSelectSummariesByProject
       .all(projectId)
       .flatMap((row) => this.hydrateSummary(row))
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
   allSummaries(): HostSessionSummary[] {
-    return this.db
-      .prepare("SELECT id, summary FROM sessions")
+    return this.stmtSelectAllSummaries
       .all()
       .flatMap((row) => this.hydrateSummary(row))
       .sort((a, b) => b.updatedAt - a.updatedAt);
@@ -204,17 +353,26 @@ export class HostStore {
    * loading transcripts. Writes nothing: summaries that are missing, damaged
    * or from an older host are left for `fillSummaries`. */
   recovery(): SessionRecovery[] {
+    const withDeltas = new Set(
+      this.stmtDeltaSessionIds.all().map((row) => String(row.session_id)),
+    );
     const fields = this.db.prepare(
       `SELECT id, snapshot->>'$.status' AS status, snapshot->>'$.updatedAt' AS updatedAt,
         snapshot->>'$.session.harness' AS harness, snapshot->>'$.session.cwd' AS cwd,
         snapshot->>'$.session.providerSessionId' AS providerSessionId
        FROM sessions WHERE id=? AND json_valid(snapshot)`,
     );
-    return this.db
-      .prepare("SELECT id, summary FROM sessions")
+    return this.stmtSelectAllSummaries
       .all()
       .flatMap((row): SessionRecovery[] => {
         const id = String(row.id);
+        if (withDeltas.has(id)) {
+          const value = this.readable(id);
+          if (!value) return [];
+          const fresh = summary(value);
+          this.unfilled.set(id, fresh);
+          return [fresh as SessionRecovery];
+        }
         const cached = parsed<HostSessionSummary>(row.summary);
         if (!cached || !complete(cached)) this.unfilled.set(id, undefined);
         if (cached && recoverable(cached)) return [cached];
@@ -267,19 +425,47 @@ export class HostStore {
 
   sessions(projectId?: string): HostSession[] {
     const rows = projectId
-      ? this.db
-          .prepare("SELECT id FROM sessions WHERE project_id=?")
-          .all(projectId)
-      : this.db.prepare("SELECT id FROM sessions").all();
+      ? this.stmtSelectSessionIdsByProject.all(projectId)
+      : this.stmtSelectAllSessionIds.all();
     return rows
       .flatMap((row) => this.readable(String(row.id)) ?? [])
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
+  /** Atomically compacts any sessions with uncompacted deltas into full snapshots. */
+  compactPending(): void {
+    const ids = new Set<string>(this.pendingDeltas.keys());
+    for (const row of this.stmtDeltaSessionIds.all())
+      ids.add(String(row.session_id));
+    if (ids.size === 0) return;
+    this.transaction(() => {
+      for (const id of ids) {
+        const current = this.readable(id);
+        if (!current) continue;
+        const meta =
+          this.blockMeta.get(id) ?? buildBlockMeta(current.session.blocks);
+        const freshSummary = summaryWithMeta(current, meta);
+        this.stmtUpsertSession.run(
+          id,
+          current.projectId,
+          JSON.stringify(current),
+          JSON.stringify(freshSummary),
+          current.revision,
+        );
+        this.stmtDeleteDeltasUpTo.run(id, current.revision);
+        this.pendingDeltas.delete(id);
+        this.deltaSummaries.delete(id);
+        this.unfilled.delete(id);
+      }
+    });
+  }
+
   /** Returns the saved value, stamped with per-block change revisions. */
-  save(input: HostSession, event: unknown): HostSession {
-    const previous = this.find(input.session.id);
-    const value = {
+  save(input: HostSession, event: unknown, options?: SaveOptions): HostSession {
+    const id = input.session.id;
+    const previous = this.find(id);
+    const diff = diffBlocks(previous, input, true);
+    const value: HostSession = {
       ...input,
       // Older snapshots have no creation time. Preserve their last recorded
       // timestamp when they are first written by this version of the host.
@@ -288,26 +474,65 @@ export class HostStore {
         previous?.createdAt ??
         previous?.updatedAt ??
         input.updatedAt,
-      blockRevisions: blockRevisions(previous, input),
+      blockRevisions: diff.blockRevisions,
     };
-    this.db
-      .prepare(
-        "INSERT INTO sessions (id, project_id, snapshot, summary) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot, summary=excluded.summary",
-      )
-      .run(
-        value.session.id,
+    const prevMeta = previous ? this.blockMeta.get(id) : undefined;
+    const nextMeta = prevMeta
+      ? updateBlockMeta(prevMeta, diff.changedBlocks, diff.removedIds)
+      : buildBlockMeta(value.session.blocks);
+    const nextSummary = summaryWithMeta(value, nextMeta);
+
+    let wroteDelta = false;
+    if (options?.incremental && previous) {
+      const {
+        blockRevisions: _revs,
+        session: fullSession,
+        ...hostHeader
+      } = value;
+      const { blocks: allBlocks, ...sessionHeader } = fullSession;
+      const deltaPayload: SessionDeltaPayload = {
+        host: hostHeader,
+        session: sessionHeader,
+        blocks: diff.changedBlocks,
+        ...(diff.orderChanged
+          ? { blockIds: allBlocks.map((block) => block.id) }
+          : {}),
+      };
+      const deltaJson = JSON.stringify(deltaPayload);
+      const stats = this.pendingDeltas.get(id) ?? { count: 0, bytes: 0 };
+      const nextCount = stats.count + 1;
+      const nextBytes = stats.bytes + deltaJson.length;
+      if (nextCount < COMPACT_DELTA_COUNT && nextBytes < COMPACT_DELTA_BYTES) {
+        this.stmtInsertDelta.run(id, value.revision, deltaJson);
+        this.pendingDeltas.set(id, { count: nextCount, bytes: nextBytes });
+        this.deltaSummaries.set(id, nextSummary);
+        wroteDelta = true;
+      }
+    }
+
+    if (!wroteDelta) {
+      this.stmtUpsertSession.run(
+        id,
         value.projectId,
         JSON.stringify(value),
-        JSON.stringify(summary(value)),
+        JSON.stringify(nextSummary),
+        value.revision,
       );
-    this.unfilled.delete(value.session.id);
-    this.db
-      .prepare("INSERT INTO events VALUES (?, ?, ?)")
-      .run(value.session.id, value.revision, JSON.stringify(event));
-    this.db
-      .prepare("DELETE FROM events WHERE session_id=? AND revision<?")
-      .run(value.session.id, value.revision - 2_000);
-    const saved = this.remember(value);
+      if (
+        this.pendingDeltas.has(id) ||
+        this.deltaSummaries.has(id) ||
+        previous
+      ) {
+        this.stmtDeleteDeltasUpTo.run(id, value.revision);
+      }
+      this.pendingDeltas.delete(id);
+      this.deltaSummaries.delete(id);
+    }
+
+    this.unfilled.delete(id);
+    this.stmtInsertEvent.run(id, value.revision, JSON.stringify(event));
+    this.stmtPruneEvents.run(id, value.revision - 2_000);
+    const saved = this.remember(value, nextMeta);
     for (const listener of this.saved) listener(saved.session.id);
     return saved;
   }
@@ -353,9 +578,14 @@ export class HostStore {
       const current = this.session(id);
       if (current.status === "running")
         throw new Error("Stop this session before deleting it");
+      this.stmtDeleteAllDeltas.run(id);
       this.db.prepare("DELETE FROM events WHERE session_id=?").run(id);
       this.db.prepare("DELETE FROM sessions WHERE id=?").run(id);
       this.cache.delete(id);
+      this.pinned.delete(id);
+      this.blockMeta.delete(id);
+      this.deltaSummaries.delete(id);
+      this.pendingDeltas.delete(id);
       this.unfilled.delete(id);
     });
   }
@@ -379,11 +609,7 @@ export class HostStore {
     after: number,
   ): { snapshot?: HostSession; events?: unknown[]; revision: number } {
     const snapshot = this.session(id);
-    const rows = this.db
-      .prepare(
-        "SELECT revision, payload FROM events WHERE session_id=? AND revision>? ORDER BY revision",
-      )
-      .all(id, after);
+    const rows = this.stmtSelectEvents.all(id, after);
     if (
       after > snapshot.revision ||
       (after < snapshot.revision && Number(rows[0]?.revision) !== after + 1)
@@ -469,6 +695,94 @@ function parsed<T>(raw: unknown): T | undefined {
   }
 }
 
+function applyDeltas(
+  base: HostSession,
+  rows: Record<string, unknown>[],
+): HostSession | undefined {
+  const blocks = base.session.blocks.slice();
+  const indexById = new Map<string, number>();
+  for (let i = 0; i < blocks.length; i++) indexById.set(blocks[i].id, i);
+  let revisions: Record<string, number> = base.blockRevisions
+    ? { ...base.blockRevisions }
+    : Object.fromEntries(blocks.map((block) => [block.id, base.revision]));
+  let current: HostSession = base;
+
+  for (const row of rows) {
+    const delta = parsed<SessionDeltaPayload>(row.payload);
+    if (
+      !delta ||
+      !delta.host ||
+      typeof delta.host !== "object" ||
+      typeof delta.host.revision !== "number" ||
+      !delta.session ||
+      typeof delta.session !== "object" ||
+      delta.session.id !== base.session.id ||
+      !Array.isArray(delta.blocks) ||
+      !delta.blocks.every(
+        (block) =>
+          Boolean(block) &&
+          typeof block === "object" &&
+          typeof block.id === "string",
+      )
+    )
+      return undefined;
+
+    if (delta.blockIds === undefined) {
+      for (const block of delta.blocks) {
+        const idx = indexById.get(block.id);
+        if (idx === undefined) {
+          indexById.set(block.id, blocks.length);
+          blocks.push(block);
+        } else {
+          blocks[idx] = block;
+        }
+        revisions[block.id] = delta.host.revision;
+      }
+    } else {
+      if (
+        !Array.isArray(delta.blockIds) ||
+        !delta.blockIds.every((id) => typeof id === "string")
+      )
+        return undefined;
+      const byId = new Map<string, Block>();
+      for (const block of blocks) byId.set(block.id, block);
+      for (const block of delta.blocks) byId.set(block.id, block);
+      blocks.length = 0;
+      indexById.clear();
+      const nextRevisions: Record<string, number> = {};
+      for (const blockId of delta.blockIds) {
+        const block = byId.get(blockId);
+        if (!block) return undefined;
+        indexById.set(blockId, blocks.length);
+        blocks.push(block);
+        nextRevisions[blockId] = revisions[blockId] ?? delta.host.revision;
+      }
+      for (const block of delta.blocks)
+        if (indexById.has(block.id))
+          nextRevisions[block.id] = delta.host.revision;
+      revisions = nextRevisions;
+    }
+
+    current = {
+      ...delta.host,
+      session: {
+        ...delta.session,
+        blocks,
+      },
+      blockRevisions: revisions,
+    };
+  }
+
+  return {
+    ...current,
+    session: {
+      ...current.session,
+      blocks: blocks.slice(),
+    },
+    blockRevisions: { ...revisions },
+  };
+}
+
 function recoverable(
   value: Partial<SessionRecovery>,
 ): value is SessionRecovery {
@@ -490,6 +804,89 @@ function complete(value: HostSessionSummary): boolean {
     value.needsInput !== undefined &&
     value.waiting !== undefined
   );
+}
+
+function buildBlockMeta(blocks: Block[]): BlockMeta {
+  const pendingApprovalIds = new Set<string>();
+  const draftBlockIds = new Set<string>();
+  for (const block of blocks) {
+    if (block.approval && !block.approval.decided)
+      pendingApprovalIds.add(block.id);
+    if (block.role === "user" && block.draft) draftBlockIds.add(block.id);
+  }
+  return { pendingApprovalIds, draftBlockIds };
+}
+
+function updateBlockMeta(
+  prev: BlockMeta,
+  changedBlocks: Block[],
+  removedIds: string[],
+): BlockMeta {
+  let pending = prev.pendingApprovalIds;
+  let drafts = prev.draftBlockIds;
+  for (const id of removedIds) {
+    if (pending.has(id)) {
+      if (pending === prev.pendingApprovalIds) pending = new Set(pending);
+      pending.delete(id);
+    }
+    if (drafts.has(id)) {
+      if (drafts === prev.draftBlockIds) drafts = new Set(drafts);
+      drafts.delete(id);
+    }
+  }
+  for (const block of changedBlocks) {
+    const isPending = Boolean(block.approval && !block.approval.decided);
+    if (isPending !== pending.has(block.id)) {
+      if (pending === prev.pendingApprovalIds) pending = new Set(pending);
+      if (isPending) pending.add(block.id);
+      else pending.delete(block.id);
+    }
+    const isDraft = block.role === "user" && Boolean(block.draft);
+    if (isDraft !== drafts.has(block.id)) {
+      if (drafts === prev.draftBlockIds) drafts = new Set(drafts);
+      if (isDraft) drafts.add(block.id);
+      else drafts.delete(block.id);
+    }
+  }
+  return { pendingApprovalIds: pending, draftBlockIds: drafts };
+}
+
+function summaryWithMeta(
+  value: HostSession,
+  meta: BlockMeta,
+): HostSessionSummary {
+  const hasApproval = meta.pendingApprovalIds.size > 0;
+  const needsInput =
+    !value.session.worktreeRemoved &&
+    (hasApproval || value.session.pendingQuestion != null);
+  const waiting: "approval" | "question" | null = !needsInput
+    ? null
+    : hasApproval
+      ? "approval"
+      : value.session.pendingQuestion != null
+        ? "question"
+        : null;
+  return {
+    projectId: value.projectId,
+    revision: value.revision,
+    runId: value.runId,
+    status: value.status,
+    updatedAt: value.updatedAt,
+    id: value.session.id,
+    cwd: value.session.cwd,
+    title: value.session.title,
+    harness: value.session.harness as RemoteProvider,
+    model: value.session.model,
+    runtimeMode: value.session.runtimeMode,
+    providerSessionId: value.session.providerSessionId ?? null,
+    createdAt: value.createdAt ?? value.updatedAt,
+    archived: value.archived,
+    pinned: value.pinned,
+    linkedWorkItem: value.session.linkedWorkItem,
+    needsInput,
+    waiting,
+    draft: meta.draftBlockIds.size > 0,
+  };
 }
 
 export function summary(value: HostSession): HostSessionSummary {
@@ -526,25 +923,113 @@ export function summary(value: HostSession): HostSessionSummary {
   };
 }
 
+function blocksEqual(a: Block, b: Block): boolean {
+  if (a === b) return true;
+  if (a.role !== b.role || a.text !== b.text || a.streaming !== b.streaming)
+    return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function diffBlocks(
+  previous: HostSession | undefined,
+  next: HostSession,
+  reusePrevRevs = false,
+): BlockDiff {
+  const nextBlocks = next.session.blocks;
+  if (!previous) {
+    const revisions: Record<string, number> = {};
+    for (const block of nextBlocks) revisions[block.id] = next.revision;
+    return {
+      blockRevisions: revisions,
+      changedBlocks: nextBlocks,
+      removedIds: [],
+      orderChanged: true,
+    };
+  }
+
+  const prevBlocks = previous.session.blocks;
+  const prevRevs = previous.blockRevisions;
+
+  // Fast path: same length or append-only with matching prefix IDs.
+  if (prevRevs && nextBlocks.length >= prevBlocks.length) {
+    let prefixMatches = true;
+    const changedBlocks: Block[] = [];
+    for (let i = 0; i < prevBlocks.length; i++) {
+      const oldBlock = prevBlocks[i];
+      const newBlock = nextBlocks[i];
+      if (oldBlock === newBlock) continue;
+      if (oldBlock.id !== newBlock.id) {
+        prefixMatches = false;
+        break;
+      }
+      if (
+        prevRevs[newBlock.id] === undefined ||
+        !blocksEqual(oldBlock, newBlock)
+      )
+        changedBlocks.push(newBlock);
+    }
+    if (prefixMatches) {
+      const appended = nextBlocks.length > prevBlocks.length;
+      for (let i = prevBlocks.length; i < nextBlocks.length; i++)
+        changedBlocks.push(nextBlocks[i]);
+      if (changedBlocks.length === 0 && !appended) {
+        return {
+          blockRevisions: prevRevs,
+          changedBlocks,
+          removedIds: [],
+          orderChanged: false,
+        };
+      }
+      const revisions: Record<string, number> = reusePrevRevs
+        ? prevRevs
+        : { ...prevRevs };
+      for (const block of changedBlocks) revisions[block.id] = next.revision;
+      return {
+        blockRevisions: revisions,
+        changedBlocks,
+        removedIds: [],
+        orderChanged: appended,
+      };
+    }
+  }
+
+  // General path: blocks removed, reordered, or previous lacked blockRevisions.
+  const before = new Map<string, Block>();
+  for (const block of prevBlocks) before.set(block.id, block);
+  const nextIds = new Set<string>();
+  const revisions: Record<string, number> = {};
+  const changedBlocks: Block[] = [];
+  for (const block of nextBlocks) {
+    nextIds.add(block.id);
+    const old = before.get(block.id);
+    const stamp = prevRevs?.[block.id];
+    if (old && stamp !== undefined && blocksEqual(old, block)) {
+      revisions[block.id] = stamp;
+    } else {
+      revisions[block.id] = next.revision;
+      changedBlocks.push(block);
+    }
+  }
+  const removedIds: string[] = [];
+  for (const block of prevBlocks)
+    if (!nextIds.has(block.id)) removedIds.push(block.id);
+  const orderChanged =
+    removedIds.length > 0 ||
+    prevBlocks.length !== nextBlocks.length ||
+    prevBlocks.some((block, idx) => nextBlocks[idx]?.id !== block.id);
+  return {
+    blockRevisions: revisions,
+    changedBlocks,
+    removedIds,
+    orderChanged,
+  };
+}
+
 /** Unchanged blocks keep their previous stamp. Identity is the fast path;
  * values re-read from disk fall back to a structural comparison. */
 export function blockRevisions(
   previous: HostSession | undefined,
   next: HostSession,
 ): Record<string, number> {
-  const before = new Map(
-    previous?.session.blocks.map((block) => [block.id, block]),
-  );
-  const revisions: Record<string, number> = {};
-  for (const block of next.session.blocks) {
-    const old = before.get(block.id);
-    const stamp = previous?.blockRevisions?.[block.id];
-    revisions[block.id] =
-      old &&
-      stamp !== undefined &&
-      (old === block || JSON.stringify(old) === JSON.stringify(block))
-        ? stamp
-        : next.revision;
-  }
-  return revisions;
+  return diffBlocks(previous, next).blockRevisions;
 }
