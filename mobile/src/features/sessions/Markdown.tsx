@@ -18,13 +18,13 @@ import { Icon } from "@/ui/Icon";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
 import {
-  numberWords,
-  parseMarkdown,
+  parseMarkdownIncremental,
   splitWords,
+  type IncrementalMarkdownState,
   type Inline,
   type MarkdownBlock,
 } from "./markdownParser";
-import { closeOpenMarkers, useStreamedText, useWordFade, type WordClock } from "./wordReveal";
+import { useStreamedText, useWordFade, type WordClock } from "./wordReveal";
 import { codeFenceHeader } from "./codeFence";
 
 const MONO = Platform.select({ ios: "Menlo", default: "monospace" });
@@ -62,10 +62,15 @@ export const Markdown = memo(function Markdown({
 }) {
   const styles = useStyles();
   const shown = useStreamedText(text, streaming);
-  const { blocks, count, ranges } = useMemo(() => {
-    const blocks = parseMarkdown(streaming ? closeOpenMarkers(shown) : shown);
-    return { blocks, ...numberWords(blocks) };
-  }, [shown, streaming]);
+  const [parsed, setParsed] = useState<IncrementalMarkdownState>(() =>
+    parseMarkdownIncremental(null, shown, streaming),
+  );
+  let current = parsed;
+  if (parsed.source !== shown || parsed.streaming !== streaming) {
+    current = parseMarkdownIncremental(parsed, shown, streaming);
+    setParsed(current);
+  }
+  const { blocks, count, ranges } = current;
   const { clock, now, fadeMs } = useWordFade(count, animate || streaming);
   const from = clock.firstFading(now, fadeMs);
   const fade: Fade = { clock, now, ms: fadeMs, from };
