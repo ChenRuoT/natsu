@@ -26,6 +26,8 @@ export type IncrementalMarkdownState = {
   source: string;
   streaming: boolean;
   committedSource: string;
+  /** committedSource and the whole line after it, which decided where the last committed block ends. */
+  committedThrough: string;
   committedBlocks: MarkdownBlock[];
   committedRanges: [number, number][];
   committedWordCount: number;
@@ -151,7 +153,7 @@ export function parseMarkdownIncremental(
   const canReusePrefix =
     previousState !== null &&
     previousState.committedSource.length > 0 &&
-    source.startsWith(previousState.committedSource);
+    source.startsWith(previousState.committedThrough);
 
   if (!streaming && !canReusePrefix) {
     const blocks = parseMarkdown(source);
@@ -160,6 +162,7 @@ export function parseMarkdownIncremental(
       source,
       streaming,
       committedSource: "",
+      committedThrough: "",
       committedBlocks: [],
       committedRanges: [],
       committedWordCount: 0,
@@ -200,6 +203,7 @@ export function parseMarkdownIncremental(
   }
 
   let committedSource = baseCommittedSource;
+  let committedThrough = canReusePrefix ? previousState.committedThrough : "";
   let committedBlocks = baseCommittedBlocks;
   let committedRanges = baseCommittedRanges;
   let committedWordCount = baseCommittedWordCount;
@@ -208,6 +212,8 @@ export function parseMarkdownIncremental(
     const commitBoundaryLine = tailSpans[commitCount].startLine;
     const commitBoundaryOffset = rawSplit.lineStarts[commitBoundaryLine];
     committedSource = baseCommittedSource + tailSource.slice(0, commitBoundaryOffset);
+    committedThrough =
+      baseCommittedSource + tailSource.slice(0, rawSplit.lineStarts[commitBoundaryLine + 1]);
     committedBlocks = [...baseCommittedBlocks, ...tailBlocks.slice(0, commitCount)];
     committedRanges = [...baseCommittedRanges, ...tailNumbered.ranges.slice(0, commitCount)];
     committedWordCount = tailNumbered.ranges[commitCount - 1][1];
@@ -224,6 +230,7 @@ export function parseMarkdownIncremental(
     source,
     streaming,
     committedSource,
+    committedThrough,
     committedBlocks,
     committedRanges,
     committedWordCount,

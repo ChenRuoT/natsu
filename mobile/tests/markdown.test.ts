@@ -192,6 +192,54 @@ describe("incremental streaming markdown", () => {
     expect(state!.committedBlocks.length).toBeGreaterThanOrEqual(3);
   });
 
+  it.each([
+    ["para\n# heading\nmore", "para\ncontinued"],
+    ["- a\n\ntext\nmore", "- a\n\n- b"],
+    ["- a\n\ntext\nmore", "- a\n\n  nested"],
+    ["> a\n\ntext\nmore", "> a\n"],
+  ])("re-parses when the line after the committed blocks is rewritten: %j to %j", (first, next) => {
+    const state = parseMarkdownIncremental(null, first, true);
+    expect(state.committedBlocks).toHaveLength(1);
+    for (const streaming of [true, false]) {
+      const { blocks, count, ranges } = parseMarkdownIncremental(state, next, streaming);
+      expect({ blocks, count, ranges }).toEqual(fullParse(next, streaming));
+    }
+  });
+
+  it("ends equal to a full parse for generated replies, streamed and rewritten", () => {
+    const pieces = [
+      "- a", "- b `c", "  - in", "    deep", "1. x", "2) y", "> q", ">", "a | b", "| --- | --- |",
+      "|--|--|", "```", "````", "~~~", "```ts", "# h", "## `h", "---", "***", "**bo", "ld** x",
+      "`co", "de`", "[l](https://a.dev)", "[r][1]", "[1]: https://a.dev", "text", "  ", "\t", "",
+    ];
+    let seed = 7;
+    const random = (limit: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor((seed / 2147483648) * limit);
+    };
+    const reply = () =>
+      Array.from({ length: 1 + random(12) }, () => pieces[random(pieces.length)])
+        .map((line) => line + ["\n", "\n", "\n\n", "\r\n"][random(4)])
+        .join("");
+    for (let round = 0; round < 1500; round++) {
+      const source = reply();
+      let state: IncrementalMarkdownState | null = null;
+      for (let end = 0; end < source.length; end += 1 + random(6)) {
+        const shown = source.slice(0, end);
+        state = parseMarkdownIncremental(state, shown, true);
+        const { blocks, count, ranges } = parseMarkdownIncremental(state, shown, false);
+        expect({ blocks, count, ranges }, JSON.stringify(shown)).toEqual(fullParse(shown, false));
+      }
+      const next = source.slice(0, random(source.length)) + reply();
+      for (const final of [source, next]) {
+        const { blocks, count, ranges } = parseMarkdownIncremental(state, final, false);
+        expect({ blocks, count, ranges }, JSON.stringify([source, final])).toEqual(
+          fullParse(final, false),
+        );
+      }
+    }
+  });
+
   it("resets cleanly on non-monotonic updates and removes temporary markers when streaming ends", () => {
     const first = "## One\n\nBody paragraph\n\nTail line 1\nwith **open";
     let state = parseMarkdownIncremental(null, first, true);
