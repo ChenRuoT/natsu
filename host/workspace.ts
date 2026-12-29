@@ -686,7 +686,8 @@ function parseNumstat(
   return counts;
 }
 
-async function isInsideWorkTree(root: string): Promise<boolean> {
+/** False outside a working tree; throws when Git cannot read the repository. */
+export async function isInsideWorkTree(root: string): Promise<boolean> {
   // An ordinary folder has an empty Changes view, just as it does locally.
   const repository = await git(root, [
     "rev-parse",

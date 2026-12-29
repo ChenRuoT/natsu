@@ -711,3 +711,19 @@ it("uses lightweight git queries without hostGitIndex or untracked reads for dif
   });
   expect(indexSpy).not.toHaveBeenCalled();
 });
+
+it("reports a repository Git cannot read instead of an empty history or a missing default branch", async () => {
+  const { commands, repo } = fixture();
+  const { cwd } = repo("broken");
+  await commands.run("git_history", { cwd });
+  writeFileSync(join(cwd, ".git", "config"), "[broken\n");
+  for (const command of [
+    "git_history",
+    "git_range_context",
+    "git_staged_context",
+    "git_diff_stats",
+  ])
+    await expect(commands.run(command, { cwd }), command).rejects.toThrow(
+      "bad config",
+    );
+});

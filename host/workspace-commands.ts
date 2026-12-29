@@ -46,6 +46,7 @@ import {
   hostGitIndex,
   hostGitRemoteDefaultBranch,
   indexHostFiles,
+  isInsideWorkTree,
   listHostFiles,
   searchHostContent,
   workspacePath,
@@ -909,7 +910,11 @@ export class WorkspaceCommands {
         this.gitCommand(root, ["remote"]).catch(() => ""),
       ]);
     const headSha = head.trim() || null;
-    if (!headSha) return { head: null, commits: [] };
+    if (!headSha) {
+      // No commits yet, or not a repository; one Git cannot read throws here.
+      await isInsideWorkTree(root);
+      return { head: null, commits: [] };
+    }
     const tips = ["HEAD"];
     if (upstream.trim()) tips.push("@{upstream}");
     if (defaultBranch && remote) {
@@ -1146,7 +1151,11 @@ export class WorkspaceCommands {
               ({ defaultBranch }) => defaultBranch,
             ),
           ]);
-    if (!target) throw new Error("Default branch is unknown");
+    if (!target) {
+      // Report a repository Git cannot read as that, not as a missing branch.
+      await isInsideWorkTree(root);
+      throw new Error("Default branch is unknown");
+    }
     if (
       typeof target !== "string" ||
       !/^[^-\s][^\s]*$/.test(target) ||
