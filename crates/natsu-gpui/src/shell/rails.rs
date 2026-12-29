@@ -388,6 +388,7 @@ impl Shell {
                     .then(|| git.index.as_ref().and_then(|index| index.branch.clone()))
                     .flatten()
             });
+        let branch = self.session_branch(id, cx, branch);
         let repo = std::path::Path::new(&session.summary.cwd)
             .file_name()
             .and_then(|name| name.to_str())
@@ -687,6 +688,7 @@ impl Shell {
                     .then(|| git.index.as_ref().and_then(|index| index.branch.clone()))
                     .flatten()
             });
+        let branch = self.session_branch(id, cx, branch);
         let repo = std::path::Path::new(&session.summary.cwd)
             .file_name()
             .and_then(|name| name.to_str())

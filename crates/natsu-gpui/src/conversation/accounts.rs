@@ -207,6 +207,15 @@ impl Conversation {
     pub(crate) fn usage_resume_pending(&self) -> bool {
         self.usage_resume_pending
     }
+    pub(super) fn run_pending_workspace_usage_resume(&mut self, cx: &mut Context<Self>) {
+        if let Some((automatic, resets_at, generation)) = self.pending_workspace_usage_resume.take()
+        {
+            self.usage_resume_pending = false;
+            if !self.resume_usage_inner(automatic, resets_at, Some(generation), cx) {
+                cx.emit(SessionChanged);
+            }
+        }
+    }
     pub(crate) fn set_usage_reset_at(&mut self, resets_at: i64, cx: &mut Context<Self>) {
         if let Some(limit) = self.settings.usage_limit.as_mut()
             && limit.resets_at.is_none()
@@ -249,11 +258,22 @@ impl Conversation {
             );
             return false;
         }
+        if self.workspace_checking {
+            if self.usage_resume_pending {
+                return false;
+            }
+            self.usage_resume_pending = true;
+            let generation = expected_generation.unwrap_or(self.usage_resume_generation);
+            let resets_at = expected_resets_at
+                .or_else(|| self.settings.usage_limit.as_ref().and_then(|l| l.resets_at));
+            self.pending_workspace_usage_resume = Some((automatic, resets_at, generation));
+            return false;
+        }
         if expected_generation.is_some_and(|generation| generation != self.usage_resume_generation)
         {
             return false;
         }
-        if self.busy || self.stopping || self.account_switching {
+        if self.busy || self.stopping || self.account_switching || self.workspace_waiting() {
             return false;
         }
         let Some(limit) = self.settings.usage_limit.as_ref() else {
