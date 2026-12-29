@@ -579,6 +579,37 @@ impl ControlHost {
         Ok(!inner.workers.contains_key(session) && !turn.is_some_and(|t| t.read_only))
     }
 
+    /// Hold the reservation gate through the compare-and-swap. No provider
+    /// start, merge or worker attachment can slip between check and commit.
+    pub fn with_idle_workspace<T>(
+        &self,
+        session: &str,
+        source: &str,
+        target: &str,
+        commit: impl FnOnce() -> Result<T, String>,
+    ) -> Result<T, String> {
+        let paths = [checkout_key(source)?, checkout_key(target)?];
+        let inner = self.lock()?;
+        if inner.active.contains_key(session)
+            || inner.workers.contains_key(session)
+            || inner.grants.contains_key(session)
+            || paths.iter().any(|path| {
+                inner.merging.iter().any(|m| paths_overlap(path, m))
+                    || inner
+                        .workers
+                        .values()
+                        .any(|w| w.cwd.as_ref().is_some_and(|p| paths_overlap(p, path)))
+                    || inner
+                        .grants
+                        .values()
+                        .any(|g| g.exclusive_lead && paths_overlap(&g.cwd, path))
+            })
+        {
+            return Err("The session or worktree is still reserved".into());
+        }
+        commit()
+    }
+
     pub fn turn_finished(&self, session_id: &str) {
         if let Ok(mut inner) = self.lock() {
             inner.active.remove(session_id);

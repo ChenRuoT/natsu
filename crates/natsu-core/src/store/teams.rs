@@ -17,7 +17,9 @@ pub const MAX_SWARM_STATE: usize = 8_000_000;
 const SHARED_VERSION: i64 = 19;
 
 /// Native additions stay separate from the historical desktop DDL.
-const NATIVE_TABLES: &str = "CREATE TABLE IF NOT EXISTS workspace_intents (
+const NATIVE_TABLES: &str = "CREATE TABLE IF NOT EXISTS workspace_boundaries (
+    session_id TEXT PRIMARY KEY, turn TEXT NOT NULL, settled INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS workspace_intents (
     session_id TEXT NOT NULL, request_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL,
     PRIMARY KEY(session_id,request_id));
 CREATE TABLE IF NOT EXISTS checkout_ownership (
@@ -365,6 +367,12 @@ fn json_column(conn: &Connection, query: &str, id: &str) -> rusqlite::Result<Opt
 /// database lacks are skipped.
 pub(super) fn forget_session(conn: &Connection, session_id: &str) -> Result<(), String> {
     let has = |table| has_table(conn, table);
+    if has("workspace_boundaries")? {
+        sql(conn.execute(
+            "DELETE FROM workspace_boundaries WHERE session_id=?1",
+            [session_id],
+        ))?;
+    }
     if has("workspace_intents")? {
         sql(conn.execute(
             "DELETE FROM workspace_intents WHERE session_id=?1",

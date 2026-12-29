@@ -47,6 +47,12 @@ pub(crate) struct Intent {
     pub status: String,
     pub child: Option<i64>,
     pub authorization: Option<String>,
+    #[serde(default)]
+    account: String,
+    #[serde(default)]
+    pub failure: Option<String>,
+    #[serde(default)]
+    destination: Option<String>,
 }
 
 fn token(turn: &str, tree: &Observation) -> String {
@@ -294,13 +300,16 @@ impl Intent {
             self.save(db, Some(&previous))?;
             return Ok(self);
         }
-        if previous != "pending" {
+        if previous != "pending" && !(previous == "blocked" && choice == Choice::Linked) {
             return Err("Decision expired".into());
         }
         self.choice = choice;
         self.authorization = Some("native-choice".into());
         self.status = "applying".into();
-        self.save(db, Some("pending"))?;
+        if previous == "blocked" {
+            self.create = None;
+        }
+        self.save(db, Some(&previous))?;
         self.execute(db, control, &AtomicBool::new(false), false)?;
         Ok(self)
     }
@@ -400,6 +409,8 @@ impl Scope {
         } else {
             None
         };
+        let turn = natsu_core::mono::new_id();
+        locked(db)?.start_workspace_turn(session.id, &turn)?;
         Ok(Self {
             server: Server::start(session.id, exe)?,
             id: session.id,
@@ -409,7 +420,7 @@ impl Scope {
             provider: session.provider.clone(),
             access: settings.access,
             started,
-            turn: natsu_core::mono::new_id(),
+            turn,
             write,
             grant,
             control,
@@ -593,6 +604,9 @@ impl Scope {
             choice,
             child: None,
             status: if apply { "applying" } else { "pending" }.into(),
+            account: settings.account.id.clone(),
+            failure: None,
+            destination: None,
             authorization: granted.then(|| "composer".into()),
         };
         require_active(cancel)?;
@@ -608,6 +622,9 @@ impl Scope {
             linked.extend(intent.child);
         }
         Ok(intent.result())
+    }
+    pub fn turn(&self) -> String {
+        self.turn.clone()
     }
     pub fn drain(
         &mut self,
@@ -662,5 +679,7 @@ fn resolve(
     )
 }
 
+mod movement;
+pub(crate) use movement::previous;
 #[cfg(test)]
 mod tests;

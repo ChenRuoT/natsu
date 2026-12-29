@@ -1491,3 +1491,38 @@ fn benchmark_batched_500_file_turn_workflows() {
         "500-file turn benchmark: status={status_ms:.1}ms ({status_spawns} git), undo={undo_ms:.1}ms ({undo_spawns} git), restore_turns(2)={restore_ms:.1}ms ({restore_spawns} git)"
     );
 }
+
+#[test]
+fn workspace_move_preserves_pending_reviews_and_isolates_undo() {
+    let f = Fixture::new();
+    let b = f.dir.join("second");
+    let cwd = b.to_str().unwrap();
+    run_git(&f.repo, &["worktree", "add", "--detach", cwd]).unwrap();
+    let s = &f.store;
+    s.begin_turn("chat", f.cwd(), "one").unwrap();
+    assert!(s.verify_idle("chat", f.cwd()).is_err());
+    f.write("a.txt", "a edit\n");
+    s.finish_turn("chat", f.cwd(), "one").unwrap();
+    s.verify_idle("chat", f.cwd()).unwrap();
+    assert!(s.status("chat", cwd).unwrap().files.is_empty());
+    s.begin_turn("chat", cwd, "two").unwrap();
+    std::fs::write(b.join("a.txt"), "b edit\n").unwrap();
+    s.finish_turn("chat", cwd, "two").unwrap();
+    let reopened = Store::new(f.dir.join("checkpoints"));
+    for path in [cwd, f.cwd()] {
+        assert_eq!(reopened.status("chat", path).unwrap().files.len(), 1);
+    }
+    assert!(reopened
+        .restore_before_turns("chat", cwd, &["one".into(), "two".into()])
+        .is_err());
+    reopened.undo("chat", cwd, None).unwrap();
+    assert_eq!(std::fs::read(b.join("a.txt")).unwrap(), b"original\n");
+    assert_eq!(std::fs::read(f.repo.join("a.txt")).unwrap(), b"a edit\n");
+    reopened.begin_turn("chat", f.cwd(), "three").unwrap();
+    reopened.finish_turn("chat", f.cwd(), "three").unwrap();
+    assert_eq!(reopened.status("chat", f.cwd()).unwrap().files.len(), 1);
+    run_git(&f.repo, &["worktree", "remove", cwd]).unwrap();
+    run_git(&f.repo, &["worktree", "add", "--detach", cwd]).unwrap();
+    assert!(reopened.status("chat", cwd).is_err());
+    reopened.forget("chat").unwrap();
+}

@@ -134,6 +134,24 @@ pub fn checkout_at<'a>(trees: &'a [Observation], path: &str) -> Option<&'a Obser
         .max_by_key(|c| c.path.len())
 }
 
+/// Review checks the same Git administrative directory without spawning a
+/// Git process on every status or undo. Subfolders inherit their checkout.
+pub(crate) fn checkout_identity(root: &Path) -> Option<String> {
+    let marker = root
+        .ancestors()
+        .map(|p| p.join(".git"))
+        .find(|p| p.exists())?;
+    if marker.is_dir() {
+        identity(&marker)
+    } else {
+        let admin = pointer(&marker, "gitdir: ")?;
+        if identity(&pointer(&admin.join("gitdir"), "")?)? != identity(&marker)? {
+            return None;
+        }
+        identity(&admin)
+    }
+}
+
 fn pointer(file: &Path, prefix: &str) -> Option<PathBuf> {
     let text = fs::read_to_string(file).ok()?;
     let path = text.trim_end_matches(['\r', '\n']).strip_prefix(prefix)?;

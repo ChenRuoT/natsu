@@ -95,6 +95,33 @@ impl Store {
         self.root.join(session_id)
     }
 
+    // Keep the first checkout in the existing layout. A second checkout
+    // gets its own pending baseline and turn receipts under the same session.
+    fn review_dir(&self, session: &str, cwd: &str) -> Result<PathBuf, String> {
+        let dir = self.session_dir(session);
+        let Some(first) = read_review(&dir)? else {
+            return Ok(dir);
+        };
+        let root = std::fs::canonicalize(project_root(cwd)?).map_err(|e| e.to_string())?;
+        let path = path_to_js(&root);
+        if first.cwd == path {
+            return Ok(dir);
+        }
+        Ok(dir
+            .join("checkouts")
+            .join(crate::mono::files::content_hash(&path)))
+    }
+
+    pub fn verify_idle(&self, session: &str, cwd: &str) -> Result<(), String> {
+        validate_id(session, "session")?;
+        if let Some(review) = self.matching_turn_review(session, cwd)? {
+            if review.active.is_some() || review.latest.is_some_and(|t| t.error.is_some()) {
+                return Err("The checkout has an unfinished or failed checkpoint".into());
+            }
+        }
+        Ok(())
+    }
+
     /// Successful structured edits by this session's running turn.
     pub fn capture(&self, session_id: &str, cwd: &str, paths: &[String]) -> Result<(), String> {
         validate_id(session_id, "session")?;
@@ -131,10 +158,11 @@ impl Store {
             .iter()
             .enumerate()
             .filter_map(|(index, id)| {
-                let modified = std::fs::metadata(self.session_dir(id).join("turn-review.json"))
-                    .ok()?
-                    .modified()
-                    .ok()?;
+                let modified =
+                    std::fs::metadata(self.review_dir(id, cwd).ok()?.join("turn-review.json"))
+                        .ok()?
+                        .modified()
+                        .ok()?;
                 Some((modified, std::cmp::Reverse(index), id))
             })
             .max_by_key(|(modified, index, _)| (*modified, *index));
@@ -213,16 +241,17 @@ impl Store {
         let discovered = run_git(&root, &["rev-parse", "--show-toplevel"]);
         if let Err(error) = &discovered {
             if error.contains("not a git repository")
-                && read_review(&self.session_dir(session_id))?.is_none()
+                && read_review(&self.review_dir(session_id, cwd)?)?.is_none()
             {
                 // Folders without Git have no recorded review.
                 return Ok(());
             }
         }
-        let dir = self.session_dir(session_id);
-        let mut review = read_review(&dir)?
-            .filter(|saved| saved.cwd == path_to_js(&root))
+        let dir = self.review_dir(session_id, cwd)?;
+        let mut review = self
+            .matching_turn_review(session_id, cwd)?
             .unwrap_or(TurnReview {
+                checkout: crate::git::inventory::checkout_identity(&root),
                 cwd: path_to_js(&root),
                 repo: String::new(),
                 active: None,
@@ -323,7 +352,7 @@ impl Store {
     pub fn finish_turn(&self, session_id: &str, cwd: &str, id: &str) -> Result<(), String> {
         validate_id(session_id, "session")?;
         validate_id(id, "turn")?;
-        let dir = self.session_dir(session_id);
+        let dir = self.review_dir(session_id, cwd)?;
         let Some(mut review) = self.matching_turn_review(session_id, cwd)? else {
             return Ok(());
         };
@@ -405,7 +434,7 @@ impl Store {
             }
         }
         if dirty {
-            write_review(&self.session_dir(session_id), &review)?;
+            write_review(&self.review_dir(session_id, cwd)?, &review)?;
         }
         Ok(true)
     }
@@ -440,6 +469,11 @@ impl Store {
         if edited.is_empty() {
             return Ok(());
         }
+        // Legacy orphan refs have no checkout identity. With multiple
+        // checkouts they cannot be safely attributed to this review.
+        if self.session_dir(session_id).join("checkouts").exists() {
+            return Ok(());
+        }
         let prefix = format!("refs/natsu/checkpoints/{session_id}/");
         let refs = run_git(
             root,
@@ -458,7 +492,7 @@ impl Store {
             })
             .collect();
         let names: HashSet<_> = refs.iter().map(|(name, _)| name.as_str()).collect();
-        let dir = self.session_dir(session_id);
+        let dir = self.review_dir(session_id, cwd)?;
         for (reference, before) in &refs {
             let Some(id) = reference
                 .strip_prefix(&prefix)
@@ -509,10 +543,15 @@ impl Store {
         session_id: &str,
         cwd: &str,
     ) -> Result<Option<TurnReview>, String> {
-        let Some(review) = read_review(&self.session_dir(session_id))? else {
+        let Some(review) = read_review(&self.review_dir(session_id, cwd)?)? else {
             return Ok(None);
         };
         let root = std::fs::canonicalize(project_root(cwd)?).map_err(|e| e.to_string())?;
+        if review.checkout.is_some()
+            && review.checkout != crate::git::inventory::checkout_identity(&root)
+        {
+            return Err("The recorded checkout was replaced. Review is unavailable.".into());
+        }
         Ok((review.cwd == path_to_js(&root)).then_some(review))
     }
 
@@ -531,7 +570,10 @@ impl Store {
             if entry.file_name() == except {
                 continue;
             }
-            if let Some(review) = read_review(&entry.path())? {
+            for dir in review_dirs(entry.path())? {
+                let Some(review) = read_review(&dir)? else {
+                    continue;
+                };
                 let other = review_comparison_path(Path::new(&review.cwd));
                 // A turn whose process exited never finishes; it must not
                 // mark this checkout's later turns as shared.
@@ -540,7 +582,7 @@ impl Store {
                     .as_ref()
                     .is_some_and(|turn| turn.owner.as_ref().is_some_and(TurnOwner::running));
                 if running && (root.starts_with(&other) || other.starts_with(&root)) {
-                    active.push((entry.path(), review));
+                    active.push((dir, review));
                 }
             }
         }
@@ -605,7 +647,7 @@ impl Store {
             // this turn's card. Its saved snapshots remain available to review.
             review.latest.as_mut().unwrap().dismissed.extend(resolved);
             if persist_resolved {
-                write_review(&self.session_dir(session_id), &review)?;
+                write_review(&self.review_dir(session_id, cwd)?, &review)?;
             }
         }
         let turn = completed_turn(&review)?;
@@ -693,7 +735,7 @@ impl Store {
                 .collect(),
         };
         review.latest.as_mut().unwrap().dismissed.extend(dismissed);
-        write_review(&self.session_dir(session_id), &review)?;
+        write_review(&self.review_dir(session_id, cwd)?, &review)?;
         self.turn_status(session_id, cwd)
     }
 
@@ -750,7 +792,7 @@ impl Store {
         cwd: &str,
         turn_ids: &[String],
     ) -> Result<(), String> {
-        let dir = self.session_dir(session_id);
+        let dir = self.review_dir(session_id, cwd)?;
         let mut review = self
             .matching_turn_review(session_id, cwd)?
             .ok_or("No file changes were recorded for this chat")?;
@@ -837,18 +879,20 @@ impl Store {
     fn forget_turns(&self, session_id: &str) -> Result<(), String> {
         let dir = self.session_dir(session_id);
         let mut repos = BTreeSet::new();
-        if let Some(review) = read_review(&dir)? {
-            repos.insert(review.repo);
-        }
-        let history = dir.join("turns");
-        if history.exists() {
-            for entry in std::fs::read_dir(history).map_err(|e| e.to_string())? {
-                let saved: SavedTurn = serde_json::from_slice(
-                    &std::fs::read(entry.map_err(|e| e.to_string())?.path())
-                        .map_err(|e| e.to_string())?,
-                )
-                .map_err(|e| e.to_string())?;
-                repos.insert(saved.repo);
+        for dir in review_dirs(dir)? {
+            if let Some(review) = read_review(&dir)? {
+                repos.insert(review.repo);
+            }
+            let history = dir.join("turns");
+            if history.exists() {
+                for entry in std::fs::read_dir(history).map_err(|e| e.to_string())? {
+                    let saved: SavedTurn = serde_json::from_slice(
+                        &std::fs::read(entry.map_err(|e| e.to_string())?.path())
+                            .map_err(|e| e.to_string())?,
+                    )
+                    .map_err(|e| e.to_string())?;
+                    repos.insert(saved.repo);
+                }
             }
         }
         let prefix = format!("refs/natsu/checkpoints/{session_id}/");
@@ -970,6 +1014,8 @@ fn process_running(_pid: u32) -> bool {
 
 #[derive(Serialize, Deserialize)]
 struct TurnReview {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checkout: Option<String>,
     cwd: String,
     repo: String,
     active: Option<RecordedTurn>,
@@ -1833,6 +1879,20 @@ fn read_blob(root: &Path, blob: Option<&Blob>) -> Result<FileState, String> {
         root,
         &["cat-file", "blob", &blob.oid],
     )?))
+}
+
+fn review_dirs(dir: PathBuf) -> Result<Vec<PathBuf>, String> {
+    let children = dir.join("checkouts");
+    let mut dirs = vec![dir];
+    if children.is_dir() {
+        for entry in std::fs::read_dir(children).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+                dirs.push(entry.path());
+            }
+        }
+    }
+    Ok(dirs)
 }
 
 fn read_review(dir: &Path) -> Result<Option<TurnReview>, String> {

@@ -93,7 +93,7 @@ impl Store {
         self.save_owner(id, &owner)
     }
 
-    fn save_owner(&self, id: i64, owner: &Ownership) -> Result<(), String> {
+    pub(super) fn save_owner(&self, id: i64, owner: &Ownership) -> Result<(), String> {
         let key = self.persisted_session_id(id)?;
         let summary = serde_json::to_string(owner).map_err(|e| e.to_string())?;
         if super::shared::has_table(&self.conn, "checkout_ownership")? {
