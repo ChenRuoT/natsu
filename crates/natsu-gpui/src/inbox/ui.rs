@@ -160,6 +160,14 @@ pub(super) struct SummaryRows {
     discussion: bool,
     keys: Vec<SharedString>,
 }
+/// Uniform estimated row height for the 3-line inbox item card (plus 2 px gap).
+pub(super) const INBOX_ROW_HEIGHT: Pixels = px(78.);
+#[derive(Default)]
+pub(super) struct ListRows {
+    generation: u64,
+    scope: Option<index::VisibleScopeKey>,
+    keys: Vec<String>,
+}
 fn timeline_event(name: &str, action: &str, time: &str) -> Div {
     div()
         .h(px(20.))
@@ -364,7 +372,9 @@ impl Inbox {
                     .is_some_and(|s| s.connected)
             })
             .collect::<Vec<_>>();
-        let items = self.visible_items(cx);
+        let count = self.sync_list_scroll(cx);
+        #[cfg(test)]
+        self.rendered_list_rows.set(0);
         let sources = div()
             .h(px(36.))
             .px(px(8.))
@@ -517,126 +527,7 @@ impl Inbox {
         } else {
             tr("No matching issues or pull requests").into()
         };
-        let history: std::collections::HashSet<_> =
-            self.snapshot.github.items.iter().map(Item::key).collect();
-        let rows = items
-            .into_iter()
-            .map(|item| {
-                let key = item.key();
-                let active = self.selected.as_ref() == Some(&key);
-                let unread = !history.contains(&key) && self.state.seen.unseen(&item);
-                let sessions = self.related_sessions(&item).len();
-                let tracker = model::is_tracker(&item.provider);
-                let kind = if item.kind == "pr" {
-                    if item.provider == "gitlab" {
-                        tr("Merge request")
-                    } else {
-                        tr("Pull request")
-                    }
-                } else {
-                    tr("Issue")
-                };
-                let source = if tracker && !item.team_name.is_empty() {
-                    item.team_name.clone()
-                } else if !item.repo.is_empty() {
-                    item.repo.clone()
-                } else {
-                    self.project_label(&item.project_path)
-                };
-                let attention = attention_label(&item.attention_reason);
-                div()
-                    .id(SharedString::from(format!("inbox-item-{key}")))
-                    .role(Role::Button)
-                    .aria_label(item.title.clone())
-                    .px(px(10.))
-                    .py(px(8.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(content(0.))
-                    .cursor_pointer()
-                    .when(active, |d| d.bg(content(0.1)))
-                    .when(!active, |d| d.hover(|s| s.bg(content(0.05))))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(px(11.))
-                            .text_color(content(0.5))
-                            .child(provider_mark(&item.provider))
-                            .child(icon(status_icon(&item), 12.).text_color(status_color(&item)))
-                            .child(div().min_w_0().flex_1().truncate().child(format!(
-                                "{kind} · {}{}",
-                                item.reference(),
-                                if attention.is_empty() {
-                                    String::new()
-                                } else {
-                                    format!(" · {attention}")
-                                }
-                            )))
-                            .when(sessions > 0, |d| {
-                                d.child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(2.))
-                                        .text_color(accent_color())
-                                        .child(
-                                            icon("message-multiple", 12.)
-                                                .text_color(accent_color()),
-                                        )
-                                        .child(sessions.to_string()),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .text_color(content(0.45))
-                                    .child(relative_time(&item.updated_at)),
-                            )
-                            .when(unread, |d| {
-                                d.child(div().size(px(6.)).rounded_full().bg(accent_color()))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .mt(px(4.))
-                            .truncate()
-                            .text_size(px(13.))
-                            .line_height(px(18.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(content(1.))
-                            .child(item.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .mt(px(4.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .text_size(px(11.))
-                                    .text_color(content(0.45))
-                                    .when(!tracker && !item.project_path.is_empty(), |d| {
-                                        d.child(self.project_mark(&item.project_path, 12.))
-                                    })
-                                    .child(div().min_w_0().truncate().child(source)),
-                            )
-                            .children(
-                                item.labels
-                                    .iter()
-                                    .take(2)
-                                    .map(|label| label_badge(label, true)),
-                            ),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| this.select(key.clone(), cx)))
-            })
-            .collect::<Vec<_>>();
+        let entity = cx.entity();
         div()
             .relative()
             .w(px(self.state.list_width.clamp(240., 420.)))
@@ -655,13 +546,16 @@ impl Inbox {
                     .aria_label(tr("Inbox items"))
                     .min_h_0()
                     .flex_1()
-                    .overflow_y_scroll()
-                    .p(px(6.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.))
-                    .when(rows.is_empty(), |d| d.child(message(empty)))
-                    .children(rows),
+                    .overflow_hidden()
+                    .when(count == 0, |d| d.p(px(6.)).child(message(empty)))
+                    .when(count > 0, |d| {
+                        d.child(
+                            list(self.list_scroll.clone(), move |ix, _, cx| {
+                                entity.update(cx, |this, cx| this.list_row(ix, count, cx))
+                            })
+                            .size_full(),
+                        )
+                    }),
             )
             .when(partial, |d| {
                 let label = if self.loading_more || self.loading {
@@ -700,19 +594,191 @@ impl Inbox {
             .into_any_element()
     }
 
-    fn related_sessions(&self, item: &Item) -> Vec<Session> {
-        let work_item = item.work_item();
-        self.sessions
+    fn sync_list_scroll(&self, cx: &App) -> usize {
+        self.ensure_visible_cache(cx);
+        let cache = self.visible_cache.borrow();
+        let count = cache.entries.len();
+        let mut rows = self.list_rows.borrow_mut();
+        if rows.generation == cache.generation {
+            return count;
+        }
+        let keys: Vec<String> = cache
+            .entries
             .iter()
-            .filter(|s| {
-                s.work_item.as_ref().is_some_and(|work| {
-                    (!work.url.is_empty() && work.url == work_item.url)
-                        || (work.kind == work_item.kind
-                            && work.number == work_item.number
-                            && work.repo.eq_ignore_ascii_case(&work_item.repo))
-                })
-            })
-            .cloned()
+            .filter_map(|entry| entry.resolve(&self.snapshot).map(Item::key))
+            .collect();
+        let scope = cache.scope().cloned();
+        let scope_changed = rows.scope != scope;
+        if scope_changed || rows.keys.is_empty() || keys.is_empty() {
+            self.list_scroll
+                .reset_with_uniform_height(keys.len(), INBOX_ROW_HEIGHT);
+        } else {
+            let prefix = rows
+                .keys
+                .iter()
+                .zip(&keys)
+                .take_while(|(old, new)| old == new)
+                .count();
+            let suffix = rows.keys[prefix..]
+                .iter()
+                .rev()
+                .zip(keys[prefix..].iter().rev())
+                .take_while(|(old, new)| old == new)
+                .count();
+            self.list_scroll.splice(
+                prefix..rows.keys.len() - suffix,
+                keys.len() - prefix - suffix,
+            );
+        }
+        rows.generation = cache.generation;
+        rows.scope = scope;
+        rows.keys = keys;
+        count
+    }
+
+    fn list_row(&self, ix: usize, count: usize, cx: &mut Context<Self>) -> AnyElement {
+        #[cfg(test)]
+        self.rendered_list_rows
+            .set(self.rendered_list_rows.get() + 1);
+        let entry = self.visible_cache.borrow().entries.get(ix).copied();
+        let Some(entry) = entry else {
+            return div().into_any_element();
+        };
+        let Some(item) = entry.resolve(&self.snapshot) else {
+            return div().into_any_element();
+        };
+        let key = item.key();
+        let active = self.selected.as_ref() == Some(&key);
+        let unread = !entry.is_github_history() && self.state.seen.unseen(item);
+        let sessions = self.related_session_count(item);
+        let tracker = model::is_tracker(&item.provider);
+        let kind = if item.kind == "pr" {
+            if item.provider == "gitlab" {
+                tr("Merge request")
+            } else {
+                tr("Pull request")
+            }
+        } else {
+            tr("Issue")
+        };
+        let source = if tracker && !item.team_name.is_empty() {
+            item.team_name.clone()
+        } else if !item.repo.is_empty() {
+            item.repo.clone()
+        } else {
+            self.project_label(&item.project_path)
+        };
+        let attention = attention_label(&item.attention_reason);
+        div()
+            .w_full()
+            .px(px(6.))
+            .when(ix == 0, |d| d.pt(px(6.)))
+            .pb(px(if ix + 1 == count { 6. } else { 2. }))
+            .child(
+                div()
+                    .id(SharedString::from(format!("inbox-item-{key}")))
+                    .role(Role::Button)
+                    .aria_label(item.title.clone())
+                    .w_full()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(content(0.))
+                    .cursor_pointer()
+                    .when(active, |d| d.bg(content(0.1)))
+                    .when(!active, |d| d.hover(|s| s.bg(content(0.05))))
+                    .child(
+                        div()
+                            .h(px(16.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(11.))
+                            .text_color(content(0.5))
+                            .child(provider_mark(&item.provider))
+                            .child(icon(status_icon(item), 12.).text_color(status_color(item)))
+                            .child(div().min_w_0().flex_1().truncate().child(format!(
+                                "{kind} · {}{}",
+                                item.reference(),
+                                if attention.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(" · {attention}")
+                                }
+                            )))
+                            .when(sessions > 0, |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(2.))
+                                        .text_color(accent_color())
+                                        .child(
+                                            icon("message-multiple", 12.)
+                                                .text_color(accent_color()),
+                                        )
+                                        .child(sessions.to_string()),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .text_color(content(0.45))
+                                    .child(relative_time(&item.updated_at)),
+                            )
+                            .when(unread, |d| {
+                                d.child(div().size(px(6.)).rounded_full().bg(accent_color()))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .mt(px(4.))
+                            .h(px(18.))
+                            .truncate()
+                            .text_size(px(13.))
+                            .line_height(px(18.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(content(1.))
+                            .child(item.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .mt(px(4.))
+                            .h(px(16.))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .text_size(px(11.))
+                                    .text_color(content(0.45))
+                                    .when(!tracker && !item.project_path.is_empty(), |d| {
+                                        d.child(self.project_mark(&item.project_path, 12.))
+                                    })
+                                    .child(div().min_w_0().truncate().child(source)),
+                            )
+                            .children(
+                                item.labels
+                                    .iter()
+                                    .take(2)
+                                    .map(|label| label_badge(label, true)),
+                            ),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.select(key.clone(), cx))),
+            )
+            .into_any_element()
+    }
+
+    #[cfg(test)]
+    fn related_sessions(&self, item: &Item) -> Vec<Session> {
+        self.related_session_indices(item)
+            .into_iter()
+            .filter_map(|ix| self.sessions.get(ix).cloned())
             .collect()
     }
 
@@ -757,6 +823,7 @@ impl Inbox {
         } else {
             &details.head_ref_name
         };
+        let related_sessions = self.related_session_indices(&item);
         let title = div()
             .w_full()
             .flex_shrink_0()
@@ -913,7 +980,7 @@ impl Inbox {
                                 d.child("·").child(review_label(&details.review_decision))
                             }),
                     )
-                    .when(!self.related_sessions(&item).is_empty(), |d| {
+                    .when(!related_sessions.is_empty(), |d| {
                         d.child(
                             div()
                                 .min_w_0()
@@ -928,11 +995,13 @@ impl Inbox {
                                         .text_color(content(0.45))
                                         .child(tr("Related threads")),
                                 )
-                                .children(self.related_sessions(&item).into_iter().map(
-                                    |session| {
+                                .children(related_sessions.iter().filter_map(|ix| {
+                                    let session = self.sessions.get(*ix)?;
+                                    let session_id = session.id;
+                                    Some(
                                         action(
-                                            format!("inbox-session-{}", session.id),
-                                            session.title,
+                                            format!("inbox-session-{session_id}"),
+                                            session.title.clone(),
                                         )
                                         .h(px(24.))
                                         .bg(content(0.05))
@@ -940,11 +1009,11 @@ impl Inbox {
                                         .truncate()
                                         .on_click(
                                             cx.listener(move |_, _, _, cx| {
-                                                cx.emit(Event::OpenSession(session.id))
+                                                cx.emit(Event::OpenSession(session_id))
                                             }),
-                                        )
-                                    },
-                                )),
+                                        ),
+                                    )
+                                })),
                         )
                     })
                     .child(
@@ -2137,8 +2206,8 @@ impl Inbox {
     }
     fn filters_changed(&mut self, refetch: bool, cx: &mut Context<Self>) {
         self.save();
-        if let Some(item) = self.visible_items(cx).first() {
-            self.select(item.key(), cx);
+        if let Some(key) = self.first_visible_key(cx) {
+            self.select(key, cx);
         } else {
             self.selected = None;
         }
@@ -3403,5 +3472,629 @@ mod tests {
             let bytes = crate::assets::Assets.load(name).unwrap().unwrap();
             assert!(std::str::from_utf8(&bytes).unwrap().contains("<svg"));
         }
+    }
+
+    struct FullInboxFixture {
+        inbox: Entity<Inbox>,
+    }
+    impl Render for FullInboxFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.inbox.clone())
+        }
+    }
+    fn full_inbox_fixture(
+        items: Vec<Item>,
+        sessions: Vec<Session>,
+        cx: &mut TestAppContext,
+    ) -> WindowHandle<FullInboxFixture> {
+        let window = cx
+            .update(|cx| {
+                cx.open_window(
+                    WindowOptions {
+                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                            point(px(0.), px(0.)),
+                            size(px(1100.), px(700.)),
+                        ))),
+                        ..Default::default()
+                    },
+                    |_, cx| {
+                        cx.new(|cx| {
+                            let inbox = cx.new(|cx| {
+                                let store = Arc::new(Mutex::new(
+                                    natsu_core::store::Store::open(std::path::Path::new(
+                                        ":memory:",
+                                    ))
+                                    .unwrap(),
+                                ));
+                                let mut view = Inbox::new_inner(
+                                    store,
+                                    vec![],
+                                    PathBuf::from("/private/tmp/inbox-virt"),
+                                    false,
+                                    cx,
+                                );
+                                view.state.source = "github".into();
+                                view.state.filters = model::Filters::default();
+                                view.snapshot.connections.insert(
+                                    "github".into(),
+                                    model::Status {
+                                        connected: true,
+                                        ..Default::default()
+                                    },
+                                );
+                                view.snapshot.connections.insert(
+                                    "linear".into(),
+                                    model::Status {
+                                        connected: true,
+                                        ..Default::default()
+                                    },
+                                );
+                                view.snapshot.items = items;
+                                view.snapshot_revision += 1;
+                                view.snapshot_scope = view.fetch_scope();
+                                view.selected = view.snapshot.items.first().map(Item::key);
+                                view.set_sessions(sessions);
+                                view
+                            });
+                            FullInboxFixture { inbox }
+                        })
+                    },
+                )
+            })
+            .unwrap();
+        draw_full(window, cx);
+        window
+    }
+    fn draw_full(window: WindowHandle<FullInboxFixture>, cx: &mut TestAppContext) {
+        window.update(cx, |_, _, cx| cx.notify()).unwrap();
+        cx.refresh().unwrap();
+        cx.run_until_parked();
+    }
+
+    fn make_session(id: i64, work_item: Option<natsu_core::session_groups::WorkItem>) -> Session {
+        Session {
+            id,
+            title: format!("Session {id}"),
+            provider: String::new(),
+            cwd: String::new(),
+            provider_id: None,
+            has_messages: false,
+            updated_at: 0,
+            archived: false,
+            pinned: false,
+            work_item,
+        }
+    }
+
+    fn linear_related_sessions(sessions: &[Session], item: &Item) -> Vec<Session> {
+        let work_item = item.work_item();
+        sessions
+            .iter()
+            .filter(|s| {
+                s.work_item.as_ref().is_some_and(|work| {
+                    (!work.url.is_empty() && work.url == work_item.url)
+                        || (work.kind == work_item.kind
+                            && work.number == work_item.number
+                            && work.repo.eq_ignore_ascii_case(&work_item.repo))
+                })
+            })
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn session_index_matches_linear_related_sessions_semantics() {
+        use natsu_core::session_groups::WorkItem;
+
+        let sessions = vec![
+            // 0: no work_item
+            make_session(10, None),
+            // 1: matches by URL only (different repo/number)
+            make_session(
+                20,
+                Some(WorkItem {
+                    kind: "issue".into(),
+                    repo: "other/repo".into(),
+                    number: 999,
+                    url: "https://github.com/Acme/App/pull/42".into(),
+                }),
+            ),
+            // 2: matches by case-insensitive repo ref only (different URL)
+            make_session(
+                30,
+                Some(WorkItem {
+                    kind: "pr".into(),
+                    repo: "ACME/APP".into(),
+                    number: 42,
+                    url: "https://example.com/mirror/42".into(),
+                }),
+            ),
+            // 3: matches by BOTH URL and repo ref (must be deduplicated)
+            make_session(
+                40,
+                Some(WorkItem {
+                    kind: "pr".into(),
+                    repo: "acme/app".into(),
+                    number: 42,
+                    url: "https://github.com/Acme/App/pull/42".into(),
+                }),
+            ),
+            // 4: empty URL with matching empty repo and number 0 (negative item.number clamps to 0)
+            make_session(
+                50,
+                Some(WorkItem {
+                    kind: "issue".into(),
+                    repo: String::new(),
+                    number: 0,
+                    url: String::new(),
+                }),
+            ),
+            // 5: another URL-only match later in the list to check ordering preservation
+            make_session(
+                60,
+                Some(WorkItem {
+                    kind: "pr".into(),
+                    repo: "different/repo".into(),
+                    number: 1,
+                    url: "https://github.com/Acme/App/pull/42".into(),
+                }),
+            ),
+        ];
+
+        let index = index::SessionIndex::build(&sessions);
+
+        let cases = vec![
+            // Hits 1 (URL), 2 (ref), 3 (both -> dedup), 5 (URL) in exact order [1, 2, 3, 5]
+            Item {
+                provider: "github".into(),
+                kind: "pr".into(),
+                repo: "Acme/App".into(),
+                number: 42,
+                url: "https://github.com/Acme/App/pull/42".into(),
+                ..Default::default()
+            },
+            // Empty URL must NOT match session 4 unless ref also matches
+            Item {
+                provider: "github".into(),
+                kind: "pr".into(),
+                repo: "unrelated/repo".into(),
+                number: 7,
+                url: String::new(),
+                ..Default::default()
+            },
+            // Negative number clamps to 0, matching session 4 by ref
+            Item {
+                provider: "linear".into(),
+                kind: "issue".into(),
+                repo: String::new(),
+                number: -5,
+                url: String::new(),
+                ..Default::default()
+            },
+            // Ref-only case-insensitive match when item URL is empty
+            Item {
+                provider: "github".into(),
+                kind: "pr".into(),
+                repo: "acme/APP".into(),
+                number: 42,
+                url: String::new(),
+                ..Default::default()
+            },
+        ];
+
+        for item in &cases {
+            let expected = linear_related_sessions(&sessions, item);
+            let actual_indices = index.indices_for(item);
+            let actual_sessions: Vec<Session> = actual_indices
+                .iter()
+                .map(|ix| sessions[*ix].clone())
+                .collect();
+            assert_eq!(index.count_for(item), expected.len());
+            assert_eq!(
+                actual_sessions.iter().map(|s| s.id).collect::<Vec<_>>(),
+                expected.iter().map(|s| s.id).collect::<Vec<_>>()
+            );
+        }
+    }
+
+    #[gpui::test]
+    fn visible_items_cache_invalidates_on_filters_source_search_and_snapshot_changes(
+        cx: &mut TestAppContext,
+    ) {
+        let window = fixture(cx);
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, cx| {
+                    inbox.state.source = "linear".into();
+                    inbox.state.filters = model::Filters::default();
+                    inbox.snapshot.items = vec![
+                        Item {
+                            provider: "linear".into(),
+                            identifier: "WEB-1".into(),
+                            title: "Fix sidebar".into(),
+                            team_id: "web".into(),
+                            ..Default::default()
+                        },
+                        Item {
+                            provider: "linear".into(),
+                            identifier: "MOB-2".into(),
+                            title: "Mobile crash".into(),
+                            team_id: "mobile".into(),
+                            ..Default::default()
+                        },
+                        Item {
+                            provider: "github".into(),
+                            kind: "pr".into(),
+                            number: 10,
+                            repo: "acme/app".into(),
+                            title: "Add caching".into(),
+                            ..Default::default()
+                        },
+                    ];
+
+                    assert_eq!(inbox.visible_items(cx).len(), 2);
+                    let after_first = inbox.visible_cache.borrow().rebuilds;
+                    // Repeated reads with unchanged inputs must hit the cache.
+                    assert_eq!(inbox.visible_items(cx).len(), 2);
+                    assert_eq!(inbox.visible_cache.borrow().rebuilds, after_first);
+
+                    // Direct mutation of hidden_linear_teams invalidates immediately.
+                    inbox.state.hidden_linear_teams.push("web".into());
+                    let visible = inbox.visible_items(cx);
+                    assert_eq!(visible.len(), 1);
+                    assert_eq!(visible[0].team_id, "mobile");
+                    assert_eq!(inbox.visible_cache.borrow().rebuilds, after_first + 1);
+
+                    // Switching state.source invalidates immediately.
+                    inbox.state.source = "github".into();
+                    let visible = inbox.visible_items(cx);
+                    assert_eq!(visible.len(), 1);
+                    assert_eq!(visible[0].number, 10);
+                    assert_eq!(inbox.visible_cache.borrow().rebuilds, after_first + 2);
+
+                    // Updating search input invalidates immediately.
+                    inbox
+                        .search
+                        .update(cx, |input, cx| input.set_text("nonexistent".into(), cx));
+                    assert!(inbox.visible_items(cx).is_empty());
+                    assert_eq!(inbox.visible_cache.borrow().rebuilds, after_first + 3);
+
+                    inbox
+                        .search
+                        .update(cx, |input, cx| input.set_text("caching".into(), cx));
+                    assert_eq!(inbox.visible_items(cx).len(), 1);
+                    assert_eq!(inbox.visible_cache.borrow().rebuilds, after_first + 4);
+                });
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn virtualized_inbox_list_renders_only_viewport_rows_and_skips_rebuilds_on_resize_or_comment_edit(
+        cx: &mut TestAppContext,
+    ) {
+        use natsu_core::session_groups::WorkItem;
+
+        let items: Vec<Item> = (0..500)
+            .map(|i| Item {
+                provider: "github".into(),
+                kind: "pr".into(),
+                state: "open".into(),
+                number: i + 1,
+                repo: "acme/natsu".into(),
+                title: format!("Pull request #{i}"),
+                url: format!("https://github.com/acme/natsu/pull/{}", i + 1),
+                updated_at: format!(
+                    "2026-10-{:02}T{:02}:{:02}:00Z",
+                    1 + (i % 28),
+                    (i / 60) % 24,
+                    i % 60
+                ),
+                ..Default::default()
+            })
+            .collect();
+        let sessions: Vec<Session> = (0..2000)
+            .map(|i| {
+                make_session(
+                    i,
+                    Some(WorkItem {
+                        kind: "pr".into(),
+                        repo: "acme/natsu".into(),
+                        number: ((i % 500) + 1) as u64,
+                        url: format!("https://github.com/acme/natsu/pull/{}", (i % 500) + 1),
+                    }),
+                )
+            })
+            .collect();
+
+        let window = full_inbox_fixture(items, sessions, cx);
+
+        let rebuilds_before = window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, _| {
+                    assert_eq!(inbox.list_scroll.item_count(), 500);
+                    let first_item = &inbox.snapshot.items[0];
+                    assert_eq!(
+                        inbox.related_sessions(first_item).len(),
+                        inbox.related_session_count(first_item)
+                    );
+                    let rendered = inbox.rendered_list_rows.get();
+                    assert!(
+                        rendered > 0 && rendered < 40,
+                        "virtualized list must only materialize viewport/overscan rows, got {rendered}"
+                    );
+                    inbox.visible_cache.borrow().rebuilds
+                })
+            })
+            .unwrap();
+
+        // Simulate dragging #inbox-list-resize splitter.
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, cx| {
+                    inbox.state.list_width = 360.;
+                    cx.notify();
+                });
+            })
+            .unwrap();
+        draw_full(window, cx);
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, _| {
+                    assert_eq!(
+                        inbox.visible_cache.borrow().rebuilds,
+                        rebuilds_before,
+                        "resizing list pane must not rebuild visible_items cache"
+                    );
+                    let rendered = inbox.rendered_list_rows.get();
+                    assert!(
+                        rendered > 0 && rendered < 40,
+                        "resizing list pane must stay virtualized, got {rendered}"
+                    );
+                });
+            })
+            .unwrap();
+
+        // Simulate typing in the detail comment input.
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, cx| {
+                    inbox
+                        .comment
+                        .update(cx, |input, cx| input.set_text("Looks great!".into(), cx));
+                });
+            })
+            .unwrap();
+        draw_full(window, cx);
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, _| {
+                    assert_eq!(
+                        inbox.visible_cache.borrow().rebuilds,
+                        rebuilds_before,
+                        "editing detail comment must not rebuild visible_items cache"
+                    );
+                    let rendered = inbox.rendered_list_rows.get();
+                    assert!(
+                        rendered > 0 && rendered < 40,
+                        "editing detail comment must stay virtualized, got {rendered}"
+                    );
+                });
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn source_change_resets_list_scroll_and_load_more_preserves_scroll(cx: &mut TestAppContext) {
+        let mut items: Vec<Item> = (0..200)
+            .map(|i| {
+                // Match Inbox::refresh(), which keeps snapshot.items sorted newest-first.
+                let rev = 200 - i;
+                Item {
+                    provider: "github".into(),
+                    kind: "pr".into(),
+                    state: "open".into(),
+                    number: i + 1,
+                    repo: "acme/natsu".into(),
+                    title: format!("PR #{i}"),
+                    updated_at: format!("2026-10-20T{:02}:{:02}:00Z", (rev / 60) % 24, rev % 60),
+                    ..Default::default()
+                }
+            })
+            .collect();
+        for i in 0..10 {
+            items.push(Item {
+                provider: "linear".into(),
+                identifier: format!("ENG-{i}"),
+                title: format!("Linear issue {i}"),
+                ..Default::default()
+            });
+        }
+
+        let window = full_inbox_fixture(items, vec![], cx);
+
+        // Scroll down in the GitHub list.
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture
+                    .inbox
+                    .update(cx, |inbox, _| inbox.list_scroll.scroll_by(px(3000.)));
+            })
+            .unwrap();
+        draw_full(window, cx);
+
+        let scrolled_ix = window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, _| {
+                    let top = inbox.list_scroll.logical_scroll_top().item_ix;
+                    assert!(top > 15, "expected scrolled list index > 15, got {top}");
+                    // Append older GitHub pages (earlier timestamps so they land after current items).
+                    let mut older = model::GitHubPages::default();
+                    older.items = (0..20)
+                        .map(|i| Item {
+                            provider: "github".into(),
+                            kind: "issue".into(),
+                            state: "open".into(),
+                            number: 5000 + i,
+                            repo: "acme/natsu".into(),
+                            title: format!("Older #{i}"),
+                            updated_at: format!("2026-09-01T00:{:02}:00Z", i),
+                            ..Default::default()
+                        })
+                        .collect();
+                    let generation = inbox.generation;
+                    inbox.finish_more(generation, Ok(older));
+                    top
+                })
+            })
+            .unwrap();
+        draw_full(window, cx);
+
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, cx| {
+                    assert_eq!(inbox.list_scroll.item_count(), 220);
+                    let after_more = inbox.list_scroll.logical_scroll_top().item_ix;
+                    assert!(
+                        after_more >= scrolled_ix.saturating_sub(1),
+                        "load_more should preserve scroll position (was {scrolled_ix}, got {after_more})"
+                    );
+                    // Switching source must reset scroll to top.
+                    inbox.change_source("linear".into(), cx);
+                });
+            })
+            .unwrap();
+        draw_full(window, cx);
+
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, _| {
+                    assert_eq!(inbox.list_scroll.item_count(), 10);
+                    assert_eq!(inbox.list_scroll.logical_scroll_top().item_ix, 0);
+                });
+            })
+            .unwrap();
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_inbox_index_500_items_2000_sessions() {
+        use natsu_core::session_groups::WorkItem;
+        use std::hint::black_box;
+
+        const I: usize = 500;
+        const S: usize = 2000;
+        const VIEWPORT: usize = 20;
+        const ROUNDS: u32 = 200;
+
+        let items: Vec<Item> = (0..I)
+            .map(|i| Item {
+                provider: "github".into(),
+                kind: if i % 2 == 0 { "pr" } else { "issue" }.into(),
+                state: "open".into(),
+                number: (i + 1) as i64,
+                repo: format!("acme/repo-{}", i % 10),
+                title: format!("Work item #{i}: optimize inbox list rendering"),
+                url: format!("https://github.com/acme/repo-{}/pull/{}", i % 10, i + 1),
+                updated_at: format!(
+                    "2026-10-{:02}T{:02}:{:02}:00Z",
+                    1 + (i % 28),
+                    (i / 60) % 24,
+                    i % 60
+                ),
+                ..Default::default()
+            })
+            .collect();
+        let sessions: Vec<Session> = (0..S)
+            .map(|i| {
+                make_session(
+                    i as i64,
+                    Some(WorkItem {
+                        kind: if i % 2 == 0 { "pr" } else { "issue" }.into(),
+                        repo: format!("acme/repo-{}", i % 10),
+                        number: ((i % I) + 1) as u64,
+                        url: format!(
+                            "https://github.com/acme/repo-{}/pull/{}",
+                            i % 10,
+                            (i % I) + 1
+                        ),
+                    }),
+                )
+            })
+            .collect();
+
+        // Baseline: linear related_sessions scan + Session clone across all I items
+        let t0 = Instant::now();
+        let mut baseline_total = 0usize;
+        for _ in 0..10 {
+            for item in &items {
+                baseline_total += linear_related_sessions(&sessions, item).len();
+            }
+        }
+        black_box(baseline_total);
+        let baseline_scan_us = t0.elapsed().as_secs_f64() * 1e6 / 10.0;
+
+        // Baseline: full Item clone across all I items
+        let t1 = Instant::now();
+        for _ in 0..ROUNDS {
+            let cloned: Vec<Item> = items.clone();
+            black_box(cloned);
+        }
+        let baseline_clone_us = t1.elapsed().as_secs_f64() * 1e6 / f64::from(ROUNDS);
+
+        // Optimized: one-time SessionIndex build
+        let t2 = Instant::now();
+        let mut built = index::SessionIndex::default();
+        for _ in 0..ROUNDS {
+            built = index::SessionIndex::build(&sessions);
+        }
+        let index_build_us = t2.elapsed().as_secs_f64() * 1e6 / f64::from(ROUNDS);
+
+        // Optimized: indexed full 500-item count query
+        let t3 = Instant::now();
+        let mut full_total = 0usize;
+        for _ in 0..ROUNDS {
+            for item in &items {
+                full_total += built.count_for(item);
+            }
+        }
+        black_box(full_total);
+        let indexed_full_us = t3.elapsed().as_secs_f64() * 1e6 / f64::from(ROUNDS);
+
+        // Optimized: indexed 20-row viewport count query
+        let t4 = Instant::now();
+        let mut vp_total = 0usize;
+        for _ in 0..ROUNDS {
+            for item in &items[..VIEWPORT] {
+                vp_total += built.count_for(item);
+            }
+        }
+        black_box(vp_total);
+        let indexed_viewport_us = t4.elapsed().as_secs_f64() * 1e6 / f64::from(ROUNDS);
+
+        // Optimized: VisibleItemsCache hit check (0 Item clones)
+        let snapshot = Snapshot {
+            items,
+            ..Default::default()
+        };
+        let filters = model::Filters::default();
+        let mut cache = index::VisibleItemsCache::default();
+        cache.ensure(1, &snapshot, "github", &filters, &[], "");
+        let t5 = Instant::now();
+        for _ in 0..ROUNDS {
+            cache.ensure(1, &snapshot, "github", &filters, &[], "");
+            black_box(cache.entries.len());
+        }
+        let cache_hit_us = t5.elapsed().as_secs_f64() * 1e6 / f64::from(ROUNDS);
+
+        eprintln!(
+            "Inbox bench (I={I}, S={S}, viewport={VIEWPORT}):\n\
+             - baseline linear session scan (500 rows): {baseline_scan_us:.1} us\n\
+             - baseline full Item clone (500 rows):     {baseline_clone_us:.1} us\n\
+             - SessionIndex one-time build (2000 sess): {index_build_us:.1} us\n\
+             - SessionIndex count_for (500 rows):       {indexed_full_us:.1} us\n\
+             - SessionIndex count_for (20 vp rows):     {indexed_viewport_us:.2} us\n\
+             - VisibleItemsCache hit (0 Item clones):   {cache_hit_us:.3} us"
+        );
     }
 }
