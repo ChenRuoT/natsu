@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import {
   deriveDeterministicTimestamp,
   normalizeVendorMtime,
+  parseCliArgs,
   TIMESTAMP_MAX_SECONDS,
   TIMESTAMP_MIN_SECONDS,
 } from "./normalize-vendor-mtime.mjs";
@@ -94,6 +95,7 @@ test("normalizeVendorMtime updates only vendor/gpui-pre* files and preserves wor
     writeFixtureFile(coreFile, "pub fn d() {}\n", untouchedMtime);
 
     const first = normalizeVendorMtime({ rootDir: root, hash: HASH_A });
+    assert.equal(first.mode, "normalize");
     assert.equal(first.filesUpdated, 2);
     assert.equal(first.directories.length, 2);
 
@@ -181,7 +183,96 @@ test("normalizeVendorMtime throws clear errors when vendor paths or files are mi
   });
 });
 
-test("CLI normalizes files using VENDOR_GPUI_HASH and fails loudly on missing hash or path", () => {
+test("normalizeVendorMtime touch mode sets vendor/gpui-pre* mtimes to current time without touching other files", () => {
+  withTempWorkspace((root) => {
+    const gpuiSrc = join(root, "vendor", "gpui-pre", "src");
+    const otherVendor = join(root, "vendor", "other-crate", "src");
+    const workspaceSrc = join(root, "crates", "natsu-gpui", "src");
+    for (const dir of [gpuiSrc, otherVendor, workspaceSrc]) {
+      mkdirSync(dir, { recursive: true });
+    }
+
+    const gpuiFile = join(gpuiSrc, "lib.rs");
+    const otherFile = join(otherVendor, "lib.rs");
+    const workspaceFile = join(workspaceSrc, "main.rs");
+
+    const historicalMtime = deriveDeterministicTimestamp(HASH_A);
+    const untouchedMtime = Math.floor(
+      Date.parse("2026-06-15T12:00:00Z") / 1000,
+    );
+    writeFixtureFile(gpuiFile, "pub fn a() {}\n", historicalMtime);
+    writeFixtureFile(otherFile, "pub fn c() {}\n", untouchedMtime);
+    writeFixtureFile(workspaceFile, "fn main() {}\n", untouchedMtime);
+
+    // Touch mode does not require a hash and advances mtimes to current time.
+    const beforeSec = Math.floor(Date.now() / 1000);
+    const result = normalizeVendorMtime({
+      rootDir: root,
+      hash: undefined,
+      mode: "touch",
+    });
+    const afterSec = Math.ceil(Date.now() / 1000);
+
+    assert.equal(result.mode, "touch");
+    assert.equal(result.filesUpdated, 1);
+    assert.ok(result.epochSeconds >= beforeSec);
+    assert.ok(result.epochSeconds <= afterSec);
+    assert.ok(result.epochSeconds > TIMESTAMP_MAX_SECONDS);
+    assert.equal(statSync(gpuiFile).mtimeMs, result.epochSeconds * 1000);
+
+    // Non-gpui-pre vendor and workspace crates must remain untouched.
+    assert.equal(statSync(otherFile).mtimeMs, untouchedMtime * 1000);
+    assert.equal(statSync(workspaceFile).mtimeMs, untouchedMtime * 1000);
+
+    // Explicit nowSeconds works for deterministic cache-miss/fallback verification.
+    const fallbackNow = Math.floor(Date.parse("2026-12-28T18:00:00Z") / 1000);
+    const staleArtifactMtime = Math.floor(
+      Date.parse("2026-12-27T12:00:00Z") / 1000,
+    );
+    const explicit = normalizeVendorMtime({
+      rootDir: root,
+      mode: "touch",
+      nowSeconds: fallbackNow,
+    });
+    assert.equal(explicit.epochSeconds, fallbackNow);
+    assert.equal(statSync(gpuiFile).mtimeMs, fallbackNow * 1000);
+    assert.ok(statSync(gpuiFile).mtimeMs > staleArtifactMtime * 1000);
+  });
+});
+
+test("normalizeVendorMtime and parseCliArgs reject invalid modes and nowSeconds", () => {
+  assert.throws(
+    () => normalizeVendorMtime({ mode: "invalid", hash: HASH_A }),
+    /Invalid mode/,
+  );
+  assert.throws(
+    () => normalizeVendorMtime({ mode: "touch", nowSeconds: -1 }),
+    /Invalid nowSeconds/,
+  );
+  assert.throws(
+    () => normalizeVendorMtime({ mode: "touch", nowSeconds: 1.5 }),
+    /Invalid nowSeconds/,
+  );
+
+  assert.equal(
+    parseCliArgs([], { VENDOR_GPUI_HASH: HASH_A }).mode,
+    "normalize",
+  );
+  assert.equal(
+    parseCliArgs(["--mode", "normalize"], { VENDOR_GPUI_HASH: HASH_A }).mode,
+    "normalize",
+  );
+  assert.equal(parseCliArgs(["--mode", "touch"], {}).mode, "touch");
+  assert.equal(parseCliArgs(["--mode=touch"], {}).mode, "touch");
+  assert.throws(() => parseCliArgs(["--mode"], {}), /Missing value for --mode/);
+  assert.throws(
+    () => parseCliArgs(["--mode="], {}),
+    /Missing value for --mode/,
+  );
+  assert.throws(() => parseCliArgs(["--mode", "bogus"], {}), /Invalid mode/);
+});
+
+test("CLI supports --mode normalize and --mode touch and fails loudly on invalid inputs", () => {
   withTempWorkspace((root) => {
     const gpuiDir = join(root, "vendor", "gpui-pre");
     mkdirSync(gpuiDir, { recursive: true });
@@ -190,7 +281,7 @@ test("CLI normalizes files using VENDOR_GPUI_HASH and fails loudly on missing ha
 
     const stdout = execFileSync(
       process.execPath,
-      [SCRIPT_PATH, "--root", root],
+      [SCRIPT_PATH, "--root", root, "--mode", "normalize"],
       {
         encoding: "utf8",
         env: { ...process.env, VENDOR_GPUI_HASH: HASH_A },
@@ -202,16 +293,57 @@ test("CLI normalizes files using VENDOR_GPUI_HASH and fails loudly on missing ha
       deriveDeterministicTimestamp(HASH_A) * 1000,
     );
 
+    // Cache-miss / restore-keys fallback: --mode touch advances mtime to current time
+    // even when VENDOR_GPUI_HASH is unset.
+    const beforeSec = Math.floor(Date.now() / 1000);
+    const touchStdout = execFileSync(
+      process.execPath,
+      [SCRIPT_PATH, "--root", root, "--mode", "touch"],
+      {
+        encoding: "utf8",
+        env: { ...process.env, VENDOR_GPUI_HASH: "" },
+      },
+    );
+    const afterSec = Math.ceil(Date.now() / 1000);
+    assert.match(
+      touchStdout,
+      /Touched 1 file\(s\) across 1 vendor\/gpui-pre\*.*to current time/,
+    );
+    assert.ok(statSync(file).mtimeMs >= beforeSec * 1000);
+    assert.ok(statSync(file).mtimeMs <= afterSec * 1000);
+
     assert.throws(
       () =>
-        execFileSync(process.execPath, [SCRIPT_PATH, "--root", root], {
-          encoding: "utf8",
-          env: { ...process.env, VENDOR_GPUI_HASH: "" },
-          stdio: ["ignore", "pipe", "pipe"],
-        }),
+        execFileSync(
+          process.execPath,
+          [SCRIPT_PATH, "--root", root, "--mode", "normalize"],
+          {
+            encoding: "utf8",
+            env: { ...process.env, VENDOR_GPUI_HASH: "" },
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        ),
       (err) => {
         assert.notEqual(err.status, 0);
         assert.match(String(err.stderr), /Invalid VENDOR_GPUI_HASH/);
+        return true;
+      },
+    );
+
+    assert.throws(
+      () =>
+        execFileSync(
+          process.execPath,
+          [SCRIPT_PATH, "--root", root, "--mode", "invalid"],
+          {
+            encoding: "utf8",
+            env: { ...process.env, VENDOR_GPUI_HASH: HASH_A },
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        ),
+      (err) => {
+        assert.notEqual(err.status, 0);
+        assert.match(String(err.stderr), /Invalid mode/);
         return true;
       },
     );
