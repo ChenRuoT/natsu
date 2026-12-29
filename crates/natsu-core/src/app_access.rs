@@ -262,6 +262,7 @@ pub fn launch_settings(
     settings.handoff = None;
     settings.pending_provider_switch = None;
     settings.remote_action = None;
+    settings.workspace_directive = None;
     settings.prepared_prompt = None;
     settings.turn_model = None;
     settings.text_only = false;

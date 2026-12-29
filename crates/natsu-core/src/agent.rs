@@ -103,6 +103,10 @@ pub struct Settings {
     /// message remains the transcript and queue label.
     #[serde(skip)]
     pub prepared_prompt: Option<String>,
+    /// Exact directive submitted by the local composer. Never inferred from
+    /// provider messages, prepared prompts, history, automation or delegation.
+    #[serde(skip)]
+    pub workspace_directive: Option<String>,
     /// Immutable identity captured for this newly submitted turn.
     #[serde(skip)]
     pub turn_model: Option<TurnInfo>,
@@ -226,6 +230,11 @@ impl StopReason {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TurnInfo {
+    /// Execution directory at dispatch. Independent of later session/worktree changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub execution_cwd: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checkouts: Vec<crate::git::inventory::Visit>,
     /// An accepted steer belongs to the provider run that opened this receipt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joined_turn: Option<usize>,

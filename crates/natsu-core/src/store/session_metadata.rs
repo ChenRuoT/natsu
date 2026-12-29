@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub struct SessionSidebarMetadata {
+    pub owners: HashMap<i64, super::ownership::Ownership>,
     pub worktrees: HashMap<i64, Option<String>>,
     pub details: HashMap<i64, MobileSessionMetadata>,
     pub drafts: HashSet<i64>,
@@ -92,6 +93,7 @@ impl Store {
     /// thread, before handing the snapshot to the interactive shell.
     pub fn session_sidebar_metadata(&self, projects: &[String]) -> SessionSidebarMetadata {
         SessionSidebarMetadata {
+            owners: self.checkout_owners().unwrap_or_default(),
             worktrees: self.session_worktrees().unwrap_or_default(),
             details: self.mobile_session_metadata().unwrap_or_default(),
             drafts: self.draft_sessions().unwrap_or_default(),

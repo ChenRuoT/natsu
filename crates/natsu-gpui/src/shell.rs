@@ -67,6 +67,7 @@ mod window_chrome;
 mod window_lifecycle;
 #[cfg(all(windows, not(test)))]
 use window_lifecycle::tray_window;
+mod inventory;
 mod worktrees;
 
 use crate::{
@@ -744,6 +745,8 @@ pub(crate) struct Shell {
     pending_project_blanks: HashSet<String>,
     new_tab_task: Option<gpui::Task<()>>,
     worktree_focus: HashMap<String, crate::worktree_switcher::WorktreeFocus>,
+    discovery: inventory::Discovery,
+    owners: HashMap<i64, natsu_core::store::ownership::Ownership>,
     session_worktrees: HashMap<i64, Option<String>>,
     session_details: HashMap<i64, natsu_core::store::MobileSessionMetadata>,
     sidebar_hidden_sessions: HashSet<i64>,
@@ -1195,6 +1198,8 @@ impl Shell {
             pending_project_blanks: HashSet::new(),
             new_tab_task: None,
             worktree_focus,
+            discovery: Default::default(),
+            owners: sidebar_metadata.owners,
             session_worktrees,
             session_details: sidebar_metadata.details,
             sidebar_hidden_sessions: sidebar_metadata.sidebar_hidden,
@@ -1360,6 +1365,7 @@ impl Shell {
             this.session_summaries.insert(summary.id, summary);
         }
         this.init_mobile_host(cx);
+        this.start_discovery(cx);
         if let Some(id) = this.workspace.active {
             this.ensure_session(this.workspace.session_for_pane(id), cx);
             this.record_worktree_session(id, cx);
@@ -1467,6 +1473,18 @@ impl Shell {
                 transcript.apply_preferences(&self.workspace.preferences, cx)
             });
         });
+        self.observations.push(cx.subscribe(
+            &view,
+            move |this, _, event: &crate::conversation::LinkedDraft, cx| {
+                this.open_workspace_draft(id, event.0, cx);
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
+            move |this, view, _: &crate::conversation::CheckoutChanged, cx| {
+                this.refresh_checkouts(view.read(cx).summary.cwd.clone(), Some(id), cx);
+            },
+        ));
         self.observations
             .push(cx.subscribe(&view, move |this, _, _: &SessionChanged, cx| {
                 let Some(view) = this.sessions.get(&id) else {
@@ -4783,6 +4801,7 @@ impl Shell {
             monos.update(cx, |m, cx| m.close(cx));
         }
         self.workspace.project = path.clone();
+        self.refresh_checkouts(path.clone(), None, cx);
         self.workspace.active = None;
         if let Some(ix) = self.workspace.projects.iter().position(|p| p == &path) {
             if ix < self.spaces_start {
@@ -6658,6 +6677,7 @@ impl Shell {
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or(cwd);
+            let branch = self.session_branch(id, cx, branch);
             let workspace_label = branch.clone().unwrap_or_else(|| directory.to_owned());
             (model, branch, workspace_label)
         };
@@ -7458,7 +7478,8 @@ impl Shell {
                                         view.read(cx)
                                             .preview(self.unseen_finished.get(&preview.id).copied())
                                     },
-                                )),
+                                ))
+                                .child(self.ownership_details(id, cx)),
                         ),
                 )
             })
@@ -9334,23 +9355,7 @@ impl Render for Shell {
             }))
             .on_action(
                 cx.listener(|this, event: &crate::file_editor::OpenPath, window, cx| {
-                    let cwd = this.git.read(cx).project().to_owned();
-                    let (path, location) = crate::file_editor::file_location(&event.0, &cwd);
-                    this.open_review(crate::review::ReviewTab::File { cwd, path }, window, cx);
-                    // Monos render above the session pane tree. Give its file
-                    // an independent visible tab using the normal navigation
-                    // path, which retains the Mono tab and live conversation.
-                    if this.mono_active(cx)
-                        && let Some(owner) = this.workspace.active
-                        && let Some(pane) = this.independent_file_pane(owner, cx)
-                    {
-                        this.open_file_pane(pane, window, cx);
-                    }
-                    if let Some((line, column)) = location
-                        && let Some(pane) = this.active_review(cx)
-                    {
-                        pane.update(cx, |pane, cx| pane.navigate_file(line, column, cx));
-                    }
+                    this.open_link_file(event.0.clone(), window, cx);
                 }),
             )
             .map(|root| Self::workspace_actions(root, cx))

@@ -84,7 +84,7 @@ struct RunningHabit {
     failure: Option<String>,
     waiting_since: Option<u64>,
     cards: Vec<serde_json::Value>,
-    mailbox: Vec<String>,
+    mailbox: Vec<Message>,
 }
 pub(crate) struct Monos {
     #[cfg(all(target_os = "macos", not(test)))]
@@ -157,7 +157,7 @@ pub(crate) struct Monos {
     rail_ids: Vec<String>,
     running: HashMap<i64, RunningHabit>,
     active_run: Option<i64>,
-    completion_work: HashSet<(String, u64)>,
+    completion_work: HashSet<(String, (Option<i64>, u64))>,
     /// The open background dialog, centred in the window it opened in.
     background: Option<(
         Entity<crate::project_settings::BackgroundDialog>,
@@ -185,6 +185,23 @@ impl EventEmitter<Changed> for Monos {}
 impl EventEmitter<TabOpened> for Monos {}
 impl EventEmitter<ShowDetails> for Monos {}
 impl Monos {
+    pub(super) fn origin_candidates(&self, mono: &Mono, cx: &App) -> Vec<i64> {
+        let mut ids = Vec::with_capacity(mono.habit_sessions.len() + 2);
+        if let Some(id) = mono.session_id {
+            ids.push(id);
+        }
+        ids.extend(mono.habit_sessions.iter().copied());
+        if let Some(chat) = self.chats.get(&mono.id) {
+            ids.push(chat.read(cx).summary.id);
+        }
+        ids.extend(
+            self.running
+                .iter()
+                .filter(|(_, r)| r.mono == mono.id)
+                .map(|(&id, _)| id),
+        );
+        ids
+    }
     pub(crate) fn resource_sessions(
         &self,
         cx: &App,
@@ -1018,7 +1035,8 @@ impl Monos {
             changed = before != mono.outbox.len();
             for (id, error) in failures {
                 if let Some(message) = mono.outbox.iter_mut().find(|m| m.id == id) {
-                    message.error = Some(error);
+                    message.error =
+                        Some(crate::conversation::composer_features::compact_error_summary(&error));
                     changed = true;
                 }
             }
@@ -1106,18 +1124,20 @@ impl Monos {
             mono.seen_rows = row_count;
         }
         if finished {
-            if let Some(mut sent) = self.inflight.remove(id) {
-                let (ok, status) = self.chats[id].read(cx).external_outcome(cx);
-                if !ok && !status.starts_with("Stopped") {
-                    if let Some(mono) = self.roster.get_mut(id) {
-                        if let Some(queued) = mono.outbox.iter_mut().find(|m| m.id == sent.id) {
-                            queued.error = Some(status);
-                        } else {
-                            sent.id = mono::new_id();
-                            sent.error = Some(status);
-                            mono.outbox.insert(0, sent);
-                        }
-                    }
+            if let Some(sent) = self.inflight.remove(id) {
+                let (delivered, diagnostic) = {
+                    let chat = self.chats[id].read(cx);
+                    (
+                        chat.mono_delivered().contains(&sent.id),
+                        chat.external_failure_diagnostic(cx),
+                    )
+                };
+                if !delivered
+                    && let Some(diagnostic) = diagnostic
+                    && let Some(mono) = self.roster.get_mut(id)
+                    && let Some(queued) = mono.outbox.iter_mut().find(|m| m.id == sent.id)
+                {
+                    queued.error = Some(diagnostic);
                     self.save(cx);
                     self.configure_chat(id, cx);
                 }

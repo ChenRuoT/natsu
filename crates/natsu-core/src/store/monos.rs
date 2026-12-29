@@ -280,6 +280,7 @@ impl Store {
                     title: value["title"].as_str().unwrap().into(),
                     harness: value["harness"].as_str().unwrap().into(),
                     model: value["model"].as_str().map(str::to_owned),
+                    origin_session_id: None,
                     origin_turn: index as u64,
                     notify_on_complete: false,
                     completed: true,

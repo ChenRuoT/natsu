@@ -1,6 +1,13 @@
-import { expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { HostEngine } from "./engine";
+import { createHostServer } from "./server";
 import type { SessionSync } from "./shared/features/connections/model/protocol";
-import { SyncTransfers } from "./sync-transfer";
+import { HostStore } from "./store";
+import { INLINE_SYNC_BYTES, SyncTransfers } from "./sync-transfer";
 
 const sync = (text: string): SessionSync => ({
   kind: "delta",
@@ -68,4 +75,114 @@ it("serves a transfer only for its session and forgets it after the last piece",
   expect(() => transfers.chunk("session", response.transfer, 0)).toThrow(
     "expired",
   );
+});
+
+it("serializes inline sessions.sync responses only once and chunks payloads over 4 MiB", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "natsu-sync-once-"));
+  const store = new HostStore(join(directory, "host.db"));
+  const engine = new HostEngine(store, {
+    codex: {
+      send: async () => {},
+      stop: async () => {},
+      cancel: async () => {},
+      bind: () => {},
+      approve: () => {},
+      answer: () => {},
+    },
+  });
+  const project = await engine.openProject(directory);
+  const server = createHostServer(engine, ["codex"]);
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  try {
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/rpc`;
+    const token = store.issueDevice("Laptop").token;
+    const { sessionId } = await engine.command({
+      type: "create",
+      commandId: "create-inline",
+      projectId: project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    const base = store.session(sessionId);
+    store.save(
+      {
+        ...base,
+        revision: base.revision + 1,
+        session: {
+          ...base.session,
+          blocks: [
+            {
+              id: "inline-block",
+              role: "assistant",
+              text: "inline-payload-".repeat(1_000),
+            },
+          ],
+        },
+      },
+      { type: "seed" },
+    );
+
+    const requestBody = JSON.stringify({
+      version: 1,
+      environmentId: store.environmentId,
+      method: "sessions.sync",
+      params: { sessionId },
+    });
+    const spy = vi.spyOn(JSON, "stringify");
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: requestBody,
+    });
+    const parsed = (await response.json()) as { result: SessionSync };
+    const syncStringifyCalls = spy.mock.calls.filter(([arg]) => {
+      if (!arg || typeof arg !== "object") return false;
+      const obj = arg as { kind?: unknown; result?: { kind?: unknown } };
+      return obj.kind === "snapshot" || obj.result?.kind === "snapshot";
+    });
+    spy.mockRestore();
+
+    expect(parsed.result.kind).toBe("snapshot");
+    expect(syncStringifyCalls).toHaveLength(1);
+
+    // Payload exceeding INLINE_SYNC_BYTES (4 MiB) switches to chunked transfer.
+    const latest = store.session(sessionId);
+    store.save(
+      {
+        ...latest,
+        revision: latest.revision + 1,
+        session: {
+          ...latest.session,
+          blocks: [
+            {
+              id: "oversized-block",
+              role: "assistant",
+              text: "a".repeat(INLINE_SYNC_BYTES + 64 * 1024),
+            },
+          ],
+        },
+      },
+      { type: "seed-large" },
+    );
+    const largeResponse = await fetch(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: requestBody,
+    });
+    const largeParsed = (await largeResponse.json()) as {
+      result: { kind: string; transfer?: string; length?: number };
+    };
+    expect(largeParsed.result.kind).toBe("chunked");
+    expect(largeParsed.result.length).toBeGreaterThan(INLINE_SYNC_BYTES);
+  } finally {
+    await engine.close();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    store.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
