@@ -799,16 +799,25 @@ impl Monos {
                 .text_size(px(12.))
                 .line_height(px(20.));
             if let Some(report) = &run.report {
+                let mut bases: Vec<String> = mono
+                    .projects
+                    .iter()
+                    .filter(|p| !p.is_empty())
+                    .cloned()
+                    .collect();
+                if let Ok(home) = mono_home()
+                    && !home.is_empty()
+                    && !bases.contains(&home)
+                {
+                    bases.push(home);
+                }
                 for (ix, mut row) in crate::markdown_model::parse_full(report)
                     .blocks
                     .iter()
                     .flat_map(|b| crate::markdown::rows(&b.block))
                     .enumerate()
                 {
-                    crate::markdown::resolve_file_links(
-                        &mut row,
-                        &mono.projects.first().cloned().unwrap_or_default(),
-                    );
+                    crate::markdown::resolve_file_links_in(&mut row, &bases);
                     body = body.child(div().w_full().min_w_0().flex_shrink_0().child(
                         crate::markdown::body(
                             &row,

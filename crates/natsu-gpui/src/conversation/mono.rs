@@ -169,6 +169,7 @@ impl Conversation {
             root,
             executable: std::env::current_exe().unwrap_or_default(),
         });
+        self.sync_tool_paths(cx);
         cx.notify();
     }
     /// The user's queued messages show in the transcript as bubbles; the one

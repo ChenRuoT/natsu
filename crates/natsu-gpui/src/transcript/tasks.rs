@@ -999,8 +999,9 @@ fn markdown_text(
         .flat_map(|block| markdown::rows(&block.block))
         .enumerate()
     {
-        if let Some(base) = &view.file_link_base {
-            markdown::resolve_file_links(&mut row, base);
+        let roots = view.file_link_roots();
+        if !roots.is_empty() {
+            markdown::resolve_file_links_in(&mut row, &roots);
         }
         let rendered = if let markdown::Part::Code { fence, lines } = &row.part {
             view.code(fence.clone(), lines.clone(), fence.key as usize, cx)

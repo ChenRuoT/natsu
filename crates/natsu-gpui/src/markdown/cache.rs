@@ -89,7 +89,7 @@ struct Entry {
 pub(crate) struct RenderCache {
     entries: HashMap<(usize, usize), Entry>,
     frame: u64,
-    base: Option<String>,
+    bases: Vec<String>,
     search: Option<(usize, String)>,
 }
 const CACHE_ROWS: usize = 128;
@@ -122,10 +122,11 @@ impl RenderCache {
     pub fn retained_bytes(&self) -> usize {
         self.entries.values().map(|entry| entry.bytes).sum()
     }
-    pub fn begin_frame(&mut self, base: &Option<String>, search: &Option<(usize, String)>) {
-        if &self.base != base || &self.search != search {
+    pub fn begin_frame(&mut self, bases: &[String], search: &Option<(usize, String)>) {
+        if self.bases.as_slice() != bases || &self.search != search {
             self.entries.clear();
-            self.base.clone_from(base);
+            self.bases.clear();
+            self.bases.extend_from_slice(bases);
             self.search.clone_from(search);
         }
         let previous = self.frame;
@@ -146,10 +147,10 @@ impl RenderCache {
                 self.entries.clear();
             }
         }
-        let row = if self.base.is_some() || self.search.is_some() {
+        let row = if !self.bases.is_empty() || self.search.is_some() {
             let mut row = (**source).clone();
-            if let Some(base) = &self.base {
-                resolve_file_links(&mut row, base);
+            if !self.bases.is_empty() {
+                resolve_file_links_in(&mut row, &self.bases);
             }
             if let Some((at, query)) = &self.search {
                 mark_row(&mut row, query, *at == key.0);
@@ -238,29 +239,29 @@ mod tests {
     #[test]
     fn prepared_text_is_reused_then_released_and_content_changes_invalidate_it() {
         let mut cache = RenderCache::default();
-        cache.begin_frame(&None, &None);
+        cache.begin_frame(&[], &None);
         let source = row("already here café");
         let first = cache.get((1, 16), &source);
         assert_eq!(&*first.inline.as_ref().unwrap().text, "already here café");
-        cache.begin_frame(&None, &None);
+        cache.begin_frame(&[], &None);
         assert!(Arc::ptr_eq(&first, &cache.get((1, 16), &source)));
         let changed = cache.get((1, 16), &row("new text"));
         assert!(!Arc::ptr_eq(&first, &changed));
-        cache.begin_frame(&None, &None);
-        cache.begin_frame(&None, &None);
+        cache.begin_frame(&[], &None);
+        cache.begin_frame(&[], &None);
         assert!(cache.entries.is_empty());
     }
 
     #[test]
     fn prepared_cache_respects_memory_and_row_limits_and_resolves_new_searches() {
         let mut cache = RenderCache::default();
-        cache.begin_frame(&None, &None);
+        cache.begin_frame(&[], &None);
         for n in 0..500 {
             cache.get((n, 16), &row(&"many words ".repeat(150)));
             assert!(cache.entries.len() <= CACHE_ROWS);
             assert!(cache.retained_bytes() <= CACHE_BYTES);
         }
-        cache.begin_frame(&None, &Some((2, "café".into())));
+        cache.begin_frame(&[], &Some((2, "café".into())));
         let prepared = cache.get((2, 16), &row("read café"));
         assert!(
             prepared

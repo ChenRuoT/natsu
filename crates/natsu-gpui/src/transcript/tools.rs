@@ -143,12 +143,11 @@ impl TranscriptView {
             matches!(shown.action.as_str(), "Find" | "Search") && !shown.target.is_empty();
         let action = if is_search { "Search" } else { &shown.action };
         let is_file = matches!(shown.action.as_str(), "Read" | "Edit" | "Write" | "List");
+        let roots = self.file_link_roots();
         let target_path = if is_file {
             shown.file_path.as_deref().map(|path| {
-                let (path, location) = crate::file_editor::file_location(
-                    path,
-                    self.file_link_base.as_deref().unwrap_or(""),
-                );
+                let (path, location, _) =
+                    crate::file_editor::resolve_file_location_in(path, &roots);
                 if location.is_none() {
                     shown
                         .start_line
@@ -161,10 +160,7 @@ impl TranscriptView {
             None
         };
         let link = |path: &str, line: Option<u64>| {
-            let (path, location) = crate::file_editor::file_location(
-                path,
-                self.file_link_base.as_deref().unwrap_or(""),
-            );
+            let (path, location, _) = crate::file_editor::resolve_file_location_in(path, &roots);
             match location {
                 Some((line, col)) => format!("{path}:{line}:{col}"),
                 None => line.map_or(path.clone(), |line| format!("{path}:{line}")),

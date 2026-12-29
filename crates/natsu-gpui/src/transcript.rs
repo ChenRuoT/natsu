@@ -824,6 +824,7 @@ pub(crate) struct TranscriptView {
     document: bool,
     side_question: bool,
     pub(crate) file_link_base: Option<String>,
+    pub(crate) file_link_bases: Vec<String>,
     expanded: HashSet<usize>,
     agent_panels: tasks::AgentPanels,
     /// User messages opened past their four-line clamp, by start.
@@ -2660,6 +2661,7 @@ impl TranscriptView {
             document: false,
             side_question: false,
             file_link_base: None,
+            file_link_bases: Vec::new(),
             swarm_attached: false,
             expanded: HashSet::new(),
             agent_panels: Default::default(),
@@ -4842,11 +4844,9 @@ impl TranscriptView {
         let key = fence.key;
         let code = fence.code.clone();
         let copied = self.copied == Some(key);
+        let roots = self.file_link_roots();
         let file_link = fence.path.as_ref().map(|raw| {
-            let (path, location) = crate::file_editor::file_location(
-                raw,
-                self.file_link_base.as_deref().unwrap_or(""),
-            );
+            let (path, location, _) = crate::file_editor::resolve_file_location_in(raw, &roots);
             let (line, column) = location.unwrap_or((fence.start_line, 1));
             format!("{path}:{line}:{column}")
         });
@@ -6252,8 +6252,8 @@ impl Render for TranscriptView {
         for reveal in self.reveals.values_mut() {
             reveal.fades.advance(self.frame_now);
         }
-        self.markdown_cache
-            .begin_frame(&self.file_link_base, &self.search_match);
+        let roots = self.file_link_roots();
+        self.markdown_cache.begin_frame(&roots, &self.search_match);
         self.begin_measurements(window, cx);
         if !self.scroll_bound {
             self.scroll_bound = true;
@@ -6300,10 +6300,17 @@ impl Render for TranscriptView {
                 }),
             )
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" && this.selection.active() {
-                    this.selection.clear();
-                    cx.notify();
-                    cx.stop_propagation()
+                if event.keystroke.key == "escape" {
+                    if this.links.has_error() {
+                        this.clear_link_error(cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if this.selection.active() {
+                        this.selection.clear();
+                        cx.notify();
+                        cx.stop_propagation()
+                    }
                 }
             }))
             .on_mouse_move(cx.listener(Self::move_selection))
@@ -6330,6 +6337,8 @@ impl Render for TranscriptView {
                                 // otherwise advances chat motion needlessly.
                                 if this.outline_visible_at(this.viewport.size.width)
                                     != this.outline_visible_at(bounds.size.width)
+                                    || (this.links.has_error()
+                                        && this.viewport.size.width != bounds.size.width)
                                 {
                                     let view = cx.entity();
                                     cx.defer(move |cx| view.update(cx, |_, cx| cx.notify()));

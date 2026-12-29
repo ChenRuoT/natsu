@@ -197,6 +197,93 @@ pub(crate) fn file_location(raw: &str, cwd: &str) -> (String, Option<(usize, usi
     (path.to_string_lossy().into_owned(), location)
 }
 
+/// Returns true if `path` is equal to or nested inside `root`, normalizing
+/// path separators and (on Windows) ASCII case.
+pub(crate) fn path_within_root(path: &str, root: &str) -> bool {
+    if path.is_empty() || root.is_empty() {
+        return false;
+    }
+    let norm = |s: &str| {
+        let mut out = s.replace('\\', "/");
+        while out.len() > 1 && out.ends_with('/') && !(out.len() == 3 && out.as_bytes()[1] == b':')
+        {
+            out.pop();
+        }
+        if cfg!(windows) {
+            out.to_ascii_lowercase()
+        } else {
+            out
+        }
+    };
+    let p = norm(path);
+    let r = norm(root);
+    if p == r {
+        return true;
+    }
+    if r.ends_with('/') {
+        p.starts_with(&r)
+    } else {
+        p.strip_prefix(&r).is_some_and(|rest| rest.starts_with('/'))
+    }
+}
+
+/// Returns the deepest root in `roots` that contains `path`.
+pub(crate) fn owning_root<'a>(path: &str, roots: &'a [String]) -> Option<&'a str> {
+    roots
+        .iter()
+        .filter(|root| path_within_root(path, root))
+        .max_by_key(|root| root.len())
+        .map(String::as_str)
+}
+
+/// Resolve a file link against an ordered list of candidate root directories.
+/// Absolute links resolve directly and match their owning root when present;
+/// relative links try each candidate root in order and pick the first existing
+/// target, falling back to the last root (e.g. `mono_home()` for a Mono).
+pub(crate) fn resolve_file_location_in<'a>(
+    raw: &str,
+    bases: &'a [String],
+) -> (String, Option<(usize, usize)>, Option<&'a str>) {
+    if bases.is_empty() {
+        let (path, location) = file_location(raw, "");
+        return (path, location, None);
+    }
+    let (direct_path, direct_location) = file_location(raw, "");
+    if std::path::Path::new(&direct_path).is_absolute() {
+        let base = owning_root(&direct_path, bases).or_else(|| bases.last().map(String::as_str));
+        return (direct_path, direct_location, base);
+    }
+    for base in bases {
+        let (path, location) = file_location(raw, base);
+        if std::path::Path::new(&path).exists() {
+            return (path, location, Some(base.as_str()));
+        }
+    }
+    let fallback = bases.last().map(String::as_str).unwrap_or("");
+    let (path, location) = file_location(raw, fallback);
+    (path, location, Some(fallback))
+}
+
+pub(crate) type ResolvedFileLocation<'a> = (String, Option<(usize, usize)>, &'a str);
+
+/// Resolve a bare inline-code filename only when it exists in one of the
+/// candidate roots (checked in order).
+pub(crate) fn resolve_existing_file_location_in<'a>(
+    raw: &str,
+    bases: &'a [String],
+) -> Option<ResolvedFileLocation<'a>> {
+    for base in bases {
+        if base.is_empty() {
+            continue;
+        }
+        let (path, location) = file_location(raw, base);
+        if std::path::Path::new(&path).exists() {
+            return Some((path, location, base.as_str()));
+        }
+    }
+    None
+}
+
 pub(crate) enum FileEvent {
     Dirty,
     Saved,
