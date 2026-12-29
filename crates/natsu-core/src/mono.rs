@@ -223,6 +223,8 @@ pub struct Launch {
     pub harness: String,
     pub model: Option<String>,
     #[serde(default)]
+    pub request_id: Option<String>,
+    #[serde(default)]
     pub origin_session_id: Option<i64>,
     pub origin_turn: u64,
     pub notify_on_complete: bool,

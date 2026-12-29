@@ -145,6 +145,37 @@ pub fn turn_end(
         TurnEnd::Unknown
     }
 }
+/// Whether the latest turn has direct evidence of an outcome: either a turn
+/// receipt or, for legacy/remote turns without receipts, row-level output
+/// (a non-blank assistant reply, an error row, or a tool record).
+pub fn turn_has_outcome(rows: &[Row], end: TurnEnd) -> bool {
+    if end != TurnEnd::Unknown {
+        return true;
+    }
+    let turn = &rows[rows.iter().rposition(Row::is_prompt).map_or(0, |i| i + 1)..];
+    turn.iter().any(|row| match row.role.as_str() {
+        "assistant" => !normalized(&row.text).is_empty(),
+        "error" => true,
+        "tool" => serde_json::from_str::<ToolCall>(&row.text).is_ok(),
+        _ => false,
+    })
+}
+/// Completion report line when a delegated session's turn could not start.
+pub fn launch_failure_report(reason: &str) -> String {
+    let summary = normalized(reason)
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+        .chars()
+        .take(300)
+        .collect::<String>();
+    if summary.is_empty() {
+        "(its turn could not start)".into()
+    } else {
+        format!("(its turn could not start: {summary})")
+    }
+}
 /// The `sessions.read` input that returns `session`'s latest final message.
 /// `project` is the Mono project the session belongs to, when `sessions.read`
 /// can resolve it. Remote sessions (negative IDs) can't be read that way.
@@ -711,7 +742,9 @@ mod tests {
             let report = completion_report(&rows(&steps), end, None, 12000);
             assert_eq!(
                 report,
-                format!("(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{progress}"),
+                format!(
+                    "(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{progress}"
+                ),
             );
         }
         assert_eq!(
@@ -793,6 +826,65 @@ mod tests {
             .is_none());
     }
 
+    #[test]
+    fn turn_has_outcome_gates_unstarted_turns_and_preserves_legacy_fallbacks() {
+        let cancelled = tool(ToolState::Cancelled);
+        let running = tool(ToolState::Running);
+        let completed = tool(ToolState::Completed);
+
+        assert!(!turn_has_outcome(&[], TurnEnd::Unknown));
+        assert!(!turn_has_outcome(
+            &rows(&[("user", "Go")]),
+            TurnEnd::Unknown
+        ));
+        assert!(!turn_has_outcome(
+            &rows(&[("user", "Go"), ("assistant", "  \n\t ")]),
+            TurnEnd::Unknown
+        ));
+
+        // Any turn receipt is authoritative, including a silent settled turn.
+        assert!(turn_has_outcome(&rows(&[("user", "Go")]), TurnEnd::Settled));
+        assert!(turn_has_outcome(&rows(&[("user", "Go")]), TurnEnd::Stopped));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go")]),
+            TurnEnd::Interrupted
+        ));
+
+        // Legacy/remote turns without receipts fall back to row-level evidence.
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("assistant", "Done")]),
+            TurnEnd::Unknown
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("error", "boom")]),
+            TurnEnd::Unknown
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("tool", cancelled.as_str())]),
+            TurnEnd::Unknown
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("tool", running.as_str())]),
+            TurnEnd::Unknown
+        ));
+        assert!(turn_has_outcome(
+            &rows(&[("user", "Go"), ("tool", completed.as_str())]),
+            TurnEnd::Unknown
+        ));
+    }
+
+    #[test]
+    fn launch_failure_report_formats_reason_cleanly() {
+        assert_eq!(
+            launch_failure_report("Could not create worktree\ndetails"),
+            "(its turn could not start: Could not create worktree)"
+        );
+        assert_eq!(
+            launch_failure_report("   \n  "),
+            "(its turn could not start)"
+        );
+    }
+
     /// Tools update their row in place, so a stopped tool can sit before the
     /// turn's last message. Without a receipt the whole turn counts; a closed
     /// receipt is authoritative.
@@ -803,7 +895,9 @@ mod tests {
         let failed = tool(ToolState::Failed);
         let waiting = "Waiting for the delegated results";
         let header = |how: &str| {
-            format!("(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{waiting}")
+            format!(
+                "(its latest turn did not finish: {how} This is the last message it wrote, not a final answer:)\n\n{waiting}"
+            )
         };
         let before = |state: &str| rows(&[("user", "Go"), ("tool", state), ("assistant", waiting)]);
         assert_eq!(report(&before(&cancelled)), header("it was stopped."));

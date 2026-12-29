@@ -306,6 +306,7 @@ impl super::Mono {
                 .iter()
                 .find(|old| old.session_id == launch.session_id)
             {
+                launch.request_id.clone_from(&previous.request_id);
                 launch.origin_session_id = previous.origin_session_id;
                 launch.origin_turn = previous.origin_turn;
                 launch.notify_on_complete = previous.notify_on_complete;
@@ -430,6 +431,7 @@ mod tests {
             title: "Child".into(),
             harness: "codex".into(),
             model: None,
+            request_id: None,
             origin_session_id: Some(origin_53),
             origin_turn: 3,
             notify_on_complete: true,
@@ -443,6 +445,7 @@ mod tests {
             title: "Child".into(),
             harness: "codex".into(),
             model: None,
+            request_id: None,
             origin_session_id: None,
             origin_turn: 0,
             notify_on_complete: false,

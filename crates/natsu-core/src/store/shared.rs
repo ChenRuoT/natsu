@@ -497,6 +497,7 @@ pub(super) fn project_turns(
                             .unwrap_or_default(),
                         execution_cwd: block["executionCwd"].as_str().map(str::to_owned),
                         provider_turn_id: block["providerTurnId"].as_str().map(str::to_owned),
+                        request_id: block["appRequestId"].as_str().map(str::to_owned),
                         checkpoint_turn_id: block["checkpointTurnId"].as_str().map(str::to_owned),
                         provider: model["harness"].as_str().unwrap_or("").into(),
                         model: model["name"].as_str().unwrap_or("").into(),

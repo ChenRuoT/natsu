@@ -2675,6 +2675,7 @@ fn completion_report_flags_an_interrupted_child_and_names_its_project(cx: &mut T
             title: "Child".into(),
             harness: "codex".into(),
             model: None,
+            request_id: None,
             origin_session_id: Some(s.session),
             origin_turn: 1,
             notify_on_complete: true,
@@ -2771,6 +2772,7 @@ fn completion_is_held_until_the_child_settles(
                 title: "Child".into(),
                 harness: "codex".into(),
                 model: None,
+                request_id: None,
                 origin_session_id: Some(s.session),
                 origin_turn: 1,
                 notify_on_complete: true,
@@ -2870,6 +2872,7 @@ fn completion_report_flags_a_child_stopped_before_a_restart(cx: &mut TestAppCont
                 title: "Child".into(),
                 harness: "codex".into(),
                 model: None,
+                request_id: None,
                 origin_session_id: Some(s.session),
                 origin_turn: 1,
                 notify_on_complete: true,
@@ -2893,6 +2896,441 @@ fn completion_report_flags_a_child_stopped_before_a_restart(cx: &mut TestAppCont
         assert!(
             report.ends_with(&format!(
                 "Session {child}: Child\n(its latest turn did not finish: it was stopped. This is the last message it wrote, not a final answer:)\n\n{progress}"
+            )),
+            "{report}"
+        );
+    });
+}
+
+/// Regression test for #419: while a delegated launch is waiting for queue
+/// persistence or before its first turn writes a receipt, `check_completions`
+/// must not send an empty report or mark the launch completed. Once the real
+/// turn finishes and closes its receipt, exactly one report is sent with the
+/// real answer.
+#[gpui::test]
+fn completion_waits_through_queued_launch_persistence_and_unstarted_turn(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let mut summary = {
+        let store = s.store.lock().unwrap();
+        let mut summary = store.create("codex", &s.project).unwrap();
+        store
+            .prepare_app_prompt(summary.id, "req-queued", "Investigate the bug")
+            .unwrap();
+        summary.has_messages = true;
+        summary
+    };
+    let child = summary.id;
+    summary.title = "Queued child".into();
+    let view = s
+        .window
+        .update(cx, |shell, _, cx| {
+            shell.mono_install_app(summary.clone(), Settings::default(), true, cx);
+            shell.mono_session_entity(child).unwrap()
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    // Simulate draft_action having queued the launch prompt while save_follow_ups
+    // has not yet persisted the new revision.
+    view.update(cx, |chat, _| {
+        chat.mono_test_queue_launch("app-prompt-queued", "Investigate the bug", true);
+    });
+    s.window
+        .update(cx, |shell, _, cx| {
+            let views = shell.mono_session_views(cx);
+            let child_view = views.iter().find(|v| v.id == child).unwrap();
+            assert!(
+                child_view.busy,
+                "a queued launch awaiting persistence must count as busy"
+            );
+        })
+        .unwrap();
+
+    s.manager.update(cx, |m, cx| {
+        m.chats[&s.id].update(cx, |chat, _| {
+            chat.settings.usage_limit = Some(Default::default())
+        });
+        m.roster
+            .get_mut(&s.id)
+            .unwrap()
+            .launches
+            .push(natsu_core::mono::Launch {
+                session_id: child,
+                cwd: s.project.clone(),
+                title: "Queued child".into(),
+                harness: "codex".into(),
+                model: None,
+                request_id: None,
+                origin_session_id: Some(s.session),
+                origin_turn: 1,
+                notify_on_complete: true,
+                completed: false,
+                dismissed: false,
+                owned: true,
+            });
+        m.check_completions(cx);
+    });
+    cx.run_until_parked();
+
+    s.manager.read_with(cx, |m, _| {
+        let mono = m.roster.get(&s.id).unwrap();
+        assert!(!mono.launches.iter().any(|l| l.completed));
+        assert!(
+            !mono
+                .outbox
+                .iter()
+                .any(|msg| msg.text.starts_with("[Delegated work completed]")),
+            "no report may be sent while the launch is queued"
+        );
+    });
+
+    // Even if the live view is idle (e.g. queue cleared before the first turn
+    // writes rows/receipt), the turn-end gate must still refuse to complete.
+    view.update(cx, |chat, _| chat.mono_test_clear_queue());
+    s.manager.update(cx, |m, cx| m.check_completions(cx));
+    cx.run_until_parked();
+    s.manager.read_with(cx, |m, _| {
+        let mono = m.roster.get(&s.id).unwrap();
+        assert!(
+            !mono.launches.iter().any(|l| l.completed),
+            "an unstarted session without a turn receipt must not be marked completed"
+        );
+        assert!(
+            !mono
+                .outbox
+                .iter()
+                .any(|msg| msg.text.starts_with("[Delegated work completed]"))
+        );
+    });
+
+    // Now the real first turn runs and closes its receipt.
+    {
+        let mut store = s.store.lock().unwrap();
+        let mut transcript = natsu_core::transcript::Transcript::default();
+        for (role, text) in [
+            ("user", "Investigate the bug"),
+            ("assistant", "Root cause found and fixed."),
+        ] {
+            transcript.begin(role);
+            transcript.append(text);
+        }
+        store.write_rows(child, 0, &transcript.rows).unwrap();
+        let mut settings = store.agent_settings(child).unwrap().unwrap_or_default();
+        settings.turns.insert(
+            1,
+            natsu_core::agent::TurnInfo {
+                started_at: Some(1),
+                duration_known: true,
+                ..Default::default()
+            },
+        );
+        store.save_agent_settings(child, &settings).unwrap();
+    }
+    s.manager.update(cx, |m, cx| m.check_completions(cx));
+    cx.run_until_parked();
+    s.manager.read_with(cx, |m, _| {
+        let mono = m.roster.get(&s.id).unwrap();
+        assert!(mono.launches.iter().all(|l| l.completed));
+        let reports: Vec<_> = mono
+            .outbox
+            .iter()
+            .filter(|msg| msg.text.starts_with("[Delegated work completed]"))
+            .collect();
+        assert_eq!(reports.len(), 1);
+        assert!(
+            reports[0].text.contains(&format!(
+                "Session {child}: Queued child\nRoot cause found and fixed."
+            )),
+            "{}",
+            reports[0].text
+        );
+    });
+}
+
+/// While `install_app_launch` is deferred waiting for conversation history to
+/// load, `mono_session_views` must treat the session as busy and
+/// `check_completions` must not complete it prematurely.
+#[gpui::test]
+fn completion_waits_while_app_launch_awaits_history_load(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let mut summary = {
+        let store = s.store.lock().unwrap();
+        let mut summary = store.create("codex", &s.project).unwrap();
+        store
+            .prepare_app_prompt(summary.id, "req-history", "Start after load")
+            .unwrap();
+        summary.has_messages = true;
+        summary
+    };
+    let child = summary.id;
+    summary.title = "Loading child".into();
+
+    s.window
+        .update(cx, |shell, _, cx| {
+            let mut settings = Settings::default();
+            settings.account.id = "offline-history-fixture".into();
+            shell.mono_install_app(summary.clone(), settings, false, cx);
+            let views = shell.mono_session_views(cx);
+            let child_view = views.iter().find(|v| v.id == child).unwrap();
+            assert!(
+                child_view.busy,
+                "a non-draft app launch waiting for history load must be busy immediately"
+            );
+            shell
+                .mono_ensure_session(child, cx)
+                .unwrap()
+                .update(cx, |v, cx| v.cancel_mono_start(cx));
+        })
+        .unwrap();
+
+    s.manager.update(cx, |m, cx| {
+        m.chats[&s.id].update(cx, |chat, _| {
+            chat.settings.usage_limit = Some(Default::default())
+        });
+        m.roster
+            .get_mut(&s.id)
+            .unwrap()
+            .launches
+            .push(natsu_core::mono::Launch {
+                session_id: child,
+                cwd: s.project.clone(),
+                title: "Loading child".into(),
+                harness: "codex".into(),
+                model: None,
+                request_id: None,
+                origin_session_id: Some(s.session),
+                origin_turn: 1,
+                notify_on_complete: true,
+                completed: false,
+                dismissed: false,
+                owned: true,
+            });
+        m.check_completions(cx);
+    });
+    cx.run_until_parked();
+    s.window
+        .update(cx, |shell, _, cx| {
+            let view = shell.mono_ensure_session(child, cx).unwrap();
+            assert!(!view.read(cx).busy && !view.read(cx).mono_launch_pending());
+        })
+        .unwrap();
+    s.manager.read_with(cx, |m, _| {
+        let mono = m.roster.get(&s.id).unwrap();
+        assert!(!mono.launches.iter().any(|l| l.completed));
+        assert!(
+            !mono
+                .outbox
+                .iter()
+                .any(|msg| msg.text.starts_with("[Delegated work completed]"))
+        );
+    });
+}
+
+/// If a delegated launch fails before its first turn begins (via
+/// `fail_follow_up` or a precondition like `worktree_removed`), startup-busy
+/// clears and `check_completions` sends an explicit failure report instead of
+/// hanging forever.
+#[gpui::test]
+fn completion_reports_explicit_startup_failures(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let make_child = |title: &str| {
+        let store = s.store.lock().unwrap();
+        let mut summary = store.create("codex", &s.project).unwrap();
+        summary.title = title.into();
+        summary.has_messages = true;
+        summary
+    };
+    let failed_summary = make_child("Failed launch");
+    let removed_summary = make_child("Removed worktree launch");
+    let failed_id = failed_summary.id;
+    let removed_id = removed_summary.id;
+
+    let (failed_view, removed_view) = s
+        .window
+        .update(cx, |shell, _, cx| {
+            shell.mono_install_app(failed_summary.clone(), Settings::default(), true, cx);
+            shell.mono_install_app(removed_summary.clone(), Settings::default(), true, cx);
+            (
+                shell.mono_session_entity(failed_id).unwrap(),
+                shell.mono_session_entity(removed_id).unwrap(),
+            )
+        })
+        .unwrap();
+    cx.run_until_parked();
+
+    failed_view.update(cx, |chat, cx| {
+        chat.mono_test_queue_launch("app-prompt-fail", "Run checks", false);
+        chat.mono_test_fail_launch("app-prompt-fail", "Account is unavailable", cx);
+    });
+    removed_view.update(cx, |chat, _| {
+        chat.mono_test_queue_launch("app-prompt-wt", "Run checks", false);
+        chat.settings.worktree_removed = true;
+    });
+    cx.run_until_parked();
+
+    s.window
+        .update(cx, |shell, _, cx| {
+            let views = shell.mono_session_views(cx);
+            for id in [failed_id, removed_id] {
+                let v = views.iter().find(|v| v.id == id).unwrap();
+                assert!(!v.busy, "failed startup must release startup-busy");
+                assert!(v.launch_failure.is_some());
+            }
+        })
+        .unwrap();
+
+    s.manager.update(cx, |m, cx| {
+        m.chats[&s.id].update(cx, |chat, _| {
+            chat.settings.usage_limit = Some(Default::default())
+        });
+        let launches = &mut m.roster.get_mut(&s.id).unwrap().launches;
+        for (id, title) in [
+            (failed_id, "Failed launch"),
+            (removed_id, "Removed worktree launch"),
+        ] {
+            launches.push(natsu_core::mono::Launch {
+                session_id: id,
+                cwd: s.project.clone(),
+                title: title.into(),
+                harness: "codex".into(),
+                model: None,
+                request_id: None,
+                origin_session_id: Some(s.session),
+                origin_turn: 1,
+                notify_on_complete: true,
+                completed: false,
+                dismissed: false,
+                owned: true,
+            });
+        }
+        m.check_completions(cx);
+    });
+    cx.run_until_parked();
+
+    s.manager.read_with(cx, |m, _| {
+        let mono = m.roster.get(&s.id).unwrap();
+        assert!(mono.launches.iter().all(|l| l.completed));
+        let report = mono
+            .outbox
+            .iter()
+            .find(|msg| msg.text.starts_with("[Delegated work completed]"))
+            .map(|msg| msg.text.clone())
+            .expect("startup failure produces a completion report");
+        assert!(
+            report.contains(&format!(
+                "Session {failed_id}: Failed launch\n(its turn could not start: Account is unavailable)"
+            )),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!(
+                "Session {removed_id}: Removed worktree launch\n(its turn could not start: the worktree was removed)"
+            )),
+            "{report}"
+        );
+    });
+}
+
+/// A silent turn with a closed receipt still reports once, and legacy/remote
+/// sessions without receipts still report when rows show an answer or error.
+#[gpui::test]
+fn completion_reports_silent_settled_turn_and_receiptless_legacy_sessions(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    let (silent_id, legacy_reply_id, legacy_error_id) = {
+        let mut store = s.store.lock().unwrap();
+
+        let silent_id = store.create("codex", &s.project).unwrap().id;
+        let mut silent = natsu_core::transcript::Transcript::default();
+        silent.begin("user");
+        silent.append("Run silent command");
+        store.write_rows(silent_id, 0, &silent.rows).unwrap();
+        let mut settings = store.agent_settings(silent_id).unwrap().unwrap_or_default();
+        settings.turns.insert(
+            1,
+            natsu_core::agent::TurnInfo {
+                started_at: Some(1),
+                duration_known: true,
+                ..Default::default()
+            },
+        );
+        store.save_agent_settings(silent_id, &settings).unwrap();
+
+        let legacy_reply_id = store.create("codex", &s.project).unwrap().id;
+        let mut legacy_reply = natsu_core::transcript::Transcript::default();
+        for (role, text) in [("user", "Legacy prompt"), ("assistant", "Legacy answer")] {
+            legacy_reply.begin(role);
+            legacy_reply.append(text);
+        }
+        store
+            .write_rows(legacy_reply_id, 0, &legacy_reply.rows)
+            .unwrap();
+
+        let legacy_error_id = store.create("codex", &s.project).unwrap().id;
+        let mut legacy_error = natsu_core::transcript::Transcript::default();
+        for (role, text) in [("user", "Legacy prompt"), ("error", "Provider crashed")] {
+            legacy_error.begin(role);
+            legacy_error.append(text);
+        }
+        store
+            .write_rows(legacy_error_id, 0, &legacy_error.rows)
+            .unwrap();
+
+        (silent_id, legacy_reply_id, legacy_error_id)
+    };
+
+    s.manager.update(cx, |m, cx| {
+        m.chats[&s.id].update(cx, |chat, _| {
+            chat.settings.usage_limit = Some(Default::default())
+        });
+        let launches = &mut m.roster.get_mut(&s.id).unwrap().launches;
+        for (id, title) in [
+            (silent_id, "Silent"),
+            (legacy_reply_id, "Legacy reply"),
+            (legacy_error_id, "Legacy error"),
+        ] {
+            launches.push(natsu_core::mono::Launch {
+                session_id: id,
+                cwd: s.project.clone(),
+                title: title.into(),
+                harness: "codex".into(),
+                model: None,
+                request_id: None,
+                origin_session_id: Some(s.session),
+                origin_turn: 1,
+                notify_on_complete: true,
+                completed: false,
+                dismissed: false,
+                owned: true,
+            });
+        }
+        m.check_completions(cx);
+    });
+    cx.run_until_parked();
+
+    s.manager.read_with(cx, |m, _| {
+        let mono = m.roster.get(&s.id).unwrap();
+        assert!(mono.launches.iter().all(|l| l.completed));
+        let report = mono
+            .outbox
+            .iter()
+            .find(|msg| msg.text.starts_with("[Delegated work completed]"))
+            .map(|msg| msg.text.clone())
+            .expect("group report is delivered");
+        assert!(
+            report.contains(&format!(
+                "Session {silent_id}: Silent\n(no written reply on its latest turn)"
+            )),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!(
+                "Session {legacy_reply_id}: Legacy reply\nLegacy answer"
+            )),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!(
+                "Session {legacy_error_id}: Legacy error\n(its latest turn did not finish: it failed with an error: Provider crashed. It wrote no message.)"
             )),
             "{report}"
         );
@@ -3495,7 +3933,11 @@ fn shared_db_habit_waits_for_delegated_sessions_and_receives_reports_in_mailbox(
             l.dismissed = true;
         }
     });
+    sent_view.update(cx, |v, cx| v.load(cx));
+    cx.run_until_parked();
     sent_view.update(cx, |v, _| {
+        assert!(v.history_loaded());
+        v.settings.account.id = "offline-mailbox-fixture".into();
         // Block dispatch even when a real CLI is installed.
         v.settings.worktree_removed = true;
     });
@@ -3530,6 +3972,7 @@ fn shared_db_habit_waits_for_delegated_sessions_and_receives_reports_in_mailbox(
 
     // Clear unsent input and bump habit turn, then call sessions.send again to exercise the update branch.
     sent_view.update(cx, |v, cx| {
+        v.cancel_mono_start(cx);
         v.busy = false;
         v.input.update(cx, |input, _| input.content = "".into());
     });
@@ -3606,6 +4049,8 @@ fn shared_db_habit_waits_for_delegated_sessions_and_receives_reports_in_mailbox(
         assert_eq!(mailbox.len(), 1);
         assert!(mailbox[0].text.starts_with("[Delegated work completed]"));
         assert!(mailbox[0].text.contains(&format!("Session {sent_child}:")));
+        assert!(!mailbox[0].text.contains("HABIT RESULT"));
+        assert!(mailbox[0].text.contains("worktree was removed"));
     });
 }
 
@@ -3630,6 +4075,7 @@ fn shared_db_main_chat_busy_defers_completion_until_idle(cx: &mut TestAppContext
                 title: "Child".into(),
                 harness: "codex".into(),
                 model: None,
+                request_id: None,
                 origin_session_id: Some(s.session),
                 origin_turn: 1,
                 notify_on_complete: true,
@@ -3684,6 +4130,7 @@ fn shared_db_habit_child_approval_surfaces_in_attention_views_and_extends_timeou
                 title: "Child".into(),
                 harness: "codex".into(),
                 model: None,
+                request_id: None,
                 origin_session_id: Some(habit_session),
                 origin_turn: 1,
                 notify_on_complete: true,
@@ -3733,6 +4180,7 @@ fn shared_db_habit_timeout_detaches_without_stopping_running_child(cx: &mut Test
                 title: "Long Child".into(),
                 harness: "codex".into(),
                 model: None,
+                request_id: None,
                 origin_session_id: Some(habit_session),
                 origin_turn: 1,
                 notify_on_complete: true,

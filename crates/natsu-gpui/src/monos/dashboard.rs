@@ -1187,6 +1187,7 @@ mod tests {
             completed: false,
             dismissed: false,
             notify_on_complete: true,
+            request_id: None,
             origin_session_id: Some(root),
             origin_turn: 1,
         });
