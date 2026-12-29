@@ -16,10 +16,11 @@ pub const MAX_SWARM_STATE: usize = 8_000_000;
 /// The first schema version whose files both apps open without migration.
 const SHARED_VERSION: i64 = 19;
 
-/// Shared desktop tables plus the native checkout summary and removal journal.
-const TEAM_TABLES: &str = "CREATE TABLE IF NOT EXISTS checkout_ownership (
-    session_id TEXT PRIMARY KEY, summary TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS worktree_removals (
+/// Native additions stay separate from the historical desktop DDL.
+const NATIVE_TABLES: &str = "CREATE TABLE IF NOT EXISTS checkout_ownership (
+    session_id TEXT PRIMARY KEY, summary TEXT NOT NULL);";
+
+const TEAM_TABLES: &str = "CREATE TABLE IF NOT EXISTS worktree_removals (
    path TEXT PRIMARY KEY,
    sessions_json TEXT NOT NULL
  );
@@ -111,6 +112,7 @@ pub(super) fn ensure_shared_schema(
     let indexed = has_table(conn, "orchestration_sidebar")?;
     let tx = sql(conn.unchecked_transaction())?;
     sql(tx.execute_batch(TEAM_TABLES))?;
+    sql(tx.execute_batch(NATIVE_TABLES))?;
     if columns.contains("inbox_ask") {
         sql(tx.execute_batch(LEGACY_INBOX_INDEX))?;
     }
@@ -130,7 +132,8 @@ pub(super) fn ensure_shared_schema(
 
 /// Native prototype databases keep the same tables beside native_*.
 pub(super) fn ensure_tables(conn: &Connection) -> Result<(), String> {
-    sql(conn.execute_batch(TEAM_TABLES))
+    sql(conn.execute_batch(TEAM_TABLES))?;
+    sql(conn.execute_batch(NATIVE_TABLES))
 }
 
 fn index_history(conn: &Connection) -> rusqlite::Result<()> {
