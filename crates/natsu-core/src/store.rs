@@ -18,7 +18,7 @@ pub mod ownership;
 mod session_metadata;
 mod workspace_intents;
 pub mod workspace_map;
-pub use session_metadata::{MobileSessionMetadata, SessionSidebarMetadata};
+pub use session_metadata::{MobileSessionMetadata, SessionSidebarMetadata, StartupSnapshot};
 mod session_preview;
 pub use session_preview::SessionPreviewData;
 mod edit;

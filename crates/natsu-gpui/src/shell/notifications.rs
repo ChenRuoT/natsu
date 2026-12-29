@@ -924,6 +924,7 @@ impl Shell {
         expected: u64,
         cx: &mut Context<Self>,
     ) {
+        self.mark_reminder_touched(id);
         let removed = self
             .reminders
             .iter()

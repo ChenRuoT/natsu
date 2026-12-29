@@ -712,22 +712,26 @@ fn main() {
     // creates nothing (no session, no project) until it finishes or is
     // skipped; a window closed mid-setup then shows it again next launch.
     let first_launch = natsu_core::onboarding::needed(&db);
-    let mut sessions = db.sessions().expect("read native sessions");
-    if sessions.is_empty() && !first_launch {
-        sessions.push(db.new_chat("codex", &cwd).expect("create initial session"));
+    let mut snapshot = db.startup_snapshot().expect("read native sessions");
+    if snapshot.sessions.is_empty() && !first_launch {
+        let initial = db.new_chat("codex", &cwd).expect("create initial session");
+        snapshot.worktrees.insert(initial.id, None);
+        snapshot.sessions.push(initial);
     }
-    // Gather compact sidebar state before entering the platform event loop.
-    // The shell does not query thousands of saved agents on the UI thread.
-    let metadata = sessions
+    // Gather only first-frame sidebar state before entering the platform event
+    // loop; remaining metadata (details, orchestrations, reminders, inactive
+    // project groups) hydrates asynchronously in Shell::new_with_metadata.
+    let metadata = snapshot
+        .sessions
         .iter()
         .map(|s| (s.id, s.cwd.clone()))
         .collect::<Vec<_>>();
     let workspace = workspace::Workspace::restore(saved.as_deref(), &metadata, &cwd);
-    let mut projects = workspace.projects;
-    if !projects.contains(&workspace.project) {
-        projects.push(workspace.project);
+    let mut active_groups = std::collections::HashMap::new();
+    if let Ok(groups) = db.groups(&workspace.project) {
+        active_groups.insert(workspace.project.clone(), groups);
     }
-    let sidebar_metadata = db.session_sidebar_metadata(&projects);
+    let (sessions, sidebar_metadata) = snapshot.into_sidebar_metadata(active_groups);
     let db = Arc::new(Mutex::new(db));
     app_log::init();
     let platform = gpui_platform::current_platform(false);

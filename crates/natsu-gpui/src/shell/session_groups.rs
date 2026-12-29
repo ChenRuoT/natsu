@@ -588,6 +588,9 @@ impl Shell {
                 else {
                     return;
                 };
+                for id in &ids {
+                    self.mark_reminder_touched(*id);
+                }
                 self.reminders.retain(|r| !ids.contains(&r.session_id));
                 self.reminders.extend(ids.iter().map(|id| Reminder {
                     session_id: *id,
@@ -867,6 +870,7 @@ impl Shell {
         self.busy_sessions.remove(&id);
         self.unseen_finished.remove(&id);
         self.selected_sessions.remove(&id);
+        self.mark_reminder_touched(id);
         self.reminders.retain(|r| r.session_id != id);
         self.workspace.project_focus.retain(|_, s| *s != id);
         self.history
@@ -2672,5 +2676,229 @@ mod tests {
         window.update(visual, |shell, _, _| {
             assert!(matches!(&shell.renaming.as_ref().unwrap().target, RenameTarget::Folder(id) if id == "work"));
         }).unwrap();
+    }
+
+    #[gpui::test]
+    fn startup_snapshot_hydrates_deferred_metadata_asynchronously(cx: &mut TestAppContext) {
+        let mut store =
+            natsu_core::store::Store::open_natsu(std::path::Path::new(":memory:")).unwrap();
+        let lead = store.create("codex", "/project-a").unwrap();
+        let worker = store.create("claude", "/project-a").unwrap();
+        let other = store.create("claude", "/project-b").unwrap();
+
+        let settings = natsu_core::agent::Settings {
+            model: Some("gpt-5".into()),
+            worktree_cwd: Some("/wt/a".into()),
+            ..Default::default()
+        };
+        store.save_agent_settings(lead.id, &settings).unwrap();
+        let summary = natsu_core::orchestration::Summary {
+            live: true,
+            tasks: vec![natsu_core::orchestration::SummaryTask {
+                session: Some(worker.id),
+                title: "Build".into(),
+                provider: "claude".into(),
+                model: None,
+                status: "running".into(),
+            }],
+            swarm: false,
+        };
+        store.save_orchestration_summary(lead.id, &summary).unwrap();
+
+        let mut groups_a = Groups::default();
+        groups_a.create_folder(&[lead.id], "folder-a".into());
+        store.save_groups("/project-a", &groups_a).unwrap();
+        let mut groups_b = Groups::default();
+        groups_b.create_folder(&[other.id], "folder-b".into());
+        store.save_groups("/project-b", &groups_b).unwrap();
+        store.set_reminders(&[lead.id], 9_000_000_000_000).unwrap();
+
+        let projects = vec!["/project-a".to_string(), "/project-b".to_string()];
+        let expected = store.session_sidebar_metadata(&projects);
+        let snapshot = store.startup_snapshot().unwrap();
+        let mut active_groups = HashMap::new();
+        active_groups.insert(
+            "/project-a".to_string(),
+            store.groups("/project-a").unwrap(),
+        );
+        let (sessions, metadata) = snapshot.into_sidebar_metadata(active_groups);
+        assert!(metadata.deferred);
+
+        let saved = serde_json::json!({
+            "project": "/project-a",
+            "projects": ["/project-a", "/project-b"],
+            "active": lead.id,
+        })
+        .to_string();
+        let db = std::sync::Arc::new(std::sync::Mutex::new(store));
+        let window = cx.update(|cx| {
+            crate::input::bind(cx);
+            cx.set_global(crate::settings::Preferences::default());
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    Shell::new_with_metadata(
+                        db,
+                        sessions,
+                        "/project-a".into(),
+                        Some(saved),
+                        metadata,
+                        cx,
+                    )
+                })
+            })
+            .unwrap()
+        });
+
+        // Before background hydration lands, first-frame state is ready while deferred fields stay empty.
+        window
+            .update(cx, |shell, _, _| {
+                assert!(shell.groups.contains_key("/project-a"));
+                assert!(!shell.groups.contains_key("/project-b"));
+                assert_eq!(shell.session_worktrees[&lead.id].as_deref(), Some("/wt/a"));
+                assert!(shell.session_details.is_empty());
+                assert!(shell.orchestration_summaries.is_empty());
+                assert!(shell.orchestration_workers.is_empty());
+                assert!(shell.reminders.is_empty());
+            })
+            .unwrap();
+
+        cx.run_until_parked();
+
+        // After background hydration completes, Shell matches the synchronous full metadata snapshot.
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.groups["/project-a"], expected.groups["/project-a"]);
+                assert_eq!(shell.groups["/project-b"], expected.groups["/project-b"]);
+                assert_eq!(shell.session_details, expected.details);
+                assert_eq!(shell.orchestration_summaries, expected.orchestrations);
+                assert_eq!(shell.orchestration_workers, expected.orchestration_workers);
+                assert_eq!(shell.reminders, expected.reminders);
+                assert!(shell.hydration_touched_reminders.is_none());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn startup_hydration_preserves_local_group_and_reminder_mutations_before_completion(
+        cx: &mut TestAppContext,
+    ) {
+        let mut store = natsu_core::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let s1 = store.create("codex", "/project-a").unwrap();
+        let s2 = store.create("codex", "/project-b").unwrap();
+        let s3 = store.create("claude", "/project-b").unwrap();
+        let s4 = store.create("claude", "/project-c").unwrap();
+
+        let mut db_groups_b = Groups::default();
+        db_groups_b.create_folder(&[s2.id], "db-folder-b".into());
+        store.save_groups("/project-b", &db_groups_b).unwrap();
+        let mut db_groups_c = Groups::default();
+        db_groups_c.create_folder(&[s4.id], "db-folder-c".into());
+        store.save_groups("/project-c", &db_groups_c).unwrap();
+
+        store.set_reminders(&[s2.id], 8_200_000_000_000).unwrap();
+        store.set_reminders(&[s3.id], 8_300_000_000_000).unwrap();
+        store.set_reminders(&[s4.id], 8_400_000_000_000).unwrap();
+
+        let snapshot = store.startup_snapshot().unwrap();
+        let mut active_groups = HashMap::new();
+        active_groups.insert(
+            "/project-a".to_string(),
+            store.groups("/project-a").unwrap(),
+        );
+        let (sessions, metadata) = snapshot.into_sidebar_metadata(active_groups);
+
+        let saved = serde_json::json!({
+            "project": "/project-a",
+            "projects": ["/project-a", "/project-b", "/project-c"],
+            "active": s1.id,
+        })
+        .to_string();
+        let db = std::sync::Arc::new(std::sync::Mutex::new(store));
+        let window = cx.update(|cx| {
+            crate::input::bind(cx);
+            cx.set_global(crate::settings::Preferences::default());
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    Shell::new_with_metadata(
+                        db,
+                        sessions,
+                        "/project-a".into(),
+                        Some(saved),
+                        metadata,
+                        cx,
+                    )
+                })
+            })
+            .unwrap()
+        });
+
+        // Simulate immediate user mutations BEFORE background hydration merges back.
+        window
+            .update(cx, |shell, _, cx| {
+                shell.workspace.project = "/project-b".into();
+                shell.update_groups(cx, |groups| {
+                    groups.create_folder(&[s2.id, s3.id], "local-folder-b".into());
+                });
+
+                // Add a brand-new local reminder for s1 and reschedule s2 locally.
+                shell.mark_reminder_touched(s1.id);
+                shell.reminders.push(Reminder {
+                    session_id: s1.id,
+                    due_at: 9_100_000_000_000,
+                    fired_at: None,
+                });
+                shell.mark_reminder_touched(s2.id);
+                shell.reminders.push(Reminder {
+                    session_id: s2.id,
+                    due_at: 9_200_000_000_000,
+                    fired_at: None,
+                });
+                // Clear s3's reminder locally before hydration arrives.
+                shell.clear_notification_reminder(s3.id, 8_300_000_000_000, cx);
+            })
+            .unwrap();
+
+        cx.run_until_parked();
+
+        window
+            .update(cx, |shell, _, _| {
+                // Locally modified project-b keeps its newer local folder.
+                assert!(
+                    shell.groups["/project-b"]
+                        .folder("local-folder-b")
+                        .is_some()
+                );
+                assert!(shell.groups["/project-b"].folder("db-folder-b").is_none());
+                // Unmodified inactive project-c receives its hydrated DB folder.
+                assert!(shell.groups["/project-c"].folder("db-folder-c").is_some());
+
+                // Local reminders for s1 and s2 survive; cleared s3 is not resurrected; untouched s4 merges in.
+                assert_eq!(
+                    shell
+                        .reminders
+                        .iter()
+                        .find(|r| r.session_id == s1.id)
+                        .map(|r| r.due_at),
+                    Some(9_100_000_000_000)
+                );
+                assert_eq!(
+                    shell
+                        .reminders
+                        .iter()
+                        .find(|r| r.session_id == s2.id)
+                        .map(|r| r.due_at),
+                    Some(9_200_000_000_000)
+                );
+                assert!(!shell.reminders.iter().any(|r| r.session_id == s3.id));
+                assert_eq!(
+                    shell
+                        .reminders
+                        .iter()
+                        .find(|r| r.session_id == s4.id)
+                        .map(|r| r.due_at),
+                    Some(8_400_000_000_000)
+                );
+            })
+            .unwrap();
     }
 }
