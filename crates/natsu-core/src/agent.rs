@@ -149,6 +149,7 @@ pub enum SwitchReason {
     ProviderError,
     #[default]
     ManualSwitch,
+    ProjectMoved,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]

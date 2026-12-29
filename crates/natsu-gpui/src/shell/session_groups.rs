@@ -502,6 +502,9 @@ impl Shell {
                 .into(),
             );
         }
+        if !ids.iter().any(|id| self.session_is_remote(*id, cx)) {
+            items.push(MenuAction::new("move-project", tr("Move to project…")).into());
+        }
         items.extend([
             MenuItem::Separator,
             MenuAction::new(
@@ -611,6 +614,7 @@ impl Shell {
                 self.start_rename(RenameTarget::Folder(folder), window, cx);
             }
             "folder-remove" => self.update_groups(cx, |groups| groups.remove_sessions(&ids)),
+            "move-project" => self.open_move_project_dialog(ids, window, cx),
             add if add.starts_with("folder-add:") => {
                 let folder = add["folder-add:".len()..].to_string();
                 self.update_groups(cx, |groups| {

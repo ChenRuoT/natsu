@@ -441,4 +441,5 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("This request was already allowed on the desktop", "此请求已在桌面端允许"),
     ("This request was already denied on the desktop", "此请求已在桌面端拒绝"),
     ("Your phone can’t show all of this request. Allow it on the desktop.", "手机无法完整显示此请求，请在桌面端允许。"),
+    ("Moved project", "已移动项目"),
 ];

@@ -412,6 +412,10 @@ impl Shell {
                 this.close_link_dialog(window, cx);
                 return;
             }
+            if this.move_project_dialog.is_some() {
+                this.close_move_project_dialog(window, cx);
+                return;
+            }
             if this.action_dialog.is_some() {
                 this.close_action_dialog(window, cx);
                 return;

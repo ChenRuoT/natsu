@@ -26,6 +26,7 @@ mod mobile_host;
 mod model_warmup;
 mod mono_panes;
 pub(crate) mod monos;
+mod move_project;
 mod new_chat_choice;
 #[cfg(test)]
 mod new_chat_choice_tests;
@@ -660,6 +661,8 @@ pub(crate) struct Shell {
     reminders: Vec<natsu_core::store::Reminder>,
     renaming: Option<session_groups::Renaming>,
     link_dialog: Option<session_groups::LinkDialog>,
+    move_project_dialog: Option<move_project::MoveProjectDialog>,
+    move_project_notice: Option<move_project::MoveProjectNotice>,
     action_dialog: Option<actions::ActionDialog>,
     actions_anchor: AnchorSlot,
     new_tab_anchor: AnchorSlot,
@@ -1123,6 +1126,8 @@ impl Shell {
             reminders: sidebar_metadata.reminders,
             renaming: None,
             link_dialog: None,
+            move_project_dialog: None,
+            move_project_notice: None,
             action_dialog: None,
             actions_anchor: AnchorSlot::default(),
             new_tab_anchor: AnchorSlot::default(),
@@ -9436,6 +9441,7 @@ impl Render for Shell {
             .children(self.drag_ghost(cx))
             .children(self.background_modal(window, cx))
             .children(self.link_modal(window, cx))
+            .children(self.move_project_modal(window, cx))
             .children(self.action_modal(window, cx))
             .children(self.resource_modal(window, cx))
             .children(self.quick_open_modal(window, cx))

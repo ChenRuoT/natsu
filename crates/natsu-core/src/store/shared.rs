@@ -2550,6 +2550,85 @@ impl Store {
             Ok(out)
         })
     }
+    pub(super) fn shared_move_sessions_to_project(
+        &self,
+        ids: &[i64],
+        target_cwd: &str,
+    ) -> Result<super::MoveSessionsResult, String> {
+        self.shared_writable()?;
+        self.atomically(|| {
+            let in_flight = has_table(&self.conn, "in_flight_sessions")?;
+            let mut by_id: HashMap<i64, Session> = self
+                .shared_sessions()?
+                .into_iter()
+                .map(|session| (session.id, session))
+                .collect();
+            let mut moved = Vec::new();
+            let mut affected_cwds: Vec<(String, Vec<i64>)> = Vec::new();
+            let mut extra_entries: Vec<(String, String)> = Vec::new();
+
+            for &id in ids {
+                let Some(mut session) = by_id.remove(&id) else {
+                    continue;
+                };
+                if session.cwd.starts_with("remote://") {
+                    return Err("Remote sessions cannot be moved to a local project.".into());
+                }
+                if session.cwd == target_cwd {
+                    continue;
+                }
+                let old_cwd = session.cwd.clone();
+                let mut settings = self.shared_agent(session.id)?.unwrap_or_default();
+                super::prepare_moved_session_settings(&session, &mut settings, || {
+                    Ok(self.shared_load(session.id)?.rows)
+                })?;
+                session.cwd = target_cwd.to_owned();
+                session.provider_id = None;
+                self.shared_patch(
+                    session.id,
+                    &[
+                        ("cwd", json!(session.cwd)),
+                        ("provider_session_id", Value::Null),
+                        ("branch", Value::Null),
+                        ("context_used", Value::Null),
+                        ("context_window", Value::Null),
+                        ("worktree_cwd", Value::Null),
+                        ("worktree_removed", json!(false)),
+                    ],
+                )?;
+                if in_flight {
+                    sql(self.conn.execute(
+                        "DELETE FROM in_flight_sessions WHERE session_id = ?1",
+                        [self.persisted_session_id(session.id)?],
+                    ))?;
+                }
+                extra_entries.push((format!("agent:{}", session.id), encode(&settings)?));
+                if let Some((_, list)) = affected_cwds.iter_mut().find(|(cwd, _)| cwd == &old_cwd) {
+                    list.push(session.id);
+                } else {
+                    affected_cwds.push((old_cwd.clone(), vec![session.id]));
+                }
+                moved.push(super::MovedSession {
+                    session,
+                    settings,
+                    old_cwd,
+                });
+            }
+
+            let mut updated_groups = Vec::new();
+            for (old_cwd, moved_ids) in affected_cwds {
+                let mut groups = self.shared_groups(&old_cwd)?;
+                groups.remove_sessions(&moved_ids);
+                extra_entries.push((format!("groups:{old_cwd}"), encode(&groups)?));
+                updated_groups.push((old_cwd, groups));
+            }
+            self.shared_save_settings_batch(&extra_entries)?;
+            Ok(super::MoveSessionsResult {
+                moved,
+                updated_groups,
+            })
+        })
+    }
     fn shared_search_candidates(
         &self,
         query: &str,

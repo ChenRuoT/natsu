@@ -586,4 +586,17 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Skip setup", "跳过设置"),
     ("Keep awake: {mode} ({status})", "保持唤醒：{mode}（{status}）"),
     ("Awake", "唤醒"),
+    // Move session to project (shell/move_project.rs, shell/session_groups.rs)
+    ("Move to project…", "移动到项目…"),
+    ("Move to project", "移动到项目"),
+    ("Move {count} sessions to project", "将 {count} 个会话移动到项目"),
+    ("Move {count} sessions", "移动 {count} 个会话"),
+    ("Remote sessions cannot be moved to a local project.", "远程会话无法移动到本地项目。"),
+    ("Stop running work or resolve pending approvals before moving this session.", "移动此会话前，请先停止运行中的任务或处理待审批请求。"),
+    ("Stop running work or resolve pending approvals before moving these sessions.", "移动这些会话前，请先停止运行中的任务或处理待审批请求。"),
+    ("No matching projects", "没有匹配的项目"),
+    ("No other local projects", "没有其他本地项目"),
+    ("Could not move session: {error}", "无法移动会话：{error}"),
+    ("Moved “{title}” to {project}", "已将“{title}”移动到 {project}"),
+    ("Moved {count} sessions to {project}", "已将 {count} 个会话移动到 {project}"),
 ];

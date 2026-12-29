@@ -600,6 +600,12 @@ impl Shell {
         });
     }
 
+    pub(super) fn refresh_detached_for_session(&self, id: i64, cx: &mut Context<Self>) {
+        if let Some(ix) = self.window_index(id) {
+            self.sync_window(ix, false, cx);
+        }
+    }
+
     pub(super) fn foreground_detached(&self, id: i64, cx: &App) -> bool {
         self.workspace
             .chat_windows

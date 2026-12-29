@@ -1076,6 +1076,7 @@ impl Shell {
             .child(state.region.probe())
             .children(self.finish_exit_notice(cx))
             .children(self.archive_notice(cx))
+            .children(self.move_project_notice(cx))
             .when_some(self.error.clone(), |stack, message| {
                 stack.child(errors::card(
                     "app-error",

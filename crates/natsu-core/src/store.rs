@@ -76,6 +76,48 @@ pub type LoadedHistory = (
     Option<i64>,
 );
 
+#[derive(Clone, Debug)]
+pub struct MovedSession {
+    pub session: Session,
+    pub settings: crate::agent::Settings,
+    pub old_cwd: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MoveSessionsResult {
+    pub moved: Vec<MovedSession>,
+    pub updated_groups: Vec<(String, crate::session_groups::Groups)>,
+}
+
+pub(super) fn prepare_moved_session_settings(
+    session: &Session,
+    settings: &mut crate::agent::Settings,
+    load_rows: impl FnOnce() -> Result<Vec<crate::transcript::Row>, String>,
+) -> Result<(), String> {
+    settings.worktree_cwd = None;
+    settings.worktree_removed = false;
+    settings.new_worktree = false;
+    settings.worktree_base = None;
+    settings.pending_provider_switch = None;
+    settings.revision += 1;
+    let keep_edited = settings.handoff.as_ref().is_some_and(|h| h.edited);
+    if !keep_edited {
+        let rows = load_rows()?;
+        if session.has_messages || rows.iter().any(|row| row.is_prompt()) {
+            settings.handoff = Some(crate::agent::Handoff {
+                from: session.provider.clone(),
+                brief: crate::response::handoff(&rows),
+                reason: crate::agent::SwitchReason::ProjectMoved,
+                edited: false,
+                dismissed: false,
+            });
+        } else {
+            settings.handoff = None;
+        }
+    }
+    Ok(())
+}
+
 pub struct Store {
     conn: Connection,
     path: std::path::PathBuf,
@@ -1265,6 +1307,113 @@ impl Store {
         Ok(changed)
     }
 
+    /// Atomically move one or more local sessions to another local project.
+    /// Resets external CLI bindings, branch/context metadata, old worktree
+    /// bindings, in-flight markers, and source-project folder memberships,
+    /// while pre-generating an editable handoff brief when the session has
+    /// prior conversation history.
+    pub fn move_sessions_to_project(
+        &self,
+        ids: &[i64],
+        target_cwd: &str,
+    ) -> Result<MoveSessionsResult, String> {
+        let target_cwd = target_cwd.trim();
+        if target_cwd.is_empty() || target_cwd.starts_with("remote://") {
+            return Err("Target project must be a local project path.".into());
+        }
+        let mut unique_ids = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for &id in ids {
+            if seen.insert(id) {
+                unique_ids.push(id);
+            }
+        }
+        if unique_ids.is_empty() {
+            return Ok(MoveSessionsResult::default());
+        }
+        if self.shared.is_some() {
+            return self.shared_move_sessions_to_project(&unique_ids, target_cwd);
+        }
+
+        self.atomically(|| {
+            let mut by_id: std::collections::HashMap<i64, Session> = self
+                .sessions()?
+                .into_iter()
+                .map(|session| (session.id, session))
+                .collect();
+            let mut moved = Vec::new();
+            let mut affected_cwds: Vec<(String, Vec<i64>)> = Vec::new();
+            for id in &unique_ids {
+                let Some(mut session) = by_id.remove(id) else {
+                    continue;
+                };
+                if session.cwd.starts_with("remote://") {
+                    return Err("Remote sessions cannot be moved to a local project.".into());
+                }
+                if session.cwd == target_cwd {
+                    continue;
+                }
+                let old_cwd = session.cwd.clone();
+                let mut settings = self.agent_settings(session.id)?.unwrap_or_default();
+                prepare_moved_session_settings(&session, &mut settings, || {
+                    Ok(self.load(session.id)?.rows)
+                })?;
+                session.cwd = target_cwd.to_owned();
+                session.provider_id = None;
+                self.conn
+                    .execute(
+                        "UPDATE native_sessions SET cwd=?2,provider_id=NULL WHERE id=?1",
+                        params![session.id, session.cwd],
+                    )
+                    .map_err(|e| e.to_string())?;
+                self.conn
+                    .execute(
+                        "INSERT INTO native_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        params![
+                            format!("agent:{}", session.id),
+                            serde_json::to_string(&settings).map_err(|e| e.to_string())?
+                        ],
+                    )
+                    .map_err(|e| e.to_string())?;
+                self.conn
+                    .execute(
+                        "DELETE FROM native_settings WHERE key=?1",
+                        [format!("context:{}", session.id)],
+                    )
+                    .map_err(|e| e.to_string())?;
+                if let Some((_, list)) = affected_cwds.iter_mut().find(|(cwd, _)| cwd == &old_cwd) {
+                    list.push(session.id);
+                } else {
+                    affected_cwds.push((old_cwd.clone(), vec![session.id]));
+                }
+                moved.push(MovedSession {
+                    session,
+                    settings,
+                    old_cwd,
+                });
+            }
+            let mut updated_groups = Vec::new();
+            for (old_cwd, moved_ids) in affected_cwds {
+                let mut groups = self.groups(&old_cwd)?;
+                groups.remove_sessions(&moved_ids);
+                self.conn
+                    .execute(
+                        "INSERT INTO native_settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        params![
+                            format!("groups:{old_cwd}"),
+                            serde_json::to_string(&groups).map_err(|e| e.to_string())?
+                        ],
+                    )
+                    .map_err(|e| e.to_string())?;
+                updated_groups.push((old_cwd, groups));
+            }
+            Ok(MoveSessionsResult {
+                moved,
+                updated_groups,
+            })
+        })
+    }
+
     /// Run `work` all or nothing, in a savepoint: it nests inside another
     /// savepoint or an open transaction, and starts one otherwise. `work`
     /// must not begin a transaction of its own.
@@ -1700,5 +1849,264 @@ mod tests {
         let reloaded = Store::open(&path).unwrap().load(1).unwrap();
         assert!(!reloaded.rows[0].delivered);
         assert!(reloaded.rows[1].delivered);
+    }
+
+    #[test]
+    fn move_sessions_to_project_native_resets_bindings_generates_handoff_and_updates_groups() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("native-move.db");
+        let mut store = Store::open(&path).unwrap();
+        let s1 = store.create("claude", "/repo-a").unwrap();
+        let s2 = store.create("codex", "/repo-a").unwrap();
+        store.title(s1.id, "Investigate auth bug").unwrap();
+        store.set_pinned(&[s1.id], true).unwrap();
+        store.set_reminders(&[s1.id], 1_900_000_000_000).unwrap();
+        store.provider_id(s1.id, "claude-thread-1").unwrap();
+        store.provider_id(s2.id, "codex-thread-2").unwrap();
+        store
+            .save_agent_settings(
+                s1.id,
+                &crate::agent::Settings {
+                    worktree_cwd: Some("/repo-a-worktrees/auth".into()),
+                    worktree_removed: true,
+                    new_worktree: true,
+                    worktree_base: Some("main".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        store
+            .save_context_usage(
+                s1.id,
+                &crate::context::Usage {
+                    used: 12_000,
+                    window: Some(200_000),
+                },
+            )
+            .unwrap();
+        store
+            .write_rows(
+                s1.id,
+                0,
+                &[
+                    Row {
+                        role: "user".into(),
+                        text: "Check token refresh in auth.rs".into(),
+                        first: true,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                    Row {
+                        role: "assistant".into(),
+                        text: "Found a race condition in refresh_token.".into(),
+                        first: true,
+                        sent_at: None,
+                        delivered: false,
+                    },
+                ],
+            )
+            .unwrap();
+        let mut groups = crate::session_groups::Groups::default();
+        groups.create_folder(&[s1.id, s2.id], "folder-1".into());
+        store.save_groups("/repo-a", &groups).unwrap();
+
+        let result = store
+            .move_sessions_to_project(&[s1.id, s2.id], "/repo-b")
+            .unwrap();
+        assert_eq!(result.moved.len(), 2);
+        assert_eq!(result.updated_groups.len(), 1);
+        assert_eq!(result.updated_groups[0].0, "/repo-a");
+        assert!(result.updated_groups[0].1.folder_of(s1.id).is_none());
+        assert!(result.updated_groups[0].1.folder_of(s2.id).is_none());
+
+        drop(store);
+        let reopened = Store::open(&path).unwrap();
+        let sessions: std::collections::HashMap<_, _> = reopened
+            .sessions()
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+        assert_eq!(sessions[&s1.id].cwd, "/repo-b");
+        assert_eq!(sessions[&s2.id].cwd, "/repo-b");
+        assert!(sessions[&s1.id].provider_id.is_none());
+        assert!(sessions[&s2.id].provider_id.is_none());
+        assert_eq!(sessions[&s1.id].title, "Investigate auth bug");
+        assert!(sessions[&s1.id].pinned);
+
+        let settings1 = reopened.agent_settings(s1.id).unwrap().unwrap();
+        assert!(settings1.worktree_cwd.is_none());
+        assert!(!settings1.worktree_removed);
+        assert!(!settings1.new_worktree);
+        assert!(settings1.worktree_base.is_none());
+        let handoff = settings1
+            .handoff
+            .expect("moved session with history must get a handoff brief");
+        assert_eq!(handoff.reason, crate::agent::SwitchReason::ProjectMoved);
+        assert!(handoff.brief.contains("Check token refresh in auth.rs"));
+
+        let settings2 = reopened.agent_settings(s2.id).unwrap().unwrap();
+        assert!(
+            settings2.handoff.is_none(),
+            "empty session without history must not get a handoff brief"
+        );
+        assert!(reopened.context_usage(s1.id).unwrap().is_none());
+        assert_eq!(reopened.reminders().unwrap().len(), 1);
+        assert_eq!(reopened.reminders().unwrap()[0].session_id, s1.id);
+        assert_eq!(reopened.load(s1.id).unwrap().rows.len(), 2);
+        assert!(reopened
+            .groups("/repo-a")
+            .unwrap()
+            .folder_of(s1.id)
+            .is_none());
+    }
+
+    #[test]
+    fn move_sessions_to_project_shared_resets_bindings_in_flight_and_updates_groups() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("natsu.db");
+        let mut store = Store::open_natsu(&path).unwrap();
+        let s1 = store.create("claude", "/repo-a").unwrap();
+        store.title(s1.id, "Shared session").unwrap();
+        store.set_pinned(&[s1.id], true).unwrap();
+        store.set_reminders(&[s1.id], 1_900_000_000_000).unwrap();
+        store.provider_id(s1.id, "shared-provider-1").unwrap();
+        store
+            .save_agent_settings(
+                s1.id,
+                &crate::agent::Settings {
+                    worktree_cwd: Some("/repo-a-worktrees/wt".into()),
+                    worktree_removed: true,
+                    new_worktree: true,
+                    worktree_base: Some("develop".into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        store
+            .write_rows(
+                s1.id,
+                0,
+                &[Row {
+                    role: "user".into(),
+                    text: "Inspect shared schema".into(),
+                    first: true,
+                    sent_at: None,
+                    delivered: false,
+                }],
+            )
+            .unwrap();
+        let persisted_id = store.persisted_session_id(s1.id).unwrap();
+        store
+            .conn
+            .execute(
+                "UPDATE sessions SET branch='feat/test', context_used=5000, context_window=200000 WHERE id=?1",
+                [&persisted_id],
+            )
+            .unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT INTO in_flight_sessions(session_id, cwd, sort_index) VALUES(?1, '/repo-a', 0)",
+                [&persisted_id],
+            )
+            .unwrap();
+        let mut groups = crate::session_groups::Groups::default();
+        groups.create_folder(&[s1.id], "folder-shared".into());
+        store.save_groups("/repo-a", &groups).unwrap();
+
+        let result = store.move_sessions_to_project(&[s1.id], "/repo-b").unwrap();
+        assert_eq!(result.moved.len(), 1);
+        assert_eq!(result.moved[0].session.cwd, "/repo-b");
+
+        drop(store);
+        let reopened = Store::open_natsu(&path).unwrap();
+        let saved = reopened
+            .sessions()
+            .unwrap()
+            .into_iter()
+            .find(|s| s.id == s1.id)
+            .unwrap();
+        assert_eq!(saved.cwd, "/repo-b");
+        assert!(saved.provider_id.is_none());
+        assert_eq!(saved.title, "Shared session");
+        assert!(saved.pinned);
+        let (branch, ctx_used, ctx_win, wt_cwd, wt_removed): (
+            Option<String>,
+            Option<i64>,
+            Option<i64>,
+            Option<String>,
+            i64,
+        ) = reopened
+            .conn
+            .query_row(
+                "SELECT branch, context_used, context_window, worktree_cwd, worktree_removed FROM sessions WHERE id=?1",
+                [&persisted_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert!(branch.is_none());
+        assert!(ctx_used.is_none());
+        assert!(ctx_win.is_none());
+        assert!(wt_cwd.is_none());
+        assert_eq!(wt_removed, 0);
+        let in_flight_count: i64 = reopened
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM in_flight_sessions WHERE session_id=?1",
+                [&persisted_id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(in_flight_count, 0);
+        let settings = reopened.agent_settings(s1.id).unwrap().unwrap();
+        assert!(settings.worktree_cwd.is_none());
+        assert!(!settings.worktree_removed);
+        assert!(!settings.new_worktree);
+        assert!(settings.worktree_base.is_none());
+        assert_eq!(
+            settings.handoff.as_ref().map(|h| h.reason),
+            Some(crate::agent::SwitchReason::ProjectMoved)
+        );
+        assert!(settings
+            .handoff
+            .as_ref()
+            .unwrap()
+            .brief
+            .contains("Inspect shared schema"));
+        assert_eq!(reopened.reminders().unwrap().len(), 1);
+        assert_eq!(reopened.load(s1.id).unwrap().rows.len(), 1);
+        assert!(reopened
+            .groups("/repo-a")
+            .unwrap()
+            .folder_of(s1.id)
+            .is_none());
+    }
+
+    #[test]
+    fn move_sessions_to_project_rejects_remote_session_without_mutating_data() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let local = store.create("claude", "/repo-a").unwrap();
+        let remote = store.create("claude", "/repo-a").unwrap();
+        store
+            .conn
+            .execute(
+                "UPDATE native_sessions SET cwd='remote://host-1/repo-a' WHERE id=?1",
+                [remote.id],
+            )
+            .unwrap();
+        let err = store
+            .move_sessions_to_project(&[local.id, remote.id], "/repo-b")
+            .unwrap_err();
+        assert!(err.contains("Remote"));
+        let sessions: std::collections::HashMap<_, _> = store
+            .sessions()
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+        // Transaction rolled back: even the local session in the same batch stayed in /repo-a.
+        assert_eq!(sessions[&local.id].cwd, "/repo-a");
+        assert_eq!(sessions[&remote.id].cwd, "remote://host-1/repo-a");
     }
 }

@@ -1962,6 +1962,43 @@ impl Conversation {
         cx.emit(SessionChanged);
         cx.notify();
     }
+    pub(crate) fn project_moved(
+        &mut self,
+        summary: Session,
+        mut settings: Settings,
+        cx: &mut Context<Self>,
+    ) {
+        let has_history = self.summary.has_messages
+            || summary.has_messages
+            || self
+                .transcript
+                .read(cx)
+                .source_rows()
+                .iter()
+                .any(|row| row.is_prompt());
+        let keep_edited = settings.handoff.as_ref().is_some_and(|h| h.edited);
+        let mut handoff_updated = false;
+        if has_history && !keep_edited && !self.session_edits.is_empty() {
+            settings.handoff = Some(self.local_handoff(
+                &summary.provider,
+                natsu_core::agent::SwitchReason::ProjectMoved,
+                cx,
+            ));
+            handoff_updated = true;
+        }
+        self.summary = summary;
+        self.settings = settings;
+        self.context = None;
+        self.branch = None;
+        self.handoff_editor = None;
+        self.handoff_summary = None;
+        if handoff_updated {
+            self.save_settings(cx);
+        }
+        self.refresh_git(cx);
+        cx.emit(SessionChanged);
+        cx.notify();
+    }
     fn execution_cwd(&self) -> &str {
         if self.settings.worktree_removed {
             return &self.summary.cwd;
@@ -2708,6 +2745,9 @@ impl Conversation {
             ),
             natsu_core::agent::SwitchReason::ManualSwitch => {
                 (tr("Manual switch"), content(0.08), content(0.72))
+            }
+            natsu_core::agent::SwitchReason::ProjectMoved => {
+                (tr("Moved project"), content(0.08), content(0.72))
             }
         };
         let editing = self.handoff_editor.is_some();

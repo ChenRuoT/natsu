@@ -474,6 +474,9 @@ pub fn wrap_handoff_prompt(
         crate::agent::SwitchReason::ManualSwitch => {
             format!("The user switched this conversation from {provider}.")
         }
+        crate::agent::SwitchReason::ProjectMoved => {
+            format!("The user moved this conversation ({provider}) to another project.")
+        }
     };
     let body = strip_goal_sections(brief);
     let body = if is_handoff_error_text(&body) {
