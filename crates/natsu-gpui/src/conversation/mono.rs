@@ -209,6 +209,7 @@ impl Conversation {
             self.stop(cx);
         }
         if self.stopping
+            || self.workspace_waiting()
             || !self.loaded
             || self.settings.usage_limit.is_some()
             || self.account_switching
@@ -255,7 +256,7 @@ impl Conversation {
         self.settings.internal_message = message.internal;
         self.settings.attachments = message.attachments.iter().map(PathBuf::from).collect();
         self.launch_prompt(message.text.clone(), cx);
-        true
+        self.busy
     }
     pub(crate) fn mono_rows<'a>(&self, cx: &'a App) -> &'a [natsu_core::transcript::Row] {
         self.transcript.read(cx).source_rows()

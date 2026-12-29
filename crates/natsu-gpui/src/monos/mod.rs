@@ -84,7 +84,7 @@ struct RunningHabit {
     failure: Option<String>,
     waiting_since: Option<u64>,
     cards: Vec<serde_json::Value>,
-    mailbox: Vec<String>,
+    mailbox: Vec<Message>,
 }
 pub(crate) struct Monos {
     #[cfg(all(target_os = "macos", not(test)))]
@@ -157,7 +157,7 @@ pub(crate) struct Monos {
     rail_ids: Vec<String>,
     running: HashMap<i64, RunningHabit>,
     active_run: Option<i64>,
-    completion_work: HashSet<(String, u64)>,
+    completion_work: HashSet<(String, (Option<i64>, u64))>,
     /// The open background dialog, centred in the window it opened in.
     background: Option<(
         Entity<crate::project_settings::BackgroundDialog>,
@@ -185,6 +185,23 @@ impl EventEmitter<Changed> for Monos {}
 impl EventEmitter<TabOpened> for Monos {}
 impl EventEmitter<ShowDetails> for Monos {}
 impl Monos {
+    pub(super) fn origin_candidates(&self, mono: &Mono, cx: &App) -> Vec<i64> {
+        let mut ids = Vec::with_capacity(mono.habit_sessions.len() + 2);
+        if let Some(id) = mono.session_id {
+            ids.push(id);
+        }
+        ids.extend(mono.habit_sessions.iter().copied());
+        if let Some(chat) = self.chats.get(&mono.id) {
+            ids.push(chat.read(cx).summary.id);
+        }
+        ids.extend(
+            self.running
+                .iter()
+                .filter(|(_, r)| r.mono == mono.id)
+                .map(|(&id, _)| id),
+        );
+        ids
+    }
     pub(crate) fn resource_sessions(
         &self,
         cx: &App,

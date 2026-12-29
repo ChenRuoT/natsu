@@ -1187,6 +1187,7 @@ mod tests {
             completed: false,
             dismissed: false,
             notify_on_complete: true,
+            origin_session_id: Some(root),
             origin_turn: 1,
         });
         let sessions = contribution_sessions(&store, vec![Owner::new(&mono, true)]);
