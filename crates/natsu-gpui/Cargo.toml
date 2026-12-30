@@ -9,6 +9,10 @@ publish = false
 bench-harness = ["gpui/test-support"]
 
 [dependencies]
+ratex-parser = { version = "=0.1.16", default-features = false }
+ratex-layout = { version = "=0.1.16", default-features = false }
+ratex-types = "=0.1.16"
+ratex-svg = { version = "=0.1.16", default-features = false, features = ["embed-fonts"] }
 serde.workspace = true
 serde_json.workspace = true
 natsu-core = { path = "../natsu-core" }
