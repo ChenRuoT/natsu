@@ -34,6 +34,7 @@ import {
   type SessionConfigOption,
   sessionIdFromResult,
 } from "../antigravity/antigravityProtocol";
+import { beginDshTurn, dshPermissionMode } from "./dshLog";
 import {
   dshAcceptsImages,
   dshError,
@@ -67,6 +68,8 @@ type Live = {
   subagents: AcpSubagents;
   acp: AcpClient;
   acpSessionId: string;
+  binary: string;
+  createdMode?: ReturnType<typeof dshPermissionMode>;
   cwd: string;
   modelConfigId: string;
   configOptions: SessionConfigOption[];
@@ -336,9 +339,20 @@ export async function startDshAcp(
     ): Promise<T>;
   },
   binary?: { path: string; args: string[] },
+  mode: ReturnType<typeof dshPermissionMode> = "read-only",
 ): Promise<unknown> {
   const { path, args } = binary ?? (await resolveDshBinary());
-  await spawnChild(childKey, path, args, cwd, undefined, "dsh");
+  await spawnChild(
+    childKey,
+    path,
+    args,
+    cwd,
+    undefined,
+    "dsh",
+    undefined,
+    undefined,
+    mode,
+  );
   return acp.request(
     "initialize",
     {
@@ -432,7 +446,13 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
 
   try {
     if (retired()) throw new Error(stopped);
-    const initialized = await startDshAcp(childKey, input.cwd, acp, binary);
+    const initialized = await startDshAcp(
+      childKey,
+      input.cwd,
+      acp,
+      binary,
+      dshPermissionMode(input),
+    );
     if (retired()) throw new Error(stopped);
 
     let setup: SessionSetupResult | undefined;
@@ -502,6 +522,8 @@ async function startLive(input: SendTurnInput, life: number): Promise<Live> {
       subagents: new AcpSubagents(),
       acp,
       acpSessionId,
+      binary: binary.path,
+      createdMode: didResume ? undefined : dshPermissionMode(input),
       cwd: input.cwd,
       modelConfigId: extractModelConfigId(configOptions),
       configOptions,
@@ -638,6 +660,13 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
     if (live.cancelled) return;
     const blocks = dshPromptBlocks(input.text, attachments, live.images);
     if (blocks.length === 0) return;
+    const finish = await beginDshTurn(
+      live.binary,
+      live.acpSessionId,
+      dshPermissionMode(input),
+      live.createdMode,
+    );
+    if (live.cancelled) return;
     live.promptInFlight = true;
     noteActivity(live);
     const result = await live.acp.request(
@@ -655,6 +684,9 @@ async function prompt(live: Live, input: SendTurnInput): Promise<void> {
       });
       return;
     }
+    const metrics = await finish?.();
+    if (live.cancelled) return;
+    if (metrics) live.onEvent({ type: "turn.metrics", ...metrics });
     live.onEvent({ type: "message.completed" });
     live.onEvent({ type: "reasoning.completed" });
   } catch (error) {

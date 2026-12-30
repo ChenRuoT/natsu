@@ -95,8 +95,10 @@ impl Protocol {
             .first
             .zip(sent)
             .map(|(first, sent)| first.saturating_sub(sent));
-        metrics.timed_output_tokens = self.timing.tokens;
-        metrics.timed_output_ms = self.timing.ms;
+        if metrics.timed_output_ms == 0 {
+            metrics.timed_output_tokens = self.timing.tokens;
+            metrics.timed_output_ms = self.timing.ms;
+        }
     }
     fn time_claude(&mut self, v: &Value) {
         if !v["parent_tool_use_id"].is_null() {

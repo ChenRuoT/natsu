@@ -39,6 +39,7 @@ const send = value => process.stdout.write(JSON.stringify(value) + '\\n');
 // Records what each turn actually received, so tests can prove that settings
 // applied between turns reach the provider.
 const record = value => require('node:fs').appendFileSync(require('node:path').join(__dirname, 'calls.log'), JSON.stringify(value) + '\\n');
+if (process.argv.includes('--profile')) record({dshMode: process.env.DSH_PERMISSION_MODE});
 if (!process.argv.includes('app-server')) record({claudeArgs: process.argv.slice(2)});
 // Isolated Claude text helpers announce readiness without a control request.
 if (process.argv.includes('--no-session-persistence') && !process.argv.includes('--session-id')) send({type: 'system', subtype: 'init', session_id: 'fixture-claude'});
@@ -321,6 +322,11 @@ describe("existing providers over headless process I/O", () => {
       const user = state.blocks.find((block) => block.role === "user");
       expect(user?.turnMetrics?.firstTokenMs).toBeGreaterThan(0);
       expect(user?.turnMetrics?.timedOutputMs).toBeUndefined();
+      if (harness === "dsh") {
+        expect(readFileSync(join(directory, "calls.log"), "utf8")).toContain(
+          JSON.stringify({ dshMode: "workspace-write" }),
+        );
+      }
       if (harness === "devin") {
         // The host reuses the key `devin auth login` left on its own disk.
         const log = readFileSync(join(directory, "calls.log"), "utf8");

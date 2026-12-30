@@ -59,6 +59,24 @@ describe("turn timing", () => {
     };
   }
 
+  it("keeps the selected route when dsh reports its resolved model", () => {
+    const session = sent();
+    session.blocks[0].turnModel = {
+      harness: "dsh",
+      id: "dsh:route/alias",
+      name: "Alias",
+    };
+    const result = applyHarnessEvent(session, {
+      type: "turn.metrics",
+      resolvedModel: "flash",
+      outputTokens: 10,
+    });
+    expect(result.blocks[0].turnModel).toMatchObject({
+      id: "dsh:route/alias",
+      resolvedId: "dsh:flash",
+    });
+  });
+
   it("records the wait for the first output only", () => {
     now = 3500;
     let session = applyHarnessEvent(sent(), {

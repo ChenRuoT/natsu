@@ -126,16 +126,21 @@
 
 dsh 的模型：沙箱（默认 `workspace-write`）内的动作不询问；越界动作在审批策略为 `ask` 时发权限请求，只给"允许一次 / 拒绝"。
 
-Natsu 四种运行模式的映射：
+GPUI 和 host 启动 dsh 时显式设置 `DSH_PERMISSION_MODE`，覆盖父进程的默认值。新会话按下表映射。
 
 | Natsu 模式 | dsh 下的行为 |
 |---|---|
 | `supervised` | 越界动作弹审批。工作区内的编辑不会询问，界面上要明确说明这一点。 |
 | `auto-accept-edits` | 同上。 |
 | `auto` | 同上。 |
-| `full-access` | Natsu 自动回复 `allow-once`（参照 Antigravity 的 `autoPermissionOption`）。 |
+| `full-access` | `danger-full-access`，dsh 审批策略为 `never`。 |
+| 只读或计划 | `read-only`，优先于完全访问。 |
 
-前三种在 dsh 下效果相同，这是 dsh 的限制。M2 再研究能否通过 dsh 的 permission preset（`workspace-write` / `danger-full-access`）或只读沙箱让 `supervised` 真正生效；`session/new` 目前不暴露模式选项，可能要靠 profile 配置。
+前三种使用 `workspace-write`。dsh 在新建时固定权限，ACP 无法切换。恢复会话仍沿用原权限。若原沙箱比当前要求更宽，或恢复时无法确认所需的权限限制，Natsu 会停止发送。更改权限请新建会话。
+
+#### dsh 回合用量（#460）
+
+ACP 的 `usage_update` 只表示上下文占用。GPUI 和 host 在运行 dsh 的机器上，发送前记录 `<DSH_HOME>/sessions/<cwd-key>/<session-id>/session.v4.jsonl.zstd` 的长度，完成后仅解析新增的 zstd 帧。支持环境变量、Windows 启动脚本中的绝对路径常量和默认的 `~/.dsh`。按完整回合汇总 `assistant/message` 的输入、输出、缓存读写和实际模型。速度按各次模型调用从 `block-start` 到 `finish` 的时间计算，忽略短于 250 ms 的调用和调用间隔。日志缺失、截断或格式不兼容时不猜测用量。不会修改 dsh 日志或追溯改写历史记录。
 
 Swarm / Orchestrator 的越界检查（`checkpoint/worker.rs` 对比整个检出）与 provider 无关，对 dsh 同样有效。
 

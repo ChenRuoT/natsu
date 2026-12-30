@@ -280,7 +280,10 @@ impl TurnInfo {
     /// behind a picked alias, so both are kept; the others report the id in
     /// the terms it was picked by.
     pub fn report_model(&mut self, id: &str) {
-        if self.provider == "claude" && self.model_id.is_some() {
+        if self.provider == "dsh" && self.model_id.is_some() {
+            // Keep the selected route even when the actual model is reported.
+            self.resolved_model = Some(id.into());
+        } else if self.provider == "claude" && self.model_id.is_some() {
             // `claude-opus-5-5[1m]` is the same model with a larger window.
             let id = id.split('[').next().unwrap_or(id);
             self.resolved_model = Some(id.into());
@@ -452,6 +455,10 @@ mod tests {
         claude.report_model("claude-opus-5-5[1m]");
         assert_eq!(claude.model_id.as_deref(), Some("opus"));
         assert_eq!(claude.resolved_model.as_deref(), Some("claude-opus-5-5"));
+        let mut dsh = turn("dsh", Some("route/alias"));
+        dsh.report_model("deepseek-flash");
+        assert_eq!(dsh.model_id.as_deref(), Some("route/alias"));
+        assert_eq!(dsh.resolved_model.as_deref(), Some("deepseek-flash"));
         // With no pick there is no alias to keep.
         for provider in ["claude", "codex"] {
             let mut default = turn(provider, None);

@@ -35,6 +35,7 @@ mod compaction;
 pub(crate) mod devin;
 mod discovery;
 pub(crate) mod dsh;
+mod dsh_log;
 mod follow_up;
 mod install;
 mod kind;
