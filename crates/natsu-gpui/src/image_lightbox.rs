@@ -1,21 +1,21 @@
 //! Native port of `src/shared/ui/ImageLightbox.tsx`, extended with an
-//! in-lightbox annotation overlay (shapes, numbered badges, per-region notes,
-//! and background PNG export).
+//! in-lightbox annotation overlay: draw a shape, say in the note attached to it
+//! what should change, and send the marked image with the numbered notes.
 use crate::conversation::Conversation;
-use crate::input::Input;
+use crate::input::{AlternateSubmitted, Input, Submitted};
 use crate::swarm::Tip;
 use crate::theme::{accent_color, black, content, floating_fill, icon, white};
 use gpui::{
     App, Bounds, BoxShadow, Context, CursorStyle, Entity, EventEmitter, FocusHandle, Focusable,
     FontWeight, Image, ImageFormat, ImgResourceLoader, KeyBinding, MouseButton, PathBuilder,
-    Pixels, Point, PromptLevel, RenderImage, Role, ScrollHandle, SharedString, Size, Window,
-    actions, canvas, div, img, point, prelude::*, px, rgb, size,
+    Pixels, Point, PromptLevel, RenderImage, Role, SharedString, Size, Stateful, Subscription,
+    Window, actions, canvas, div, img, point, prelude::*, px, rgb, size,
 };
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::image_annotation::{
     self as annotation, AnnotationColor, AnnotationDocument, AnnotationGeometry, AnnotationRegion,
-    AnnotationTool, BADGE, BADGE_RING, DIGITS, NormPoint, STROKE, format_region_notes,
-    screen_to_normalized,
+    AnnotationTool, BADGE, BADGE_CORNER, BADGE_RING, DIGITS, LIGHT, NormPoint, STROKE,
+    format_region_notes, screen_to_normalized,
 };
 use std::{collections::HashMap, path::PathBuf, sync::Arc, time::Instant};
 
@@ -24,7 +24,31 @@ mod export;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Source {
     Path(PathBuf),
-    Embedded { data: Arc<str>, mime: SharedString },
+    Embedded {
+        data: Arc<str>,
+        mime: SharedString,
+    },
+    /// An image another view already shows, and keeps.
+    Shown(ImageFile),
+}
+
+/// An image file as its tab shows it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ImageFile {
+    pub image: Arc<RenderImage>,
+    pub name: SharedString,
+    pub photo: bool,
+}
+
+/// Where the image was opened, which says what an annotated one does.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Origin {
+    /// Part of a chat: opens to look at, and is annotated on request.
+    Message,
+    /// Waiting in the composer: the annotated image takes its place.
+    Composer(PathBuf),
+    /// A file's tab, which may cover the chat the annotated image goes to.
+    File,
 }
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -32,8 +56,7 @@ pub(crate) enum Source {
 pub(crate) struct Open {
     pub source: Source,
     pub alt: SharedString,
-    /// The composer attachment the annotated image takes the place of.
-    pub replace_attachment: Option<PathBuf>,
+    pub origin: Origin,
     /// The chat an annotated image goes to. Without one the image cannot be
     /// annotated: guessing would put it in a chat the user may not see.
     pub target: Option<Entity<Conversation>>,
@@ -48,7 +71,7 @@ impl Open {
         Self {
             source,
             alt: alt.into(),
-            replace_attachment: None,
+            origin: Origin::Message,
             target,
         }
     }
@@ -62,7 +85,8 @@ actions!(
         ZoomOut,
         ResetZoom,
         UndoAnnotation,
-        RedoAnnotation
+        RedoAnnotation,
+        ApplyAnnotations
     ]
 );
 
@@ -81,6 +105,11 @@ pub(crate) fn bind(cx: &mut App) {
             KeyBinding::new(
                 &format!("{modifier}-shift-z"),
                 RedoAnnotation,
+                Some("ImageLightbox"),
+            ),
+            KeyBinding::new(
+                &format!("{modifier}-enter"),
+                ApplyAnnotations,
                 Some("ImageLightbox"),
             ),
             // While a note is typed, these are about its text.
@@ -111,13 +140,16 @@ const MIN_SCALE: f32 = 1.;
 const MAX_SCALE: f32 = 8.;
 const DOUBLE_CLICK_SCALE: f32 = 2.5;
 const KEY_ZOOM_STEP: f32 = 1.25;
-/// Room kept free around the image for the toolbar and the notes panel, so
-/// neither covers what is being marked.
+/// Room kept free above the image, so the toolbar never covers what is marked.
 const TOOLBAR_ROOM: f32 = 56.;
-const PANEL_WIDTH: f32 = 268.;
-const PANEL_HEIGHT: f32 = 156.;
-const PANEL_GAP: f32 = 16.;
-const HANDLE: f32 = 10.;
+const HANDLE: f32 = 12.;
+/// A note's height with one line of text, and its width while it is typed.
+const NOTE_HEIGHT: f32 = 40.;
+const NOTE_WIDTH: f32 = 300.;
+const NOTE_MAX_SHOWN: f32 = 240.;
+/// Clears the badge, which reaches out of its region.
+const NOTE_GAP: f32 = 16.;
+const NOTE_MARGIN: f32 = 12.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct View {
@@ -214,10 +246,101 @@ fn paint_region(
             }
         }
     };
-    if let Some(edge) = color.edge_hex() {
-        draw(edge, annotation::EDGE);
-    }
+    draw(LIGHT, annotation::EDGE);
     draw(color.hex(), 0.);
+}
+
+/// Darkens the image around a region, so it is clear which one is meant.
+fn paint_spotlight(geometry: &AnnotationGeometry, bounds: Bounds<Pixels>, window: &mut Window) {
+    if !matches!(
+        geometry,
+        AnnotationGeometry::Rect { .. } | AnnotationGeometry::Ellipse { .. }
+    ) {
+        return;
+    }
+    let (w, h) = (bounds.size.width.as_f32(), bounds.size.height.as_f32());
+    // The even-odd rule leaves the inner outline open.
+    let mut path = PathBuilder::fill();
+    let outer = vec![(0., 0.), (w, 0.), (w, h), (0., h)];
+    let inner = geometry.marks(w, h, 1.).into_iter().map(|mark| mark.points);
+    for points in std::iter::once(outer).chain(inner) {
+        for (ix, (x, y)) in points.into_iter().enumerate() {
+            let at = bounds.origin + point(px(x), px(y));
+            if ix == 0 {
+                path.move_to(at);
+            } else {
+                path.line_to(at);
+            }
+        }
+        path.close();
+    }
+    if let Ok(path) = path.build() {
+        window.paint_path(path, black(0.45));
+    }
+}
+
+/// Where a region's note goes: above it, else below, else beside it, and only
+/// inside it when it fills the window. `taken` is what it should not cover.
+/// The flag says that the note grows upwards.
+fn place_note(
+    region: Bounds<Pixels>,
+    note: Size<Pixels>,
+    room: Bounds<Pixels>,
+    taken: &[Bounds<Pixels>],
+) -> (Bounds<Pixels>, bool) {
+    let gap = px(NOTE_GAP);
+    let within = |x: Pixels| x.min(room.right() - note.width).max(room.left());
+    let (above, below) = (region.top() - gap - note.height, region.bottom() + gap);
+    let (left, right) = (within(region.left()), within(region.right() - note.width));
+    let beside = region.top().max(room.top());
+    let places = [
+        (left, above),
+        (left, below),
+        (right, above),
+        (right, below),
+        (region.right() + gap, beside),
+        (region.left() - gap - note.width, beside),
+    ]
+    .map(|(x, y)| Bounds::new(point(x, y), note));
+    let fits = |place: &&Bounds<Pixels>| {
+        place.left() >= room.left()
+            && place.right() <= room.right()
+            && place.top() >= room.top()
+            && place.bottom() <= room.bottom()
+    };
+    let place = places
+        .iter()
+        .filter(fits)
+        .find(|place| !taken.iter().any(|other| other.intersects(place)))
+        .or_else(|| places.iter().find(fits))
+        .copied()
+        .unwrap_or_else(|| {
+            let y = (region.top() + gap)
+                .min(room.bottom() - note.height)
+                .max(room.top());
+            Bounds::new(point(within(region.left() + gap), y), note)
+        });
+    (place, place.top() == above)
+}
+
+/// Roughly how large a note is, enough to keep it clear of the others: a typed
+/// one wraps in its fixed width, the others show one line.
+fn note_size(text: &str, open: bool) -> Size<Pixels> {
+    let wide = |text: &str| -> f32 {
+        text.chars()
+            .map(|c| if c.is_ascii() { 7.5 } else { 13.5 })
+            .sum()
+    };
+    if !open {
+        return size(px((wide(text) + 50.).min(NOTE_MAX_SHOWN)), px(NOTE_HEIGHT));
+    }
+    // The number, the delete button and the space around them.
+    let room = NOTE_WIDTH - 80.;
+    let rows: f32 = text
+        .split('\n')
+        .map(|line| (wide(line) / room).ceil().max(1.))
+        .sum();
+    size(px(NOTE_WIDTH), px(NOTE_HEIGHT + 20. * (rows.min(5.) - 1.)))
 }
 
 fn draft_to_geometry(tool: AnnotationTool, pts: &[NormPoint]) -> Option<AnnotationGeometry> {
@@ -252,7 +375,7 @@ pub(crate) struct Closed;
 
 pub(crate) struct Annotated {
     pub path: PathBuf,
-    pub replace_attachment: Option<PathBuf>,
+    pub origin: Origin,
     pub notes: Option<String>,
     pub target: Entity<Conversation>,
 }
@@ -267,16 +390,32 @@ struct Edit {
     changed: bool,
 }
 
+/// A shape being drawn.
+struct Draft {
+    tool: AnnotationTool,
+    color: AnnotationColor,
+    points: Vec<NormPoint>,
+    from: Point<Pixels>,
+}
+
+struct Note {
+    input: Entity<Input>,
+    _events: [Subscription; 2],
+}
+
 pub(crate) struct ImageLightbox {
     source: Source,
     alt: SharedString,
-    replace_attachment: Option<PathBuf>,
+    origin: Origin,
     target: Option<Entity<Conversation>>,
     /// The first badge number, after those already in the image or the draft.
     first_number: usize,
     image: Option<Arc<RenderImage>>,
     failed: bool,
+    /// The close button, where a preview starts.
     focus: FocusHandle,
+    /// The image while it is annotated: Enter there must not close it.
+    canvas_focus: FocusHandle,
     restore: Option<FocusHandle>,
     viewport: Size<Pixels>,
     image_size: Size<Pixels>,
@@ -285,13 +424,12 @@ pub(crate) struct ImageLightbox {
     drag: Option<(View, Point<Pixels>)>,
     annotating: bool,
     active_tool: AnnotationTool,
-    active_color: AnnotationColor,
     document: AnnotationDocument,
-    draft_region: Option<(AnnotationTool, AnnotationColor, Vec<NormPoint>)>,
+    draft: Option<Draft>,
     edit: Option<Edit>,
+    /// The region whose note is open.
     selected_region: Option<u64>,
-    notes_scroll: ScrollHandle,
-    note_inputs: HashMap<u64, Entity<Input>>,
+    notes: HashMap<u64, Note>,
     applying: bool,
     export_error: Option<SharedString>,
 }
@@ -315,14 +453,18 @@ impl ImageLightbox {
                 annotation::highest_number(&open.alt),
                 match &open.source {
                     Source::Path(path) => name(path),
-                    Source::Embedded { .. } => 0,
+                    Source::Embedded { .. } | Source::Shown(_) => 0,
                 },
             ])
             .max()
             .unwrap_or(0);
         let restore = window.focused(cx);
         let focus = cx.focus_handle();
-        window.focus(&focus, cx);
+        let canvas_focus = cx.focus_handle();
+        // Opened from a file or the composer, the image is there to be marked:
+        // the first drag already draws.
+        let annotating = open.target.is_some() && open.origin != Origin::Message;
+        window.focus(if annotating { &canvas_focus } else { &focus }, cx);
         if let Source::Embedded { data, mime } = &open.source {
             let data = data.clone();
             let format = ImageFormat::from_mime_type(mime).unwrap_or(ImageFormat::Png);
@@ -346,7 +488,9 @@ impl ImageLightbox {
         // GPUI keeps decoded files and atlas sprites until told; closing the
         // preview must give back the full-resolution copy.
         cx.on_release(|this, cx| {
-            if let Some(image) = this.image.take() {
+            if let Some(image) = this.image.take()
+                && !matches!(this.source, Source::Shown(_))
+            {
                 cx.drop_image(image, None);
             }
             if let Source::Path(path) = &this.source {
@@ -354,30 +498,33 @@ impl ImageLightbox {
             }
         })
         .detach();
+        let image = match &open.source {
+            Source::Shown(file) => Some(file.image.clone()),
+            _ => None,
+        };
         Self {
+            annotating,
             source: open.source,
             alt: open.alt,
-            replace_attachment: open.replace_attachment,
+            origin: open.origin,
             target: open.target,
             first_number: highest + 1,
-            image: None,
+            image,
             failed: false,
             focus,
+            canvas_focus,
             restore,
             viewport: window.viewport_size(),
             image_size: size(px(0.), px(0.)),
             view: View::IDENTITY,
             transition: None,
             drag: None,
-            annotating: false,
             active_tool: AnnotationTool::Rect,
-            active_color: AnnotationColor::Red,
             document: AnnotationDocument::new(),
-            draft_region: None,
+            draft: None,
             edit: None,
             selected_region: None,
-            notes_scroll: ScrollHandle::new(),
-            note_inputs: HashMap::new(),
+            notes: HashMap::new(),
             applying: false,
             export_error: None,
         }
@@ -418,16 +565,12 @@ impl ImageLightbox {
     /// Escape leaves what is going on before it closes the preview: a drag
     /// first, then a note.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let typing = self
-            .note_inputs
-            .values()
-            .any(|input| input.focus_handle(cx).contains_focused(window, cx));
-        if self.draft_region.take().is_some() || self.cancel_edit() {
+        if self.draft.take().is_some() || self.cancel_edit() {
             cx.stop_propagation();
             cx.notify();
-        } else if typing {
+        } else if self.selected_region.is_some() {
             cx.stop_propagation();
-            window.focus(&self.focus, cx);
+            self.select(None, window, cx);
         } else {
             self.request_close(window, cx);
         }
@@ -449,56 +592,69 @@ impl ImageLightbox {
         }
         self.annotating = !self.annotating;
         self.drag = None;
-        self.draft_region = None;
+        self.draft = None;
         self.edit = None;
         self.export_error = None;
-        window.focus(&self.focus, cx);
-        cx.notify();
+        self.select(None, window, cx);
     }
 
     fn sync_notes_from_inputs(&mut self, cx: &App) {
-        for (id, input) in &self.note_inputs {
-            self.document.set_note(*id, &input.read(cx).content);
+        for (id, note) in &self.notes {
+            self.document.set_note(*id, &note.input.read(cx).content);
         }
     }
 
-    fn ensure_note_inputs(&mut self, cx: &mut Context<Self>) {
+    /// Gives every region a note field, and only those.
+    fn ensure_note_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let regions = self.document.regions();
-        self.note_inputs
+        self.notes
             .retain(|id, _| regions.iter().any(|region| region.id == *id));
         for (ix, region) in regions.iter().enumerate() {
             let n = (ix + self.first_number).to_string();
             let label = tr_fmt("Note for region {n}", &[("n", &n)]);
-            let placeholder = tr_fmt("Add note for region {n}…", &[("n", &n)]);
-            if let Some(input) = self.note_inputs.get(&region.id) {
-                input.update(cx, |input, cx| {
-                    input.set_label(label);
-                    input.set_placeholder(placeholder, cx);
-                });
-            } else {
-                let input = cx.new(|cx| {
-                    let mut input = Input::field(label, placeholder, content(0.45), cx);
-                    if !region.note.is_empty() {
-                        input.set_text(region.note.clone(), cx);
-                    }
-                    input.enable_history();
-                    input
-                });
-                self.note_inputs.insert(region.id, input);
+            if let Some(note) = self.notes.get(&region.id) {
+                note.input.update(cx, |input, _| input.set_label(label));
+                continue;
             }
+            let input = cx.new(|cx| {
+                let mut input = Input::region_note(label, cx);
+                if !region.note.is_empty() {
+                    input.set_text(region.note.clone(), cx);
+                }
+                input
+            });
+            let events = [
+                cx.subscribe_in(&input, window, |this, _, _: &Submitted, window, cx| {
+                    this.select(None, window, cx)
+                }),
+                cx.subscribe_in(
+                    &input,
+                    window,
+                    |this, _, _: &AlternateSubmitted, window, cx| {
+                        this.apply_annotations(window, cx)
+                    },
+                ),
+            ];
+            self.notes.insert(
+                region.id,
+                Note {
+                    input,
+                    _events: events,
+                },
+            );
         }
     }
 
-    fn select(&mut self, id: Option<u64>) {
+    /// Opens a region's note to type in, or closes the open one.
+    fn select(&mut self, id: Option<u64>, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_notes_from_inputs(cx);
         self.selected_region = id;
-        if let Some(ix) = self
-            .document
-            .regions()
-            .iter()
-            .position(|region| Some(region.id) == id)
-        {
-            self.notes_scroll.scroll_to_item(ix);
-        }
+        let focus = id.and_then(|id| self.notes.get(&id)).map_or_else(
+            || self.canvas_focus.clone(),
+            |note| note.input.focus_handle(cx),
+        );
+        window.focus(&focus, cx);
+        cx.notify();
     }
 
     /// Image pixels per design unit for a mark drawn at the current zoom.
@@ -522,14 +678,14 @@ impl ImageLightbox {
         id: u64,
         handle: Option<usize>,
         from: Point<Pixels>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         cx.stop_propagation();
-        self.select(Some(id));
-        cx.notify();
         if self.applying || !self.annotating {
             return;
         }
+        self.select(Some(id), window, cx);
         self.edit = self.document.region(id).map(|region| Edit {
             region: id,
             handle,
@@ -539,7 +695,7 @@ impl ImageLightbox {
         });
     }
 
-    fn drag_edit(&mut self, to: Point<Pixels>, cx: &mut Context<Self>) {
+    fn drag_edit(&mut self, to: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let bounds = self.image_bounds(self.displayed_view());
         let Some(edit) = &mut self.edit else {
             return;
@@ -562,76 +718,84 @@ impl ImageLightbox {
         };
         self.document
             .set_geometry(edit.region, geometry, !edit.changed);
+        if !edit.changed {
+            // Undo right after a drag takes back the drag, not the note's text.
+            window.focus(&self.canvas_focus, cx);
+        }
         edit.changed = true;
         cx.notify();
     }
 
-    fn finish_draft(&mut self, cx: &mut Context<Self>) {
-        let Some((tool, color, pts)) = self.draft_region.take() else {
+    fn finish_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(draft) = self.draft.take() else {
             return;
         };
+        cx.notify();
         let bounds = self.image_bounds(self.displayed_view());
-        let w = bounds.size.width.as_f32();
-        let h = bounds.size.height.as_f32();
-        let significant = match tool {
-            AnnotationTool::Brush => pts.len() >= 2,
-            AnnotationTool::Rect | AnnotationTool::Ellipse | AnnotationTool::Arrow => {
-                if let (Some(a), Some(b)) = (pts.first(), pts.last()) {
-                    let dx = (b.x - a.x) * w;
-                    let dy = (b.y - a.y) * h;
-                    (dx * dx + dy * dy).sqrt() >= 3.0
-                } else {
-                    false
-                }
+        let geometry = draft_to_geometry(draft.tool, &draft.points).filter(|geometry| {
+            let (left, top, right, bottom) = geometry.bounds();
+            let w = (right - left) * bounds.size.width.as_f32();
+            let h = (bottom - top) * bounds.size.height.as_f32();
+            match draft.tool {
+                AnnotationTool::Rect | AnnotationTool::Ellipse => w.min(h) >= 4.,
+                AnnotationTool::Arrow | AnnotationTool::Brush => w.hypot(h) >= 6.,
             }
-        };
-        if !significant {
-            cx.notify();
-            return;
-        }
-        if let Some(geometry) = draft_to_geometry(tool, &pts) {
-            self.sync_notes_from_inputs(cx);
+        });
+        if let Some(geometry) = geometry {
             let unit = self.draw_unit();
-            let id = self.document.push_region(color, geometry, unit);
-            self.ensure_note_inputs(cx);
-            self.select(Some(id));
-            cx.notify();
-        }
-    }
-
-    fn delete_region(&mut self, id: u64, cx: &mut Context<Self>) {
-        self.sync_notes_from_inputs(cx);
-        if self.document.delete_region(id) {
-            if self.selected_region == Some(id) {
-                self.selected_region = self.document.regions().last().map(|r| r.id);
+            let id = self.document.push_region(draft.color, geometry, unit);
+            self.ensure_note_inputs(window, cx);
+            self.select(Some(id), window, cx);
+        } else if bounds.contains(&draft.from) {
+            // A click opens the note of the region it is in.
+            if let Some(id) = draft
+                .points
+                .first()
+                .and_then(|at| self.document.region_at(*at))
+            {
+                self.select(Some(id), window, cx);
             }
-            self.ensure_note_inputs(cx);
-            cx.notify();
+        } else if self.document.is_empty() {
+            self.request_close(window, cx);
         }
     }
 
-    fn undo_annotation(&mut self, cx: &mut Context<Self>) {
+    /// After regions came or went: a note stays open only with its region, and
+    /// the next Undo is about the shapes again.
+    fn regions_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_note_inputs(window, cx);
+        let selected = self
+            .selected_region
+            .filter(|id| self.document.region(*id).is_some());
+        self.select(selected, window, cx);
+        window.focus(&self.canvas_focus, cx);
+    }
+
+    fn delete_region(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_notes_from_inputs(cx);
+        if !self.applying && self.document.delete_region(id) {
+            self.regions_changed(window, cx);
+        }
+    }
+
+    fn undo_annotation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.annotating || self.applying || self.edit.is_some() {
             return;
         }
         self.sync_notes_from_inputs(cx);
         if self.document.undo() {
-            self.ensure_note_inputs(cx);
-            self.selected_region = self.document.regions().last().map(|r| r.id);
-            cx.notify();
+            self.regions_changed(window, cx);
         }
         cx.stop_propagation();
     }
 
-    fn redo_annotation(&mut self, cx: &mut Context<Self>) {
+    fn redo_annotation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.annotating || self.applying || self.edit.is_some() {
             return;
         }
         self.sync_notes_from_inputs(cx);
         if self.document.redo() {
-            self.ensure_note_inputs(cx);
-            self.selected_region = self.document.regions().last().map(|r| r.id);
-            cx.notify();
+            self.regions_changed(window, cx);
         }
         cx.stop_propagation();
     }
@@ -649,7 +813,11 @@ impl ImageLightbox {
         cx.notify();
 
         let chat = target.read(cx);
-        let replace_attachment = self.replace_attachment.clone();
+        let origin = self.origin.clone();
+        let replaced = match &origin {
+            Origin::Composer(path) => Some(path.clone()),
+            Origin::Message | Origin::File => None,
+        };
         let regions = self.document.regions().to_vec();
         let notes = format_region_notes(&regions, self.first_number);
         let job = export::Job {
@@ -659,11 +827,12 @@ impl ImageLightbox {
             photo: match &self.source {
                 Source::Path(path) => natsu_core::composer::image_mime(path) == Some("image/jpeg"),
                 Source::Embedded { mime, .. } => mime.as_ref() == "image/jpeg",
+                Source::Shown(file) => file.photo,
             },
             beside: chat
                 .attachments()
                 .iter()
-                .filter(|path| Some(*path) != replace_attachment.as_ref())
+                .filter(|path| Some(*path) != replaced.as_ref())
                 .cloned()
                 .collect(),
             output_dir: chat.annotation_output_dir(),
@@ -681,7 +850,7 @@ impl ImageLightbox {
                     Ok(path) => {
                         cx.emit(Annotated {
                             path,
-                            replace_attachment,
+                            origin,
                             notes,
                             target,
                         });
@@ -764,37 +933,16 @@ impl ImageLightbox {
         )
     }
 
-    /// Whether the notes panel is beside the image rather than below it,
-    /// whichever leaves the image larger.
-    fn panel_beside(&self) -> bool {
-        let natural = self.natural_size();
-        let [beside, below] =
-            [true, false].map(|beside| fitted_size(natural, self.stage_with(beside).size).width);
-        beside >= below
-    }
-
-    fn stage_with(&self, beside: bool) -> Bounds<Pixels> {
-        let (right, bottom) = if beside {
-            (PANEL_WIDTH + PANEL_GAP, 0.)
-        } else {
-            (0., PANEL_HEIGHT + PANEL_GAP)
-        };
-        Bounds::new(
-            point(px(0.), px(TOOLBAR_ROOM)),
-            size(
-                (self.viewport.width - px(right)).max(px(0.)),
-                (self.viewport.height - px(TOOLBAR_ROOM + bottom)).max(px(0.)),
-            ),
-        )
-    }
-
     /// The part of the window the image is centred in.
     fn stage(&self) -> Bounds<Pixels> {
-        if self.annotating {
-            self.stage_with(self.panel_beside())
-        } else {
-            Bounds::new(Default::default(), self.viewport)
-        }
+        let top = px(if self.annotating { TOOLBAR_ROOM } else { 0. });
+        Bounds::new(
+            point(px(0.), top),
+            size(
+                self.viewport.width,
+                (self.viewport.height - top).max(px(0.)),
+            ),
+        )
     }
 
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -833,7 +981,14 @@ impl ImageLightbox {
         let can_redo = self.document.can_redo() && !self.applying;
         let can_apply = !self.document.is_empty() && !self.applying;
         let active_tool = self.active_tool;
-        let active_color = self.active_color;
+        // An image waiting in the composer is already part of the message.
+        let apply = if self.applying {
+            tr("Applying…")
+        } else if matches!(self.origin, Origin::Composer(_)) {
+            tr("Done")
+        } else {
+            tr("Add to message")
+        };
 
         div()
             .id("annotation-toolbar")
@@ -845,8 +1000,8 @@ impl ImageLightbox {
             .flex()
             // A narrow window needs the right side for the buttons there.
             .map(|d| {
-                if self.viewport.width < px(860.) {
-                    d.pl(px(PANEL_GAP))
+                if self.viewport.width < px(780.) {
+                    d.pl(px(16.))
                 } else {
                     d.justify_center()
                 }
@@ -893,47 +1048,6 @@ impl ImageLightbox {
                         active_tool == AnnotationTool::Brush,
                     ))
                     .child(div().w(px(1.)).h(px(18.)).mx(px(4.)).bg(white(0.16)))
-                    .children(
-                        AnnotationColor::ALL
-                            .into_iter()
-                            .enumerate()
-                            .map(|(ix, color)| {
-                                let selected = active_color == color;
-                                let label =
-                                    tr_fmt("Color: {color}", &[("color", &tr(color.label()))]);
-                                div()
-                                    .id(("annotation-color", ix))
-                                    .debug_selector(move || format!("annotation-color-{ix}"))
-                                    .role(Role::Button)
-                                    .aria_label(label.clone())
-                                    .tip(label)
-                                    .size(px(22.))
-                                    .rounded_full()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .when(selected, |d| d.border_2().border_color(white(0.95)))
-                                    .when(!selected, |d| d.hover(|s| s.bg(white(0.12))))
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation()
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.active_color = color;
-                                        cx.notify();
-                                        cx.stop_propagation();
-                                    }))
-                                    .child(
-                                        div()
-                                            .size(px(14.))
-                                            .rounded_full()
-                                            .bg(rgb(color.hex()))
-                                            .border_1()
-                                            .border_color(black(0.35)),
-                                    )
-                            }),
-                    )
-                    .child(div().w(px(1.)).h(px(18.)).mx(px(4.)).bg(white(0.16)))
                     .child(
                         div()
                             .id("annotation-undo")
@@ -950,9 +1064,9 @@ impl ImageLightbox {
                                 d.cursor_pointer()
                                     .text_color(white(0.85))
                                     .hover(|s| s.bg(white(0.12)).text_color(white(1.)))
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.undo_annotation(cx)),
-                                    )
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.undo_annotation(window, cx)
+                                    }))
                             })
                             .when(!can_undo, |d| d.text_color(white(0.3)))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -978,9 +1092,9 @@ impl ImageLightbox {
                                 d.cursor_pointer()
                                     .text_color(white(0.85))
                                     .hover(|s| s.bg(white(0.12)).text_color(white(1.)))
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.redo_annotation(cx)),
-                                    )
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.redo_annotation(window, cx)
+                                    }))
                             })
                             .when(!can_redo, |d| d.text_color(white(0.3)))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -996,11 +1110,15 @@ impl ImageLightbox {
                             .id("annotation-apply")
                             .debug_selector(|| "annotation-apply".into())
                             .role(Role::Button)
-                            .aria_label(if self.applying {
-                                tr("Applying…")
-                            } else {
-                                tr("Apply")
-                            })
+                            .aria_label(apply)
+                            .tip(format!(
+                                "{apply} ({})",
+                                if cfg!(target_os = "macos") {
+                                    "⌘↩"
+                                } else {
+                                    "Ctrl+Enter"
+                                }
+                            ))
                             .h(px(30.))
                             .px(px(12.))
                             .rounded_lg()
@@ -1026,11 +1144,7 @@ impl ImageLightbox {
                             } else {
                                 white(0.4)
                             }))
-                            .child(if self.applying {
-                                tr("Applying…")
-                            } else {
-                                tr("Apply")
-                            }),
+                            .child(apply),
                     ),
             )
     }
@@ -1047,13 +1161,7 @@ impl ImageLightbox {
             .selected_region
             .filter(|_| self.annotating && !self.applying)
             .and_then(|id| self.document.region(id));
-        let Some(AnnotationRegion {
-            id,
-            geometry,
-            color,
-            ..
-        }) = region
-        else {
+        let Some(AnnotationRegion { id, geometry, .. }) = region else {
             return Vec::new();
         };
         let id = *id;
@@ -1070,183 +1178,184 @@ impl ImageLightbox {
                     .left(px(at.x * width - HANDLE / 2.))
                     .top(px(at.y * height - HANDLE / 2.))
                     .size(px(HANDLE))
-                    .rounded_sm()
-                    .bg(white(1.))
+                    .rounded(px(3.))
+                    .bg(black(0.75))
                     .border_2()
-                    .border_color(rgb(color.edge_hex().unwrap_or(color.hex())))
+                    .border_color(white(1.))
+                    .shadow_md()
                     .cursor(CursorStyle::PointingHand)
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
-                            this.start_edit(id, Some(ix), event.position, cx);
+                        cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                            this.start_edit(id, Some(ix), event.position, window, cx);
                         }),
                     )
             })
             .collect()
     }
 
-    fn render_notes_panel(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let regions = self.document.regions();
-        let selected = self.selected_region;
+    /// Every region's note, attached to it: the open one to type in, the others
+    /// as they read. `image` is where the image is shown.
+    fn render_notes(&self, image: Bounds<Pixels>, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        // While a shape is drawn, notes would be in the way.
+        if !self.annotating || self.draft.is_some() {
+            return Vec::new();
+        }
+        let room = Bounds::new(
+            point(px(NOTE_MARGIN), px(TOOLBAR_ROOM)),
+            size(
+                (self.viewport.width - px(NOTE_MARGIN * 2.)).max(px(0.)),
+                (self.viewport.height - px(TOOLBAR_ROOM + NOTE_MARGIN)).max(px(0.)),
+            ),
+        );
+        let mut regions: Vec<(usize, &AnnotationRegion)> =
+            self.document.regions().iter().enumerate().collect();
+        // The open note chooses its place first, and is drawn on top.
+        regions.sort_by_key(|(_, region)| Some(region.id) != self.selected_region);
+        let mut taken = Vec::new();
+        let mut notes = Vec::new();
+        for (ix, region) in regions {
+            let (left, top, right, bottom) = region.geometry.bounds();
+            let at =
+                |x: f32, y: f32| image.origin + point(image.size.width * x, image.size.height * y);
+            let shown = Bounds::from_corners(at(left, top), at(right, bottom));
+            let selected = self.selected_region == Some(region.id);
+            let Some(note) = self.notes.get(&region.id) else {
+                continue;
+            };
+            let text = note.input.read(cx).content.trim().to_owned();
+            if !selected && (text.is_empty() || !shown.intersects(&room)) {
+                continue;
+            }
+            let mut wanted = note_size(&text, selected);
+            wanted.width = wanted.width.min(room.size.width);
+            let (place, up) = place_note(shown, wanted, room, &taken);
+            taken.push(place);
+            if selected {
+                taken.push(shown);
+            }
+            notes.push(self.render_note(ix, region, note, text, place, up, cx));
+        }
+        notes.reverse();
+        notes
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_note(
+        &self,
+        ix: usize,
+        region: &AnnotationRegion,
+        note: &Note,
+        text: String,
+        place: Bounds<Pixels>,
+        up: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let num = ix + self.first_number;
+        let n = num.to_string();
+        let id = region.id;
+        let selected = self.selected_region == Some(id);
+        let delete = tr_fmt("Delete annotation {n}", &[("n", &n)]);
         div()
-            .id("annotation-notes-panel")
-            .debug_selector(|| "annotation-notes-panel".into())
+            .id(("annotation-note", id as usize))
+            .debug_selector(move || format!("annotation-note-{num}"))
             .absolute()
+            .left(place.left())
+            // A longer text grows away from its region.
             .map(|d| {
-                if self.panel_beside() {
-                    d.top(px(TOOLBAR_ROOM + 8.))
-                        .right(px(PANEL_GAP))
-                        .w(px(PANEL_WIDTH))
-                        .max_h(
-                            (self.viewport.height - px(TOOLBAR_ROOM + 8. + PANEL_GAP)).max(px(0.)),
-                        )
+                if up {
+                    d.bottom(self.viewport.height - place.bottom())
                 } else {
-                    d.left(px(PANEL_GAP))
-                        .right(px(PANEL_GAP))
-                        .bottom(px(PANEL_GAP))
-                        .h(px(PANEL_HEIGHT))
+                    d.top(place.top())
                 }
             })
-            .rounded_xl()
+            .map(|d| {
+                if selected {
+                    d.w(place.size.width)
+                } else {
+                    d.max_w(px(NOTE_MAX_SHOWN))
+                }
+            })
+            .min_h(px(NOTE_HEIGHT))
+            .px(px(9.))
+            .py(px(8.))
+            .flex()
+            .items_start()
+            .gap(px(8.))
+            .rounded(px(20.))
             .border_1()
-            .border_color(content(0.12))
-            // The notes are ordinary fields, whose text follows the theme.
+            .border_color(content(if selected { 0.22 } else { 0.1 }))
+            // A note is an ordinary field, whose text follows the theme.
             .bg(floating_fill())
             .text_color(content(1.))
+            .text_size(px(13.))
+            .line_height(px(22.))
             .shadow_lg()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .when(!selected, |d| {
+                d.role(Role::Button)
+                    .aria_label(tr_fmt("Note for region {n}", &[("n", &n)]))
+                    .cursor_pointer()
+                    .when(self.selected_region.is_some(), |d| d.opacity(0.6))
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    if !this.applying {
+                        this.select(Some(id), window, cx);
+                    }
+                }),
+            )
             .child(
                 div()
-                    .px(px(12.))
-                    .py(px(8.))
-                    .border_b_1()
-                    .border_color(content(0.1))
+                    .size(px(22.))
+                    .flex_shrink_0()
+                    .rounded(px(11.))
+                    .rounded_bl(px(BADGE_CORNER))
+                    .bg(rgb(region.color.hex()))
+                    .text_color(rgb(LIGHT))
+                    .text_size(px(DIGITS))
+                    .font_weight(FontWeight::BOLD)
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .text_xs()
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(content(0.85))
-                    .child(tr("Annotations"))
-                    .child(
-                        div()
-                            .px(px(6.))
-                            .py(px(1.))
-                            .rounded_full()
-                            .bg(content(0.12))
-                            .text_color(content(0.8))
-                            .child(regions.len().to_string()),
-                    ),
+                    .justify_center()
+                    .child(n),
             )
-            .when(regions.is_empty(), |d| {
+            .map(|d| {
+                if !selected {
+                    return d.child(div().min_w_0().truncate().child(text));
+                }
                 d.child(
                     div()
-                        .px(px(12.))
-                        .py(px(10.))
-                        .text_xs()
-                        .text_color(content(0.6))
-                        .child(tr(
-                            "Drag on the image to mark a region, then describe it here.",
-                        )),
+                        .flex_1()
+                        .min_w_0()
+                        .py(px(1.))
+                        .child(note.input.clone()),
+                )
+                .child(
+                    div()
+                        .id("annotation-delete")
+                        .debug_selector(|| "annotation-delete".into())
+                        .role(Role::Button)
+                        .aria_label(delete.clone())
+                        .tip(delete)
+                        .size(px(22.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(content(0.12)))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.delete_region(id, window, cx);
+                            cx.stop_propagation();
+                        }))
+                        .child(icon("trash", 13.).text_color(content(0.7))),
                 )
             })
-            .child(
-                div()
-                    .id("annotation-notes-list")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.notes_scroll)
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .p(px(8.))
-                    .children(regions.iter().enumerate().map(|(idx, region)| {
-                        let num = idx + self.first_number;
-                        let id = region.id;
-                        let is_selected = selected == Some(id);
-                        let input = self.note_inputs.get(&id).cloned();
-                        let n = num.to_string();
-                        div()
-                            .id(("annotation-row", id as usize))
-                            .flex_shrink_0()
-                            .debug_selector(move || format!("annotation-note-{num}"))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .px(px(6.))
-                            .py(px(4.))
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(if is_selected {
-                                content(0.28)
-                            } else {
-                                content(0.08)
-                            })
-                            .bg(if is_selected {
-                                content(0.09)
-                            } else {
-                                content(0.04)
-                            })
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _, _, cx| {
-                                    this.select(Some(id));
-                                    cx.notify();
-                                    cx.stop_propagation();
-                                }),
-                            )
-                            .child(
-                                div()
-                                    .size(px(20.))
-                                    .flex_shrink_0()
-                                    .rounded_full()
-                                    .bg(rgb(region.color.hex()))
-                                    .text_color(rgb(region.color.badge_ink_hex()))
-                                    .text_xs()
-                                    .font_weight(FontWeight::BOLD)
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .child(n.clone()),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_color(content(0.95))
-                                    .children(input),
-                            )
-                            .child(
-                                div()
-                                    .id(("annotation-delete", id as usize))
-                                    .debug_selector(move || format!("annotation-delete-{num}"))
-                                    .role(Role::Button)
-                                    .aria_label(tr_fmt("Delete annotation {n}", &[("n", &n)]))
-                                    .tip(tr_fmt("Delete annotation {n}", &[("n", &n)]))
-                                    .size(px(22.))
-                                    .flex_shrink_0()
-                                    .rounded_md()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .text_color(content(0.55))
-                                    .hover(|s| s.bg(content(0.12)).text_color(content(1.)))
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation()
-                                    })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.delete_region(id, cx);
-                                        cx.stop_propagation();
-                                    }))
-                                    .child(icon("trash", 12.).text_color(content(0.7))),
-                            )
-                    })),
-            )
+            .into_any_element()
     }
 }
 
@@ -1289,9 +1398,16 @@ impl Render for ImageLightbox {
         let shown = bounds.size.width.as_f32() / natural.width.as_f32().max(1.);
         let draw_unit = self.draw_unit() * shown;
         let regions_for_paint = self.document.regions().to_vec();
-        let draft_for_paint = self.draft_region.as_ref().and_then(|(tool, color, pts)| {
-            draft_to_geometry(*tool, pts).map(|geom| (*color, geom))
+        let draft_for_paint = self.draft.as_ref().and_then(|draft| {
+            draft_to_geometry(draft.tool, &draft.points).map(|geom| (draft.color, geom))
         });
+        let spotlight = match &draft_for_paint {
+            Some((_, geometry)) => Some(geometry.clone()),
+            None => self
+                .selected_region
+                .and_then(|id| self.document.region(id))
+                .map(|region| region.geometry.clone()),
+        };
 
         div()
             .id("image-lightbox")
@@ -1299,6 +1415,7 @@ impl Render for ImageLightbox {
             .role(Role::Dialog)
             .aria_label(tr_fmt("Image preview: {alt}", &[("alt", &self.alt)]))
             .key_context("ImageLightbox")
+            .track_focus(&self.canvas_focus)
             .absolute()
             .top_0()
             .left_0()
@@ -1314,20 +1431,29 @@ impl Render for ImageLightbox {
                 this.set_view(View::IDENTITY, cx);
                 cx.stop_propagation();
             }))
-            .on_action(cx.listener(|this, _: &UndoAnnotation, _, cx| this.undo_annotation(cx)))
-            .on_action(cx.listener(|this, _: &RedoAnnotation, _, cx| this.redo_annotation(cx)))
+            .on_action(
+                cx.listener(|this, _: &UndoAnnotation, window, cx| {
+                    this.undo_annotation(window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &RedoAnnotation, window, cx| {
+                    this.redo_annotation(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &ApplyAnnotations, window, cx| {
+                this.apply_annotations(window, cx);
+                cx.stop_propagation();
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                     cx.stop_propagation();
                     let img_bounds = this.image_bounds(this.displayed_view());
                     if this.annotating {
-                        if this.image.is_some()
-                            && !this.applying
-                            && img_bounds.contains(&event.position)
-                        {
-                            window.focus(&this.focus, cx);
-                            let pt = screen_to_normalized(
+                        // A drag may start beside the image, to reach its edge.
+                        if this.image.is_some() && !this.applying {
+                            let at = screen_to_normalized(
                                 event.position.x.as_f32(),
                                 event.position.y.as_f32(),
                                 img_bounds.origin.x.as_f32(),
@@ -1337,9 +1463,15 @@ impl Render for ImageLightbox {
                             );
                             this.transition = None;
                             this.export_error = None;
-                            this.draft_region =
-                                Some((this.active_tool, this.active_color, vec![pt, pt]));
-                            cx.notify();
+                            this.select(None, window, cx);
+                            this.draft = Some(Draft {
+                                tool: this.active_tool,
+                                color: this.document.next_color(this.first_number),
+                                points: vec![at, at],
+                                from: event.position,
+                            });
+                        } else if this.failed {
+                            this.request_close(window, cx);
                         }
                         return;
                     }
@@ -1359,80 +1491,81 @@ impl Render for ImageLightbox {
                     }
                 }),
             )
-            .on_click(cx.listener(|this, _, _, cx| {
-                if this.draft_region.is_some() {
-                    this.finish_draft(cx);
-                }
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.finish_draft(window, cx);
                 this.drag = None;
                 this.edit = None;
                 cx.stop_propagation();
             }))
-            .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
-                if this.annotating {
-                    if this.edit.is_some() {
-                        if event.pressed_button == Some(MouseButton::Left) {
-                            this.drag_edit(event.position, cx);
-                        } else {
-                            this.edit = None;
-                        }
-                    } else if this.draft_region.is_some() {
-                        if event.pressed_button == Some(MouseButton::Left) {
-                            let img_bounds = this.image_bounds(this.displayed_view());
-                            let pt = screen_to_normalized(
-                                event.position.x.as_f32(),
-                                event.position.y.as_f32(),
-                                img_bounds.origin.x.as_f32(),
-                                img_bounds.origin.y.as_f32(),
-                                img_bounds.size.width.as_f32(),
-                                img_bounds.size.height.as_f32(),
-                            );
-                            if let Some((tool, _, ref mut pts)) = this.draft_region {
-                                if tool == AnnotationTool::Brush {
-                                    let push = pts.last().is_none_or(|prev| {
-                                        let dx = pt.x - prev.x;
-                                        let dy = pt.y - prev.y;
-                                        (dx * dx + dy * dy).sqrt() >= 0.002
-                                    });
-                                    if push {
+            .on_mouse_move(
+                cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
+                    if this.annotating {
+                        if this.edit.is_some() {
+                            if event.pressed_button == Some(MouseButton::Left) {
+                                this.drag_edit(event.position, window, cx);
+                            } else {
+                                this.edit = None;
+                            }
+                        } else if this.draft.is_some() {
+                            if event.pressed_button == Some(MouseButton::Left) {
+                                let img_bounds = this.image_bounds(this.displayed_view());
+                                let pt = screen_to_normalized(
+                                    event.position.x.as_f32(),
+                                    event.position.y.as_f32(),
+                                    img_bounds.origin.x.as_f32(),
+                                    img_bounds.origin.y.as_f32(),
+                                    img_bounds.size.width.as_f32(),
+                                    img_bounds.size.height.as_f32(),
+                                );
+                                if let Some(Draft {
+                                    tool, points: pts, ..
+                                }) = &mut this.draft
+                                {
+                                    if *tool == AnnotationTool::Brush {
+                                        let push = pts.last().is_none_or(|prev| {
+                                            let dx = pt.x - prev.x;
+                                            let dy = pt.y - prev.y;
+                                            (dx * dx + dy * dy).sqrt() >= 0.002
+                                        });
+                                        if push {
+                                            pts.push(pt);
+                                        }
+                                    } else if pts.len() >= 2 {
+                                        pts[1] = pt;
+                                    } else {
                                         pts.push(pt);
                                     }
-                                } else if pts.len() >= 2 {
-                                    pts[1] = pt;
-                                } else {
-                                    pts.push(pt);
                                 }
+                                cx.notify();
+                            } else {
+                                this.finish_draft(window, cx);
                             }
-                            cx.notify();
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if let Some((origin, pointer)) = this.drag {
+                        if event.pressed_button == Some(MouseButton::Left) {
+                            this.set_view(
+                                View {
+                                    x: origin.x + (event.position.x - pointer.x).as_f32(),
+                                    y: origin.y + (event.position.y - pointer.y).as_f32(),
+                                    ..origin
+                                },
+                                cx,
+                            );
                         } else {
-                            this.finish_draft(cx);
+                            this.drag = None;
+                            cx.notify();
                         }
                     }
                     cx.stop_propagation();
-                    return;
-                }
-                if let Some((origin, pointer)) = this.drag {
-                    if event.pressed_button == Some(MouseButton::Left) {
-                        this.set_view(
-                            View {
-                                x: origin.x + (event.position.x - pointer.x).as_f32(),
-                                y: origin.y + (event.position.y - pointer.y).as_f32(),
-                                ..origin
-                            },
-                            cx,
-                        );
-                    } else {
-                        this.drag = None;
-                        cx.notify();
-                    }
-                }
-                cx.stop_propagation();
-            }))
+                }),
+            )
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    if this.draft_region.is_some() {
-                        this.finish_draft(cx);
-                    }
+                cx.listener(|this, _, window, cx| {
+                    this.finish_draft(window, cx);
                     this.edit = None;
                     this.drag = None;
                     cx.notify();
@@ -1441,10 +1574,8 @@ impl Render for ImageLightbox {
             )
             .on_mouse_up_out(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    if this.draft_region.is_some() {
-                        this.finish_draft(cx);
-                    }
+                cx.listener(|this, _, window, cx| {
+                    this.finish_draft(window, cx);
                     this.edit = None;
                     this.drag = None;
                     cx.notify();
@@ -1522,6 +1653,9 @@ impl Render for ImageLightbox {
                                     canvas(
                                         |_, _, _| {},
                                         move |canvas_bounds, _, window, _| {
+                                            if let Some(geometry) = &spotlight {
+                                                paint_spotlight(geometry, canvas_bounds, window);
+                                            }
                                             for region in &regions_for_paint {
                                                 paint_region(
                                                     &region.geometry,
@@ -1562,23 +1696,35 @@ impl Render for ImageLightbox {
                                     .left(px(cx_ - side / 2.))
                                     .top(px(cy_ - side / 2.))
                                     .size(px(side))
-                                    .rounded_full()
+                                    .rounded(px(side / 2.))
+                                    .rounded_bl(px(BADGE_CORNER * unit))
                                     .bg(rgb(region.color.hex()))
                                     .border(px(BADGE_RING * unit))
-                                    .border_color(rgb(region.color.ring_hex()))
-                                    .text_color(rgb(region.color.badge_ink_hex()))
+                                    .border_color(rgb(LIGHT))
+                                    .text_color(rgb(LIGHT))
                                     .text_size(px(DIGITS * unit))
                                     .line_height(px(DIGITS * unit))
                                     .font_weight(FontWeight::BOLD)
                                     .flex()
                                     .items_center()
                                     .justify_center()
-                                    .when(annotating, |d| d.cursor(CursorStyle::OpenHand))
+                                    .when(annotating, |d| {
+                                        d.cursor(CursorStyle::OpenHand).tip(tr("Drag to move"))
+                                    })
                                     .on_mouse_down(
                                         MouseButton::Left,
                                         cx.listener(
-                                            move |this, event: &gpui::MouseDownEvent, _, cx| {
-                                                this.start_edit(id, None, event.position, cx);
+                                            move |this,
+                                                  event: &gpui::MouseDownEvent,
+                                                  window,
+                                                  cx| {
+                                                this.start_edit(
+                                                    id,
+                                                    None,
+                                                    event.position,
+                                                    window,
+                                                    cx,
+                                                );
                                             },
                                         ),
                                     )
@@ -1600,7 +1746,7 @@ impl Render for ImageLightbox {
                 )
             })
             .when(self.annotating, |d| d.child(self.render_toolbar(cx)))
-            .when(self.annotating, |d| d.child(self.render_notes_panel(cx)))
+            .children(self.render_notes(bounds, cx))
             .when_some(self.export_error.clone(), |d, err| {
                 d.child(
                     div()
@@ -1738,6 +1884,37 @@ impl Render for ImageLightbox {
     }
 }
 
+/// The button that opens an image file's tab for annotating.
+pub(crate) fn annotate_button() -> Stateful<gpui::Div> {
+    div()
+        .id("annotate-image-file")
+        .debug_selector(|| "annotate-image-file".into())
+        .role(Role::Button)
+        .aria_label(tr("Annotate"))
+        .tip(tr("Mark what should change and add it to the chat"))
+        .absolute()
+        .top(px(12.))
+        .right(px(16.))
+        .h(px(30.))
+        .px(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .rounded_full()
+        .border_1()
+        .border_color(content(0.14))
+        .bg(floating_fill())
+        .text_color(content(0.9))
+        .text_size(px(12.))
+        .font_weight(FontWeight::MEDIUM)
+        .shadow_md()
+        .cursor_pointer()
+        .hover(|s| s.border_color(content(0.3)).text_color(content(1.)))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(icon("pencil", 13.).text_color(content(0.8)))
+        .child(tr("Annotate"))
+}
+
 pub(crate) fn overlay(view: &Entity<ImageLightbox>) -> impl IntoElement {
     gpui::deferred(
         div()
@@ -1815,6 +1992,41 @@ mod tests {
                 y: 0.
             }
         );
+    }
+
+    #[test]
+    fn a_note_stays_by_its_region_inside_the_window_and_off_the_others() {
+        let at =
+            |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
+        let room = at(12., 56., 776., 532.);
+        let note = size(px(300.), px(40.));
+        let place = |region, taken: &[Bounds<Pixels>]| place_note(region, note, room, taken);
+
+        let middle = at(200., 200., 100., 80.);
+        let (above, up) = place(middle, &[]);
+        assert!(up);
+        assert_eq!(above, at(200., 144., 300., 40.));
+        // Something is there already.
+        assert_eq!(place(middle, &[above]), (at(200., 296., 300., 40.), false));
+        // No room above, and none to the right.
+        assert_eq!(
+            place(at(700., 60., 60., 60.), &[]),
+            (at(488., 136., 300., 40.), false)
+        );
+        // Room only beside it.
+        assert_eq!(
+            place(at(20., 60., 200., 520.), &[]).0,
+            at(236., 60., 300., 40.)
+        );
+        // A longer text keeps its distance from its region.
+        assert_eq!(note_size("Short", true).height, px(NOTE_HEIGHT));
+        let long = note_size(&"改".repeat(40), true);
+        assert_eq!(long.height, px(NOTE_HEIGHT + 40.));
+        let (tall, up) = place_note(middle, long, room, &[]);
+        assert!(up && tall.bottom() == middle.top() - px(NOTE_GAP));
+        // It fills the window.
+        let (inside, up) = place(at(0., 56., 800., 540.), &[]);
+        assert!(!up && room.contains(&inside.origin) && room.contains(&inside.bottom_right()));
     }
 
     #[gpui::test]

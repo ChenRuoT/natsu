@@ -154,10 +154,9 @@ fn image_lightbox_annotation_replaces_composer_attachment_and_attaches_from_tran
     visual.refresh().unwrap();
     assert!(visual.debug_bounds("image-lightbox").is_some());
 
-    // Toggle Annotate, draw a rectangle, add a note, and click Apply.
-    let toggle = visual.debug_bounds("toggle-annotate-mode").unwrap();
-    visual.simulate_click(toggle.center(), Default::default());
-    visual.refresh().unwrap();
+    // It is ready to draw on. The note opens with the rectangle and has the
+    // focus, so typing goes straight into it.
+    assert!(visual.debug_bounds("annotation-toolbar").is_some());
 
     let img_bounds = visual.debug_bounds("lightbox-image").unwrap();
     let p0 = point(img_bounds.left() + px(15.), img_bounds.top() + px(15.));
@@ -168,9 +167,7 @@ fn image_lightbox_annotation_replaces_composer_attachment_and_attaches_from_tran
     visual.refresh().unwrap();
     assert!(visual.debug_bounds("annotation-badge-1").is_some());
 
-    // Focus note input and type a note.
-    let note_row = visual.debug_bounds("annotation-note-1").unwrap();
-    visual.simulate_click(note_row.center(), Default::default());
+    assert!(visual.debug_bounds("annotation-note-1").is_some());
     visual.simulate_input("Fix broken layout");
     visual.refresh().unwrap();
 
@@ -331,8 +328,8 @@ fn draw(visual: &mut VisualTestContext, from: (f32, f32), to: (f32, f32)) {
     drag(visual, at(from), at(to));
 }
 
-fn note(visual: &mut VisualTestContext, row: &'static str, text: &str) {
-    click(visual, row);
+fn note(visual: &mut VisualTestContext, badge: &'static str, text: &str) {
+    click(visual, badge);
     visual.simulate_input(text);
     settle(visual);
 }
@@ -381,7 +378,7 @@ fn an_image_annotated_in_a_mono_chat_goes_to_that_mono(cx: &mut TestAppContext) 
     click(visual, "transcript-image-0");
     click(visual, "toggle-annotate-mode");
     draw(visual, (0.2, 0.2), (0.6, 0.6));
-    note(visual, "annotation-note-1", "Here");
+    note(visual, "annotation-badge-1", "Here");
     click(visual, "annotation-apply");
     assert!(visual.debug_bounds("image-lightbox").is_none());
 
@@ -438,7 +435,6 @@ fn a_rotated_photo_is_exported_upright_as_a_photo(cx: &mut TestAppContext) {
     click(visual, "composer-image-0");
     let shown = visual.debug_bounds("lightbox-image").unwrap();
     assert!(shown.size.height > shown.size.width);
-    click(visual, "toggle-annotate-mode");
     draw(visual, (0.25, 0.25), (0.75, 0.5));
     click(visual, "annotation-apply");
 
@@ -449,7 +445,7 @@ fn a_rotated_photo_is_exported_upright_as_a_photo(cx: &mut TestAppContext) {
     assert_eq!(image.dimensions(), (200, 400));
     let red = |x, y| {
         let [r, g, b] = image.get_pixel(x, y).0;
-        r > 150 && g < 130 && b < 130
+        r > 150 && g < 130 && b < 200
     };
     // The top, bottom and right lines are where they were drawn.
     assert!(red(100, 100) && red(100, 200) && red(150, 150));
@@ -474,9 +470,8 @@ fn marks_that_would_not_fit_the_message_stay_in_the_preview(cx: &mut TestAppCont
     let visual = &mut VisualTestContext::from_window(window.into(), cx);
     attach(visual, &chat, &[&image, &other]);
     click(visual, "composer-image-0");
-    click(visual, "toggle-annotate-mode");
     draw(visual, (0.2, 0.2), (0.8, 0.8));
-    note(visual, "annotation-note-1", "Too much");
+    note(visual, "annotation-badge-1", "Too much");
     click(visual, "annotation-apply");
 
     assert!(visual.debug_bounds("annotation-badge-1").is_some());
@@ -497,12 +492,11 @@ fn leaving_the_preview_asks_before_discarding_marks(cx: &mut TestAppContext) {
     let visual = &mut VisualTestContext::from_window(window.into(), cx);
     attach(visual, &chat, &[&path]);
     click(visual, "composer-image-0");
-    click(visual, "toggle-annotate-mode");
     draw(visual, (0.1, 0.3), (0.5, 0.8));
     draw(visual, (0.6, 0.3), (0.9, 0.8));
 
     // Undo in a note is about its text; the shapes stay.
-    note(visual, "annotation-note-1", "ab");
+    note(visual, "annotation-badge-1", "ab");
     visual.simulate_keystrokes(&format!("{MODIFIER}-z"));
     settle(visual);
     assert!(visual.debug_bounds("annotation-badge-2").is_some());
@@ -538,7 +532,6 @@ fn leaving_the_preview_asks_before_discarding_marks(cx: &mut TestAppContext) {
 
     // Nothing drawn, nothing to ask.
     click(visual, "composer-image-0");
-    click(visual, "toggle-annotate-mode");
     visual.simulate_keystrokes("escape");
     settle(visual);
     assert!(visual.debug_bounds("image-lightbox").is_none());
@@ -560,18 +553,17 @@ fn numbers_are_unique_in_a_message_and_notes_leave_with_their_image(cx: &mut Tes
         chat.input
             .update(cx, |input, cx| input.set_text("Please fix".into(), cx))
     });
-    let mut annotate = |image, row, text| {
+    let mut annotate = |image, badge, text| {
         click(visual, image);
-        click(visual, "toggle-annotate-mode");
         draw(visual, (0.2, 0.3), (0.8, 0.8));
-        note(visual, row, text);
+        note(visual, badge, text);
         click(visual, "annotation-apply");
         assert!(visual.debug_bounds("image-lightbox").is_none());
     };
-    annotate("composer-image-0", "annotation-note-1", "one");
-    annotate("composer-image-1", "annotation-note-2", "two");
+    annotate("composer-image-0", "annotation-badge-1", "one");
+    annotate("composer-image-1", "annotation-badge-2", "two");
     // The first image again: it already shows a 1.
-    annotate("composer-image-0", "annotation-note-3", "three");
+    annotate("composer-image-0", "annotation-badge-3", "three");
     assert_eq!(
         draft(visual, &chat),
         "Please fix\n\n[1] one\n\n[2] two\n\n[3] three"
@@ -601,7 +593,6 @@ fn shapes_move_and_resize_and_nothing_covers_the_image(cx: &mut TestAppContext) 
     let visual = &mut VisualTestContext::from_window(window.into(), cx);
     attach(visual, &chat, &[&path]);
     click(visual, "composer-image-0");
-    click(visual, "toggle-annotate-mode");
     for size in [
         gpui::size(px(1300.), px(800.)),
         gpui::size(px(720.), px(760.)),
@@ -609,10 +600,8 @@ fn shapes_move_and_resize_and_nothing_covers_the_image(cx: &mut TestAppContext) 
         visual.simulate_resize(size);
         settle(visual);
         let image = visual.debug_bounds("lightbox-image").unwrap();
-        for cover in ["annotation-toolbar", "annotation-notes-panel"] {
-            let cover = visual.debug_bounds(cover).unwrap();
-            assert!(!cover.intersects(&image), "{cover:?} covers {image:?}");
-        }
+        let cover = visual.debug_bounds("annotation-toolbar").unwrap();
+        assert!(!cover.intersects(&image), "{cover:?} covers {image:?}");
     }
 
     draw(visual, (0.2, 0.2), (0.5, 0.5));
@@ -642,4 +631,125 @@ fn shapes_move_and_resize_and_nothing_covers_the_image(cx: &mut TestAppContext) 
     settle(visual);
     assert!(visual.debug_bounds("annotation-badge-1").is_none());
     std::fs::remove_file(path).unwrap();
+}
+
+fn open_file(
+    cx: &mut TestAppContext,
+    window: gpui::WindowHandle<Shell>,
+    path: &std::path::Path,
+    file_tabs: &str,
+) {
+    window
+        .update(cx, |shell, w, cx| {
+            shell.workspace.preferences.file_tabs = file_tabs.into();
+            let cwd = shell.workspace.project.clone();
+            let path = path.to_string_lossy().into_owned();
+            shell.open_review(crate::review::ReviewTab::File { cwd, path }, w, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+}
+
+/// Opens an image file beside its chat and in a tab of its own, annotates it
+/// there and expects the result in the chat's composer, on screen.
+#[gpui::test]
+fn an_image_files_tab_annotates_for_its_chat_and_shows_it(cx: &mut TestAppContext) {
+    let (window, chat) = setup(cx);
+    let png = temp("shot.png");
+    image::RgbaImage::from_pixel(240, 180, image::Rgba([30, 41, 59, 255]))
+        .save(&png)
+        .unwrap();
+    let svg = temp("logo.svg");
+    std::fs::write(&svg, br##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#334155"/></svg>"##).unwrap();
+    for (ix, (path, tabs)) in [(&png, "pane"), (&png, "workspace"), (&svg, "pane")]
+        .into_iter()
+        .enumerate()
+    {
+        open_file(cx, window, path, tabs);
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        settle(visual);
+        if tabs == "workspace" {
+            window
+                .update(visual, |shell, _, cx| {
+                    let pane = shell.workspace.active.unwrap();
+                    assert!(shell.workspace.review_owners.contains_key(&pane));
+                    assert!(shell.active_review(cx).unwrap().read(cx).state.chat_hidden);
+                })
+                .unwrap();
+        }
+        let original = std::fs::read(path).unwrap();
+        click(visual, "annotate-image-file");
+        assert!(visual.debug_bounds("annotation-toolbar").is_some());
+        draw(visual, (0.3, 0.3), (0.7, 0.7));
+        visual.simulate_input("Rounder");
+        // The shortcut works from inside the note.
+        visual.simulate_keystrokes(&format!("{MODIFIER}-enter"));
+        settle(visual);
+        assert!(visual.debug_bounds("image-lightbox").is_none());
+        assert_eq!(attached(visual, &chat).len(), ix + 1);
+        assert!(draft(visual, &chat).ends_with(&format!("[{}] Rounder", ix + 1)));
+        // The file itself stays, and the chat is there to go on in.
+        assert_eq!(std::fs::read(path).unwrap(), original);
+        assert!(visual.debug_bounds("composer-image-0").is_some());
+        window
+            .update(visual, |_, w, cx| {
+                assert!(chat.read(cx).input.focus_handle(cx).is_focused(w))
+            })
+            .unwrap();
+    }
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    for path in attached(visual, &chat).iter().chain([&png, &svg]) {
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[gpui::test]
+fn a_note_opens_with_its_region_and_closes_with_enter(cx: &mut TestAppContext) {
+    let (window, chat) = setup(cx);
+    let path = temp("notes.png");
+    image::RgbaImage::from_pixel(1200, 900, image::Rgba([30, 41, 59, 255]))
+        .save(&path)
+        .unwrap();
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    attach(visual, &chat, &[&path]);
+    click(visual, "composer-image-0");
+    draw(visual, (0.1, 0.4), (0.3, 0.6));
+    visual.simulate_input("First");
+    visual.simulate_keystrokes("enter");
+    settle(visual);
+    // It reads on beside its region; the next shape needs no other click.
+    assert!(visual.debug_bounds("annotation-note-1").is_some());
+    assert!(visual.debug_bounds("annotation-delete").is_none());
+    // Another Enter does nothing; it is not on the close button.
+    visual.simulate_keystrokes("enter");
+    settle(visual);
+    assert!(!visual.has_pending_prompt());
+    draw(visual, (0.5, 0.4), (0.9, 0.8));
+    assert!(visual.debug_bounds("annotation-delete").is_some());
+    // Nothing was typed: only the badge stays.
+    visual.simulate_keystrokes("escape");
+    settle(visual);
+    assert!(visual.debug_bounds("annotation-note-2").is_none());
+    assert!(visual.debug_bounds("annotation-badge-2").is_some());
+
+    // A click inside a region opens its note, and draws nothing.
+    let image = visual.debug_bounds("lightbox-image").unwrap();
+    let inside = image.origin + point(image.size.width * 0.7, image.size.height * 0.6);
+    visual.simulate_click(inside, Default::default());
+    settle(visual);
+    visual.simulate_input("Second");
+    click(visual, "annotation-note-1");
+    visual.simulate_input("!");
+    click(visual, "annotation-apply");
+    assert_eq!(draft(visual, &chat), "[1] First!\n[2] Second");
+
+    // Beside the image, a click leaves while there is nothing to lose.
+    let files = attached(visual, &chat);
+    click(visual, "composer-image-0");
+    visual.simulate_click(point(px(4.), px(300.)), Default::default());
+    settle(visual);
+    assert!(visual.debug_bounds("image-lightbox").is_none());
+    for path in files.iter().chain([&path]) {
+        std::fs::remove_file(path).unwrap();
+    }
 }

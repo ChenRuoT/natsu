@@ -1118,6 +1118,7 @@ impl Input {
     fn history(&mut self, redo: bool, cx: &mut Context<Self>) {
         let current = (self.content.clone(), self.selection.clone());
         let composing = self.marked.is_some();
+        let field = self.code.is_none();
         let Some((undo, redone)) = self.stacks() else {
             cx.propagate();
             return;
@@ -1127,6 +1128,10 @@ impl Input {
         }
         let (source, target) = if redo { (redone, undo) } else { (undo, redone) };
         let Some((text, selection)) = source.pop() else {
+            // Nothing typed in a field: what surrounds it may have a step.
+            if field {
+                cx.propagate();
+            }
             return;
         };
         target.push(current);

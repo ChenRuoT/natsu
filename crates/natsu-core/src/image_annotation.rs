@@ -10,8 +10,11 @@ use std::path::{Path, PathBuf};
 pub const STROKE: f32 = 3.0;
 pub const BADGE: f32 = 22.0;
 pub const BADGE_RING: f32 = 2.0;
+/// The radius of the badge's one tight corner; the others are round.
+pub const BADGE_CORNER: f32 = 4.0;
 pub const DIGITS: f32 = 12.0;
-/// How far the dark edge around a white line reaches on either side.
+/// How far the white edge around a line reaches on either side. It keeps the
+/// line visible on an image of its own color.
 pub const EDGE: f32 = 1.25;
 /// The longest side a model is likely to see an image at, roughly. Marks drawn
 /// while zoomed far in stay large enough to read after that reduction.
@@ -26,83 +29,44 @@ pub enum AnnotationTool {
     Brush,
 }
 
-/// Curated high-contrast annotation stroke and badge colors.
+/// The ink of the digits on a badge and of the ring around shapes and badges.
+pub const LIGHT: u32 = 0xffffff;
+
+/// What tells the regions of an image apart. Each new one takes the next color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AnnotationColor {
-    Red,
-    Amber,
+    Pink,
     Green,
-    Sky,
+    Blue,
+    Orange,
     Violet,
-    White,
+    Red,
 }
 
 impl AnnotationColor {
     pub const ALL: [Self; 6] = [
-        Self::Red,
-        Self::Amber,
+        Self::Pink,
         Self::Green,
-        Self::Sky,
+        Self::Blue,
+        Self::Orange,
         Self::Violet,
-        Self::White,
+        Self::Red,
     ];
 
-    /// RGBA8 color value for rasterization and UI swatches.
-    pub const fn rgba(self) -> [u8; 4] {
-        match self {
-            Self::Red => [239, 68, 68, 255],     // #ef4444
-            Self::Amber => [245, 158, 11, 255],  // #f59e0b
-            Self::Green => [34, 197, 94, 255],   // #22c55e
-            Self::Sky => [56, 189, 248, 255],    // #38bdf8 (Glacier-adjacent)
-            Self::Violet => [168, 85, 247, 255], // #a855f7
-            Self::White => [255, 255, 255, 255], // #ffffff
-        }
+    /// The color of the region numbered `number`.
+    pub const fn for_number(number: usize) -> Self {
+        Self::ALL[number.saturating_sub(1) % Self::ALL.len()]
     }
 
-    /// Foreground ink color for text/digits rendered on top of this badge color.
-    pub const fn badge_ink(self) -> [u8; 4] {
-        match self {
-            Self::White | Self::Amber | Self::Sky => [17, 24, 39, 255],
-            Self::Red | Self::Green | Self::Violet => [255, 255, 255, 255],
-        }
-    }
-
-    /// The dark edge that keeps a white line visible on a light image.
-    pub const fn edge_hex(self) -> Option<u32> {
-        match self {
-            Self::White => Some(0x1f2937),
-            _ => None,
-        }
-    }
-
-    /// The ring around the numbered badge.
-    pub const fn ring_hex(self) -> u32 {
-        match self {
-            Self::White => 0x1f2937,
-            _ => 0xffffff,
-        }
-    }
-
-    /// Packed 0xRRGGBB hex value for GPUI `rgb(...)`.
+    /// Packed 0xRRGGBB, dark enough for white digits.
     pub const fn hex(self) -> u32 {
-        let [r, g, b, _] = self.rgba();
-        ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
-    }
-
-    /// Packed 0xRRGGBB hex value for badge foreground text.
-    pub const fn badge_ink_hex(self) -> u32 {
-        let [r, g, b, _] = self.badge_ink();
-        ((r as u32) << 16) | ((g as u32) << 8) | (b as u32)
-    }
-
-    pub const fn label(self) -> &'static str {
         match self {
-            Self::Red => "Red",
-            Self::Amber => "Amber",
-            Self::Green => "Green",
-            Self::Sky => "Sky",
-            Self::Violet => "Violet",
-            Self::White => "White",
+            Self::Pink => 0xe61e8c,
+            Self::Green => 0x15803d,
+            Self::Blue => 0x2563eb,
+            Self::Orange => 0xc2410c,
+            Self::Violet => 0x7c3aed,
+            Self::Red => 0xdc2626,
         }
     }
 }
@@ -191,7 +155,7 @@ impl AnnotationGeometry {
     }
 
     /// Left, top, right and bottom.
-    fn bounds(&self) -> (f32, f32, f32, f32) {
+    pub fn bounds(&self) -> (f32, f32, f32, f32) {
         self.points().iter().fold(
             (f32::MAX, f32::MAX, f32::MIN, f32::MIN),
             |(l, t, r, b), p| (l.min(p.x), t.min(p.y), r.max(p.x), b.max(p.y)),
@@ -379,6 +343,33 @@ impl AnnotationDocument {
         !self.redo_stack.is_empty()
     }
 
+    /// The color for a new region: the one of its number, or the next that no
+    /// other region has. `first` is the first region's number.
+    pub fn next_color(&self, first: usize) -> AnnotationColor {
+        let number = self.regions.len() + first;
+        (number..number + AnnotationColor::ALL.len())
+            .map(AnnotationColor::for_number)
+            .find(|color| self.regions.iter().all(|region| region.color != *color))
+            .unwrap_or(AnnotationColor::for_number(number))
+    }
+
+    /// The region at a point: the smallest one around it, so a region inside
+    /// another can be picked.
+    pub fn region_at(&self, at: NormPoint) -> Option<u64> {
+        let area = |region: &&AnnotationRegion| {
+            let (left, top, right, bottom) = region.geometry.bounds();
+            (right - left) * (bottom - top)
+        };
+        self.regions
+            .iter()
+            .filter(|region| {
+                let (left, top, right, bottom) = region.geometry.bounds();
+                (left..=right).contains(&at.x) && (top..=bottom).contains(&at.y)
+            })
+            .min_by(|a, b| area(a).total_cmp(&area(b)))
+            .map(|region| region.id)
+    }
+
     pub fn region(&self, id: u64) -> Option<&AnnotationRegion> {
         self.regions.iter().find(|region| region.id == id)
     }
@@ -468,14 +459,14 @@ impl AnnotationDocument {
 }
 
 /// Formats the regions' notes with their badge numbers, which count from
-/// `first`, for the composer draft.
+/// `first`, for the composer draft: one line each, however they were typed.
 pub fn format_region_notes(regions: &[AnnotationRegion], first: usize) -> Option<String> {
     let lines: Vec<String> = regions
         .iter()
         .enumerate()
         .filter_map(|(idx, region)| {
-            let trimmed = region.note.trim();
-            (!trimmed.is_empty()).then(|| format!("[{}] {}", idx + first, trimmed))
+            let words: Vec<&str> = region.note.split_whitespace().collect();
+            (!words.is_empty()).then(|| format!("[{}] {}", idx + first, words.join(" ")))
         })
         .collect();
     if lines.is_empty() {
@@ -629,26 +620,27 @@ pub fn overlay_svg(
                 );
             }
         };
-        if let Some(edge) = region.color.edge_hex() {
-            draw(edge, EDGE);
-        }
+        draw(LIGHT, EDGE);
         draw(region.color.hex(), 0.0);
     }
     // Badges sit on top of every shape.
     for (ix, region) in regions.iter().enumerate() {
         let unit = region.unit;
         let (cx, cy) = region.geometry.badge_center(w, h, unit);
+        // The ring is drawn inside the badge's side, as a border is.
+        let half = (BADGE - BADGE_RING) * 0.5 * unit;
+        let tight = (BADGE_CORNER - BADGE_RING * 0.5) * unit;
+        let (left, right, top, bottom) = (cx - half, cx + half, cy - half, cy + half);
         let _ = write!(
             svg,
-            r##"<circle cx="{cx:.2}" cy="{cy:.2}" r="{:.2}" fill="#{:06x}" stroke="#{:06x}" stroke-width="{:.2}"/><text x="{cx:.2}" y="{:.2}" font-family="sans-serif" font-weight="700" font-size="{:.2}" text-anchor="middle" fill="#{:06x}">{}</text>"##,
-            (BADGE - BADGE_RING) * 0.5 * unit,
+            r##"<path d="M{cx:.2} {top:.2}A{half:.2} {half:.2} 0 0 1 {right:.2} {cy:.2}A{half:.2} {half:.2} 0 0 1 {cx:.2} {bottom:.2}L{:.2} {bottom:.2}A{tight:.2} {tight:.2} 0 0 1 {left:.2} {:.2}L{left:.2} {cy:.2}A{half:.2} {half:.2} 0 0 1 {cx:.2} {top:.2}Z" fill="#{:06x}" stroke="#{LIGHT:06x}" stroke-width="{:.2}"/><text x="{cx:.2}" y="{:.2}" font-family="sans-serif" font-weight="700" font-size="{:.2}" text-anchor="middle" fill="#{LIGHT:06x}">{}</text>"##,
+            left + tight,
+            bottom - tight,
             region.color.hex(),
-            region.color.ring_hex(),
             BADGE_RING * unit,
             // Digits have no descender: centre their height on the badge.
             cy + DIGITS * 0.36 * unit,
             DIGITS * unit,
-            region.color.badge_ink_hex(),
             ix + first,
         );
     }
@@ -813,6 +805,44 @@ mod tests {
     }
 
     #[test]
+    fn neighbouring_numbers_differ_in_color_and_a_note_is_one_line() {
+        assert_eq!(AnnotationColor::for_number(1), AnnotationColor::Pink);
+        for number in 1..20 {
+            assert_ne!(
+                AnnotationColor::for_number(number),
+                AnnotationColor::for_number(number + 1)
+            );
+        }
+        let mut doc = AnnotationDocument::new();
+        assert_eq!(doc.next_color(3), AnnotationColor::Blue);
+        let ids = [1, 1, 1].map(|first| {
+            let color = doc.next_color(first);
+            doc.push_region(color, rect(0.1, 0.1, 0.3, 0.3), 1.0)
+        });
+        // The third region has moved up to number 2 and keeps its color.
+        doc.delete_region(ids[0]);
+        assert_eq!(doc.next_color(1), AnnotationColor::Orange);
+
+        let mut doc = AnnotationDocument::new();
+        let id = doc.push_region(AnnotationColor::Pink, rect(0.1, 0.1, 0.3, 0.3), 1.0);
+        doc.set_note(id, " Wider\n\nand blue ");
+        assert_eq!(
+            format_region_notes(doc.regions(), 1).as_deref(),
+            Some("[1] Wider and blue")
+        );
+    }
+
+    #[test]
+    fn a_click_picks_the_innermost_region() {
+        let mut doc = AnnotationDocument::new();
+        let inner = doc.push_region(AnnotationColor::Pink, rect(0.4, 0.4, 0.5, 0.5), 1.0);
+        let outer = doc.push_region(AnnotationColor::Green, rect(0.9, 0.9, 0.1, 0.1), 1.0);
+        assert_eq!(doc.region_at(NormPoint::new(0.45, 0.45)), Some(inner));
+        assert_eq!(doc.region_at(NormPoint::new(0.2, 0.2)), Some(outer));
+        assert_eq!(doc.region_at(NormPoint::new(0.95, 0.2)), None);
+    }
+
+    #[test]
     fn undoing_a_shape_keeps_the_notes_typed_since() {
         let mut doc = AnnotationDocument::new();
         let first = doc.push_region(AnnotationColor::Red, rect(0.1, 0.1, 0.3, 0.3), 1.0);
@@ -915,15 +945,15 @@ mod tests {
         assert_eq!(all.iter().map(|t| t.height).sum::<u32>(), 9000);
 
         let mut doc = AnnotationDocument::new();
-        doc.push_region(AnnotationColor::White, rect(0.1, 0.9, 0.5, 0.95), 2.0);
+        doc.push_region(AnnotationColor::Blue, rect(0.1, 0.9, 0.5, 0.95), 2.0);
         let drawn: Vec<usize> = (0..all.len())
             .filter(|ix| overlay_svg(doc.regions(), 4, size, all[*ix]).is_some())
             .collect();
         assert_eq!(drawn, [3, 4]);
         let svg = overlay_svg(doc.regions(), 4, size, all[4]).unwrap();
         assert!(svg.contains(">4</text>"));
-        // A white line has its dark edge below it.
-        assert!(svg.find("#1f2937").unwrap() < svg.find("#ffffff").unwrap());
+        // A line has its white edge below it.
+        assert!(svg.find("#ffffff").unwrap() < svg.find("#2563eb").unwrap());
     }
 
     #[test]

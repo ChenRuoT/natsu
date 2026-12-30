@@ -395,6 +395,19 @@ impl Input {
         input.secondary_submit = true;
         input
     }
+    /// What should change in a marked part of an image: one row that grows.
+    /// Enter ends it, and Cmd/Ctrl+Enter takes over all of them.
+    pub(crate) fn region_note(label: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
+        let mut input = Self::commit_message(cx);
+        input.label = LocalizedText::Custom(label.into());
+        input.placeholder = LocalizedText::Key("What should change here?");
+        input.placeholder_alpha = Some(0.45);
+        input.max_height = 100.;
+        input.secondary_submit = false;
+        input.alternate_submit = true;
+        input.enable_history();
+        input
+    }
     pub(crate) fn multiline_field(label: &str, placeholder: &str, cx: &mut Context<Self>) -> Self {
         let mut input = Self::commit_message(cx);
         input.label = LocalizedText::Custom(label.to_owned().into());

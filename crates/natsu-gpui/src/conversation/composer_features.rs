@@ -583,7 +583,7 @@ impl Conversation {
                         let preview = crate::image_lightbox::Open {
                             source: crate::image_lightbox::Source::Path(path.clone()),
                             alt: label.clone().into(),
-                            replace_attachment: Some(path.clone()),
+                            origin: crate::image_lightbox::Origin::Composer(path.clone()),
                             target: Some(cx.entity()),
                         };
                         return div()
