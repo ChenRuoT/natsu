@@ -905,9 +905,16 @@ fn blocks(
                         out.push(visual);
                         continue;
                     }
-                    out.push(Block::Paragraph {
-                        runs: inlines(events, TagEnd::Paragraph, citations),
-                    })
+                    // pulldown-cmark wraps even a standalone display formula in a paragraph.
+                    let starts_with_display = matches!(events.peek(), Some(Event::DisplayMath(_)));
+                    let mut runs = inlines(events, TagEnd::Paragraph, citations);
+                    if starts_with_display && runs.len() == 1 {
+                        out.push(Block::Math {
+                            tex: runs.remove(0).text,
+                        });
+                    } else {
+                        out.push(Block::Paragraph { runs });
+                    }
                 }
                 Tag::Heading { level, .. } => {
                     let number = match level {
@@ -1154,7 +1161,7 @@ fn append_run(
             style.task = Some(TaskMarker { checked });
             "\u{200b}".into()
         }
-        Event::InlineMath(text) => {
+        Event::InlineMath(text) | Event::DisplayMath(text) => {
             style.math = true;
             text.into_string()
         }
@@ -1166,6 +1173,25 @@ fn append_run(
 #[cfg(test)]
 mod note_break_tests {
     use super::*;
+
+    #[test]
+    fn display_math_survives_paragraph_and_inline_parsing() {
+        let tree = parse_full(r"$$\mathcal{L}$$");
+        assert!(matches!(&tree.blocks[0].block, Block::Math { tex } if tex == r"\mathcal{L}"));
+
+        let tree = parse_full("A $$x$$ B");
+        let Block::Paragraph { runs } = &tree.blocks[0].block else {
+            panic!("expected surrounding prose");
+        };
+        assert_eq!(
+            runs.iter().map(|r| r.text.as_str()).collect::<String>(),
+            "A x B"
+        );
+        assert!(runs[1].style.math);
+
+        let tree = parse_full("$x$");
+        assert!(matches!(&tree.blocks[0].block, Block::Paragraph { .. }));
+    }
 
     #[test]
     fn currency_pairs_preserve_dollars_alongside_math() {
