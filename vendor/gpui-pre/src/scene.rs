@@ -86,9 +86,21 @@ impl Scene {
 
     pub fn insert_primitive(&mut self, primitive: impl Into<Primitive>) {
         let mut primitive = primitive.into();
-        let clipped_bounds = primitive
+        let mut clipped_bounds = primitive
             .bounds()
             .intersect(&primitive.content_mask().bounds);
+
+        // Modified by Natsu: a mask may hold only the blur of a drop shadow,
+        // which reaches this far out of its box in the shaders.
+        if let Primitive::Shadow(shadow) = &primitive
+            && shadow.inset == 0
+            && clipped_bounds.is_empty()
+        {
+            clipped_bounds = shadow
+                .bounds
+                .dilate(ScaledPixels(3. * shadow.blur_radius.0))
+                .intersect(&shadow.content_mask.bounds);
+        }
 
         if clipped_bounds.is_empty() {
             return;
