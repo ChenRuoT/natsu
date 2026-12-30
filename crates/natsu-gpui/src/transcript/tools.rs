@@ -3,9 +3,120 @@ use super::{TranscriptView, tasks};
 use crate::markdown;
 use crate::theme::*;
 use gpui::{AnyElement, Context, Div, Role, div, prelude::*, px, rgb};
-use natsu_core::i18n::{tr, tr_fmt};
+use natsu_core::i18n::{tr, tr_ctx, tr_fmt};
 use natsu_core::tool::{CommandStep, ToolCall, ToolState};
 use std::sync::Arc;
+
+fn translate_handoff_source(from: &str) -> &str {
+    if from == "the previous model" {
+        tr("the previous model")
+    } else {
+        from
+    }
+}
+
+fn translate_milestone_label(label: &str) -> String {
+    match label {
+        "Compacting context…" => tr("Compacting context…").into(),
+        "Context compacted" => tr("Context compacted").into(),
+        "Context compaction failed" => tr("Context compaction failed").into(),
+        "Context compaction cancelled" => tr("Context compaction cancelled").into(),
+        _ => {
+            if let Some(from) = label.strip_prefix("Transferring from ") {
+                let from = translate_handoff_source(from);
+                tr_fmt("Transferring from {from}", &[("from", &from)])
+            } else if let Some(from) = label.strip_prefix("Transferred from ") {
+                let from = translate_handoff_source(from);
+                tr_fmt("Transferred from {from}", &[("from", &from)])
+            } else if let Some(from) = label
+                .strip_prefix("Transfer from ")
+                .and_then(|s| s.strip_suffix(" failed"))
+            {
+                let from = translate_handoff_source(from);
+                tr_fmt("Transfer from {from} failed", &[("from", &from)])
+            } else if let Some(from) = label
+                .strip_prefix("Transfer from ")
+                .and_then(|s| s.strip_suffix(" cancelled"))
+            {
+                let from = translate_handoff_source(from);
+                tr_fmt("Transfer from {from} cancelled", &[("from", &from)])
+            } else {
+                label.to_owned()
+            }
+        }
+    }
+}
+
+/// Translates a tool step's action/target pair at the rendering boundary while
+/// leaving `ToolPresentation` in English for `search_patterns()` and branching.
+fn translate_step(action: &str, target: &str) -> (String, String) {
+    let whole_phrase = match (action, target) {
+        ("Planning", "a chart") => Some(tr("Planning a chart")),
+        ("Planned", "a chart") => Some(tr("Planned a chart")),
+        ("Checking", "a chart") => Some(tr("Checking a chart")),
+        ("Checked", "a chart") => Some(tr("Checked a chart")),
+        ("Remembering", "that") => Some(tr("Remembering that")),
+        ("Remembered", "that") => Some(tr("Remembered that")),
+        ("Checking", "memory") => Some(tr("Checking memory")),
+        ("Checked", "memory") => Some(tr("Checked memory")),
+        ("Starting", "a session") => Some(tr("Starting a session")),
+        ("Started", "a session") => Some(tr("Started a session")),
+        ("Messaging", "a session") => Some(tr("Messaging a session")),
+        ("Messaged", "a session") => Some(tr("Messaged a session")),
+        ("Checking", "sessions") => Some(tr("Checking sessions")),
+        ("Checked", "sessions") => Some(tr("Checked sessions")),
+        ("Updating", "a session") => Some(tr("Updating a session")),
+        ("Updated", "a session") => Some(tr("Updated a session")),
+        ("Writing", "a document") => Some(tr("Writing a document")),
+        ("Wrote", "a document") => Some(tr("Wrote a document")),
+        ("Reading", "documents") => Some(tr("Reading documents")),
+        ("Read", "documents") => Some(tr("Read documents")),
+        ("Writing", "a note") => Some(tr("Writing a note")),
+        ("Wrote", "a note") => Some(tr("Wrote a note")),
+        ("Reading", "notes") => Some(tr("Reading notes")),
+        ("Read", "notes") => Some(tr("Read notes")),
+        ("Checking", "habits") => Some(tr("Checking habits")),
+        ("Checked", "habits") => Some(tr("Checked habits")),
+        ("Running", "a habit") => Some(tr("Running a habit")),
+        ("Ran", "a habit") => Some(tr("Ran a habit")),
+        ("Updating", "habits") => Some(tr("Updating habits")),
+        ("Updated", "habits") => Some(tr("Updated habits")),
+        ("Updating", "instructions") => Some(tr("Updating instructions")),
+        ("Updated", "instructions") => Some(tr("Updated instructions")),
+        ("Checking", "instructions") => Some(tr("Checking instructions")),
+        ("Checked", "instructions") => Some(tr("Checked instructions")),
+        ("Checking", "models") => Some(tr("Checking models")),
+        ("Checked", "models") => Some(tr("Checked models")),
+        ("Preparing", "a card") => Some(tr("Preparing a card")),
+        ("Prepared", "a card") => Some(tr("Prepared a card")),
+        ("Organizing", "the project") => Some(tr("Organizing the project")),
+        ("Organized", "the project") => Some(tr("Organized the project")),
+        ("Using", "the app") => Some(tr("Using the app")),
+        ("Used", "the app") => Some(tr("Used the app")),
+        _ => None,
+    };
+    if let Some(phrase) = whole_phrase {
+        return (phrase.to_owned(), String::new());
+    }
+    let display_action = match action {
+        "Read" => tr("Read"),
+        "Write" => tr("Write"),
+        "Edit" => tr_ctx("tool step", "Edit"),
+        "List" => tr("List"),
+        "Search" => tr_ctx("tool step", "Search"),
+        "Find" => tr_ctx("tool step", "Find"),
+        "Run" => tr("Run"),
+        "Drawing" => tr("Drawing"),
+        "Drew" => tr("Drew"),
+        other => other,
+    };
+    let display_target = if matches!(action, "Drawing" | "Drew") && target == "a chart" {
+        tr("a chart").to_owned()
+    } else {
+        target.to_owned()
+    };
+    (display_action.to_owned(), display_target)
+}
 
 /// Shell plumbing that says nothing about what a chained command was for.
 fn is_noise(step: &CommandStep) -> bool {
@@ -111,7 +222,7 @@ impl TranscriptView {
         if tool.is_milestone() {
             let running = tool.state == ToolState::Running;
             let failed = tool.state == ToolState::Failed;
-            let label = tool.summary().0;
+            let label = translate_milestone_label(&tool.summary().0);
             return div()
                 .id(gpui::SharedString::from(format!("tool:{identity}")))
                 .debug_selector(move || format!("tool-{start}"))
@@ -170,6 +281,7 @@ impl TranscriptView {
         let is_search =
             matches!(shown.action.as_str(), "Find" | "Search") && !shown.target.is_empty();
         let action = if is_search { "Search" } else { &shown.action };
+        let (display_action, display_target) = translate_step(action, &shown.target);
         let is_file = matches!(shown.action.as_str(), "Read" | "Edit" | "Write" | "List");
         let link = |path: &str, line: Option<u64>| {
             context.link(
@@ -193,7 +305,8 @@ impl TranscriptView {
         let chain = shown.action == "Run" && !shown.steps.is_empty();
         let caption = match (&shown.description, chain) {
             (Some(description), true) => description.clone(),
-            _ => format!("{action} {}", shown.target),
+            _ if display_target.is_empty() => display_action.clone(),
+            _ => format!("{display_action} {display_target}"),
         };
         let state_label = match tool.state {
             ToolState::Running => tr("Running"),
@@ -280,7 +393,7 @@ impl TranscriptView {
                         } else {
                             content(0.5)
                         })
-                        .child(action.to_owned()),
+                        .child(display_action),
                 )
             })
             .child(
@@ -352,8 +465,8 @@ impl TranscriptView {
                             )
                         })
                         .when_some(target_path, file_button)
-                        .when(!is_search && !chain, |d| {
-                            d.child(div().min_w_0().truncate().child(shown.target))
+                        .when(!is_search && !chain && !display_target.is_empty(), |d| {
+                            d.child(div().min_w_0().truncate().child(display_target))
                         })
                         .when(chain, |d| {
                             let hidden = chips.len().saturating_sub(3);
@@ -1084,5 +1197,99 @@ mod tests {
                 assert_eq!(row_signature(fresh), snapshot_after_removal);
             });
         });
+    }
+
+    #[test]
+    fn tool_steps_and_milestones_translate_at_render_boundary() {
+        use natsu_core::i18n::{Locale, locale, set_locale};
+        let prev = locale();
+
+        set_locale(Locale::ZhCn);
+        assert_eq!(
+            translate_step("Read", "src/reader.py"),
+            ("已读取".into(), "src/reader.py".into())
+        );
+        assert_eq!(
+            translate_step("Write", "src/out.rs"),
+            ("已写入".into(), "src/out.rs".into())
+        );
+        assert_eq!(
+            translate_step("Edit", "src/main.rs"),
+            ("已编辑".into(), "src/main.rs".into())
+        );
+        assert_eq!(
+            translate_step("List", "src"),
+            ("已列出".into(), "src".into())
+        );
+        assert_eq!(
+            translate_step("Search", "foo|bar"),
+            ("已搜索".into(), "foo|bar".into())
+        );
+        assert_eq!(
+            translate_step("Run", "cargo test"),
+            ("已运行".into(), "cargo test".into())
+        );
+        assert_eq!(
+            translate_step("Planned", "a chart"),
+            ("已规划图表".into(), String::new())
+        );
+        assert_eq!(
+            translate_step("Checked", "a chart"),
+            ("已检查图表".into(), String::new())
+        );
+        assert_eq!(
+            translate_step("Drew", "a chart"),
+            ("已绘制".into(), "一张图表".into())
+        );
+        assert_eq!(
+            translate_step("Drew", "Latency"),
+            ("已绘制".into(), "Latency".into())
+        );
+        assert_eq!(
+            translate_step("Started", "a session"),
+            ("已启动会话".into(), String::new())
+        );
+        assert_eq!(
+            translate_milestone_label("Compacting context…"),
+            "正在压缩上下文…"
+        );
+        assert_eq!(
+            translate_milestone_label("Context compacted"),
+            "上下文已压缩"
+        );
+        assert_eq!(
+            translate_milestone_label("Transferred from Claude"),
+            "已从 Claude 交接"
+        );
+        assert_eq!(
+            translate_milestone_label("Transfer from the previous model failed"),
+            "从 上一个模型 交接失败"
+        );
+
+        set_locale(Locale::En);
+        assert_eq!(
+            translate_step("Read", "src/reader.py"),
+            ("Read".into(), "src/reader.py".into())
+        );
+        assert_eq!(
+            translate_step("Edit", "src/main.rs"),
+            ("Edit".into(), "src/main.rs".into())
+        );
+        assert_eq!(
+            translate_step("Planned", "a chart"),
+            (
+                "Planning a chart".replace("Planning", "Planned"),
+                String::new()
+            )
+        );
+        assert_eq!(
+            translate_milestone_label("Context compacted"),
+            "Context compacted"
+        );
+        assert_eq!(
+            translate_milestone_label("Transferred from Claude"),
+            "Transferred from Claude"
+        );
+        set_locale(prev);
     }
 }

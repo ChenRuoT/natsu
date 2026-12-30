@@ -176,6 +176,51 @@ fn domain(series: &[Series], now: i64) -> (i64, i64) {
     (start, end)
 }
 
+/// Pure data-driven summary for the multi-provider plan limits trend chart.
+pub(crate) fn trend_summary(data: &PlotData) -> String {
+    const MAX_PROVIDERS: usize = 5;
+    let header = tr("Usage by provider").to_owned();
+    let mut ranked: Vec<(&str, f64)> = data
+        .lines
+        .iter()
+        .filter_map(|line| {
+            let latest = line
+                .cycles
+                .last()
+                .and_then(|cycle| cycle.last())
+                .or_else(|| line.future.first())?;
+            latest
+                .used_percent
+                .is_finite()
+                .then_some((line.name.as_ref(), latest.used_percent))
+        })
+        .collect();
+    if ranked.is_empty() {
+        return format!("{header}. {}", tr("No data"));
+    }
+    ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let mut items: Vec<String> = ranked
+        .iter()
+        .take(MAX_PROVIDERS)
+        .map(|(name, used)| {
+            let shown = format!("{:.0}", display_value(*used, data.show_remaining));
+            let value = if data.show_remaining {
+                tr_fmt("{percent}% left", &[("percent", &shown)])
+            } else {
+                tr_fmt("{percent}% used", &[("percent", &shown)])
+            };
+            tr_fmt("{label}: {value}", &[("label", name), ("value", &value)])
+        })
+        .collect();
+    if ranked.len() > MAX_PROVIDERS {
+        items.push(tr_fmt(
+            "+{count} more",
+            &[("count", &(ranked.len() - MAX_PROVIDERS))],
+        ));
+    }
+    format!("{header}. {}", items.join(", "))
+}
+
 #[derive(Clone, PartialEq)]
 pub(super) struct PlotData {
     pub(super) start: i64,
@@ -428,12 +473,10 @@ pub(super) fn render_plot(
         let x = LEFT + frac * (width - RIGHT - LEFT);
         tooltip(x, TOP, width, rows)
     });
+    let summary = trend_summary(&data);
     let paint_data = Arc::clone(&data);
-    let el = div()
-        .id("limits-trend-chart")
+    let el = crate::visuals::a11y::accessible_canvas("limits-trend-chart", summary, None)
         .debug_selector(|| "limits-trend-chart".into())
-        .role(Role::Image)
-        .aria_label(tr("Usage by provider"))
         .relative()
         .w_full()
         .h(px(HEIGHT))
@@ -879,5 +922,58 @@ mod tests {
     fn marks_that_would_overlap_are_spread_inside_the_plot() {
         let placed = spread(&[BOTTOM, 50., BOTTOM - 1.], 20.);
         assert_eq!(placed, [BOTTOM, 50., BOTTOM - 20.]);
+    }
+
+    #[test]
+    fn trend_summary_ranks_providers_handles_empty_and_truncates() {
+        let empty = trend_summary(&PlotData {
+            start: 0,
+            end: 100,
+            now: 50,
+            show_remaining: false,
+            lines: vec![],
+        });
+        assert_eq!(empty, "Usage by provider. No data");
+
+        let mk = |name: &'static str, used: f64| PlotLine {
+            kind: Kind::Claude,
+            name: name.into(),
+            color: Hsla::black(),
+            cycles: vec![vec![BurndownPoint {
+                at_ms: 40,
+                used_percent: used,
+            }]],
+            future: vec![],
+        };
+        let summary = trend_summary(&PlotData {
+            start: 0,
+            end: 100,
+            now: 50,
+            show_remaining: false,
+            lines: vec![
+                mk("Codex", 25.),
+                mk("Claude", 80.),
+                mk("Gemini", 60.),
+                mk("Cursor", 50.),
+                mk("Grok", 40.),
+                mk("Devin", 10.),
+            ],
+        });
+        assert!(summary.contains("Usage by provider"));
+        assert!(summary.contains("Claude: 80% used"));
+        assert!(summary.contains("Codex: 25% used"));
+        assert!(!summary.contains("Devin"));
+        assert!(summary.contains("+1 more"));
+        // Ranked highest usage first.
+        assert!(summary.find("Claude").unwrap() < summary.find("Gemini").unwrap());
+
+        let remaining = trend_summary(&PlotData {
+            start: 0,
+            end: 100,
+            now: 50,
+            show_remaining: true,
+            lines: vec![mk("Claude", 80.)],
+        });
+        assert!(remaining.contains("Claude: 20% left"));
     }
 }

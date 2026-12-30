@@ -69,8 +69,8 @@ impl Automations {
                 t.category == self.category
             }
         }) {
-            let selected = template.clone();
-            let path = match template.icon.as_str() {
+            let selected = *template;
+            let path = match template.icon {
                 "alert" => "alert-circle",
                 "lock" => "lock",
                 "file" => "file",
@@ -86,7 +86,7 @@ impl Automations {
                 div()
                     .id(SharedString::from(format!("template-{}", template.id)))
                     .role(Role::Button)
-                    .aria_label(template.name.clone())
+                    .aria_label(tr(template.name))
                     .min_h(px(148.))
                     .p(px(16.))
                     .rounded(px(12.))
@@ -122,13 +122,13 @@ impl Automations {
                                         div()
                                             .text_size(px(13.))
                                             .font_weight(gpui::FontWeight::MEDIUM)
-                                            .child(template.name.clone()),
+                                            .child(tr(template.name)),
                                     )
                                     .child(
                                         div()
                                             .text_size(px(12.))
                                             .text_color(content(0.5))
-                                            .child(template.description.clone()),
+                                            .child(tr(template.description)),
                                     ),
                             ),
                     )
@@ -140,17 +140,12 @@ impl Automations {
                             .gap(px(6.))
                             .text_size(px(11.))
                             .text_color(content(0.45))
-                            .child(trigger_mark(
-                                template.trigger["kind"].as_str().unwrap_or("time"),
-                                12.,
-                            ))
-                            .child(template.trigger_label.clone()),
+                            .child(trigger_mark(template.trigger.kind, 12.))
+                            .child(tr(template.trigger_label)),
                     )
                     .tab_index(0)
                     .focus_visible(crate::theme::focus_ring)
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.begin(Some(selected.clone()), cx)),
-                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.begin(Some(selected), cx)))
                     .into_any_element(),
             );
         }

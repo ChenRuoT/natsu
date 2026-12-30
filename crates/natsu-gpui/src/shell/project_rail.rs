@@ -271,6 +271,8 @@ impl Shell {
         if self.settings.is_some() {
             let nav = self.sidebar(cx);
             return div()
+                .id("project-rail-settings")
+                .track_focus(&self.project_rail_focus)
                 .size_full()
                 .flex()
                 .flex_col()
@@ -284,6 +286,7 @@ impl Shell {
                 .debug_selector(|| "project-rail".into())
                 .role(Role::Navigation)
                 .aria_label(tr("Project shortcuts"))
+                .track_focus(&self.project_rail_focus)
                 .size_full()
                 .flex()
                 .flex_col()
@@ -335,6 +338,7 @@ impl Shell {
             .debug_selector(|| "project-rail".into())
             .role(Role::Navigation)
             .aria_label(tr("Projects"))
+            .track_focus(&self.project_rail_focus)
             .size_full()
             .flex()
             .flex_col()

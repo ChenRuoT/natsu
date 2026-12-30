@@ -23,7 +23,7 @@ use gpui::{
 };
 use natsu_core::{
     i18n::{tr, tr_fmt},
-    usage::forecast::{self, BurndownCurve, BurndownPoint, ForecastSource, WindowForecast},
+    usage::forecast::{self, BurndownCurve, BurndownPoint, ForecastSource, Pace, WindowForecast},
 };
 use std::sync::Arc;
 
@@ -99,6 +99,56 @@ fn readout(curve: &BurndownCurve, frac: f32) -> Readout {
         pace_used: frac * 100.,
         projected_used,
     }
+}
+
+fn format_quota_percent(used_percent: f64, show_remaining: bool) -> String {
+    let shown = format!("{:.0}", display_value(used_percent, show_remaining));
+    if show_remaining {
+        tr_fmt("{percent}% left", &[("percent", &shown)])
+    } else {
+        tr_fmt("{percent}% used", &[("percent", &shown)])
+    }
+}
+
+/// Pure data-driven summary for the plan limits burndown curve.
+pub(crate) fn burndown_summary(data: &PlotData) -> String {
+    let curve = &data.curve;
+    let show_remaining = data.show_remaining;
+    let mut parts = vec![tr("Burndown curve").to_owned()];
+
+    let measured_used = curve
+        .actual
+        .last()
+        .map(|p| p.used_percent)
+        .unwrap_or(curve.forecast.used_percent);
+    let measured = format_quota_percent(measured_used, show_remaining);
+    parts.push(tr_fmt("Measured {value}", &[("value", &measured)]));
+
+    if curve.forecast.hits_limit_before_reset {
+        parts.push(tr("Projected to reach limit before reset").to_owned());
+    } else if let Some(projected_end) = curve.forecast.projected_end_percent {
+        let clamped = projected_end.clamp(0., 100.);
+        let projected = format_quota_percent(clamped, show_remaining);
+        parts.push(tr_fmt("Projected {value}", &[("value", &projected)]));
+    } else if let Some(last_proj) = curve.projection.last() {
+        let projected = format_quota_percent(last_proj.used_percent, show_remaining);
+        parts.push(tr_fmt("Projected {value}", &[("value", &projected)]));
+    }
+
+    if let Some(pace) = curve.forecast.pace {
+        let pace_label = match pace {
+            Pace::Under => tr("Under pace"),
+            Pace::On => tr("On pace"),
+            Pace::Ahead => tr("Ahead"),
+        };
+        parts.push(pace_label.to_owned());
+    }
+    if let Some(elapsed) = curve.forecast.elapsed_share {
+        let even = format_quota_percent((elapsed * 100.).clamp(0., 100.), show_remaining);
+        parts.push(tr_fmt("Even pace {value}", &[("value", &even)]));
+    }
+
+    parts.join(". ")
 }
 
 #[derive(Clone, PartialEq)]
@@ -613,12 +663,10 @@ pub(super) fn render_plot(
         let x = LEFT + frac * (width - RIGHT - LEFT);
         tooltip(x, TOP, width, rows)
     });
+    let summary = burndown_summary(&data);
     let paint_data = Arc::clone(&data);
-    let el = div()
-        .id("limits-burndown-chart")
+    let el = crate::visuals::a11y::accessible_canvas("limits-burndown-chart", summary, None)
         .debug_selector(|| "limits-burndown-chart".into())
-        .role(Role::Image)
-        .aria_label(tr("Burndown curve"))
         .relative()
         .w_full()
         .h(px(HEIGHT))
@@ -671,5 +719,50 @@ mod tests {
         assert!(!at(79.).unrecorded);
         // After now there is nothing to have recorded.
         assert!(!at(120.).unrecorded);
+    }
+
+    #[test]
+    fn burndown_summary_reflects_measured_projected_pace_and_display_mode() {
+        let hour = 60 * 60_000_i64;
+        let reset = 200 * hour;
+        let start = reset - 100 * hour;
+        let samples = [
+            QuotaSample {
+                recorded_at: start + 10 * hour,
+                used_percent: 10.,
+                resets_at: Some(reset),
+            },
+            QuotaSample {
+                recorded_at: start + 50 * hour,
+                used_percent: 60.,
+                resets_at: Some(reset),
+            },
+        ];
+        let window = Window {
+            used_percent: 60.,
+            minutes: 6_000,
+            resets_at: Some(reset),
+        };
+        let now = start + 50 * hour;
+        let curve = forecast::build_burndown(&window, now, now, &samples).unwrap();
+
+        let used_mode = burndown_summary(&PlotData {
+            curve: curve.clone(),
+            show_remaining: false,
+            projected: measured(),
+        });
+        assert!(used_mode.contains("Burndown curve"));
+        assert!(used_mode.contains("Measured 60% used"));
+        assert!(used_mode.contains("Ahead"));
+        assert!(used_mode.contains("Even pace 50% used"));
+
+        let remaining_mode = burndown_summary(&PlotData {
+            curve,
+            show_remaining: true,
+            projected: measured(),
+        });
+        assert!(remaining_mode.contains("Measured 40% left"));
+        assert!(remaining_mode.contains("Even pace 50% left"));
+        assert_ne!(used_mode, remaining_mode);
     }
 }

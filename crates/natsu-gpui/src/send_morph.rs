@@ -98,8 +98,7 @@ pub(crate) fn expanded_width(label: &str, window: &Window) -> f32 {
 
 impl Morph {
     /// Steps toward `face`, whose pill is `target` wide when expanded.
-    pub(crate) fn frame(&mut self, face: Face, target: f32, animate: bool) -> Frame {
-        let now = Instant::now();
+    pub(crate) fn frame(&mut self, face: Face, target: f32, animate: bool, now: Instant) -> Frame {
         let to = if face.expanded { target } else { SQUARE };
         let previous = self.shown.replace(face);
         // Width: ease from wherever it is now toward the new size.
@@ -134,7 +133,9 @@ impl Morph {
             width,
             open: ((width - SQUARE) / span).clamp(0., 1.),
             roll,
-            moving: grow < 1. || roll.is_some(),
+            // The first render times a width that goes nowhere (from == goal);
+            // asking for frames then would redraw the chat for nothing.
+            moving: (grow < 1. && from != goal) || roll.is_some(),
         }
     }
 }
@@ -372,4 +373,85 @@ pub(crate) fn button(
             )
         })
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PILL: f32 = 80.;
+
+    fn face(label: &'static str, expanded: bool) -> Face {
+        Face {
+            label,
+            glyph: "send",
+            stop: false,
+            expanded,
+        }
+    }
+
+    #[test]
+    fn an_unchanged_width_requests_no_frames() {
+        for expanded in [false, true] {
+            let mut morph = Morph::default();
+            let start = Instant::now();
+            for ms in [0, 16, 160, 400] {
+                let now = start + Duration::from_millis(ms);
+                let frame = morph.frame(face("Send", expanded), PILL, true, now);
+                assert!(!frame.moving, "expanded {expanded}, {ms} ms");
+                assert_eq!(frame.width, if expanded { PILL } else { SQUARE });
+            }
+        }
+    }
+
+    #[test]
+    fn a_width_change_moves_until_it_arrives_even_when_retargeted() {
+        let mut morph = Morph::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        morph.frame(face("Send", false), PILL, true, at(0));
+
+        let frame = morph.frame(face("Send", true), PILL, true, at(1000));
+        assert!(frame.moving);
+        assert_eq!(frame.width, SQUARE);
+        let growing = morph.frame(face("Send", true), PILL, true, at(1100));
+        assert!(growing.moving);
+        assert!(growing.width > SQUARE && growing.width < PILL);
+
+        // Emptied halfway: it turns back from where it is, with a new clock.
+        let back = morph.frame(face("Send", false), PILL, true, at(1100));
+        assert!(back.moving);
+        assert!((back.width - growing.width).abs() < 0.01);
+        assert!(
+            morph
+                .frame(face("Send", false), PILL, true, at(1400))
+                .moving
+        );
+        let rest = morph.frame(face("Send", false), PILL, true, at(1420));
+        assert!(!rest.moving);
+        assert!((rest.width - SQUARE).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_label_roll_moves_without_a_width_change() {
+        let mut morph = Morph::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        morph.frame(face("Queue", true), PILL, true, at(0));
+        assert!(
+            morph
+                .frame(face("Steer", true), PILL, true, at(1000))
+                .moving
+        );
+        assert!(
+            morph
+                .frame(face("Steer", true), PILL, true, at(1200))
+                .moving
+        );
+        assert!(
+            !morph
+                .frame(face("Steer", true), PILL, true, at(1240))
+                .moving
+        );
+    }
 }

@@ -20,6 +20,7 @@ pub(super) enum Feedback {
     Silent,
     OfferUndo,
     Reopen,
+    ReopenPinned,
 }
 
 impl Shell {
@@ -125,6 +126,14 @@ impl Shell {
         match feedback {
             Feedback::Silent => return,
             Feedback::Reopen => self.open(id, window, cx),
+            Feedback::ReopenPinned => {
+                self.open(id, window, cx);
+                if let Some(tab) = self.workspace.tab_of(id).map(TitleTab::Session)
+                    && !self.tab_pinned(&tab)
+                {
+                    self.toggle_pin_tab(tab, cx);
+                }
+            }
             Feedback::OfferUndo => {
                 let expiry = cx.spawn(async move |this, cx| {
                     cx.background_executor()

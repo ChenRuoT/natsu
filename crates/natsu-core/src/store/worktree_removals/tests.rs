@@ -345,3 +345,191 @@ fn journal_paths(store: &Store) -> Vec<String> {
         .map(Result::unwrap)
         .collect()
 }
+
+/// Unrelated sessions must never have their transcripts (`blocks_json`) parsed
+/// during `begin_worktree_removal` or `detach_worktree`.
+#[test]
+fn shared_removal_never_deserializes_unrelated_transcripts() {
+    let f = Fixture::new("natsu.db");
+    let store = f.open();
+    let target = store.create("codex", &f.tree).unwrap().id;
+    let sibling = format!("{}-other", f.tree);
+
+    // Insert 100 unrelated sessions whose `blocks_json` is deliberately invalid
+    // JSON. Any call to `shared_blocks` / `shared_agent` on them would error.
+    let tx = store.conn.unchecked_transaction().unwrap();
+    for i in 0..100 {
+        let cwd = if i % 2 == 0 { &f.main } else { &sibling };
+        tx.execute(
+            "INSERT INTO sessions(id,cwd,harness,model,runtime_mode,title,blocks_json,created_at,updated_at,has_user_message,worktree_removed)
+             VALUES(?1,?2,'codex','codex:gpt-5','supervised',?1,'not-valid-json',1,2,1,0)",
+            params![format!("unrelated-{i}"), cwd],
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+
+    let detached = store.begin_worktree_removal(&f.tree, &f.main).unwrap();
+    assert_eq!(
+        detached.iter().map(|(s, _)| s.id).collect::<Vec<_>>(),
+        [target]
+    );
+    assert_eq!(cwd(&store, target), f.main);
+    assert!(removed(&store, target));
+
+    store.finish_worktree_removal(&f.tree, true).unwrap();
+    assert_eq!(cwd(&store, target), f.tree);
+    assert!(!removed(&store, target));
+}
+
+#[test]
+fn shared_removal_detaches_in_memory_new_chat() {
+    let f = Fixture::new("natsu.db");
+    let store = f.open();
+    let persisted = store.create("codex", &f.tree).unwrap().id;
+    let blank = store.new_chat("codex", &f.tree).unwrap();
+    let other_blank = store.new_chat("codex", &f.main).unwrap();
+
+    let detached = store.begin_worktree_removal(&f.tree, &f.main).unwrap();
+    let detached_ids: Vec<i64> = detached.iter().map(|(s, _)| s.id).collect();
+    assert!(detached_ids.contains(&persisted));
+    assert!(detached_ids.contains(&blank.id));
+    assert!(!detached_ids.contains(&other_blank.id));
+
+    let blank_settings = store.agent_settings(blank.id).unwrap().unwrap();
+    assert!(blank_settings.worktree_removed);
+    assert_eq!(
+        blank_settings.worktree_cwd.as_deref(),
+        Some(f.tree.as_str())
+    );
+    // Only the persisted session is recorded in the SQLite journal.
+    assert_eq!(journal(&store)[0].1.as_array().unwrap().len(), 1);
+    store.finish_worktree_removal(&f.tree, true).unwrap();
+    assert_eq!(cwd(&store, persisted), f.tree);
+    assert!(journal(&store).is_empty());
+}
+
+fn removal_matches_nested_subdirs_and_trailing_slashes(db: &str) {
+    let f = Fixture::new(db);
+    let store = f.open();
+    let nested = format!("{}/packages/app", f.tree);
+    let sibling = format!("{}-other", f.tree);
+
+    let nested_id = store.create("codex", &nested).unwrap().id;
+    let explicit_wt = store.create("codex", &f.main).unwrap().id;
+    let mut settings = store
+        .agent_settings(explicit_wt)
+        .unwrap()
+        .unwrap_or_default();
+    settings.worktree_cwd = Some(format!("{}/", f.tree));
+    store.save_agent_settings(explicit_wt, &settings).unwrap();
+    let sibling_id = store.create("codex", &sibling).unwrap().id;
+
+    let detached = store
+        .begin_worktree_removal(&format!("{}/", f.tree), &f.main)
+        .unwrap();
+    let mut ids: Vec<i64> = detached.iter().map(|(s, _)| s.id).collect();
+    ids.sort_unstable();
+    let mut expected = vec![nested_id, explicit_wt];
+    expected.sort_unstable();
+    assert_eq!(ids, expected);
+    assert_eq!(cwd(&store, nested_id), f.main);
+    assert_eq!(cwd(&store, explicit_wt), f.main);
+    assert_eq!(cwd(&store, sibling_id), sibling);
+    assert!(!removed(&store, sibling_id));
+
+    store.finish_worktree_removal(&f.tree, true).unwrap();
+    assert_eq!(cwd(&store, nested_id), nested);
+    assert!(!removed(&store, nested_id));
+    assert!(!removed(&store, explicit_wt));
+}
+
+#[test]
+fn shared_removal_matches_nested_subdirs_and_trailing_slashes() {
+    removal_matches_nested_subdirs_and_trailing_slashes("natsu.db");
+}
+
+#[test]
+fn prototype_removal_matches_nested_subdirs_and_trailing_slashes() {
+    removal_matches_nested_subdirs_and_trailing_slashes("native.db");
+}
+
+#[test]
+fn prototype_removal_skips_unrelated_sessions_with_corrupt_settings() {
+    let f = Fixture::new("native.db");
+    let store = f.open();
+    let target = store.create("codex", &f.tree).unwrap().id;
+    let unrelated = store.create("codex", &f.main).unwrap().id;
+    store
+        .conn
+        .execute(
+            "INSERT INTO native_settings(key,value) VALUES(?1,'not-json')
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [format!("agent:{unrelated}")],
+        )
+        .unwrap();
+
+    let detached = store.begin_worktree_removal(&f.tree, &f.main).unwrap();
+    assert_eq!(
+        detached.iter().map(|(s, _)| s.id).collect::<Vec<_>>(),
+        [target]
+    );
+    assert!(removed(&store, target));
+    store.finish_worktree_removal(&f.tree, true).unwrap();
+    assert_eq!(cwd(&store, target), f.tree);
+    assert!(!removed(&store, target));
+}
+
+#[test]
+fn shared_removal_500_sessions_large_transcripts_is_fast() {
+    let f = Fixture::new("natsu.db");
+    let store = f.open();
+    // Build a ~166 KiB valid transcript payload matching the benchmark scale.
+    let payload = "x".repeat(4000);
+    let blocks: Vec<serde_json::Value> = (0..40)
+        .map(|i| {
+            serde_json::json!({
+                "id": format!("b-{i}"),
+                "type": "prompt",
+                "text": payload,
+                "createdAt": 1_700_000_000_000_i64 + i,
+            })
+        })
+        .collect();
+    let blocks_json = serde_json::to_string(&blocks).unwrap();
+    assert!(blocks_json.len() > 160_000);
+
+    let tx = store.conn.unchecked_transaction().unwrap();
+    for i in 0..498 {
+        tx.execute(
+            "INSERT INTO sessions(id,cwd,harness,model,runtime_mode,title,blocks_json,created_at,updated_at,has_user_message,worktree_removed)
+             VALUES(?1,?2,'codex','codex:gpt-5','supervised',?1,?3,1,?4,1,0)",
+            params![format!("other-{i}"), f.main, blocks_json, 1000 + i],
+        )
+        .unwrap();
+    }
+    for i in 0..2 {
+        tx.execute(
+            "INSERT INTO sessions(id,cwd,harness,model,runtime_mode,title,blocks_json,created_at,updated_at,has_user_message,worktree_removed)
+             VALUES(?1,?2,'codex','codex:gpt-5','supervised',?1,?3,1,?4,1,0)",
+            params![format!("match-{i}"), f.tree, blocks_json, 2000 + i],
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+
+    let start = std::time::Instant::now();
+    let detached = store.begin_worktree_removal(&f.tree, &f.main).unwrap();
+    let elapsed = start.elapsed();
+    assert_eq!(detached.len(), 2);
+    eprintln!(
+        "500-session begin_worktree_removal (2 matches, {} KiB/session): {:?}",
+        blocks_json.len() / 1024,
+        elapsed
+    );
+    // Unoptimized baseline was 750.7 ms; scalar pre-filtering completes in a few ms.
+    assert!(
+        elapsed.as_millis() < 200,
+        "expected fast worktree removal, got {elapsed:?}"
+    );
+}

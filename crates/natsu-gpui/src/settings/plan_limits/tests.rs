@@ -564,6 +564,16 @@ fn a_short_window_keeps_the_table_and_opens_the_chart_on_demand(cx: &mut TestApp
     assert!(visual.debug_bounds("limits-burndown").is_none());
 }
 
+// GPUI parks simulated timers, but a real 30-second cache boundary can still
+// fall between two mouse moves. Settle the page at the sample time first.
+fn set_page_time(page: &gpui::Entity<PlanLimits>, visual: &mut VisualTestContext, now: i64) {
+    page.update(visual, |p, cx| {
+        p.test_now_ms = Some(now);
+        cx.notify();
+    });
+    visual.run_until_parked();
+}
+
 #[gpui::test]
 fn pointer_hover_updates_only_chart_plot_entity_and_clears_on_mode_changes(
     cx: &mut TestAppContext,
@@ -674,6 +684,7 @@ fn pointer_hover_updates_only_chart_plot_entity_and_clears_on_mode_changes(
     let page = window
         .update(visual, |v, _, _| v.plan_limits.clone().unwrap())
         .unwrap();
+    set_page_time(&page, visual, now);
     let chart = page.read_with(visual, |p, _| p.chart.clone());
 
     let trend_bounds = visual.debug_bounds("limits-trend-chart").unwrap();
@@ -1073,6 +1084,7 @@ fn benchmark_500_sample_refresh_and_hover_timings(cx: &mut TestAppContext) {
     let page = window
         .update(visual, |v, _, _| v.plan_limits.clone().unwrap())
         .unwrap();
+    set_page_time(&page, visual, now);
     let chart = page.read_with(visual, |p, _| p.chart.clone());
     let bounds = visual.debug_bounds("limits-trend-chart").unwrap();
 
@@ -1106,6 +1118,14 @@ fn benchmark_500_sample_refresh_and_hover_timings(cx: &mut TestAppContext) {
         burndown_builds
     );
     assert!(chart.read_with(visual, |c, _| c.hover().is_some()));
+
+    // A clock tick must still invalidate both time-dependent caches.
+    set_page_time(&page, visual, now + 30_000);
+    page.read_with(visual, |p, _| {
+        assert_eq!(p.collect_entries_count.get(), plan_collects + 1);
+        assert_eq!(p.trend_build_count, trend_builds + 1);
+        assert_eq!(p.burndown_build_count, burndown_builds);
+    });
 
     eprintln!(
         "[plan_limits benchmark] 8 meters x 500 samples: baseline_refresh={baseline_refresh_us:.1}us, optimized_refresh={optimized_refresh_us:.1}us ({:.2}x faster), post_fix_hover_frame={hover_frame_us:.1}us (0 collect_entries / forecast / chart-build calls across {hover_frames} frames)",

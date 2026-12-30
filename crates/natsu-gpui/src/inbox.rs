@@ -9,6 +9,16 @@ mod ui;
 pub(crate) use avatar::image as avatar_image;
 pub(crate) use ui::relative_time;
 
+#[cfg(feature = "bench-harness")]
+pub(crate) fn bench_prepare_session_index(sessions: &[Session]) -> usize {
+    let index = index::SessionIndex::build(sessions);
+    std::hint::black_box(index);
+    sessions
+        .iter()
+        .filter(|session| session.work_item.is_some())
+        .count()
+}
+
 fn is_http_url(url: &str) -> bool {
     let url = url.trim();
     ["https://", "http://"].iter().any(|scheme| {
@@ -776,6 +786,26 @@ impl Inbox {
         let Some(item) = self.item() else {
             return;
         };
+        let details_service = self.service.clone();
+        let details_item = item.clone();
+        let thread_service = self.service.clone();
+        self.load_detail_with(
+            clear,
+            move || details_service.details(&details_item),
+            move || thread_service.thread(&item),
+            cx,
+        );
+    }
+    fn load_detail_with<D, T>(
+        &mut self,
+        clear: bool,
+        fetch_details: D,
+        fetch_thread: T,
+        cx: &mut Context<Self>,
+    ) where
+        D: FnOnce() -> Result<Details, String> + Send + 'static,
+        T: FnOnce() -> Result<Thread, String> + Send + 'static,
+    {
         self.detail_generation += 1;
         let generation = self.detail_generation;
         self.detail_loading = true;
@@ -785,12 +815,11 @@ impl Inbox {
             self.document = None;
             self.comments.clear();
         }
-        let service = self.service.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { (service.details(&item), service.thread(&item)) });
+        let (details_task, thread_task) =
+            spawn_detail_load(cx.background_executor(), fetch_details, fetch_thread);
         cx.spawn(async move |this, cx| {
-            let (details, thread) = task.await;
+            let details = details_task.await;
+            let thread = thread_task.await;
             let _ = this.update(cx, |this, cx| {
                 if this.detail_generation != generation {
                     return;
@@ -1121,5 +1150,243 @@ impl Inbox {
         })
         .detach();
         cx.notify();
+    }
+}
+
+type DetailLoadTasks = (
+    gpui::Task<Result<Details, String>>,
+    gpui::Task<Result<Thread, String>>,
+);
+
+fn spawn_detail_load<D, T>(
+    executor: &gpui::BackgroundExecutor,
+    fetch_details: D,
+    fetch_thread: T,
+) -> DetailLoadTasks
+where
+    D: FnOnce() -> Result<Details, String> + Send + 'static,
+    T: FnOnce() -> Result<Thread, String> + Send + 'static,
+{
+    let details = executor.spawn(async move { fetch_details() });
+    let thread = executor.spawn(async move { fetch_thread() });
+    (details, thread)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{BackgroundExecutor, ForegroundExecutor, TestAppContext, ThreadedDispatcher};
+    use std::sync::{Arc, Barrier, Mutex};
+
+    fn test_inbox(cx: &mut TestAppContext) -> Entity<Inbox> {
+        let item = Item {
+            provider: "github".into(),
+            kind: "pr".into(),
+            state: "open".into(),
+            number: 42,
+            ..Default::default()
+        };
+        cx.new(|cx| {
+            let store = Arc::new(Mutex::new(
+                natsu_core::store::Store::open(std::path::Path::new(":memory:")).unwrap(),
+            ));
+            let mut view = Inbox::new_inner(
+                store,
+                vec![],
+                PathBuf::from("/private/tmp/inbox-load-detail"),
+                false,
+                cx,
+            );
+            view.snapshot.items = vec![item.clone()];
+            view.selected = Some(item.key());
+            view
+        })
+    }
+
+    #[test]
+    fn spawn_detail_load_runs_details_and_thread_concurrently() {
+        let dispatcher = Arc::new(ThreadedDispatcher::new());
+        let background = BackgroundExecutor::new(dispatcher.clone());
+        let foreground = ForegroundExecutor::new(dispatcher.clone());
+
+        // Neither fetch can return until both have started. The timeout only guards against deadlock.
+        let barrier = Arc::new(Barrier::new(2));
+
+        let (details_task, thread_task) = spawn_detail_load(
+            &background,
+            {
+                let barrier = barrier.clone();
+                move || {
+                    barrier.wait();
+                    Ok(Details {
+                        body: "concurrent details".into(),
+                        ..Default::default()
+                    })
+                }
+            },
+            {
+                let barrier = barrier.clone();
+                move || {
+                    barrier.wait();
+                    Ok(Thread {
+                        comments: vec![model::Comment {
+                            id: "c1".into(),
+                            body: "concurrent comment".into(),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                }
+            },
+        );
+
+        let Ok((details, thread)) =
+            foreground.block_with_timeout(Duration::from_secs(5), async move {
+                let details = details_task.await;
+                let thread = thread_task.await;
+                (details, thread)
+            })
+        else {
+            panic!(
+                "details and thread tasks should reach the 2-thread barrier concurrently without deadlocking"
+            );
+        };
+
+        assert_eq!(details.unwrap().body, "concurrent details");
+        assert_eq!(thread.unwrap().comments.len(), 1);
+    }
+
+    #[gpui::test]
+    fn load_detail_with_discards_stale_generation_responses(cx: &mut TestAppContext) {
+        let inbox = test_inbox(cx);
+
+        inbox.update(cx, |inbox, cx| {
+            inbox.load_detail_with(
+                true,
+                || {
+                    Ok(Details {
+                        body: "stale details".into(),
+                        ..Default::default()
+                    })
+                },
+                || Err("stale thread error".into()),
+                cx,
+            );
+            inbox.load_detail_with(
+                true,
+                || {
+                    Ok(Details {
+                        body: "fresh details".into(),
+                        ..Default::default()
+                    })
+                },
+                || {
+                    Ok(Thread {
+                        comments: vec![model::Comment {
+                            id: "fresh-1".into(),
+                            body: "fresh comment".into(),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+
+        inbox.read_with(cx, |inbox, _| {
+            assert_eq!(inbox.detail_generation, 2);
+            assert!(!inbox.detail_loading);
+            assert_eq!(
+                inbox.details.as_ref().map(|d| d.body.as_str()),
+                Some("fresh details")
+            );
+            assert_eq!(inbox.detail_error, None);
+            assert_eq!(inbox.thread_error, None);
+            assert_eq!(inbox.comments.len(), 1);
+            assert_eq!(inbox.comments[0].0.id, "fresh-1");
+        });
+
+        // Also ensure an in-flight load whose generation is superseded before completion
+        // does not overwrite state or clear `detail_loading`.
+        inbox.update(cx, |inbox, cx| {
+            inbox.load_detail_with(
+                false,
+                || Err("late stale detail error".into()),
+                || Err("late stale thread error".into()),
+                cx,
+            );
+            inbox.detail_generation += 1;
+        });
+        cx.run_until_parked();
+
+        inbox.read_with(cx, |inbox, _| {
+            assert!(inbox.detail_loading);
+            assert_eq!(
+                inbox.details.as_ref().map(|d| d.body.as_str()),
+                Some("fresh details")
+            );
+            assert_eq!(inbox.detail_error, None);
+            assert_eq!(inbox.thread_error, None);
+        });
+    }
+
+    #[gpui::test]
+    fn load_detail_with_preserves_partial_success_on_single_side_error(cx: &mut TestAppContext) {
+        let inbox = test_inbox(cx);
+
+        inbox.update(cx, |inbox, cx| {
+            inbox.load_detail_with(
+                true,
+                || {
+                    Ok(Details {
+                        body: "details loaded".into(),
+                        ..Default::default()
+                    })
+                },
+                || Err("thread rate limited".into()),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+
+        inbox.read_with(cx, |inbox, _| {
+            assert!(!inbox.detail_loading);
+            assert_eq!(
+                inbox.details.as_ref().map(|d| d.body.as_str()),
+                Some("details loaded")
+            );
+            assert!(inbox.document.is_some());
+            assert_eq!(inbox.detail_error, None);
+            assert_eq!(inbox.thread_error.as_deref(), Some("thread rate limited"));
+        });
+
+        inbox.update(cx, |inbox, cx| {
+            inbox.load_detail_with(
+                false,
+                || Err("details failed".into()),
+                || {
+                    Ok(Thread {
+                        comments: vec![model::Comment {
+                            id: "c-ok".into(),
+                            body: "thread loaded".into(),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+
+        inbox.read_with(cx, |inbox, _| {
+            assert!(!inbox.detail_loading);
+            assert_eq!(inbox.detail_error.as_deref(), Some("details failed"));
+            assert_eq!(inbox.thread_error, None);
+            assert_eq!(inbox.comments.len(), 1);
+            assert_eq!(inbox.comments[0].0.id, "c-ok");
+        });
     }
 }
