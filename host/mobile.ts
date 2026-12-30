@@ -939,6 +939,7 @@ export class HostMobile {
     projectId: string,
     current: HostSession | undefined,
     params: Record<string, unknown>,
+    preloadedCatalog?: HostModelCatalog,
   ): Promise<{
     harness: RemoteProvider;
     model: string;
@@ -952,9 +953,11 @@ export class HostMobile {
       this.store
         .summaries(projectId)
         .find((summary) => !summary.draft && summary.model);
-    const catalog = await models(projectId).catch(
-      () => ({ models: {}, errors: {} }) as HostModelCatalog,
-    );
+    const catalog =
+      preloadedCatalog ??
+      (await models(projectId).catch(
+        () => ({ models: {}, errors: {} }) as HostModelCatalog,
+      ));
     const harness = (
       providers.includes(params.harness as RemoteProvider)
         ? params.harness
@@ -998,7 +1001,7 @@ export class HostMobile {
     const current = conversation ? this.session(conversation) : undefined;
     const projectId = current?.projectId ?? String(params.projectId ?? "");
     const catalog = await models(projectId);
-    const choice = await this.choice(projectId, current, {});
+    const choice = await this.choice(projectId, current, {}, catalog);
     return {
       harnesses: providers.map((id) => ({
         id,
