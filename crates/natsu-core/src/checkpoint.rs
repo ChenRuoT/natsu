@@ -140,7 +140,7 @@ impl Store {
     pub fn status_readonly(&self, session_id: &str, cwd: &str) -> Result<CheckpointStatus, String> {
         validate_id(session_id, "session")?;
         Ok(self
-            .turn_status_inner(session_id, cwd, false)?
+            .turn_status_inner(session_id, cwd, false, true)?
             .unwrap_or_default())
     }
 
@@ -227,6 +227,7 @@ impl Store {
     pub fn forget(&self, session_id: &str) -> Result<(), String> {
         validate_id(session_id, "session")?;
         self.forget_turns(session_id)?;
+        self.remove_session_active_markers(session_id)?;
         let dir = self.session_dir(session_id);
         if dir.exists() {
             std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
@@ -305,6 +306,9 @@ impl Store {
         // previous turn's card underneath the new response.
         review.active = Some(turn.clone());
         write_review(&dir, &review)?;
+        if let Some(owner) = turn.owner.clone() {
+            self.write_active_marker(session_id, &dir, &review.cwd, owner)?;
+        }
         let capture = (|| {
             review.repo = String::from_utf8(discovered?)
                 .map_err(|e| e.to_string())?
@@ -377,6 +381,7 @@ impl Store {
         )?;
         review.latest = Some(turn);
         write_review(&dir, &review)?;
+        self.remove_active_marker(session_id, &dir)?;
         match error {
             Some(error) => Err(error),
             None => Ok(()),
@@ -389,7 +394,7 @@ impl Store {
         let Some(previous) = review.latest.as_ref().filter(|_| review.active.is_none()) else {
             return Carried::default();
         };
-        let Ok(Some(status)) = self.turn_status_inner(session_id, cwd, false) else {
+        let Ok(Some(status)) = self.turn_status_inner(session_id, cwd, false, false) else {
             return Carried::default();
         };
         let pending: HashSet<_> = status.files.iter().map(|f| f.relative.as_str()).collect();
@@ -555,42 +560,173 @@ impl Store {
         Ok((review.cwd == path_to_js(&root)).then_some(review))
     }
 
+    fn active_dir(&self) -> PathBuf {
+        self.root.join(ACTIVE_DIR_NAME)
+    }
+
+    fn active_initialized_path(&self) -> PathBuf {
+        self.active_dir().join(ACTIVE_INITIALIZED_NAME)
+    }
+
+    fn active_marker_path(&self, session_id: &str, review_dir: &Path) -> PathBuf {
+        let key = format!("{session_id}\0{}", path_to_js(review_dir));
+        let hash = crate::mono::files::content_hash(&key);
+        self.active_dir().join(format!("{hash}.json"))
+    }
+
+    fn write_active_marker(
+        &self,
+        session_id: &str,
+        review_dir: &Path,
+        cwd: &str,
+        owner: TurnOwner,
+    ) -> Result<(), String> {
+        let marker = ActiveTurnMarker {
+            session_id: session_id.to_owned(),
+            review_dir: review_dir.to_path_buf(),
+            cwd: cwd.to_owned(),
+            owner,
+        };
+        write_json(&self.active_marker_path(session_id, review_dir), &marker)
+    }
+
+    fn remove_active_marker(&self, session_id: &str, review_dir: &Path) -> Result<(), String> {
+        remove_file_if_exists(&self.active_marker_path(session_id, review_dir))
+    }
+
+    fn remove_session_active_markers(&self, session_id: &str) -> Result<(), String> {
+        for dir in review_dirs(self.session_dir(session_id))? {
+            self.remove_active_marker(session_id, &dir)?;
+        }
+        let active_dir = self.active_dir();
+        let entries = match std::fs::read_dir(&active_dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.to_string()),
+        };
+        for entry in entries {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            if !is_active_marker_file(&path) {
+                continue;
+            }
+            let bytes = match std::fs::read(&path) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.to_string()),
+            };
+            if let Ok(marker) = serde_json::from_slice::<ActiveTurnMarker>(&bytes) {
+                if marker.session_id == session_id {
+                    remove_file_if_exists(&path)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn ensure_active_index(&self) -> Result<(), String> {
+        let initialized = self.active_initialized_path();
+        if initialized.exists() {
+            return Ok(());
+        }
+        for entry in std::fs::read_dir(&self.root).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let file_name = entry.file_name();
+            if file_name == ACTIVE_DIR_NAME {
+                continue;
+            }
+            if !entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+                continue;
+            }
+            let Some(session_id) = file_name.to_str() else {
+                continue;
+            };
+            for dir in review_dirs(entry.path())? {
+                let Some(review) = read_review(&dir)? else {
+                    continue;
+                };
+                if let Some(owner) = review
+                    .active
+                    .as_ref()
+                    .and_then(|turn| turn.owner.as_ref())
+                    .filter(|owner| owner.running())
+                {
+                    self.write_active_marker(session_id, &dir, &review.cwd, owner.clone())?;
+                }
+            }
+        }
+        write_initialized_marker(&initialized)
+    }
+
     fn active_turns(
         &self,
         root: &Path,
         except: &str,
     ) -> Result<Vec<(PathBuf, TurnReview)>, String> {
+        #[cfg(test)]
+        ACTIVE_TURNS_CALL_COUNT.with(|count| count.set(count.get() + 1));
+
         let root = review_comparison_path(root);
         let mut active = Vec::new();
         if !self.root.exists() {
             return Ok(active);
         }
-        for entry in std::fs::read_dir(&self.root).map_err(|e| e.to_string())? {
+        self.ensure_active_index()?;
+        let entries = match std::fs::read_dir(self.active_dir()) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(active),
+            Err(error) => return Err(error.to_string()),
+        };
+        for entry in entries {
             let entry = entry.map_err(|e| e.to_string())?;
-            if entry.file_name() == except {
+            let marker_path = entry.path();
+            if !is_active_marker_file(&marker_path) {
                 continue;
             }
-            for dir in review_dirs(entry.path())? {
-                let Some(review) = read_review(&dir)? else {
-                    continue;
-                };
-                let other = review_comparison_path(Path::new(&review.cwd));
-                // A turn whose process exited never finishes; it must not
-                // mark this checkout's later turns as shared.
-                let running = review
-                    .active
-                    .as_ref()
-                    .is_some_and(|turn| turn.owner.as_ref().is_some_and(TurnOwner::running));
-                if running && (root.starts_with(&other) || other.starts_with(&root)) {
-                    active.push((dir, review));
-                }
+            let bytes = match std::fs::read(&marker_path) {
+                Ok(bytes) => bytes,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.to_string()),
+            };
+            let Ok(marker) = serde_json::from_slice::<ActiveTurnMarker>(&bytes) else {
+                let _ = remove_file_if_exists(&marker_path);
+                continue;
+            };
+            if marker.session_id == except {
+                continue;
+            }
+            let other = review_comparison_path(Path::new(&marker.cwd));
+            if !(root.starts_with(&other) || other.starts_with(&root)) {
+                continue;
+            }
+            // A turn whose process exited never finishes; it must not
+            // mark this checkout's later turns as shared.
+            if !marker.owner.running() {
+                let _ = remove_file_if_exists(&marker_path);
+                continue;
+            }
+            let Some(review) = read_review(&marker.review_dir)? else {
+                let _ = remove_file_if_exists(&marker_path);
+                continue;
+            };
+            let running = review
+                .active
+                .as_ref()
+                .is_some_and(|turn| turn.owner.as_ref().is_some_and(TurnOwner::running));
+            if !running {
+                let _ = remove_file_if_exists(&marker_path);
+                continue;
+            }
+            let review_path = review_comparison_path(Path::new(&review.cwd));
+            if root.starts_with(&review_path) || review_path.starts_with(&root) {
+                active.push((marker.review_dir, review));
             }
         }
         Ok(active)
     }
 
     fn turn_status(&self, session_id: &str, cwd: &str) -> Result<Option<CheckpointStatus>, String> {
-        self.turn_status_inner(session_id, cwd, true)
+        self.turn_status_inner(session_id, cwd, true, true)
     }
 
     fn turn_status_inner(
@@ -598,6 +734,7 @@ impl Store {
         session_id: &str,
         cwd: &str,
         persist_resolved: bool,
+        compute_undoable: bool,
     ) -> Result<Option<CheckpointStatus>, String> {
         let Some(mut review) = self.matching_turn_review(session_id, cwd)? else {
             return Ok(None);
@@ -609,8 +746,10 @@ impl Store {
             .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string());
         let recorded = changes(&root, turn)?;
         let mut resolved = resolved_turn_paths(&root, turn, &recorded, head.as_deref())?;
-        let can_restore =
-            !turn.shared && head == turn.head && self.active_turns(&root, session_id)?.is_empty();
+        let can_restore = compute_undoable
+            && !turn.shared
+            && head == turn.head
+            && self.active_turns(&root, session_id)?.is_empty();
         let resolved_set: HashSet<&str> = resolved.iter().map(String::as_str).collect();
         let candidates: Vec<_> = recorded
             .iter()
@@ -1012,6 +1151,17 @@ fn process_running(_pid: u32) -> bool {
     true
 }
 
+const ACTIVE_DIR_NAME: &str = ".active";
+const ACTIVE_INITIALIZED_NAME: &str = ".initialized";
+
+#[derive(Serialize, Deserialize)]
+struct ActiveTurnMarker {
+    session_id: String,
+    review_dir: PathBuf,
+    cwd: String,
+    owner: TurnOwner,
+}
+
 #[derive(Serialize, Deserialize)]
 struct TurnReview {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1083,6 +1233,8 @@ fn resolve_edit_path(workspace: &Path, root: &Path, path: &str) -> Result<String
 #[cfg(test)]
 std::thread_local! {
     static GIT_SPAWN_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static ACTIVE_TURNS_CALL_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static REVIEW_READ_DIRS: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 #[cfg(test)]
@@ -1091,6 +1243,22 @@ pub(crate) fn count_git_spawns<T>(operation: impl FnOnce() -> T) -> (T, usize) {
     let result = operation();
     let end = GIT_SPAWN_COUNT.with(|count| count.get());
     (result, end.saturating_sub(start))
+}
+
+#[cfg(test)]
+fn count_active_turns_calls<T>(operation: impl FnOnce() -> T) -> (T, usize) {
+    let start = ACTIVE_TURNS_CALL_COUNT.with(|count| count.get());
+    let result = operation();
+    let end = ACTIVE_TURNS_CALL_COUNT.with(|count| count.get());
+    (result, end.saturating_sub(start))
+}
+
+#[cfg(test)]
+fn capture_review_reads<T>(operation: impl FnOnce() -> T) -> (T, Vec<PathBuf>) {
+    let start = REVIEW_READ_DIRS.with(|dirs| dirs.borrow().len());
+    let result = operation();
+    let reads = REVIEW_READ_DIRS.with(|dirs| dirs.borrow()[start..].to_vec());
+    (result, reads)
 }
 
 fn git_command(root: &Path, args: &[&str]) -> Command {
@@ -1988,6 +2156,9 @@ fn review_dirs(dir: PathBuf) -> Result<Vec<PathBuf>, String> {
 }
 
 fn read_review(dir: &Path) -> Result<Option<TurnReview>, String> {
+    #[cfg(test)]
+    REVIEW_READ_DIRS.with(|dirs| dirs.borrow_mut().push(dir.to_path_buf()));
+
     match std::fs::read(dir.join("turn-review.json")) {
         Ok(bytes) => serde_json::from_slice(&bytes)
             .map(Some)
@@ -1995,6 +2166,42 @@ fn read_review(dir: &Path) -> Result<Option<TurnReview>, String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
     }
+}
+
+fn is_active_marker_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    !name.starts_with('.') && path.extension().and_then(|ext| ext.to_str()) == Some("json")
+}
+
+fn remove_file_if_exists(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn write_initialized_marker(path: &Path) -> Result<(), String> {
+    let parent = path.parent().ok_or("Invalid checkpoint metadata path")?;
+    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    let tmp = parent.join(format!("{ACTIVE_INITIALIZED_NAME}.{}.tmp", unique_id()));
+    let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    file.write_all(b"1\n").map_err(|e| e.to_string())?;
+    file.sync_all().map_err(|e| e.to_string())?;
+    drop(file);
+    if let Err(error) = std::fs::rename(&tmp, path) {
+        let _ = remove_file_if_exists(&tmp);
+        if !path.exists() {
+            return Err(error.to_string());
+        }
+    }
+    #[cfg(unix)]
+    std::fs::File::open(parent)
+        .and_then(|dir| dir.sync_all())
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 fn write_review(dir: &Path, review: &TurnReview) -> Result<(), String> {

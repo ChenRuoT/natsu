@@ -1748,3 +1748,310 @@ fn workspace_move_preserves_pending_reviews_and_isolates_undo() {
     assert!(reopened.status("chat", cwd).is_err());
     reopened.forget("chat").unwrap();
 }
+
+fn seed_completed_historical_sessions(store: &Store, repo: &Path, count: usize) {
+    let root = std::fs::canonicalize(repo).unwrap();
+    let cwd = path_to_js(&root);
+    let head = String::from_utf8(run_git(&root, &["rev-parse", "--verify", "HEAD"]).unwrap())
+        .unwrap()
+        .trim()
+        .to_string();
+    let review = TurnReview {
+        checkout: crate::git::inventory::checkout_identity(&root),
+        cwd: cwd.clone(),
+        repo: cwd,
+        active: None,
+        latest: Some(RecordedTurn {
+            id: "done".into(),
+            before: Some(head.clone()),
+            start: Some(head.clone()),
+            after: Some(head.clone()),
+            head: Some(head),
+            shared: false,
+            owner: None,
+            error: None,
+            dismissed: BTreeSet::new(),
+            edited: BTreeSet::new(),
+        }),
+    };
+    let bytes = serde_json::to_vec(&review).unwrap();
+    for i in 0..count {
+        let dir = store.session_dir(&format!("history-{i:04}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("turn-review.json"), &bytes).unwrap();
+    }
+}
+
+fn active_marker_files(store: &Store) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(store.active_dir()) else {
+        return Vec::new();
+    };
+    entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| is_active_marker_file(path))
+        .collect()
+}
+
+#[test]
+fn active_index_avoids_scanning_inactive_historical_sessions() {
+    let f = Fixture::new();
+    let other_repo = f.dir.join("other-repo");
+    std::fs::create_dir_all(&other_repo).unwrap();
+    run_git(&other_repo, &["init"]).unwrap();
+    run_git(&other_repo, &["config", "user.name", "Test"]).unwrap();
+    run_git(
+        &other_repo,
+        &["config", "user.email", "test@example.invalid"],
+    )
+    .unwrap();
+    std::fs::write(other_repo.join("x.txt"), "other\n").unwrap();
+    run_git(&other_repo, &["add", "."]).unwrap();
+    run_git(&other_repo, &["commit", "-m", "init"]).unwrap();
+
+    // Seed an active turn in a different repository and one completed turn in this repo.
+    f.store
+        .begin_turn("other-active", other_repo.to_str().unwrap(), "other-1")
+        .unwrap();
+    f.store.begin_turn("session", f.cwd(), "t1").unwrap();
+    f.write("a.txt", "turn 1\n");
+    f.store.finish_turn("session", f.cwd(), "t1").unwrap();
+
+    // Seed 600 completed historical sessions after the index is initialized.
+    seed_completed_historical_sessions(&f.store, &f.repo, 600);
+    assert!(f.store.active_initialized_path().exists());
+
+    let canonical_repo = std::fs::canonicalize(&f.repo).unwrap();
+    let session_dir = f.store.session_dir("session");
+    let other_dir = f.store.session_dir("other-active");
+    let is_history = |dir: &Path| {
+        dir.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("history-"))
+    };
+
+    // 1. active_turns reads 0 turn-review.json files when no overlapping turns are active.
+    let (active, reads) =
+        capture_review_reads(|| f.store.active_turns(&canonical_repo, "session").unwrap());
+    assert!(active.is_empty());
+    assert!(reads.is_empty(), "expected 0 review reads, got {reads:?}");
+
+    // 2. status only reads its own turn-review.json.
+    let (status, reads) = capture_review_reads(|| f.store.status("session", f.cwd()).unwrap());
+    assert_eq!(status.files.len(), 1);
+    assert!(status.files[0].undoable);
+    assert!(reads.iter().all(|dir| dir == &session_dir), "{reads:?}");
+    assert!(!reads.iter().any(|dir| is_history(dir) || dir == &other_dir));
+
+    // 3. begin_turn only reads its own turn-review.json (never historical or non-overlapping active).
+    let ((), reads) =
+        capture_review_reads(|| f.store.begin_turn("session", f.cwd(), "t2").unwrap());
+    assert!(reads.iter().all(|dir| dir == &session_dir), "{reads:?}");
+    f.write("a.txt", "turn 2\n");
+    f.store.finish_turn("session", f.cwd(), "t2").unwrap();
+
+    // 4. restore_before_turns only reads its own turn-review.json.
+    let ((), reads) = capture_review_reads(|| {
+        f.store
+            .restore_before_turns("session", f.cwd(), &ids(&["t2"]))
+            .unwrap();
+    });
+    assert!(reads.iter().all(|dir| dir == &session_dir), "{reads:?}");
+
+    // 5. With one overlapping active peer, active_turns reads only that peer's turn-review.json.
+    f.store.begin_turn("peer", f.cwd(), "p1").unwrap();
+    let peer_dir = f.store.session_dir("peer");
+    let (active, reads) =
+        capture_review_reads(|| f.store.active_turns(&canonical_repo, "session").unwrap());
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].0, peer_dir);
+    assert_eq!(reads, vec![peer_dir]);
+}
+
+#[test]
+fn begin_turn_queries_active_turns_once_with_pending_previous_turn() {
+    let f = Fixture::new();
+    f.store.begin_turn("session", f.cwd(), "t1").unwrap();
+    f.write("a.txt", "first turn\n");
+    f.store.finish_turn("session", f.cwd(), "t1").unwrap();
+
+    let ((), calls) =
+        count_active_turns_calls(|| f.store.begin_turn("session", f.cwd(), "t2").unwrap());
+    assert_eq!(calls, 1, "begin_turn should query active_turns only once");
+
+    f.write("a.txt", "second turn\n");
+    f.store.finish_turn("session", f.cwd(), "t2").unwrap();
+
+    let diff = f.store.file_diff("session", f.cwd(), "a.txt").unwrap();
+    assert_eq!(diff.original, "original\n");
+    assert_eq!(diff.current, "second turn\n");
+}
+
+#[test]
+fn legacy_store_bootstraps_active_index_on_first_query() {
+    let f = Fixture::new();
+    let secondary = f.dir.join("secondary");
+    let secondary_cwd = secondary.to_str().unwrap();
+    run_git(&f.repo, &["worktree", "add", "--detach", secondary_cwd]).unwrap();
+
+    seed_completed_historical_sessions(&f.store, &f.repo, 50);
+
+    // Active turn in primary checkout.
+    f.store.begin_turn("active-root", f.cwd(), "r1").unwrap();
+    // Multi-checkout session: completed in primary, active in secondary checkout.
+    f.store
+        .begin_turn("active-secondary", f.cwd(), "s1")
+        .unwrap();
+    f.store
+        .finish_turn("active-secondary", f.cwd(), "s1")
+        .unwrap();
+    f.store
+        .begin_turn("active-secondary", secondary_cwd, "s2")
+        .unwrap();
+    // Abandoned turn from an exited process.
+    f.store.begin_turn("abandoned", f.cwd(), "a1").unwrap();
+    let abandoned_dir = f.store.session_dir("abandoned");
+    let mut abandoned = read_review(&abandoned_dir).unwrap().unwrap();
+    abandoned
+        .active
+        .as_mut()
+        .unwrap()
+        .owner
+        .as_mut()
+        .unwrap()
+        .launch = "exited".into();
+    write_review(&abandoned_dir, &abandoned).unwrap();
+
+    // Remove .active/ completely to simulate an existing legacy store layout.
+    std::fs::remove_dir_all(f.store.active_dir()).unwrap();
+    assert!(!f.store.active_dir().exists());
+
+    let reopened = Store::new(f.dir.join("checkpoints"));
+    let canonical_repo = std::fs::canonicalize(&f.repo).unwrap();
+    let canonical_secondary = std::fs::canonicalize(&secondary).unwrap();
+
+    // First query bootstraps .active/ and creates .active/.initialized.
+    let active_primary = reopened.active_turns(&canonical_repo, "probe").unwrap();
+    assert!(reopened.active_initialized_path().exists());
+    assert_eq!(active_primary.len(), 1);
+    assert_eq!(active_primary[0].0, reopened.session_dir("active-root"));
+    assert_eq!(active_marker_files(&reopened).len(), 2);
+
+    // Subsequent queries (including after another Store::new reopen) use O(A) path only.
+    let reopened_again = Store::new(f.dir.join("checkpoints"));
+    let (active_sec, reads) = capture_review_reads(|| {
+        reopened_again
+            .active_turns(&canonical_secondary, "probe")
+            .unwrap()
+    });
+    assert_eq!(active_sec.len(), 1);
+    let expected_sec_dir = reopened_again
+        .review_dir("active-secondary", secondary_cwd)
+        .unwrap();
+    assert_eq!(active_sec[0].0, expected_sec_dir);
+    assert_eq!(reads, vec![expected_sec_dir]);
+}
+
+#[test]
+fn forget_removes_active_markers_for_session() {
+    let f = Fixture::new();
+    let secondary = f.dir.join("secondary");
+    let secondary_cwd = secondary.to_str().unwrap();
+    run_git(&f.repo, &["worktree", "add", "--detach", secondary_cwd]).unwrap();
+
+    f.store.begin_turn("doomed", f.cwd(), "d1").unwrap();
+    f.store.begin_turn("doomed", secondary_cwd, "d2").unwrap();
+    f.store.begin_turn("survivor", f.cwd(), "s1").unwrap();
+    assert_eq!(active_marker_files(&f.store).len(), 3);
+
+    f.store.forget("doomed").unwrap();
+    assert_eq!(active_marker_files(&f.store).len(), 1);
+
+    let canonical_repo = std::fs::canonicalize(&f.repo).unwrap();
+    let active = f.store.active_turns(&canonical_repo, "probe").unwrap();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].0, f.store.session_dir("survivor"));
+}
+
+#[test]
+fn stale_active_marker_from_exited_process_is_lazily_cleaned_up() {
+    let f = Fixture::new();
+    f.store.begin_turn("crashed", f.cwd(), "c1").unwrap();
+    let crashed_dir = f.store.session_dir("crashed");
+    let marker_path = f.store.active_marker_path("crashed", &crashed_dir);
+    assert!(marker_path.exists());
+
+    // Simulate a marker left behind by an exited process.
+    let mut marker: ActiveTurnMarker =
+        serde_json::from_slice(&std::fs::read(&marker_path).unwrap()).unwrap();
+    marker.owner.launch = "exited-launch".into();
+    write_json(&marker_path, &marker).unwrap();
+
+    let canonical_repo = std::fs::canonicalize(&f.repo).unwrap();
+    let (active, reads) =
+        capture_review_reads(|| f.store.active_turns(&canonical_repo, "probe").unwrap());
+    assert!(active.is_empty());
+    assert!(
+        reads.is_empty(),
+        "stale marker should be discarded before reading turn-review.json"
+    );
+    assert!(
+        !marker_path.exists(),
+        "stale marker should be lazily removed from .active/"
+    );
+}
+
+#[test]
+#[ignore = "manual timing comparison of active_turns with 1000 historical sessions"]
+fn benchmark_active_turns_with_1000_historical_sessions() {
+    let f = Fixture::new();
+    f.store.begin_turn("session", f.cwd(), "t0").unwrap();
+    f.write("a.txt", "pending edit\n");
+    f.store.finish_turn("session", f.cwd(), "t0").unwrap();
+    seed_completed_historical_sessions(&f.store, &f.repo, 1000);
+
+    let canonical_repo = std::fs::canonicalize(&f.repo).unwrap();
+
+    // Baseline: full-directory scan of all 1000 historical sessions (legacy behavior).
+    let full_scan_start = std::time::Instant::now();
+    let mut full_scan_reads = 0usize;
+    for entry in std::fs::read_dir(&f.store.root).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_name() == ACTIVE_DIR_NAME || entry.file_name() == "session" {
+            continue;
+        }
+        for dir in review_dirs(entry.path()).unwrap() {
+            if read_review(&dir).unwrap().is_some() {
+                full_scan_reads += 1;
+            }
+        }
+    }
+    let full_scan_ms = full_scan_start.elapsed().as_secs_f64() * 1000.0;
+
+    // Optimized: .active/ index lookup.
+    let active_start = std::time::Instant::now();
+    let (active, active_reads) =
+        capture_review_reads(|| f.store.active_turns(&canonical_repo, "session").unwrap());
+    let active_ms = active_start.elapsed().as_secs_f64() * 1000.0;
+    assert!(active.is_empty());
+
+    let status_start = std::time::Instant::now();
+    let (status, status_reads) =
+        capture_review_reads(|| f.store.status("session", f.cwd()).unwrap());
+    let status_ms = status_start.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(status.files.len(), 1);
+
+    let begin_start = std::time::Instant::now();
+    let (((), begin_active_calls), begin_reads) = capture_review_reads(|| {
+        count_active_turns_calls(|| f.store.begin_turn("session", f.cwd(), "t1").unwrap())
+    });
+    let begin_ms = begin_start.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(begin_active_calls, 1);
+
+    eprintln!(
+        "1000-history-sessions benchmark: legacy_full_scan={full_scan_ms:.2}ms ({full_scan_reads} reviews), active_turns={active_ms:.2}ms ({} reviews), status={status_ms:.2}ms ({} reviews), begin_turn={begin_ms:.2}ms ({} reviews, {begin_active_calls} active_turns call)",
+        active_reads.len(),
+        status_reads.len(),
+        begin_reads.len()
+    );
+}
