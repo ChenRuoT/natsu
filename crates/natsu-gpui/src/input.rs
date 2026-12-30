@@ -517,14 +517,14 @@ impl Input {
             cx.notify();
         }
     }
+    pub(crate) fn set_alternate_submit(&mut self, value: bool) {
+        self.alternate_submit = value;
+    }
     pub(crate) fn set_secondary_submit(&mut self, value: bool) {
         self.secondary_submit = value;
     }
     pub(crate) fn secondary_submit(&self) -> bool {
         self.secondary_submit
-    }
-    pub(crate) fn set_alternate_submit(&mut self, value: bool) {
-        self.alternate_submit = value;
     }
     pub(crate) fn set_read_only(&mut self, value: bool) {
         self.read_only = value;
