@@ -73,21 +73,7 @@ enum View {
     Projects,
 }
 
-/// Display-only error translation for Antigravity quota failures (mirrors `usage_footer`).
-fn error_text(message: &str) -> String {
-    use natsu_core::usage::antigravity as agy;
-    match message {
-        agy::CLI_UNAVAILABLE => tr("Install or update the Antigravity CLI, then refresh."),
-        agy::SIGN_IN_REQUIRED => tr("Run agy acp --login in your terminal, then refresh."),
-        agy::TIMED_OUT => {
-            tr("Quota check timed out. Check your sign-in with agy acp --login and try again.")
-        }
-        agy::UNAVAILABLE => tr("The CLI did not report quota for this account."),
-        agy::ERROR => tr("Could not check Antigravity quota. Try refreshing."),
-        _ => return message.to_owned(),
-    }
-    .to_owned()
-}
+use crate::accounts::error_text;
 
 #[derive(Clone)]
 struct AccountEntry {
@@ -220,6 +206,8 @@ pub(crate) struct PlanLimits {
     _clock: Task<()>,
     _accounts_obs: Option<Subscription>,
     #[cfg(test)]
+    test_now_ms: Option<i64>,
+    #[cfg(test)]
     collect_entries_count: Cell<usize>,
     #[cfg(test)]
     trend_build_count: usize,
@@ -293,6 +281,8 @@ impl PlanLimits {
             frame: AnchorSlot::default(),
             _clock: clock,
             _accounts_obs: accounts_obs,
+            #[cfg(test)]
+            test_now_ms: None,
             #[cfg(test)]
             collect_entries_count: Cell::new(0),
             #[cfg(test)]
@@ -894,6 +884,8 @@ impl PlanLimits {
 impl Render for PlanLimits {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = usage::now_ms();
+        #[cfg(test)]
+        let now = self.test_now_ms.unwrap_or(now);
         let now_bucket = now / 30_000;
         // Names, window titles and account states are cached translated.
         let locale = locale();

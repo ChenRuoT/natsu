@@ -25,6 +25,7 @@ mod edit;
 mod shared;
 mod side_threads;
 mod teams;
+pub(crate) use teams::HARNESS_PROVIDER_SESSION_INDEX;
 pub use teams::{validate_id as validate_team_id, MAX_SWARM_STATE};
 mod thread_files;
 mod usage_turns;
@@ -1327,14 +1328,124 @@ impl Store {
         path: &str,
         main: &str,
     ) -> Result<Vec<(Session, crate::agent::Settings)>, String> {
+        let candidates = self.worktree_removal_candidates(path)?;
+        self.detach_worktree_candidates(candidates, path, main)
+    }
+
+    pub(super) fn worktree_removal_candidates(
+        &self,
+        path: &str,
+    ) -> Result<Vec<WorktreeRemovalCandidate>, String> {
         if self.shared.is_some() {
-            return self.shared_detach_worktree(path, main);
+            return self.shared_worktree_removal_candidates(path);
         }
 
-        let sessions = self.sessions()?;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT s.id, s.cwd,
+                    CASE WHEN json_valid(a.value) AND json_type(a.value, '$.worktree_cwd')='text'
+                         THEN json_extract(a.value, '$.worktree_cwd') END
+                 FROM native_sessions s
+                 LEFT JOIN native_settings a ON a.key = 'agent:' || s.id
+                 WHERE NOT EXISTS(SELECT 1 FROM native_settings WHERE key = 'inbox-ask:' || s.id)
+                   AND NOT (json_valid(a.value) AND COALESCE(json_extract(a.value, '$.worktree_removed'), 0) != 0)
+                 ORDER BY s.updated_at DESC, s.id DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut matched_ids = Vec::new();
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (id, cwd, worktree_cwd) = row.map_err(|e| e.to_string())?;
+            let execution = removal_execution_path(worktree_cwd.as_deref(), &cwd);
+            if crate::files::is_equal_or_inside(execution, path) {
+                matched_ids.push(id);
+            }
+        }
+        drop(stmt);
+        if matched_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut detail_stmt = self
+            .conn
+            .prepare(
+                "SELECT s.id, s.title, s.provider, s.cwd, s.provider_id,
+                    (EXISTS(SELECT 1 FROM native_rows WHERE session_id=s.id)
+                     OR EXISTS(SELECT 1 FROM native_settings WHERE key='follow-up:'||s.id AND json_valid(value) AND (json_type(value,'$.draft')='object' OR json_array_length(value,'$.messages')>0))),
+                    s.updated_at, s.archived, s.pinned, s.work_item, a.value
+                 FROM native_sessions s
+                 LEFT JOIN native_settings a ON a.key = 'agent:' || s.id
+                 WHERE s.id = ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut candidates = Vec::with_capacity(matched_ids.len());
+        for id in matched_ids {
+            use rusqlite::OptionalExtension;
+            let row = detail_stmt
+                .query_row([id], |r| {
+                    Ok((
+                        Session {
+                            id: r.get(0)?,
+                            title: r.get(1)?,
+                            provider: r.get(2)?,
+                            cwd: r.get(3)?,
+                            provider_id: r.get(4)?,
+                            has_messages: r.get(5)?,
+                            updated_at: r.get::<_, i64>(6)?.max(0) as u64,
+                            archived: r.get(7)?,
+                            pinned: r.get(8)?,
+                            work_item: r
+                                .get::<_, Option<String>>(9)?
+                                .and_then(|text| serde_json::from_str(&text).ok()),
+                        },
+                        r.get::<_, Option<String>>(10)?,
+                    ))
+                })
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some((session, native_settings_raw)) = row {
+                candidates.push(WorktreeRemovalCandidate {
+                    session,
+                    persisted_id: None,
+                    in_memory_new_chat: false,
+                    native_settings_raw,
+                });
+            }
+        }
+        Ok(candidates)
+    }
+
+    pub(super) fn detach_worktree_candidates(
+        &self,
+        candidates: Vec<WorktreeRemovalCandidate>,
+        path: &str,
+        main: &str,
+    ) -> Result<Vec<(Session, crate::agent::Settings)>, String> {
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        if self.shared.is_some() {
+            return self.shared_detach_worktree_candidates(candidates, path, main);
+        }
+
         let mut changed = Vec::new();
-        for mut session in sessions {
-            let mut settings = self.agent_settings(session.id)?.unwrap_or_default();
+        for candidate in candidates {
+            let mut session = candidate.session;
+            let mut settings: crate::agent::Settings = candidate
+                .native_settings_raw
+                .as_deref()
+                .map(|raw| serde_json::from_str(raw).map_err(|e| e.to_string()))
+                .transpose()?
+                .unwrap_or_default();
             // Detached by an earlier removal of a worktree at the same path:
             // it lives on the main copy now (Tauri's `worktree_removed = 0`).
             if settings.worktree_removed {
@@ -1354,6 +1465,9 @@ impl Store {
             }
             session.provider_id = None;
             changed.push((session, settings));
+        }
+        if changed.is_empty() {
+            return Ok(changed);
         }
         // A savepoint, so a removal journal can hold the detach in its own
         // transaction (`begin_worktree_removal`).
@@ -1454,15 +1568,22 @@ impl Store {
     }
 }
 
+pub(super) struct WorktreeRemovalCandidate {
+    pub(super) session: Session,
+    pub(super) persisted_id: Option<String>,
+    pub(super) in_memory_new_chat: bool,
+    pub(super) native_settings_raw: Option<String>,
+}
+
 /// The folder a session runs in, as a worktree removal matches it: its
 /// worktree, or its cwd when it has none (Tauri's
 /// `COALESCE(NULLIF(worktree_cwd, ''), cwd)`).
+pub(super) fn removal_execution_path<'a>(worktree_cwd: Option<&'a str>, cwd: &'a str) -> &'a str {
+    worktree_cwd.filter(|cwd| !cwd.is_empty()).unwrap_or(cwd)
+}
+
 fn removal_execution<'a>(settings: &'a crate::agent::Settings, session: &'a Session) -> &'a str {
-    settings
-        .worktree_cwd
-        .as_deref()
-        .filter(|cwd| !cwd.is_empty())
-        .unwrap_or(&session.cwd)
+    removal_execution_path(settings.worktree_cwd.as_deref(), &session.cwd)
 }
 
 #[cfg(test)]

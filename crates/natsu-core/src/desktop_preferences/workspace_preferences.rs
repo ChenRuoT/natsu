@@ -181,6 +181,13 @@ impl DesktopPreferences {
                     .unwrap_or("system"),
                 "system",
             ),
+            (
+                "composer_send_shortcut",
+                self.get("natsu.composerSendShortcut")
+                    .filter(|value| ["enter", "cmd_enter"].contains(value))
+                    .unwrap_or("enter"),
+                "enter",
+            ),
         ] {
             let imported_without_field = baseline.is_object() && baseline.get(field).is_none();
             if imported_without_field
@@ -982,5 +989,27 @@ mod tests {
         let mut isolated = json!({"classic_layout":false});
         DesktopPreferences::default().apply_workspace(&mut isolated);
         assert_eq!(isolated["classic_layout"], false);
+    }
+
+    #[test]
+    fn composer_send_shortcut_keeps_native_choice_when_desktop_lacks_field() {
+        let desktop = source(&[]);
+        let mut workspace = json!({
+            "preferences": {
+                "composer_send_shortcut": "cmd_enter"
+            },
+            "desktop_project_preferences": {
+                "theme": "dark"
+            }
+        });
+        desktop.apply_workspace(&mut workspace);
+        assert_eq!(
+            workspace["preferences"]["composer_send_shortcut"],
+            "cmd_enter"
+        );
+        assert_eq!(
+            workspace["desktop_project_preferences"]["composer_send_shortcut"],
+            "enter"
+        );
     }
 }

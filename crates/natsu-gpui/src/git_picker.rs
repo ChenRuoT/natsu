@@ -6,7 +6,8 @@ use gpui::{
 };
 use natsu_core::git::{self, Snapshot};
 use natsu_core::i18n::{tr, tr_fmt};
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Mode {
@@ -26,12 +27,32 @@ pub(crate) struct GitPicker {
     mode: Mode,
     selected: Option<String>,
     state: Option<Snapshot>,
+    current_worktrees: HashSet<String>,
+    canonical_resolved: bool,
     search: Entity<input::Input>,
     active: usize,
     busy: bool,
     existing_only: bool,
     error: Option<String>,
     _changed: Subscription,
+}
+
+fn resolve_current_worktrees(cwd: &Path, worktrees: &[git::Worktree]) -> HashSet<String> {
+    if worktrees.is_empty() {
+        return HashSet::new();
+    }
+    let Ok(canonical_cwd) = std::fs::canonicalize(cwd) else {
+        return HashSet::new();
+    };
+    worktrees
+        .iter()
+        .filter(|tree| {
+            std::fs::canonicalize(&tree.path)
+                .ok()
+                .is_some_and(|path| path == canonical_cwd)
+        })
+        .map(|tree| tree.path.clone())
+        .collect()
 }
 #[derive(Clone)]
 enum Choice {
@@ -68,17 +89,32 @@ impl GitPicker {
             cx.notify();
         });
         let state = crate::git_cache::get(&cwd.to_string_lossy());
+        let cached_worktrees = state.as_ref().map(|state| state.worktrees.clone());
         let load_cwd = cwd.clone();
-        let work = cx
-            .background_executor()
-            .spawn(async move { crate::git_cache::load(&load_cwd) });
+        let work = cx.background_executor().spawn(async move {
+            match crate::git_cache::load(&load_cwd) {
+                Ok(state) => {
+                    let current_worktrees = resolve_current_worktrees(&load_cwd, &state.worktrees);
+                    (Ok(state), current_worktrees)
+                }
+                Err(error) => {
+                    let current_worktrees = cached_worktrees
+                        .as_deref()
+                        .map(|worktrees| resolve_current_worktrees(&load_cwd, worktrees))
+                        .unwrap_or_default();
+                    (Err(error), current_worktrees)
+                }
+            }
+        });
         cx.spawn(async move |this, cx| {
-            let result = work.await;
+            let (result, current_worktrees) = work.await;
             let _ = this.update(cx, |this, cx| {
                 match result {
                     Ok(state) => this.state = Some(state),
                     Err(error) => this.error = Some(error),
                 }
+                this.current_worktrees = current_worktrees;
+                this.canonical_resolved = true;
                 cx.notify();
             });
         })
@@ -88,6 +124,8 @@ impl GitPicker {
             mode,
             selected,
             state,
+            current_worktrees: HashSet::new(),
+            canonical_resolved: false,
             search,
             active: 0,
             busy: false,
@@ -107,6 +145,18 @@ impl GitPicker {
     pub(crate) fn existing_worktrees(mut self) -> Self {
         self.existing_only = true;
         self
+    }
+    fn is_worktree_selected(&self, tree: &git::Worktree) -> bool {
+        if self.existing_only {
+            self.selected.as_deref().is_some_and(|path| {
+                natsu_core::files::path_key(path) == natsu_core::files::path_key(&tree.path)
+            })
+        } else if self.canonical_resolved {
+            self.current_worktrees.contains(&tree.path)
+        } else {
+            natsu_core::files::path_key(&self.cwd.to_string_lossy())
+                == natsu_core::files::path_key(&tree.path)
+        }
     }
     fn choices(&self, cx: &gpui::App) -> Vec<Choice> {
         let query = self.search.read(cx).content.trim().to_owned();
@@ -247,16 +297,7 @@ impl gpui::Render for GitPicker {
                         "plus",
                     ),
                     Choice::Worktree(tree) => {
-                        let selected = if self.existing_only {
-                            self.selected.as_deref().is_some_and(|path| {
-                                natsu_core::files::path_key(path)
-                                    == natsu_core::files::path_key(&tree.path)
-                            })
-                        } else {
-                            std::fs::canonicalize(&tree.path).ok().is_some_and(|path| {
-                                Some(path) == std::fs::canonicalize(&self.cwd).ok()
-                            })
-                        };
+                        let selected = self.is_worktree_selected(&tree);
                         (
                             tree.branch.unwrap_or_else(|| {
                                 tr_fmt(
@@ -507,5 +548,217 @@ mod tests {
             });
         }
         assert!(crate::git_cache::get(cwd).is_some());
+    }
+
+    fn temp_test_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "natsu-git-picker-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn resolve_current_worktrees_handles_missing_and_real_paths() {
+        let root = temp_test_dir("missing-and-real");
+        let real_wt = root.join("real");
+        let other_wt = root.join("other");
+        let missing_wt = root.join("missing");
+        std::fs::create_dir_all(&real_wt).unwrap();
+        std::fs::create_dir_all(&other_wt).unwrap();
+
+        let worktrees = vec![
+            git::Worktree {
+                path: real_wt.to_string_lossy().into_owned(),
+                branch: Some("main".into()),
+                main: true,
+                ..Default::default()
+            },
+            git::Worktree {
+                path: other_wt.to_string_lossy().into_owned(),
+                branch: Some("feature".into()),
+                ..Default::default()
+            },
+            git::Worktree {
+                path: missing_wt.to_string_lossy().into_owned(),
+                branch: Some("gone".into()),
+                missing: true,
+                ..Default::default()
+            },
+        ];
+
+        let missing_cwd = root.join("deleted-cwd");
+        assert!(resolve_current_worktrees(&missing_cwd, &worktrees).is_empty());
+
+        let resolved = resolve_current_worktrees(&real_wt, &worktrees);
+        assert_eq!(resolved.len(), 1);
+        assert!(resolved.contains(&real_wt.to_string_lossy().into_owned()));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_current_worktrees_matches_symlinked_cwd() {
+        let root = temp_test_dir("symlink-helper");
+        let real_wt = root.join("real");
+        let other_wt = root.join("other");
+        let link_cwd = root.join("link");
+        std::fs::create_dir_all(&real_wt).unwrap();
+        std::fs::create_dir_all(&other_wt).unwrap();
+        std::os::unix::fs::symlink(&real_wt, &link_cwd).unwrap();
+
+        let worktrees = vec![
+            git::Worktree {
+                path: real_wt.to_string_lossy().into_owned(),
+                branch: Some("main".into()),
+                main: true,
+                ..Default::default()
+            },
+            git::Worktree {
+                path: other_wt.to_string_lossy().into_owned(),
+                branch: Some("feature".into()),
+                ..Default::default()
+            },
+        ];
+
+        let resolved = resolve_current_worktrees(&link_cwd, &worktrees);
+        assert_eq!(resolved.len(), 1);
+        assert!(resolved.contains(&real_wt.to_string_lossy().into_owned()));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[gpui::test]
+    fn worktree_picker_precomputes_canonical_selection_and_handles_refresh_failure(
+        cx: &mut TestAppContext,
+    ) {
+        let root = temp_test_dir("picker-refresh-fallback");
+        let real_wt = root.join("real");
+        let other_wt = root.join("other");
+        let missing_wt = root.join("missing");
+        std::fs::create_dir_all(&real_wt).unwrap();
+        std::fs::create_dir_all(&other_wt).unwrap();
+
+        #[cfg(unix)]
+        let cwd = {
+            let link = root.join("link");
+            std::os::unix::fs::symlink(&real_wt, &link).unwrap();
+            link
+        };
+        #[cfg(not(unix))]
+        let cwd = real_wt.clone();
+
+        let real_tree = git::Worktree {
+            path: real_wt.to_string_lossy().into_owned(),
+            branch: Some("main".into()),
+            main: true,
+            ..Default::default()
+        };
+        let other_tree = git::Worktree {
+            path: other_wt.to_string_lossy().into_owned(),
+            branch: Some("feature".into()),
+            ..Default::default()
+        };
+        let missing_tree = git::Worktree {
+            path: missing_wt.to_string_lossy().into_owned(),
+            branch: Some("gone".into()),
+            missing: true,
+            ..Default::default()
+        };
+
+        let cwd_str = cwd.to_string_lossy().into_owned();
+        crate::git_cache::remember(
+            &cwd_str,
+            &Snapshot {
+                current: Some("main".into()),
+                worktrees: vec![real_tree.clone(), other_tree.clone(), missing_tree.clone()],
+                ..Default::default()
+            },
+        );
+
+        let window = cx.add_window(|_, cx| GitPicker::new(cwd.clone(), Mode::Worktree, None, cx));
+        let picker = window.root(cx).unwrap();
+
+        picker.read_with(cx, |view, _| {
+            assert!(!view.existing_only);
+            assert!(!view.canonical_resolved);
+            assert!(view.current_worktrees.is_empty());
+            #[cfg(unix)]
+            assert!(
+                !view.is_worktree_selected(&real_tree),
+                "symlink cwd falls back to pure in-memory path_key before background resolution"
+            );
+            #[cfg(not(unix))]
+            assert!(view.is_worktree_selected(&real_tree));
+            assert!(!view.is_worktree_selected(&other_tree));
+        });
+
+        let visual = gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        picker.read_with(&visual, |view, _| {
+            assert!(
+                view.error.is_some(),
+                "non-git temp dir triggers refresh failure"
+            );
+            assert!(view.canonical_resolved);
+            assert!(view.current_worktrees.contains(&real_tree.path));
+            assert!(!view.current_worktrees.contains(&other_tree.path));
+            assert!(!view.current_worktrees.contains(&missing_tree.path));
+            assert!(view.is_worktree_selected(&real_tree));
+            assert!(!view.is_worktree_selected(&other_tree));
+            assert!(!view.is_worktree_selected(&missing_tree));
+        });
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[gpui::test]
+    fn worktree_picker_degrades_safely_when_cwd_is_missing(cx: &mut TestAppContext) {
+        let cwd = "/nonexistent/natsu-missing-worktree-picker";
+        let tree = git::Worktree {
+            path: cwd.into(),
+            branch: Some("main".into()),
+            main: true,
+            ..Default::default()
+        };
+        crate::git_cache::remember(
+            cwd,
+            &Snapshot {
+                current: Some("main".into()),
+                worktrees: vec![tree.clone()],
+                ..Default::default()
+            },
+        );
+
+        let window = cx.add_window(|_, cx| GitPicker::new(cwd.into(), Mode::Worktree, None, cx));
+        let picker = window.root(cx).unwrap();
+
+        picker.read_with(cx, |view, _| {
+            assert!(!view.canonical_resolved);
+            assert!(
+                view.is_worktree_selected(&tree),
+                "first frame uses pure in-memory path_key before canonical resolution"
+            );
+        });
+
+        let visual = gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        picker.read_with(&visual, |view, _| {
+            assert!(view.error.is_some());
+            assert!(view.canonical_resolved);
+            assert!(view.current_worktrees.is_empty());
+            assert!(
+                !view.is_worktree_selected(&tree),
+                "missing cwd resolves to unselected without panicking"
+            );
+        });
     }
 }

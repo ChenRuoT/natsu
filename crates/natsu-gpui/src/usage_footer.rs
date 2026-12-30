@@ -26,24 +26,7 @@ pub(crate) fn bind(cx: &mut App) {
     ]);
 }
 
-use crate::accounts::{Cached as CachedUsage, Key};
-
-/// natsu-core reports fetch failures in English; translate the ones the
-/// Antigravity quota check sends.
-fn error_text(message: &str) -> String {
-    use natsu_core::usage::antigravity as agy;
-    match message {
-        agy::CLI_UNAVAILABLE => tr("Install or update the Antigravity CLI, then refresh."),
-        agy::SIGN_IN_REQUIRED => tr("Run agy acp --login in your terminal, then refresh."),
-        agy::TIMED_OUT => {
-            tr("Quota check timed out. Check your sign-in with agy acp --login and try again.")
-        }
-        agy::UNAVAILABLE => tr("The CLI did not report quota for this account."),
-        agy::ERROR => tr("Could not check Antigravity quota. Try refreshing."),
-        _ => return message.to_owned(),
-    }
-    .to_owned()
-}
+use crate::accounts::{Cached as CachedUsage, Key, account_label, error_text};
 
 fn index(kind: Kind) -> usize {
     match kind {
@@ -972,7 +955,7 @@ impl UsageFooter {
                                         .min_w_0()
                                         .truncate()
                                         .font_weight(FontWeight::MEDIUM)
-                                        .child(account.label.clone()),
+                                        .child(account_label(&account)),
                                 )
                                 .child(
                                     crate::accounts::ui::status_label(&status).text_size(px(10.)),

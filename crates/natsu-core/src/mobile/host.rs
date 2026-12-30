@@ -27,6 +27,7 @@ pub const APP_METHODS: &[&str] = &[
     "accounts.usage",
     "session.configure",
     "project.changes",
+    "project.fileDiff",
     "project.worktrees",
     "project.files",
     "project.file",

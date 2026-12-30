@@ -21,6 +21,30 @@ export const feedSecrets = [
 export const passwordSecret = "NATSU_UPDATER_PRIVATE_KEY_PASSWORD";
 
 const tagPrefix = "native-v";
+export const releaseModes = ["dry_run", "draft_only", "publish"];
+const maxWindowsVersionPart = 65535;
+
+export function parseReleaseMode(value) {
+  const mode = value === undefined ? "publish" : value;
+  if (!releaseModes.includes(mode))
+    throw new Error(
+      `Expected NATSU_RELEASE_MODE to be one of ${releaseModes.join(", ")}, got '${mode}'`,
+    );
+  return mode;
+}
+
+export function dryRunVersion(runNumber) {
+  const raw = String(runNumber ?? "").trim();
+  let sequence = 0;
+  if (/^\d+$/.test(raw)) {
+    const parsed = Number(raw);
+    sequence =
+      parsed > maxWindowsVersionPart
+        ? ((parsed - 1) % maxWindowsVersionPart) + 1
+        : parsed;
+  }
+  return releaseVersion(`0.0.0-preview.${sequence}`).version;
+}
 
 // The workflow passes only whether a secret is set (HAS_<name>), never its
 // value, so nothing here can print one.
@@ -80,6 +104,20 @@ export function releaseState(tag, env, gh = runGh) {
 }
 
 export function preflight(env, gh = runGh) {
+  const mode = parseReleaseMode(env.NATSU_RELEASE_MODE);
+  if (mode === "dry_run") {
+    const version = dryRunVersion(env.GITHUB_RUN_NUMBER);
+    return {
+      mode,
+      version,
+      feed: {
+        enabled: false,
+        annotation:
+          "::notice::Dry-run mode; skipping update feed signing, GitHub release writes, and R2 uploads.",
+      },
+      state: "skipped",
+    };
+  }
   const tag = env.GITHUB_REF_NAME ?? "";
   if (env.GITHUB_REF_TYPE !== "tag" || !tag.startsWith(tagPrefix))
     throw new Error(
@@ -90,7 +128,7 @@ export function preflight(env, gh = runGh) {
   const state = releaseState(tag, env, gh);
   if (state === "published")
     throw new Error("Published releases are immutable. Use a new tag.");
-  return { version, feed, state };
+  return { mode, version, feed, state };
 }
 
 if (
@@ -98,17 +136,23 @@ if (
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
   try {
-    const { version, feed, state } = preflight(process.env);
+    const { mode, version, feed, state } = preflight(process.env);
     if (feed.annotation) console.log(feed.annotation);
-    // The job's read-only token does not see drafts; publish looks again.
-    console.log(
-      state === "draft"
-        ? `The draft release for ${version} will be completed.`
-        : `No published release for ${version}. A draft, if there is one, is not visible to this job.`,
-    );
+    if (mode === "dry_run") {
+      console.log(
+        `Dry-run packaging for ${version} from ${process.env.GITHUB_REF_TYPE ?? "ref"} '${process.env.GITHUB_REF_NAME ?? ""}'.`,
+      );
+    } else {
+      // The job's read-only token does not see drafts; publish looks again.
+      console.log(
+        state === "draft"
+          ? `The draft release for ${version} will be completed (${mode}).`
+          : `No published release for ${version} (${mode}). A draft, if there is one, is not visible to this job.`,
+      );
+    }
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `version=${version}\nfeed_enabled=${feed.enabled}\n`,
+      `version=${version}\nfeed_enabled=${feed.enabled}\nrelease_mode=${mode}\n`,
     );
   } catch (error) {
     // One line, so the whole message is part of the annotation.

@@ -254,71 +254,182 @@ fn pick_openable(files: &[ProjectFile], hint: &str) -> Option<String> {
 // ---------------------------------------------------------------------------
 // Changes and Git
 
-/// The uncommitted changes in a working copy, each with its unified diff and
-/// syntax colours while a budget lasts. Echoes the worktree, so the phone can
-/// tell these are the changes it asked for.
-pub(crate) fn changes(root: &Path, worktree_echo: Option<&str>) -> Result<Value, String> {
+/// Maximum combined bytes for a single on-demand file diff reply.
+const DIFF_BYTES: usize = 1_000_000;
+
+fn changes_revision(branch: &str, worktree_echo: Option<&str>, files: &[Value]) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mix = |hash: &mut u64, bytes: &[u8]| {
+        for &byte in bytes {
+            *hash ^= u64::from(byte);
+            *hash = hash.wrapping_mul(0x100000001b3);
+        }
+    };
+    mix(&mut hash, branch.as_bytes());
+    mix(&mut hash, b"\0");
+    mix(&mut hash, worktree_echo.unwrap_or_default().as_bytes());
+    for entry in files {
+        mix(&mut hash, b"\0");
+        mix(
+            &mut hash,
+            entry["relative"].as_str().unwrap_or_default().as_bytes(),
+        );
+        mix(&mut hash, b"\x1f");
+        mix(
+            &mut hash,
+            entry["status"].as_str().unwrap_or_default().as_bytes(),
+        );
+        mix(&mut hash, b"\x1f");
+        let meta = format!(
+            "{}:{}:{}:{}:{}",
+            entry["additions"].as_u64().unwrap_or(0),
+            entry["deletions"].as_u64().unwrap_or(0),
+            u8::from(entry["staged"].as_bool().unwrap_or(false)),
+            u8::from(entry["unstaged"].as_bool().unwrap_or(false)),
+            u8::from(entry["hasDiff"].as_bool().unwrap_or(false)),
+        );
+        mix(&mut hash, meta.as_bytes());
+    }
+    format!("{hash:016x}")
+}
+
+/// Only phones supporting project.fileDiff can omit inline lines.
+/// Echoes the worktree, so the phone can tell these are the changes it asked for.
+pub(crate) fn changes(
+    root: &Path,
+    worktree_echo: Option<&str>,
+    on_demand: bool,
+) -> Result<Value, String> {
     let index = scm::diff_files(root)?;
-    let mut budget: usize = 1_000_000;
-    let mut files = Vec::new();
-    for file in &index.files {
-        let mut lines: Vec<Value> = Vec::new();
-        let mut palette = None;
-        if budget > 0 && files.len() < 30 {
-            let diff = scm::file_diff(root, &file.relative, !file.unstaged).ok();
-            if let Some(diff) = diff.filter(|diff| {
-                !diff.binary
-                    && !diff.too_large
-                    && diff.original.len() + diff.current.len() <= budget
-            }) {
-                budget -= diff.original.len() + diff.current.len();
-                let unified =
-                    diff::build_unified_file(&diff.original, &diff.current, diff::CONTEXT_DEFAULT);
-                // Its syntax colours too; the diff is still worth sending without them.
-                let highlighted = highlight_diff(
-                    &file.relative,
-                    &diff.original,
-                    &diff.current,
-                    &unified.lines,
-                );
-                let runs = match highlighted {
-                    Some((colors, runs)) => {
-                        palette = Some(colors);
-                        runs
-                    }
-                    None => vec![None; unified.lines.len()],
-                };
-                lines = unified
-                    .lines
-                    .iter()
-                    .zip(runs)
-                    .map(|(line, runs)| diff_line_json(line, runs))
-                    .collect();
+    let branch = index.branch.unwrap_or_default();
+    let mut files: Vec<Value> = index
+        .files
+        .iter()
+        .map(|file| {
+            let status = match file.status.as_str() {
+                "added" | "deleted" | "untracked" => file.status.as_str(),
+                _ => "modified",
+            };
+            let mut entry = json!({
+                "relative": file.relative,
+                "status": status,
+                "additions": file.additions,
+                "deletions": file.deletions,
+                "staged": file.staged,
+                "unstaged": file.unstaged,
+            });
+            if on_demand {
+                entry["hasDiff"] = json!(status != "deleted");
+            }
+            entry
+        })
+        .collect();
+    let mut reply = json!({ "branch": branch });
+    if on_demand {
+        reply["revision"] = json!(changes_revision(&branch, worktree_echo, &files));
+    } else {
+        // Old phones always inspect lines.length, including for skipped files.
+        let mut budget = DIFF_BYTES;
+        for (i, (entry, file)) in files.iter_mut().zip(&index.files).enumerate() {
+            entry["lines"] = json!([]);
+            if i >= 30 || budget == 0 {
+                continue;
+            }
+            if let Ok(diff) = scm::file_diff(root, &file.relative, !file.unstaged) {
+                let size = diff.original.len() + diff.current.len();
+                if !diff.binary && !diff.too_large && size <= budget {
+                    budget -= size;
+                    add_diff_lines(entry, &diff);
+                }
             }
         }
-        let status = match file.status.as_str() {
-            "added" | "deleted" | "untracked" => file.status.as_str(),
-            _ => "modified",
-        };
-        let mut entry = json!({
-            "relative": file.relative,
-            "status": status,
-            "additions": file.additions,
-            "deletions": file.deletions,
-            "staged": file.staged,
-            "unstaged": file.unstaged,
-            "lines": lines,
-        });
-        if let Some(palette) = palette {
-            entry["palette"] = json!(palette);
-        }
-        files.push(entry);
     }
-    let mut reply = json!({ "branch": index.branch.unwrap_or_default(), "files": files });
+    reply["files"] = Value::Array(files);
     if let Some(worktree) = worktree_echo {
         reply["worktreePath"] = json!(worktree);
     }
     Ok(reply)
+}
+
+/// One changed file's unified diff and syntax colours, computed on demand.
+pub(crate) fn file_diff(
+    root: &Path,
+    relative: &str,
+    staged: Option<bool>,
+) -> Result<Value, String> {
+    let relative = relative.trim();
+    if relative.is_empty()
+        || relative
+            .replace('\\', "/")
+            .split('/')
+            .any(|part| part.eq_ignore_ascii_case(".git"))
+    {
+        return Err("Invalid path".into());
+    }
+    if std::fs::symlink_metadata(root.join(relative)).is_ok() {
+        inside_root(root, relative)?;
+    }
+    let use_staged =
+        staged.unwrap_or_else(|| scm::editor_staged_only(root, relative).unwrap_or(false));
+    let diff = scm::file_diff(root, relative, use_staged)?;
+    let status = match diff.status.as_str() {
+        "added" | "deleted" | "untracked" => diff.status.as_str(),
+        _ => "modified",
+    };
+    if diff.binary {
+        return Ok(json!({
+            "relative": diff.relative,
+            "status": status,
+            "binary": true,
+            "tooLarge": false,
+            "lines": [],
+        }));
+    }
+    if diff.too_large || diff.original.len() + diff.current.len() > DIFF_BYTES {
+        return Ok(json!({
+            "relative": diff.relative,
+            "status": status,
+            "binary": false,
+            "tooLarge": true,
+            "lines": [],
+        }));
+    }
+    let mut reply = json!({
+        "relative": diff.relative,
+        "status": status,
+        "binary": false,
+        "tooLarge": false,
+    });
+    add_diff_lines(&mut reply, &diff);
+    Ok(reply)
+}
+
+fn add_diff_lines(reply: &mut Value, diff: &scm::FileDiff) {
+    let unified = diff::build_unified_file(&diff.original, &diff.current, diff::CONTEXT_DEFAULT);
+    let mut palette = None;
+    let highlighted = highlight_diff(
+        &diff.relative,
+        &diff.original,
+        &diff.current,
+        &unified.lines,
+    );
+    let runs = match highlighted {
+        Some((colors, runs)) => {
+            palette = Some(colors);
+            runs
+        }
+        None => vec![None; unified.lines.len()],
+    };
+    let lines: Vec<Value> = unified
+        .lines
+        .iter()
+        .zip(runs)
+        .map(|(line, runs)| diff_line_json(line, runs))
+        .collect();
+    reply["lines"] = Value::Array(lines);
+    if let Some(palette) = palette {
+        reply["palette"] = json!(palette);
+    }
 }
 
 fn diff_line_json(line: &Line, runs: Option<Runs>) -> Value {
@@ -934,13 +1045,31 @@ mod tests {
             "fn main() {\n    let a = 2;\n    println!(\"{a}\");\n}\n",
         )
         .unwrap();
-        let reply = changes(root, Some("/wt")).unwrap();
+        let reply = changes(root, Some("/wt"), true).unwrap();
         assert_eq!(reply["worktreePath"], "/wt");
+        assert!(
+            reply["revision"]
+                .as_str()
+                .is_some_and(|rev| !rev.is_empty())
+        );
         let changed = &reply["files"][0];
         assert_eq!(changed["relative"], "src/app.rs");
         assert_eq!(changed["status"], "modified");
         assert_eq!(changed["unstaged"], true);
-        let lines = changed["lines"].as_array().unwrap();
+        assert_eq!(changed["hasDiff"], true);
+        assert!(changed.get("lines").is_none());
+        assert!(changed.get("palette").is_none());
+
+        let diff_reply = file_diff(root, "src/app.rs", None).unwrap();
+        assert_eq!(diff_reply["relative"], "src/app.rs");
+        assert_eq!(diff_reply["binary"], false);
+        assert_eq!(diff_reply["tooLarge"], false);
+        let legacy = changes(root, Some("/wt"), false).unwrap();
+        assert_eq!(legacy["worktreePath"], "/wt");
+        assert!(legacy.get("revision").is_none());
+        assert_eq!(legacy["files"][0]["lines"], diff_reply["lines"]);
+        assert_eq!(legacy["files"][0]["palette"], diff_reply["palette"]);
+        let lines = diff_reply["lines"].as_array().unwrap();
         let kinds: Vec<&str> = lines
             .iter()
             .map(|line| line["kind"].as_str().unwrap())
@@ -950,7 +1079,11 @@ mod tests {
         assert_eq!(del["text"], "    let a = 1;");
         assert_eq!(del["oldNumber"], 2);
         assert_eq!(del["newNumber"], Value::Null);
-        assert!(changed["palette"].as_array().is_some_and(|p| !p.is_empty()));
+        assert!(
+            diff_reply["palette"]
+                .as_array()
+                .is_some_and(|p| !p.is_empty())
+        );
         for line in lines.iter().filter(|line| line.get("runs").is_some()) {
             let spelled: String = line["runs"]
                 .as_array()
@@ -960,6 +1093,8 @@ mod tests {
                 .collect();
             assert_eq!(spelled, line["text"].as_str().unwrap());
         }
+        assert!(file_diff(root, "../secret", None).is_err());
+        assert!(file_diff(root, ".git/config", None).is_err());
 
         let read = file(root, "app.rs:2").unwrap();
         assert_eq!(read["path"], "src/app.rs");
@@ -979,7 +1114,10 @@ mod tests {
         assert_eq!(status["canGenerate"], true);
 
         git_action(root, &json!({ "action": "stageAll" }), None).unwrap();
-        assert_eq!(changes(root, None).unwrap()["files"][0]["staged"], true);
+        assert_eq!(
+            changes(root, None, true).unwrap()["files"][0]["staged"],
+            true
+        );
         assert!(git_action(root, &json!({ "action": "nope" }), None).is_err());
         assert!(resolve_root(root, Some("/not/a/worktree")).is_err());
         assert_eq!(worktrees(root).unwrap()["worktrees"], json!([]));

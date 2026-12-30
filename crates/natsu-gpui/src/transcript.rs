@@ -713,6 +713,7 @@ pub(crate) struct TranscriptView {
     swarm_attached: bool,
     selection: selection::Selection,
     selection_focus: Option<gpui::FocusHandle>,
+    window_activation: Option<gpui::Subscription>,
     links: links::State,
     work_item_cards: user_links::Cards,
     source: Vec<Row>,
@@ -1622,7 +1623,7 @@ impl TranscriptView {
             self.follow = Follow::default();
             return;
         }
-        if !self.list.is_following_tail() {
+        if !self.list.is_following_tail() || self.selection.dragging() {
             // Hand the painted position to native scrolling once, like React's pause.
             self.list.scroll_by(px(-self.follow.offset));
             self.follow = Follow::default();
@@ -2687,6 +2688,7 @@ impl TranscriptView {
         Self {
             selection: Default::default(),
             selection_focus: None,
+            window_activation: None,
             links: Default::default(),
             work_item_cards: Default::default(),
             source: Vec::new(),
@@ -6355,6 +6357,14 @@ impl Render for TranscriptView {
         if self.selection_focus.is_none() {
             self.selection_focus = Some(cx.focus_handle());
         }
+        if self.window_activation.is_none() {
+            self.window_activation =
+                Some(cx.observe_window_activation(window, |this, window, cx| {
+                    if !window.is_window_active() && this.selection.stop_drag() {
+                        cx.notify();
+                    }
+                }));
+        }
         self.selection.begin_frame();
         self.phase_max_height = live_phase::max_height(window);
         self.frame_now = Instant::now();
@@ -6370,7 +6380,7 @@ impl Render for TranscriptView {
                 // The list holds its state borrow while delivering the event.
                 // Read the final scroll geometry in our trailing layout probe.
                 .set_scroll_handler(cx.listener(|this, _, _, cx| {
-                    this.selection.clear();
+                    this.selection.clear_if_not_dragging();
                     this.history_requested =
                         this.history_start > 0 || this.history_before.is_some();
                     cx.notify()
@@ -6388,6 +6398,7 @@ impl Render for TranscriptView {
         self.render_passes += 1;
         let view = cx.entity().downgrade();
         let after = cx.entity().downgrade();
+        let drag_view = cx.entity();
         div()
             .id("transcript")
             .key_context("TranscriptSelection")
@@ -6491,9 +6502,13 @@ impl Render for TranscriptView {
                         let _ = after.update(cx, |this, cx| {
                             this.update_jump(cx);
                             this.update_outline(cx);
+                            this.refresh_drag_selection();
                         });
                     },
-                    |bounds, _, window, _| paint_edge_fade(bounds, false, window),
+                    move |bounds, _, window, cx| {
+                        paint_edge_fade(bounds, false, window);
+                        selection::paint_drag_listener(&drag_view, window, cx);
+                    },
                 )
                 .absolute()
                 .top_0()

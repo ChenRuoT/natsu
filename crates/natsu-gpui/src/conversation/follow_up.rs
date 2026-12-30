@@ -1122,6 +1122,74 @@ mod tests {
     }
 
     #[gpui::test]
+    fn cmd_enter_preference_uses_enter_for_newline_and_shift_cmd_enter_to_invert_follow_up(
+        cx: &mut TestAppContext,
+    ) {
+        let modifier = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        for (follow_up, default_steer, inverted_steer) in
+            [("steer", true, false), ("queue", false, true)]
+        {
+            let window = conversation(cx);
+            let prefs = crate::settings::Preferences {
+                follow_up: follow_up.into(),
+                composer_send_shortcut: "cmd_enter".into(),
+                ..Default::default()
+            };
+            cx.update(|cx| cx.set_global(prefs.clone()));
+            window
+                .update(cx, |view, window, cx| {
+                    view.apply_preferences(&prefs, cx);
+                    assert!(view.input.read(cx).secondary_submit());
+                    view.busy = true;
+                    view.input
+                        .update(cx, |input, cx| input.set_text("line one".into(), cx));
+                    window.focus(&view.input.focus_handle(cx), cx);
+                })
+                .unwrap();
+            cx.run_until_parked();
+
+            // Enter inserts a newline instead of sending.
+            cx.simulate_keystrokes(window.into(), "enter");
+            cx.run_until_parked();
+            window
+                .update(cx, |view, _, cx| {
+                    assert_eq!(view.input.read(cx).content.as_ref(), "line one\n");
+                    assert!(view.follow_ups.state.messages.is_empty());
+                })
+                .unwrap();
+
+            // Cmd/Ctrl+Enter sends with the default follow-up behavior.
+            cx.simulate_keystrokes(window.into(), &format!("{modifier}-enter"));
+            cx.run_until_parked();
+            window
+                .update(cx, |view, _, cx| {
+                    assert!(view.input.read(cx).content.is_empty());
+                    assert_eq!(view.follow_ups.state.messages.len(), 1);
+                    assert_eq!(view.follow_ups.state.messages[0].steer, default_steer);
+                    view.input
+                        .update(cx, |input, cx| input.set_text("inverted".into(), cx));
+                })
+                .unwrap();
+            cx.run_until_parked();
+
+            // Shift+Cmd/Ctrl+Enter inverts steer/queue.
+            cx.simulate_keystrokes(window.into(), &format!("{modifier}-shift-enter"));
+            cx.run_until_parked();
+            window
+                .update(cx, |view, _, cx| {
+                    assert!(view.input.read(cx).content.is_empty());
+                    assert_eq!(view.follow_ups.state.messages.len(), 2);
+                    assert_eq!(view.follow_ups.state.messages[1].steer, inverted_steer);
+                })
+                .unwrap();
+        }
+    }
+
+    #[gpui::test]
     fn draft_commands_save_without_starting_an_agent_and_remove_restores_a_blank(
         cx: &mut TestAppContext,
     ) {

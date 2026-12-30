@@ -48,6 +48,11 @@ const LEGACY_INBOX_INDEX: &str = "CREATE INDEX IF NOT EXISTS sessions_legacy_inb
 const UPDATED_AT_INDEX: &str =
     "CREATE INDEX IF NOT EXISTS sessions_updated_at_idx ON sessions (updated_at);";
 
+/// Onboarding history import deduplicates `sessions` by `(harness, provider_session_id)`
+/// for non-null provider sessions.
+pub(crate) const HARNESS_PROVIDER_SESSION_INDEX: &str =
+    "CREATE INDEX IF NOT EXISTS idx_sessions_harness_provider_session_id ON sessions (harness, provider_session_id) WHERE provider_session_id IS NOT NULL;";
+
 /// Unscoped search pins this index with `INDEXED BY`.
 const COVER_INDEX: &str = "CREATE INDEX IF NOT EXISTS sessions_cwd_cover_idx
    ON sessions (cwd, has_user_message, updated_at DESC, id, harness,
@@ -139,20 +144,27 @@ pub(super) fn ensure_shared_schema(
     }
     sql(tx.commit())?;
     if columns.contains("updated_at") {
-        if let Err(error) = create_updated_at_index(conn) {
+        if let Err(error) = create_nonblocking_index(conn, UPDATED_AT_INDEX) {
             eprintln!("Statistics stay slower until the next launch adds their index: {error}");
+        }
+    }
+    if columns.contains("harness") && columns.contains("provider_session_id") {
+        if let Err(error) = create_nonblocking_index(conn, HARNESS_PROVIDER_SESSION_INDEX) {
+            eprintln!(
+                "Onboarding history import stays slower until the next launch adds its index: {error}"
+            );
         }
     }
     Ok(())
 }
 
-/// The index only saves time, so a failure must not keep the database closed.
-/// It runs on its own, after the required schema is committed, and does not
-/// wait for another connection's write: the next open tries again.
-fn create_updated_at_index(conn: &Connection) -> rusqlite::Result<()> {
+/// Performance-only indexes must not keep the database closed. Each runs on its
+/// own, after the required schema is committed, and does not wait for another
+/// connection's write: the next open tries again.
+fn create_nonblocking_index(conn: &Connection, ddl: &str) -> rusqlite::Result<()> {
     let wait: u32 = conn.query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
     conn.busy_timeout(std::time::Duration::ZERO)?;
-    let created = conn.execute_batch(UPDATED_AT_INDEX);
+    let created = conn.execute_batch(ddl);
     conn.busy_timeout(std::time::Duration::from_millis(wait.into()))?;
     created
 }

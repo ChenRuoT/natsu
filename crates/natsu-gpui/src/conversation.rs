@@ -262,6 +262,8 @@ pub(crate) struct Conversation {
     context_hovered: bool,
     /// The submit button's morph between square and labelled pill.
     send_morph: std::cell::RefCell<crate::send_morph::Morph>,
+    send_hovered: bool,
+    send_anchor: AnchorSlot,
     /// ⌘ (Ctrl elsewhere) as last seen, which flips Queue and Steer.
     send_alternate: bool,
     /// When the Send button was last clicked, to ignore an accidental double-click on Stop.
@@ -797,6 +799,8 @@ impl Conversation {
             context: None,
             context_hovered: false,
             send_morph: Default::default(),
+            send_hovered: false,
+            send_anchor: AnchorSlot::default(),
             send_alternate: false,
             last_send_click: None,
             menu: None,
@@ -3122,7 +3126,7 @@ impl Conversation {
                             .map(|account| {
                                 MenuAction::new(
                                     format!("usage-account:{}", account.id),
-                                    account.label,
+                                    crate::accounts::account_label(&account),
                                 )
                                 .checked(account.id == self.settings.account.id)
                                 .into()
@@ -4030,10 +4034,33 @@ impl Conversation {
             )
     }
 
+    pub(crate) fn apply_preferences(
+        &mut self,
+        prefs: &crate::settings::Preferences,
+        cx: &mut Context<Self>,
+    ) {
+        self.input.update(cx, |input, _| {
+            input.set_secondary_submit(prefs.composer_uses_secondary_submit());
+        });
+        self.transcript
+            .update(cx, |view, cx| view.apply_preferences(prefs, cx));
+        cx.notify();
+    }
+
     // ComposerAction: a solid submit, dimmed while empty; Stop while busy.
     fn action(&self, has_value: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.responding() && !has_value;
         let draft = self.draft_active(cx);
+        let secondary_submit = self.input.read(cx).secondary_submit();
+        let send_shortcut = if secondary_submit {
+            if cfg!(target_os = "macos") {
+                "⌘↵"
+            } else {
+                "Ctrl+Enter"
+            }
+        } else {
+            "Enter"
+        };
         let modifiers = window.modifiers();
         let alternate = if cfg!(target_os = "macos") {
             modifiers.platform
@@ -4070,7 +4097,35 @@ impl Conversation {
         if frame.moving {
             window.request_animation_frame();
         }
+        let hint_label = format!("{} ({send_shortcut})", face.label);
         crate::send_morph::button("send-or-stop", face, &frame, enabled)
+            .when(!busy, |d| d.aria_label(hint_label.clone()))
+            .child(self.send_anchor.probe())
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if this.send_hovered != *hovered {
+                    this.send_hovered = *hovered;
+                    cx.notify();
+                }
+            }))
+            .when(self.send_hovered && !busy, |d| {
+                d.child(
+                    popover(
+                        "send-shortcut-tooltip",
+                        Anchor::Slot(self.send_anchor.clone()),
+                    )
+                    .side(Side::Top)
+                    .align(Align::End)
+                    .padding(6.)
+                    .child(
+                        div()
+                            .whitespace_nowrap()
+                            .text_size(px(11.))
+                            .line_height(px(14.))
+                            .text_color(content(0.9))
+                            .child(hint_label),
+                    ),
+                )
+            })
             // Holding ⌘ (Ctrl elsewhere) flips Queue and Steer; redraw so the
             // label rolls to it while the key is down.
             // Only ⌘'s own changes matter, and only while it changes the action.

@@ -33,6 +33,197 @@ impl Global for Shared {}
 pub(crate) fn get(cx: &App) -> Option<Entity<Accounts>> {
     cx.try_global::<Shared>().map(|s| s.0.clone())
 }
+
+/// An account's display name; the default account's persisted name is a fixed English one.
+pub(crate) fn account_label(account: &Account) -> String {
+    if account.id == accounts::DEFAULT && account.label == "Default account" {
+        tr("Default account").into()
+    } else {
+        account.label.clone()
+    }
+}
+
+/// Translates known English provider/CLI/usage error messages from `natsu-core`
+/// at the UI boundary; unknown dynamic errors pass through unchanged.
+pub(crate) fn error_text(message: &str) -> String {
+    use natsu_core::usage::{antigravity as agy, claude_query};
+    let exact = match message {
+        agy::CLI_UNAVAILABLE => Some(tr("Install or update the Antigravity CLI, then refresh.")),
+        agy::SIGN_IN_REQUIRED => Some(tr("Run agy acp --login in your terminal, then refresh.")),
+        agy::TIMED_OUT => Some(tr(
+            "Quota check timed out. Check your sign-in with agy acp --login and try again.",
+        )),
+        agy::UNAVAILABLE => Some(tr("The CLI did not report quota for this account.")),
+        agy::ERROR => Some(tr("Could not check Antigravity quota. Try refreshing.")),
+        claude_query::NOT_TOKEN => Some(tr(claude_query::NOT_TOKEN)),
+        claude_query::LOGIN_UNKNOWN => Some(tr(claude_query::LOGIN_UNKNOWN)),
+        claude_query::TIMED_OUT => Some(tr(claude_query::TIMED_OUT)),
+        claude_query::NO_FIGURES => Some(tr(claude_query::NO_FIGURES)),
+        "Sign in with claude auth login, then refresh usage." => {
+            Some(tr("Sign in with claude auth login, then refresh usage."))
+        }
+        "Claude is not signed in." => Some(tr("Claude is not signed in.")),
+        "Claude usage is unavailable for this account." => {
+            Some(tr("Claude usage is unavailable for this account."))
+        }
+        "Could not reach Claude usage. Try refreshing again." => {
+            Some(tr("Could not reach Claude usage. Try refreshing again."))
+        }
+        "Could not read Claude usage response." => {
+            Some(tr("Could not read Claude usage response."))
+        }
+        "Claude usage response was not JSON." => Some(tr("Claude usage response was not JSON.")),
+        "Claude usage response was unexpected." => {
+            Some(tr("Claude usage response was unexpected."))
+        }
+        "Claude usage unavailable" => Some(tr("Claude usage unavailable")),
+        "Claude CLI status unknown" => Some(tr("Claude CLI status unknown")),
+        "Claude usage updates after your next Claude message." => {
+            Some(tr("Claude usage updates after your next Claude message."))
+        }
+        "Claude sign-in expired. Run claude auth login, then refresh." => Some(tr(
+            "Claude sign-in expired. Run claude auth login, then refresh.",
+        )),
+        "No Claude subscription usage available for this account." => Some(tr(
+            "No Claude subscription usage available for this account.",
+        )),
+        "Sign in with codex login, then refresh usage." => {
+            Some(tr("Sign in with codex login, then refresh usage."))
+        }
+        "No Codex subscription usage available for this account." => Some(tr(
+            "No Codex subscription usage available for this account.",
+        )),
+        "Devin CLI version unknown" => Some(tr("Devin CLI version unknown")),
+        "Devin not signed in" => Some(tr("Devin not signed in")),
+        "Devin usage unavailable" => Some(tr("Devin usage unavailable")),
+        "Devin usage response was unexpected" => Some(tr("Devin usage response was unexpected")),
+        "Devin sign-in expired" => Some(tr("Devin sign-in expired")),
+        "OpenCode Go not connected" => Some(tr("OpenCode Go not connected")),
+        "OpenCode Go usage unavailable" => Some(tr("OpenCode Go usage unavailable")),
+        "OpenCode Go response was not JSON" => Some(tr("OpenCode Go response was not JSON")),
+        "OpenCode Go usage response was unexpected" => {
+            Some(tr("OpenCode Go usage response was unexpected"))
+        }
+        "No OpenCode Go subscription" => Some(tr("No OpenCode Go subscription")),
+        "OpenCode Go sign-in expired" => Some(tr("OpenCode Go sign-in expired")),
+        "Subscription usage is unavailable for this Pi model" => {
+            Some(tr("Subscription usage is unavailable for this Pi model"))
+        }
+        "Pi usage needs an absolute configuration directory. Check PI_CODING_AGENT_DIR." => Some(
+            tr("Pi usage needs an absolute configuration directory. Check PI_CODING_AGENT_DIR."),
+        ),
+        "Could not read Pi configuration. Check its file permissions." => Some(tr(
+            "Could not read Pi configuration. Check its file permissions.",
+        )),
+        "Pi configuration is too large or unreadable." => {
+            Some(tr("Pi configuration is too large or unreadable."))
+        }
+        "Pi configuration contains invalid JSON." => {
+            Some(tr("Pi configuration contains invalid JSON."))
+        }
+        "Usage is unavailable for custom Pi authentication or endpoints." => Some(tr(
+            "Usage is unavailable for custom Pi authentication or endpoints.",
+        )),
+        "Subscription usage is unavailable for Pi API keys." => {
+            Some(tr("Subscription usage is unavailable for Pi API keys."))
+        }
+        "Sign in to this provider through Pi, then refresh usage." => Some(tr(
+            "Sign in to this provider through Pi, then refresh usage.",
+        )),
+        "Pi credentials are invalid. Sign in through Pi again." => {
+            Some(tr("Pi credentials are invalid. Sign in through Pi again."))
+        }
+        "Pi sign-in expired. Resume or sign in through Pi, then refresh usage." => Some(tr(
+            "Pi sign-in expired. Resume or sign in through Pi, then refresh usage.",
+        )),
+        "Pi's Codex account could not be identified. Sign in through Pi again." => Some(tr(
+            "Pi's Codex account could not be identified. Sign in through Pi again.",
+        )),
+        "Pi credentials changed. Refresh usage to read the current account." => Some(tr(
+            "Pi credentials changed. Refresh usage to read the current account.",
+        )),
+        "Pi sign-in expired. Sign in through Pi, then refresh usage." => Some(tr(
+            "Pi sign-in expired. Sign in through Pi, then refresh usage.",
+        )),
+        "Usage is unavailable for this Pi account." => {
+            Some(tr("Usage is unavailable for this Pi account."))
+        }
+        "Could not fetch Pi usage. Try refreshing." => {
+            Some(tr("Could not fetch Pi usage. Try refreshing."))
+        }
+        "Pi usage response was too large or unreadable." => {
+            Some(tr("Pi usage response was too large or unreadable."))
+        }
+        "Pi usage response was unexpected. Try refreshing." => {
+            Some(tr("Pi usage response was unexpected. Try refreshing."))
+        }
+        "Provider request timed out" => Some(tr("Provider request timed out")),
+        "Provider output exceeded its limit" => Some(tr("Provider output exceeded its limit")),
+        "Sign-in cancelled" => Some(tr("Sign-in cancelled")),
+        "This provider does not offer a single browser sign-in flow" => Some(tr(
+            "This provider does not offer a single browser sign-in flow",
+        )),
+        _ => None,
+    };
+    if let Some(text) = exact {
+        return text.to_owned();
+    }
+    if let Some(provider) = message.strip_suffix(" CLI not found") {
+        return tr_fmt("{provider} CLI not found", &[("provider", &provider)]);
+    }
+    if let Some(provider) = message.strip_suffix(" CLI not installed") {
+        return tr_fmt("{provider} CLI not installed", &[("provider", &provider)]);
+    }
+    if let Some(provider) = message
+        .strip_prefix("No subscription usage is available for ")
+        .and_then(|s| s.strip_suffix('.'))
+    {
+        return tr_fmt(
+            "No subscription usage is available for {provider}.",
+            &[("provider", &provider)],
+        );
+    }
+    if let Some(provider) = message.strip_suffix(" sign-in timed out. Please try again.") {
+        return tr_fmt(
+            "{provider} sign-in timed out. Please try again.",
+            &[("provider", &provider)],
+        );
+    }
+    if let Some(provider) = message.strip_suffix(" sign-in exited unexpectedly") {
+        return tr_fmt(
+            "{provider} sign-in exited unexpectedly",
+            &[("provider", &provider)],
+        );
+    }
+    if let Some(status) = message
+        .strip_prefix("Claude usage request failed (")
+        .and_then(|s| s.strip_suffix(")."))
+    {
+        return tr_fmt(
+            "Claude usage request failed ({status}).",
+            &[("status", &status)],
+        );
+    }
+    if let Some(status) = message
+        .strip_prefix("Devin usage request failed (")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        return tr_fmt(
+            "Devin usage request failed ({status})",
+            &[("status", &status)],
+        );
+    }
+    if let Some(status) = message
+        .strip_prefix("OpenCode Go usage request failed (")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        return tr_fmt(
+            "OpenCode Go usage request failed ({status})",
+            &[("status", &status)],
+        );
+    }
+    message.to_owned()
+}
 pub(crate) fn install(store: Database, cx: &mut App) {
     if get(cx).is_some() {
         return;
@@ -502,7 +693,7 @@ impl Accounts {
         if let Some(error) = state.error.as_ref().filter(|e| e.signed_out()) {
             return Status {
                 tone: Tone::Unknown,
-                label: error.message.clone(),
+                label: error_text(&error.message),
                 detail: None,
             };
         }
@@ -553,7 +744,7 @@ impl Accounts {
             label: state
                 .error
                 .as_ref()
-                .map(|e| e.message.clone())
+                .map(|e| error_text(&e.message))
                 .unwrap_or_else(|| tr("Usage unavailable").into()),
             detail: None,
         }
@@ -1052,7 +1243,8 @@ impl Accounts {
         if self.working || account.is_default() {
             return;
         }
-        let answer=window.prompt(gpui::PromptLevel::Critical,&tr_fmt("Remove “{label}”?", &[("label", &account.label)]),Some(tr("Its stored credentials will be deleted and any running turns for this account will stop. Existing conversations stay in history, but cannot continue until you switch accounts.")),&crate::modal::confirm_buttons(tr("Remove account")),cx);
+        let label = account_label(&account);
+        let answer=window.prompt(gpui::PromptLevel::Critical,&tr_fmt("Remove “{label}”?", &[("label", &label)]),Some(tr("Its stored credentials will be deleted and any running turns for this account will stop. Existing conversations stay in history, but cannot continue until you switch accounts.")),&crate::modal::confirm_buttons(tr("Remove account")),cx);
         cx.spawn_in(window, async move |this, cx| {
             if !matches!(answer.await, Ok(0)) {
                 return;
@@ -1414,5 +1606,85 @@ mod tests {
             assert!(!state.begin_refresh(false, now + Duration::from_secs(60)));
             assert!(center.status(Kind::Codex, accounts::DEFAULT).tone == Tone::Unknown);
         });
+    }
+
+    #[test]
+    fn account_label_translates_default_and_preserves_custom_names() {
+        use natsu_core::i18n::{Locale, locale, set_locale};
+        let prev = locale();
+        let default = Account {
+            id: accounts::DEFAULT.into(),
+            provider: "codex".into(),
+            label: "Default account".into(),
+        };
+        let renamed = Account {
+            id: accounts::DEFAULT.into(),
+            provider: "codex".into(),
+            label: "Work".into(),
+        };
+        set_locale(Locale::ZhCn);
+        assert_eq!(account_label(&default), "默认账号");
+        assert_eq!(account_label(&renamed), "Work");
+        set_locale(Locale::En);
+        assert_eq!(account_label(&default), "Default account");
+        assert_eq!(account_label(&renamed), "Work");
+        set_locale(prev);
+    }
+
+    #[test]
+    fn error_text_translates_known_provider_errors_and_keeps_unknown_raw() {
+        use natsu_core::i18n::{Locale, locale, set_locale};
+        use natsu_core::usage::{antigravity as agy, claude_query};
+        let prev = locale();
+        set_locale(Locale::ZhCn);
+        for message in [
+            agy::CLI_UNAVAILABLE,
+            agy::SIGN_IN_REQUIRED,
+            agy::TIMED_OUT,
+            agy::UNAVAILABLE,
+            agy::ERROR,
+            claude_query::NOT_TOKEN,
+            claude_query::LOGIN_UNKNOWN,
+            claude_query::TIMED_OUT,
+            claude_query::NO_FIGURES,
+            "Sign in with claude auth login, then refresh usage.",
+            "Sign in with codex login, then refresh usage.",
+            "Claude is not signed in.",
+            "Claude sign-in expired. Run claude auth login, then refresh.",
+            "Claude usage request failed (503).",
+            "Devin CLI not found",
+            "Codex CLI not installed",
+            "Devin not signed in",
+            "Devin usage request failed (500)",
+            "OpenCode Go not connected",
+            "OpenCode Go usage request failed (502)",
+            "Sign in to this provider through Pi, then refresh usage.",
+            "No subscription usage is available for Grok.",
+            "Provider request timed out",
+            "Sign-in cancelled",
+        ] {
+            let translated = error_text(message);
+            assert_ne!(
+                translated, message,
+                "expected Chinese translation for {message:?}"
+            );
+        }
+        assert!(
+            error_text("Sign in with claude auth login, then refresh usage.")
+                .contains("claude auth login")
+        );
+        assert!(
+            error_text("Sign in with codex login, then refresh usage.").contains("codex login")
+        );
+        assert_eq!(error_text("Devin CLI not found"), "未找到 Devin CLI");
+        assert_eq!(error_text("Offline"), "Offline");
+
+        set_locale(Locale::En);
+        assert_eq!(error_text("Devin CLI not found"), "Devin CLI not found");
+        assert_eq!(
+            error_text("Sign in with codex login, then refresh usage."),
+            "Sign in with codex login, then refresh usage."
+        );
+        set_locale(prev);
     }
 }
