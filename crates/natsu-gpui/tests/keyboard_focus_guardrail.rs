@@ -28,6 +28,7 @@ const SHARED_FOCUSABLE_BUILDERS: &[&str] = &[
     "apply_composite_item(",
     "response_actions::button(",
     "project_tabs::tab_button(",
+    "image_lightbox::annotate_button(",
     "modal::ghost_button(",
     "modal::danger_ghost_button(",
     "modal::primary_button(",

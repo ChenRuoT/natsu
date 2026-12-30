@@ -67,6 +67,11 @@ fn checked_home(path: Option<PathBuf>) -> Result<String, String> {
 pub(crate) struct Changed;
 pub(crate) struct TabOpened(pub String);
 pub(crate) struct ShowDetails(pub String);
+/// Annotate an image file from a Mono's changes for its chat.
+pub(crate) struct AnnotateImage {
+    pub mono: String,
+    pub file: crate::image_lightbox::ImageFile,
+}
 pub(crate) use notifications::{NotificationChanged, NotificationFinished, NotificationPosted};
 #[derive(Clone, PartialEq)]
 pub(crate) struct OverviewChrome {
@@ -186,6 +191,7 @@ pub(crate) struct Monos {
 impl EventEmitter<Changed> for Monos {}
 impl EventEmitter<TabOpened> for Monos {}
 impl EventEmitter<ShowDetails> for Monos {}
+impl EventEmitter<AnnotateImage> for Monos {}
 impl Monos {
     pub(super) fn origin_candidates(&self, mono: &Mono, cx: &App) -> Vec<i64> {
         let mut ids = Vec::with_capacity(mono.habit_sessions.len() + 2);
@@ -685,6 +691,13 @@ impl Monos {
     /// A Mono's chat when it is open, without opening it.
     pub(crate) fn open_chat(&self, id: &str) -> Option<Entity<Conversation>> {
         self.chats.get(id).cloned()
+    }
+    /// Leaves whatever covers the chat of the Mono on screen.
+    pub(crate) fn show_chat(&mut self, chat: &Entity<Conversation>, cx: &mut Context<Self>) {
+        if self.chat().as_ref() == Some(chat) {
+            self.route = None;
+            cx.notify();
+        }
     }
     /// A Mono's chat for a paired phone, opening it in the background when
     /// it is not open yet.

@@ -20,6 +20,14 @@ struct MarkerHit {
     message: String,
 }
 
+/// Earlier or later texts, with their selection.
+type Steps = Vec<(SharedString, Range<usize>)>;
+#[derive(Default)]
+pub(super) struct History {
+    undo: Steps,
+    redo: Steps,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum DirtyLayout {
     Clean,
@@ -138,8 +146,8 @@ pub(super) struct Code {
     visible: Vec<(usize, WrappedLine)>,
     reveal: bool,
     max_width: Pixels,
-    undo: Vec<(SharedString, Range<usize>)>,
-    redo: Vec<(SharedString, Range<usize>)>,
+    undo: Steps,
+    redo: Steps,
     wrap: bool,
     layout_width: Option<Pixels>,
     tops: Arc<Vec<f32>>,
@@ -933,6 +941,7 @@ impl Input {
         })
     }
     pub(super) fn code_changed(&mut self) {
+        self.annotation_notes = Default::default();
         if let Some(code) = &mut self.code {
             code.completions.clear();
             code.completion_task = None;
@@ -968,6 +977,8 @@ impl Input {
         }
     }
     pub(super) fn code_edited(&mut self, range: Range<usize>, inserted: &str) {
+        self.annotation_notes
+            .edited(range.clone(), inserted.len(), &self.content);
         if let Some(code) = &mut self.code {
             code.completions.clear();
             code.completion_task = None;
@@ -1067,54 +1078,68 @@ impl Input {
             code.reveal = true;
         }
     }
+    /// The texts to undo to and to redo to, where the field keeps them.
+    fn stacks(&mut self) -> Option<(&mut Steps, &mut Steps)> {
+        match (&mut self.code, &mut self.history) {
+            (Some(code), _) => Some((&mut code.undo, &mut code.redo)),
+            (None, Some(history)) => Some((&mut history.undo, &mut history.redo)),
+            (None, None) => None,
+        }
+    }
     pub(super) fn record_undo(&mut self) {
-        if let Some(code) = &mut self.code
-            && self.marked.is_none()
+        let step = (self.content.clone(), self.selection.clone());
+        if self.marked.is_none()
+            && let Some((undo, redo)) = self.stacks()
         {
-            code.undo
-                .push((self.content.clone(), self.selection.clone()));
+            undo.push(step);
             let mut bytes = 0;
             let mut keep = 0;
-            for (text, _) in code.undo.iter().rev().take(100) {
+            for (text, _) in undo.iter().rev().take(100) {
                 bytes += text.len();
                 if bytes > 8 * 1024 * 1024 {
                     break;
                 }
                 keep += 1;
             }
-            let discard = code.undo.len().saturating_sub(keep.max(1));
-            code.undo.drain(..discard);
-            code.redo.clear();
+            let discard = undo.len().saturating_sub(keep.max(1));
+            undo.drain(..discard);
+            redo.clear();
         }
     }
     pub(super) fn undo(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {
         self.history(false, cx);
     }
     pub(super) fn history_available(&self, redo: bool) -> bool {
-        !self.read_only
-            && self.marked.is_none()
-            && self
-                .code
-                .as_ref()
-                .is_some_and(|code| !(if redo { &code.redo } else { &code.undo }).is_empty())
+        let steps = match (&self.code, &self.history) {
+            (Some(code), _) => Some(if redo { &code.redo } else { &code.undo }),
+            (None, Some(history)) => Some(if redo { &history.redo } else { &history.undo }),
+            (None, None) => None,
+        };
+        !self.read_only && self.marked.is_none() && steps.is_some_and(|steps| !steps.is_empty())
     }
     pub(super) fn redo(&mut self, _: &Redo, _: &mut Window, cx: &mut Context<Self>) {
         self.history(true, cx);
     }
     fn history(&mut self, redo: bool, cx: &mut Context<Self>) {
-        let Some(code) = &mut self.code else {
+        let current = (self.content.clone(), self.selection.clone());
+        let composing = self.marked.is_some();
+        let field = self.code.is_none();
+        let Some((undo, redone)) = self.stacks() else {
             cx.propagate();
             return;
         };
-        if self.marked.is_some() {
+        if composing {
             return;
         }
-        let source = if redo { &mut code.redo } else { &mut code.undo };
+        let (source, target) = if redo { (redone, undo) } else { (undo, redone) };
         let Some((text, selection)) = source.pop() else {
+            // Nothing typed in a field: what surrounds it may have a step.
+            if field {
+                cx.propagate();
+            }
             return;
         };
-        let target = if redo { &mut code.undo } else { &mut code.redo };
-        target.push((self.content.clone(), self.selection.clone()));
+        target.push(current);
         self.clear_folds();
         self.content = text;
         self.selection = selection;

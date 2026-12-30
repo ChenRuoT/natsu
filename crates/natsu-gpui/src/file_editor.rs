@@ -213,12 +213,22 @@ fn parse_location(raw: &str) -> (String, Option<(usize, usize)>) {
     (normalize_tool_path(&path), location)
 }
 
+/// The last part of a path, as its tab is named.
+fn file_name(path: &str) -> String {
+    std::path::Path::new(path).file_name().map_or_else(
+        || path.to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 pub(crate) enum FileEvent {
     Dirty,
     Saved,
     SaveFailed,
     WordWrap(bool),
     AddToChat(String),
+    /// Annotate this image for the chat the file belongs to.
+    Annotate(crate::image_lightbox::ImageFile),
 }
 
 pub(crate) struct FileEditor {
@@ -603,6 +613,10 @@ impl FileEditor {
                                 cx,
                             )
                         }));
+                        this.media_events = this
+                            .media
+                            .as_ref()
+                            .map(|media| cx.subscribe(media, Self::media_event));
                         this.image = Some(image);
                         this.dirty = false;
                         this.disk_changed = false;
@@ -638,10 +652,7 @@ impl FileEditor {
                         }
                         if let Some(media) = &this.media {
                             media.update(cx, |m, _| m.set_visible(this.visible));
-                            this.media_events =
-                                Some(cx.subscribe(media, |this, _, _: &media::MediaEvent, cx| {
-                                    this.load(true, cx)
-                                }));
+                            this.media_events = Some(cx.subscribe(media, Self::media_event));
                         }
                         this.document = None;
                         this.image = None;
@@ -953,6 +964,17 @@ impl FileEditor {
         })
         .detach();
     }
+    fn media_event(
+        &mut self,
+        _: Entity<media::MediaPreview>,
+        event: &media::MediaEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            media::MediaEvent::Retry => self.load(true, cx),
+            media::MediaEvent::Annotate(file) => cx.emit(FileEvent::Annotate(file.clone())),
+        }
+    }
     fn is_svg(&self) -> bool {
         PathBuf::from(&self.path)
             .extension()
@@ -1185,8 +1207,22 @@ impl gpui::Render for FileEditor {
                 .size_full()
                 .p_4()
                 .flex()
+                .relative()
                 .items_center()
                 .justify_center()
+                .when_some(self.svg_preview.clone(), |d, image| {
+                    d.child(
+                        crate::image_lightbox::annotate_button().on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                cx.emit(FileEvent::Annotate(crate::image_lightbox::ImageFile {
+                                    image: image.clone(),
+                                    name: file_name(&this.path).into(),
+                                    photo: false,
+                                }))
+                            },
+                        )),
+                    )
+                })
                 .child(
                     img(image)
                         .size_full()

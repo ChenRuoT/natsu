@@ -18,6 +18,7 @@ pub mod github_star;
 pub mod handoff_summary;
 pub mod harness_updates;
 pub mod i18n;
+pub mod image_annotation;
 pub mod inbox;
 pub mod instance;
 pub mod keep_awake;

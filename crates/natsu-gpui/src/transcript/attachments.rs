@@ -394,6 +394,7 @@ impl TranscriptView {
             })
             .or_else(|| file.path.clone().map(crate::image_lightbox::Source::Path));
         let alt = file.name.clone();
+        let owner = self.owner.clone();
         div()
             .id(SharedString::from(format!("attachment-{key}-{ix}")))
             .flex_shrink_0()
@@ -408,10 +409,11 @@ impl TranscriptView {
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         window.dispatch_action(
-                            Box::new(crate::image_lightbox::Open {
-                                source: source.clone(),
-                                alt: alt.clone(),
-                            }),
+                            Box::new(crate::image_lightbox::Open::preview(
+                                source.clone(),
+                                alt.clone(),
+                                owner.as_ref().and_then(|owner| owner.upgrade()),
+                            )),
                             cx,
                         );
                     })

@@ -461,6 +461,10 @@ impl Monos {
                         crate::review::ReviewEvent::Comment(text) => {
                             this.enqueue(&review_key.0, text.clone(), Vec::new(), false, cx)
                         }
+                        crate::review::ReviewEvent::Annotate(file) => cx.emit(AnnotateImage {
+                            mono: review_key.0.clone(),
+                            file: file.clone(),
+                        }),
                         _ => (),
                     }
                     cx.notify();
