@@ -25,6 +25,7 @@ mod edit;
 mod shared;
 mod side_threads;
 mod teams;
+pub(crate) use teams::HARNESS_PROVIDER_SESSION_INDEX;
 pub use teams::{validate_id as validate_team_id, MAX_SWARM_STATE};
 mod thread_files;
 mod usage_turns;

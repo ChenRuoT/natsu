@@ -20,6 +20,7 @@ const PREVIEW_BYTES: u64 = 128 * 1024;
 const MAX_TRANSCRIPT_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_IMPORT_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_RECORD_BYTES: usize = 512 * 1024;
+const IMPORT_BATCH_SIZE: usize = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Provider {
@@ -209,6 +210,71 @@ pub fn import_sessions_skipping(
     )
 }
 
+struct PendingTranscript {
+    history: HistoryFile,
+    project: String,
+    transcript: Transcript,
+}
+
+fn ensure_provider_session_index(conn: &Connection) {
+    let Ok(wait) = conn.query_row("PRAGMA busy_timeout", [], |row| row.get::<_, u32>(0)) else {
+        return;
+    };
+    if conn.busy_timeout(std::time::Duration::ZERO).is_ok() {
+        let _ = conn.execute_batch(crate::store::HARNESS_PROVIDER_SESSION_INDEX);
+        let _ = conn.busy_timeout(std::time::Duration::from_millis(wait.into()));
+    }
+}
+
+fn load_stored_session_keys(conn: &Connection) -> rusqlite::Result<HashSet<(String, String)>> {
+    let mut statement = conn.prepare(
+        "SELECT harness, provider_session_id FROM sessions
+         WHERE provider_session_id IS NOT NULL
+           AND NULLIF(TRIM(provider_account_id), '') IS NULL
+           AND cwd NOT LIKE 'remote://%'",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    rows.collect()
+}
+
+fn flush_transcript_batch(
+    conn: &mut Connection,
+    batch: &mut Vec<PendingTranscript>,
+    stored_keys: &mut HashSet<(String, String)>,
+    report: &mut ImportReport,
+) -> Result<(), String> {
+    if batch.is_empty() {
+        return Ok(());
+    }
+    let tx = sql(conn.transaction())?;
+    let mut batch_imported = 0usize;
+    let mut batch_existing = 0usize;
+    let mut committed_keys = Vec::with_capacity(batch.len());
+    for item in batch.drain(..) {
+        if sql(insert_transcript(
+            &tx,
+            &item.history,
+            &item.project,
+            item.transcript,
+        ))? {
+            batch_imported += 1;
+        } else {
+            batch_existing += 1;
+        }
+        committed_keys.push((
+            item.history.provider.name().to_owned(),
+            item.history.provider_session_id,
+        ));
+    }
+    sql(tx.commit())?;
+    report.imported += batch_imported;
+    report.existing += batch_existing;
+    stored_keys.extend(committed_keys);
+    Ok(())
+}
+
 fn import_sessions_with_budget(
     database: &Path,
     paths: &[String],
@@ -229,13 +295,19 @@ fn import_sessions_with_budget(
     if projects.is_empty() {
         return Ok(report);
     }
-    let conn = open(database, false)?;
+    let mut conn = open(database, false)?;
+    ensure_provider_session_index(&conn);
+    let mut stored_keys = sql(load_stored_session_keys(&conn))?;
+    let mut batch = Vec::with_capacity(IMPORT_BATCH_SIZE);
     let mut budget = max_import_bytes;
     for history in local_histories(homes) {
         let Some(project) = projects.get(&project_key(&history.project)) else {
             continue;
         };
-        if sql(already_stored(&conn, &history))? {
+        if stored_keys.contains(&(
+            history.provider.name().to_owned(),
+            history.provider_session_id.clone(),
+        )) {
             report.existing += 1;
             continue;
         }
@@ -262,12 +334,16 @@ fn import_sessions_with_budget(
                 continue;
             }
         };
-        if sql(insert_transcript(&conn, &history, project, transcript))? {
-            report.imported += 1;
-        } else {
-            report.existing += 1;
+        batch.push(PendingTranscript {
+            history,
+            project: project.clone(),
+            transcript,
+        });
+        if batch.len() >= IMPORT_BATCH_SIZE {
+            flush_transcript_batch(&mut conn, &mut batch, &mut stored_keys, &mut report)?;
         }
     }
+    flush_transcript_batch(&mut conn, &mut batch, &mut stored_keys, &mut report)?;
     Ok(report)
 }
 
@@ -741,6 +817,7 @@ fn message_from(record: &Value, provider: Provider) -> Option<(&'static str, Str
     (!message.is_empty()).then_some((role, message))
 }
 
+#[cfg(test)]
 fn already_stored(conn: &Connection, history: &HistoryFile) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sessions WHERE harness = ?1 AND provider_session_id = ?2
@@ -1100,5 +1177,199 @@ mod tests {
         assert_eq!(last.unreadable, 2);
         assert_eq!(last.imported + last.existing, 2);
         assert!(!last.can_retry());
+    }
+
+    #[test]
+    fn batched_import_handles_more_than_one_batch_and_deduplicates_on_reimport() {
+        let fixture = Fixture::new();
+        let project_dir = fixture.0.join("app");
+        fs::create_dir_all(&project_dir).unwrap();
+        let project = local_project(&project_dir.to_string_lossy()).unwrap();
+        let codex = fixture.0.join("codex-home");
+        let total = IMPORT_BATCH_SIZE + 25;
+        for index in 0..total {
+            let id = format!("thread-{index:03}");
+            fixture.write(
+                &format!("codex-home/sessions/2026/12/01/rollout-2026-{id}.jsonl"),
+                &[
+                    json!({"type":"session_meta", "payload":{"cwd":project, "id":id}}),
+                    json!({"type":"event_msg", "payload":{"type":"user_message", "message":format!("Prompt {index}")}}),
+                ],
+            );
+        }
+        let homes = HistoryHomes(vec![(Provider::Codex, codex)]);
+        let database = fixture.0.join("natsu.db");
+        drop(crate::store::Store::open_natsu(&database).unwrap());
+
+        let first = import_sessions(&database, std::slice::from_ref(&project), &homes).unwrap();
+        assert_eq!(
+            first,
+            ImportReport {
+                imported: total,
+                ..ImportReport::default()
+            }
+        );
+
+        let conn = open(&database, true).unwrap();
+        let stored: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sessions", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(stored, total as i64);
+        drop(conn);
+
+        let second = import_sessions(&database, std::slice::from_ref(&project), &homes).unwrap();
+        assert_eq!(
+            second,
+            ImportReport {
+                existing: total,
+                ..ImportReport::default()
+            }
+        );
+    }
+
+    #[test]
+    fn preloaded_dedup_ignores_account_scoped_and_remote_sessions_and_isolates_providers() {
+        let fixture = Fixture::new();
+        let project_dir = fixture.0.join("app");
+        fs::create_dir_all(&project_dir).unwrap();
+        let project = local_project(&project_dir.to_string_lossy()).unwrap();
+        let codex = fixture.0.join("codex-home");
+        let claude = fixture.0.join("claude-home");
+
+        for id in [
+            "acct-session",
+            "remote-session",
+            "shared-id",
+            "local-existing",
+        ] {
+            fixture.write(
+                &format!("codex-home/sessions/2026/12/01/rollout-2026-{id}.jsonl"),
+                &[
+                    json!({"type":"session_meta", "payload":{"cwd":project, "id":id}}),
+                    json!({"type":"event_msg", "payload":{"type":"user_message", "message":format!("Codex {id}")}}),
+                ],
+            );
+        }
+        fixture.write(
+            "claude-home/projects/encoded/shared-id.jsonl",
+            &[json!({"type":"user", "cwd":project, "sessionId":"shared-id", "message":{"content":"Claude shared"}})],
+        );
+
+        let database = fixture.0.join("natsu.db");
+        drop(crate::store::Store::open_natsu(&database).unwrap());
+        let conn = open(&database, false).unwrap();
+        // Account-scoped session with same provider_session_id must not block local import.
+        conn.execute(
+            "INSERT INTO sessions (id, cwd, harness, model, runtime_mode, title, provider_session_id,
+                provider_account_id, blocks_json, created_at, updated_at, has_user_message)
+             VALUES ('s-acct', ?1, 'codex', 'm', 'supervised', 'Acct', 'acct-session', 'acct-1', '[]', 1, 1, 1)",
+            params![project],
+        )
+        .unwrap();
+        // Remote session with same provider_session_id must not block local import.
+        conn.execute(
+            "INSERT INTO sessions (id, cwd, harness, model, runtime_mode, title, provider_session_id,
+                blocks_json, created_at, updated_at, has_user_message)
+             VALUES ('s-remote', 'remote://host/app', 'codex', 'm', 'supervised', 'Remote', 'remote-session', '[]', 1, 1, 1)",
+            [],
+        )
+        .unwrap();
+        // Existing local session with whitespace-only provider_account_id must be deduplicated.
+        conn.execute(
+            "INSERT INTO sessions (id, cwd, harness, model, runtime_mode, title, provider_session_id,
+                provider_account_id, blocks_json, created_at, updated_at, has_user_message)
+             VALUES ('s-local', ?1, 'codex', 'm', 'supervised', 'Local', 'local-existing', '   ', '[]', 1, 1, 1)",
+            params![project],
+        )
+        .unwrap();
+        drop(conn);
+
+        let homes = HistoryHomes(vec![(Provider::Codex, codex), (Provider::Claude, claude)]);
+        let report = import_sessions(&database, std::slice::from_ref(&project), &homes).unwrap();
+        assert_eq!(
+            report,
+            ImportReport {
+                imported: 4,
+                existing: 1,
+                ..ImportReport::default()
+            }
+        );
+
+        let again = import_sessions(&database, std::slice::from_ref(&project), &homes).unwrap();
+        assert_eq!(
+            again,
+            ImportReport {
+                existing: 5,
+                ..ImportReport::default()
+            }
+        );
+    }
+
+    #[test]
+    fn dedup_queries_use_harness_provider_session_partial_index() {
+        let fixture = Fixture::new();
+        let database = fixture.0.join("natsu.db");
+        drop(crate::store::Store::open_natsu(&database).unwrap());
+        let conn = open(&database, false).unwrap();
+
+        let explain = |sql: &str, params: &[&dyn rusqlite::ToSql]| -> Vec<String> {
+            conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap()
+                .query_map(params, |row| row.get::<_, String>(3))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap()
+        };
+
+        let exists_plan = explain(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE harness = ?1 AND provider_session_id = ?2
+                AND NULLIF(TRIM(provider_account_id), '') IS NULL AND cwd NOT LIKE 'remote://%')",
+            &[&"codex", &"thread-1"],
+        );
+        let exists_joined = exists_plan.join("\n");
+        assert!(
+            exists_plan.iter().any(|line| {
+                line.contains("SEARCH sessions USING INDEX idx_sessions_harness_provider_session_id")
+            }),
+            "expected EXISTS dedup query to use idx_sessions_harness_provider_session_id:\n{exists_joined}"
+        );
+        assert!(
+            !exists_plan
+                .iter()
+                .any(|line| line.contains("SCAN sessions")),
+            "expected no full table scan in EXISTS dedup query:\n{exists_joined}"
+        );
+
+        let insert_plan = explain(
+            "INSERT INTO sessions (id, cwd, harness, model, runtime_mode, title, provider_session_id,
+                blocks_json, created_at, updated_at, has_user_message)
+             SELECT ?1, ?2, ?3, ?4, 'supervised', ?5, ?6, ?7, ?8, ?9, 1
+             WHERE NOT EXISTS (SELECT 1 FROM sessions WHERE harness = ?3 AND provider_session_id = ?6
+                AND NULLIF(TRIM(provider_account_id), '') IS NULL AND cwd NOT LIKE 'remote://%')",
+            &[
+                &"id-1",
+                &"/tmp/project",
+                &"codex",
+                &"gpt-test",
+                &"Title",
+                &"thread-1",
+                &"[]",
+                &1_i64,
+                &1_i64,
+            ],
+        );
+        let insert_joined = insert_plan.join("\n");
+        assert!(
+            insert_plan.iter().any(|line| {
+                line.contains("SEARCH sessions USING INDEX idx_sessions_harness_provider_session_id")
+            }),
+            "expected INSERT WHERE NOT EXISTS to use idx_sessions_harness_provider_session_id:\n{insert_joined}"
+        );
+        assert!(
+            !insert_plan
+                .iter()
+                .any(|line| line.contains("SCAN sessions")),
+            "expected no full table scan in INSERT WHERE NOT EXISTS:\n{insert_joined}"
+        );
     }
 }
