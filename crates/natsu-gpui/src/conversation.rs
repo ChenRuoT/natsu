@@ -665,8 +665,10 @@ impl Conversation {
             }
             cx.notify();
         });
+        let owner = cx.weak_entity();
         let transcript = cx.new(|_| {
             let mut view = TranscriptView::new();
+            view.owner = Some(owner);
             view.identity(&summary.provider, Kind::from_id(&summary.provider).label());
             view.file_link_base = Some(summary.cwd.clone());
             view

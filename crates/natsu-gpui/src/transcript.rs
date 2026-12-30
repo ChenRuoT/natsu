@@ -710,6 +710,9 @@ impl PhaseLayout {
 }
 
 pub(crate) struct TranscriptView {
+    /// The chat this is the transcript of. An image annotated here goes to its
+    /// composer, whichever chat is active.
+    pub(crate) owner: Option<gpui::WeakEntity<crate::conversation::Conversation>>,
     swarm_attached: bool,
     selection: selection::Selection,
     selection_focus: Option<gpui::FocusHandle>,
@@ -2645,6 +2648,7 @@ impl TranscriptView {
     }
     pub(crate) fn new() -> Self {
         Self {
+            owner: None,
             selection: Default::default(),
             selection_focus: None,
             window_activation: None,

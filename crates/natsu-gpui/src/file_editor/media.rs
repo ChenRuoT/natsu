@@ -42,6 +42,7 @@ pub(super) fn prepare_document(doc: Document) -> Result<Document, String> {
 
 pub(super) enum MediaEvent {
     Retry,
+    Annotate(crate::image_lightbox::ImageFile),
 }
 pub(super) struct MediaPreview {
     path: String,
@@ -289,18 +290,33 @@ impl MediaPreview {
         .detach();
         cx.notify();
     }
+    fn annotate(&mut self, cx: &mut Context<Self>) {
+        if let Some(image) = self.decoded.clone() {
+            cx.emit(MediaEvent::Annotate(crate::image_lightbox::ImageFile {
+                image,
+                name: file_name(&self.path).into(),
+                photo: self.format == "jpeg",
+            }));
+        }
+    }
     fn image_menu(&mut self, at: Point<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let menu = cx.new(|cx| {
             Menu::new(
                 tr("Image actions"),
-                vec![MenuAction::new("copy", tr("Copy Original File")).into()],
+                vec![
+                    MenuAction::new("annotate", tr("Annotate")).into(),
+                    MenuAction::new("copy", tr("Copy Original File")).into(),
+                ],
                 window,
                 cx,
             )
         });
         let sub = cx.subscribe(&menu, |this, _, event: &MenuEvent, cx| {
-            if matches!(event, MenuEvent::Picked(..)) {
-                this.copy_original(cx);
+            if let MenuEvent::Picked(action, _) = event {
+                match action.as_ref() {
+                    "annotate" => this.annotate(cx),
+                    _ => this.copy_original(cx),
+                }
             }
             this.menu = None;
             cx.notify();
@@ -648,6 +664,12 @@ impl gpui::Render for MediaPreview {
             .flex()
             .flex_col()
             .child(body)
+            .when(self.decoded.is_some(), |d| {
+                d.child(
+                    crate::image_lightbox::annotate_button()
+                        .on_click(cx.listener(|this, _, _, cx| this.annotate(cx))),
+                )
+            })
             .child(footer)
             .children(
                 self.menu

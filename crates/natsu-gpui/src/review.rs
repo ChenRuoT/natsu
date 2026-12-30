@@ -140,6 +140,8 @@ pub(crate) struct ReviewState {
 pub(crate) enum ReviewEvent {
     Changed,
     Comment(String),
+    /// Annotate an image file for the chat the pane belongs to.
+    Annotate(crate::image_lightbox::ImageFile),
     DragPane(Point<Pixels>),
     /// The last tab closed.
     Empty,
@@ -498,6 +500,9 @@ impl ReviewPane {
                 }
                 if let FileEvent::AddToChat(text) = event {
                     cx.emit(ReviewEvent::Comment(text.clone()));
+                }
+                if let FileEvent::Annotate(file) = event {
+                    cx.emit(ReviewEvent::Annotate(file.clone()));
                 }
                 if let FileEvent::WordWrap(wrap) = event {
                     cx.emit(ReviewEvent::WordWrap(*wrap));
