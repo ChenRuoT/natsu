@@ -965,6 +965,7 @@ impl AddProjectDialog {
                             ),
                             self.picking_local,
                         )
+                        .debug_selector(|| "add-project-choose-local".into())
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.open_local_folder_picker(cx);
                         })),

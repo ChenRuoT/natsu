@@ -114,6 +114,10 @@ fn original_project_plus_offers_local_and_remote_folders(cx: &mut TestAppContext
             .is_some()
     );
     click("menu-action-open-project", visual);
+    assert!(visual.debug_bounds("add-project-dialog").is_some());
+    assert!(!visual.did_prompt_for_paths());
+    click("add-project-tab-local", visual);
+    click("add-project-choose-local", visual);
     assert!(visual.did_prompt_for_paths());
     visual.simulate_path_prompt_response(|options| {
         assert!(options.directories);
@@ -121,6 +125,13 @@ fn original_project_plus_offers_local_and_remote_folders(cx: &mut TestAppContext
         None
     });
     visual.run_until_parked();
+    visual.simulate_keystrokes("escape");
+    visual.run_until_parked();
+    window
+        .read_with(visual, |shell, _| {
+            assert!(shell.add_project_dialog.is_none());
+        })
+        .unwrap();
     click("rail-open-project", visual);
     click("menu-action-open-remote-project", visual);
     assert!(visual.debug_bounds("remote-project-picker").is_some());
