@@ -54,8 +54,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: native-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  group: native-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   # CI never builds incrementally and nobody attaches a debugger to a runner.
@@ -79,6 +79,9 @@ jobs:
     name: Detect native changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     outputs:
       scripts: ${{ steps.diff.outputs.scripts }}
       core: ${{ steps.diff.outputs.core }}
@@ -100,6 +103,10 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           HEAD: ${{ github.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          WORKFLOW_FILE: native.yml
+          CURRENT_RUN_ID: ${{ github.run_id }}
         run: node scripts/ci-changes.mjs native
 
   scripts:

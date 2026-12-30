@@ -149,6 +149,7 @@ npm --prefix scripts/native-editor audit --package-lock-only --audit-level=high
 node scripts/security-audit-npm.mjs  # Runs all 3 npm lockfile audits with .github/security-audit-waivers.json
 
 # CI workflow checks (matches .github/workflows/ci.yml)
+node --test scripts/ci-changes.test.mjs         # Verifies CI change classifier and push diff baseline resolution
 node --test scripts/cache-cleanup.test.mjs      # Verifies GitHub Actions cache cleanup policy (MIN_AGE_MS / SUPERSEDED_MIN_AGE_MS)
 node --test scripts/workflow-timeouts.test.mjs  # Verifies calibrated timeout-minutes on all workflow runner jobs
 ```
