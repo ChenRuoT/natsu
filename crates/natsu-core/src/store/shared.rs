@@ -374,7 +374,7 @@ pub(super) fn parse_block_json(raw: &str) -> Result<Value, String> {
 }
 /// Desktop app CLI requests name children `app-<caller>-<request>`.
 /// Both parts can contain hyphens, so the longest existing caller wins.
-fn started_caller<'a>(id: &'a str, ids: &HashSet<String>) -> Option<&'a str> {
+pub(super) fn started_caller<'a>(id: &'a str, ids: &HashSet<String>) -> Option<&'a str> {
     let rest = id.strip_prefix("app-")?;
     rest.match_indices('-')
         .rev()
@@ -759,6 +759,18 @@ impl Store {
         } else {
             fallback.into()
         }
+    }
+    pub(super) fn shared_has_column(&self, name: &str) -> bool {
+        self.shared
+            .as_ref()
+            .is_some_and(|shared| shared.columns.contains(name))
+    }
+    pub(super) fn shared_has_index(&self, name: &str) -> Result<bool, String> {
+        sql(self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name=?1)",
+            [name],
+            |r| r.get::<_, bool>(0),
+        ))
     }
     pub(super) fn shared_patch(&self, id: i64, fields: &[(&str, Value)]) -> Result<(), String> {
         self.shared_writable()?;
@@ -2296,17 +2308,6 @@ impl Store {
             });
         }
         out.sort_unstable_by_key(|item| (item.resets_at.unwrap_or(i64::MAX), item.session_id));
-        Ok(out)
-    }
-    pub(super) fn shared_sidebar_hidden(&self) -> Result<HashSet<i64>, String> {
-        let mut query = sql(self.conn.prepare(&format!(
-            "SELECT id FROM sessions WHERE {}!=0",
-            self.shared_field("sidebar_hidden", "0")
-        )))?;
-        let mut out = HashSet::new();
-        for id in sql(query.query_map([], |r| r.get::<_, String>(0)))? {
-            out.insert(self.shared_register(&sql(id)?)?);
-        }
         Ok(out)
     }
     pub(super) fn shared_started_links(

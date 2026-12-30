@@ -287,9 +287,14 @@ impl Store {
         )
     }
     pub fn sessions(&self) -> Result<Vec<Session>, String> {
+        self.merge_remote_sessions(self.local_sessions()?)
+    }
+    pub(super) fn merge_remote_sessions(
+        &self,
+        local: Vec<Session>,
+    ) -> Result<Vec<Session>, String> {
         let hidden = self.hidden_legacy_remote_sessions()?;
-        let mut sessions: BTreeMap<_, _> = self
-            .local_sessions()?
+        let mut sessions: BTreeMap<_, _> = local
             .into_iter()
             .filter(|summary| !hidden.contains(&summary.id))
             .map(|summary| (summary.id, summary))

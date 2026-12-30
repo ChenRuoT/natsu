@@ -2673,4 +2673,78 @@ mod tests {
             assert!(matches!(&shell.renaming.as_ref().unwrap().target, RenameTarget::Folder(id) if id == "work"));
         }).unwrap();
     }
+
+    #[gpui::test]
+    fn edits_before_startup_details_arrive_keep_saved_folders_and_reminders(
+        cx: &mut TestAppContext,
+    ) {
+        let mut store =
+            natsu_core::store::Store::open_natsu(std::path::Path::new(":memory:")).unwrap();
+        let a = store.create("codex", "/project-a").unwrap();
+        let b = store.create("claude", "/project-b").unwrap();
+        let added = store.create("claude", "/project-b").unwrap();
+        let mut groups = Groups::default();
+        groups.create_folder(&[b.id], "saved".into());
+        store.save_groups("/project-b", &groups).unwrap();
+        store.set_reminders(&[b.id], 9_000_000_000_000).unwrap();
+
+        let projects = ["/project-a".to_string(), "/project-b".to_string()];
+        let expected = store.session_sidebar_metadata(&projects);
+        let (sessions, metadata) = store
+            .startup_snapshot()
+            .unwrap()
+            .into_sidebar_metadata(&store, &projects);
+        assert!(metadata.details_deferred && metadata.details.is_empty());
+        assert_eq!(metadata.groups, expected.groups);
+        assert_eq!(metadata.reminders, expected.reminders);
+
+        let saved = serde_json::json!({
+            "project": "/project-a",
+            "projects": projects,
+            "active": a.id,
+        })
+        .to_string();
+        let db = std::sync::Arc::new(std::sync::Mutex::new(store));
+        let window = cx.update(|cx| {
+            crate::input::bind(cx);
+            cx.set_global(crate::settings::Preferences::default());
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    Shell::new_with_metadata(
+                        db,
+                        sessions,
+                        "/project-a".into(),
+                        Some(saved),
+                        metadata,
+                        cx,
+                    )
+                })
+            })
+            .unwrap()
+        });
+        // The first action after launch is in a project that is not in front.
+        window
+            .update(cx, |shell, _, cx| {
+                assert!(shell.session_details.is_empty());
+                shell.workspace.project = "/project-b".into();
+                shell.update_groups(cx, |groups| {
+                    groups.create_folder(&[added.id], "new".into());
+                });
+                shell.clear_notification_reminder(b.id, 9_000_000_000_000, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.session_details, expected.details);
+                assert!(shell.reminders.is_empty());
+                let store = locked(&shell.store).unwrap();
+                assert!(store.reminders().unwrap().is_empty());
+                let groups = store.groups("/project-b").unwrap();
+                assert_eq!(groups, shell.groups["/project-b"]);
+                assert!(groups.folder("saved").is_some());
+                assert!(groups.folder("new").is_some());
+            })
+            .unwrap();
+    }
 }

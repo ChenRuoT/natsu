@@ -1024,6 +1024,7 @@ impl Shell {
                 m.update(cx, |m, cx| m.stop_session(*id, cx));
             }
         });
+        let details_deferred = sidebar_metadata.details_deferred;
         let worktree_focus = workspace.worktree_focus.clone();
         let session_worktrees = sidebar_metadata.worktrees;
         let notification_state = notifications::State::new(&workspace, store.clone(), cx);
@@ -1387,6 +1388,9 @@ impl Shell {
         this.poll_reminders(cx);
         this.initialize_automations(cx);
         this.poll_usage_resumes(cx);
+        if details_deferred {
+            this.load_session_details(cx);
+        }
         if this.workspace.active.is_none() {
             cx.spawn(async move |this, cx| {
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -1397,6 +1401,26 @@ impl Shell {
             .detach();
         }
         this
+    }
+    /// Load the saved model and branch labels of sessions without a live view.
+    fn load_session_details(&mut self, cx: &mut Context<Self>) {
+        let store = self.store.clone();
+        let work = cx
+            .background_executor()
+            .spawn(async move { locked(&store)?.mobile_session_metadata() });
+        cx.spawn(async move |this, cx| {
+            let Ok(details) = work.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                for (id, details) in details {
+                    this.session_details.entry(id).or_insert(details);
+                }
+                this.notify_sidebar(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
     fn update_chat_visibility(&mut self, cx: &mut Context<Self>) {
         if let Some(inbox) = &self.inbox {
@@ -13659,7 +13683,6 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
     #[gpui::test]
     fn title_particle_frames_only_invalidate_the_sidebar(cx: &mut TestAppContext) {
         let (window, _, id) = window(cx);
@@ -13676,6 +13699,29 @@ mod tests {
             .unwrap();
         cx.run_until_parked();
         cx.refresh().unwrap();
+        // Let every animation from opening the window and the first title
+        // finish, so only the second title asks for frames below. Titles
+        // follow the test clock; anything else runs on real time.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let callbacks = cx
+                .update_window(window.into(), |_, window, cx| {
+                    let callbacks = window.simulate_next_frame(cx);
+                    window.draw(cx).clear(cx);
+                    callbacks
+                })
+                .unwrap();
+            cx.run_until_parked();
+            if callbacks == 0 {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the window still requests frames 20 s after opening"
+            );
+        }
         window
             .update(cx, |shell, _, cx| {
                 shell.sessions[&id].update(cx, |session, cx| {
@@ -13718,11 +13764,19 @@ mod tests {
             .unwrap();
             cx.run_until_parked();
         }
-        assert!(sidebar.read_with(cx, |view, _| view.renders) > before.0);
-        assert_eq!(tabs.read_with(cx, |view, _| view.renders), before.1);
+        assert!(
+            sidebar.read_with(cx, |view, _| view.renders) > before.0,
+            "title frames must redraw the sidebar"
+        );
+        assert_eq!(
+            tabs.read_with(cx, |view, _| view.renders),
+            before.1,
+            "title frames must reuse the tabs"
+        );
         assert_eq!(
             transcript.read_with(cx, |view, _| view.render_passes),
-            before.2
+            before.2,
+            "title frames must reuse the transcript"
         );
     }
 }
