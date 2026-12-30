@@ -49,7 +49,7 @@ impl TaskStatus {
     }
 }
 impl TaskList {
-    pub fn progress(&self) -> String {
+    pub fn progress_counts(&self) -> (usize, usize) {
         let done = self
             .items
             .iter()
@@ -60,13 +60,14 @@ impl TaskList {
             .iter()
             .filter(|t| t.status != TaskStatus::Cancelled)
             .count();
+        (done, if total == 0 { self.items.len() } else { total })
+    }
+    pub fn progress(&self) -> String {
+        let (done, total) = self.progress_counts();
         if total > 0 && done == total {
             "Complete".into()
         } else {
-            format!(
-                "{done} of {}",
-                if total == 0 { self.items.len() } else { total }
-            )
+            format!("{done} of {total}")
         }
     }
     pub fn from_value(value: &Value) -> Option<Self> {

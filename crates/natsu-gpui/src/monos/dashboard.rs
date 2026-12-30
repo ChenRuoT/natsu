@@ -6,7 +6,7 @@ use super::*;
 use crate::heatmap;
 use crate::right_panel::{DIFF_ADD, DIFF_DEL, format_integer, tabular};
 use crate::runtime::{Database, locked};
-use crate::visuals::dither::{Align, CELL, Grid, Label, Motion, hoverable, readout};
+use crate::visuals::dither::{Align, CELL, Grid, Label, Motion, readout};
 use chrono::{DateTime, Datelike, Duration as Days, Local, NaiveDate};
 use gpui::{Bounds, Div, FontWeight, Hsla, canvas, point, size};
 use natsu_core::contributions::{self, Contribution, Kind};
@@ -321,9 +321,51 @@ const GUTTER: f32 = 28.;
 const MONTHS: f32 = 18.;
 const LEGEND: f32 = 22.;
 
+/// Pure data-driven summary for the Mono contributions calendar heatmap.
+pub(crate) fn contributions_summary(days: &[Day]) -> String {
+    let Some((first, last)) = days.first().zip(days.last()) else {
+        return format!("{}. {}", tr("Contributions calendar"), tr("No data"));
+    };
+    let start = first.date.format("%b %-d, %Y").to_string();
+    let end = last.date.format("%b %-d, %Y").to_string();
+    let mut parts = vec![
+        tr("Contributions calendar").to_owned(),
+        tr_fmt("from {start} to {end}", &[("start", &start), ("end", &end)]),
+    ];
+    let mut total: u32 = 0;
+    let mut active_days: usize = 0;
+    let mut peak: Option<(NaiveDate, u32)> = None;
+    for day in days {
+        let count = day.count();
+        if count > 0 {
+            total += count;
+            active_days += 1;
+            if peak.is_none_or(|(_, best)| count > best) {
+                peak = Some((day.date, count));
+            }
+        }
+    }
+    if let Some((peak_date, peak_count)) = peak {
+        let peak_day = peak_date.format("%b %-d").to_string();
+        parts.push(tr_fmt(
+            "{total} contributions across {active} active days",
+            &[("total", &total), ("active", &active_days)],
+        ));
+        parts.push(tr_fmt(
+            "peak {count} on {date}",
+            &[("count", &peak_count), ("date", &peak_day)],
+        ));
+        parts.push(tr("Darker squares indicate more contributions").to_owned());
+    } else {
+        parts.push(tr("No contributions").to_owned());
+    }
+    parts.join(". ")
+}
+
 /// The contribution calendar: weeks as columns, Sunday to Saturday down,
 /// each day a Bayer-dithered square in the Mono's colour.
 fn graph(days: Arc<Vec<Day>>, tint: Hsla, motion: Motion) -> AnyElement {
+    let summary = contributions_summary(&days);
     let levels = levels(&days);
     let start = days.first().map(|d| d.date);
     let height = MONTHS + (7 * PITCH) as f32 * CELL + LEGEND;
@@ -467,7 +509,7 @@ fn graph(days: Arc<Vec<Day>>, tint: Hsla, motion: Motion) -> AnyElement {
         },
     )
     .size_full();
-    hoverable("mono-contributions-graph".into())
+    crate::visuals::a11y::accessible_hoverable("mono-contributions-graph".into(), summary, None)
         .debug_selector(|| "mono-contributions-graph".into())
         .w_full()
         .h(px(height))
@@ -1341,5 +1383,30 @@ mod tests {
         visual.simulate_mouse_move(graph.origin, None, Default::default());
         visual.run_until_parked();
         assert_eq!(dots(visual, 1.), before);
+    }
+
+    #[test]
+    fn contributions_summary_reports_span_totals_peak_and_empty_states() {
+        let empty = contributions_summary(&[]);
+        assert!(empty.contains("Contributions calendar"));
+        assert!(empty.contains("No data"));
+
+        let d1 = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let d2 = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+        let d3 = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+        let quiet = contributions_summary(&[Day::empty(d1), Day::empty(d2)]);
+        assert!(quiet.contains("from Dec 1, 2026 to Dec 2, 2026"));
+        assert!(quiet.contains("No contributions"));
+
+        let mut active1 = Day::empty(d1);
+        active1.commits = 2;
+        let mut active2 = Day::empty(d3);
+        active2.commits = 4;
+        active2.reviews = 1;
+        let populated = contributions_summary(&[active1, Day::empty(d2), active2]);
+        assert!(populated.contains("from Dec 1, 2026 to Dec 3, 2026"));
+        assert!(populated.contains("7 contributions across 2 active days"));
+        assert!(populated.contains("peak 5 on Dec 3"));
+        assert!(populated.contains("Darker squares indicate more contributions"));
     }
 }

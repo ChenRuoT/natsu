@@ -139,6 +139,13 @@ pub struct FileDiffVersion {
     disk: Option<DiskVersion>,
 }
 
+#[cfg(test)]
+impl FileDiffVersion {
+    pub(super) fn index(&self) -> &str {
+        &self.index
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct DiskVersion {
     len: u64,
@@ -297,6 +304,39 @@ fn remote_diff_fingerprints(
     Ok(versions)
 }
 
+/// Conservative per-batch limits for `git --literal-pathspecs ls-files --stage -z -- <paths>`.
+/// Keeps command lines well under Windows' 32 KiB `CreateProcess` limit and Unix `ARG_MAX`.
+pub(super) const LS_FILES_BATCH_MAX_PATHS: usize = 256;
+pub(super) const LS_FILES_BATCH_MAX_BYTES: usize = 16 * 1024;
+const LS_FILES_PREFIX: &[&str] = &["--literal-pathspecs", "ls-files", "--stage", "-z", "--"];
+
+pub(super) fn batch_ls_files_paths<'a>(
+    paths: &'a [&'a str],
+    max_paths: usize,
+    max_bytes: usize,
+) -> Vec<&'a [&'a str]> {
+    let max_paths = max_paths.max(1);
+    let mut batches = Vec::new();
+    let mut start = 0;
+    while start < paths.len() {
+        let mut end = start;
+        let mut bytes = 0usize;
+        while end < paths.len() && end - start < max_paths {
+            // Reserve 4 bytes per argument for quoting/separator overhead on Windows
+            // and NUL termination on Unix.
+            let cost = paths[end].len().saturating_add(4);
+            if end > start && bytes.saturating_add(cost) > max_bytes {
+                break;
+            }
+            bytes = bytes.saturating_add(cost);
+            end += 1;
+        }
+        batches.push(&paths[start..end]);
+        start = end;
+    }
+    batches
+}
+
 pub fn file_diff_versions(
     cwd: &Path,
     snapshot: &DiffIndex,
@@ -304,15 +344,30 @@ pub fn file_diff_versions(
     if remote_workspace::is_remote(cwd) {
         return remote_file_diff_versions(cwd, snapshot, &mut remote_workspace::run_remote_command);
     }
+    if snapshot.files.is_empty() {
+        return Ok(HashMap::new());
+    }
     let root = expand_home(cwd);
-    let listing = git_run(&root, &["ls-files", "--stage", "-z", "--", "."])
-        .ok_or_else(|| "Could not read Git index versions".to_string())?;
-    let mut index: HashMap<&str, String> = HashMap::new();
-    for record in listing.split('\0') {
-        if let Some((version, path)) = record.split_once('\t') {
-            let entry = index.entry(path).or_default();
-            entry.push_str(version);
-            entry.push('\n');
+    let mut seen = HashSet::with_capacity(snapshot.files.len());
+    let paths: Vec<&str> = snapshot
+        .files
+        .iter()
+        .map(|file| file.relative.as_str())
+        .filter(|path| !path.is_empty() && seen.insert(*path))
+        .collect();
+    let mut index: HashMap<String, String> = HashMap::with_capacity(paths.len());
+    for batch in batch_ls_files_paths(&paths, LS_FILES_BATCH_MAX_PATHS, LS_FILES_BATCH_MAX_BYTES) {
+        let mut args = Vec::with_capacity(LS_FILES_PREFIX.len() + batch.len());
+        args.extend_from_slice(LS_FILES_PREFIX);
+        args.extend_from_slice(batch);
+        let listing =
+            git_run(&root, &args).ok_or_else(|| "Could not read Git index versions".to_string())?;
+        for record in listing.split('\0') {
+            if let Some((version, path)) = record.split_once('\t') {
+                let entry = index.entry(path.to_string()).or_default();
+                entry.push_str(version);
+                entry.push('\n');
+            }
         }
     }
     let mut versions = HashMap::new();

@@ -1708,6 +1708,8 @@ impl Render for Onboarding {
                                     .child(
                                         div()
                                             .id("first-launch-body")
+                                            .role(Role::Main)
+                                            .aria_label(step.title())
                                             .flex_1()
                                             .min_h_0()
                                             .overflow_y_scroll()

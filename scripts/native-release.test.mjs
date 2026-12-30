@@ -1,12 +1,31 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { nativeManifest, nativeTargets } from "./native-release.mjs";
 import {
+  headingMatchesVersion,
+  nativeManifest,
+  nativeTargets,
+  prepareNativeRelease,
+  resolveAndExportReleaseNotes,
+  resolveReleaseNotes,
+  resolveReleaseNotesFromReleases,
+} from "./native-release.mjs";
+import {
+  dryRunVersion,
   feedSecrets,
   passwordSecret,
   preflight,
+  releaseModes,
 } from "./native-release-preflight.mjs";
 import { releaseVersion } from "./package-native.mjs";
 
@@ -314,5 +333,347 @@ test("native-release.yml gates downstream jobs behind preflight and unifies feed
   assert.match(
     publish,
     /IS_DRAFT=\$\(gh release view "\$GITHUB_REF_NAME" --json isDraft --jq \.isDraft\)/,
+  );
+});
+
+test("preflight dry_run allows non-tag branches, skips gh/secrets, and emits a valid preview version", () => {
+  let ghCalled = false;
+  const result = preflight(
+    {
+      NATSU_RELEASE_MODE: "dry_run",
+      GITHUB_REF_TYPE: "branch",
+      GITHUB_REF_NAME: "feat/native-packaging",
+      GITHUB_RUN_NUMBER: "128",
+      // Intentionally omit HAS_* secrets to verify dry_run never requires them.
+    },
+    () => {
+      ghCalled = true;
+      throw new Error("gh should not be called in dry_run");
+    },
+  );
+  assert.equal(ghCalled, false);
+  assert.equal(result.mode, "dry_run");
+  assert.equal(result.version, "0.0.0-preview.128");
+  assert.equal(releaseVersion(result.version).version, "0.0.0-preview.128");
+  assert.equal(result.feed.enabled, false);
+  assert.match(result.feed.annotation, /^::notice::/);
+  assert.equal(result.state, "skipped");
+
+  // High run numbers wrap cleanly inside Windows's 16-bit version field limit.
+  assert.equal(dryRunVersion(undefined), "0.0.0-preview.0");
+  assert.equal(dryRunVersion("65535"), "0.0.0-preview.65535");
+  assert.equal(dryRunVersion("65536"), "0.0.0-preview.1");
+  assert.equal(releaseVersion(dryRunVersion("70000")).windows, "0.0.0.4465");
+});
+
+test("preflight enforces tag and immutability rules for draft_only and publish, and rejects invalid modes", () => {
+  assert.deepEqual(releaseModes, ["dry_run", "draft_only", "publish"]);
+  for (const mode of ["draft_only", "publish"]) {
+    const ok = runPreflight({
+      secrets: feedSecrets,
+      env: { NATSU_RELEASE_MODE: mode },
+    });
+    assert.equal(ok.mode, mode);
+    assert.equal(ok.version, "0.1.0-beta.9");
+    assert.equal(ok.feed.enabled, true);
+
+    assert.throws(
+      () =>
+        runPreflight({
+          env: {
+            NATSU_RELEASE_MODE: mode,
+            GITHUB_REF_TYPE: "branch",
+            GITHUB_REF_NAME: "main",
+          },
+        }),
+      /not from branch 'main'/,
+    );
+    assert.throws(
+      () =>
+        runPreflight({
+          env: { NATSU_RELEASE_MODE: mode },
+          gh: releases(`${beta}\tfalse`),
+        }),
+      /immutable/,
+    );
+  }
+  for (const badMode of ["", "preview", "release"]) {
+    assert.throws(
+      () => runPreflight({ env: { NATSU_RELEASE_MODE: badMode } }),
+      /NATSU_RELEASE_MODE/,
+    );
+  }
+});
+
+test("headingMatchesVersion requires an H1 heading containing the exact target version", () => {
+  assert.equal(
+    headingMatchesVersion(
+      "# Natsu 0.1.0-beta.6 · Native desktop (GPUI)\n\nNotes",
+      "0.1.0-beta.6",
+    ),
+    true,
+  );
+  assert.equal(headingMatchesVersion("# Natsu v0.2.0\n\nNotes", "0.2.0"), true);
+  assert.equal(
+    headingMatchesVersion("# Natsu native-v0.2.0-rc.1\n", "0.2.0-rc.1"),
+    true,
+  );
+  assert.equal(
+    headingMatchesVersion(
+      "# Natsu 0.1.0-beta.6 · Native desktop (GPUI)\n",
+      "0.1.0-beta.9",
+    ),
+    false,
+  );
+  assert.equal(
+    headingMatchesVersion("# Natsu 0.1.0-beta.10\n", "0.1.0-beta.1"),
+    false,
+  );
+  assert.equal(headingMatchesVersion("# Natsu 0.2.0-rc.1\n", "0.2.0"), false);
+  assert.equal(headingMatchesVersion("## Natsu 0.2.0\n", "0.2.0"), false);
+});
+
+test("resolveReleaseNotes prefers draft/explicit notes, supports versioned files, and rejects stale preview notes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "natsu-release-notes-"));
+  try {
+    mkdirSync(join(dir, "docs/native/releases"), { recursive: true });
+    writeFileSync(
+      join(dir, "docs/native/preview-release-notes.md"),
+      "# Natsu 0.1.0-beta.6 · Native desktop (GPUI)\n\nOld beta.6 notes\n",
+      "utf8",
+    );
+
+    // Explicit draft body is returned verbatim even when preview notes are stale.
+    const draftBody =
+      "# Natsu 0.1.0-beta.9\n\n- Draft line 1\n- Draft line 2\n";
+    assert.equal(
+      await resolveReleaseNotes({
+        version: "0.1.0-beta.9",
+        notes: draftBody,
+        repoRoot: dir,
+      }),
+      draftBody,
+    );
+
+    // Missing draft + stale preview notes fails with target version and remediation guidance.
+    await assert.rejects(
+      () =>
+        resolveReleaseNotes({
+          version: "0.1.0-beta.9",
+          notes: "   \n  ",
+          repoRoot: dir,
+        }),
+      (error) => {
+        assert.match(error.message, /0\.1\.0-beta\.9/);
+        assert.match(error.message, /0\.1\.0-beta\.6/);
+        assert.match(
+          error.message,
+          /docs\/native\/releases\/0\.1\.0-beta\.9\.md/,
+        );
+        assert.match(error.message, /draft GitHub release/);
+        return true;
+      },
+    );
+
+    // Matching preview-release-notes.md heading is accepted.
+    assert.match(
+      await resolveReleaseNotes({
+        version: "0.1.0-beta.6",
+        repoRoot: dir,
+      }),
+      /Old beta\.6 notes/,
+    );
+
+    // Versioned docs/native/releases/<version>.md is accepted when draft body is absent.
+    const versionedNotes = "# Natsu 0.1.0-beta.9\n\nVersioned file notes\n";
+    writeFileSync(
+      join(dir, "docs/native/releases/0.1.0-beta.9.md"),
+      versionedNotes,
+      "utf8",
+    );
+    assert.equal(
+      await resolveReleaseNotes({
+        version: "0.1.0-beta.9",
+        repoRoot: dir,
+      }),
+      versionedNotes,
+    );
+
+    // Draft body from GitHub releases takes precedence over versioned file.
+    assert.equal(
+      await resolveReleaseNotesFromReleases({
+        version: "0.1.0-beta.9",
+        releases: [{ draft: true, body: draftBody }],
+        repoRoot: dir,
+      }),
+      draftBody,
+    );
+
+    // Empty draft falls back to versioned file; published release is refused.
+    assert.equal(
+      await resolveReleaseNotesFromReleases({
+        version: "0.1.0-beta.9",
+        releases: [{ draft: true, body: "  " }],
+        repoRoot: dir,
+      }),
+      versionedNotes,
+    );
+    await assert.rejects(
+      () =>
+        resolveReleaseNotesFromReleases({
+          version: "0.1.0-beta.9",
+          releases: [{ draft: false, body: draftBody }],
+          repoRoot: dir,
+        }),
+      /immutable/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("resolveAndExportReleaseNotes and prepareNativeRelease enforce validated notes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "natsu-release-export-"));
+  try {
+    mkdirSync(join(dir, "docs/native"), { recursive: true });
+    writeFileSync(
+      join(dir, "docs/native/preview-release-notes.md"),
+      "# Natsu 0.1.0-beta.6 · Native desktop (GPUI)\n\nStale\n",
+      "utf8",
+    );
+    const draftBody = "# Natsu 0.1.0-beta.9\n\n- Exact draft notes\n";
+    const releasesJson = join(dir, "releases.json");
+    const outputFile = join(dir, "resolved.md");
+    const githubEnv = join(dir, "github.env");
+    writeFileSync(
+      releasesJson,
+      JSON.stringify([{ draft: true, body: draftBody }]),
+      "utf8",
+    );
+    writeFileSync(githubEnv, "", "utf8");
+
+    const resolved = await resolveAndExportReleaseNotes({
+      outputPath: outputFile,
+      releasesJsonPath: releasesJson,
+      env: { NATSU_NATIVE_VERSION: "0.1.0-beta.9", GITHUB_ENV: githubEnv },
+      repoRoot: dir,
+    });
+    assert.equal(resolved, draftBody);
+    assert.equal(readFileSync(outputFile, "utf8"), draftBody);
+    const envText = readFileSync(githubEnv, "utf8");
+    const envMatch =
+      /^NATIVE_RELEASE_NOTES<<(NATSU_RELEASE_NOTES_[0-9a-f]+)\n([\s\S]*)\n\1\n$/.exec(
+        envText,
+      );
+    assert.ok(envMatch, `unexpected GITHUB_ENV format:\n${envText}`);
+    assert.equal(envMatch[2], draftBody);
+
+    // CLI fails cleanly with ::error:: when no draft and preview-release-notes.md is stale.
+    const emptyReleases = join(dir, "empty-releases.json");
+    writeFileSync(emptyReleases, "[]", "utf8");
+    const scriptPath = fileURLToPath(
+      new URL("./native-release.mjs", import.meta.url),
+    );
+    const cli = spawnSync(
+      process.execPath,
+      [
+        scriptPath,
+        "--resolve-notes",
+        join(dir, "should-not-write.md"),
+        "--releases-json",
+        emptyReleases,
+      ],
+      {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, NATSU_NATIVE_VERSION: "0.1.0-beta.9" },
+      },
+    );
+    assert.notEqual(cli.status, 0);
+    assert.match(cli.stdout, /^::error::.*0\.1\.0-beta\.9/);
+
+    // prepareNativeRelease rejects missing/stale notes before invoking cargo signer.
+    await assert.rejects(
+      () =>
+        prepareNativeRelease(dir, {
+          NATSU_NATIVE_VERSION: "0.1.0-beta.9",
+          NATSU_UPDATER_PRIVATE_KEY: "dummy-private-key",
+          NATSU_UPDATER_PUBKEY: "dummy-pub-key",
+          R2_PUBLIC_BASE_URL: "https://dl.example.test",
+        }),
+      /Missing release notes for 0\.1\.0-beta\.9/,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("native-release.yml wires release_mode, isolates dry_run concurrency, and unifies release notes", () => {
+  const workflowPath = fileURLToPath(
+    new URL("../.github/workflows/native-release.yml", import.meta.url),
+  );
+  const workflow = readFileSync(workflowPath, "utf8").replace(/\r\n/g, "\n");
+
+  // Inputs declare release_mode choices and preserve mark_latest.
+  assert.match(workflow, /^\s+release_mode:\s*$/m);
+  assert.match(workflow, /^\s+type:\s*choice\s*$/m);
+  for (const mode of releaseModes) {
+    assert.match(workflow, new RegExp(`^\\s+-\\s+${mode}\\s*$`, "m"));
+  }
+  assert.match(workflow, /^\s+mark_latest:\s*$/m);
+
+  // Concurrency isolates dry_run per-ref from formal releases.
+  assert.match(
+    workflow,
+    /^concurrency:\n\s+group:\s*\$\{\{\s*inputs\.release_mode == 'dry_run'.*github\.ref.*'natsu-native-release'\s*\}\}/m,
+  );
+
+  // Preflight passes NATSU_RELEASE_MODE and exports release_mode while keeping minimal permissions.
+  const preflightJob = extractWorkflowJob(workflow, "preflight");
+  assert.match(
+    preflightJob,
+    /^\s+release_mode:\s*\$\{\{\s*steps\.check\.outputs\.release_mode\s*\}\}$/m,
+  );
+  assert.match(
+    preflightJob,
+    /^\s+NATSU_RELEASE_MODE:\s*\$\{\{\s*inputs\.release_mode\s*\}\}$/m,
+  );
+
+  // Build, rpm, and host-packages never elevate permissions.
+  for (const jobId of ["build", "rpm", "host-packages"]) {
+    const job = extractWorkflowJob(workflow, jobId);
+    assert.doesNotMatch(job, /\b(contents|id-token|attestations):\s*write\b/);
+  }
+
+  // Publish is skipped on dry_run, resolves notes before signing, never falls back to stale preview-release-notes.md,
+  // and gates public release + R2 feed writes behind RELEASE_MODE == publish.
+  const publishJob = extractWorkflowJob(workflow, "publish");
+  assert.match(
+    publishJob,
+    /^\s+if:\s*needs\.preflight\.outputs\.release_mode != 'dry_run'\s*$/m,
+  );
+  assert.match(
+    publishJob,
+    /^\s+RELEASE_MODE:\s*\$\{\{\s*needs\.preflight\.outputs\.release_mode\s*\}\}$/m,
+  );
+  const resolveIdx = publishJob.indexOf(
+    "node scripts/native-release.mjs --resolve-notes",
+  );
+  const signIdx = publishJob.indexOf(
+    "node scripts/native-release.mjs native-dist",
+  );
+  assert.notEqual(resolveIdx, -1, "publish must resolve release notes");
+  assert.notEqual(signIdx, -1, "publish must sign native manifest");
+  assert.ok(
+    resolveIdx < signIdx,
+    "publish must resolve release notes before signing latest.json",
+  );
+  assert.doesNotMatch(
+    publishJob,
+    /--notes-file\s+docs\/native\/preview-release-notes\.md/,
+  );
+  assert.match(
+    publishJob,
+    /if \[ "\$RELEASE_MODE" = publish \]; then[\s\S]*gh release edit "\$GITHUB_REF_NAME" --draft=false[\s\S]*stable\/latest\.json/,
   );
 });

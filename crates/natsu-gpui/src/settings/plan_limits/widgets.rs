@@ -5,7 +5,6 @@ use crate::theme::*;
 use chrono::{Local, TimeZone};
 use gpui::{AnyElement, FontWeight, Hsla, SharedString, div, prelude::*, px, relative, rgb};
 use natsu_core::{
-    accounts::{Account, DEFAULT},
     i18n::{locale, tr, tr_fmt},
     usage::{
         self, QuotaSample,
@@ -310,13 +309,7 @@ pub(crate) fn format_eta_summary(eta_ms: i64, now: i64) -> String {
 }
 
 /// An account's name; the default account's saved name is a fixed English one.
-pub(crate) fn account_label(account: &Account) -> String {
-    if account.id == DEFAULT && account.label == "Default account" {
-        tr("Default account").into()
-    } else {
-        account.label.clone()
-    }
-}
+pub(crate) use crate::accounts::account_label;
 
 /// A model group's name. Only names known to come from a CLI are translated.
 pub(super) fn group_title(name: &str) -> SharedString {

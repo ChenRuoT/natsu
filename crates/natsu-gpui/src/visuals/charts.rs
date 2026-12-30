@@ -1,10 +1,11 @@
 //! Charts drawn as dithered cells: bar, area, line, stat, gauge, donut,
 //! heatmap and progress.
 use super::{
+    a11y::{accessible_canvas, accessible_hoverable},
     color,
     dither::{
         Align, CELL, Curve, Grid, Label, Motion, Scale, compact, crosshair, glow, glowing_line,
-        hoverable, inked, marker, pointer, readout, swatch,
+        inked, marker, pointer, readout, swatch,
     },
 };
 use crate::theme::content;
@@ -12,7 +13,10 @@ use gpui::{
     AnyElement, App, Bounds, FontWeight, Hsla, IntoElement, Pixels, SharedString, Window, canvas,
     div, point, prelude::*, px,
 };
-use natsu_core::visual::{ChartKind, Series, Slice, ThemeColor};
+use natsu_core::{
+    i18n::{tr, tr_fmt},
+    visual::{ChartKind, Series, Slice, ThemeColor},
+};
 
 /// Axis type: the shared mono caption.
 fn axis() -> Label {
@@ -73,6 +77,295 @@ fn reading(value: f64) -> String {
     compact(value, 0.01)
 }
 
+fn format_gauge_value(value: f64, unit: Option<&str>) -> String {
+    match unit {
+        Some("%") => format!("{}%", compact(value, 1.)),
+        Some(unit) => format!("{} {unit}", compact(value, 0.1)),
+        None => compact(value, 0.1),
+    }
+}
+
+/// Pure data-driven summary for cartesian `Bar`, `Line`, and `Area` charts.
+pub(crate) fn chart_summary(kind: ChartKind, series: &[Series], labels: &[String]) -> String {
+    const MAX_SERIES: usize = 4;
+    let kind_name = match kind {
+        ChartKind::Bar => tr("Bar chart"),
+        ChartKind::Line => tr("Line chart"),
+        ChartKind::Area => tr("Area chart"),
+    };
+    let has_values = series
+        .iter()
+        .any(|s| s.values.iter().any(|v| v.is_finite()));
+    if series.is_empty() || !has_values {
+        return format!("{kind_name}. {}", tr("No data"));
+    }
+    let mut parts = vec![tr_fmt(
+        "{kind}, {count} series",
+        &[("kind", &kind_name), ("count", &series.len())],
+    )];
+    let non_empty_labels: Vec<&str> = labels
+        .iter()
+        .map(String::as_str)
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    if let (Some(first), Some(last)) = (non_empty_labels.first(), non_empty_labels.last()) {
+        if first == last {
+            parts.push((*first).to_owned());
+        } else {
+            parts.push(tr_fmt(
+                "from {start} to {end}",
+                &[("start", first), ("end", last)],
+            ));
+        }
+    }
+    for s in series.iter().take(MAX_SERIES) {
+        let finite: Vec<f64> = s.values.iter().copied().filter(|v| v.is_finite()).collect();
+        if finite.is_empty() {
+            continue;
+        }
+        let name = if s.label.trim().is_empty() {
+            tr("Value")
+        } else {
+            s.label.as_str()
+        };
+        if finite.len() == 1 {
+            parts.push(tr_fmt(
+                "{label}: {value}",
+                &[("label", &name), ("value", &reading(finite[0]))],
+            ));
+        } else {
+            let first = finite[0];
+            let last = *finite.last().unwrap();
+            let min = finite.iter().copied().fold(f64::INFINITY, f64::min);
+            let max = finite.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            parts.push(tr_fmt(
+                "{label}: {first} to {last}, min {min}, max {max}",
+                &[
+                    ("label", &name),
+                    ("first", &reading(first)),
+                    ("last", &reading(last)),
+                    ("min", &reading(min)),
+                    ("max", &reading(max)),
+                ],
+            ));
+        }
+    }
+    if series.len() > MAX_SERIES {
+        parts.push(tr_fmt(
+            "+{count} more",
+            &[("count", &(series.len() - MAX_SERIES))],
+        ));
+    }
+    parts.join(". ")
+}
+
+/// Pure data-driven summary for a sparkline trend. Uses final data values,
+/// never animation interpolation frames.
+pub(crate) fn trend_summary(values: &[f64]) -> String {
+    let finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
+    if finite.is_empty() {
+        return format!("{}. {}", tr("Trend"), tr("No data"));
+    }
+    if finite.len() == 1 {
+        return tr_fmt(
+            "{label}: {value}",
+            &[("label", &tr("Trend")), ("value", &reading(finite[0]))],
+        );
+    }
+    let first = finite[0];
+    let last = *finite.last().unwrap();
+    let min = finite.iter().copied().fold(f64::INFINITY, f64::min);
+    let max = finite.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let direction = if (last - first).abs() <= 1e-9 {
+        tr("flat")
+    } else if last > first {
+        tr("rising")
+    } else {
+        tr("falling")
+    };
+    tr_fmt(
+        "Trend, {count} points, {direction}, {first} to {last}, min {min}, max {max}",
+        &[
+            ("count", &finite.len()),
+            ("direction", &direction),
+            ("first", &reading(first)),
+            ("last", &reading(last)),
+            ("min", &reading(min)),
+            ("max", &reading(max)),
+        ],
+    )
+}
+
+/// Pure data-driven summary for a radial gauge. Uses the target `value` rather
+/// than the animated needle reading so AccessKit stays stable during entrance.
+pub(crate) fn gauge_summary(
+    label: &str,
+    value: f64,
+    min: f64,
+    max: f64,
+    unit: Option<&str>,
+) -> String {
+    let reading_text = format_gauge_value(value, unit);
+    let min_text = compact(min, 1.);
+    let max_text = compact(max, 1.);
+    let trimmed = label.trim();
+    if trimmed.is_empty() {
+        tr_fmt(
+            "Gauge: {value}, range {min} to {max}",
+            &[
+                ("value", &reading_text),
+                ("min", &min_text),
+                ("max", &max_text),
+            ],
+        )
+    } else {
+        tr_fmt(
+            "{label}: {value}, range {min} to {max}",
+            &[
+                ("label", &trimmed),
+                ("value", &reading_text),
+                ("min", &min_text),
+                ("max", &max_text),
+            ],
+        )
+    }
+}
+
+/// Pure data-driven summary for a donut chart ring. Summarizes the center
+/// reading, slice count, and top shares so it complements the adjacent legend
+/// without verbatim repetition.
+pub(crate) fn donut_summary(slices: &[Slice], label: Option<&str>, total_reading: &str) -> String {
+    const MAX_SLICES: usize = 3;
+    let total: f64 = slices
+        .iter()
+        .map(|s| {
+            if s.value.is_finite() {
+                s.value.max(0.)
+            } else {
+                0.
+            }
+        })
+        .sum();
+    let header = match label.map(str::trim).filter(|l| !l.is_empty()) {
+        Some(name) => tr_fmt(
+            "{label}: {value}",
+            &[("label", &name), ("value", &total_reading)],
+        ),
+        None => tr_fmt(
+            "{label}: {value}",
+            &[("label", &tr("Donut chart")), ("value", &total_reading)],
+        ),
+    };
+    if slices.is_empty() || total <= 0. {
+        return format!("{header}. {}", tr("No data"));
+    }
+    let mut ranked: Vec<&Slice> = slices
+        .iter()
+        .filter(|s| s.value.is_finite() && s.value > 0.)
+        .collect();
+    ranked.sort_by(|a, b| b.value.total_cmp(&a.value));
+    let mut parts = vec![
+        header,
+        tr_fmt("{count} slices", &[("count", &ranked.len())]),
+    ];
+    let mut top: Vec<String> = ranked
+        .iter()
+        .take(MAX_SLICES)
+        .map(|s| {
+            let share = format!("{:.0}", s.value / total * 100.);
+            tr_fmt(
+                "{label} {share}%",
+                &[("label", &s.label.as_str()), ("share", &share)],
+            )
+        })
+        .collect();
+    if ranked.len() > MAX_SLICES {
+        top.push(tr_fmt(
+            "+{count} more",
+            &[("count", &(ranked.len() - MAX_SLICES))],
+        ));
+    }
+    parts.push(top.join(", "));
+    parts.join(". ")
+}
+
+/// Pure data-driven summary for a heatmap grid, including dimensions, label
+/// spans, active cell count, peak coordinate, and intensity encoding (WCAG F13).
+pub(crate) fn heatmap_summary(values: &[Vec<f64>], rows: &[String], columns: &[String]) -> String {
+    let row_count = values.len();
+    let col_count = values.iter().map(Vec::len).max().unwrap_or(0);
+    if row_count == 0 || col_count == 0 {
+        return format!("{}. {}", tr("Heatmap"), tr("No data"));
+    }
+    let mut parts = vec![tr_fmt(
+        "{rows} by {cols} heatmap",
+        &[("rows", &row_count), ("cols", &col_count)],
+    )];
+    let row_names: Vec<&str> = rows
+        .iter()
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    if let (Some(first), Some(last)) = (row_names.first(), row_names.last())
+        && first != last
+    {
+        parts.push(tr_fmt(
+            "rows {start} to {end}",
+            &[("start", first), ("end", last)],
+        ));
+    }
+    let col_names: Vec<&str> = columns
+        .iter()
+        .map(String::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    if let (Some(first), Some(last)) = (col_names.first(), col_names.last())
+        && first != last
+    {
+        parts.push(tr_fmt(
+            "columns {start} to {end}",
+            &[("start", first), ("end", last)],
+        ));
+    }
+    let mut active = 0usize;
+    let mut peak: Option<(usize, usize, f64)> = None;
+    for (r, row) in values.iter().enumerate() {
+        for (c, &v) in row.iter().enumerate() {
+            if v.is_finite() && v > 0. {
+                active += 1;
+                if peak.is_none_or(|(_, _, best)| v > best) {
+                    peak = Some((r, c, v));
+                }
+            }
+        }
+    }
+    if let Some((r, c, v)) = peak {
+        let row_label = rows
+            .get(r)
+            .filter(|s| !s.trim().is_empty())
+            .cloned()
+            .unwrap_or_else(|| format!("#{}", r + 1));
+        let col_label = columns
+            .get(c)
+            .filter(|s| !s.trim().is_empty())
+            .cloned()
+            .unwrap_or_else(|| format!("#{}", c + 1));
+        let coord = format!("{row_label} · {col_label}");
+        parts.push(tr_fmt(
+            "{active} active cells, peak {value} at {coord}",
+            &[
+                ("active", &active),
+                ("value", &reading(v)),
+                ("coord", &coord),
+            ],
+        ));
+        parts.push(tr("Darker cells indicate higher values").to_owned());
+    } else {
+        parts.push(tr("No data").to_owned());
+    }
+    parts.join(". ")
+}
+
 /// Clips a curve's points to those left of `x`, ending exactly there.
 fn drawn_to(points: &[[f32; 2]], curve: &Curve, x: f32) -> Vec<[f32; 2]> {
     let mut out: Vec<[f32; 2]> = points.iter().copied().filter(|p| p[0] <= x).collect();
@@ -90,6 +383,7 @@ pub(super) fn chart(
     motion: Motion,
     id: SharedString,
 ) -> AnyElement {
+    let summary = chart_summary(kind, &series, &labels);
     let legend = (series.len() > 1).then(|| {
         div()
             .flex()
@@ -114,17 +408,20 @@ pub(super) fn chart(
         .flex_col()
         .gap_3()
         .child(
-            hoverable(id).w_full().h(px(height)).child(
-                canvas(
-                    |_, _, _| {},
-                    move |bounds, _, window, cx| {
-                        window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
-                            cartesian(kind, &series, &labels, bounds, motion, window, cx)
-                        })
-                    },
-                )
-                .size_full(),
-            ),
+            accessible_hoverable(id, summary, None)
+                .w_full()
+                .h(px(height))
+                .child(
+                    canvas(
+                        |_, _, _| {},
+                        move |bounds, _, window, cx| {
+                            window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+                                cartesian(kind, &series, &labels, bounds, motion, window, cx)
+                            })
+                        },
+                    )
+                    .size_full(),
+                ),
         )
         .children(legend)
         .into_any_element()
@@ -484,59 +781,64 @@ fn bar_marks(
 }
 
 /// The sparkline under a stat: a line over bands that step lighter downward.
-pub(super) fn trend(values: Vec<f64>, tint: Hsla, motion: Motion) -> AnyElement {
+pub(super) fn trend(values: Vec<f64>, tint: Hsla, motion: Motion, id: SharedString) -> AnyElement {
     const HEIGHT: f32 = 56.;
     const LEVELS: [f32; 4] = [10. / 16., 6. / 16., 3. / 16., 1. / 16.];
     const DEPTH: f32 = 7.;
-    canvas(
-        |_, _, _| {},
-        move |bounds, _, window, cx| {
-            if values.len() < 2 {
-                return;
-            }
-            let grid = Grid::new(bounds.origin, bounds.size.width.as_f32(), HEIGHT);
-            let width = grid.cols as f32 * CELL;
-            let height = grid.rows as f32 * CELL;
-            let low = values.iter().copied().fold(f64::MAX, f64::min);
-            let high = values.iter().copied().fold(f64::MIN, f64::max);
-            let range = if high > low { high - low } else { 1. };
-            let (top, floor) = (6., height * 0.3);
-            let points: Vec<[f32; 2]> = values
-                .iter()
-                .enumerate()
-                .map(|(i, v)| {
-                    [
-                        i as f32 / (values.len() - 1) as f32 * width,
-                        top + (1. - ((v - low) / range) as f32) * (height - top - floor),
-                    ]
-                })
-                .collect();
-            let curve = Curve::new(&points);
-            let reach = motion.at(150., 900., window, cx) * width;
-            grid.paint(window, |col, row| {
-                let (x, y) = Grid::center(col, row);
-                let depth = y - curve.at(x);
-                if depth < 0. || x > reach {
-                    return None;
-                }
-                let tone = LEVELS[((depth / DEPTH) as usize).min(LEVELS.len() - 1)];
-                inked(col, row, tone).then_some(tint)
-            });
-            let samples = drawn_to(&curve.samples(2.), &curve, reach);
-            glowing_line(&samples, grid.origin, 1.5, tint, window);
-            if let Some(end) = samples.last() {
-                marker(
-                    window,
-                    grid.origin + point(px(end[0].min(width - CELL)), px(end[1])),
-                    2. * CELL,
-                    tint,
-                );
-            }
-        },
-    )
-    .w_full()
-    .h(px(HEIGHT))
-    .into_any_element()
+    let summary = trend_summary(&values);
+    accessible_canvas(id, summary, None)
+        .w_full()
+        .h(px(HEIGHT))
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, cx| {
+                    if values.len() < 2 {
+                        return;
+                    }
+                    let grid = Grid::new(bounds.origin, bounds.size.width.as_f32(), HEIGHT);
+                    let width = grid.cols as f32 * CELL;
+                    let height = grid.rows as f32 * CELL;
+                    let low = values.iter().copied().fold(f64::MAX, f64::min);
+                    let high = values.iter().copied().fold(f64::MIN, f64::max);
+                    let range = if high > low { high - low } else { 1. };
+                    let (top, floor) = (6., height * 0.3);
+                    let points: Vec<[f32; 2]> = values
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| {
+                            [
+                                i as f32 / (values.len() - 1) as f32 * width,
+                                top + (1. - ((v - low) / range) as f32) * (height - top - floor),
+                            ]
+                        })
+                        .collect();
+                    let curve = Curve::new(&points);
+                    let reach = motion.at(150., 900., window, cx) * width;
+                    grid.paint(window, |col, row| {
+                        let (x, y) = Grid::center(col, row);
+                        let depth = y - curve.at(x);
+                        if depth < 0. || x > reach {
+                            return None;
+                        }
+                        let tone = LEVELS[((depth / DEPTH) as usize).min(LEVELS.len() - 1)];
+                        inked(col, row, tone).then_some(tint)
+                    });
+                    let samples = drawn_to(&curve.samples(2.), &curve, reach);
+                    glowing_line(&samples, grid.origin, 1.5, tint, window);
+                    if let Some(end) = samples.last() {
+                        marker(
+                            window,
+                            grid.origin + point(px(end[0].min(width - CELL)), px(end[1])),
+                            2. * CELL,
+                            tint,
+                        );
+                    }
+                },
+            )
+            .size_full(),
+        )
+        .into_any_element()
 }
 
 /// A signed change drawn with an arrow in the good or bad colour.
@@ -573,6 +875,7 @@ pub(super) fn split_delta(detail: &str) -> Option<(&str, &str)> {
 }
 
 /// A radial dial of dithered blocks.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn gauge(
     label: String,
     value: f64,
@@ -581,100 +884,105 @@ pub(super) fn gauge(
     unit: Option<String>,
     token: ThemeColor,
     motion: Motion,
+    id: SharedString,
 ) -> AnyElement {
     const SEGMENTS: usize = 36;
     const SPAN: f32 = 270.;
     const START: f32 = -135.;
+    let summary = gauge_summary(&label, value, min, max, unit.as_deref());
     let ratio = ((value - min) / (max - min)).clamp(0., 1.) as f32;
-    let format = move |value: f64| match unit.as_deref() {
-        Some("%") => format!("{}%", compact(value, 1.)),
-        Some(unit) => format!("{} {unit}", compact(value, 0.1)),
-        None => compact(value, 0.1),
-    };
+    let format = move |value: f64| format_gauge_value(value, unit.as_deref());
     let size = 220f32;
     let outer = size / 2. - 1. - CELL;
     let height = size / 2. + (outer + CELL) * std::f32::consts::FRAC_1_SQRT_2 + 18.;
-    canvas(
-        |_, _, _| {},
-        move |bounds, _, window, cx| {
-            let tint = color(&token);
-            let size = size.min(bounds.size.width.as_f32());
-            let left = ((bounds.size.width.as_f32() - size) / 2.).round();
-            let grid = Grid::new(bounds.origin + point(px(left), px(0.)), size, height);
-            let center = (size / 2., size / 2.);
-            let outer = size / 2. - 1. - CELL;
-            let thickness = ((size * 0.12) / CELL).round().max(2.) * CELL;
-            let inner = outer - thickness;
-            let step = SPAN / SEGMENTS as f32;
-            let middle = outer - thickness / 2.;
-            let gap = (2. / middle).to_degrees();
-            // The blocks fill in one by one as the reading counts up.
-            let grow = motion.at(0., 1000., window, cx);
-            let filled = ratio * grow * SEGMENTS as f32;
-            let reading = format(min + (value - min) * grow as f64);
-            let active = (filled - 1e-6).ceil().max(0.) as usize;
-            let track = faint(tint, 0.14);
-            grid.paint(window, |col, row| {
-                let (x, y) = Grid::center(col, row);
-                let (dx, dy) = (x - center.0, y - center.1);
-                let r = (dx * dx + dy * dy).sqrt();
-                if r < inner || r > outer + CELL {
-                    return None;
-                }
-                let angle = dx.atan2(-dy).to_degrees();
-                let along = angle - START;
-                if !(0. ..SPAN).contains(&along) {
-                    return None;
-                }
-                let index = (along / step) as usize;
-                let within = along - index as f32 * step;
-                if within < gap / 2. || within > step - gap / 2. {
-                    return None;
-                }
-                let head = active > 0 && index == active - 1;
-                // The block at the value steps out a cell, like a needle.
-                if r > outer && !head {
-                    return None;
-                }
-                if index >= active {
-                    return Some(track);
-                }
-                if head {
-                    let part = (filled - index as f32).clamp(0., 1.);
-                    if within > gap / 2. + (step - gap) * part.max(0.15) {
-                        return (r <= outer).then_some(track);
+    accessible_canvas(id, summary, None)
+        .w_full()
+        .h(px(height))
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, cx| {
+                    let tint = color(&token);
+                    let size = size.min(bounds.size.width.as_f32());
+                    let left = ((bounds.size.width.as_f32() - size) / 2.).round();
+                    let grid = Grid::new(bounds.origin + point(px(left), px(0.)), size, height);
+                    let center = (size / 2., size / 2.);
+                    let outer = size / 2. - 1. - CELL;
+                    let thickness = ((size * 0.12) / CELL).round().max(2.) * CELL;
+                    let inner = outer - thickness;
+                    let step = SPAN / SEGMENTS as f32;
+                    let middle = outer - thickness / 2.;
+                    let gap = (2. / middle).to_degrees();
+                    // The blocks fill in one by one as the reading counts up.
+                    let grow = motion.at(0., 1000., window, cx);
+                    let filled = ratio * grow * SEGMENTS as f32;
+                    let reading = format(min + (value - min) * grow as f64);
+                    let active = (filled - 1e-6).ceil().max(0.) as usize;
+                    let track = faint(tint, 0.14);
+                    grid.paint(window, |col, row| {
+                        let (x, y) = Grid::center(col, row);
+                        let (dx, dy) = (x - center.0, y - center.1);
+                        let r = (dx * dx + dy * dy).sqrt();
+                        if r < inner || r > outer + CELL {
+                            return None;
+                        }
+                        let angle = dx.atan2(-dy).to_degrees();
+                        let along = angle - START;
+                        if !(0. ..SPAN).contains(&along) {
+                            return None;
+                        }
+                        let index = (along / step) as usize;
+                        let within = along - index as f32 * step;
+                        if within < gap / 2. || within > step - gap / 2. {
+                            return None;
+                        }
+                        let head = active > 0 && index == active - 1;
+                        // The block at the value steps out a cell, like a needle.
+                        if r > outer && !head {
+                            return None;
+                        }
+                        if index >= active {
+                            return Some(track);
+                        }
+                        if head {
+                            let part = (filled - index as f32).clamp(0., 1.);
+                            if within > gap / 2. + (step - gap) * part.max(0.15) {
+                                return (r <= outer).then_some(track);
+                            }
+                            return Some(tint);
+                        }
+                        let tone = (1. - (active - 1 - index) as f32 / 16.).max(9. / 16.);
+                        inked(col, row, tone).then_some(tint)
+                    });
+                    let at = |dx: f32, dy: f32| {
+                        grid.origin + point(px(center.0 + dx), px(center.1 + dy))
+                    };
+                    Label::sans((size * 0.15).round(), content(1.), FontWeight::SEMIBOLD).paint(
+                        &reading,
+                        at(0., -4.),
+                        Align::Center,
+                        window,
+                        cx,
+                    );
+                    let font = Label::sans(12., content(0.6), FontWeight::NORMAL);
+                    let caption =
+                        fit_label(&font, &label, ring_width(inner, size * 0.1 + 6.), window);
+                    font.paint(&caption, at(0., size * 0.1 + 6.), Align::Center, window, cx);
+                    let ends = middle * std::f32::consts::FRAC_1_SQRT_2;
+                    for (dx, value) in [(-ends, min), (ends, max)] {
+                        axis().paint(
+                            &compact(value, 1.),
+                            at(dx, ends + thickness / 2. + 12.),
+                            Align::Center,
+                            window,
+                            cx,
+                        );
                     }
-                    return Some(tint);
-                }
-                let tone = (1. - (active - 1 - index) as f32 / 16.).max(9. / 16.);
-                inked(col, row, tone).then_some(tint)
-            });
-            let at = |dx: f32, dy: f32| grid.origin + point(px(center.0 + dx), px(center.1 + dy));
-            Label::sans((size * 0.15).round(), content(1.), FontWeight::SEMIBOLD).paint(
-                &reading,
-                at(0., -4.),
-                Align::Center,
-                window,
-                cx,
-            );
-            let font = Label::sans(12., content(0.6), FontWeight::NORMAL);
-            let caption = fit_label(&font, &label, ring_width(inner, size * 0.1 + 6.), window);
-            font.paint(&caption, at(0., size * 0.1 + 6.), Align::Center, window, cx);
-            let ends = middle * std::f32::consts::FRAC_1_SQRT_2;
-            for (dx, value) in [(-ends, min), (ends, max)] {
-                axis().paint(
-                    &compact(value, 1.),
-                    at(dx, ends + thickness / 2. + 12.),
-                    Align::Center,
-                    window,
-                    cx,
-                );
-            }
-        },
-    )
-    .w_full()
-    .h(px(height))
-    .into_any_element()
+                },
+            )
+            .size_full(),
+        )
+        .into_any_element()
 }
 
 /// Parts of a whole as a dithered ring with a legend.
@@ -705,6 +1013,7 @@ pub(super) fn donut(
             compact(total, 0.1)
         }
     });
+    let summary = donut_summary(&slices, label.as_deref(), &total_reading);
     let legend = div()
         .flex_1()
         .min_w(px(140.))
@@ -868,7 +1177,12 @@ pub(super) fn donut(
         .flex_wrap()
         .items_center()
         .gap_6()
-        .child(hoverable(id).size(px(SIZE)).flex_shrink_0().child(ring))
+        .child(
+            accessible_hoverable(id, summary, None)
+                .size(px(SIZE))
+                .flex_shrink_0()
+                .child(ring),
+        )
         .child(legend)
         .into_any_element()
 }
@@ -911,6 +1225,7 @@ pub(super) fn heatmap(
     motion: Motion,
     id: SharedString,
 ) -> AnyElement {
+    let summary = heatmap_summary(&values, &rows, &columns);
     let width = values.first().map_or(0, Vec::len) as i32;
     let top = if columns.is_empty() { 0. } else { 18. };
     let height = top + (values.len() as i32 * PITCH * CELL as i32) as f32;
@@ -1036,7 +1351,7 @@ pub(super) fn heatmap(
         },
     )
     .size_full();
-    hoverable(id)
+    accessible_hoverable(id, summary, None)
         .w_full()
         .h(px(height))
         .child(map)
@@ -1199,5 +1514,132 @@ mod tests {
         assert_eq!(super::split_delta("-3"), Some(("-3", "")));
         assert_eq!(super::split_delta("requests per day"), None);
         assert_eq!(super::split_delta("+ more"), None);
+    }
+
+    #[test]
+    fn chart_summary_covers_empty_single_multi_series_and_updates() {
+        let empty = chart_summary(ChartKind::Bar, &[], &[]);
+        assert!(empty.contains("Bar chart"));
+        assert!(empty.contains("No data"));
+
+        let s1 = Series {
+            label: "Revenue".into(),
+            values: vec![10., 25., 18., 42.],
+            color: ThemeColor::Series1,
+        };
+        let labels = vec!["Q1".into(), "Q2".into(), "Q3".into(), "Q4".into()];
+        let first = chart_summary(ChartKind::Line, std::slice::from_ref(&s1), &labels);
+        assert!(first.contains("Line chart, 1 series"));
+        assert!(first.contains("from Q1 to Q4"));
+        assert!(first.contains("Revenue: 10 to 42, min 10, max 42"));
+
+        // Updating data changes the summary immediately (prevents WCAG F20).
+        let mut s1_updated = s1;
+        s1_updated.values[3] = 99.;
+        let updated = chart_summary(ChartKind::Line, &[s1_updated], &labels);
+        assert_ne!(first, updated);
+        assert!(updated.contains("max 99"));
+
+        // More than 4 series truncates with "+N more".
+        let many: Vec<Series> = (1..=6)
+            .map(|i| Series {
+                label: format!("S{i}"),
+                values: vec![i as f64],
+                color: ThemeColor::Series1,
+            })
+            .collect();
+        let multi = chart_summary(ChartKind::Area, &many, &[]);
+        assert!(multi.contains("Area chart, 6 series"));
+        assert!(multi.contains("S1: 1"));
+        assert!(multi.contains("S4: 4"));
+        assert!(!multi.contains("S5:"));
+        assert!(multi.contains("+2 more"));
+    }
+
+    #[test]
+    fn trend_summary_reports_direction_range_and_edge_cases() {
+        assert!(trend_summary(&[]).contains("No data"));
+        assert_eq!(trend_summary(&[42.]), "Trend: 42");
+        let up = trend_summary(&[10., 5., 20., 30.]);
+        assert!(up.contains("4 points"));
+        assert!(up.contains("rising"));
+        assert!(up.contains("10 to 30"));
+        assert!(up.contains("min 5, max 30"));
+        let down = trend_summary(&[30., 12.]);
+        assert!(down.contains("falling"));
+        let flat = trend_summary(&[7., 7., 7.]);
+        assert!(flat.contains("flat"));
+    }
+
+    #[test]
+    fn gauge_summary_reports_target_value_not_animation_frame() {
+        let pct = gauge_summary("CPU load", 72., 0., 100., Some("%"));
+        assert_eq!(pct, "CPU load: 72%, range 0 to 100");
+        let custom = gauge_summary("Latency", 12.5, 0., 50., Some("ms"));
+        assert_eq!(custom, "Latency: 12.5 ms, range 0 to 50");
+        let unlabeled = gauge_summary("  ", 8., 0., 10., None);
+        assert_eq!(unlabeled, "Gauge: 8, range 0 to 10");
+    }
+
+    #[test]
+    fn donut_summary_includes_total_top_slices_and_truncation() {
+        let empty = donut_summary(&[], Some("Tokens"), "0");
+        assert!(empty.contains("Tokens: 0"));
+        assert!(empty.contains("No data"));
+
+        let slices = vec![
+            Slice {
+                label: "Claude".into(),
+                value: 50.,
+                color: ThemeColor::Series1,
+            },
+            Slice {
+                label: "Codex".into(),
+                value: 30.,
+                color: ThemeColor::Series2,
+            },
+            Slice {
+                label: "Gemini".into(),
+                value: 15.,
+                color: ThemeColor::Series3,
+            },
+            Slice {
+                label: "Other".into(),
+                value: 5.,
+                color: ThemeColor::Series4,
+            },
+        ];
+        let summary = donut_summary(&slices, Some("Usage"), "100");
+        assert!(summary.contains("Usage: 100"));
+        assert!(summary.contains("4 slices"));
+        assert!(summary.contains("Claude 50%"));
+        assert!(summary.contains("Codex 30%"));
+        assert!(summary.contains("Gemini 15%"));
+        assert!(!summary.contains("Other 5%"));
+        assert!(summary.contains("+1 more"));
+    }
+
+    #[test]
+    fn heatmap_summary_reports_dimensions_peak_and_color_meaning() {
+        let empty = heatmap_summary(&[], &[], &[]);
+        assert!(empty.contains("No data"));
+
+        let zeros = heatmap_summary(
+            &[vec![0., 0.]],
+            &["Mon".into()],
+            &["W1".into(), "W2".into()],
+        );
+        assert!(zeros.contains("1 by 2 heatmap"));
+        assert!(zeros.contains("No data"));
+
+        let values = vec![vec![0., 3., 1.], vec![2., 9., 0.]];
+        let rows = vec!["Mon".into(), "Tue".into()];
+        let cols = vec!["W1".into(), "W2".into(), "W3".into()];
+        let summary = heatmap_summary(&values, &rows, &cols);
+        assert!(summary.contains("2 by 3 heatmap"));
+        assert!(summary.contains("rows Mon to Tue"));
+        assert!(summary.contains("columns W1 to W3"));
+        assert!(summary.contains("4 active cells, peak 9 at Tue · W2"));
+        assert!(summary.contains("Darker cells indicate higher values"));
     }
 }

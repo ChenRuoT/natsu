@@ -1624,66 +1624,73 @@ impl Render for ImageLightbox {
                 let w = bounds.size.width.as_f32();
                 let h = bounds.size.height.as_f32();
                 d.child(
-                    div()
-                        .absolute()
-                        .left(bounds.left())
-                        .top(bounds.top())
-                        .w(bounds.size.width)
-                        .h(bounds.size.height)
-                        .debug_selector(|| "lightbox-image".into())
-                        .cursor(if annotating {
-                            CursorStyle::Crosshair
-                        } else if !zoomed {
-                            CursorStyle::PointingHand
-                        } else if self.drag.is_some() {
-                            CursorStyle::ClosedHand
-                        } else {
-                            CursorStyle::OpenHand
-                        })
-                        .shadow(vec![
-                            BoxShadow::new(px(0.), px(25.), black(0.25))
-                                .blur_radius(px(50.))
-                                .spread_radius(px(-12.)),
-                        ])
-                        .child(img(image).size_full())
-                        .when(
-                            !regions_for_paint.is_empty() || draft_for_paint.is_some(),
-                            |d| {
-                                d.child(
-                                    canvas(
-                                        |_, _, _| {},
-                                        move |canvas_bounds, _, window, _| {
-                                            if let Some(geometry) = &spotlight {
-                                                paint_spotlight(geometry, canvas_bounds, window);
-                                            }
-                                            for region in &regions_for_paint {
-                                                paint_region(
-                                                    &region.geometry,
-                                                    region.color,
-                                                    region.unit * shown,
-                                                    canvas_bounds,
-                                                    window,
-                                                );
-                                            }
-                                            if let Some((color, ref geom)) = draft_for_paint {
-                                                paint_region(
-                                                    geom,
-                                                    color,
-                                                    draw_unit,
-                                                    canvas_bounds,
-                                                    window,
-                                                );
-                                            }
-                                        },
-                                    )
-                                    .absolute()
-                                    .inset_0()
-                                    .size_full(),
+                    crate::visuals::a11y::accessible_image(
+                        "lightbox-image",
+                        crate::visuals::a11y::image_alt_label(&self.alt),
+                    )
+                    .absolute()
+                    .left(bounds.left())
+                    .top(bounds.top())
+                    .w(bounds.size.width)
+                    .h(bounds.size.height)
+                    .debug_selector(|| "lightbox-image".into())
+                    .cursor(if annotating {
+                        CursorStyle::Crosshair
+                    } else if !zoomed {
+                        CursorStyle::PointingHand
+                    } else if self.drag.is_some() {
+                        CursorStyle::ClosedHand
+                    } else {
+                        CursorStyle::OpenHand
+                    })
+                    .shadow(vec![
+                        BoxShadow::new(px(0.), px(25.), black(0.25))
+                            .blur_radius(px(50.))
+                            .spread_radius(px(-12.)),
+                    ])
+                    .child(img(image).size_full())
+                    .when(
+                        !regions_for_paint.is_empty() || draft_for_paint.is_some(),
+                        |d| {
+                            d.child(
+                                canvas(
+                                    |_, _, _| {},
+                                    move |canvas_bounds, _, window, _| {
+                                        if let Some(geometry) = &spotlight {
+                                            paint_spotlight(geometry, canvas_bounds, window);
+                                        }
+                                        for region in &regions_for_paint {
+                                            paint_region(
+                                                &region.geometry,
+                                                region.color,
+                                                region.unit * shown,
+                                                canvas_bounds,
+                                                window,
+                                            );
+                                        }
+                                        if let Some((color, ref geom)) = draft_for_paint {
+                                            paint_region(
+                                                geom,
+                                                color,
+                                                draw_unit,
+                                                canvas_bounds,
+                                                window,
+                                            );
+                                        }
+                                    },
                                 )
-                            },
-                        )
-                        .children(self.document.regions().iter().enumerate().map(
-                            |(idx, region)| {
+                                .absolute()
+                                .inset_0()
+                                .size_full(),
+                            )
+                        },
+                    )
+                    .children(
+                        self.document
+                            .regions()
+                            .iter()
+                            .enumerate()
+                            .map(|(idx, region)| {
                                 let num = idx + self.first_number;
                                 let id = region.id;
                                 let unit = region.unit * shown;
@@ -1729,9 +1736,9 @@ impl Render for ImageLightbox {
                                         ),
                                     )
                                     .child(num.to_string())
-                            },
-                        ))
-                        .children(self.render_handles(w, h, cx)),
+                            }),
+                    )
+                    .children(self.render_handles(w, h, cx)),
                 )
             })
             .when(self.failed, |d| {

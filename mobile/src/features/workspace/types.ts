@@ -63,10 +63,21 @@ export type ChangedFile = {
   /** Whether some or all of it is staged, and whether some is not; absent from an older desktop. */
   staged?: boolean;
   unstaged?: boolean;
-  /** Unified diff, hunk headers included. */
-  lines: DiffLine[];
+  /** Whether a diff can be opened for this file; absent from an older desktop. */
+  hasDiff?: boolean;
+  /** Unified diff, hunk headers included. Omitted by lightweight project.changes responses. */
+  lines?: DiffLine[];
   /** The colours its lines' runs index, when the desktop could highlight it. */
   palette?: string[];
+};
+
+export type FileDiffResponse = {
+  relative?: string;
+  status?: ChangeStatus;
+  lines: DiffLine[];
+  palette?: string[];
+  binary?: boolean;
+  tooLarge?: boolean;
 };
 
 /** An entry in one of a project's folders, as the Files page lists it. */
