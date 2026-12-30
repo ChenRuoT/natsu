@@ -20,7 +20,7 @@ mod spelling;
 pub(crate) use command::{Command, CommandRemoved};
 use mention::{DisplayLayout, MentionIcon};
 
-const MAX_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_BYTES: usize = 64 * 1024;
 const LINE_HEIGHT: f32 = 22.;
 // The composer field starts two lines tall and grows to 140px before
 // scrolling. The enclosing composer supplies its own vertical padding.
@@ -683,6 +683,9 @@ impl Input {
             self.composer_tokens = ranges;
             cx.notify();
         }
+    }
+    pub(crate) fn dictation_selection(&self) -> Option<Range<usize>> {
+        (!self.read_only && !self.is_composing()).then(|| self.selection.clone())
     }
     pub(crate) fn replace_completion(
         &mut self,

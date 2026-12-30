@@ -1,6 +1,33 @@
 //! Chinese text for the settings screens, keyed by the exact English text.
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
+    ("Chat: Toggle dictation", "聊天：开始或结束听写"),
+    (
+        "Check the local dictation runtime and model paths.",
+        "请检查本地听写运行环境和模型路径。",
+    ),
+    (
+        "Check the dictation runtime and reimport the verified model.",
+        "请检查听写运行环境，并重新导入已校验的模型。",
+    ),
+    (
+        "Check the default microphone, Windows microphone access and other audio apps.",
+        "请检查默认麦克风、Windows 麦克风权限及其他音频应用的占用情况。",
+    ),
+    (
+        "Dictation failed. Your draft is unchanged.",
+        "听写失败，草稿未更改。",
+    ),
+    ("No speech detected.", "未检测到语音。"),
+    (
+        "Draft or selection changed. Dictation cancelled.",
+        "草稿或选区已更改，已取消听写。",
+    ),
+    ("Undo dictation", "撤销听写"),
+    ("Start local dictation", "开始本地听写"),
+    ("Preparing dictation", "正在准备听写"),
+    ("Recording", "录音中"),
+    ("Transcribing", "正在转写"),
     // Worktree removal guard (worktree_management/lifecycle.rs).
     (
         "This working copy is starting a process or being deleted. Try again when it finishes.",

@@ -184,6 +184,9 @@ impl AssetSource for Assets {
 }
 fn icon_body(path: &str) -> Option<&'static str> {
     Some(match path {
+        "voice-mic" => {
+            "<rect x='9' y='2' width='6' height='13' rx='3'/><path d='M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M9 22h6'/>"
+        }
         "circle-alert" => "<circle cx='12' cy='12' r='9'/><path d='M12 7v6m0 4h.01'/>",
         "refresh" => {
             "<path d='M20 7v5h-5M4 17v-5h5'/><path d='M6 6a8 8 0 0 1 13 2l1 4M4 12l1 4a8 8 0 0 0 13 2'/>"

@@ -1157,6 +1157,10 @@ impl Conversation {
         div()
             .id("mono-composer")
             .debug_selector(|| "mono-composer".into())
+            .when(self.voice.enabled, |d| {
+                d.capture_key_down(cx.listener(Self::voice_key))
+                    .capture_key_up(cx.listener(Self::voice_release))
+            })
             .relative()
             .rounded(px(radius))
             .border_1()
@@ -1187,10 +1191,12 @@ impl Conversation {
                     .pb(px(14.))
                     .child(self.input.clone()),
             )
+            .children(self.voice_bar(cx))
             .child(
                 div()
                     .debug_selector(|| "mono-composer-toolbar".into())
                     .flex()
+                    .when(self.voice.active(), |d| d.hidden())
                     .items_center()
                     .gap_1()
                     .px_2()
@@ -1282,6 +1288,7 @@ impl Conversation {
                                     .child(icon("chevron-down", 12.)),
                             ),
                     )
+                    .children(self.voice_buttons(cx))
                     .child(
                         div()
                             .debug_selector(|| "mono-send".into())
