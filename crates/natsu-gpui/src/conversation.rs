@@ -181,9 +181,6 @@ pub(crate) struct Conversation {
     _attaching_timer: Option<gpui::Task<()>>,
     file_drag: bool,
     attachment_error: Option<String>,
-    /// The notes an annotated image added to the draft, which leave it again
-    /// with the image.
-    annotation_notes: std::collections::HashMap<std::path::PathBuf, String>,
     app_environment: std::collections::HashMap<String, String>,
     workspace_intent: Option<crate::runtime::workspace::Intent>,
     workspace_epoch: u64,
@@ -734,7 +731,6 @@ impl Conversation {
             _attaching_timer: None,
             file_drag: false,
             attachment_error: None,
-            annotation_notes: Default::default(),
             app_environment: Default::default(),
             workspace_intent: None,
             workspace_epoch: 0,

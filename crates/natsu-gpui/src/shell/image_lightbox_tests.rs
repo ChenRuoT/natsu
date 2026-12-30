@@ -375,16 +375,24 @@ fn an_image_annotated_in_a_mono_chat_goes_to_that_mono(cx: &mut TestAppContext) 
     let visual = &mut VisualTestContext::from_window(window.into(), cx);
     show_image(visual, &mono);
     click(visual, "mono-composer");
+    visual.update(|w, cx| w.focus(&mono.read(cx).input.focus_handle(cx), cx));
+    settle(visual);
+    visual.simulate_input("[1] red");
+    settle(visual);
+    assert_eq!(draft(visual, &mono), "[1] red");
     click(visual, "transcript-image-0");
     click(visual, "toggle-annotate-mode");
     draw(visual, (0.2, 0.2), (0.6, 0.6));
-    note(visual, "annotation-badge-1", "Here");
+    note(visual, "annotation-badge-1", "red");
     click(visual, "annotation-apply");
     assert!(visual.debug_bounds("image-lightbox").is_none());
 
-    assert_eq!(draft(visual, &mono), "[1] Here");
+    assert_eq!(draft(visual, &mono), "[1] red\n\n[1] red");
     let files = attached(visual, &mono);
     assert_eq!(files.len(), 1);
+    remove_first_image(visual);
+    assert_eq!(draft(visual, &mono), "[1] red");
+    assert!(attached(visual, &mono).is_empty());
     assert_eq!(draft(visual, &project_chat), "");
     assert!(attached(visual, &project_chat).is_empty());
     std::fs::remove_file(&files[0]).unwrap();
@@ -538,6 +546,15 @@ fn leaving_the_preview_asks_before_discarding_marks(cx: &mut TestAppContext) {
     std::fs::remove_file(path).unwrap();
 }
 
+fn remove_first_image(visual: &mut VisualTestContext) {
+    let chip = visual.debug_bounds("composer-image-0").unwrap();
+    visual.simulate_click(
+        point(chip.right() - px(4.), chip.top() + px(4.)),
+        Default::default(),
+    );
+    settle(visual);
+}
+
 #[gpui::test]
 fn numbers_are_unique_in_a_message_and_notes_leave_with_their_image(cx: &mut TestAppContext) {
     let (window, chat) = setup(cx);
@@ -571,13 +588,24 @@ fn numbers_are_unique_in_a_message_and_notes_leave_with_their_image(cx: &mut Tes
 
     let files = attached(visual, &chat);
     assert_eq!(files.len(), 2);
-    let chip = visual.debug_bounds("composer-image-0").unwrap();
-    visual.simulate_click(
-        point(chip.right() - px(4.), chip.top() + px(4.)),
-        Default::default(),
-    );
+    chat.update(visual, |chat, cx| {
+        chat.input.update(cx, |input, cx| {
+            input.replace_bytes(0..0, "前言\n[1] one\n", 0, cx);
+            let end = input.content.len();
+            input.replace_bytes(end..end, " edited", 7, cx);
+        })
+    });
     settle(visual);
-    assert_eq!(draft(visual, &chat), "Please fix\n\n[2] two");
+    remove_first_image(visual);
+    assert_eq!(
+        draft(visual, &chat),
+        "前言\n[1] one\nPlease fix\n\n[2] two\n\n[3] three edited"
+    );
+    remove_first_image(visual);
+    assert_eq!(
+        draft(visual, &chat),
+        "前言\n[1] one\nPlease fix\n\n[3] three edited"
+    );
     for path in files.iter().chain([&first, &second]) {
         std::fs::remove_file(path).unwrap();
     }

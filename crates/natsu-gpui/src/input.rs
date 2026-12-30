@@ -248,6 +248,7 @@ pub struct Input {
     selection: Range<usize>,
     reversed: bool,
     marked: Option<Range<usize>>,
+    pub(crate) annotation_notes: natsu_core::image_annotation::AnnotationNotes,
     composer_tokens: Vec<Range<usize>>,
     inline_commands: bool,
     selected_command: Option<Command>,
@@ -305,6 +306,7 @@ impl Input {
             selection: 0..0,
             reversed: false,
             marked: None,
+            annotation_notes: Default::default(),
             composer_tokens: Vec::new(),
             inline_commands: false,
             selected_command: None,
@@ -587,6 +589,7 @@ impl Input {
             return None;
         }
         let text = self.content.to_string();
+        self.annotation_notes = Default::default();
         self.content = "".into();
         self.lines.clear();
         self.selection = 0..0;

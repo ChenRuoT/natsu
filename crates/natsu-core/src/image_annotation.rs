@@ -476,51 +476,98 @@ pub fn format_region_notes(regions: &[AnnotationRegion], first: usize) -> Option
     }
 }
 
-/// Appends formatted annotation notes to an existing composer draft cleanly.
-pub fn append_annotation_notes(draft: &str, notes: &str) -> String {
-    let notes = notes.trim();
-    if notes.is_empty() {
-        return draft.to_owned();
-    }
-    if draft.trim().is_empty() {
-        return notes.to_owned();
-    }
-    let sep = if draft.ends_with("\n\n") {
+/// Only the exact bytes inserted by the lightbox belong to an attachment.
+/// Keep the generated separator separate from any newlines already in the draft.
+#[derive(Default)]
+pub struct AnnotationNotes(Vec<NoteLine>);
+
+struct NoteLine {
+    image: PathBuf,
+    separator: usize,
+    text: std::ops::Range<usize>,
+}
+
+fn note_separator(draft: &str) -> &'static str {
+    if draft.is_empty() || draft.ends_with("\n\n") {
         ""
     } else if draft.ends_with('\n') {
         "\n"
     } else {
         "\n\n"
-    };
-    format!("{draft}{sep}{notes}")
+    }
 }
 
-/// Takes an image's notes out of the draft again. Only lines that are still as
-/// they were added go; a line the user edited is theirs.
-pub fn remove_annotation_notes(draft: &str, notes: &str) -> String {
-    let mut kept: Vec<&str> = Vec::new();
-    let mut removed = false;
-    let mut gap = false;
-    for line in draft.split('\n') {
-        if !line.is_empty() && notes.lines().any(|note| note == line) {
-            removed = true;
-            gap = true;
-            continue;
+impl AnnotationNotes {
+    pub fn append(
+        &mut self,
+        draft: &mut String,
+        image: &Path,
+        replaced: Option<&Path>,
+        notes: &str,
+    ) {
+        for line in &mut self.0 {
+            if Some(line.image.as_path()) == replaced {
+                line.image = image.to_owned();
+            }
         }
-        // The blank line on one side of the notes goes with them.
-        if gap && line.is_empty() && kept.last().is_none_or(|last| last.is_empty()) {
-            continue;
+        for (index, note) in notes.trim().lines().enumerate() {
+            let separator = draft.len();
+            draft.push_str(if index == 0 {
+                note_separator(draft)
+            } else {
+                "\n"
+            });
+            let start = draft.len();
+            draft.push_str(note);
+            self.0.push(NoteLine {
+                image: image.to_owned(),
+                separator,
+                text: start..draft.len(),
+            });
         }
-        gap = false;
-        kept.push(line);
     }
-    let text = kept.join("\n");
-    if !removed {
-        draft.to_owned()
-    } else if gap {
-        text.trim_end().to_owned()
-    } else {
-        text
+
+    /// Map untouched lines through one exact input edit. Once a line is
+    /// edited, even typing the same text back cannot reclaim it.
+    pub fn edited(&mut self, range: std::ops::Range<usize>, inserted: usize, draft: &str) {
+        self.0.retain_mut(|line| {
+            if range.end <= line.text.start {
+                let shift = |at: usize| at - range.len() + inserted;
+                line.separator = shift(line.separator.max(range.end));
+                line.text = shift(line.text.start)..shift(line.text.end);
+            } else if range.start < line.text.end {
+                return false;
+            }
+            let bytes = draft.as_bytes();
+            (line.text.start == 0 || bytes[line.text.start - 1] == b'\n')
+                && (line.text.end == bytes.len() || bytes[line.text.end] == b'\n')
+        });
+    }
+
+    pub fn remove(&mut self, draft: &str, image: &Path) -> Option<String> {
+        if !self.0.iter().any(|line| line.image == image) {
+            return None;
+        }
+        let mut next = String::with_capacity(draft.len());
+        let mut cursor = 0;
+        self.0.retain_mut(|line| {
+            next.push_str(&draft[cursor..line.separator]);
+            cursor = line.text.end;
+            if line.image == image {
+                return false;
+            }
+            let separator = next.len();
+            // Removing the preceding image may expose existing blank lines.
+            let gap = &draft[line.separator..line.text.start];
+            next.push_str(&gap[..gap.len().min(note_separator(&next).len())]);
+            let start = next.len();
+            next.push_str(&draft[line.text.clone()]);
+            line.separator = separator;
+            line.text = start..next.len();
+            true
+        });
+        next.push_str(&draft[cursor..]);
+        Some(next)
     }
 }
 
@@ -873,30 +920,45 @@ mod tests {
 
     #[test]
     fn notes_join_a_draft_and_leave_it_again() {
-        assert_eq!(append_annotation_notes("", "[1] Fix"), "[1] Fix");
-        assert_eq!(
-            append_annotation_notes("Line\n", "[1] Fix"),
-            "Line\n\n[1] Fix"
-        );
-        let one = append_annotation_notes("Check this", "[1] Fix\n[2] Align");
-        assert_eq!(one, "Check this\n\n[1] Fix\n[2] Align");
-        let two = append_annotation_notes(&one, "[3] Crop");
+        let mut notes = AnnotationNotes::default();
+        let (a, b, c) = (Path::new("a"), Path::new("b"), Path::new("c"));
+        for original in ["", "Line\n", "[1] red", "  \n\n\n"] {
+            let mut draft = original.to_owned();
+            notes.append(&mut draft, a, None, "[1] red\n[2] Align");
+            notes.append(&mut draft, b, None, "[3] Crop");
+            notes.append(&mut draft, c, Some(a), "[4] Again");
+            assert_eq!(notes.remove(&draft, a), None);
+            let next = notes.remove(&draft, c).unwrap();
+            assert_eq!(
+                next,
+                format!("{}[3] Crop", &draft[..draft.rfind("[1]").unwrap()])
+            );
+            assert_eq!(notes.remove(&next, b).unwrap(), original);
+        }
+    }
 
+    #[test]
+    fn edits_shift_notes_but_never_reclaim_handwritten_duplicates() {
+        let image = Path::new("a");
+        let mut notes = AnnotationNotes::default();
+        let mut draft = String::new();
+        notes.append(&mut draft, image, None, "[1] red\n[2] Align");
+        draft.insert_str(0, "手写\n[1] red\n");
+        notes.edited(0..0, "手写\n[1] red\n".len(), &draft);
+        let end = draft.find("\n[2]").unwrap();
+        draft.insert(end, '!');
+        notes.edited(end..end, 1, &draft);
+        draft.remove(end);
+        notes.edited(end..end + 1, 0, &draft);
         assert_eq!(
-            remove_annotation_notes(&one, "[1] Fix\n[2] Align"),
-            "Check this"
+            notes.remove(&draft, image).unwrap(),
+            "手写\n[1] red\n[1] red"
         );
-        assert_eq!(remove_annotation_notes("[1] Fix", "[1] Fix"), "");
-        assert_eq!(
-            remove_annotation_notes(&two, "[1] Fix\n[2] Align"),
-            "Check this\n\n[3] Crop"
-        );
-        // An edited line stays, and an unrelated draft is not touched.
-        assert_eq!(
-            remove_annotation_notes("[1] Fix it now\n[2] Align", "[1] Fix\n[2] Align"),
-            "[1] Fix it now"
-        );
-        assert_eq!(remove_annotation_notes("A\n\n\n", "[1] Fix"), "A\n\n\n");
+
+        draft.clear();
+        notes.append(&mut draft, image, None, "[1] red");
+        notes.edited(0..draft.len(), draft.len(), &draft);
+        assert_eq!(notes.remove(&draft, image), None);
     }
 
     #[test]

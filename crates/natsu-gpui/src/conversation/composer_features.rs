@@ -400,17 +400,20 @@ impl Conversation {
         notes: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        // The new image still shows the marks of the one it was drawn on.
-        let mut all_notes = replace
-            .as_ref()
-            .and_then(|old| self.annotation_notes.remove(old))
-            .unwrap_or_default();
-        if let Some(notes) = &notes {
-            all_notes = format!("{all_notes}\n{notes}").trim().to_owned();
-        }
-        if !all_notes.is_empty() {
-            self.annotation_notes.insert(path.clone(), all_notes);
-        }
+        self.input.update(cx, |input, cx| {
+            let mut tracked = std::mem::take(&mut input.annotation_notes);
+            let mut draft = input.content.to_string();
+            tracked.append(
+                &mut draft,
+                &path,
+                replace.as_deref(),
+                notes.as_deref().unwrap_or_default(),
+            );
+            if draft != input.content.as_ref() {
+                input.set_text(draft, cx);
+            }
+            input.annotation_notes = tracked;
+        });
         // The lightbox checked the result against the attachment limits.
         if let Some(old_path) = replace
             && let Some(pos) = self.attachments.iter().position(|p| p == &old_path)
@@ -421,26 +424,17 @@ impl Conversation {
         } else {
             self.add_attachments(vec![path], cx);
         }
-        if let Some(notes) = notes {
-            self.input.update(cx, |input, cx| {
-                let next =
-                    natsu_core::image_annotation::append_annotation_notes(&input.content, &notes);
-                input.set_text(next, cx);
-            });
-        }
         cx.notify();
     }
     fn remove_attachment(&mut self, ix: usize, cx: &mut Context<Self>) {
         let path = self.attachments.remove(ix);
-        if let Some(notes) = self.annotation_notes.remove(&path) {
-            self.input.update(cx, |input, cx| {
-                let next =
-                    natsu_core::image_annotation::remove_annotation_notes(&input.content, &notes);
-                if next != input.content.as_ref() {
-                    input.set_text(next, cx);
-                }
-            });
-        }
+        self.input.update(cx, |input, cx| {
+            let mut tracked = std::mem::take(&mut input.annotation_notes);
+            if let Some(next) = tracked.remove(&input.content, &path) {
+                input.set_text(next, cx);
+            }
+            input.annotation_notes = tracked;
+        });
         cx.notify();
     }
     /// The composer's top strip: what a running swarm would refuse of this

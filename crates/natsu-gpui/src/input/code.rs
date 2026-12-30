@@ -939,6 +939,7 @@ impl Input {
         })
     }
     pub(super) fn code_changed(&mut self) {
+        self.annotation_notes = Default::default();
         if let Some(code) = &mut self.code {
             code.completions.clear();
             code.completion_task = None;
@@ -974,6 +975,8 @@ impl Input {
         }
     }
     pub(super) fn code_edited(&mut self, range: Range<usize>, inserted: &str) {
+        self.annotation_notes
+            .edited(range.clone(), inserted.len(), &self.content);
         if let Some(code) = &mut self.code {
             code.completions.clear();
             code.completion_task = None;
