@@ -420,6 +420,24 @@ pub fn file_diff_versions(
     Ok(versions)
 }
 
+/// One requested file side for [`file_diffs_batch`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FileDiffRequest<'a> {
+    pub relative: &'a str,
+    pub staged: bool,
+    pub untracked: bool,
+}
+
+fn git_prefix(root: &Path) -> String {
+    if root.join(".git").exists() {
+        String::new()
+    } else {
+        git_run(root, &["rev-parse", "--show-prefix"])
+            .map(|text| text.trim_end_matches(['\r', '\n']).to_string())
+            .unwrap_or_default()
+    }
+}
+
 /// One file's index or HEAD side against its other side. `staged` compares
 /// HEAD with the index; otherwise the index with the working tree.
 pub fn file_diff(cwd: &Path, relative: &str, staged: bool) -> Result<FileDiff, String> {
@@ -435,11 +453,15 @@ pub fn file_diff(cwd: &Path, relative: &str, staged: bool) -> Result<FileDiff, S
     if !git_is_work_tree(&root) {
         return Err("Not a git repository".into());
     }
-    let prefix = git_stdout(&root, &["rev-parse", "--show-prefix"]).unwrap_or_default();
+    let prefix = git_prefix(&root);
     let index_spec = format!(":{prefix}{relative}");
     let (original, current) = if staged {
         let head_spec = format!("HEAD:{prefix}{relative}");
-        (git_blob(&root, &head_spec), git_blob(&root, &index_spec))
+        let blobs = git_blobs_batch(&root, &[head_spec.as_str(), index_spec.as_str()]);
+        (
+            blobs.get(&head_spec).and_then(Option::as_ref).cloned(),
+            blobs.get(&index_spec).and_then(Option::as_ref).cloned(),
+        )
     } else {
         let current = abs
             .is_file()
@@ -456,9 +478,148 @@ pub fn file_diff(cwd: &Path, relative: &str, staged: bool) -> Result<FileDiff, S
         path_to_js(&abs),
         relative,
         status,
-        original.unwrap_or_default(),
-        current.unwrap_or_default(),
+        original.as_deref().unwrap_or(&[]),
+        current.as_deref().unwrap_or(&[]),
     ))
+}
+
+/// Batch version of [`file_diff`] that validates the repository and resolves
+/// `--show-prefix` once, then reads all required Git blobs through a single
+/// `git cat-file --batch` pipeline.
+pub fn file_diffs_batch(
+    cwd: &Path,
+    requests: &[FileDiffRequest<'_>],
+) -> Result<Vec<Result<FileDiff, String>>, String> {
+    if requests.is_empty() {
+        return Ok(Vec::new());
+    }
+    if remote_workspace::is_remote(cwd) {
+        return Ok(requests
+            .iter()
+            .map(|req| file_diff(cwd, req.relative, req.staged))
+            .collect());
+    }
+    let root = expand_home(cwd);
+    if !git_is_work_tree(&root) {
+        return Err("Not a git repository".into());
+    }
+    let prefix = git_prefix(&root);
+
+    enum Prepared {
+        Invalid(String),
+        Ready {
+            relative: String,
+            staged: bool,
+            head_spec: Option<String>,
+            index_spec: Option<String>,
+        },
+    }
+
+    let mut prepared = Vec::with_capacity(requests.len());
+    for req in requests {
+        match resolve_repo_path(&root, req.relative) {
+            Err(err) => prepared.push(Prepared::Invalid(err)),
+            Ok(relative) => {
+                let (head_spec, index_spec) = if req.staged {
+                    (
+                        Some(format!("HEAD:{prefix}{relative}")),
+                        Some(format!(":{prefix}{relative}")),
+                    )
+                } else if req.untracked {
+                    (None, None)
+                } else {
+                    (None, Some(format!(":{prefix}{relative}")))
+                };
+                prepared.push(Prepared::Ready {
+                    relative,
+                    staged: req.staged,
+                    head_spec,
+                    index_spec,
+                });
+            }
+        }
+    }
+
+    let mut specs: Vec<&str> = Vec::with_capacity(prepared.len() * 2);
+    for item in &prepared {
+        if let Prepared::Ready {
+            head_spec,
+            index_spec,
+            ..
+        } = item
+        {
+            if let Some(spec) = head_spec.as_deref() {
+                specs.push(spec);
+            }
+            if let Some(spec) = index_spec.as_deref() {
+                specs.push(spec);
+            }
+        }
+    }
+    let blobs = git_blobs_batch(&root, &specs);
+
+    let mut out = Vec::with_capacity(prepared.len());
+    for item in prepared {
+        match item {
+            Prepared::Invalid(err) => out.push(Err(err)),
+            Prepared::Ready {
+                relative,
+                staged,
+                head_spec,
+                index_spec,
+            } => {
+                let abs = root.join(&relative);
+                let (original, current_owned, current_is_some): (
+                    Option<&[u8]>,
+                    Option<Vec<u8>>,
+                    bool,
+                ) = if staged {
+                    let original = head_spec
+                        .as_deref()
+                        .and_then(|s| blobs.get(s))
+                        .and_then(Option::as_deref);
+                    let current = index_spec
+                        .as_deref()
+                        .and_then(|s| blobs.get(s))
+                        .and_then(Option::as_deref);
+                    (original, None, current.is_some())
+                } else {
+                    let original = index_spec
+                        .as_deref()
+                        .and_then(|s| blobs.get(s))
+                        .and_then(Option::as_deref);
+                    let current = abs
+                        .is_file()
+                        .then(|| std::fs::read(&abs).unwrap_or_default());
+                    let has_current = current.is_some();
+                    (original, current, has_current)
+                };
+                let current_slice: &[u8] = if staged {
+                    index_spec
+                        .as_deref()
+                        .and_then(|s| blobs.get(s))
+                        .and_then(Option::as_deref)
+                        .unwrap_or(&[])
+                } else {
+                    current_owned.as_deref().unwrap_or(&[])
+                };
+                let status = match (original.is_some(), current_is_some) {
+                    (false, true) if staged => "added",
+                    (false, true) => "untracked",
+                    (true, false) => "deleted",
+                    _ => "modified",
+                };
+                out.push(Ok(text_diff(
+                    path_to_js(&abs),
+                    relative,
+                    status,
+                    original.unwrap_or(&[]),
+                    current_slice,
+                )));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The files a commit changed, against its first parent (or nothing).
@@ -534,10 +695,28 @@ pub fn commit_file_diff(cwd: &Path, sha: &str, relative: &str) -> Result<FileDif
     }
     let sha = peel_commit(&root, sha)?;
     let parent = git_stdout(&root, &["rev-parse", "--verify", &format!("{sha}^")]);
-    let original = parent
-        .and_then(|parent| git_blob(&root, &format!("{parent}:{relative}")))
-        .unwrap_or_default();
-    let current = git_blob(&root, &format!("{sha}:{relative}")).unwrap_or_default();
+    let current_spec = format!("{sha}:{relative}");
+    let (original, current) = if let Some(parent) = parent {
+        let original_spec = format!("{parent}:{relative}");
+        let blobs = git_blobs_batch(&root, &[original_spec.as_str(), current_spec.as_str()]);
+        (
+            blobs
+                .get(&original_spec)
+                .and_then(Option::as_ref)
+                .cloned()
+                .unwrap_or_default(),
+            blobs
+                .get(&current_spec)
+                .and_then(Option::as_ref)
+                .cloned()
+                .unwrap_or_default(),
+        )
+    } else {
+        (
+            Vec::new(),
+            git_blob(&root, &current_spec).unwrap_or_default(),
+        )
+    };
     let status = if original.is_empty() && !current.is_empty() {
         "added"
     } else if !original.is_empty() && current.is_empty() {
@@ -549,9 +728,112 @@ pub fn commit_file_diff(cwd: &Path, sha: &str, relative: &str) -> Result<FileDif
         path_to_js(&root.join(&relative)),
         relative,
         status,
-        original,
-        current,
+        &original,
+        &current,
     ))
+}
+
+/// Batch version of [`commit_file_diff`] that validates the repository, peels
+/// `sha`, and resolves its first parent once, then reads all required commit
+/// blobs through a single `git cat-file --batch` pipeline.
+pub fn commit_file_diffs_batch(
+    cwd: &Path,
+    sha: &str,
+    relatives: &[&str],
+) -> Result<Vec<Result<FileDiff, String>>, String> {
+    if relatives.is_empty() {
+        return Ok(Vec::new());
+    }
+    if remote_workspace::is_remote(cwd) {
+        return Ok(relatives
+            .iter()
+            .map(|relative| commit_file_diff(cwd, sha, relative))
+            .collect());
+    }
+    let root = expand_home(cwd);
+    if !git_is_work_tree(&root) {
+        return Err("Not a git repository".into());
+    }
+    let sha = peel_commit(&root, sha)?;
+    let parent = git_stdout(&root, &["rev-parse", "--verify", &format!("{sha}^")]);
+
+    enum Prepared {
+        Invalid(String),
+        Ready {
+            relative: String,
+            parent_spec: Option<String>,
+            current_spec: String,
+        },
+    }
+
+    let mut prepared = Vec::with_capacity(relatives.len());
+    for &relative in relatives {
+        match resolve_repo_path(&root, relative) {
+            Err(err) => prepared.push(Prepared::Invalid(err)),
+            Ok(relative) => {
+                let parent_spec = parent.as_deref().map(|p| format!("{p}:{relative}"));
+                let current_spec = format!("{sha}:{relative}");
+                prepared.push(Prepared::Ready {
+                    relative,
+                    parent_spec,
+                    current_spec,
+                });
+            }
+        }
+    }
+
+    let mut specs: Vec<&str> = Vec::with_capacity(prepared.len() * 2);
+    for item in &prepared {
+        if let Prepared::Ready {
+            parent_spec,
+            current_spec,
+            ..
+        } = item
+        {
+            if let Some(spec) = parent_spec.as_deref() {
+                specs.push(spec);
+            }
+            specs.push(current_spec.as_str());
+        }
+    }
+    let blobs = git_blobs_batch(&root, &specs);
+
+    let mut out = Vec::with_capacity(prepared.len());
+    for item in prepared {
+        match item {
+            Prepared::Invalid(err) => out.push(Err(err)),
+            Prepared::Ready {
+                relative,
+                parent_spec,
+                current_spec,
+            } => {
+                let original = parent_spec
+                    .as_deref()
+                    .and_then(|s| blobs.get(s))
+                    .and_then(Option::as_deref)
+                    .unwrap_or(&[]);
+                let current = blobs
+                    .get(&current_spec)
+                    .and_then(Option::as_deref)
+                    .unwrap_or(&[]);
+                let status = if original.is_empty() && !current.is_empty() {
+                    "added"
+                } else if !original.is_empty() && current.is_empty() {
+                    "deleted"
+                } else {
+                    "modified"
+                };
+                out.push(Ok(text_diff(
+                    path_to_js(&root.join(&relative)),
+                    relative,
+                    status,
+                    original,
+                    current,
+                )));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Writes `contents` as the file's index entry, keeping its mode: stages a
@@ -588,8 +870,8 @@ fn text_diff(
     path: String,
     relative: String,
     status: &str,
-    original: Vec<u8>,
-    current: Vec<u8>,
+    original: &[u8],
+    current: &[u8],
 ) -> FileDiff {
     let binary = original.contains(&0) || current.contains(&0);
     let too_large =
@@ -598,8 +880,8 @@ fn text_diff(
         (String::new(), String::new())
     } else {
         (
-            String::from_utf8_lossy(&original).into_owned(),
-            String::from_utf8_lossy(&current).into_owned(),
+            String::from_utf8_lossy(original).into_owned(),
+            String::from_utf8_lossy(current).into_owned(),
         )
     };
     FileDiff {
@@ -614,6 +896,127 @@ fn text_diff(
 }
 fn git_blob(root: &Path, spec: &str) -> Option<Vec<u8>> {
     git_output(root, &["cat-file", "-p", spec])
+}
+
+fn git_blobs_batch(root: &Path, specs: &[&str]) -> HashMap<String, Option<Vec<u8>>> {
+    if specs.is_empty() {
+        return HashMap::new();
+    }
+    let mut seen = HashSet::with_capacity(specs.len());
+    let mut batch_specs: Vec<&str> = Vec::with_capacity(specs.len());
+    let mut fallback_specs: Vec<&str> = Vec::new();
+    for &spec in specs {
+        if !seen.insert(spec) {
+            continue;
+        }
+        // Line-delimited `cat-file --batch` stdin cannot represent newlines or NULs.
+        if spec.contains(['\n', '\r', '\0']) {
+            fallback_specs.push(spec);
+        } else {
+            batch_specs.push(spec);
+        }
+    }
+
+    let mut out = HashMap::with_capacity(seen.len());
+    if batch_specs.len() == 1 {
+        let spec = batch_specs[0];
+        out.insert(spec.to_string(), git_blob(root, spec));
+    } else if batch_specs.len() > 1 {
+        let parsed = run_git_cat_file_batch(root, &batch_specs)
+            .and_then(|stdout| parse_cat_file_batch(&stdout, &batch_specs));
+        if let Some(bodies) = parsed {
+            for (spec, body) in batch_specs.into_iter().zip(bodies) {
+                out.insert(spec.to_string(), body);
+            }
+        } else {
+            // Safe per-file fallback if an older Git binary or unexpected output fails batch parsing.
+            fallback_specs.extend(batch_specs);
+        }
+    }
+
+    for spec in fallback_specs {
+        out.insert(spec.to_string(), git_blob(root, spec));
+    }
+    out
+}
+
+fn run_git_cat_file_batch(root: &Path, specs: &[&str]) -> Option<Vec<u8>> {
+    let args = ["cat-file", "--batch"];
+    #[cfg(test)]
+    record_git_call(&args);
+
+    let total_len: usize = specs.iter().map(|s| s.len() + 1).sum();
+    let mut input = Vec::with_capacity(total_len);
+    for &spec in specs {
+        input.extend_from_slice(spec.as_bytes());
+        input.push(b'\n');
+    }
+
+    let mut command = git_cmd();
+    command
+        .arg("--no-pager")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().ok()?;
+    let mut stdin = child.stdin.take()?;
+    let writer = std::thread::spawn(move || {
+        let result = stdin.write_all(&input);
+        drop(stdin);
+        result
+    });
+    let output = child.wait_with_output().ok()?;
+    let write_ok = writer.join().ok().is_some_and(|r| r.is_ok());
+    if write_ok && output.status.success() {
+        Some(output.stdout)
+    } else {
+        None
+    }
+}
+
+fn parse_cat_file_batch(stdout: &[u8], specs: &[&str]) -> Option<Vec<Option<Vec<u8>>>> {
+    let mut out = Vec::with_capacity(specs.len());
+    let mut pos = 0usize;
+    for &spec in specs {
+        let remaining = stdout.get(pos..)?;
+        let nl = remaining.iter().position(|&b| b == b'\n')?;
+        let header = std::str::from_utf8(&remaining[..nl]).ok()?;
+        pos += nl + 1;
+        if header.strip_suffix(" missing") == Some(spec) {
+            out.push(None);
+            continue;
+        }
+        let mut parts = header.split(' ');
+        let oid = parts.next()?;
+        let obj_type = parts.next()?;
+        let size_str = parts.next()?;
+        if parts.next().is_some()
+            || (oid.len() != 40 && oid.len() != 64)
+            || !oid.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return None;
+        }
+        let size: usize = size_str.parse().ok()?;
+        let end = pos.checked_add(size)?;
+        let body = stdout.get(pos..end)?;
+        if stdout.get(end).copied() != Some(b'\n') {
+            return None;
+        }
+        pos = end + 1;
+        if obj_type == "blob" {
+            out.push(Some(body.to_vec()));
+        } else {
+            return None;
+        }
+    }
+    if pos != stdout.len() {
+        return None;
+    }
+    Some(out)
 }
 fn peel_commit(root: &Path, spec: &str) -> Result<String, String> {
     let spec = spec.trim();

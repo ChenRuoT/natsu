@@ -2031,3 +2031,403 @@ fn file_diff_versions_batches_large_change_sets_by_count_and_bytes() {
         assert_eq!(versions2[&key].index(), expected_index2[&file.relative]);
     }
 }
+
+#[test]
+fn file_diffs_batch_matches_file_diff_across_all_change_types_and_special_paths() {
+    let dir = tmp();
+    let root = dir.path();
+    assert!(init_git_commit(
+        root,
+        &[
+            ("staged_mod.txt", "v0\n"),
+            ("mixed.txt", "base\n"),
+            ("unstaged_mod.txt", "old\n"),
+            ("deleted_wt.txt", "gone\n"),
+            ("deleted_staged.txt", "gone_staged\n"),
+            ("empty_del.txt", ""),
+            ("my file.txt", "space v0\n"),
+            ("file missing", "literal missing v0\n"),
+            ("a[1].txt", "bracket v0\n"),
+            ("한글.md", "이전\n"),
+        ],
+    ));
+    assert!(git(root, &["config", "core.quotePath", "true"]));
+
+    // Staged modified
+    std::fs::write(root.join("staged_mod.txt"), "v1\n").unwrap();
+    assert!(git(root, &["add", "staged_mod.txt"]));
+
+    // Staged added (including empty file)
+    std::fs::write(root.join("staged_add.txt"), "added\n").unwrap();
+    std::fs::write(root.join("empty_add.txt"), "").unwrap();
+    assert!(git(root, &["add", "staged_add.txt", "empty_add.txt"]));
+
+    // Mixed staged + unstaged
+    std::fs::write(root.join("mixed.txt"), "staged\n").unwrap();
+    assert!(git(root, &["add", "mixed.txt"]));
+    std::fs::write(root.join("mixed.txt"), "worktree\n").unwrap();
+
+    // Unstaged modified
+    std::fs::write(root.join("unstaged_mod.txt"), "new\n").unwrap();
+
+    // Deleted (working tree & staged & empty)
+    std::fs::remove_file(root.join("deleted_wt.txt")).unwrap();
+    assert!(git(root, &["rm", "deleted_staged.txt"]));
+    std::fs::remove_file(root.join("empty_del.txt")).unwrap();
+
+    // Untracked, binary, and oversized (> MAX_TEXT_FILE_BYTES)
+    std::fs::write(root.join("untracked.txt"), "fresh\n").unwrap();
+    std::fs::write(root.join("bin.dat"), b"abc\0def").unwrap();
+    let oversized = vec![b'x'; (MAX_TEXT_FILE_BYTES as usize) + 16];
+    std::fs::write(root.join("huge.txt"), &oversized).unwrap();
+
+    // Special-character paths
+    std::fs::write(root.join("my file.txt"), "space v1\n").unwrap();
+    std::fs::write(root.join("file missing"), "literal missing v1\n").unwrap();
+    std::fs::write(root.join("a[1].txt"), "bracket v1\n").unwrap();
+    std::fs::write(root.join("한글.md"), "이후\n").unwrap();
+
+    #[cfg(unix)]
+    {
+        std::fs::write(root.join("line\nbreak.txt"), "nl v0\n").unwrap();
+        assert!(git(root, &["add", "line\nbreak.txt"]));
+        std::fs::write(root.join("line\nbreak.txt"), "nl v1\n").unwrap();
+    }
+
+    let mut requests = vec![
+        FileDiffRequest {
+            relative: "staged_mod.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "staged_add.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "empty_add.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "mixed.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "mixed.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "unstaged_mod.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "deleted_wt.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "deleted_staged.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "empty_del.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "untracked.txt",
+            staged: false,
+            untracked: true,
+        },
+        FileDiffRequest {
+            relative: "bin.dat",
+            staged: false,
+            untracked: true,
+        },
+        FileDiffRequest {
+            relative: "huge.txt",
+            staged: false,
+            untracked: true,
+        },
+        FileDiffRequest {
+            relative: "my file.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "file missing",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "a[1].txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "한글.md",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "../escape",
+            staged: false,
+            untracked: false,
+        },
+    ];
+    #[cfg(unix)]
+    requests.push(FileDiffRequest {
+        relative: "line\nbreak.txt",
+        staged: false,
+        untracked: false,
+    });
+
+    let batched = file_diffs_batch(root, &requests).unwrap();
+    assert_eq!(batched.len(), requests.len());
+
+    for (req, got) in requests.iter().zip(batched) {
+        let expected = file_diff(root, req.relative, req.staged);
+        assert_eq!(
+            got, expected,
+            "mismatch for relative={:?} staged={}",
+            req.relative, req.staged
+        );
+    }
+}
+
+#[test]
+fn file_diffs_batch_supports_subdirectory_prefix_and_unborn_head() {
+    // 1. Subdirectory workspace with non-empty --show-prefix
+    let dir = tmp();
+    let root = dir.path();
+    let workspace = root.join("nested/pkg");
+    std::fs::create_dir_all(&workspace).unwrap();
+    assert!(init_git_commit(
+        root,
+        &[
+            ("nested/pkg/a.txt", "orig a\n"),
+            ("nested/pkg/b.txt", "orig b\n"),
+            ("nested/pkg/c.txt", "orig c\n"),
+        ],
+    ));
+    std::fs::write(workspace.join("a.txt"), "staged a\n").unwrap();
+    assert!(git(root, &["add", "nested/pkg/a.txt"]));
+    std::fs::write(workspace.join("b.txt"), "work b\n").unwrap();
+    std::fs::remove_file(workspace.join("c.txt")).unwrap();
+    std::fs::write(workspace.join("d.txt"), "untracked d\n").unwrap();
+
+    let requests = [
+        FileDiffRequest {
+            relative: "a.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "b.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "c.txt",
+            staged: false,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "d.txt",
+            staged: false,
+            untracked: true,
+        },
+    ];
+    let batched = file_diffs_batch(&workspace, &requests).unwrap();
+    for (req, got) in requests.iter().zip(batched) {
+        assert_eq!(got, file_diff(&workspace, req.relative, req.staged));
+    }
+
+    // 2. Unborn HEAD repository (no commits yet)
+    let unborn = tmp();
+    assert!(init_git(unborn.path(), "main"));
+    std::fs::write(unborn.path().join("first.txt"), "staged\n").unwrap();
+    assert!(git(unborn.path(), &["add", "first.txt"]));
+    std::fs::write(unborn.path().join("second.txt"), "untracked\n").unwrap();
+    let unborn_reqs = [
+        FileDiffRequest {
+            relative: "first.txt",
+            staged: true,
+            untracked: false,
+        },
+        FileDiffRequest {
+            relative: "second.txt",
+            staged: false,
+            untracked: true,
+        },
+    ];
+    let unborn_batched = file_diffs_batch(unborn.path(), &unborn_reqs).unwrap();
+    for (req, got) in unborn_reqs.iter().zip(unborn_batched) {
+        assert_eq!(got, file_diff(unborn.path(), req.relative, req.staged));
+    }
+}
+
+#[test]
+fn commit_file_diffs_batch_matches_commit_file_diff_including_root_commit() {
+    let dir = tmp();
+    let root = dir.path();
+    assert!(init_git(root, "main"));
+    std::fs::write(root.join("a.txt"), "v1\n").unwrap();
+    std::fs::write(root.join("gone.txt"), "bye\n").unwrap();
+    std::fs::write(root.join("my file.txt"), "space1\n").unwrap();
+    std::fs::write(root.join("bin.dat"), b"\x00\x01\x02").unwrap();
+    assert!(git(root, &["add", "."]));
+    assert!(git(root, &["commit", "-m", "root"]));
+    let root_sha = git_stdout(root, &["rev-parse", "HEAD"]).unwrap();
+
+    // Root commit (no parent)
+    let root_paths = ["a.txt", "gone.txt", "my file.txt", "bin.dat", "../bad"];
+    let root_batched = commit_file_diffs_batch(root, &root_sha, &root_paths).unwrap();
+    for (rel, got) in root_paths.iter().zip(root_batched) {
+        assert_eq!(got, commit_file_diff(root, &root_sha, rel));
+    }
+
+    // Second commit with modified, added, deleted, binary
+    std::fs::write(root.join("a.txt"), "v2\n").unwrap();
+    std::fs::remove_file(root.join("gone.txt")).unwrap();
+    std::fs::write(root.join("added.txt"), "brand new\n").unwrap();
+    std::fs::write(root.join("my file.txt"), "space2\n").unwrap();
+    assert!(git(root, &["add", "-A"]));
+    assert!(git(root, &["commit", "-m", "second"]));
+    let head_sha = git_stdout(root, &["rev-parse", "HEAD"]).unwrap();
+
+    let head_paths = [
+        "a.txt",
+        "gone.txt",
+        "added.txt",
+        "my file.txt",
+        "bin.dat",
+        "../bad",
+    ];
+    let head_batched = commit_file_diffs_batch(root, &head_sha, &head_paths).unwrap();
+    for (rel, got) in head_paths.iter().zip(head_batched) {
+        assert_eq!(got, commit_file_diff(root, &head_sha, rel));
+    }
+
+    assert!(commit_file_diffs_batch(root, "deadbeef", &["a.txt"]).is_err());
+}
+
+#[test]
+fn batch_diff_subprocess_count_is_constant_regardless_of_file_count() {
+    let dir = tmp();
+    let root = dir.path();
+    assert!(init_git(root, "main"));
+
+    let count = 24usize;
+    for i in 0..count {
+        std::fs::write(root.join(format!("file_{i:02}.txt")), format!("base {i}\n")).unwrap();
+    }
+    assert!(git(root, &["add", "."]));
+    assert!(git(root, &["commit", "-m", "init"]));
+
+    // 8 staged modified, 8 unstaged modified, 4 deleted, 4 untracked
+    for i in 0..8 {
+        let name = format!("file_{i:02}.txt");
+        std::fs::write(root.join(&name), format!("staged {i}\n")).unwrap();
+        assert!(git(root, &["add", &name]));
+    }
+    for i in 8..16 {
+        let name = format!("file_{i:02}.txt");
+        std::fs::write(root.join(&name), format!("unstaged {i}\n")).unwrap();
+    }
+    for i in 16..20 {
+        std::fs::remove_file(root.join(format!("file_{i:02}.txt"))).unwrap();
+    }
+    for i in 0..4 {
+        std::fs::write(
+            root.join(format!("untracked_{i:02}.txt")),
+            format!("new {i}\n"),
+        )
+        .unwrap();
+    }
+
+    let snapshot = diff_files(root).unwrap();
+    let requests: Vec<FileDiffRequest<'_>> = snapshot
+        .files
+        .iter()
+        .map(|f| FileDiffRequest {
+            relative: f.relative.as_str(),
+            staged: f.staged && !f.unstaged,
+            untracked: f.status == "untracked",
+        })
+        .collect();
+    assert_eq!(requests.len(), 24);
+
+    let (batched, calls) = record_git_calls(|| file_diffs_batch(root, &requests).unwrap());
+    assert_eq!(batched.len(), 24);
+    assert!(batched.iter().all(Result::is_ok));
+    assert_eq!(
+        calls.len(),
+        2,
+        "expected constant 2 git subprocesses (work-tree check + cat-file --batch) for 24 files, got {}: {calls:?}",
+        calls.len()
+    );
+    assert!(
+        calls.iter().any(|c| c == &["cat-file", "--batch"]),
+        "expected cat-file --batch call, got: {calls:?}"
+    );
+    assert!(
+        !calls.iter().any(|c| c.iter().any(|a| a == "--show-prefix")),
+        "repo root should short-circuit --show-prefix, got: {calls:?}"
+    );
+
+    // All-untracked batch skips cat-file completely (only work-tree check).
+    let untracked_reqs: Vec<FileDiffRequest<'_>> =
+        requests.iter().copied().filter(|r| r.untracked).collect();
+    let (untracked_batched, untracked_calls) =
+        record_git_calls(|| file_diffs_batch(root, &untracked_reqs).unwrap());
+    assert_eq!(untracked_batched.len(), 4);
+    assert_eq!(
+        untracked_calls.len(),
+        1,
+        "all-untracked batch should skip cat-file, got: {untracked_calls:?}"
+    );
+
+    // Single-file file_diff at repo root also short-circuits --show-prefix (<= 2 calls).
+    let (_, single_staged_calls) =
+        record_git_calls(|| file_diff(root, "file_00.txt", true).unwrap());
+    assert_eq!(
+        single_staged_calls.len(),
+        2,
+        "single staged file_diff at repo root should take 2 calls, got: {single_staged_calls:?}"
+    );
+    let (_, single_unstaged_calls) =
+        record_git_calls(|| file_diff(root, "file_08.txt", false).unwrap());
+    assert_eq!(
+        single_unstaged_calls.len(),
+        2,
+        "single unstaged file_diff at repo root should take 2 calls, got: {single_unstaged_calls:?}"
+    );
+
+    // Commit batch over 20 files also takes constant O(1) subprocesses (<= 4).
+    assert!(git(root, &["add", "-A"]));
+    assert!(git(root, &["commit", "-m", "batch commit"]));
+    let sha = git_stdout(root, &["rev-parse", "HEAD"]).unwrap();
+    let commit_paths: Vec<String> = (0..20).map(|i| format!("file_{i:02}.txt")).collect();
+    let commit_refs: Vec<&str> = commit_paths.iter().map(String::as_str).collect();
+    let (commit_batched, commit_calls) =
+        record_git_calls(|| commit_file_diffs_batch(root, &sha, &commit_refs).unwrap());
+    assert_eq!(commit_batched.len(), 20);
+    assert!(commit_batched.iter().all(Result::is_ok));
+    assert_eq!(
+        commit_calls.len(),
+        4,
+        "expected constant 4 git subprocesses for 20-file commit batch, got {}: {commit_calls:?}",
+        commit_calls.len()
+    );
+    assert!(
+        commit_calls.iter().any(|c| c == &["cat-file", "--batch"]),
+        "expected cat-file --batch call in commit batch, got: {commit_calls:?}"
+    );
+}

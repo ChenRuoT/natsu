@@ -329,17 +329,30 @@ pub(crate) fn changes(
         reply["revision"] = json!(changes_revision(&branch, worktree_echo, &files));
     } else {
         // Old phones always inspect lines.length, including for skipped files.
-        let mut budget = DIFF_BYTES;
-        for (i, (entry, file)) in files.iter_mut().zip(&index.files).enumerate() {
+        for entry in &mut files {
             entry["lines"] = json!([]);
-            if i >= 30 || budget == 0 {
-                continue;
-            }
-            if let Ok(diff) = scm::file_diff(root, &file.relative, !file.unstaged) {
-                let size = diff.original.len() + diff.current.len();
-                if !diff.binary && !diff.too_large && size <= budget {
-                    budget -= size;
-                    add_diff_lines(entry, &diff);
+        }
+        let batch_len = index.files.len().min(30);
+        let requests: Vec<scm::FileDiffRequest<'_>> = index.files[..batch_len]
+            .iter()
+            .map(|file| scm::FileDiffRequest {
+                relative: file.relative.as_str(),
+                staged: !file.unstaged,
+                untracked: file.status == "untracked",
+            })
+            .collect();
+        let mut budget = DIFF_BYTES;
+        if let Ok(diffs) = scm::file_diffs_batch(root, &requests) {
+            for (entry, diff) in files.iter_mut().zip(diffs) {
+                if budget == 0 {
+                    break;
+                }
+                if let Ok(diff) = diff {
+                    let size = diff.original.len() + diff.current.len();
+                    if !diff.binary && !diff.too_large && size <= budget {
+                        budget -= size;
+                        add_diff_lines(entry, &diff);
+                    }
                 }
             }
         }
