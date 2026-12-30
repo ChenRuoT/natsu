@@ -81,6 +81,63 @@ struct Sample {
     part: Option<f64>,
 }
 
+/// Pure data-driven summary for the Usage activity trend chart.
+fn usage_trend_summary(
+    metric: Metric,
+    samples: &[Sample],
+    format: Format,
+    blank: bool,
+    empty_text: &str,
+) -> String {
+    let header = metric_label(metric).to_owned();
+    if blank || samples.is_empty() {
+        return format!("{header}. {empty_text}");
+    }
+    let mut parts = vec![header];
+    if let (Some(first), Some(last)) = (samples.first(), samples.last())
+        && !first.time.is_empty()
+        && !last.time.is_empty()
+    {
+        if first.time == last.time {
+            parts.push(first.time.clone());
+        } else {
+            parts.push(tr_fmt(
+                "from {start} to {end}",
+                &[("start", &first.time), ("end", &last.time)],
+            ));
+        }
+    }
+    let values: Vec<(&Sample, f64)> = samples
+        .iter()
+        .filter_map(|s| s.value.filter(|v| v.is_finite()).map(|v| (s, v)))
+        .collect();
+    if values.is_empty() {
+        parts.push(empty_text.to_owned());
+        return parts.join(". ");
+    }
+    if metric.stacked() {
+        let total: f64 = values.iter().map(|(_, v)| *v).sum();
+        let total_text = metric_text(format, metric, total, false);
+        parts.push(tr_fmt("Total {value}", &[("value", &total_text)]));
+    }
+    if let Some((peak_sample, peak_val)) = values
+        .iter()
+        .copied()
+        .max_by(|(_, a), (_, b)| a.total_cmp(b))
+    {
+        let peak_text = metric_text(format, metric, peak_val, false);
+        parts.push(tr_fmt(
+            "Peak {value} ({time})",
+            &[("value", &peak_text), ("time", &peak_sample.time)],
+        ));
+    }
+    if let Some((_, latest_val)) = values.last().copied() {
+        let latest_text = metric_text(format, metric, latest_val, false);
+        parts.push(tr_fmt("Latest {value}", &[("value", &latest_text)]));
+    }
+    parts.join(". ")
+}
+
 struct Curve {
     values: Vec<Option<f64>>,
     color: Hsla,
@@ -720,6 +777,7 @@ impl UsageStats {
             Metric::Cache => tr("No data"),
             _ => tr("No saved turns with token usage in this period."),
         };
+        let summary = usage_trend_summary(metric, &samples, format, blank, empty_text);
         let count = samples.len();
         let trend = Trend {
             samples,
@@ -733,11 +791,8 @@ impl UsageStats {
             accent: metric_accent(metric, 1.),
         };
         let slot = self.trend_plot.clone();
-        div()
-            .id("usage-trend")
+        crate::visuals::a11y::accessible_canvas("usage-trend", summary, None)
             .debug_selector(|| "usage-trend".into())
-            .role(Role::Image)
-            .aria_label(metric_label(metric))
             .relative()
             .w_full()
             .h(px(HEIGHT))
@@ -1150,5 +1205,72 @@ mod tests {
             assert!(curves[1].values[0].is_some());
             assert_eq!(curves[1].values[1], None);
         });
+    }
+
+    #[test]
+    fn usage_trend_summary_reports_totals_peaks_latest_and_blank_state() {
+        let format = Format::new(natsu_core::i18n::Locale::En);
+        let blank = usage_trend_summary(
+            Metric::Cost,
+            &[],
+            format,
+            true,
+            "No priced turns in this period.",
+        );
+        assert_eq!(blank, "Turn cost. No priced turns in this period.");
+
+        let samples = vec![
+            Sample {
+                at: 1,
+                time: "Dec 1".into(),
+                value: Some(1_000.),
+                part: None,
+            },
+            Sample {
+                at: 2,
+                time: "Dec 2".into(),
+                value: Some(4_500.),
+                part: None,
+            },
+            Sample {
+                at: 3,
+                time: "Dec 3".into(),
+                value: Some(2_000.),
+                part: None,
+            },
+        ];
+        let tokens = usage_trend_summary(
+            Metric::Input,
+            &samples,
+            format,
+            false,
+            "No saved turns with token usage in this period.",
+        );
+        assert!(tokens.contains("Input tokens"));
+        assert!(tokens.contains("from Dec 1 to Dec 3"));
+        assert!(tokens.contains("Total 7.5K"));
+        assert!(tokens.contains("Peak 4.5K (Dec 2)"));
+        assert!(tokens.contains("Latest 2K"));
+
+        // Non-stacked rate metric omits Total and reports Peak + Latest.
+        let rates = vec![
+            Sample {
+                at: 1,
+                time: "Dec 1".into(),
+                value: Some(40.),
+                part: None,
+            },
+            Sample {
+                at: 2,
+                time: "Dec 2".into(),
+                value: Some(85.),
+                part: None,
+            },
+        ];
+        let cache = usage_trend_summary(Metric::Cache, &rates, format, false, "No data");
+        assert!(cache.contains("Cache hit rate"));
+        assert!(!cache.contains("Total "));
+        assert!(cache.contains("Peak 85% (Dec 2)"));
+        assert!(cache.contains("Latest 85%"));
     }
 }
