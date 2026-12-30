@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { newSession } from "../../../testSession";
 import type { Block } from "../../sessions/model/session";
-import { mobileTranscript } from "./mobileTranscript";
+import { MobileTranscriptCache, mobileTranscript } from "./mobileTranscript";
 
 const at = Date.UTC(2026, 9, 13, 9);
 
@@ -158,5 +158,110 @@ describe("mobile transcript", () => {
         },
       ],
     });
+  });
+
+  it("reuses historical MobileTurn references and skips turnItems for unchanged turns across streaming flushes", () => {
+    const history: Block[] = [];
+    for (let i = 0; i < 50; i++) {
+      history.push(
+        prompt(`u-${i}`, `Prompt ${i}`, { startedAt: at + i * 60_000 }),
+        tool(`t-${i}`, `Read src/file_${i}.ts`),
+        reply(`a-${i}`, `Reply ${i}`),
+      );
+    }
+    const liveUser = prompt("u-live", "Stream now", {
+      startedAt: at + 51 * 60_000,
+      durationMs: undefined,
+    });
+    const liveReply1 = reply("a-live", "Chunk 1", { streaming: true });
+    const cache = new MobileTranscriptCache();
+    const range = (ids: string[]): [number, number] => [0, ids.length];
+
+    const first = mobileTranscript(
+      session([...history, liveUser, liveReply1]),
+      { busy: true, cache, range },
+    );
+    expect(first).toHaveLength(51);
+
+    const turnItemsSpy = vi.spyOn(cache.turnCache, "turnItems");
+    const liveReply2 = reply("a-live", "Chunk 1 + Chunk 2", {
+      streaming: true,
+    });
+    const secondSession = session([...history, liveUser, liveReply2]);
+    const second = mobileTranscript(secondSession, {
+      busy: true,
+      cache,
+      range,
+    });
+
+    // Only the active streaming turn should invoke turnItems; 50 historical turns hit cache
+    expect(turnItemsSpy).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 50; i++) expect(second[i]).toBe(first[i]);
+    expect(second[50]).not.toBe(first[50]);
+    expect(second).toEqual(
+      mobileTranscript(secondSession, { busy: true, range }),
+    );
+  });
+
+  it("invalidates cached MobileTurn when busy, waiting, pendingQuestion, backgroundTasks, model, or cwd changes", () => {
+    const cache = new MobileTranscriptCache();
+    const blocks: Block[] = [
+      prompt("u", "Run check", { durationMs: undefined }),
+      tool("t", "Read /repo/src/app.ts"),
+      reply("a", "Working...", { streaming: true }),
+    ];
+    const base = { ...session(blocks), model: "claude-sonnet-4-5" };
+
+    const live1 = mobileTranscript(base, { busy: true, cache })[0];
+    expect(live1.footer).toBeUndefined();
+    expect(live1.items[1]).toMatchObject({ type: "header", live: true });
+
+    // pendingQuestion changes waiting label on live turn
+    const withQuestion = mobileTranscript(base, {
+      busy: true,
+      pendingQuestion: true,
+      cache,
+    })[0];
+    expect(withQuestion).not.toBe(live1);
+    expect(withQuestion.items[1]).toMatchObject({
+      type: "header",
+      waiting: expect.any(String),
+    });
+
+    // model change updates live header model
+    const differentModel = mobileTranscript(
+      { ...base, model: "claude-opus-4-6" },
+      { busy: true, cache },
+    )[0];
+    expect(differentModel).not.toBe(live1);
+    expect(differentModel.items[1]).not.toEqual(live1.items[1]);
+
+    // cwd change updates relative tool labels
+    const differentCwd = mobileTranscript(
+      { ...base, cwd: "/other" },
+      { busy: true, cache },
+    )[0];
+    expect(differentCwd).not.toBe(live1);
+
+    // Settling (busy: true -> false) updates header.live, footer, and copyText
+    const settled = mobileTranscript(base, { busy: false, cache })[0];
+    expect(settled).not.toBe(live1);
+    expect(settled.items[1]).toMatchObject({ type: "header", live: false });
+
+    // Mono backgroundTasks change updates live header status label
+    const mono1 = mobileTranscript(base, {
+      busy: true,
+      mono: { name: "Pip" },
+      backgroundTasks: [],
+      cache,
+    })[0];
+    const mono2 = mobileTranscript(base, {
+      busy: true,
+      mono: { name: "Pip" },
+      backgroundTasks: ["task-1"],
+      cache,
+    })[0];
+    expect(mono2).not.toBe(mono1);
+    expect(mono2.items[1]).not.toEqual(mono1.items[1]);
   });
 });
