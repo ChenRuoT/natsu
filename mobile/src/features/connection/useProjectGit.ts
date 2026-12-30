@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { makeCommandId } from "./nativeLink";
 import { useConnection } from "./ConnectionProvider";
@@ -30,6 +30,26 @@ export type GitAction =
 /** The last status read for each working copy, shown at once while it is read again. */
 const lastRead = new Map<string, GitStatus>();
 
+/** Shallow equality check for GitStatus so unchanged polls keep the same object reference. */
+export function sameGitStatus(before: GitStatus, next: GitStatus): boolean {
+  return (
+    before.branch === next.branch &&
+    before.files === next.files &&
+    before.remote === next.remote &&
+    before.upstream === next.upstream &&
+    before.defaultBranch === next.defaultBranch &&
+    before.ahead === next.ahead &&
+    before.behind === next.behind &&
+    before.aheadOfDefault === next.aheadOfDefault &&
+    before.canGenerate === next.canGenerate &&
+    (before.pr === next.pr ||
+      (before.pr !== null &&
+        next.pr !== null &&
+        before.pr.number === next.pr.number &&
+        before.pr.url === next.pr.url))
+  );
+}
+
 /**
  * The branch status behind the commit sheet, read while `enabled`, and a way to
  * run its actions on the desktop. Generating a message or pushing can take
@@ -44,17 +64,21 @@ export function useProjectGit(
   harness?: string,
 ) {
   const { command } = useConnection();
-  const scope = worktreePath ? { projectId, worktreePath } : { projectId };
   const scopeKey = `${projectId}\n${worktreePath ?? ""}`;
   const [status, setStatus] = useState<GitStatus | null>(() => lastRead.get(scopeKey) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
   const [shown, setShown] = useState(scopeKey);
+  const hasErrorRef = useRef(false);
   if (shown !== scopeKey) {
     setShown(scopeKey);
     setStatus(lastRead.get(scopeKey) ?? null);
     setError(null);
   }
+
+  useEffect(() => {
+    hasErrorRef.current = false;
+  }, [scopeKey]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -67,13 +91,22 @@ export function useProjectGit(
             projectId,
             ...(worktreePath ? { worktreePath } : {}),
           });
-          lastRead.set(`${projectId}\n${worktreePath ?? ""}`, value);
+          const key = `${projectId}\n${worktreePath ?? ""}`;
+          const before = lastRead.get(key);
+          const same = !!before && sameGitStatus(before, value);
+          if (!same) lastRead.set(key, value);
           if (!disposed) {
-            setStatus(value);
-            setError(null);
+            if (!same) setStatus(value);
+            if (hasErrorRef.current) {
+              hasErrorRef.current = false;
+              setError(null);
+            }
           }
         } catch (reason) {
-          if (!disposed) setError(reason instanceof Error ? reason.message : String(reason));
+          if (!disposed) {
+            hasErrorRef.current = true;
+            setError(reason instanceof Error ? reason.message : String(reason));
+          }
         }
       }
       if (!disposed) timer = setTimeout(() => void poll(), 10000);
@@ -87,18 +120,26 @@ export function useProjectGit(
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 
-  const run = async (action: GitAction) => {
-    const id = makeCommandId();
-    const params = { ...scope, ...(harness ? { harness } : {}), ...action };
-    for (;;) {
-      const result = await command<{ pending?: boolean; message?: string; url?: string }>(
-        "project.gitAction",
-        params,
-        id,
-      );
-      if (!result.pending) return result;
-    }
-  };
+  const run = useCallback(
+    async (action: GitAction) => {
+      const id = makeCommandId();
+      const params = {
+        projectId,
+        ...(worktreePath ? { worktreePath } : {}),
+        ...(harness ? { harness } : {}),
+        ...action,
+      };
+      for (;;) {
+        const result = await command<{ pending?: boolean; message?: string; url?: string }>(
+          "project.gitAction",
+          params,
+          id,
+        );
+        if (!result.pending) return result;
+      }
+    },
+    [command, projectId, worktreePath, harness],
+  );
 
   return { status, error, reload, run };
 }

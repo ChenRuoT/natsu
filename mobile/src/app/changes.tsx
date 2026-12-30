@@ -1,4 +1,4 @@
-import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
+import { Redirect, router, Stack, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -11,11 +11,13 @@ import {
   HeaderButton,
 } from "@/features/files/codeScreen";
 import { SheetLayout } from "@/features/sessions/SessionScreen";
-import type { Project } from "@/features/workspace/types";
+import type { ChangedFile, Project } from "@/features/workspace/types";
 import { projectForRoute } from "@/features/workspace/routing";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { useColors } from "@/ui/theme";
+
+const EMPTY_FILES: ChangedFile[] = [];
 
 // A session's working copy, staged and committed from a native modal over it,
 // as the desktop's Changes panel (see the root layout).
@@ -46,7 +48,8 @@ function ProjectChanges({
   worktreePath?: string;
   harness?: string;
 }) {
-  const changes = useProjectChanges(project.id, true, worktreePath);
+  const focused = useIsFocused();
+  const changes = useProjectChanges(project.id, focused, worktreePath);
   const headerHeight = useHeaderHeight();
   const colors = useColors();
   const t = useT();
@@ -69,8 +72,8 @@ function ProjectChanges({
         <ChangesView
           projectId={project.id}
           worktreePath={worktreePath}
-          active
-          files={changes.result?.files ?? []}
+          active={focused}
+          files={changes.result?.files ?? EMPTY_FILES}
           loading={!changes.result && !changes.error}
           error={changes.error}
           onChanged={changes.reload}

@@ -37,6 +37,8 @@ export function useDiffTheme() {
   return DIFF_THEMES[useScheme()];
 }
 
+export type DiffTheme = ReturnType<typeof useDiffTheme>;
+
 /** Splits a relative path into its file name and containing folder. */
 export function splitPath(relative: string) {
   const slash = relative.lastIndexOf("/");
