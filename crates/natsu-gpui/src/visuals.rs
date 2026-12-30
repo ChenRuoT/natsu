@@ -16,6 +16,7 @@ use std::{
     rc::Rc,
 };
 
+pub(crate) mod a11y;
 mod charts;
 pub(crate) mod dither;
 mod scene;
@@ -403,11 +404,12 @@ impl VisualView {
                         )
                     })
                     .when(trend.len() > 1, |d| {
-                        d.child(
-                            div()
-                                .pt_2()
-                                .child(charts::trend(trend.clone(), tint, self.motion)),
-                        )
+                        d.child(div().pt_2().child(charts::trend(
+                            trend.clone(),
+                            tint,
+                            self.motion,
+                            format!("visual-trend-{key}").into(),
+                        )))
                     })
                     .into_any_element()
             }
@@ -820,6 +822,7 @@ impl VisualView {
                 unit.clone(),
                 *token,
                 self.motion,
+                format!("visual-gauge-{key}").into(),
             ),
             Node::Donut {
                 slices,
@@ -863,7 +866,12 @@ impl VisualView {
                 width,
                 height,
                 shapes,
-            } => drawing(*width, *height, shapes.clone()),
+            } => drawing(
+                *width,
+                *height,
+                shapes.clone(),
+                format!("visual-drawing-{key}").into(),
+            ),
             Node::Scene {
                 width: _,
                 height,
@@ -1264,8 +1272,61 @@ fn paint_label(
         cx,
     );
 }
-fn drawing(width: f32, height: f32, shapes: Vec<Shape>) -> AnyElement {
-    div()
+/// Pure data-driven summary for a `Node::Canvas` vector drawing, extracting
+/// all `Shape::Label` texts and counting geometric primitives.
+pub(crate) fn drawing_summary(shapes: &[Shape]) -> String {
+    const MAX_LABELS: usize = 5;
+    if shapes.is_empty() {
+        return tr("Empty vector drawing").to_owned();
+    }
+    let mut labels: Vec<&str> = Vec::new();
+    let mut geometric = 0usize;
+    for shape in shapes {
+        match shape {
+            Shape::Label { text, .. } => {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    labels.push(trimmed);
+                }
+            }
+            Shape::Rect { .. }
+            | Shape::Circle { .. }
+            | Shape::Line { .. }
+            | Shape::Polyline { .. } => {
+                geometric += 1;
+            }
+        }
+    }
+    let mut parts = Vec::new();
+    if geometric > 0 {
+        parts.push(tr_fmt(
+            "Vector drawing with {count} shapes",
+            &[("count", &geometric)],
+        ));
+    } else {
+        parts.push(tr("Vector drawing").to_owned());
+    }
+    if !labels.is_empty() {
+        let mut shown: Vec<String> = labels
+            .iter()
+            .take(MAX_LABELS)
+            .map(|s| (*s).to_owned())
+            .collect();
+        if labels.len() > MAX_LABELS {
+            shown.push(tr_fmt(
+                "+{count} more",
+                &[("count", &(labels.len() - MAX_LABELS))],
+            ));
+        }
+        let joined = shown.join(", ");
+        parts.push(tr_fmt("Labels: {labels}", &[("labels", &joined)]));
+    }
+    parts.join(". ")
+}
+
+fn drawing(width: f32, height: f32, shapes: Vec<Shape>, id: SharedString) -> AnyElement {
+    let summary = drawing_summary(&shapes);
+    a11y::accessible_canvas(id, summary, None)
         .w_full()
         .aspect_ratio(width / height)
         .max_h(px(height))

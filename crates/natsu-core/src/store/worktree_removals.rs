@@ -82,32 +82,33 @@ impl Store {
         })
     }
 
-    /// The sessions whose working copy is inside `path`, as `detach_worktree`
-    /// chooses them, with what detaching changes.
-    fn removal_snapshot(&self, path: &str, main: &str) -> Result<Vec<Before>, String> {
+    /// Build journal entries for the pre-filtered sessions whose working copy
+    /// is inside `path`, with what detaching changes.
+    fn removal_snapshot_for_candidates(
+        &self,
+        candidates: &[super::WorktreeRemovalCandidate],
+        path: &str,
+        main: &str,
+    ) -> Result<Vec<Before>, String> {
         let mut out = Vec::new();
-        let sessions: Vec<Session> = self.local_sessions()?;
-        for session in sessions {
-            let settings = self.agent_settings(session.id)?.unwrap_or_default();
-            // Detached by an earlier removal at this path; restoring it would
-            // attach it to an unrelated worktree.
-            if settings.worktree_removed {
+        let detached = |cwd: &str| {
+            if crate::files::is_equal_or_inside(cwd, path) {
+                main.to_owned()
+            } else {
+                cwd.to_owned()
+            }
+        };
+        for candidate in candidates {
+            if candidate.in_memory_new_chat {
                 continue;
             }
-            let execution = super::removal_execution(&settings, &session);
-            if !crate::files::is_equal_or_inside(execution, path) {
-                continue;
-            }
-            let native_settings = self.setting(&format!("agent:{}", session.id))?;
-            let detached = |cwd: &str| {
-                if crate::files::is_equal_or_inside(cwd, path) {
-                    main.to_owned()
-                } else {
-                    cwd.to_owned()
-                }
-            };
-            out.push(if self.shared.is_some() {
-                let id = self.persisted_session_id(session.id)?;
+            let session = &candidate.session;
+            if self.shared.is_some() {
+                let id = match candidate.persisted_id.as_deref() {
+                    Some(id) => id.to_owned(),
+                    None => self.persisted_session_id(session.id)?,
+                };
+                let native_settings = self.setting(&format!("agent:{}", session.id))?;
                 let mut before = sql(self.conn.query_row(
                     "SELECT s.cwd, s.worktree_cwd, s.branch, s.provider_session_id,
                         s.context_used, s.context_window, f.cwd, f.sort_index
@@ -132,9 +133,22 @@ impl Store {
                 ))?;
                 before.detached_cwd = detached(&before.cwd);
                 before.native_settings = native_settings;
-                before
+                out.push(before);
             } else {
-                Before {
+                let settings: crate::agent::Settings = candidate
+                    .native_settings_raw
+                    .as_deref()
+                    .map(|raw| serde_json::from_str(raw).map_err(|e| e.to_string()))
+                    .transpose()?
+                    .unwrap_or_default();
+                if settings.worktree_removed {
+                    continue;
+                }
+                let execution = super::removal_execution(&settings, session);
+                if !crate::files::is_equal_or_inside(execution, path) {
+                    continue;
+                }
+                out.push(Before {
                     id: session.id.to_string(),
                     cwd: session.cwd.clone(),
                     worktree_cwd: settings.worktree_cwd.clone(),
@@ -145,9 +159,9 @@ impl Store {
                     in_flight_cwd: None,
                     in_flight_sort_index: None,
                     detached_cwd: detached(&session.cwd),
-                    native_settings,
-                }
-            });
+                    native_settings: candidate.native_settings_raw.clone(),
+                });
+            }
         }
         Ok(out)
     }
@@ -168,7 +182,8 @@ impl Store {
         // The journal and the detach commit together: a journal without the
         // detach, or a detach without its journal, is never left behind.
         self.atomically(|| {
-            let before = self.removal_snapshot(path, main)?;
+            let candidates = self.worktree_removal_candidates(path)?;
+            let before = self.removal_snapshot_for_candidates(&candidates, path, main)?;
             sql(self.conn.execute(
                 "INSERT INTO worktree_removals (path, sessions_json) VALUES (?1, ?2)",
                 params![
@@ -176,7 +191,7 @@ impl Store {
                     serde_json::to_string(&before).map_err(|e| e.to_string())?
                 ],
             ))?;
-            self.detach_worktree(path, main)
+            self.detach_worktree_candidates(candidates, path, main)
         })
     }
 

@@ -382,26 +382,29 @@ impl Render for ImageLightbox {
             )
             .when_some(self.image.clone(), |d, image| {
                 d.child(
-                    div()
-                        .absolute()
-                        .left(bounds.left())
-                        .top(bounds.top())
-                        .w(bounds.size.width)
-                        .h(bounds.size.height)
-                        .debug_selector(|| "lightbox-image".into())
-                        .cursor(if !zoomed {
-                            CursorStyle::PointingHand
-                        } else if self.drag.is_some() {
-                            CursorStyle::ClosedHand
-                        } else {
-                            CursorStyle::OpenHand
-                        })
-                        .shadow(vec![
-                            BoxShadow::new(px(0.), px(25.), black(0.25))
-                                .blur_radius(px(50.))
-                                .spread_radius(px(-12.)),
-                        ])
-                        .child(img(image).size_full()),
+                    crate::visuals::a11y::accessible_image(
+                        "lightbox-image",
+                        crate::visuals::a11y::image_alt_label(&self.alt),
+                    )
+                    .absolute()
+                    .left(bounds.left())
+                    .top(bounds.top())
+                    .w(bounds.size.width)
+                    .h(bounds.size.height)
+                    .debug_selector(|| "lightbox-image".into())
+                    .cursor(if !zoomed {
+                        CursorStyle::PointingHand
+                    } else if self.drag.is_some() {
+                        CursorStyle::ClosedHand
+                    } else {
+                        CursorStyle::OpenHand
+                    })
+                    .shadow(vec![
+                        BoxShadow::new(px(0.), px(25.), black(0.25))
+                            .blur_radius(px(50.))
+                            .spread_radius(px(-12.)),
+                    ])
+                    .child(img(image).size_full()),
                 )
             })
             .when(self.failed, |d| {

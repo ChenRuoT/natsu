@@ -71,6 +71,7 @@ actions!(
         Newline,
         Submit,
         SubmitSecondary,
+        SubmitAlternate,
         Up,
         Down
     ]
@@ -147,6 +148,11 @@ pub fn bind(cx: &mut App) {
         KeyBinding::new(
             &format!("{modifier}-enter"),
             SubmitSecondary,
+            Some("Composer"),
+        ),
+        KeyBinding::new(
+            &format!("{modifier}-shift-enter"),
+            SubmitAlternate,
             Some("Composer"),
         ),
     ]);
@@ -454,6 +460,9 @@ impl Input {
         let mut input = Self::new(cx);
         input.min_height = LINE_HEIGHT;
         input.height = LINE_HEIGHT;
+        input.secondary_submit = cx
+            .try_global::<crate::settings::Preferences>()
+            .is_some_and(crate::settings::Preferences::composer_uses_secondary_submit);
         input
     }
     /// The Mono chat's composer, as tall as the session composer.
@@ -469,6 +478,9 @@ impl Input {
         self.min_height = LINE_HEIGHT;
         self.max_height = 144.;
         self.height = self.height.clamp(self.min_height, self.max_height);
+        self.secondary_submit = cx
+            .try_global::<crate::settings::Preferences>()
+            .is_some_and(crate::settings::Preferences::composer_uses_secondary_submit);
         cx.notify();
     }
     /// NewHabitPage's three-row AutoTextarea, capped like React's AutoTextarea.
@@ -507,6 +519,12 @@ impl Input {
     }
     pub(crate) fn set_alternate_submit(&mut self, value: bool) {
         self.alternate_submit = value;
+    }
+    pub(crate) fn set_secondary_submit(&mut self, value: bool) {
+        self.secondary_submit = value;
+    }
+    pub(crate) fn secondary_submit(&self) -> bool {
+        self.secondary_submit
     }
     pub(crate) fn set_read_only(&mut self, value: bool) {
         self.read_only = value;
@@ -1089,6 +1107,9 @@ impl Input {
         if self.accept_completion(cx) {
             return;
         }
+        if self.marked.is_some() {
+            return;
+        }
         if self.secondary_submit {
             if self.code.is_some() {
                 let at = self.selection.start;
@@ -1101,7 +1122,7 @@ impl Input {
             } else {
                 self.replace_text_in_range(None, "\n", w, cx);
             }
-        } else if self.marked.is_none() {
+        } else {
             cx.emit(Submitted);
         }
     }
@@ -1111,6 +1132,15 @@ impl Input {
                 cx.emit(Submitted);
             }
         } else if self.alternate_submit {
+            if self.marked.is_none() {
+                cx.emit(AlternateSubmitted);
+            }
+        } else {
+            cx.propagate();
+        }
+    }
+    fn submit_alternate(&mut self, _: &SubmitAlternate, _: &mut Window, cx: &mut Context<Self>) {
+        if self.secondary_submit && self.alternate_submit {
             if self.marked.is_none() {
                 cx.emit(AlternateSubmitted);
             }
@@ -1998,6 +2028,7 @@ impl Render for Input {
             .on_action(cx.listener(Self::newline))
             .on_action(cx.listener(Self::submit))
             .on_action(cx.listener(Self::submit_secondary))
+            .on_action(cx.listener(Self::submit_alternate))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::open_context_menu))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
@@ -2676,6 +2707,111 @@ mod native_input_tests {
         cx.read(|cx| {
             assert_eq!(composer.read(cx).placeholder().as_ref(), "Custom override");
             assert_eq!(composer.read(cx).label().as_ref(), "Message composer");
+        });
+    }
+
+    #[gpui::test]
+    fn composer_send_shortcut_controls_submit_alternate_and_ime_guards(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            bind(cx);
+            cx.set_global(crate::settings::Preferences {
+                composer_send_shortcut: "cmd_enter".into(),
+                ..Default::default()
+            });
+        });
+
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    let mut input = Input::session_composer(cx);
+                    input.set_alternate_submit(true);
+                    input
+                })
+            })
+            .unwrap()
+        });
+
+        let submitted = std::rc::Rc::new(std::cell::Cell::new(0usize));
+        let alternate = std::rc::Rc::new(std::cell::Cell::new(0usize));
+        window
+            .update(cx, |input, w, cx| {
+                assert!(input.secondary_submit());
+                let entity = cx.entity();
+                let s = submitted.clone();
+                cx.subscribe(&entity, move |_, _, _: &Submitted, _| {
+                    s.set(s.get() + 1);
+                })
+                .detach();
+                let a = alternate.clone();
+                cx.subscribe(&entity, move |_, _, _: &AlternateSubmitted, _| {
+                    a.set(a.get() + 1);
+                })
+                .detach();
+                w.focus(&input.focus_handle(cx), cx);
+                input.replace_text_in_range(None, "hello", w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        // In cmd_enter mode, Enter inserts a newline instead of submitting.
+        cx.simulate_keystrokes(window.into(), "enter");
+        cx.run_until_parked();
+        window
+            .update(cx, |input, _, _| {
+                assert_eq!(input.content.as_ref(), "hello\n");
+                assert_eq!(submitted.get(), 0);
+                assert_eq!(alternate.get(), 0);
+            })
+            .unwrap();
+
+        let modifier = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+
+        // Cmd/Ctrl+Enter emits Submitted, Shift+Cmd/Ctrl+Enter emits AlternateSubmitted.
+        cx.simulate_keystrokes(window.into(), &format!("{modifier}-enter"));
+        cx.run_until_parked();
+        assert_eq!(submitted.get(), 1);
+        assert_eq!(alternate.get(), 0);
+
+        cx.simulate_keystrokes(window.into(), &format!("{modifier}-shift-enter"));
+        cx.run_until_parked();
+        assert_eq!(submitted.get(), 1);
+        assert_eq!(alternate.get(), 1);
+
+        // During IME composition, neither Enter nor Cmd/Ctrl+Enter nor Shift+Cmd/Ctrl+Enter submits.
+        window
+            .update(cx, |input, w, cx| {
+                input.replace_and_mark_text_in_range(None, "に", Some(1..1), w, cx);
+                assert!(input.is_composing());
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "enter");
+        cx.simulate_keystrokes(window.into(), &format!("{modifier}-enter"));
+        cx.simulate_keystrokes(window.into(), &format!("{modifier}-shift-enter"));
+        cx.run_until_parked();
+        window
+            .update(cx, |input, w, cx| {
+                assert_eq!(input.content.as_ref(), "hello\nに");
+                assert_eq!(submitted.get(), 1);
+                assert_eq!(alternate.get(), 1);
+                // Commit composition and switch back to enter mode at runtime.
+                input.replace_text_in_range(None, "日本", w, cx);
+                input.set_secondary_submit(false);
+            })
+            .unwrap();
+
+        cx.simulate_keystrokes(window.into(), "enter");
+        cx.run_until_parked();
+        assert_eq!(submitted.get(), 2);
+
+        // mono_composer also picks up global preference.
+        let mono = cx.new(Input::new);
+        mono.update(cx, |input, cx| {
+            input.mono_composer("Natsu", cx);
+            assert!(input.secondary_submit());
         });
     }
 }

@@ -201,6 +201,7 @@ fn read_only_and_pre_v19_databases_are_left_unchanged() {
     let store = Store::open_natsu(&path).unwrap();
     assert!(!objects(&conn).contains("swarm_runs"));
     assert!(!objects(&conn).contains("sessions_updated_at_idx"));
+    assert!(!objects(&conn).contains("idx_sessions_harness_provider_session_id"));
     assert!(store
         .save_swarm("s", "lead", r#"{"id":"s","leadId":"lead"}"#)
         .unwrap_err()
@@ -276,6 +277,57 @@ fn a_locked_database_opens_without_the_statistics_index_and_gains_it_later() {
     writer.execute_batch("COMMIT;").unwrap();
     let store = Store::open_natsu(&path).unwrap();
     assert!(session_indexes(&store.conn).contains("sessions_updated_at_idx"));
+}
+
+#[test]
+fn fresh_and_existing_v19_databases_have_harness_provider_session_idx() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let fresh_path = dir.path().join("fresh.db");
+    let fresh = Store::open_natsu(&fresh_path).unwrap();
+    assert!(session_indexes(&fresh.conn).contains("idx_sessions_harness_provider_session_id"));
+    assert_eq!(
+        index_columns(&fresh.conn, "idx_sessions_harness_provider_session_id"),
+        vec!["harness", "provider_session_id"]
+    );
+    assert_eq!(versions(&fresh.conn), vec![(19, 0)]);
+
+    let v19_path = dir.path().join("v19.db");
+    let conn = tauri_v19_without_teams(&v19_path);
+    assert!(!session_indexes(&conn).contains("idx_sessions_harness_provider_session_id"));
+    let _upgraded = Store::open_natsu(&v19_path).unwrap();
+    assert!(session_indexes(&conn).contains("idx_sessions_harness_provider_session_id"));
+    assert_eq!(
+        index_columns(&conn, "idx_sessions_harness_provider_session_id"),
+        vec!["harness", "provider_session_id"]
+    );
+    assert_eq!(versions(&conn), vec![(19, 0)]);
+}
+
+#[test]
+fn a_locked_database_opens_without_the_onboarding_index_and_gains_it_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("natsu.db");
+    drop(Store::open_natsu(&path).unwrap());
+    let writer = Connection::open(&path).unwrap();
+    writer
+        .execute_batch("DROP INDEX idx_sessions_harness_provider_session_id; BEGIN IMMEDIATE;")
+        .unwrap();
+
+    let started = std::time::Instant::now();
+    let store = Store::open_natsu(&path).unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(4));
+    assert!(!session_indexes(&store.conn).contains("idx_sessions_harness_provider_session_id"));
+    let wait: i64 = store
+        .conn
+        .query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(wait, 5_000, "other writes still wait for a lock");
+    drop(store);
+
+    writer.execute_batch("COMMIT;").unwrap();
+    let store = Store::open_natsu(&path).unwrap();
+    assert!(session_indexes(&store.conn).contains("idx_sessions_harness_provider_session_id"));
 }
 
 #[test]
