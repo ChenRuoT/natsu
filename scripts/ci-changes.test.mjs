@@ -235,6 +235,12 @@ test("rust-toolchain.toml and setup-rust action trigger Rust jobs only", () => {
   }
 });
 
+test("keyring patch runs both native test suites", () => {
+  const changes = classifyChanges("native", ["vendor/keyring/src/lib.rs"]);
+  assert.equal(changes.core, true);
+  assert.equal(changes.gpui, true);
+});
+
 function createTempGitRepo() {
   const dir = mkdtempSync(path.join(tmpdir(), "natsu-ci-changes-"));
   const git = (...args) =>

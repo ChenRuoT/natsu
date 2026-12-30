@@ -61,6 +61,7 @@ const NATIVE_RULES = {
   ],
   core: [
     /^crates\/natsu-core\//,
+    /^vendor\/keyring\//,
     /^crates\/mobile-link\//,
     /^crates\/natsu-gpui\/Cargo\.(toml|lock)$/,
     /^\.config\/nextest\.toml$/,
@@ -71,6 +72,7 @@ const NATIVE_RULES = {
   gpui: [
     /^crates\/natsu-gpui\//,
     /^crates\/natsu-core\//,
+    /^vendor\/keyring\//,
     /^crates\/mobile-link\//,
     /^vendor\/gpui-pre[^/]*\//,
     /^scripts\/normalize-vendor-mtime\.mjs$/,
