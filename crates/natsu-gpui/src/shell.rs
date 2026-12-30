@@ -1339,6 +1339,14 @@ impl Shell {
         ));
         this.observations.push(cx.subscribe(
             &monos,
+            |this, monos, request: &crate::monos::AnnotateImage, cx| {
+                if let Some(chat) = monos.read(cx).open_chat(&request.mono) {
+                    this.annotate_file(request.file.clone(), chat, cx);
+                }
+            },
+        ));
+        this.observations.push(cx.subscribe(
+            &monos,
             |_, _, request: &crate::monos::ShowDetails, cx| {
                 let id = request.0.clone();
                 cx.spawn(async move |this, cx| {
@@ -2260,6 +2268,12 @@ impl Shell {
                         let owner = this.workspace.session_for_pane(id);
                         this.add_to_chat(owner, text, cx);
                     }
+                    ReviewEvent::Annotate(file) => {
+                        let owner = this.workspace.session_for_pane(id);
+                        if let Some(chat) = this.ensure_session(owner, cx) {
+                            this.annotate_file(file.clone(), chat, cx);
+                        }
+                    }
                     ReviewEvent::Empty => this.close_review(id, cx),
                     ReviewEvent::DragPane(position) => {
                         this.tab_drag = None;
@@ -2547,6 +2561,58 @@ impl Shell {
             input.set_text(format!("{draft}{separator}{}\n\n", text.trim()), cx);
         });
         self.chat_hidden_off(id, cx);
+        self.pending_composer_focus = Some(id);
+        cx.notify();
+    }
+    fn annotate_file(
+        &mut self,
+        file: crate::image_lightbox::ImageFile,
+        chat: Entity<Conversation>,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::image_lightbox::{Open, Origin, Source};
+        let open = Open {
+            alt: file.name.clone(),
+            source: Source::Shown(file),
+            origin: Origin::File,
+            target: Some(chat),
+        };
+        cx.spawn(async move |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
+                open_lightbox(
+                    this,
+                    &open,
+                    |s| &mut s.image_lightbox,
+                    Self::show_annotated,
+                    window,
+                    cx,
+                );
+            });
+        })
+        .detach();
+    }
+    /// Brings up the chat an image file was annotated for: the file's tab may
+    /// cover it.
+    fn show_annotated(
+        &mut self,
+        chat: &Entity<Conversation>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self
+            .sessions
+            .iter()
+            .find_map(|(id, view)| (view == chat).then_some(*id))
+        else {
+            if let Some(monos) = &self.monos {
+                monos.update(cx, |monos, cx| monos.show_chat(chat, cx));
+            }
+            return;
+        };
+        self.chat_hidden_off(id, cx);
+        if self.workspace.active != Some(id) {
+            self.open(id, window, cx);
+        }
         self.pending_composer_focus = Some(id);
         cx.notify();
     }
@@ -9327,7 +9393,45 @@ fn enter_from(leaf: &LayoutLeaf) -> (Edge, Rect) {
         )
     }
 }
-type OpenLightbox = (Entity<crate::image_lightbox::ImageLightbox>, Subscription);
+type OpenLightbox = (
+    Entity<crate::image_lightbox::ImageLightbox>,
+    [Subscription; 2],
+);
+
+/// `show` brings up the chat an image file was annotated for.
+fn open_lightbox<T: 'static>(
+    this: &mut T,
+    open: &crate::image_lightbox::Open,
+    slot: fn(&mut T) -> &mut Option<OpenLightbox>,
+    show: fn(&mut T, &Entity<Conversation>, &mut Window, &mut Context<T>),
+    window: &mut Window,
+    cx: &mut Context<T>,
+) {
+    use crate::image_lightbox::{Annotated, Closed, ImageLightbox, Origin};
+    let view = cx.new(|cx| ImageLightbox::new(open.clone(), window, cx));
+    let closed = cx.subscribe(&view, move |this, _, _: &Closed, cx| {
+        *slot(this) = None;
+        cx.notify();
+    });
+    let annotated = cx.subscribe_in(
+        &view,
+        window,
+        move |this, _, event: &Annotated, window, cx| {
+            let replaced = match &event.origin {
+                Origin::Composer(path) => Some(path.clone()),
+                Origin::Message | Origin::File => None,
+            };
+            event.target.update(cx, |chat, cx| {
+                chat.apply_annotated_image(event.path.clone(), replaced, event.notes.clone(), cx);
+            });
+            if event.origin == Origin::File {
+                show(this, &event.target, window, cx);
+            }
+        },
+    );
+    *slot(this) = Some((view, [closed, annotated]));
+    cx.notify();
+}
 
 // The overlay and its focus restoration belong to the window that opened it.
 fn with_lightbox<T: 'static>(
@@ -9335,18 +9439,18 @@ fn with_lightbox<T: 'static>(
     owner: &mut T,
     cx: &Context<T>,
     slot: fn(&mut T) -> &mut Option<OpenLightbox>,
+    show: fn(&mut T, &Entity<Conversation>, &mut Window, &mut Context<T>),
 ) -> gpui::Stateful<gpui::Div> {
-    use crate::image_lightbox::{Closed, ImageLightbox, Open, overlay};
-    root.on_action(cx.listener(move |this, open: &Open, window, cx| {
-        let view = cx.new(|cx| ImageLightbox::new(open.clone(), window, cx));
-        let closed = cx.subscribe(&view, move |this, _, _: &Closed, cx| {
-            *slot(this) = None;
-            cx.notify();
-        });
-        *slot(this) = Some((view, closed));
-        cx.notify();
-    }))
-    .children(slot(owner).as_ref().map(|(view, _)| overlay(view)))
+    root.on_action(cx.listener(
+        move |this, open: &crate::image_lightbox::Open, window, cx| {
+            open_lightbox(this, open, slot, show, window, cx)
+        },
+    ))
+    .children(
+        slot(owner)
+            .as_ref()
+            .map(|(view, _)| crate::image_lightbox::overlay(view)),
+    )
 }
 
 impl Render for Shell {
@@ -9724,7 +9828,15 @@ impl Render for Shell {
                     .clone()
                     .and_then(|view| view.update(cx, |view, cx| view.mobile_overlay(window, cx))),
             )
-            .map(|root| with_lightbox(root, self, cx, |s| &mut s.image_lightbox))
+            .map(|root| {
+                with_lightbox(
+                    root,
+                    self,
+                    cx,
+                    |s| &mut s.image_lightbox,
+                    Self::show_annotated,
+                )
+            })
             .map(|root| {
                 #[cfg(target_os = "linux")]
                 let caption = self.client_decorations;

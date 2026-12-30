@@ -230,6 +230,8 @@ impl LocalizedText {
 pub struct Input {
     context_menu: Option<context_menu::EditingMenu>,
     code: Option<code::Code>,
+    /// Undo for a field without a code editor, which keeps its own.
+    history: Option<code::History>,
     focus: FocusHandle,
     height: f32,
     single_line: bool,
@@ -252,6 +254,7 @@ pub struct Input {
     selection: Range<usize>,
     reversed: bool,
     marked: Option<Range<usize>>,
+    pub(crate) annotation_notes: natsu_core::image_annotation::AnnotationNotes,
     composer_tokens: Vec<Range<usize>>,
     inline_commands: bool,
     selected_command: Option<Command>,
@@ -288,6 +291,7 @@ impl Input {
         Self {
             context_menu: None,
             code: None,
+            history: None,
             focus: cx.focus_handle(),
             height: MIN_HEIGHT,
             single_line: false,
@@ -308,6 +312,7 @@ impl Input {
             selection: 0..0,
             reversed: false,
             marked: None,
+            annotation_notes: Default::default(),
             composer_tokens: Vec::new(),
             inline_commands: false,
             selected_command: None,
@@ -396,6 +401,19 @@ impl Input {
         input.max_height = 152.;
         input.placeholder_alpha = Some(0.35);
         input.secondary_submit = true;
+        input
+    }
+    /// What should change in a marked part of an image: one row that grows.
+    /// Enter ends it, and Cmd/Ctrl+Enter takes over all of them.
+    pub(crate) fn region_note(label: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
+        let mut input = Self::commit_message(cx);
+        input.label = LocalizedText::Custom(label.into());
+        input.placeholder = LocalizedText::Key("What should change here?");
+        input.placeholder_alpha = Some(0.45);
+        input.max_height = 100.;
+        input.secondary_submit = false;
+        input.alternate_submit = true;
+        input.enable_history();
         input
     }
     pub(crate) fn multiline_field(label: &str, placeholder: &str, cx: &mut Context<Self>) -> Self {
@@ -506,6 +524,9 @@ impl Input {
         input.height = 120.;
         input
     }
+    pub(crate) fn set_label(&mut self, label: impl Into<SharedString>) {
+        self.label = LocalizedText::Custom(label.into());
+    }
     pub(crate) fn set_placeholder(
         &mut self,
         text: impl Into<SharedString>,
@@ -516,6 +537,11 @@ impl Input {
             self.placeholder = text;
             cx.notify();
         }
+    }
+    /// Lets Undo and Redo work in this field. Whoever turns it on also binds
+    /// the keys: elsewhere they belong to what surrounds the field.
+    pub(crate) fn enable_history(&mut self) {
+        self.history = Some(Default::default());
     }
     pub(crate) fn set_alternate_submit(&mut self, value: bool) {
         self.alternate_submit = value;
@@ -581,6 +607,7 @@ impl Input {
             return None;
         }
         let text = self.content.to_string();
+        self.annotation_notes = Default::default();
         self.content = "".into();
         self.lines.clear();
         self.selection = 0..0;
