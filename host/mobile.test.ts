@@ -970,7 +970,9 @@ describe("a project's pages from a directly paired phone", () => {
     expect((await send("project.search", { query: "main" })).results).toEqual([
       { path: "src/main.ts", name: "main.ts" },
     ]);
-    const changesReply = await send("project.changes");
+    const changesReply = await send("project.changes", {
+      supportsFileDiff: true,
+    });
     expect(changesReply.revision).toMatch(/^[0-9a-f]{16}$/);
     expect(changesReply.files).toMatchObject([
       {
@@ -983,6 +985,9 @@ describe("a project's pages from a directly paired phone", () => {
     ]);
     expect("lines" in changesReply.files[0]).toBe(false);
     const diffReply = await send("project.fileDiff", { path: "src/main.ts" });
+    const legacy = await send("project.changes");
+    expect(legacy.files[0].lines).toEqual(diffReply.lines);
+    expect(legacy.revision).toBeUndefined();
     expect(diffReply).toMatchObject({
       relative: "src/main.ts",
       status: "modified",
@@ -1080,8 +1085,12 @@ describe("a project's pages from a directly paired phone", () => {
     rmSync(join(directory, "batch", "deleted.ts"));
 
     const fileDiffSpy = vi.spyOn(workspace, "hostFileDiff");
-    const firstReply = await send("project.changes");
-    const secondReply = await send("project.changes");
+    const firstReply = await send("project.changes", {
+      supportsFileDiff: true,
+    });
+    const secondReply = await send("project.changes", {
+      supportsFileDiff: true,
+    });
     expect(fileDiffSpy).not.toHaveBeenCalled();
     expect(firstReply.revision).toBe(secondReply.revision);
     expect(firstReply.files).toHaveLength(33);
@@ -1196,6 +1205,17 @@ describe("a project's pages from a directly paired phone", () => {
     expect(git("diff", "--cached", "--name-only").trim()).toBe("");
   });
 
+  it("keeps lines arrays beyond the legacy diff budget unless explicitly opted in", async () => {
+    const { send, directory } = await repository();
+    for (let i = 0; i < 31; i++)
+      writeFileSync(join(directory, i + ".ts"), "new\n");
+    const reply = await send("project.changes", { supportsFileDiff: "true" });
+    expect(reply.files).toHaveLength(31);
+    expect(reply.files.every((f: any) => Array.isArray(f.lines))).toBe(true);
+    expect(reply.files[0].lines.length).toBeGreaterThan(0);
+    expect(reply.files[30].lines).toEqual([]);
+  });
+
   it("serves project.changes via hostGitWorkingTreeFiles without calling hostGitIndex or hostFileDiff, while project.git keeps full sync metadata", async () => {
     const { send, directory, git } = await repository();
     writeFileSync(join(directory, "src", "main.ts"), "one\nchanged\n");
@@ -1205,7 +1225,9 @@ describe("a project's pages from a directly paired phone", () => {
     const treeSpy = vi.spyOn(workspace, "hostGitWorkingTreeFiles");
     const fileDiffSpy = vi.spyOn(workspace, "hostFileDiff");
 
-    const changesReply = await send("project.changes");
+    const changesReply = await send("project.changes", {
+      supportsFileDiff: true,
+    });
     expect(indexSpy).not.toHaveBeenCalled();
     expect(fileDiffSpy).not.toHaveBeenCalled();
     expect(treeSpy).toHaveBeenCalledTimes(1);
@@ -1225,7 +1247,9 @@ describe("a project's pages from a directly paired phone", () => {
 
     // Detached HEAD returns empty string for branch without calling hostGitIndex.
     git("checkout", "-q", "--detach", "HEAD");
-    const detachedChanges = await send("project.changes");
+    const detachedChanges = await send("project.changes", {
+      supportsFileDiff: true,
+    });
     expect(detachedChanges.branch).toBe("");
     expect(indexSpy).not.toHaveBeenCalled();
     expect(fileDiffSpy).not.toHaveBeenCalled();

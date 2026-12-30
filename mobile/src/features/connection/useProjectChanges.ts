@@ -38,7 +38,13 @@ export function sameChanges(before: Changes, next: Changes): boolean {
       a.staged !== b.staged ||
       a.unstaged !== b.unstaged ||
       a.hasDiff !== b.hasDiff ||
-      (a.lines?.length ?? -1) !== (b.lines?.length ?? -1)
+      a.lines?.length !== b.lines?.length ||
+      // Legacy hosts send inline diffs. Edits can keep the same line counts.
+      a.lines?.some((line, j) => {
+        const other = b.lines?.[j];
+        return !other || line.kind !== other.kind || line.text !== other.text ||
+          line.oldNumber !== other.oldNumber || line.newNumber !== other.newNumber;
+      })
     ) {
       return false;
     }
@@ -71,6 +77,7 @@ export function useProjectChanges(projectId: string, enabled: boolean, worktreeP
         try {
           const value = await command<Changes>("project.changes", {
             projectId,
+            supportsFileDiff: true,
             ...(worktreePath ? { worktreePath } : {}),
           });
           // A desktop that predates worktrees answers with the checkout's

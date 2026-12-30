@@ -891,9 +891,11 @@ impl Shell {
             let path = string(&params, "path").unwrap_or_default();
             match method.as_str() {
                 "project.worktrees" => project::worktrees(&cwd),
-                "project.changes" => {
-                    project::changes(&project::resolve_root(&cwd, worktree)?, worktree)
-                }
+                "project.changes" => project::changes(
+                    &project::resolve_root(&cwd, worktree)?,
+                    worktree,
+                    params["supportsFileDiff"] == true,
+                ),
                 "project.fileDiff" => project::file_diff(
                     &project::resolve_root(&cwd, worktree)?,
                     &path,

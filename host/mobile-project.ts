@@ -2,9 +2,13 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { hostWorktrees, resolveHostWorktreeAsync } from "./git-worktrees";
-import { buildUnifiedFile } from "./shared/features/source-control/model/unifiedDiff";
+import {
+  buildUnifiedFile,
+  type UnifiedLine,
+} from "./shared/features/source-control/model/unifiedDiff";
 import { scorePath } from "./shared/lib/fuzzy";
 import {
+  HOST_CONCURRENCY,
   hostFileDiff,
   hostGitAction,
   hostGitAheadCount,
@@ -12,13 +16,15 @@ import {
   hostGitWorkingTreeFiles,
   indexHostFiles,
   listHostFiles,
+  mapWithConcurrency,
   readHostFile,
 } from "./workspace";
 
 const exec = promisify(execFile);
 
-/** Maximum combined characters for a single on-demand file diff reply. */
+/** What one reply spends on diffs; further files are listed without theirs. */
 const DIFF_CHARS = 1_000_000;
+const DIFF_FILES = 30;
 /** Tens of thousands of lines, well inside a reply's limit. */
 const FILE_CHARS = 1024 * 1024;
 
@@ -102,11 +108,48 @@ function changesRevision(
   return hash.digest("hex").slice(0, 16);
 }
 
-async function changes(root: string, worktreePath: unknown) {
+// Older phones read file.lines.length unconditionally, even beyond the budget.
+async function legacyChanges(
+  root: string,
+  index: Awaited<ReturnType<typeof hostGitWorkingTreeFiles>>,
+  worktreePath?: string,
+) {
+  const diffCandidates = index.files.slice(0, DIFF_FILES);
+  const diffs = await mapWithConcurrency(
+    diffCandidates,
+    HOST_CONCURRENCY,
+    (entry) =>
+      hostFileDiff(root, entry.relative, !entry.unstaged, entry).catch(
+        () => undefined,
+      ),
+  );
+  let budget = DIFF_CHARS;
+  const files = index.files.map((entry, idx) => {
+    let lines: UnifiedLine[] = [];
+    if (budget > 0 && idx < DIFF_FILES) {
+      const diff = diffs[idx];
+      const size = diff ? diff.original.length + diff.current.length : 0;
+      if (diff && !diff.binary && !diff.tooLarge && size <= budget) {
+        budget -= size;
+        lines = buildUnifiedFile(diff.original, diff.current).lines;
+      }
+    }
+    const { relative, status, additions, deletions, staged, unstaged } = entry;
+    return { relative, status, additions, deletions, staged, unstaged, lines };
+  });
+  return {
+    branch: index.branch ?? "",
+    files,
+    ...(worktreePath !== undefined ? { worktreePath } : {}),
+  };
+}
+
+async function changes(root: string, worktreePath: unknown, onDemand: boolean) {
   const index = await hostGitWorkingTreeFiles(root);
   const branch = index.branch ?? "";
   const echoedWorktree =
     typeof worktreePath === "string" ? worktreePath : undefined;
+  if (!onDemand) return legacyChanges(root, index, echoedWorktree);
   const files = index.files.map((entry) => {
     const { relative, status, additions, deletions, staged, unstaged } = entry;
     return {
@@ -228,7 +271,11 @@ export async function readProject(
   const root = await resolveHostWorktreeAsync(cwd, params.worktreePath);
   switch (method) {
     case "project.changes":
-      return changes(root, params.worktreePath);
+      return changes(
+        root,
+        params.worktreePath,
+        params.supportsFileDiff === true,
+      );
     case "project.fileDiff":
       return fileDiff(root, params);
     case "project.files": {

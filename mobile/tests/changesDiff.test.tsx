@@ -155,6 +155,10 @@ describe("sameChanges & useProjectChanges", () => {
     };
     expect(sameChanges(legacyA, legacySame)).toBe(true);
     expect(sameChanges(legacyA, legacyChanged)).toBe(false);
+    expect(sameChanges(legacyA, {
+      ...legacyA,
+      files: [{ ...legacyA.files[0], lines: [{ kind: "add", text: "y", oldNumber: null, newNumber: 1 }] }],
+    })).toBe(false);
     expect(stringifySpy).not.toHaveBeenCalled();
     stringifySpy.mockRestore();
   });
@@ -188,6 +192,10 @@ describe("sameChanges & useProjectChanges", () => {
     const root = createRoot(host);
     await act(async () => {
       root.render(<Probe />);
+    });
+    expect(mocks.command).toHaveBeenCalledWith("project.changes", {
+      projectId: "proj-poll-test",
+      supportsFileDiff: true,
     });
     const firstResult = snapshots.at(-1);
     expect(firstResult?.revision).toBe("rev-1");

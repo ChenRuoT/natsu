@@ -293,12 +293,16 @@ fn changes_revision(branch: &str, worktree_echo: Option<&str>, files: &[Value]) 
     format!("{hash:016x}")
 }
 
-/// The uncommitted changes summary in a working copy without eager diff lines.
+/// Only phones supporting project.fileDiff can omit inline lines.
 /// Echoes the worktree, so the phone can tell these are the changes it asked for.
-pub(crate) fn changes(root: &Path, worktree_echo: Option<&str>) -> Result<Value, String> {
+pub(crate) fn changes(
+    root: &Path,
+    worktree_echo: Option<&str>,
+    on_demand: bool,
+) -> Result<Value, String> {
     let index = scm::diff_files(root)?;
     let branch = index.branch.unwrap_or_default();
-    let files: Vec<Value> = index
+    let mut files: Vec<Value> = index
         .files
         .iter()
         .map(|file| {
@@ -306,23 +310,41 @@ pub(crate) fn changes(root: &Path, worktree_echo: Option<&str>) -> Result<Value,
                 "added" | "deleted" | "untracked" => file.status.as_str(),
                 _ => "modified",
             };
-            json!({
+            let mut entry = json!({
                 "relative": file.relative,
                 "status": status,
                 "additions": file.additions,
                 "deletions": file.deletions,
                 "staged": file.staged,
                 "unstaged": file.unstaged,
-                "hasDiff": status != "deleted",
-            })
+            });
+            if on_demand {
+                entry["hasDiff"] = json!(status != "deleted");
+            }
+            entry
         })
         .collect();
-    let revision = changes_revision(&branch, worktree_echo, &files);
-    let mut reply = json!({
-        "branch": branch,
-        "revision": revision,
-        "files": files,
-    });
+    let mut reply = json!({ "branch": branch });
+    if on_demand {
+        reply["revision"] = json!(changes_revision(&branch, worktree_echo, &files));
+    } else {
+        // Old phones always inspect lines.length, including for skipped files.
+        let mut budget = DIFF_BYTES;
+        for (i, (entry, file)) in files.iter_mut().zip(&index.files).enumerate() {
+            entry["lines"] = json!([]);
+            if i >= 30 || budget == 0 {
+                continue;
+            }
+            if let Ok(diff) = scm::file_diff(root, &file.relative, !file.unstaged) {
+                let size = diff.original.len() + diff.current.len();
+                if !diff.binary && !diff.too_large && size <= budget {
+                    budget -= size;
+                    add_diff_lines(entry, &diff);
+                }
+            }
+        }
+    }
+    reply["files"] = Value::Array(files);
     if let Some(worktree) = worktree_echo {
         reply["worktreePath"] = json!(worktree);
     }
@@ -372,6 +394,17 @@ pub(crate) fn file_diff(
             "lines": [],
         }));
     }
+    let mut reply = json!({
+        "relative": diff.relative,
+        "status": status,
+        "binary": false,
+        "tooLarge": false,
+    });
+    add_diff_lines(&mut reply, &diff);
+    Ok(reply)
+}
+
+fn add_diff_lines(reply: &mut Value, diff: &scm::FileDiff) {
     let unified = diff::build_unified_file(&diff.original, &diff.current, diff::CONTEXT_DEFAULT);
     let mut palette = None;
     let highlighted = highlight_diff(
@@ -393,17 +426,10 @@ pub(crate) fn file_diff(
         .zip(runs)
         .map(|(line, runs)| diff_line_json(line, runs))
         .collect();
-    let mut reply = json!({
-        "relative": diff.relative,
-        "status": status,
-        "binary": false,
-        "tooLarge": false,
-        "lines": lines,
-    });
+    reply["lines"] = Value::Array(lines);
     if let Some(palette) = palette {
         reply["palette"] = json!(palette);
     }
-    Ok(reply)
 }
 
 fn diff_line_json(line: &Line, runs: Option<Runs>) -> Value {
@@ -1019,7 +1045,7 @@ mod tests {
             "fn main() {\n    let a = 2;\n    println!(\"{a}\");\n}\n",
         )
         .unwrap();
-        let reply = changes(root, Some("/wt")).unwrap();
+        let reply = changes(root, Some("/wt"), true).unwrap();
         assert_eq!(reply["worktreePath"], "/wt");
         assert!(
             reply["revision"]
@@ -1038,6 +1064,11 @@ mod tests {
         assert_eq!(diff_reply["relative"], "src/app.rs");
         assert_eq!(diff_reply["binary"], false);
         assert_eq!(diff_reply["tooLarge"], false);
+        let legacy = changes(root, Some("/wt"), false).unwrap();
+        assert_eq!(legacy["worktreePath"], "/wt");
+        assert!(legacy.get("revision").is_none());
+        assert_eq!(legacy["files"][0]["lines"], diff_reply["lines"]);
+        assert_eq!(legacy["files"][0]["palette"], diff_reply["palette"]);
         let lines = diff_reply["lines"].as_array().unwrap();
         let kinds: Vec<&str> = lines
             .iter()
@@ -1083,7 +1114,10 @@ mod tests {
         assert_eq!(status["canGenerate"], true);
 
         git_action(root, &json!({ "action": "stageAll" }), None).unwrap();
-        assert_eq!(changes(root, None).unwrap()["files"][0]["staged"], true);
+        assert_eq!(
+            changes(root, None, true).unwrap()["files"][0]["staged"],
+            true
+        );
         assert!(git_action(root, &json!({ "action": "nope" }), None).is_err());
         assert!(resolve_root(root, Some("/not/a/worktree")).is_err());
         assert_eq!(worktrees(root).unwrap()["worktrees"], json!([]));
