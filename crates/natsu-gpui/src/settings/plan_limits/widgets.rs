@@ -13,6 +13,7 @@ use natsu_core::{
         statistics::Format,
     },
 };
+use std::collections::HashSet;
 
 /// Theme-safe critical red ink/bar color.
 pub(crate) fn critical_color(alpha: f32) -> Hsla {
@@ -268,18 +269,30 @@ pub(super) fn rate_text(per_hour: f64, minutes: u64) -> String {
     }
 }
 
+/// How many of a window's already-filtered cycle samples came from the store.
+/// The curve also draws the reading in memory, which may not be saved.
+pub(super) fn recorded_samples_in_cycle(cycle: &[QuotaSample], samples: &[QuotaSample]) -> usize {
+    if cycle.is_empty() || samples.is_empty() {
+        return 0;
+    }
+    let saved: HashSet<i64> = samples.iter().map(|s| s.recorded_at).collect();
+    cycle
+        .iter()
+        .filter(|point| saved.contains(&point.recorded_at))
+        .count()
+}
+
 /// How many of a window's samples in this cycle came from the store. The
 /// curve also draws the reading in memory, which may not be saved.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn recorded_samples(
     window: &usage::Window,
     updated_at: i64,
     now: i64,
     samples: &[QuotaSample],
 ) -> usize {
-    forecast::cycle_samples(window, updated_at, now, samples)
-        .iter()
-        .filter(|point| samples.iter().any(|s| s.recorded_at == point.recorded_at))
-        .count()
+    let cycle = forecast::cycle_samples(window, updated_at, now, samples);
+    recorded_samples_in_cycle(&cycle, samples)
 }
 
 /// Human-friendly ETA string for KPI tiles and sub-lines.

@@ -5,6 +5,9 @@ edition = "2024"
 license.workspace = true
 publish = false
 
+[features]
+bench-harness = ["gpui/test-support"]
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

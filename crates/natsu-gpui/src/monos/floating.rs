@@ -265,8 +265,11 @@ impl Floating {
             )
             .when(busy, |d| {
                 d.child(
-                    header_button("floating-stop", tr("Stop reply"), "square")
-                        .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
+                    header_button("floating-stop", tr("Stop reply"), "square").on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.stop(natsu_core::agent::StopReason::Composer, cx)
+                        }),
+                    ),
                 )
             })
             .child(
@@ -296,9 +299,9 @@ impl Floating {
                     .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
             )
     }
-    fn stop(&mut self, cx: &mut Context<Self>) {
+    fn stop(&mut self, reason: natsu_core::agent::StopReason, cx: &mut Context<Self>) {
         if let Some(chat) = self.owner.read(cx).chats.get(&self.selected).cloned() {
-            chat.update(cx, |v, cx| v.stop_if_busy(cx));
+            chat.update(cx, |v, cx| v.stop_if_responding(reason, cx));
         }
     }
 }
@@ -323,7 +326,7 @@ impl gpui::Render for Floating {
         let failure = owner.error.clone();
         let (state, busy) = chat.as_ref().map_or(("idle".to_owned(), false), |c| {
             let c = c.read(cx);
-            (c.mono_status().to_owned(), c.busy)
+            (c.mono_status().to_owned(), c.responding())
         });
         let light = is_light();
         div()
@@ -334,7 +337,7 @@ impl gpui::Render for Floating {
             .font_family(crate::fonts::UI)
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" {
-                    this.stop(cx);
+                    this.stop(natsu_core::agent::StopReason::Escape, cx);
                 }
             }))
             .child(

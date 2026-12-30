@@ -289,6 +289,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Couldn’t open file", "无法打开文件"),
     ("Diff is too large to display", "差异过大，无法显示"),
     ("Diff tools", "差异工具"),
+    ("Find in diff", "在差异中查找"),
     ("Discard file", "放弃文件更改"),
     ("Leave a comment…", "添加评论…"),
     ("Next hunk", "下一个修改块"),
@@ -336,4 +337,5 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Quit Without Sending", "不发送并退出"),
     ("1 diff comment that was not sent will be lost.", "1 条未发送的批注将会丢失。"),
     ("{count} diff comments that were not sent will be lost.", "{count} 条未发送的批注将会丢失。"),
+    ("This folder is not tracked by Git, so there is nothing to compare.", "此文件夹不受 Git 跟踪，因此没有可比较的更改。"),
 ];

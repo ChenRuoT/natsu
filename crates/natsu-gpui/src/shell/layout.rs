@@ -257,8 +257,11 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let classic = self.workspace.boxy_layout();
-        self.usage_footer
-            .update(cx, |footer, cx| footer.set_classic(classic, cx));
+        let usage_visible = !(classic && self.settings.is_some());
+        self.usage_footer.update(cx, |footer, cx| {
+            footer.set_classic(classic, cx);
+            footer.set_visible(usage_visible, cx);
+        });
         self.resources
             .update(cx, |monitor, cx| monitor.set_classic(classic, cx));
         if classic {
@@ -375,7 +378,7 @@ impl Shell {
             .clone()
             .filter(|_| right_shown && self.settings.is_none())
             .map(|panel| self.right_panel_frame(panel, right_width, full, window, cx));
-        let footer = (!self.classic_surface_open(cx)).then(|| self.footer_row(cx));
+        let footer = self.settings.is_none().then(|| self.footer_row(cx));
         let spans_window = self.classic_titlebar_spans_window(cx);
         let original = self.workspace.classic_layout;
         let compact_surface = cfg!(target_os = "macos")
@@ -839,6 +842,15 @@ impl Shell {
                     .children(terminal)
             })
     }
+    /// Workspace terminal/action controls belong only to a project workspace,
+    /// not Mono chats, app views, search, or settings.
+    pub(super) fn terminal_footer_hidden(&self, cx: &gpui::App) -> bool {
+        self.app_view_open()
+            || self.mono_active(cx)
+            || self.search_page()
+            || self.settings.is_some()
+            || self.workspace.project.is_empty()
+    }
     /// ResourcePressureNotice's chip, just before the terminal controls.
     fn pressure_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.resources.read(cx).chip_shown() {
@@ -846,9 +858,10 @@ impl Shell {
         }
         let classic = self.workspace.boxy_layout();
         // The terminal group sits one footer gap on; alone, the chip takes its inset margin.
-        let alone = self.app_view_open() || self.workspace.project.is_empty();
+        let alone = self.terminal_footer_hidden(cx);
         Some(
             div()
+                .debug_selector(|| "pressure-chip".into())
                 .flex_shrink_0()
                 .map(|d| match (classic, alone) {
                     (true, true) => d,

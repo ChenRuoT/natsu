@@ -7,7 +7,7 @@ use crate::notifications::{
     errors,
     file_error::{FileActionError, FileActionErrorEvent},
     github_activity::{self, GithubActivity, GithubActivityEvent},
-    harness_updates::{HarnessUpdates, HarnessUpdatesEvent},
+    harness_updates::{self, HarnessUpdates, HarnessUpdatesEvent},
     layout_notice::{LayoutNotice, LayoutNoticeEvent},
     linked_activity::{Cleanup, LinkedActivity, LinkedActivityEvent},
     platform, reminders,
@@ -52,8 +52,7 @@ impl State {
     pub(super) fn new(workspace: &Workspace, store: Database, cx: &mut Context<Shell>) -> Self {
         Self {
             region: AnchorSlot::default(),
-            harness: cx
-                .new(|cx| HarnessUpdates::new(workspace.preferences.hidden_providers.clone(), cx)),
+            harness: harness_updates::shared(workspace.preferences.hidden_providers.clone(), cx),
             approvals: cx.new(|_| ApprovalNotices::default()),
             reminders: cx.new(|_| reminders::View::default()),
             layout: cx.new(|_| {
@@ -139,7 +138,12 @@ impl Shell {
             .push(cx.observe_window_activation(window, |this, window, cx| {
                 this.window_active = window.is_window_active();
                 if this.window_active {
+                    this.refresh_projects(cx);
                     this.finish_exit_window_activated();
+
+                    this.notification_state
+                        .harness
+                        .update(cx, |notice, cx| notice.check_if_due(cx));
                 }
                 this.refresh_notification_permission();
                 cx.notify();
@@ -210,8 +214,16 @@ impl Shell {
         self.observations.push(cx.subscribe(
             &self.notification_state.updater,
             |this, _, event: &UpdaterEvent, cx| {
-                if let UpdaterEvent::Error(error) = event {
-                    this.error = Some(error.clone());
+                match event {
+                    UpdaterEvent::Error(error) => {
+                        this.error = Some(error.clone());
+                    }
+                    UpdaterEvent::PeriodicTick => {
+                        this.notification_state
+                            .harness
+                            .update(cx, |notice, cx| notice.check_if_due(cx));
+                    }
+                    UpdaterEvent::ConfirmInstall(_) | UpdaterEvent::Changed => {}
                 }
                 this.invalidate_chrome(cx);
                 if let Some(settings) = &this.settings {
@@ -232,6 +244,9 @@ impl Shell {
                         }
                     }
                     this.sync_settings(cx);
+                }
+                if let Some(settings) = &this.settings {
+                    settings.update(cx, |_, cx| cx.notify());
                 }
                 cx.notify();
             },

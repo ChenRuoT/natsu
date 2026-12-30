@@ -68,6 +68,9 @@ pub(crate) struct SettingsContext {
     pub archived_projects: Vec<(String, String)>,
     /// Projects the Worktrees, Providers and Inbox pages offer.
     pub projects: Vec<(String, String)>,
+    /// Verified memberships are for display. Removal preflight still needs
+    /// every configured execution path, including unknown legacy sessions.
+    pub primary_counts: HashMap<String, usize>,
     pub sessions: Vec<(i64, String, bool)>,
     pub quick_error: Option<String>,
     pub catalogs: HashMap<String, Vec<(String, String)>>,
@@ -76,6 +79,10 @@ pub(crate) struct SettingsContext {
     pub mobile: Option<natsu_core::mobile::Status>,
     /// The pairing code on show.
     pub mobile_invite: Option<natsu_core::mobile::Invite>,
+    /// Session metadata (id -> (title, provider)) for Settings → Diagnostics.
+    pub diagnostics_sessions: HashMap<i64, (String, String)>,
+    /// Running terminal labels for Settings → Diagnostics (read-only).
+    pub diagnostics_terminals: Vec<String>,
 }
 impl PartialEq for SettingsContext {
     fn eq(&self, other: &Self) -> bool {
@@ -92,12 +99,15 @@ impl PartialEq for SettingsContext {
             && self.archived == other.archived
             && self.archived_projects == other.archived_projects
             && self.projects == other.projects
+            && self.primary_counts == other.primary_counts
             && self.sessions == other.sessions
             && self.quick_error == other.quick_error
             && self.catalogs == other.catalogs
             && self.inbox_connections == other.inbox_connections
             && self.mobile == other.mobile
             && self.mobile_invite == other.mobile_invite
+            && self.diagnostics_sessions == other.diagnostics_sessions
+            && self.diagnostics_terminals == other.diagnostics_terminals
     }
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -151,6 +161,8 @@ pub(crate) enum SettingsEvent {
     MobilePushDetails(bool),
     /// Phones began or stopped reaching a host directly.
     DirectAccessChanged,
+    /// Stop an active agent session from Settings → Diagnostics.
+    StopSession(i64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,6 +300,7 @@ pub(crate) struct SettingsView {
     /// Where the sample window stays while the settings it shows go by.
     pin: std::rc::Rc<std::cell::Cell<preview::Pin>>,
     mobile: pages::MobileState,
+    diagnostics: pages::DiagnosticsState,
     /// Settings › Statistics, made the first time it opens.
     usage_stats: Option<Entity<usage_stats::UsageStats>>,
     /// Settings › Plan limits, made the first time it opens.
@@ -439,12 +452,14 @@ impl SettingsView {
             faces: None,
             pin: Default::default(),
             mobile: pages::MobileState::default(),
+            diagnostics: pages::DiagnosticsState::default(),
             usage_stats: None,
             plan_limits: None,
             _subscriptions: subscriptions,
         };
         this.watch_mobile(cx);
         this.watch_connections(cx);
+        this.watch_diagnostics(cx);
         if this.prefs.notifications {
             this.probe_notification_permission(false, cx);
         }
@@ -513,9 +528,11 @@ impl SettingsView {
             self.management_generation += 1;
             self.leave_mobile(cx);
             self.leave_connections(cx);
+            self.leave_diagnostics();
             self.section = section;
             self.watch_mobile(cx);
             self.watch_connections(cx);
+            self.watch_diagnostics(cx);
             if section == Section::Mcp {
                 self.refresh_mcp_health(cx);
             }

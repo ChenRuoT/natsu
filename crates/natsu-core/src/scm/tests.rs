@@ -1417,3 +1417,370 @@ fn long_change_lists_are_requested_in_parts_without_losing_a_file() {
     .unwrap_err();
     assert!(error.contains("no version for unstaged:1.rs"), "{error}");
 }
+
+fn record_git_calls<T>(f: impl FnOnce() -> T) -> (T, Vec<Vec<String>>) {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            GIT_CALL_LOG.with(|log| {
+                *log.borrow_mut() = None;
+            });
+        }
+    }
+    GIT_CALL_LOG.with(|log| {
+        *log.borrow_mut() = Some(Vec::new());
+    });
+    let _reset = Reset;
+    let result = f();
+    let calls = GIT_CALL_LOG.with(|log| log.borrow_mut().take().unwrap_or_default());
+    (result, calls)
+}
+
+fn first_git_subcommand(call: &[String]) -> &str {
+    match call.first().map(String::as_str) {
+        Some("--literal-pathspecs") => call.get(1).map(String::as_str).unwrap_or(""),
+        Some(first) => first,
+        None => "",
+    }
+}
+
+#[test]
+fn diff_index_subprocess_budget_for_clean_and_dirty_normal_branch() {
+    let (repo, origin) = (tmp(), tmp());
+    let repo = repo.path();
+    assert!(init_git_commit(repo, &[("a.txt", "alpha\n")]));
+    with_origin(repo, origin.path());
+    assert!(git(
+        repo,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ]
+    ));
+
+    // Clean normal branch: 3 git subprocesses (status, remote, symbolic-ref).
+    let (clean, clean_calls) = record_git_calls(|| index(repo));
+    assert!(clean.files.is_empty());
+    assert_eq!(clean.branch.as_deref(), Some("main"));
+    assert_eq!(clean.upstream.as_deref(), Some("origin/main"));
+    assert_eq!(clean.default_branch.as_deref(), Some("main"));
+    assert_eq!(
+        (clean.ahead, clean.behind, clean.ahead_of_default),
+        (0, 0, 0)
+    );
+    assert!(clean.head_pushed);
+    assert_eq!(clean_calls.len(), 3, "clean calls: {clean_calls:?}");
+    assert!(!clean_calls
+        .iter()
+        .any(|c| first_git_subcommand(c) == "diff"));
+    assert!(!clean_calls
+        .iter()
+        .any(|c| first_git_subcommand(c) == "rev-list"));
+    assert!(!clean_calls
+        .iter()
+        .any(|c| first_git_subcommand(c) == "for-each-ref"));
+
+    // Untracked-only: still 3 git subprocesses (no `git diff --numstat`).
+    std::fs::write(repo.join("new.txt"), "hello\nworld\n").unwrap();
+    let (untracked_only, untracked_calls) = record_git_calls(|| index(repo));
+    assert_eq!(untracked_only.files.len(), 1);
+    assert_eq!(untracked_only.files[0].status, "untracked");
+    assert_eq!(untracked_only.files[0].additions, 2);
+    assert_eq!(
+        untracked_calls.len(),
+        3,
+        "untracked-only calls: {untracked_calls:?}"
+    );
+
+    // Dirty tracked + untracked: 4 git subprocesses (status, diff --numstat, remote, symbolic-ref).
+    std::fs::write(repo.join("a.txt"), "alpha\nbeta\n").unwrap();
+    let (dirty, dirty_calls) = record_git_calls(|| index(repo));
+    assert_eq!(dirty.files.len(), 2);
+    assert_eq!((dirty.additions, dirty.deletions), (3, 0));
+    assert_eq!(dirty_calls.len(), 4, "dirty calls: {dirty_calls:?}");
+    assert_eq!(
+        dirty_calls
+            .iter()
+            .filter(|c| first_git_subcommand(c) == "diff")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn diff_index_deduplicates_sync_queries_across_upstream_states() {
+    let (repo, origin) = (tmp(), tmp());
+    let repo = repo.path();
+    assert!(init_git_commit(repo, &[("a.txt", "alpha\n")]));
+    with_origin(repo, origin.path());
+    assert!(git(
+        repo,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ]
+    ));
+
+    // Case 1: upstream == default_ref with ahead > 0 reuses ahead as ahead_of_default (no rev-list).
+    std::fs::write(repo.join("a.txt"), "beta\n").unwrap();
+    stage_file(repo, "a.txt").unwrap();
+    commit(repo, "unpushed on main", false).unwrap();
+    let (ahead_main, ahead_calls) = record_git_calls(|| index(repo));
+    assert_eq!(ahead_main.upstream.as_deref(), Some("origin/main"));
+    assert_eq!(
+        (
+            ahead_main.ahead,
+            ahead_main.behind,
+            ahead_main.ahead_of_default
+        ),
+        (1, 0, 1)
+    );
+    assert!(!ahead_main.head_pushed);
+    assert_eq!(
+        ahead_calls
+            .iter()
+            .filter(|c| first_git_subcommand(c) == "rev-list")
+            .count(),
+        0,
+        "ahead_calls: {ahead_calls:?}"
+    );
+    push(repo).unwrap();
+
+    // Case 2: upstream == None with default_ref present calls rev-list only once.
+    assert!(git(repo, &["checkout", "-b", "feature"]));
+    std::fs::write(repo.join("a.txt"), "gamma\n").unwrap();
+    stage_file(repo, "a.txt").unwrap();
+    commit(repo, "feature commit", false).unwrap();
+    let (no_up, no_up_calls) = record_git_calls(|| index(repo));
+    assert_eq!(no_up.branch.as_deref(), Some("feature"));
+    assert_eq!(no_up.upstream, None);
+    assert_eq!(
+        (no_up.ahead, no_up.behind, no_up.ahead_of_default),
+        (1, 0, 1)
+    );
+    assert!(!no_up.head_pushed);
+    assert_eq!(
+        no_up_calls
+            .iter()
+            .filter(|c| first_git_subcommand(c) == "rev-list")
+            .count(),
+        1,
+        "no_up_calls: {no_up_calls:?}"
+    );
+
+    // Case 3: pushed feature branch (upstream != default_ref, ahead == 0) skips for-each-ref --contains.
+    push(repo).unwrap();
+    let (pushed_feat, pushed_feat_calls) = record_git_calls(|| index(repo));
+    assert_eq!(pushed_feat.upstream.as_deref(), Some("origin/feature"));
+    assert_eq!(
+        (
+            pushed_feat.ahead,
+            pushed_feat.behind,
+            pushed_feat.ahead_of_default
+        ),
+        (0, 0, 1)
+    );
+    assert!(pushed_feat.head_pushed);
+    assert!(
+        !pushed_feat_calls
+            .iter()
+            .any(|c| first_git_subcommand(c) == "for-each-ref"),
+        "pushed_feat_calls: {pushed_feat_calls:?}"
+    );
+}
+
+#[test]
+fn diff_index_handles_detached_head_and_missing_remote_head() {
+    let (repo, origin) = (tmp(), tmp());
+    let repo = repo.path();
+    assert!(init_git(repo, "master"));
+    std::fs::write(repo.join("a.txt"), "alpha\n").unwrap();
+    assert!(git(repo, &["add", "."]) && git(repo, &["commit", "-m", "init"]));
+    assert!(init_bare(origin.path()));
+    let url = origin.path().to_string_lossy().into_owned();
+    assert!(git(repo, &["remote", "add", "origin", &url]));
+    assert!(git(repo, &["push", "-u", "origin", "master"]));
+    // Deliberately no `refs/remotes/origin/HEAD` symbolic ref.
+
+    let (master_idx, master_calls) = record_git_calls(|| index(repo));
+    assert_eq!(master_idx.default_branch.as_deref(), Some("master"));
+    assert_eq!(
+        master_calls
+            .iter()
+            .filter(|c| first_git_subcommand(c) == "show-ref")
+            .count(),
+        0,
+        "master_calls: {master_calls:?}"
+    );
+    assert_eq!(
+        master_calls
+            .iter()
+            .filter(|c| first_git_subcommand(c) == "for-each-ref")
+            .count(),
+        1,
+        "master_calls: {master_calls:?}"
+    );
+
+    // Detached HEAD reports short SHA in `branch` and full SHA in `head`.
+    let full_head = git_stdout(repo, &["rev-parse", "HEAD"]).unwrap();
+    let short_head = git_stdout(repo, &["rev-parse", "--short", "HEAD"]).unwrap();
+    assert!(git(repo, &["checkout", "--detach", "HEAD"]));
+    let detached = index(repo);
+    assert_eq!(detached.head.as_deref(), Some(full_head.as_str()));
+    assert_eq!(detached.branch.as_deref(), Some(short_head.as_str()));
+    assert_eq!(detached.upstream, None);
+    assert!(detached.head_pushed);
+}
+
+#[test]
+fn diff_index_handles_mixed_staged_unstaged_and_merge_conflicts() {
+    let dir = tmp();
+    let root = dir.path();
+    assert!(init_git_commit(
+        root,
+        &[("a.txt", "base\n"), ("conflict.txt", "line\n")]
+    ));
+
+    // Mixed staged + unstaged edit on the same file, plus binary untracked file.
+    std::fs::write(root.join("a.txt"), "staged\n").unwrap();
+    stage_file(root, "a.txt").unwrap();
+    std::fs::write(root.join("a.txt"), "staged\nunstaged\n").unwrap();
+    std::fs::write(root.join("bin.dat"), [0u8, 1, 2, b'\n']).unwrap();
+
+    let snapshot = index(root);
+    let a = snapshot
+        .files
+        .iter()
+        .find(|f| f.relative == "a.txt")
+        .unwrap();
+    assert_eq!(a.status, "modified");
+    assert!(a.staged && a.unstaged);
+    assert_eq!((a.additions, a.deletions), (2, 1));
+    let bin = snapshot
+        .files
+        .iter()
+        .find(|f| f.relative == "bin.dat")
+        .unwrap();
+    assert_eq!(bin.status, "untracked");
+    assert_eq!((bin.additions, bin.deletions), (0, 0));
+
+    // Create a merge conflict (`u UU ...`) and verify it is reported accurately.
+    discard_all(root).unwrap();
+    unstage_all(root).unwrap();
+    discard_all(root).unwrap();
+    assert!(git(root, &["checkout", "-b", "side"]));
+    std::fs::write(root.join("conflict.txt"), "side\n").unwrap();
+    assert!(git(root, &["add", "conflict.txt"]) && git(root, &["commit", "-m", "side"]));
+    assert!(git(root, &["checkout", "main"]));
+    std::fs::write(root.join("conflict.txt"), "main\n").unwrap();
+    assert!(git(root, &["add", "conflict.txt"]) && git(root, &["commit", "-m", "main"]));
+    assert!(!git(root, &["merge", "side"]));
+
+    let conflicted = file(root, "conflict.txt");
+    assert_eq!(conflicted.status, "modified");
+    assert!(conflicted.staged && conflicted.unstaged);
+}
+
+#[test]
+fn discard_all_skips_remote_sync_queries() {
+    let (repo, origin) = (tmp(), tmp());
+    let repo = repo.path();
+    assert!(init_git_commit(repo, &[("a.txt", "alpha\n")]));
+    with_origin(repo, origin.path());
+    std::fs::write(repo.join("a.txt"), "beta\n").unwrap();
+    std::fs::write(repo.join("temp.txt"), "untracked\n").unwrap();
+
+    let (result, calls) = record_git_calls(|| discard_all(repo));
+    result.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+        "alpha\n"
+    );
+    assert!(!repo.join("temp.txt").exists());
+    for forbidden in ["remote", "symbolic-ref", "rev-list", "for-each-ref"] {
+        assert!(
+            !calls.iter().any(|c| first_git_subcommand(c) == forbidden),
+            "discard_all should not run `{forbidden}`, calls: {calls:?}"
+        );
+    }
+}
+
+#[test]
+fn diff_index_keeps_unusual_paths_and_intent_to_add_in_one_entry() {
+    let dir = tmp();
+    let root = dir.path();
+    assert!(init_git_commit(root, &[("keep.txt", "base\n")]));
+    let nested = root.join("sub dir");
+    std::fs::create_dir(&nested).unwrap();
+    std::fs::write(nested.join(" 中文 a.txt"), "one\n").unwrap();
+    std::fs::write(nested.join("intent.txt"), "new\n").unwrap();
+    assert!(git(root, &["add", "sub dir/ 中文 a.txt"]));
+    assert!(git(root, &["commit", "-m", "nested"]));
+    std::fs::write(nested.join(" 中文 a.txt"), "one\ntwo\n").unwrap();
+    assert!(git(root, &["add", "-N", "sub dir/intent.txt"]));
+
+    for (at, prefix) in [(root, "sub dir/"), (nested.as_path(), "")] {
+        let files = index(at).files;
+        assert_eq!(files.len(), 2, "{files:?}");
+        let edited = files
+            .iter()
+            .find(|f| f.relative == format!("{prefix} 中文 a.txt"))
+            .unwrap();
+        assert_eq!((edited.additions, edited.deletions), (1, 0));
+        assert_eq!(edited.status, "modified");
+        let intent = files
+            .iter()
+            .find(|f| f.relative == format!("{prefix}intent.txt"))
+            .unwrap();
+        assert_eq!(intent.status, "added");
+        assert!(intent.unstaged && !intent.staged);
+    }
+}
+
+#[test]
+fn diff_index_ignores_submodules_that_only_have_untracked_files() {
+    let (dir, source) = (tmp(), tmp());
+    let root = dir.path();
+    assert!(init_git_commit(source.path(), &[("lib.txt", "lib\n")]));
+    assert!(init_git_commit(root, &[("a.txt", "base\n")]));
+    let url = source.path().to_string_lossy().into_owned();
+    assert!(git(
+        root,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            &url,
+            "lib",
+        ]
+    ));
+    assert!(git(root, &["commit", "-m", "submodule"]));
+
+    std::fs::write(root.join("lib/untracked.txt"), "x\n").unwrap();
+    assert!(index(root).files.is_empty());
+
+    std::fs::write(root.join("lib/lib.txt"), "edited\n").unwrap();
+    let changed = file(root, "lib");
+    assert_eq!(changed.status, "modified");
+    assert!(changed.unstaged && !changed.staged);
+}
+
+#[test]
+fn a_local_upstream_does_not_count_as_pushed() {
+    let (repo, origin) = (tmp(), tmp());
+    let repo = repo.path();
+    assert!(init_git_commit(repo, &[("a.txt", "alpha\n")]));
+    with_origin(repo, origin.path());
+    std::fs::write(repo.join("a.txt"), "beta\n").unwrap();
+    stage_file(repo, "a.txt").unwrap();
+    commit(repo, "only local", false).unwrap();
+    assert!(git(repo, &["checkout", "-b", "topic", "--track", "main"]));
+
+    let snapshot = index(repo);
+    assert_eq!(snapshot.upstream.as_deref(), Some("main"));
+    assert_eq!((snapshot.ahead, snapshot.ahead_of_default), (0, 1));
+    assert!(!snapshot.head_pushed);
+}

@@ -93,6 +93,10 @@ pub struct Settings {
     pub remote_action: Option<serde_json::Value>,
     pub account: crate::accounts::Profile,
     pub usage_limit: Option<crate::usage::Limit>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage_grant: Option<crate::usage::ResumeGrant>,
+    #[serde(skip)]
+    pub automatic_resume: Option<crate::usage::Limit>,
     /// Isolated background text jobs; never persisted as conversation settings.
     #[serde(skip)]
     pub text_only: bool,
@@ -103,6 +107,10 @@ pub struct Settings {
     /// message remains the transcript and queue label.
     #[serde(skip)]
     pub prepared_prompt: Option<String>,
+    /// Exact directive submitted by the local composer. Never inferred from
+    /// provider messages, prepared prompts, history, automation or delegation.
+    #[serde(skip)]
+    pub workspace_directive: Option<String>,
     /// Immutable identity captured for this newly submitted turn.
     #[serde(skip)]
     pub turn_model: Option<TurnInfo>,
@@ -173,9 +181,64 @@ pub struct MonoContext {
     pub root: std::path::PathBuf,
     pub executable: std::path::PathBuf,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StopReason {
+    Composer,
+    Escape,
+    Resources,
+    Phone,
+    Agent,
+    HabitTimeout,
+    Account,
+    ProviderSwitch,
+    ChatRemoved,
+    Orchestration,
+    Swarm,
+    #[serde(other)]
+    Unknown,
+}
+impl StopReason {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Composer => "composer",
+            Self::Escape => "escape",
+            Self::Resources => "resources",
+            Self::Phone => "phone",
+            Self::Agent => "agent",
+            Self::HabitTimeout => "habit-timeout",
+            Self::Account => "account",
+            Self::ProviderSwitch => "provider-switch",
+            Self::ChatRemoved => "chat-removed",
+            Self::Orchestration => "orchestration",
+            Self::Swarm => "swarm",
+            Self::Unknown => "unknown",
+        }
+    }
+    pub fn report_phrase(self) -> &'static str {
+        match self {
+            Self::Composer | Self::Escape => "it was stopped by the user",
+            Self::Resources => "it was stopped from the resource panel",
+            Self::Phone => "it was stopped from a paired phone",
+            Self::Agent => "it was stopped by another agent",
+            Self::HabitTimeout => "it was stopped by a habit timeout",
+            Self::Account => "it was stopped because the provider account became unavailable",
+            Self::ProviderSwitch => "it was stopped for a provider switch",
+            Self::ChatRemoved => "it was stopped because the chat was archived or removed",
+            Self::Orchestration => "it was stopped by orchestration",
+            Self::Swarm => "it was stopped by swarm",
+            Self::Unknown => "it was stopped",
+        }
+    }
+}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TurnInfo {
+    /// Execution directory at dispatch. Independent of later session/worktree changes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub execution_cwd: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checkouts: Vec<crate::git::inventory::Visit>,
     /// An accepted steer belongs to the provider run that opened this receipt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub joined_turn: Option<usize>,
@@ -183,6 +246,8 @@ pub struct TurnInfo {
     /// The recording of this turn's file changes in `checkpoint::Store`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checkpoint_turn_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
     pub provider: String,
     pub model: String,
     /// The id picked for the turn, which can be an alias such as `opus`.
@@ -203,6 +268,9 @@ pub struct TurnInfo {
     /// row, so completion reports read this after a reload or restart.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub stopped: bool,
+    /// What requested the stop, when recorded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<StopReason>,
 }
 impl TurnInfo {
     pub fn has_duration(&self) -> bool {
@@ -330,6 +398,8 @@ pub enum Decision {
     KeepOpen,
     /// Not an answer: a line for the chat, such as which phone decided.
     Note(String),
+    /// Stop a single background task by its provider task_id without interrupting the turn.
+    StopTask(String),
 }
 impl Decision {
     /// The chat line a [`Decision::Note`] becomes.
