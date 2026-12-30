@@ -371,6 +371,13 @@ impl Shell {
                             this.open(id, window, cx);
                         }
                     }
+                    automations::Event::AddProject => {
+                        this.open_add_project(
+                            add_project::AddProjectTarget::Automation,
+                            window,
+                            cx,
+                        );
+                    }
                 },
             ));
             self.automations = Some(view);

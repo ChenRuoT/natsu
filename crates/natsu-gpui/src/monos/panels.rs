@@ -2558,21 +2558,25 @@ impl Monos {
         items.push(MenuItem::Separator);
         items.push(MenuAction::new("browse", tr("Open project…")).into());
         let menu = cx.new(|cx| Menu::new(tr("Add project"), items, window, cx).width(300.));
-        let picked = cx.subscribe(&menu, move |this, _, event: &MenuEvent, cx| {
-            this.picker = None;
-            if let MenuEvent::Picked(action, _) = event {
-                if action == "browse" {
-                    this.browse_project(&mono, cx);
-                } else if let Some(path) = action
-                    .strip_prefix("project:")
-                    .and_then(|n| n.parse::<usize>().ok())
-                    .and_then(|ix| paths.get(ix))
-                {
-                    this.add_project(&mono, path.clone(), cx);
+        let picked = cx.subscribe_in(
+            &menu,
+            window,
+            move |this, _, event: &MenuEvent, window, cx| {
+                this.picker = None;
+                if let MenuEvent::Picked(action, _) = event {
+                    if action == "browse" {
+                        this.browse_project(&mono, window, cx);
+                    } else if let Some(path) = action
+                        .strip_prefix("project:")
+                        .and_then(|n| n.parse::<usize>().ok())
+                        .and_then(|ix| paths.get(ix))
+                    {
+                        this.add_project(&mono, path.clone(), cx);
+                    }
                 }
-            }
-            cx.notify();
-        });
+                cx.notify();
+            },
+        );
         self.picker = Some(OpenPicker {
             menu,
             anchor: Anchor::Slot(self.projects_anchor.clone()),
@@ -2582,7 +2586,7 @@ impl Monos {
         });
         cx.notify();
     }
-    fn add_project(&mut self, id: &str, path: String, cx: &mut Context<Self>) {
+    pub(crate) fn add_project(&mut self, id: &str, path: String, cx: &mut Context<Self>) {
         if let Some(m) = self.roster.get_mut(id) {
             m.projects.push(path);
             m.normalize();
@@ -2590,24 +2594,15 @@ impl Monos {
         self.configure_chat(id, cx);
         self.save(cx);
     }
-    fn browse_project(&mut self, id: &str, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(tr("Add project").into()),
-        });
+    fn browse_project(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let id = id.to_string();
-        cx.spawn(async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = picked.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                let _ = this.update(cx, |this, cx| {
-                    this.add_project(&id, path.to_string_lossy().into(), cx)
-                });
-            }
-        })
-        .detach();
+        let _ = self.owner.update(cx, |shell, cx| {
+            shell.open_add_project(
+                crate::shell::add_project::AddProjectTarget::Mono(id),
+                window,
+                cx,
+            );
+        });
     }
     fn open_background(&mut self, id: &str, window: &Window, cx: &mut Context<Self>) {
         let Some(mono) = self.roster.get(id).cloned() else {

@@ -1,5 +1,6 @@
 mod accounts;
 mod actions;
+pub(crate) mod add_project;
 mod app_commands;
 mod app_views;
 mod archive;
@@ -626,6 +627,8 @@ pub(crate) struct Shell {
     tabs_frame: Entity<Chrome>,
     store: Database,
     remote: Arc<natsu_core::remote::Connections>,
+    add_project_dialog: Option<add_project::Open>,
+    active_clone: Option<(Entity<add_project::CloneJob>, Subscription)>,
     remote_project_picker: Option<remote_projects::Open>,
     remote_refreshing: bool,
     remote_marks: HashMap<i64, (bool, bool)>,
@@ -1104,6 +1107,8 @@ impl Shell {
             tabs_frame,
             store,
             remote,
+            add_project_dialog: None,
+            active_clone: None,
             remote_project_picker: None,
             remote_refreshing: false,
             remote_marks: HashMap::new(),
@@ -4940,35 +4945,8 @@ impl Shell {
             self.create_session(self.default_choice(), true, cx);
         }
     }
-    fn open_project(&mut self, cx: &mut Context<Self>) {
-        let picker = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(tr("Open project").into()),
-        });
-        cx.spawn(async move |this, cx| match picker.await {
-            Ok(Ok(Some(paths))) => {
-                if let Some(path) = paths.first() {
-                    let path = path.to_string_lossy().into_owned();
-                    let _ = this.update_in(cx, |this, window, cx| {
-                        this.workspace.add_project(&path);
-                        this.select_project(path, window, cx);
-                    });
-                }
-            }
-            Ok(Ok(None)) => {}
-            error => {
-                let _ = this.update(cx, |this, cx| {
-                    this.error = Some(tr_fmt(
-                        "Could not open folder: {error}",
-                        &[("error", &format!("{error:?}"))],
-                    ));
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
+    fn open_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_add_project(add_project::AddProjectTarget::Workspace, window, cx);
     }
     pub(super) fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let choice = self.default_choice();
@@ -6080,7 +6058,10 @@ impl Shell {
                                     monos.update(cx, |m, cx| m.open(id, window, cx));
                                 }
                             }
-                            ProjectPicked::New => this.open_project(cx),
+                            ProjectPicked::New => {
+                                this.open_project(window, cx);
+                                return;
+                            }
                             ProjectPicked::Remote => {
                                 this.open_remote_project(window, cx);
                                 return;
@@ -6116,7 +6097,10 @@ impl Shell {
                                 this.select_project(path.clone(), window, cx)
                             }
                             ProjectPicked::Project(_) | ProjectPicked::Mono(_) => {}
-                            ProjectPicked::New => this.open_project(cx),
+                            ProjectPicked::New => {
+                                this.open_project(window, cx);
+                                return;
+                            }
                             ProjectPicked::Remote => {
                                 this.open_remote_project(window, cx);
                                 return;
@@ -6369,7 +6353,7 @@ impl Shell {
             MenuTarget::Session(id) => self.run_session_menu(id, action, window, cx),
             MenuTarget::Folder(folder) => self.run_folder_menu(folder, action, window, cx),
             MenuTarget::ProjectRailAdd => match action {
-                "open-project" => self.open_project(cx),
+                "open-project" => self.open_project(window, cx),
                 "open-remote-project" => self.open_remote_project(window, cx),
                 _ => {}
             },
@@ -9514,6 +9498,8 @@ impl Render for Shell {
             .children(self.resource_modal(window, cx))
             .children(self.quick_open_modal(window, cx))
             .children(self.search_modal(window, cx))
+            .children(self.add_project_modal(window, cx))
+            .children(self.background_clone_pill(cx))
             .children(self.remote_project_modal(window, cx))
             .children(self.notice_modals(window, cx))
             .children(self.folder_picker_popover(window, cx))

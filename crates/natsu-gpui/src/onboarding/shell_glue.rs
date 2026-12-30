@@ -54,6 +54,9 @@ impl Shell {
                 this.invalidate_chrome(cx);
                 cx.notify();
             }
+            OnboardingEvent::AddProject => {
+                this.open_add_project(add_project::AddProjectTarget::Onboarding, window, cx);
+            }
             OnboardingEvent::Done(paths) => this.finish_onboarding(paths.clone(), window, cx),
         });
         window.focus(&view.focus_handle(cx), cx);
@@ -145,6 +148,8 @@ impl Shell {
             )
             .child(view)
             // Sign in… opens the accounts dialog above the setup.
+            .children(self.add_project_modal(window, cx))
+            .children(self.background_clone_pill(cx))
             .children(crate::accounts::get(cx))
             .children(crate::command_run::get(cx));
         #[cfg(target_os = "linux")]

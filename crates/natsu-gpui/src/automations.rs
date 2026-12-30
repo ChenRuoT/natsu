@@ -54,6 +54,7 @@ pub(crate) enum Event {
     Close,
     Launch(Box<DueAutomationRun>),
     OpenSession(String),
+    AddProject,
 }
 
 #[derive(Clone, Deserialize)]
@@ -824,36 +825,22 @@ impl Automations {
         cx.notify();
     }
     fn browse_project(&mut self, cx: &mut Context<Self>) {
-        let prompt = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(tr("Choose project").into()),
-        });
-        cx.spawn(async move |this, cx| {
-            let result = prompt.await;
-            let _ = this.update(cx, |this, cx| {
-                if let Ok(Ok(Some(paths))) = result
-                    && let Some(path) = paths.first()
-                {
-                    let path = path.to_string_lossy().to_string();
-                    if !this.projects.contains(&path) {
-                        this.projects.push(path.clone());
-                    }
-                    if let Some(e) = &mut this.editor {
-                        e.draft.cwd = path;
-                        e.completion
-                            .update(cx, |completion, cx| completion.set_cwd(&e.draft.cwd, cx));
-                        e.draft.session_folder_id.clear();
-                        e.dirty = true;
-                    }
-                    this.load_folders(cx);
-                    this.load_controls(cx);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
+        cx.emit(Event::AddProject);
+    }
+    pub(crate) fn apply_added_project(&mut self, path: String, cx: &mut Context<Self>) {
+        if !self.projects.contains(&path) {
+            self.projects.push(path.clone());
+        }
+        if let Some(e) = &mut self.editor {
+            e.draft.cwd = path;
+            e.completion
+                .update(cx, |completion, cx| completion.set_cwd(&e.draft.cwd, cx));
+            e.draft.session_folder_id.clear();
+            e.dirty = true;
+        }
+        self.load_folders(cx);
+        self.load_controls(cx);
+        cx.notify();
     }
 }
 
