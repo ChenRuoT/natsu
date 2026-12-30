@@ -475,12 +475,8 @@ impl Btw {
                 if self.parent_input.read(cx).is_composing() {
                     return;
                 }
-                self.parent_input.update(cx, |input, cx| {
-                    input.set_text(
-                        natsu_core::composer::append_selection_quote(&input.content, text),
-                        cx,
-                    )
-                });
+                self.parent_input
+                    .update(cx, |input, cx| input.append_quote(text, cx));
                 self.close(window, cx);
             }
             ResponseRequest::SaveNote {
