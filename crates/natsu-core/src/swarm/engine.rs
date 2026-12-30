@@ -536,7 +536,12 @@ impl SwarmEngine {
                 ));
             }
         }
-        let cli = host.enable_control(lead_id, &checkout, isolation == SwarmIsolation::Shared)?;
+        let cli = host.enable_control_with_label(
+            lead_id,
+            &checkout,
+            isolation == SwarmIsolation::Shared,
+            Some(&proposal.title),
+        )?;
         let result = (|| {
             // The lead's next process starts with its control grant.
             host.stop(lead_id);
@@ -1187,10 +1192,11 @@ impl SwarmEngine {
         {
             return Err("Wait for members to stop before resuming".into());
         }
-        let cli = host.enable_control(
+        let cli = host.enable_control_with_label(
             &run.lead_id,
             &run.workspace.checkout_cwd,
             shared_folder(&run),
+            Some(&run.title),
         )?;
         host.stop(&run.lead_id);
         self.clear_lead_turns(run_id);
@@ -1286,10 +1292,11 @@ impl SwarmEngine {
         };
         // Validate recipients, text and board limits before touching control grants.
         super::rules::check_post(&run, USER, &targets, body)?;
-        let cli = host.enable_control(
+        let cli = host.enable_control_with_label(
             &run.lead_id,
             &run.workspace.checkout_cwd,
             shared_folder(&run),
+            Some(&run.title),
         )?;
         let result = (|| {
             host.stop(&run.lead_id);
@@ -1500,63 +1507,13 @@ impl SwarmEngine {
         id: &str,
         managed: bool,
         read_only: bool,
-    ) -> Option<&'static str> {
+    ) -> Option<SwarmRefusal> {
         if managed {
             return None;
         }
         let session = host.session(id)?;
         let checkout = session.checkout();
-        let live_run = |run: &SwarmRun| {
-            matches!(run.status, SwarmStatus::Active | SwarmStatus::Paused)
-                || run.members.iter().any(busy)
-        };
-        if self.runs.iter().any(|run| {
-            live_run(run)
-                && run
-                    .members
-                    .iter()
-                    .any(|entry| entry.session_id == id && entry.state != MemberState::Retired)
-        }) {
-            return Some(
-                "This agent is a Swarm member. Post to it on the Swarm board, or stop the swarm first.",
-            );
-        }
-        if self.runs.iter().any(|run| {
-            live_run(run)
-                && run.members.iter().any(|entry| {
-                    entry.state != MemberState::Retired
-                        && entry.session_id != id
-                        && entry.workspace.as_ref().is_some_and(|workspace| {
-                            workspace.kind == "worktree"
-                                && checkouts_overlap(&workspace.checkout_cwd, checkout)
-                        })
-                })
-        }) {
-            return Some(
-                "This worktree belongs to an active swarm member. Stop or finish the swarm before starting independent work here.",
-            );
-        }
-        if let Some(own) = self.for_lead(id) {
-            if own.status == SwarmStatus::Paused {
-                return Some("Resume or stop the swarm before sending the lead another turn.");
-            }
-            if !same_checkout(&own.workspace.checkout_cwd, checkout) {
-                return Some("Return the lead to its checkout or stop the swarm first.");
-            }
-        }
-        if !read_only
-            && self.runs.iter().any(|run| {
-                live_run(run)
-                    && shared_folder(run)
-                    && run.lead_id != id
-                    && checkouts_overlap(&run.workspace.checkout_cwd, checkout)
-            })
-        {
-            return Some(
-                "This checkout has an active swarm in shared-folder mode. Stop it or switch to Plan mode before starting independent work.",
-            );
-        }
-        None
+        submission_refusal(&self.runs, Some(id), checkout, read_only)
     }
 
     /// The lead's turn text, with the runtime description while it leads.
@@ -2527,6 +2484,142 @@ fn check_shared_blocker(
         }
         None => Ok(()),
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SwarmRefusalKind {
+    MemberSession,
+    MemberWorktree,
+    PausedLead,
+    LeadCheckoutMoved,
+    SharedFolder,
+}
+
+/// Structured explanation when a running or paused Swarm blocks a user turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SwarmRefusal {
+    pub kind: SwarmRefusalKind,
+    pub message: String,
+    pub title: String,
+    pub checkout_cwd: String,
+    pub lead_id: String,
+    pub can_switch_to_plan: bool,
+}
+
+/// Shared submission check used by both [`SwarmEngine::submission_error`] and
+/// the UI's mirrored run snapshot.
+pub fn submission_refusal(
+    runs: &[SwarmRun],
+    id: Option<&str>,
+    checkout: &str,
+    read_only: bool,
+) -> Option<SwarmRefusal> {
+    let live_run = |run: &SwarmRun| {
+        matches!(run.status, SwarmStatus::Active | SwarmStatus::Paused)
+            || run.members.iter().any(busy)
+    };
+    let live = || runs.iter().filter(|run| live_run(run));
+    if let Some(id) = id {
+        if let Some(run) = live().find(|run| {
+            run.members
+                .iter()
+                .any(|entry| entry.session_id == id && entry.state != MemberState::Retired)
+        }) {
+            return Some(SwarmRefusal {
+                kind: SwarmRefusalKind::MemberSession,
+                message: "This agent is a Swarm member. Post to it on the Swarm board, or stop the swarm first.".into(),
+                title: run.title.clone(),
+                checkout_cwd: run.workspace.checkout_cwd.clone(),
+                lead_id: run.lead_id.clone(),
+                can_switch_to_plan: false,
+            });
+        }
+    }
+    if let Some((run, worktree_cwd)) = live().find_map(|run| {
+        run.members.iter().find_map(|entry| {
+            (entry.state != MemberState::Retired && Some(entry.session_id.as_str()) != id)
+                .then_some(entry.workspace.as_ref())
+                .flatten()
+                .filter(|workspace| {
+                    workspace.kind == "worktree"
+                        && checkouts_overlap(&workspace.checkout_cwd, checkout)
+                })
+                .map(|workspace| (run, workspace.checkout_cwd.as_str()))
+        })
+    }) {
+        let title = run.title.trim();
+        let message = if title.is_empty() {
+            format!(
+                "Worktree {worktree_cwd} belongs to an active swarm member. Stop or finish the swarm before starting independent work here."
+            )
+        } else {
+            format!(
+                "Worktree {worktree_cwd} belongs to an active swarm member of \"{title}\". Stop or finish the swarm before starting independent work here."
+            )
+        };
+        return Some(SwarmRefusal {
+            kind: SwarmRefusalKind::MemberWorktree,
+            message,
+            title: run.title.clone(),
+            checkout_cwd: worktree_cwd.to_owned(),
+            lead_id: run.lead_id.clone(),
+            can_switch_to_plan: false,
+        });
+    }
+    if let Some(own) = id.and_then(|id| {
+        runs.iter().find(|run| {
+            run.lead_id == id && matches!(run.status, SwarmStatus::Active | SwarmStatus::Paused)
+        })
+    }) {
+        if own.status == SwarmStatus::Paused {
+            return Some(SwarmRefusal {
+                kind: SwarmRefusalKind::PausedLead,
+                message: "Resume or stop the swarm before sending the lead another turn.".into(),
+                title: own.title.clone(),
+                checkout_cwd: own.workspace.checkout_cwd.clone(),
+                lead_id: own.lead_id.clone(),
+                can_switch_to_plan: false,
+            });
+        }
+        if !same_checkout(&own.workspace.checkout_cwd, checkout) {
+            return Some(SwarmRefusal {
+                kind: SwarmRefusalKind::LeadCheckoutMoved,
+                message: "Return the lead to its checkout or stop the swarm first.".into(),
+                title: own.title.clone(),
+                checkout_cwd: own.workspace.checkout_cwd.clone(),
+                lead_id: own.lead_id.clone(),
+                can_switch_to_plan: false,
+            });
+        }
+    }
+    if !read_only {
+        if let Some(run) = live().find(|run| {
+            shared_folder(run)
+                && Some(run.lead_id.as_str()) != id
+                && checkouts_overlap(&run.workspace.checkout_cwd, checkout)
+        }) {
+            let title = run.title.trim();
+            let path = &run.workspace.checkout_cwd;
+            let message = if title.is_empty() {
+                format!(
+                    "An active swarm controls {path} in shared-folder mode. Stop it or switch to Plan mode before starting independent work."
+                )
+            } else {
+                format!(
+                    "Swarm \"{title}\" controls {path} in shared-folder mode. Stop it or switch to Plan mode before starting independent work."
+                )
+            };
+            return Some(SwarmRefusal {
+                kind: SwarmRefusalKind::SharedFolder,
+                message,
+                title: run.title.clone(),
+                checkout_cwd: run.workspace.checkout_cwd.clone(),
+                lead_id: run.lead_id.clone(),
+                can_switch_to_plan: true,
+            });
+        }
+    }
+    None
 }
 
 #[cfg(test)]

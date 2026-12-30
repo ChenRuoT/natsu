@@ -963,9 +963,23 @@ impl SwarmHost for NativeHost {
         cwd: &str,
         exclusive_lead: bool,
     ) -> Result<String, String> {
-        let cli = self
-            .control()?
-            .enable(lead_id, cwd, RunKind::Swarm, exclusive_lead)?;
+        self.enable_control_with_label(lead_id, cwd, exclusive_lead, None)
+    }
+
+    fn enable_control_with_label(
+        &mut self,
+        lead_id: &str,
+        cwd: &str,
+        exclusive_lead: bool,
+        label: Option<&str>,
+    ) -> Result<String, String> {
+        let cli = self.control()?.enable_with_label(
+            lead_id,
+            cwd,
+            RunKind::Swarm,
+            exclusive_lead,
+            label,
+        )?;
         self.send(UiCommand::Environment(lead_id.to_owned()));
         Ok(cli)
     }
@@ -1014,69 +1028,17 @@ pub(crate) fn submission_error(
     handle: i64,
     checkout: &str,
     read_only: bool,
-) -> Option<&'static str> {
+) -> Option<natsu_core::swarm::SwarmRefusal> {
     let shared = lock(&cx.try_global::<SwarmGlobal>()?.shared);
     let id = shared.ids.get(&handle).map(String::as_str);
-    let live_run = |run: &SwarmRun| {
-        matches!(run.status, SwarmStatus::Active | SwarmStatus::Paused)
-            || run.members.iter().any(busy)
-    };
-    let runs = || shared.runs.iter().filter(|run| live_run(run));
-    if let Some(id) = id
-        && runs().any(|run| {
-            run.members
-                .iter()
-                .any(|entry| entry.session_id == id && entry.state != MemberState::Retired)
-        })
-    {
-        return Some(
-            "This agent is a Swarm member. Post to it on the Swarm board, or stop the swarm first.",
-        );
-    }
-    if runs().any(|run| {
-        run.members.iter().any(|entry| {
-            entry.state != MemberState::Retired
-                && Some(entry.session_id.as_str()) != id
-                && entry.workspace.as_ref().is_some_and(|workspace| {
-                    workspace.kind == "worktree"
-                        && checkouts_overlap(&workspace.checkout_cwd, checkout)
-                })
-        })
-    }) {
-        return Some(
-            "This worktree belongs to an active swarm member. Stop or finish the swarm before starting independent work here.",
-        );
-    }
-    if let Some(own) = id.and_then(|id| {
-        shared.runs.iter().find(|run| {
-            run.lead_id == id && matches!(run.status, SwarmStatus::Active | SwarmStatus::Paused)
-        })
-    }) {
-        if own.status == SwarmStatus::Paused {
-            return Some("Resume or stop the swarm before sending the lead another turn.");
-        }
-        if !same_checkout(&own.workspace.checkout_cwd, checkout) {
-            return Some("Return the lead to its checkout or stop the swarm first.");
-        }
-    }
-    if !read_only
-        && runs().any(|run| {
-            shared_folder(run)
-                && Some(run.lead_id.as_str()) != id
-                && checkouts_overlap(&run.workspace.checkout_cwd, checkout)
-        })
-    {
-        return Some(
-            "This checkout has an active swarm in shared-folder mode. Stop it or switch to Plan mode before starting independent work.",
-        );
-    }
-    None
+    natsu_core::swarm::submission_refusal(&shared.runs, id, checkout, read_only)
 }
 
 /// What `submission_error` reads of a run: when this changes, other tabs'
 /// pre-send notices may have to change with it.
 pub(crate) fn notice_key(run: &SwarmRun) -> String {
     serde_json::json!({
+        "title": run.title,
         "status": run.status,
         "isolation": run.isolation,
         "lead": run.lead_id,

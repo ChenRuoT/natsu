@@ -35,17 +35,61 @@ pub enum RunKind {
     Swarm,
 }
 
-fn lead_checkout_blocked_message(kind: RunKind) -> &'static str {
-    match kind {
-        RunKind::Swarm => "This checkout is controlled by an active swarm. Stop that swarm or switch to Plan mode before starting independent work.",
-        RunKind::Orchestrator => "This checkout is controlled by an orchestrator. Stop that run or switch to Plan mode before starting independent work.",
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ProtectedCheckoutRole {
+    SharedLead,
+    WorkerWorktree,
+}
+
+/// A checkout currently protected by an active or paused Swarm/Orchestrator.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProtectedCheckout {
+    pub kind: RunKind,
+    pub label: Option<String>,
+    pub cwd: String,
+    pub role: ProtectedCheckoutRole,
+}
+
+fn format_target(label: Option<&str>, display_cwd: &str) -> String {
+    let label = label.map(str::trim).filter(|s| !s.is_empty());
+    let cwd = display_cwd.trim();
+    match (label, !cwd.is_empty()) {
+        (Some(title), true) => format!("\"{title}\", {cwd}"),
+        (Some(title), false) => format!("\"{title}\""),
+        (None, true) => cwd.to_owned(),
+        (None, false) => String::new(),
     }
 }
 
-fn worker_checkout_blocked_message(kind: RunKind) -> &'static str {
+fn lead_checkout_blocked_message(kind: RunKind, label: Option<&str>, display_cwd: &str) -> String {
+    let target = format_target(label, display_cwd);
     match kind {
-        RunKind::Swarm => "This worktree belongs to an active swarm member. Stop or finish the swarm before starting independent work here.",
-        RunKind::Orchestrator => "This worktree belongs to an active orchestration worker. Stop that run before starting independent work here.",
+        RunKind::Swarm if !target.is_empty() => format!(
+            "This checkout is controlled by an active swarm ({target}). Stop that swarm or switch to Plan mode before starting independent work."
+        ),
+        RunKind::Swarm => "This checkout is controlled by an active swarm. Stop that swarm or switch to Plan mode before starting independent work.".into(),
+        RunKind::Orchestrator if !target.is_empty() => format!(
+            "This checkout is controlled by an orchestrator ({target}). Stop that run or switch to Plan mode before starting independent work."
+        ),
+        RunKind::Orchestrator => "This checkout is controlled by an orchestrator. Stop that run or switch to Plan mode before starting independent work.".into(),
+    }
+}
+
+fn worker_checkout_blocked_message(
+    kind: RunKind,
+    label: Option<&str>,
+    display_cwd: &str,
+) -> String {
+    let target = format_target(label, display_cwd);
+    match kind {
+        RunKind::Swarm if !target.is_empty() => format!(
+            "This worktree belongs to an active swarm member ({target}). Stop or finish the swarm before starting independent work here."
+        ),
+        RunKind::Swarm => "This worktree belongs to an active swarm member. Stop or finish the swarm before starting independent work here.".into(),
+        RunKind::Orchestrator if !target.is_empty() => format!(
+            "This worktree belongs to an active orchestration worker ({target}). Stop that run before starting independent work here."
+        ),
+        RunKind::Orchestrator => "This worktree belongs to an active orchestration worker. Stop that run before starting independent work here.".into(),
     }
 }
 
@@ -60,6 +104,8 @@ fn already_controlled_message(kind: RunKind) -> &'static str {
 struct Grant {
     session: String,
     cwd: String,
+    display_cwd: String,
+    label: Option<String>,
     token: String,
     kind: RunKind,
     /// Shared-folder mode: independent write turns in `cwd` are blocked;
@@ -73,11 +119,13 @@ struct WorkerAttachment {
     lead: String,
     /// Exclusive worktree owned by this worker when apart from the lead's.
     cwd: Option<String>,
+    display_cwd: Option<String>,
 }
 
 struct ActiveTurn {
     cwd: String,
     read_only: bool,
+    ambient: bool,
 }
 
 #[derive(Default)]
@@ -99,12 +147,20 @@ impl Inner {
             .unwrap_or_default()
     }
 
+    fn label_of(&self, lead: &str) -> Option<&str> {
+        self.grants
+            .get(lead)
+            .and_then(|grant| grant.label.as_deref())
+    }
+
     fn enable(
         &mut self,
         session_id: &str,
         cwd: String,
+        display_cwd: String,
         kind: RunKind,
         exclusive_lead: bool,
+        label: Option<String>,
     ) -> Result<(), String> {
         if let Some(existing) = self
             .grants
@@ -119,11 +175,23 @@ impl Inner {
                 .as_deref()
                 .is_some_and(|worker_cwd| paths_overlap(worker_cwd, &cwd))
         }) {
-            return Err(worker_checkout_blocked_message(self.kind_of(&worker.lead)).into());
+            let worker_display = worker
+                .display_cwd
+                .as_deref()
+                .or(worker.cwd.as_deref())
+                .unwrap_or_default();
+            return Err(worker_checkout_blocked_message(
+                self.kind_of(&worker.lead),
+                self.label_of(&worker.lead),
+                worker_display,
+            ));
         }
         if exclusive_lead {
             if let Some((id, _)) = self.active.iter().find(|(id, turn)| {
-                *id != session_id && !turn.read_only && paths_overlap(&turn.cwd, &cwd)
+                *id != session_id
+                    && !turn.ambient
+                    && !turn.read_only
+                    && paths_overlap(&turn.cwd, &cwd)
             }) {
                 let target = match kind {
                     RunKind::Swarm => "starting a swarm",
@@ -139,6 +207,12 @@ impl Inner {
             Grant {
                 session: session_id.to_owned(),
                 cwd,
+                display_cwd,
+                label: label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned),
                 token: format!(
                     "{}{}",
                     uuid::Uuid::new_v4().simple(),
@@ -163,18 +237,16 @@ impl Inner {
         &mut self,
         lead_id: &str,
         session_id: &str,
-        cwd: Option<String>,
+        cwd: Option<(String, String)>,
     ) -> Result<(), String> {
         let Some(lead) = self.grants.get(lead_id) else {
             return Err("Lead connection is inactive".into());
         };
-        let exclusive_cwd = cwd.filter(|path| path != &lead.cwd);
-        if let Some(worker_cwd) = &exclusive_cwd {
-            if let Some((id, _)) = self
-                .active
-                .iter()
-                .find(|(id, turn)| *id != session_id && paths_overlap(&turn.cwd, worker_cwd))
-            {
+        let exclusive = cwd.filter(|(path, _)| path != &lead.cwd);
+        if let Some((worker_cwd, _)) = &exclusive {
+            if let Some((id, _)) = self.active.iter().find(|(id, turn)| {
+                *id != session_id && !turn.ambient && paths_overlap(&turn.cwd, worker_cwd)
+            }) {
                 return Err(format!(
                     "Another session ({id}) is running in this worktree. Stop it first."
                 ));
@@ -186,14 +258,28 @@ impl Inner {
                         .as_deref()
                         .is_some_and(|other_cwd| paths_overlap(other_cwd, worker_cwd))
             }) {
-                return Err(worker_checkout_blocked_message(self.kind_of(&other.lead)).into());
+                let other_display = other
+                    .display_cwd
+                    .as_deref()
+                    .or(other.cwd.as_deref())
+                    .unwrap_or_default();
+                return Err(worker_checkout_blocked_message(
+                    self.kind_of(&other.lead),
+                    self.label_of(&other.lead),
+                    other_display,
+                ));
             }
         }
+        let (exclusive_cwd, display_cwd) = match exclusive {
+            Some((key, display)) => (Some(key), Some(display)),
+            None => (None, None),
+        };
         self.workers.insert(
             session_id.to_owned(),
             WorkerAttachment {
                 lead: lead_id.to_owned(),
                 cwd: exclusive_cwd,
+                display_cwd,
             },
         );
         Ok(())
@@ -206,6 +292,7 @@ impl Inner {
             .filter(|worker| worker.lead == lead_id)
         {
             worker.cwd = None;
+            worker.display_cwd = None;
         }
     }
 
@@ -217,7 +304,8 @@ impl Inner {
             );
         }
         if let Some((id, _)) = self.active.iter().find(|(id, turn)| {
-            !turn.read_only
+            !turn.ambient
+                && !turn.read_only
                 && paths_overlap(&turn.cwd, cwd)
                 && !self
                     .grants
@@ -237,50 +325,105 @@ impl Inner {
         session_id: &str,
         cwd: String,
         read_only: bool,
+        ambient: bool,
     ) -> Result<(), String> {
         // A cancelled provider can still be draining its final events. Do
         // not replace its entry: its eventual release would unlock both.
         if self.active.contains_key(session_id) {
             return Err("The previous turn is still finishing. Try again in a moment.".into());
         }
-        // Worker worktrees are exclusive: nobody but the owning worker runs
-        // turns there, even in Plan mode.
-        if let Some(worker) = self.workers.iter().find_map(|(worker_id, worker)| {
-            (worker_id != session_id
-                && worker
-                    .cwd
+        if !ambient {
+            // Worker worktrees are exclusive: nobody but the owning worker runs
+            // turns there, even in Plan mode.
+            if let Some(worker) = self.workers.iter().find_map(|(worker_id, worker)| {
+                (worker_id != session_id
+                    && worker
+                        .cwd
+                        .as_deref()
+                        .is_some_and(|worker_cwd| paths_overlap(worker_cwd, &cwd)))
+                .then_some(worker)
+            }) {
+                let worker_display = worker
+                    .display_cwd
                     .as_deref()
-                    .is_some_and(|worker_cwd| paths_overlap(worker_cwd, &cwd)))
-            .then_some(worker)
-        }) {
-            return Err(worker_checkout_blocked_message(self.kind_of(&worker.lead)).into());
+                    .or(worker.cwd.as_deref())
+                    .unwrap_or_default();
+                return Err(worker_checkout_blocked_message(
+                    self.kind_of(&worker.lead),
+                    self.label_of(&worker.lead),
+                    worker_display,
+                ));
+            }
+            if !read_only
+                && self
+                    .merging
+                    .iter()
+                    .any(|target| paths_overlap(target, &cwd))
+            {
+                return Err(
+                    "A merge into this checkout is in progress. Try again in a moment.".into(),
+                );
+            }
+            let foreign_lead = self
+                .grants
+                .values()
+                .find(|grant| grant.exclusive_lead && paths_overlap(&grant.cwd, &cwd))
+                .filter(|lead| {
+                    lead.session != session_id
+                        && self
+                            .workers
+                            .get(session_id)
+                            .map(|worker| worker.lead.as_str())
+                            != Some(lead.session.as_str())
+                });
+            if let Some(lead) = foreign_lead.filter(|_| !read_only) {
+                return Err(lead_checkout_blocked_message(
+                    lead.kind,
+                    lead.label.as_deref(),
+                    &lead.display_cwd,
+                ));
+            }
         }
-        if !read_only
-            && self
-                .merging
-                .iter()
-                .any(|target| paths_overlap(target, &cwd))
-        {
-            return Err("A merge into this checkout is in progress. Try again in a moment.".into());
-        }
-        let foreign_lead = self
-            .grants
-            .values()
-            .find(|grant| grant.exclusive_lead && paths_overlap(&grant.cwd, &cwd))
-            .filter(|lead| {
-                lead.session != session_id
-                    && self
-                        .workers
-                        .get(session_id)
-                        .map(|worker| worker.lead.as_str())
-                        != Some(lead.session.as_str())
-            });
-        if let Some(lead) = foreign_lead.filter(|_| !read_only) {
-            return Err(lead_checkout_blocked_message(lead.kind).into());
-        }
-        self.active
-            .insert(session_id.to_owned(), ActiveTurn { cwd, read_only });
+        self.active.insert(
+            session_id.to_owned(),
+            ActiveTurn {
+                cwd,
+                read_only,
+                ambient,
+            },
+        );
         Ok(())
+    }
+
+    fn protected_checkouts(&self) -> Vec<ProtectedCheckout> {
+        let mut out = Vec::new();
+        for grant in self.grants.values() {
+            if grant.exclusive_lead {
+                out.push(ProtectedCheckout {
+                    kind: grant.kind,
+                    label: grant.label.clone(),
+                    cwd: grant.display_cwd.clone(),
+                    role: ProtectedCheckoutRole::SharedLead,
+                });
+            }
+        }
+        for worker in self.workers.values() {
+            if let Some(cwd) = worker.display_cwd.as_ref().or(worker.cwd.as_ref()) {
+                out.push(ProtectedCheckout {
+                    kind: self.kind_of(&worker.lead),
+                    label: self.label_of(&worker.lead).map(str::to_owned),
+                    cwd: cwd.clone(),
+                    role: ProtectedCheckoutRole::WorkerWorktree,
+                });
+            }
+        }
+        out.sort_by(|a, b| {
+            a.cwd
+                .cmp(&b.cwd)
+                .then_with(|| a.role.cmp(&b.role))
+                .then_with(|| a.label.cmp(&b.label))
+        });
+        out
     }
 }
 
@@ -492,8 +635,29 @@ impl ControlHost {
         kind: RunKind,
         exclusive_lead: bool,
     ) -> Result<String, String> {
-        let cwd = checkout_key(cwd)?;
-        self.lock()?.enable(session_id, cwd, kind, exclusive_lead)?;
+        self.enable_with_label(session_id, cwd, kind, exclusive_lead, None)
+    }
+
+    /// Grant a lead control of its run in `cwd` with an optional display label
+    /// (such as the Swarm title) shown in conflict messages and protected
+    /// checkout listings.
+    pub fn enable_with_label(
+        &self,
+        session_id: &str,
+        cwd: &str,
+        kind: RunKind,
+        exclusive_lead: bool,
+        label: Option<&str>,
+    ) -> Result<String, String> {
+        let key = checkout_key(cwd)?;
+        self.lock()?.enable(
+            session_id,
+            key,
+            cwd.to_owned(),
+            kind,
+            exclusive_lead,
+            label.map(str::to_owned),
+        )?;
         client_executable()
     }
 
@@ -518,7 +682,9 @@ impl ControlHost {
         session_id: &str,
         cwd: Option<&str>,
     ) -> Result<String, String> {
-        let cwd = cwd.map(checkout_key).transpose()?;
+        let cwd = cwd
+            .map(|raw| checkout_key(raw).map(|key| (key, raw.to_owned())))
+            .transpose()?;
         let mut inner = self.lock()?;
         inner.attach_worker(lead_id, session_id, cwd)?;
         let scratch = match inner.scratch.get(session_id) {
@@ -544,8 +710,31 @@ impl ControlHost {
         cwd: &str,
         read_only: bool,
     ) -> Result<(), String> {
+        self.authorize_turn_with_scope(session_id, cwd, read_only, false)
+    }
+
+    /// Like [`ControlHost::authorize_turn`], allowing `ambient = true` for
+    /// neutral home-directory sessions (such as Mono chats, habits, and
+    /// heartbeats) that do not claim exclusive ownership over their starting
+    /// directory and must not block or be blocked by Swarms underneath it.
+    pub fn authorize_turn_with_scope(
+        &self,
+        session_id: &str,
+        cwd: &str,
+        read_only: bool,
+        ambient: bool,
+    ) -> Result<(), String> {
         let cwd = checkout_key(cwd)?;
-        self.lock()?.authorize_turn(session_id, cwd, read_only)
+        self.lock()?
+            .authorize_turn(session_id, cwd, read_only, ambient)
+    }
+
+    /// Snapshot of all checkouts currently protected by exclusive shared-folder
+    /// leads or active member worktrees.
+    pub fn protected_checkouts(&self) -> Vec<ProtectedCheckout> {
+        self.lock()
+            .map(|inner| inner.protected_checkouts())
+            .unwrap_or_default()
     }
 
     /// Check a workspace capability against the existing reservation, without

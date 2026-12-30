@@ -154,6 +154,15 @@ pub trait SwarmHost {
         cwd: &str,
         exclusive_lead: bool,
     ) -> Result<String, String>;
+    fn enable_control_with_label(
+        &mut self,
+        lead_id: &str,
+        cwd: &str,
+        exclusive_lead: bool,
+        _label: Option<&str>,
+    ) -> Result<String, String> {
+        self.enable_control(lead_id, cwd, exclusive_lead)
+    }
     fn disable_control(&mut self, lead_id: &str);
 
     // Paths.

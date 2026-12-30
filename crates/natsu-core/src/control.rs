@@ -19,7 +19,9 @@ pub mod client;
 pub mod mcp;
 pub mod server;
 
-pub use server::{ControlHost, ControlRequest, MergeGuard, RunKind};
+pub use server::{
+    ControlHost, ControlRequest, MergeGuard, ProtectedCheckout, ProtectedCheckoutRole, RunKind,
+};
 
 pub const ENDPOINT_ENV: &str = "NATSU_CONTROL_ENDPOINT";
 pub const TOKEN_ENV: &str = "NATSU_CONTROL_TOKEN";

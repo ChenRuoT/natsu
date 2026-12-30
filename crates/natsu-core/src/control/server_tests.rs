@@ -169,11 +169,18 @@ fn checkout_keys_drop_the_verbatim_prefix_and_fold_windows_case() {
 fn worktree_mode_lets_the_lead_checkout_work_while_merges_and_shared_leads_guard_it() {
     let mut inner = Inner::default();
     inner
-        .enable("lead", "/repo".into(), RunKind::Swarm, false)
+        .enable(
+            "lead",
+            "/repo".into(),
+            "/repo".into(),
+            RunKind::Swarm,
+            false,
+            None,
+        )
         .unwrap();
     // Worktree mode: independent writes in the lead checkout are allowed.
     inner
-        .authorize_turn("outsider", "/repo".into(), false)
+        .authorize_turn("outsider", "/repo".into(), false, false)
         .unwrap();
     // A merge refuses while an unrelated session writes there.
     let error = inner.begin_merge("/repo").unwrap_err();
@@ -182,20 +189,27 @@ fn worktree_mode_lets_the_lead_checkout_work_while_merges_and_shared_leads_guard
     inner.begin_merge("/repo").unwrap();
     assert!(inner.begin_merge("/repo").is_err());
     let error = inner
-        .authorize_turn("outsider", "/repo/src".into(), false)
+        .authorize_turn("outsider", "/repo/src".into(), false, false)
         .unwrap_err();
     assert!(
         error.contains("merge into this checkout is in progress"),
         "{error}"
     );
     inner
-        .authorize_turn("planner", "/repo".into(), true)
+        .authorize_turn("planner", "/repo".into(), true, false)
         .unwrap();
     inner.merging.clear();
 
     // A second lead cannot take an overlapping checkout.
     let error = inner
-        .enable("other", "/repo/src".into(), RunKind::Orchestrator, false)
+        .enable(
+            "other",
+            "/repo/src".into(),
+            "/repo/src".into(),
+            RunKind::Orchestrator,
+            false,
+            None,
+        )
         .unwrap_err();
     assert_eq!(
         error,
@@ -205,30 +219,128 @@ fn worktree_mode_lets_the_lead_checkout_work_while_merges_and_shared_leads_guard
     // Shared-folder mode blocks other writers but allows Plan turns and its members.
     let mut shared = Inner::default();
     shared
-        .authorize_turn("busy", "/folder".into(), false)
+        .authorize_turn("busy", "/folder".into(), false, false)
         .unwrap();
     let error = shared
-        .enable("lead", "/folder".into(), RunKind::Swarm, true)
+        .enable(
+            "lead",
+            "/folder".into(),
+            "/folder".into(),
+            RunKind::Swarm,
+            true,
+            None,
+        )
         .unwrap_err();
     assert!(error.contains("Stop it before starting a swarm"), "{error}");
     shared.active.clear();
     shared
-        .enable("lead", "/folder".into(), RunKind::Swarm, true)
+        .enable(
+            "lead",
+            "/folder".into(),
+            "/folder".into(),
+            RunKind::Swarm,
+            true,
+            Some("Refactor parser".into()),
+        )
         .unwrap();
     let error = shared
-        .authorize_turn("outsider", "/folder/a".into(), false)
+        .authorize_turn("outsider", "/folder/a".into(), false, false)
         .unwrap_err();
     assert!(error.contains("controlled by an active swarm"), "{error}");
+    assert!(error.contains("Refactor parser"), "{error}");
+    assert!(error.contains("/folder"), "{error}");
     shared
-        .authorize_turn("outsider", "/folder/a".into(), true)
+        .authorize_turn("outsider", "/folder/a".into(), true, false)
         .unwrap();
     shared.attach_worker("lead", "member", None).unwrap();
     shared
-        .authorize_turn("member", "/folder".into(), false)
+        .authorize_turn("member", "/folder".into(), false, false)
         .unwrap();
     shared
-        .authorize_turn("lead", "/folder".into(), false)
+        .authorize_turn("lead", "/folder".into(), false, false)
         .unwrap();
+}
+
+#[test]
+fn ambient_turns_bypass_swarm_locks_and_do_not_block_swarm_operations() {
+    let mut inner = Inner::default();
+    // Active ambient turn in home directory must not block Swarm enable,
+    // member worktree attachment, or merge in subdirectories under home.
+    inner
+        .authorize_turn("mono", "/home/user".into(), false, true)
+        .unwrap();
+    // Same-session re-entrancy guard still applies to ambient turns.
+    assert!(inner
+        .authorize_turn("mono", "/home/user".into(), false, true)
+        .is_err());
+    inner
+        .enable(
+            "lead",
+            "/home/user/proj".into(),
+            "/home/user/proj".into(),
+            RunKind::Swarm,
+            true,
+            Some("Ship release".into()),
+        )
+        .unwrap();
+    inner
+        .attach_worker(
+            "lead",
+            "worker-1",
+            Some((
+                "/home/user/proj-worktrees/w1".into(),
+                "/home/user/proj-worktrees/w1".into(),
+            )),
+        )
+        .unwrap();
+    inner.begin_merge("/home/user/proj").unwrap();
+
+    // Another ambient turn in home succeeds even while exclusive_lead,
+    // member worktree, and merge are all active underneath home.
+    inner
+        .authorize_turn("mono-habit", "/home/user".into(), false, true)
+        .unwrap();
+
+    // Ordinary project sessions (ambient = false) in same, parent, or child
+    // directories are still strictly blocked and receive Swarm title + path.
+    inner.merging.clear();
+    for path in ["/home/user/proj", "/home/user", "/home/user/proj/sub"] {
+        let err = inner
+            .authorize_turn("ordinary", path.into(), false, false)
+            .unwrap_err();
+        assert!(err.contains("Ship release"), "path={path}, err={err}");
+        assert!(err.contains("/home/user/proj"), "path={path}, err={err}");
+    }
+    let wt_err = inner
+        .authorize_turn(
+            "ordinary-wt",
+            "/home/user/proj-worktrees/w1".into(),
+            true,
+            false,
+        )
+        .unwrap_err();
+    assert!(wt_err.contains("Ship release"), "{wt_err}");
+    assert!(wt_err.contains("/home/user/proj-worktrees/w1"), "{wt_err}");
+
+    // protected_checkouts lists both the shared lead and the exclusive worker worktree.
+    let protected = inner.protected_checkouts();
+    assert_eq!(
+        protected,
+        vec![
+            ProtectedCheckout {
+                kind: RunKind::Swarm,
+                label: Some("Ship release".into()),
+                cwd: "/home/user/proj".into(),
+                role: ProtectedCheckoutRole::SharedLead,
+            },
+            ProtectedCheckout {
+                kind: RunKind::Swarm,
+                label: Some("Ship release".into()),
+                cwd: "/home/user/proj-worktrees/w1".into(),
+                role: ProtectedCheckoutRole::WorkerWorktree,
+            },
+        ]
+    );
 }
 
 #[test]

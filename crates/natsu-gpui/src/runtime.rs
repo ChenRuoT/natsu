@@ -182,6 +182,36 @@ fn run_turn_using(
     );
 }
 
+/// Formats currently protected Swarm checkouts as a per-turn boundary guard
+/// injected into Mono prompts outside the fingerprinted static context.
+pub(crate) fn format_protected_checkouts(
+    protected: &[natsu_core::control::ProtectedCheckout],
+) -> String {
+    if protected.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "<swarm_protected_checkouts>\nThe following directories are currently controlled by active or paused Swarms. Do not create, modify, or delete files, or run Git mutating commands inside these directories; read-only inspection is allowed:\n",
+    );
+    for item in protected {
+        let role = match item.role {
+            natsu_core::control::ProtectedCheckoutRole::SharedLead => "shared-folder",
+            natsu_core::control::ProtectedCheckoutRole::WorkerWorktree => "member worktree",
+        };
+        match item
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(title) => out.push_str(&format!("- {title} ({role}): {}\n", item.cwd)),
+            None => out.push_str(&format!("- ({role}): {}\n", item.cwd)),
+        }
+    }
+    out.push_str("</swarm_protected_checkouts>");
+    out
+}
+
 fn run_turn_using_with_stop_reason(
     input: TurnInput,
     controls: std::sync::mpsc::Receiver<Control>,
@@ -239,6 +269,7 @@ fn run_turn_using_with_stop_reason(
     let mut dispatched = false;
     let mut checkout = None;
     let read_only = settings.plan || settings.access == natsu_core::agent::AccessMode::ReadOnly;
+    let ambient = settings.mono.is_some();
     let reserve_checkout = |cwd: &str| -> Result<Option<CheckoutTurn>, String> {
         let Some(control) = &control else {
             return Ok(None);
@@ -246,7 +277,7 @@ fn run_turn_using_with_stop_reason(
         // Native handles are hashes when using the shared desktop database.
         // Compare the same persisted IDs that hold lead and worker grants.
         let session = locked(&store)?.persisted_session_id(summary.id)?;
-        control.authorize_turn(&session, cwd, read_only)?;
+        control.authorize_turn_with_scope(&session, cwd, read_only, ambient)?;
         Ok(Some(CheckoutTurn {
             control: control.clone(),
             session,
@@ -686,9 +717,20 @@ fn run_turn_using_with_stop_reason(
                 String::new()
             };
             let prompt = handoff::with_earlier_work(prompt, settings.handoff.as_ref(), &[]);
-            // Outside the hashed context, so the clock never resends it.
+            // Outside the hashed context, so the clock and live swarm checkouts never resend it.
             let now = chrono::Local::now().format("%A %-d %B %Y, %H:%M");
-            format!("{intro}\n\n{brief}\n\n<local_time>{now}</local_time>\n{prompt}")
+            let protected = control
+                .as_ref()
+                .map(natsu_core::control::ControlHost::protected_checkouts)
+                .unwrap_or_default();
+            let swarm_guard = format_protected_checkouts(&protected);
+            if swarm_guard.is_empty() {
+                format!("{intro}\n\n{brief}\n\n<local_time>{now}</local_time>\n{prompt}")
+            } else {
+                format!(
+                    "{intro}\n\n{brief}\n\n<local_time>{now}</local_time>\n{swarm_guard}\n{prompt}"
+                )
+            }
         } else {
             let earlier = if provider_id.is_none() {
                 &transcript.rows[..turn_start]

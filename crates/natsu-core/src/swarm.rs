@@ -20,7 +20,10 @@ pub mod preferences;
 pub mod rules;
 pub mod types;
 
-pub use engine::{ActionResult, SwarmEngine, MAX_RECEIPTS, REOPEN_TURNS, SWARM_ACTIONS};
+pub use engine::{
+    submission_refusal, ActionResult, SwarmEngine, SwarmRefusal, SwarmRefusalKind, MAX_RECEIPTS,
+    REOPEN_TURNS, SWARM_ACTIONS,
+};
 pub use host::{
     board_path, isolation, list_runs, resolve_scopes, resolve_write_path, save_run, write_board,
     PendingInput, PendingKind, Prepared, QuestionReply, SessionInfo, SwarmHost, SwarmStore,

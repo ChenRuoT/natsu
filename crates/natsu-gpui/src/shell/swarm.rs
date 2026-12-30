@@ -285,6 +285,15 @@ impl Shell {
                 .detach();
                 return;
             }
+            SwarmCommand::OpenLead { lead_id } => {
+                cx.spawn(async move |this, cx| {
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        this.open_swarm_lead(&lead_id, window, cx);
+                    });
+                })
+                .detach();
+                return;
+            }
             SwarmCommand::Retry => return,
             SwarmCommand::Hydrate => Box::new(|engine, host, id| engine.hydrate(host, id)),
             SwarmCommand::Start(proposal) => {
@@ -735,6 +744,35 @@ impl Shell {
             if inspector.pane_member == Some(id) {
                 inspector.pane_member = None;
             }
+        }
+    }
+
+    /// Open or focus a Swarm's lead session from a checkout conflict notice.
+    pub(super) fn open_swarm_lead(
+        &mut self,
+        lead_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let handle = self
+            .swarm
+            .handles
+            .get(lead_id)
+            .copied()
+            .or_else(|| {
+                cx.try_global::<SwarmGlobal>().and_then(|global| {
+                    global
+                        .shared
+                        .lock()
+                        .ok()?
+                        .ids
+                        .iter()
+                        .find_map(|(&h, id)| (id == lead_id).then_some(h))
+                })
+            })
+            .or_else(|| locked(&self.store).ok()?.team_session(lead_id));
+        if let Some(handle) = handle {
+            self.open(handle, window, cx);
         }
     }
 
@@ -1320,6 +1358,114 @@ mod tests {
                 shell.open(ordinary, window, cx);
                 assert_eq!(shell.workspace.tabs, vec![lead, m2, ordinary]);
                 assert_eq!(shell.workspace.active, Some(ordinary));
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn mono_exempt_from_swarm_refusal_and_ordinary_session_shows_details_and_opens_lead(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, lead, ordinary) = crate::shell::tests::window(cx);
+        let shared = Arc::new(Mutex::new(crate::swarm::host::Shared::default()));
+        let lead_persisted = window
+            .update(cx, |shell, window, cx| {
+                let lead_persisted = locked(&shell.store)
+                    .unwrap()
+                    .persisted_session_id(lead)
+                    .unwrap();
+                shell.register_swarm_session(lead, &lead_persisted);
+                {
+                    let mut guard = shared.lock().unwrap();
+                    guard.ids.insert(lead, lead_persisted.clone());
+                    guard.runs.push(SwarmRun {
+                        version: 1,
+                        id: "shared-run".into(),
+                        lead_id: lead_persisted.clone(),
+                        title: "Release Prep".into(),
+                        goal: "Ship beta".into(),
+                        status: SwarmStatus::Active,
+                        isolation: Some(SwarmIsolation::Shared),
+                        workspace: SwarmWorkspace::identity(
+                            "/home/user/project",
+                            "/home/user/project",
+                            None,
+                        ),
+                        ..Default::default()
+                    });
+                }
+                cx.set_global(SwarmGlobal {
+                    shared: shared.clone(),
+                    control: None,
+                });
+
+                // Ordinary project session in parent, same, and child folders is refused
+                // with Swarm title, checkout directory, Plan switch, and OpenLead jump.
+                shell.open(ordinary, window, cx);
+                assert_eq!(shell.workspace.active, Some(ordinary));
+                for path in ["/home/user", "/home/user/project", "/home/user/project/sub"] {
+                    shell.sessions[&ordinary].update(cx, |view, cx| {
+                        view.summary.cwd = path.into();
+                        view.settings.mono = None;
+                        view.settings.plan = false;
+                        view.settings.access = natsu_core::agent::AccessMode::FullAccess;
+                        let refusal = view
+                            .swarm_send_notice(cx)
+                            .expect("ordinary project session should be refused");
+                        assert_eq!(refusal.title, "Release Prep");
+                        assert_eq!(refusal.checkout_cwd, "/home/user/project");
+                        assert_eq!(refusal.lead_id, lead_persisted);
+                        assert!(refusal.can_switch_to_plan);
+                        assert!(view.refuse_for_swarm(cx));
+                        assert!(
+                            view.status_text().contains("Release Prep"),
+                            "{}",
+                            view.status_text()
+                        );
+                        assert!(
+                            view.status_text().contains("/home/user/project"),
+                            "{}",
+                            view.status_text()
+                        );
+                    });
+                }
+
+                // Mono session in home directory is exempt for both Active and Paused swarms.
+                for status in [SwarmStatus::Active, SwarmStatus::Paused] {
+                    shared.lock().unwrap().runs[0].status = status;
+                    shell.sessions[&ordinary].update(cx, |view, cx| {
+                        view.summary.cwd = "/home/user".into();
+                        view.settings.mono = Some(natsu_core::agent::MonoContext {
+                            mono: natsu_core::mono::Mono {
+                                id: "mono-1".into(),
+                                name: "Natsu".into(),
+                                ..Default::default()
+                            },
+                            root: std::path::PathBuf::from("/home/user/.mono"),
+                            executable: std::path::PathBuf::from("natsu"),
+                        });
+                        assert_eq!(view.swarm_send_notice(cx), None);
+                        assert!(!view.refuse_for_swarm(cx));
+                    });
+                }
+
+                // Emitting OpenLead from the ordinary conversation focuses the Swarm lead.
+                shell.swarm_command(
+                    ordinary,
+                    SwarmCommand::OpenLead {
+                        lead_id: lead_persisted.clone(),
+                    },
+                    cx,
+                );
+                lead_persisted
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.workspace.active, Some(lead));
+                assert_eq!(shell.swarm.handles.get(&lead_persisted), Some(&lead));
             })
             .unwrap();
     }

@@ -504,4 +504,97 @@ mod tests {
         assert_eq!(rows[0].text, "Create the checkout");
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn mono_ambient_turn_succeeds_under_shared_swarm_and_formats_protected_checkouts() {
+        let home =
+            std::env::temp_dir().join(format!("natsu-mono-swarm-{}", natsu_core::mono::new_id()));
+        let project = home.join("project");
+        let second_project = home.join("second");
+        std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&second_project).unwrap();
+        let home_cwd = home.to_string_lossy().into_owned();
+        let project_cwd = project.to_string_lossy().into_owned();
+        let second_cwd = second_project.to_string_lossy().into_owned();
+
+        let (control, _requests) = natsu_core::control::ControlHost::start().unwrap();
+        control
+            .enable_with_label(
+                "swarm-lead",
+                &project_cwd,
+                natsu_core::control::RunKind::Swarm,
+                true,
+                Some("Refactor UI"),
+            )
+            .unwrap();
+
+        let protected = control.protected_checkouts();
+        let guard_block = format_protected_checkouts(&protected);
+        assert!(guard_block.contains("<swarm_protected_checkouts>"));
+        assert!(guard_block.contains("Refactor UI"));
+        assert!(guard_block.contains(&project_cwd));
+        assert!(guard_block.contains("</swarm_protected_checkouts>"));
+        assert!(format_protected_checkouts(&[]).is_empty());
+
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let summary = store.create("claude", &home_cwd).unwrap();
+        let store = Arc::new(Mutex::new(store));
+        let (tx, rx) = async_channel::bounded(8);
+        let (_sender, controls) = std::sync::mpsc::channel();
+        let mut resolved = false;
+        let mono_root = home.join(".mono");
+        std::fs::create_dir_all(&mono_root).unwrap();
+        let mono = natsu_core::mono::Mono {
+            id: "mono-1".into(),
+            name: "Natsu".into(),
+            ..Default::default()
+        };
+        run_turn_using(
+            TurnInput {
+                summary,
+                prompt: "How is the swarm doing?".into(),
+                settings: Settings {
+                    access: natsu_core::agent::AccessMode::FullAccess,
+                    mono: Some(natsu_core::agent::MonoContext {
+                        mono,
+                        root: mono_root,
+                        executable: std::env::current_exe().unwrap(),
+                    }),
+                    ..Default::default()
+                },
+                control: Some(control.clone()),
+            },
+            controls,
+            store.clone(),
+            Arc::new(AtomicBool::new(false)),
+            tx,
+            |_| {
+                resolved = true;
+                // While Mono is actively running in home, it must not block
+                // starting a new shared-folder Swarm or merging in a project under home.
+                control
+                    .enable_with_label(
+                        "swarm-lead-2",
+                        &second_cwd,
+                        natsu_core::control::RunKind::Swarm,
+                        true,
+                        Some("Second Swarm"),
+                    )
+                    .unwrap();
+                let _merge = control.acquire_merge_lock(&project_cwd).unwrap();
+                None
+            },
+        );
+        assert!(
+            resolved,
+            "Mono turn should pass ambient checkout authorization"
+        );
+        assert!(
+            std::iter::from_fn(|| rx.try_recv().ok())
+                .last()
+                .unwrap()
+                .finished
+        );
+        let _ = std::fs::remove_dir_all(&home);
+    }
 }
