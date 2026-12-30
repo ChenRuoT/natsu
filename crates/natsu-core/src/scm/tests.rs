@@ -2094,7 +2094,7 @@ fn file_diffs_batch_matches_file_diff_across_all_change_types_and_special_paths(
         std::fs::write(root.join("line\nbreak.txt"), "nl v1\n").unwrap();
     }
 
-    let mut requests = vec![
+    let requests = [
         FileDiffRequest {
             relative: "staged_mod.txt",
             staged: true,
@@ -2180,13 +2180,13 @@ fn file_diffs_batch_matches_file_diff_across_all_change_types_and_special_paths(
             staged: false,
             untracked: false,
         },
+        #[cfg(unix)]
+        FileDiffRequest {
+            relative: "line\nbreak.txt",
+            staged: false,
+            untracked: false,
+        },
     ];
-    #[cfg(unix)]
-    requests.push(FileDiffRequest {
-        relative: "line\nbreak.txt",
-        staged: false,
-        untracked: false,
-    });
 
     let batched = file_diffs_batch(root, &requests).unwrap();
     assert_eq!(batched.len(), requests.len());
