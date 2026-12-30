@@ -4594,6 +4594,10 @@ impl Shell {
             return;
         }
         self.navigation_revision += 1;
+        // An explicit open consumes the closed entry. The automatic blank
+        // selected after Close All must keep its place in the restore order.
+        self.closed_tabs
+            .retain(|entry| entry.tab != TitleTab::Session(id) && entry.focus != Some(id));
         self.replace_blank_pane(id, cx);
         self.activate_session(id, window, cx);
     }

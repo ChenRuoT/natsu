@@ -468,10 +468,6 @@ impl Shell {
 
     pub(super) fn reopen_closed_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         while let Some(entry) = self.closed_tabs.pop() {
-            // The tab may have been reopened manually since it was closed.
-            if self.workspace.title_order.contains(&entry.tab) {
-                continue;
-            }
             match &entry.tab {
                 TitleTab::Session(id) => {
                     let target_id = entry
@@ -487,9 +483,6 @@ impl Shell {
                     let Some(target_id) = target_id else {
                         continue;
                     };
-                    if self.workspace.tab_of(target_id).is_some() {
-                        continue;
-                    }
                     if self.session_metadata(target_id, cx).summary.archived {
                         let feedback = if entry.pinned {
                             archive::Feedback::ReopenPinned
@@ -665,12 +658,12 @@ mod tests {
 
     #[gpui::test]
     fn mono_close_button_and_cmd_w_share_selection_and_focus(cx: &mut TestAppContext) {
-        let (window, _, first) = window(cx);
         cx.update(|cx| {
             bind_keys(cx);
             input::bind(cx);
             cx.set_reduce_motion(true);
         });
+        let (window, _, first) = window(cx);
         let mono = add_mono(window, cx);
         let second = window.update(cx, add_session).unwrap();
         window
@@ -881,12 +874,12 @@ mod tests {
 
     #[gpui::test]
     fn reopen_closed_tab_restores_single_tab_and_shortcut_works(cx: &mut TestAppContext) {
-        let (window, _, first) = window(cx);
         cx.update(|cx| {
             bind_keys(cx);
             input::bind(cx);
             cx.set_reduce_motion(true);
         });
+        let (window, _, first) = window(cx);
         let second = window.update(cx, add_session).unwrap();
         cx.refresh().unwrap();
         cx.simulate_keystrokes(window.into(), &crate::test_keys::chord("cmd-w"));
@@ -927,12 +920,12 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         use crate::test_keys::chord;
-        let (window, _, first) = window(cx);
         cx.update(|cx| {
             bind_keys(cx);
             input::bind(cx);
             cx.set_reduce_motion(true);
         });
+        let (window, _, first) = window(cx);
         let second = window.update(cx, add_session).unwrap();
         let third = window.update(cx, add_session).unwrap();
         window
@@ -946,8 +939,8 @@ mod tests {
         cx.refresh().unwrap();
         for (binding, stroke, expected) in [
             (None, "cmd-shift-t", first),
-            (Some(chord("cmd-alt-shift-y")), "cmd-shift-t", first),
-            (Some(chord("cmd-alt-shift-y")), "cmd-alt-shift-y", third),
+            (Some(chord("cmd-alt-y")), "cmd-shift-t", first),
+            (Some(chord("cmd-alt-y")), "cmd-alt-y", third),
         ] {
             window
                 .update(cx, |shell, w, cx| {
@@ -964,7 +957,7 @@ mod tests {
             cx.run_until_parked();
             window
                 .update(cx, |shell, w, cx| {
-                    assert_eq!(shell.workspace.active, Some(expected));
+                    assert_eq!(shell.workspace.active, Some(expected), "{stroke}");
                     if expected == third {
                         assert!(
                             shell.sessions[&third]
