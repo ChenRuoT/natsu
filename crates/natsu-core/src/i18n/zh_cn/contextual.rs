@@ -9,4 +9,8 @@ pub(super) const ENTRIES: &[(&str, &str, &str)] = &[
     ("schedule", "Next", "下次"),
     // "Thinking" as a model setting is the feature; as a status it is in progress.
     ("setting", "Thinking", "思考"),
+    // Completed tool steps use past-tense Chinese verbs while buttons/menus stay imperative.
+    ("tool step", "Edit", "已编辑"),
+    ("tool step", "Search", "已搜索"),
+    ("tool step", "Find", "已查找"),
 ];
