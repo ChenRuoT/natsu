@@ -468,6 +468,10 @@ impl Shell {
 
     pub(super) fn reopen_closed_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         while let Some(entry) = self.closed_tabs.pop() {
+            // The tab may have been reopened manually since it was closed.
+            if self.workspace.title_order.contains(&entry.tab) {
+                continue;
+            }
             match &entry.tab {
                 TitleTab::Session(id) => {
                     let target_id = entry
@@ -483,6 +487,9 @@ impl Shell {
                     let Some(target_id) = target_id else {
                         continue;
                     };
+                    if self.workspace.tab_of(target_id).is_some() {
+                        continue;
+                    }
                     if self.session_metadata(target_id, cx).summary.archived {
                         let feedback = if entry.pinned {
                             archive::Feedback::ReopenPinned
@@ -881,28 +888,98 @@ mod tests {
             cx.set_reduce_motion(true);
         });
         let second = window.update(cx, add_session).unwrap();
-        let modifier = if cfg!(target_os = "macos") {
-            "cmd"
-        } else {
-            "ctrl"
-        };
-        window
-            .update(cx, |shell, w, cx| {
-                shell.close(second, w, cx);
-                assert_eq!(shell.active_title_tab(cx), Some(TitleTab::Session(first)));
-                assert!(!shell.workspace.tabs.contains(&second));
-            })
-            .unwrap();
         cx.refresh().unwrap();
-        cx.simulate_keystrokes(window.into(), &format!("{modifier}-shift-t"));
+        cx.simulate_keystrokes(window.into(), &crate::test_keys::chord("cmd-w"));
         cx.run_until_parked();
         window
-            .update(cx, |shell, _, cx| {
+            .update(cx, |shell, w, cx| {
+                assert_eq!(shell.active_title_tab(cx), Some(TitleTab::Session(first)));
+                assert!(!shell.workspace.tabs.contains(&second));
+                assert!(
+                    shell.sessions[&first]
+                        .read(cx)
+                        .input
+                        .focus_handle(cx)
+                        .is_focused(w)
+                );
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), &crate::test_keys::chord("cmd-shift-t"));
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
                 assert_eq!(shell.active_title_tab(cx), Some(TitleTab::Session(second)));
                 assert!(shell.workspace.tabs.contains(&second));
+                assert!(
+                    shell.sessions[&second]
+                        .read(cx)
+                        .input
+                        .focus_handle(cx)
+                        .is_focused(w)
+                );
                 assert!(shell.closed_tabs.is_empty());
             })
             .unwrap();
+    }
+
+    #[gpui::test]
+    fn reopen_shortcut_respects_overrides_and_skips_manually_reopened_tabs(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::test_keys::chord;
+        let (window, _, first) = window(cx);
+        cx.update(|cx| {
+            bind_keys(cx);
+            input::bind(cx);
+            cx.set_reduce_motion(true);
+        });
+        let second = window.update(cx, add_session).unwrap();
+        let third = window.update(cx, add_session).unwrap();
+        window
+            .update(cx, |shell, w, cx| {
+                shell.close(third, w, cx);
+                shell.close(second, w, cx);
+                shell.open(second, w, cx);
+                shell.open(first, w, cx);
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        for (binding, stroke, expected) in [
+            (None, "cmd-shift-t", first),
+            (Some(chord("cmd-alt-shift-y")), "cmd-shift-t", first),
+            (Some(chord("cmd-alt-shift-y")), "cmd-alt-shift-y", third),
+        ] {
+            window
+                .update(cx, |shell, w, cx| {
+                    shell
+                        .workspace
+                        .preferences
+                        .keybindings
+                        .insert("Tab: Reopen Closed".into(), binding);
+                    crate::settings::apply_keybindings(&shell.workspace.preferences, cx);
+                    w.focus(&shell.sidebar_focus, cx);
+                })
+                .unwrap();
+            cx.simulate_keystrokes(window.into(), &chord(stroke));
+            cx.run_until_parked();
+            window
+                .update(cx, |shell, w, cx| {
+                    assert_eq!(shell.workspace.active, Some(expected));
+                    if expected == third {
+                        assert!(
+                            shell.sessions[&third]
+                                .read(cx)
+                                .input
+                                .focus_handle(cx)
+                                .is_focused(w)
+                        );
+                        assert!(shell.closed_tabs.is_empty());
+                    } else {
+                        assert!(shell.sidebar_focus.is_focused(w));
+                    }
+                })
+                .unwrap();
+        }
     }
 
     #[gpui::test]

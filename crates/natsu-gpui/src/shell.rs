@@ -718,8 +718,6 @@ pub(crate) struct Shell {
     /// Tab animations: the selected tab before the last switch, the one now
     /// selected and when it changed, so one eases down as the other widens.
     title_tab_selection: (Option<TitleTab>, Option<TitleTab>, std::time::Instant),
-    /// Bounded LIFO stack of recently closed title tabs for Cmd/Ctrl+Shift+T.
-    closed_tabs: Vec<title_tabs::ClosedTab>,
     session_hover: Option<i64>,
     session_preview: Option<SessionPreview>,
     preview_tab: Option<(i64, Subscription)>,
@@ -745,6 +743,8 @@ pub(crate) struct Shell {
     project_anchor: AnchorSlot,
     sidebar_options_anchor: AnchorSlot,
     history: VisitHistory,
+    /// Bounded LIFO stack of recently closed title tabs for Cmd/Ctrl+Shift+T.
+    closed_tabs: Vec<title_tabs::ClosedTab>,
     /// User navigation invalidates pending requests that would otherwise
     /// focus a new session in a tab or project the user has already left.
     navigation_revision: u64,
@@ -1184,7 +1184,6 @@ impl Shell {
             pin_card_hover: None,
             title_tab_motion: Default::default(),
             title_tab_selection: (None, None, std::time::Instant::now()),
-            closed_tabs: Vec::new(),
             session_hover: None,
             session_preview: None,
             preview_tab: None,
@@ -1206,6 +1205,7 @@ impl Shell {
             project_anchor: AnchorSlot::default(),
             sidebar_options_anchor: AnchorSlot::default(),
             history: VisitHistory::default(),
+            closed_tabs: Vec::new(),
             navigation_revision: 0,
             pending_project_blanks: HashSet::new(),
             new_tab_task: None,
