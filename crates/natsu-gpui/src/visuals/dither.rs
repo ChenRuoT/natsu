@@ -255,8 +255,8 @@ pub(crate) fn readout(
     }
     let x = x.max(bx);
     let y = (anchor.y.as_f32() - height / 2.).clamp(by, (by + bh - height).max(by));
-    // The same surface as the app's popovers: frosted glass over the chart
-    // in dark themes, an opaque card in light ones.
+    // The same surface as the app's popovers: frosted glass over the
+    // chart.
     let card = Bounds::new(point(px(x), px(y)), size(px(width), px(height)));
     crate::popover::paint_surface(card, window);
     head.paint(

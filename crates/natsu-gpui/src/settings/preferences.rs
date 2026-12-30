@@ -61,7 +61,7 @@ pub(crate) struct Preferences {
     /// window under it. See `crate::ui::card_veil`.
     pub card_opacity: u32,
     /// How much menus, pickers, dialogs and notifications hide of what is
-    /// behind them in a dark theme. Light ones stay opaque.
+    /// behind them, in light and dark themes.
     pub overlay_opacity: u32,
     // Retain the saved value for compatibility; native window blur is fixed.
     #[serde(default = "legacy_sidebar_blur")]

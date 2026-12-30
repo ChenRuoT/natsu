@@ -497,7 +497,6 @@ impl Popover {
             })
             .rounded(px(radius))
             .opacity(enter)
-            .shadow(shadow())
             .child(crate::modal::surface(radius))
             .child(
                 div()
@@ -521,12 +520,14 @@ impl Popover {
             on_dismiss: self.on_dismiss,
             consume_outside_press: self.consume_outside_press,
             layer: layer.clone(),
+            radius,
         };
         // In front of whatever it was opened from, also a dialog.
         natsu_ui::float(self.priority, placed).layer(&layer)
     }
 }
-/// The popover surface: `tint` over a backdrop blur, or the opaque card.
+/// The popover surface: `tint` over a backdrop blur, or the opaque card where
+/// the system has no transparency.
 pub(crate) fn paint_glass(
     bounds: Bounds<Pixels>,
     corners: Corners<Pixels>,
@@ -534,9 +535,8 @@ pub(crate) fn paint_glass(
     window: &mut Window,
 ) {
     let opaque = crate::theme::floating_fill();
-    let light = crate::theme::is_light();
     #[cfg(any(target_os = "macos", target_os = "windows"))]
-    let quad = if light {
+    let quad = if !crate::theme::glass_available() {
         gpui::fill(bounds, opaque)
     } else {
         gpui::fill(bounds, tint)
@@ -544,17 +544,16 @@ pub(crate) fn paint_glass(
     };
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let quad = {
-        let _ = (light, tint);
+        let _ = tint;
         gpui::fill(bounds, opaque)
     };
     window.paint_quad(quad.corner_radii(corners));
 }
 /// A whole popover surface painted directly, for cards drawn inside a
-/// canvas such as chart readouts: shadow, glass (or the light theme's opaque
-/// card) and the 10% border, at the popover's radius.
+/// canvas such as chart readouts: shadow, glass and the 10% border, at the popover's radius.
 pub(crate) fn paint_surface(bounds: Bounds<Pixels>, window: &mut Window) {
     let corners = Corners::all(px(RADIUS));
-    window.paint_drop_shadows(bounds, corners, &shadow());
+    natsu_ui::paint_cast(bounds, corners, &shadow(), window);
     paint_glass(bounds, corners, glass_tint(), window);
     window.paint_quad(
         gpui::fill(bounds, gpui::transparent_black())
@@ -590,6 +589,7 @@ struct Placed {
     consume_outside_press: bool,
     /// What was opened from inside this popover. A press there is not outside.
     layer: natsu_ui::Layer,
+    radius: f32,
 }
 impl IntoElement for Placed {
     type Element = Self;
@@ -673,6 +673,12 @@ impl Element for Placed {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // Around the card only, or it would stain the glass.
+        let mut shadows = shadow();
+        for shadow in &mut shadows {
+            shadow.color.a *= self.progress;
+        }
+        natsu_ui::paint_cast(*surface, Corners::all(px(self.radius)), &shadows, window);
         self.frame.paint(window, cx);
         let Some(dismiss) = self.on_dismiss.clone() else {
             return;

@@ -344,12 +344,11 @@ pub(crate) fn composer_shadow() -> Vec<gpui::BoxShadow> {
     ]
 }
 
-/// Light themes paint floating surfaces opaque instead of frosting them.
 pub(crate) fn is_light() -> bool {
     TOKENS.with(|tokens| tokens.borrow().as_ref().is_some_and(|t| t.light))
 }
-/// The opaque card behind popovers and modals in light themes, and wherever
-/// the renderer has no backdrop blur.
+/// The opaque card behind popovers and modals where there is no
+/// transparency or backdrop blur.
 pub(crate) fn floating_fill() -> Hsla {
     let mut fill = if is_light() {
         inset_pane_fill()

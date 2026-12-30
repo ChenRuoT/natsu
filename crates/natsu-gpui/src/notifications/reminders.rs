@@ -233,11 +233,10 @@ impl Render for View {
                     )
             })
             .collect::<Vec<_>>();
-        let mut fill = pane_fill();
-        fill.a = 0.95;
         div()
             .relative()
             .w_full()
+            .child(natsu_ui::cast(px(12.), crate::popover::shadow()))
             .child(
                 div()
                     .id("reminder-accessible-1")
@@ -248,9 +247,7 @@ impl Render for View {
                     .rounded(px(12.))
                     .border_1()
                     .border_color(content(0.15))
-                    .bg(fill)
                     .text_color(content(1.))
-                    .shadow_xl()
                     .child(super::surface::backdrop(12.))
                     .child(
                         div()

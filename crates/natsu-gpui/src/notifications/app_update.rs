@@ -290,12 +290,11 @@ impl Render for WhatsNew {
             .h((window.viewport_size().height * 0.72).min(px(640.)))
             .flex()
             .flex_col()
-            .overflow_hidden()
             .rounded(px(12.))
             .border_1()
             .border_color(content(0.1))
             .text_color(content(1.))
-            .shadow_lg()
+            .child(natsu_ui::cast(px(12.), crate::popover::shadow()))
             .child(super::surface::backdrop(12.))
             .child(
                 div()

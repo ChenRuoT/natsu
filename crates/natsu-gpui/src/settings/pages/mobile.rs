@@ -1183,33 +1183,33 @@ impl SettingsView {
                 )
                 .child(
                     div()
-                        .id("mobile-pair-dialog")
-                        .debug_selector(|| "mobile-pair-dialog".into())
-                        .role(Role::Dialog)
-                        .aria_label(tr("Pair a phone"))
                         .relative()
-                        .w(px(width))
-                        .max_h(px(max_height))
-                        .flex()
-                        .flex_col()
-                        .overflow_hidden()
-                        .rounded(px(DIALOG_RADIUS))
-                        .shadow_2xl()
-                        .border_1()
-                        .border_color(content(0.07))
-                        .child(pairing_backdrop(
-                            self.ctx.classic || self.ctx.new_layout_boxy,
-                        ))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(natsu_ui::cast(px(DIALOG_RADIUS), crate::popover::shadow()))
                         .child(
                             div()
-                                .id("mobile-pair-scroll")
-                                .debug_selector(|| "mobile-pair-scroll".into())
+                                .id("mobile-pair-dialog")
+                                .debug_selector(|| "mobile-pair-dialog".into())
+                                .role(Role::Dialog)
+                                .aria_label(tr("Pair a phone"))
                                 .relative()
-                                .min_h_0()
-                                .overflow_y_scroll()
-                                .child(mascot_lineup())
-                                .child(body),
+                                .w(px(width))
+                                .max_h(px(max_height))
+                                .flex()
+                                .flex_col()
+                                .overflow_hidden()
+                                .rounded(px(DIALOG_RADIUS))
+                                .child(crate::modal::surface(DIALOG_RADIUS))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .child(
+                                    div()
+                                        .id("mobile-pair-scroll")
+                                        .debug_selector(|| "mobile-pair-scroll".into())
+                                        .relative()
+                                        .min_h_0()
+                                        .overflow_y_scroll()
+                                        .child(mascot_lineup())
+                                        .child(body),
+                                ),
                         ),
                 )
                 .into_any_element(),
@@ -1261,42 +1261,6 @@ fn pairing_icon_action(
                 })
                 .into_any_element()
         })
-}
-
-/// Modal.tsx's stationary GlassBackdrop, below the scrolling content.
-fn pairing_backdrop(classic: bool) -> impl IntoElement {
-    canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
-            let fill = {
-                let light = content(1.).l < 0.5;
-                if classic || light {
-                    let mut fill = shell_fill();
-                    fill.a = if light { 1. } else { 0.55 };
-                    fill
-                } else {
-                    content(0.02)
-                }
-            };
-            // Without a backdrop-blur primitive the backdrop is always opaque.
-            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-            let fill = {
-                let _ = classic;
-                let mut fill = shell_fill();
-                fill.a = 1.;
-                fill
-            };
-            #[cfg(any(target_os = "macos", target_os = "windows"))]
-            let quad = gpui::fill(bounds, fill)
-                .border_color(gpui::backdrop_blur_marker(24. * window.scale_factor()));
-            #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-            let quad = gpui::fill(bounds, fill);
-            window.paint_quad(quad.corner_radii(px(DIALOG_RADIUS)));
-        },
-    )
-    .absolute()
-    .size_full()
 }
 
 /// A module edge in physical pixels. Snapping each edge independently fills

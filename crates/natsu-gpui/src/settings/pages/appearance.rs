@@ -353,6 +353,9 @@ impl SettingsView {
         } else {
             None
         };
+        // Overlays are glass in light themes too.
+        let opaque = (!glass_available())
+            .then(|| tr("Transparency effects are off in the system settings."));
         // Cards are solid on a solid page.
         let solid = blocked.or_else(|| {
             (!self.prefs.body_glass).then(|| tr("Turn on Main pane glass to change this."))
@@ -398,10 +401,10 @@ impl SettingsView {
             self.kit_row(
                 "overlay-opacity",
                 tr("Overlay opacity"),
-                blocked.unwrap_or_else(|| {
+                opaque.unwrap_or_else(|| {
                     tr("How much menus, pickers, dialogs and notifications hide what is behind them.")
                 }),
-                self.kit_level(SliderKind::OverlayOpacity, "%", blocked, cx),
+                self.kit_level(SliderKind::OverlayOpacity, "%", opaque, cx),
                 cx,
             ),
         ];

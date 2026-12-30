@@ -1551,10 +1551,11 @@ impl Render for Btw {
                             canvas(
                                 |_, _, _| {},
                                 move |_, _, window, _| {
-                                    window.paint_drop_shadows(
+                                    natsu_ui::paint_cast(
                                         clip,
                                         corners,
                                         &crate::popover::shadow(),
+                                        window,
                                     );
                                     crate::popover::paint_glass(
                                         clip,

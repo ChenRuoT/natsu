@@ -1,7 +1,7 @@
 //! The standard modal: a light scrim that fades in, a frosted 16px card that
-//! rises into place, and the dialog buttons every modal shares. Light themes
-//! paint the card opaque. `window.prompt` renders through [`prompt_builder`],
-//! so confirmations use the same card as every other modal.
+//! rises into place, and the dialog buttons every modal shares.
+//! `window.prompt` renders through [`prompt_builder`], so confirmations use the
+//! same card as every other modal.
 use crate::theme::*;
 use gpui::{
     Animation, AnimationElement, AnimationExt, App, Context, Div, ElementId, EventEmitter,
@@ -70,7 +70,7 @@ pub(crate) fn enter<E: Styled + IntoElement + 'static>(
     })
 }
 
-/// The frosted (or, in light themes, opaque) fill painted behind a card's
+/// The frosted fill painted behind a card's
 /// content. Place it first inside a `relative()` card with matching corners.
 pub(crate) fn surface(radius: f32) -> impl IntoElement {
     div().absolute().inset_0().size_full().child(
@@ -90,11 +90,14 @@ pub(crate) fn card() -> Div {
         .relative()
         .w(px(360.))
         .rounded(px(RADIUS))
-        .shadow(vec![
-            gpui::BoxShadow::new(px(0.), px(24.), black(if is_light() { 0.12 } else { 0.3 }))
-                .blur_radius(px(48.))
-                .spread_radius(px(-12.)),
-        ])
+        .child(natsu_ui::cast(
+            px(RADIUS),
+            vec![
+                gpui::BoxShadow::new(px(0.), px(24.), black(if is_light() { 0.12 } else { 0.3 }))
+                    .blur_radius(px(48.))
+                    .spread_radius(px(-12.)),
+            ],
+        ))
         .child(surface(RADIUS))
         .text_color(content(1.))
 }

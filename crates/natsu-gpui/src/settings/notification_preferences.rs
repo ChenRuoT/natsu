@@ -924,11 +924,6 @@ impl SettingsView {
                         .aria_label(tr("Mute project notifications"))
                         .w(px(280.))
                         .p_3()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(content(0.15))
-                        .bg(pane_fill())
-                        .shadow_xl()
                         .child(
                             div()
                                 .mb_3()

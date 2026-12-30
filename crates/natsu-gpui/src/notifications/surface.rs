@@ -10,10 +10,9 @@ pub(crate) fn glass_frame() -> Div {
         .relative()
         .w(px(340.))
         .max_w_full()
-        .overflow_hidden()
         .rounded(px(12.))
         .text_color(content(1.))
-        .shadow_lg()
+        .child(natsu_ui::cast(px(12.), crate::popover::shadow()))
         .child(backdrop(12.))
 }
 

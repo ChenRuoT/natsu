@@ -44,10 +44,10 @@ pub(crate) fn adopt(p: &Preferences, inset: bool, cx: &mut App) {
     }
     keep(theme, cx);
     keep(Cover::new(p.overlay_opacity.min(100) as f32 / 100.), cx);
-    // Light themes paint what floats opaque, and so does a system without
-    // transparency effects.
+    // What floats is glass in every theme, unless the system has transparency
+    // effects off.
     keep(
-        if light || !glass_available() {
+        if !glass_available() {
             Material::Solid
         } else {
             Material::Frosted
