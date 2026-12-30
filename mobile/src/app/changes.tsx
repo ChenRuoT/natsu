@@ -1,4 +1,4 @@
-import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
+import { Redirect, router, Stack, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -46,7 +46,8 @@ function ProjectChanges({
   worktreePath?: string;
   harness?: string;
 }) {
-  const changes = useProjectChanges(project.id, true, worktreePath);
+  const focused = useIsFocused();
+  const changes = useProjectChanges(project.id, focused, worktreePath);
   const headerHeight = useHeaderHeight();
   const colors = useColors();
   const t = useT();
@@ -69,7 +70,7 @@ function ProjectChanges({
         <ChangesView
           projectId={project.id}
           worktreePath={worktreePath}
-          active
+          active={focused}
           files={changes.result?.files ?? []}
           loading={!changes.result && !changes.error}
           error={changes.error}

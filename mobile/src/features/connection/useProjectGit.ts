@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
-import { AppState } from "react-native";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { makeCommandId } from "./nativeLink";
 import { useConnection } from "./ConnectionProvider";
+import { createSharedPollingStore } from "./projectPollingStore";
 
 /** How the working copy's branch stands, for the commit sheet's actions. */
 export type GitStatus = {
@@ -27,8 +27,31 @@ export type GitAction =
   | { action: "sync" }
   | { action: "pr" };
 
-/** The last status read for each working copy, shown at once while it is read again. */
-const lastRead = new Map<string, GitStatus>();
+function sameGitStatus(before: GitStatus, next: GitStatus): boolean {
+  return (
+    before.branch === next.branch &&
+    before.files === next.files &&
+    before.remote === next.remote &&
+    before.upstream === next.upstream &&
+    before.defaultBranch === next.defaultBranch &&
+    before.ahead === next.ahead &&
+    before.behind === next.behind &&
+    before.aheadOfDefault === next.aheadOfDefault &&
+    before.canGenerate === next.canGenerate &&
+    before.pr?.number === next.pr?.number &&
+    before.pr?.url === next.pr?.url
+  );
+}
+
+const gitStore = createSharedPollingStore<GitStatus>({
+  intervalMs: 10_000,
+  isEqual: sameGitStatus,
+});
+
+/** Clears cached git status and active polling state (for tests). */
+export function resetProjectGitStore() {
+  gitStore.reset();
+}
 
 /**
  * The branch status behind the commit sheet, read while `enabled`, and a way to
@@ -43,49 +66,37 @@ export function useProjectGit(
   /** The composer's harness, which writes commit messages and pull requests. */
   harness?: string,
 ) {
-  const { command } = useConnection();
+  const { command, pairing } = useConnection();
   const scope = worktreePath ? { projectId, worktreePath } : { projectId };
-  const scopeKey = `${projectId}\n${worktreePath ?? ""}`;
-  const [status, setStatus] = useState<GitStatus | null>(() => lastRead.get(scopeKey) ?? null);
-  const [error, setError] = useState<string | null>(null);
-  const [nonce, setNonce] = useState(0);
-  const [shown, setShown] = useState(scopeKey);
-  if (shown !== scopeKey) {
-    setShown(scopeKey);
-    setStatus(lastRead.get(scopeKey) ?? null);
-    setError(null);
-  }
+  const scopeKey = `${pairing?.desktop.fingerprint ?? ""}\n${projectId}\n${worktreePath ?? ""}`;
+
+  const subscribe = useCallback(
+    (listener: () => void) => gitStore.subscribe(scopeKey, listener),
+    [scopeKey],
+  );
+  const getSnapshot = useCallback(
+    () => gitStore.getSnapshot(scopeKey),
+    [scopeKey],
+  );
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot);
+
+  const fetchGit = useCallback(
+    () =>
+      command<GitStatus>("project.git", {
+        projectId,
+        ...(worktreePath ? { worktreePath } : {}),
+      }),
+    [command, projectId, worktreePath],
+  );
 
   useEffect(() => {
     if (!enabled) return;
-    let disposed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      if (AppState.currentState === "active") {
-        try {
-          const value = await command<GitStatus>("project.git", {
-            projectId,
-            ...(worktreePath ? { worktreePath } : {}),
-          });
-          lastRead.set(`${projectId}\n${worktreePath ?? ""}`, value);
-          if (!disposed) {
-            setStatus(value);
-            setError(null);
-          }
-        } catch (reason) {
-          if (!disposed) setError(reason instanceof Error ? reason.message : String(reason));
-        }
-      }
-      if (!disposed) timer = setTimeout(() => void poll(), 10000);
-    };
-    void poll();
-    return () => {
-      disposed = true;
-      clearTimeout(timer);
-    };
-  }, [projectId, enabled, worktreePath, command, nonce]);
+    return gitStore.activate(scopeKey, fetchGit);
+  }, [scopeKey, enabled, fetchGit]);
 
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
+  const reload = useCallback(() => {
+    gitStore.reload(scopeKey, fetchGit);
+  }, [scopeKey, fetchGit]);
 
   const run = async (action: GitAction) => {
     const id = makeCommandId();
@@ -100,5 +111,5 @@ export function useProjectGit(
     }
   };
 
-  return { status, error, reload, run };
+  return { status: snapshot.data, error: snapshot.error, reload, run };
 }

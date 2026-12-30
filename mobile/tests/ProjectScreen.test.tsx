@@ -11,6 +11,7 @@ import { GlassBlurTarget } from "@/ui/LiquidView";
 const desktop = vi.hoisted(() => ({
   startSession: vi.fn(),
   sendMessage: vi.fn(),
+  useProjectChanges: vi.fn(),
   offline: false,
   page: "chat",
   focused: true,
@@ -151,10 +152,13 @@ vi.mock("@/features/connection/nativeLink", () => ({
   hasNativeTranscript: false,
 }));
 vi.mock("@/features/connection/useProjectChanges", () => ({
-  useProjectChanges: (_project: string, _enabled: boolean, path?: string) => ({
-    result: { branch: path ? desktop.existing.name : "main", files: [] },
-    error: null,
-  }),
+  useProjectChanges: (project: string, enabled: boolean, path?: string) => {
+    desktop.useProjectChanges(project, enabled, path);
+    return {
+      result: { branch: path ? desktop.existing.name : "main", files: [] },
+      error: null,
+    };
+  },
 }));
 vi.mock("@/features/connection/useProjectWorktrees", () => ({
   useProjectWorktrees: () => ({ worktrees: [desktop.existing], loaded: true }),
@@ -563,5 +567,32 @@ describe("new session composer workspace", () => {
       [],
     );
     expect(desktop.startSession).not.toHaveBeenCalled();
+  });
+
+  it("disables useProjectChanges polling when ProjectScreen loses route focus and re-enables on refocus", () => {
+    desktop.useProjectChanges.mockClear();
+    desktop.focused = true;
+    render("existing-session");
+    expect(desktop.useProjectChanges).toHaveBeenLastCalledWith(
+      project.id,
+      true,
+      undefined,
+    );
+
+    desktop.focused = false;
+    render("existing-session");
+    expect(desktop.useProjectChanges).toHaveBeenLastCalledWith(
+      project.id,
+      false,
+      undefined,
+    );
+
+    desktop.focused = true;
+    render("existing-session");
+    expect(desktop.useProjectChanges).toHaveBeenLastCalledWith(
+      project.id,
+      true,
+      undefined,
+    );
   });
 });
