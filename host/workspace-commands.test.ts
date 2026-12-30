@@ -15,16 +15,20 @@ import { afterEach, expect, it, vi } from "vitest";
 const probes = vi.hoisted(() => ({
   active: false,
   gitCalls: [] as string[][],
+  ghCalls: [] as string[][],
   readFiles: [] as string[],
+  ghStub: null as
+    | null
+    | ((args: string[]) => Promise<{ stdout: string; stderr: string }>),
 }));
 
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   const customSymbol = Symbol.for("nodejs.util.promisify.custom");
   const record = (file: unknown, args: unknown) => {
-    if (probes.active && file === "git" && Array.isArray(args)) {
-      probes.gitCalls.push(args.map(String));
-    }
+    if (!probes.active || !Array.isArray(args)) return;
+    if (file === "git") probes.gitCalls.push(args.map(String));
+    if (file === "gh") probes.ghCalls.push(args.map(String));
   };
   const custom = (
     actual.execFile as unknown as Record<
@@ -40,6 +44,9 @@ vi.mock("node:child_process", async (importOriginal) => {
     {
       [customSymbol]: (...args: unknown[]) => {
         record(args[0], args[1]);
+        if (args[0] === "gh" && probes.ghStub && Array.isArray(args[1])) {
+          return probes.ghStub(args[1].map(String));
+        }
         return custom(...args);
       },
     },
@@ -61,6 +68,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 import * as gitWorktrees from "./git-worktrees";
+import { hostOpenPr, invalidateHostPrCache } from "./pr-status";
 import { HostStore } from "./store";
 import * as workspace from "./workspace";
 import { WorkspaceCommands } from "./workspace-commands";
@@ -87,6 +95,10 @@ async function measure<T>(action: () => Promise<T>): Promise<{
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
+  probes.active = false;
+  probes.ghCalls = [];
+  probes.ghStub = null;
+  invalidateHostPrCache();
   vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 });
@@ -961,4 +973,86 @@ it("preserves exact error messages for all selected-path boundary and error case
       }),
     ).rejects.toThrow("Path is outside this machine’s projects");
   }
+});
+
+it("shares PR cache across git_pr_status and hostOpenPr, short-circuits default branch, and invalidates on git_pr_create", async () => {
+  const { commands, repo, home } = fixture();
+  const { cwd, git } = repo("pr-repo");
+  const remote = join(home, "pr-remote.git");
+  mkdirSync(remote, { recursive: true });
+  execFileSync("git", ["init", "--bare", "-q"], { cwd: remote });
+  git("remote", "add", "origin", remote);
+  git("push", "-qu", "origin", "main");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+
+  let prNumber = 101;
+  probes.ghStub = async (args) => {
+    if (args[0] === "pr" && args[1] === "create") {
+      prNumber = 102;
+      return {
+        stdout: "https://github.com/example/repo/pull/102\n",
+        stderr: "",
+      };
+    }
+    return {
+      stdout: JSON.stringify({
+        number: prNumber,
+        title: `PR #${prNumber}`,
+        url: `https://github.com/example/repo/pull/${prNumber}`,
+        state: "OPEN",
+      }),
+      stderr: "",
+    };
+  };
+
+  // On default branch (main): short-circuits with 0 gh calls.
+  probes.ghCalls = [];
+  probes.active = true;
+  expect(await commands.run("git_pr_status", { cwd })).toBeNull();
+  expect(probes.ghCalls).toHaveLength(0);
+
+  // Switch to feature branch: git_pr_status and hostOpenPr share 1 gh call (including concurrent calls).
+  git("checkout", "-qb", "feat/shared-pr");
+  const [desktopPr, mobilePr, desktopPrAgain] = await Promise.all([
+    commands.run("git_pr_status", { cwd }),
+    hostOpenPr(cwd, {
+      branch: "feat/shared-pr",
+      remote: "origin",
+      defaultBranch: "main",
+    }),
+    commands.run("git_pr_status", { cwd }),
+  ]);
+  expect(desktopPr).toEqual({
+    number: 101,
+    title: "PR #101",
+    url: "https://github.com/example/repo/pull/101",
+    state: "open",
+  });
+  expect(desktopPrAgain).toEqual(desktopPr);
+  expect(mobilePr).toEqual({
+    number: 101,
+    url: "https://github.com/example/repo/pull/101",
+  });
+  expect(probes.ghCalls).toHaveLength(1);
+
+  // git_pr_create invalidates the shared cache immediately.
+  const createdUrl = await commands.run("git_pr_create", {
+    cwd,
+    title: "New PR",
+    body: "Body",
+    base: "main",
+    head: "feat/shared-pr",
+  });
+  expect(createdUrl).toBe("https://github.com/example/repo/pull/102");
+
+  probes.ghCalls = [];
+  const refreshed = await commands.run("git_pr_status", { cwd });
+  probes.active = false;
+  expect(refreshed).toEqual({
+    number: 102,
+    title: "PR #102",
+    url: "https://github.com/example/repo/pull/102",
+    state: "open",
+  });
+  expect(probes.ghCalls).toHaveLength(1);
 });

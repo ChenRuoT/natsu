@@ -3,17 +3,64 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+
+const worktreeListProbe = vi.hoisted(() => ({
+  active: false,
+  listCalls: 0,
+}));
+
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  const customSymbol = Symbol.for("nodejs.util.promisify.custom");
+  const record = (file: unknown, args: unknown) => {
+    if (
+      worktreeListProbe.active &&
+      file === "git" &&
+      Array.isArray(args) &&
+      args[0] === "worktree" &&
+      args[1] === "list"
+    ) {
+      worktreeListProbe.listCalls++;
+    }
+  };
+  const custom = (
+    actual.execFile as unknown as Record<
+      symbol,
+      (...args: unknown[]) => unknown
+    >
+  )[customSymbol];
+  const execFile = Object.assign(
+    (...args: Parameters<typeof actual.execFile>) => {
+      record(args[0], args[1]);
+      return actual.execFile(...args);
+    },
+    {
+      [customSymbol]: (...args: unknown[]) => {
+        record(args[0], args[1]);
+        return custom(...args);
+      },
+    },
+  );
+  return { ...actual, execFile };
+});
+
 import { HostEngine } from "./engine";
 import {
   createHostWorktree,
   hostWorktrees,
+  invalidateHostWorktreeCache,
   renameHostWorktreeBranch,
   resolveHostWorktreeAsync,
+  WORKTREE_RESOLVE_TTL_MS,
 } from "./git-worktrees";
 import { HostStore } from "./store";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
+  worktreeListProbe.active = false;
+  worktreeListProbe.listCalls = 0;
+  invalidateHostWorktreeCache();
+  vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -218,4 +265,64 @@ it("creates registered host worktrees and binds new sessions to the selected che
   ).rejects.toThrow("already has a working copy");
   const existing = await createHostWorktree(cwd, "existing", "HEAD", true);
   expect(existing.branch).toBe("existing");
+});
+
+it("caches resolved linked worktrees within TTL, detects deleted directories, and invalidates on create", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "natsu-host-wt-cache-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd });
+  git("init", "-q");
+  git("checkout", "-q", "-b", "main");
+  writeFileSync(join(cwd, "file.txt"), "initial\n");
+  git("add", "file.txt");
+  git(
+    "-c",
+    "user.name=Test",
+    "-c",
+    "user.email=test@example.com",
+    "commit",
+    "-q",
+    "-m",
+    "initial",
+  );
+  const root = (await hostWorktrees(cwd)).defaultRoot;
+  cleanups.push(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  const tree = await createHostWorktree(cwd, "feature/cached", "HEAD", false);
+  worktreeListProbe.listCalls = 0;
+  worktreeListProbe.active = true;
+
+  // Cold cache: runs git worktree list once.
+  expect(await resolveHostWorktreeAsync(cwd, tree.path)).toBe(tree.path);
+  expect(worktreeListProbe.listCalls).toBe(1);
+
+  // Warm cache: 0 additional git worktree list calls.
+  expect(await resolveHostWorktreeAsync(cwd, tree.path)).toBe(tree.path);
+  expect(await resolveHostWorktreeAsync(cwd, tree.path)).toBe(tree.path);
+  expect(worktreeListProbe.listCalls).toBe(1);
+
+  // Creating another worktree invalidates the cache immediately.
+  const second = await createHostWorktree(cwd, "feature/second", "HEAD", false);
+  worktreeListProbe.listCalls = 0;
+  expect(await resolveHostWorktreeAsync(cwd, second.path)).toBe(second.path);
+  expect(worktreeListProbe.listCalls).toBe(1);
+  expect(await resolveHostWorktreeAsync(cwd, second.path)).toBe(second.path);
+  expect(worktreeListProbe.listCalls).toBe(1);
+
+  // After TTL expires, refreshes via git worktree list.
+  const baseNow = Date.now();
+  const nowSpy = vi
+    .spyOn(Date, "now")
+    .mockReturnValue(baseNow + WORKTREE_RESOLVE_TTL_MS + 1);
+  expect(await resolveHostWorktreeAsync(cwd, second.path)).toBe(second.path);
+  expect(worktreeListProbe.listCalls).toBe(2);
+  nowSpy.mockRestore();
+
+  // Removing a worktree directory is caught immediately even within TTL.
+  rmSync(tree.path, { recursive: true, force: true });
+  await expect(resolveHostWorktreeAsync(cwd, tree.path)).rejects.toThrow(
+    "Choose an available worktree",
+  );
 });

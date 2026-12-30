@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { access, mkdir, realpath, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
@@ -9,6 +9,62 @@ const options = (cwd: string) => ({
   timeout: 10_000,
   maxBuffer: 1024 * 1024,
 });
+
+export const WORKTREE_RESOLVE_TTL_MS = 20_000;
+export const MAX_WORKTREE_CACHE_ENTRIES = 256;
+
+type WorktreeCacheEntry = {
+  paths: Set<string>;
+  expiresAt: number;
+};
+
+const resolvedWorktreeCache = new Map<string, WorktreeCacheEntry>();
+
+function worktreePathKey(path: string): string {
+  const normalized = resolve(path);
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+function pruneWorktreeCache(now: number): void {
+  for (const [key, entry] of resolvedWorktreeCache) {
+    if (entry.expiresAt <= now) {
+      resolvedWorktreeCache.delete(key);
+    }
+  }
+  while (resolvedWorktreeCache.size >= MAX_WORKTREE_CACHE_ENTRIES) {
+    const oldest = resolvedWorktreeCache.keys().next().value;
+    if (oldest === undefined) break;
+    resolvedWorktreeCache.delete(oldest);
+  }
+}
+
+function cacheListedWorktrees(
+  projectCwd: string,
+  listed: HostWorktrees,
+  now = Date.now(),
+): void {
+  if (resolvedWorktreeCache.size >= MAX_WORKTREE_CACHE_ENTRIES) {
+    pruneWorktreeCache(now);
+  }
+  const paths = new Set<string>();
+  for (const tree of listed.worktrees) {
+    if (!tree.missing) {
+      paths.add(worktreePathKey(tree.path));
+    }
+  }
+  resolvedWorktreeCache.set(worktreePathKey(projectCwd), {
+    paths,
+    expiresAt: now + WORKTREE_RESOLVE_TTL_MS,
+  });
+}
+
+export function invalidateHostWorktreeCache(projectCwd?: string): void {
+  if (projectCwd === undefined) {
+    resolvedWorktreeCache.clear();
+    return;
+  }
+  resolvedWorktreeCache.delete(worktreePathKey(projectCwd));
+}
 
 async function resolveDirectory(path: string): Promise<string | null> {
   try {
@@ -72,9 +128,28 @@ export async function resolveHostWorktreeAsync(
     requested.length > 4096
   )
     throw new Error("Invalid working copy");
-  const actual = (await resolveDirectory(requested)) ?? requested;
+  const resolved = await resolveDirectory(requested);
+  const actual = resolved ?? requested;
   if (actual === projectCwd) return projectCwd;
+
+  const projectKey = worktreePathKey(projectCwd);
+  const now = Date.now();
+  const cached = resolvedWorktreeCache.get(projectKey);
+  if (resolved !== null && cached) {
+    if (cached.expiresAt > now) {
+      if (cached.paths.has(worktreePathKey(resolved))) {
+        return resolved;
+      }
+    } else {
+      resolvedWorktreeCache.delete(projectKey);
+    }
+  } else if (resolved === null && cached) {
+    // Directory no longer exists on disk; evict stale cache immediately.
+    resolvedWorktreeCache.delete(projectKey);
+  }
+
   const listed = await hostWorktrees(projectCwd);
+  cacheListedWorktrees(projectCwd, listed);
   if (!listed.worktrees.some((tree) => tree.path === actual && !tree.missing))
     throw new Error("Choose an available worktree of this project");
   return actual;
@@ -170,6 +245,7 @@ export async function createHostWorktree(
       ["worktree", "add", "--no-track", "-b", branch, "--", path, commit],
       options(cwd),
     );
+  invalidateHostWorktreeCache(cwd);
   const created = (await hostWorktrees(cwd)).worktrees.find(
     (tree) => tree.path === path,
   );
@@ -210,6 +286,7 @@ export async function renameHostWorktreeBranch(
     ["branch", "-m", expectedBranch, branch],
     options(tree.path),
   );
+  invalidateHostWorktreeCache(cwd);
   const renamed = (await hostWorktrees(cwd)).worktrees.find(
     (entry) => entry.path === path,
   );

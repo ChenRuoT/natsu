@@ -28,10 +28,10 @@ import {
   switchHostBranch,
 } from "./git-branches";
 import { hostWorktrees } from "./git-worktrees";
+import { hostPrStatus, invalidateHostPrCache } from "./pr-status";
 import type {
   FileMtime,
   FsEntry,
-  GitPr,
   ProjectFile,
 } from "./shared/platform/workspaceTypes";
 import type { HostStore } from "./store";
@@ -1045,8 +1045,13 @@ export class WorkspaceCommands {
   }
 
   private async gitSync(cwd: unknown) {
-    await this.gitCommand(cwd, ["pull", "--ff-only"]);
-    await this.gitAction(cwd, "push");
+    const root = await this.gitRoot(cwd);
+    try {
+      await this.gitCommand(root, ["pull", "--ff-only"]);
+      await this.gitAction(root, "push");
+    } finally {
+      invalidateHostPrCache(root);
+    }
   }
 
   private async ghCommand(cwd: unknown, args: string[]): Promise<string> {
@@ -1067,15 +1072,8 @@ export class WorkspaceCommands {
   }
 
   private async gitPrStatus(cwd: unknown) {
-    const output = await this.ghCommand(cwd, [
-      "pr",
-      "view",
-      "--json",
-      "number,title,url,state",
-    ]).catch(() => "");
-    if (!output) return null;
-    const pr = JSON.parse(output) as GitPr;
-    return { ...pr, state: pr.state.toLowerCase() };
+    const root = await this.gitRoot(cwd);
+    return hostPrStatus(root);
   }
 
   private async gitPrCreate(
@@ -1107,7 +1105,12 @@ export class WorkspaceCommands {
       (head as string).trim(),
     ];
     if (draft) args.push("--draft");
-    return this.ghCommand(cwd, args);
+    const root = await this.gitRoot(cwd);
+    try {
+      return await this.ghCommand(root, args);
+    } finally {
+      invalidateHostPrCache(root);
+    }
   }
 
   private gitSha(value: unknown): string {
