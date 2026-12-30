@@ -1501,9 +1501,7 @@ impl Shell {
             view.draft_hint = self.draft_sessions.contains(&id);
             view.set_app_environment(self.session_environment(id));
             view.set_project_appearance(appearance, cx);
-            view.transcript.update(cx, |transcript, cx| {
-                transcript.apply_preferences(&self.workspace.preferences, cx)
-            });
+            view.apply_preferences(&self.workspace.preferences, cx);
         });
         self.observations.push(cx.subscribe(
             &view,
