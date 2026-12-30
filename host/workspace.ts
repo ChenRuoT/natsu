@@ -1195,7 +1195,7 @@ export async function hostFileDiffVersions(
 export async function hostFileDiff(
   root: string,
   input: unknown,
-  staged: boolean,
+  staged?: boolean,
   /** Its entry from an index just read, to spare reading it again per file. */
   known?: GitChangedFile,
 ): Promise<GitFileDiff> {
@@ -1206,9 +1206,10 @@ export async function hostFileDiff(
       ? known
       : await hostGitFileStatus(root, relativePath);
   if (!file) throw new Error("File has no uncommitted changes");
+  const useStaged = staged ?? !file.unstaged;
   const [original, current] = await Promise.all([
-    gitBlob(root, `${staged ? "HEAD" : ""}:${relativePath}`),
-    staged
+    gitBlob(root, `${useStaged ? "HEAD" : ""}:${relativePath}`),
+    useStaged
       ? gitBlob(root, `:${relativePath}`)
       : readHostFile(root, relativePath).then(
           (text) => ({ text, binary: false, tooLarge: false }),

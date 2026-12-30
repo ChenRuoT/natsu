@@ -145,7 +145,18 @@ export function ChangesView({
   };
 
   const open = (file: ChangedFile) =>
-    router.push({ pathname: "/diff", params: { id: keepDiff(file) } });
+    router.push({
+      pathname: "/diff",
+      params: {
+        id: keepDiff(file),
+        projectId,
+        path: file.relative,
+        ...(worktreePath ? { worktreePath } : {}),
+        ...(file.staged !== undefined || file.unstaged !== undefined
+          ? { staged: file.staged && !file.unstaged ? "1" : "0" }
+          : {}),
+      },
+    });
 
   const list = (section: ChangedFile[]) =>
     section.map((file, index) => (
@@ -360,7 +371,8 @@ function FileChange({
   const partly = !!file.staged && !!file.unstaged;
   const diff = useDiffTheme();
   // As on desktop, a deleted file has no diff to open.
-  const openable = file.lines.length > 0;
+  const openable =
+    file.hasDiff ?? (file.lines ? file.lines.length > 0 : file.status !== "deleted");
 
   return (
     // Laid out like the SessionCard in the drawer.

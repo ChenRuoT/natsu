@@ -157,6 +157,8 @@ export const workspaceZh: Record<keyof typeof workspace, string> = {
   "changes.diffScreen.unwrapLines": "取消自动换行",
   "changes.diffScreen.wrapLines": "自动换行",
   "changes.diffScreen.unavailable": "此差异已不可用。请从更改页面重新打开。",
+  "changes.diffScreen.binary": "二进制文件，无法预览差异。",
+  "changes.diffScreen.tooLarge": "此差异过大，无法在此显示。",
   "workspace.connectScreen.cameraDenied": "请在手机设置中允许相机访问，或粘贴配对链接。",
   "workspace.connectScreen.title": "随时随地，\n继续编码。",
   "workspace.connectScreen.subtitle": "在桌面端将这台手机与 Natsu 配对，即可随时接续你的会话。",
