@@ -118,6 +118,7 @@ actions!(
         OpenProject,
         CloseTab,
         CloseAllTabs,
+        ReopenClosedTab,
         ArchiveSession,
         VisitBack,
         VisitForward,
@@ -756,6 +757,8 @@ pub(crate) struct Shell {
     project_anchor: AnchorSlot,
     sidebar_options_anchor: AnchorSlot,
     history: VisitHistory,
+    /// Bounded LIFO stack of recently closed title tabs for Cmd/Ctrl+Shift+T.
+    closed_tabs: Vec<title_tabs::ClosedTab>,
     /// User navigation invalidates pending requests that would otherwise
     /// focus a new session in a tab or project the user has already left.
     navigation_revision: u64,
@@ -1218,6 +1221,7 @@ impl Shell {
             project_anchor: AnchorSlot::default(),
             sidebar_options_anchor: AnchorSlot::default(),
             history: VisitHistory::default(),
+            closed_tabs: Vec::new(),
             navigation_revision: 0,
             pending_project_blanks: HashSet::new(),
             new_tab_task: None,
@@ -4604,6 +4608,10 @@ impl Shell {
             return;
         }
         self.navigation_revision += 1;
+        // An explicit open consumes the closed entry. The automatic blank
+        // selected after Close All must keep its place in the restore order.
+        self.closed_tabs
+            .retain(|entry| entry.tab != TitleTab::Session(id) && entry.focus != Some(id));
         self.replace_blank_pane(id, cx);
         self.activate_session(id, window, cx);
     }

@@ -87,6 +87,7 @@ pub(crate) fn install(prefs: &crate::settings::Preferences, cx: &mut App) {
             MenuItem::action(tr("Close Pane"), CloseTab),
             MenuItem::action(tr("Close Other Tabs"), CloseOtherTabs),
             MenuItem::action(tr("Close All Tabs"), CloseAllTabs),
+            MenuItem::action(tr("Reopen Closed Tab"), ReopenClosedTab),
             MenuItem::separator(),
             MenuItem::action(tr("Previous Tab"), PreviousTab),
             MenuItem::action(tr("Next Tab"), NextTab),

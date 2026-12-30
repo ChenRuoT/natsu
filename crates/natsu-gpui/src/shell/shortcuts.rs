@@ -152,6 +152,7 @@ pub(crate) fn bind_keys(cx: &mut App) {
         KeyBinding::new(&format!("{modifier}-,"), OpenSettings, context),
         KeyBinding::new(&format!("{modifier}-w"), CloseTab, context),
         KeyBinding::new(&format!("{modifier}-shift-w"), CloseAllTabs, context),
+        KeyBinding::new(&format!("{modifier}-shift-t"), ReopenClosedTab, context),
         KeyBinding::new(
             &format!("{modifier}-shift-a"),
             ArchiveSession,
@@ -357,6 +358,9 @@ impl Shell {
         }))
         .on_action(
             cx.listener(|this, _: &CloseOtherTabs, window, cx| this.close_other_tabs(window, cx)),
+        )
+        .on_action(
+            cx.listener(|this, _: &ReopenClosedTab, window, cx| this.reopen_closed_tab(window, cx)),
         )
         .on_action(cx.listener(|this, action: &ActivateTab, window, cx| {
             this.activate_tab(action.0, window, cx)
