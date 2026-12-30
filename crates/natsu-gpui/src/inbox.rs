@@ -9,6 +9,16 @@ mod ui;
 pub(crate) use avatar::image as avatar_image;
 pub(crate) use ui::relative_time;
 
+#[cfg(feature = "bench-harness")]
+pub(crate) fn bench_prepare_session_index(sessions: &[Session]) -> usize {
+    let index = index::SessionIndex::build(sessions);
+    std::hint::black_box(index);
+    sessions
+        .iter()
+        .filter(|session| session.work_item.is_some())
+        .count()
+}
+
 fn is_http_url(url: &str) -> bool {
     let url = url.trim();
     ["https://", "http://"].iter().any(|scheme| {

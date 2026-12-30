@@ -22,6 +22,7 @@ pub(crate) enum Command {
     Terminal,
     Layout,
     WorkspaceStyle,
+    FocusMainContent,
     Plan,
     Operator,
     Orchestrator,
@@ -30,6 +31,11 @@ pub(crate) const LAYOUT_SHORTCUT: &str = if cfg!(target_os = "macos") {
     "⌘⇧L"
 } else {
     "Ctrl+Shift+L"
+};
+pub(crate) const FOCUS_MAIN_SHORTCUT: &str = if cfg!(target_os = "macos") {
+    "⌘⌥M"
+} else {
+    "Ctrl+Alt+M"
 };
 
 pub(crate) fn layout_target(classic: bool) -> &'static str {
@@ -53,6 +59,11 @@ const COMMANDS: &[(Command, &str, &str)] = &[
         Command::WorkspaceStyle,
         "Switch rounded or boxy workspace",
         "⌘⌥L",
+    ),
+    (
+        Command::FocusMainContent,
+        "Focus main content",
+        FOCUS_MAIN_SHORTCUT,
     ),
     (Command::Plan, "Toggle Plan mode", ""),
     (Command::Operator, "Toggle Operator", ""),

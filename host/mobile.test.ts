@@ -906,6 +906,52 @@ describe("continuing work from a directly paired phone", () => {
       "cfg1",
     );
   });
+
+  it("calls the underlying models(projectId) only once per models.list request even with failing providers", async () => {
+    const context = await setup();
+    const models = vi.fn(async () => ({
+      models: {
+        codex: [
+          {
+            id: "codex:gpt-test",
+            harness: "codex" as const,
+            name: "GPT Test",
+            settings: [],
+          },
+        ],
+      },
+      errors: {
+        claude: "Login required",
+      },
+    }));
+    context.mobile.bind({
+      engine: context.engine,
+      providers: ["codex", "claude"],
+      models,
+    });
+    const paired = await pair(context.mobile);
+    const sheet = (await context.mobile.request(paired.peer, {
+      version: 1,
+      id: "models.list",
+      method: "models.list",
+      params: { projectId: context.project.id },
+    })) as {
+      harnesses: Array<{ id: string }>;
+      models: Array<{ id: string }>;
+      current: { harness: string; model: string };
+    };
+    expect(models).toHaveBeenCalledTimes(1);
+    expect(models).toHaveBeenCalledWith(context.project.id);
+    expect(sheet.harnesses.map((entry) => entry.id)).toEqual([
+      "codex",
+      "claude",
+    ]);
+    expect(sheet.models.map((entry) => entry.id)).toEqual(["codex:gpt-test"]);
+    expect(sheet.current).toMatchObject({
+      harness: "codex",
+      model: "codex:test",
+    });
+  });
 });
 
 describe("a project's pages from a directly paired phone", () => {

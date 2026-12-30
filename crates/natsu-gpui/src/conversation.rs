@@ -4038,6 +4038,7 @@ impl Conversation {
             face,
             crate::send_morph::expanded_width(face.label, window),
             !cx.reduce_motion(),
+            std::time::Instant::now(),
         );
         if frame.moving {
             window.request_animation_frame();

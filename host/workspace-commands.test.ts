@@ -727,3 +727,238 @@ it("reports a repository Git cannot read instead of an empty history or a missin
       "bad config",
     );
 });
+
+it("deduplicates parent-directory git probes in git_locate_files and batches git_staged_context / git_commit for 100 files", async () => {
+  const { commands, repo } = fixture();
+  const { cwd, git, write } = repo("batch");
+
+  // Create 100 files across 4 subdirectories (25 each): 80 modified, 10 new, 10 deleted.
+  const dirs = ["d0", "d1", "d2", "d3"];
+  for (const dir of dirs) mkdirSync(join(cwd, dir), { recursive: true });
+  const relativePaths: string[] = [];
+  for (let i = 0; i < 100; i++) {
+    const dir = dirs[i % dirs.length];
+    const rel = `${dir}/file-${String(i).padStart(3, "0")}.txt`;
+    relativePaths.push(rel);
+    if (i < 90) write(rel, `initial-${i}\n`);
+  }
+  git("add", ".");
+  git("commit", "-q", "-m", "Seed 90 files");
+
+  for (let i = 0; i < 80; i++) write(relativePaths[i], `updated-${i}\n`);
+  for (let i = 80; i < 90; i++) rmSync(join(cwd, relativePaths[i]));
+  for (let i = 90; i < 100; i++) write(relativePaths[i], `added-${i}\n`);
+
+  // Warm roots cache so worktree discovery is excluded from per-request git counts.
+  await commands.run("git_diff_stats", { cwd });
+
+  // 1. git_locate_files across 4 directories (100 files): exactly 4 rev-parse calls, exact order.
+  const absPaths = relativePaths.map((rel) => join(cwd, rel));
+  const locateMulti = await measure(() =>
+    commands.run("git_locate_files", { paths: absPaths }),
+  );
+  expect(locateMulti.result).toEqual(
+    relativePaths.map((rel) => ({ root: apiRoot(cwd), relative: rel })),
+  );
+  const revParseMulti = locateMulti.gitCalls.filter((args) =>
+    args.includes("rev-parse"),
+  );
+  expect(revParseMulti).toHaveLength(4);
+
+  // 2. git_locate_files within a single directory (25 files): exactly 1 rev-parse call.
+  const singleDirAbs = relativePaths
+    .filter((rel) => rel.startsWith("d0/"))
+    .map((rel) => join(cwd, rel));
+  const locateSingle = await measure(() =>
+    commands.run("git_locate_files", { paths: singleDirAbs }),
+  );
+  expect(
+    locateSingle.gitCalls.filter((args) => args.includes("rev-parse")),
+  ).toHaveLength(1);
+
+  // 3. git_staged_context for 100 files: 4 rev-parse + 1 ls-files + 1 cat-file --batch-check.
+  const stagedRun = await measure(() =>
+    commands.run("git_staged_context", { cwd, paths: relativePaths }),
+  );
+  const context = stagedRun.result as { summary: string; patch: string };
+  expect(context.patch).toContain("+updated-0");
+  expect(context.patch).toContain("+added-99");
+  expect(context.patch).toContain("deleted file mode");
+
+  const validationRevParse = stagedRun.gitCalls.filter(
+    (args) => args.includes("rev-parse") && args.includes("--show-toplevel"),
+  );
+  const lsFilesCalls = stagedRun.gitCalls.filter((args) =>
+    args.includes("ls-files"),
+  );
+  const catFileCalls = stagedRun.gitCalls.filter((args) =>
+    args.includes("cat-file"),
+  );
+  expect(validationRevParse).toHaveLength(4);
+  expect(lsFilesCalls).toHaveLength(1);
+  expect(catFileCalls).toHaveLength(1);
+  expect(catFileCalls[0]).toContain("--batch-check=%(objecttype)");
+  expect(
+    validationRevParse.length + lsFilesCalls.length + catFileCalls.length,
+  ).toBe(6);
+
+  // 4. git_commit for 100 files: uses batched validation and commits all 100 paths.
+  const commitRun = await measure(() =>
+    commands.run("git_commit", {
+      cwd,
+      message: "Batch 100 files",
+      paths: relativePaths,
+    }),
+  );
+  expect(
+    commitRun.gitCalls.filter(
+      (args) => args.includes("rev-parse") && args.includes("--show-toplevel"),
+    ),
+  ).toHaveLength(4);
+  expect(
+    commitRun.gitCalls.filter((args) => args.includes("ls-files")),
+  ).toHaveLength(1);
+  expect(
+    commitRun.gitCalls.filter((args) => args.includes("cat-file")),
+  ).toHaveLength(1);
+  expect(git("show", "HEAD:d0/file-000.txt")).toBe("updated-0");
+  expect(git("show", "HEAD:d3/file-099.txt")).toBe("added-99");
+  expect(() => git("show", "HEAD:d0/file-080.txt")).toThrow();
+});
+
+it("chunks git ls-files when more than 256 paths are selected", async () => {
+  const { commands, repo } = fixture();
+  const { cwd, write } = repo("chunked");
+  const paths: string[] = [];
+  for (let i = 0; i < 270; i++) {
+    const name = `f-${String(i).padStart(3, "0")}.txt`;
+    write(name, `v-${i}\n`);
+    paths.push(name);
+  }
+  await commands.run("git_diff_stats", { cwd });
+
+  const run = await measure(() =>
+    commands.run("git_staged_context", { cwd, paths }),
+  );
+  const lsCalls = run.gitCalls.filter((args) => args.includes("ls-files"));
+  const catCalls = run.gitCalls.filter((args) => args.includes("cat-file"));
+  const revParseCalls = run.gitCalls.filter(
+    (args) => args.includes("rev-parse") && args.includes("--show-toplevel"),
+  );
+  expect(revParseCalls).toHaveLength(1);
+  expect(lsCalls).toHaveLength(2);
+  expect(catCalls).toHaveLength(1);
+});
+
+it("preserves exact error messages for all selected-path boundary and error cases", async () => {
+  const { home, commands, repo } = fixture();
+  const { cwd, git, write } = repo("edges");
+  repo("edges/nested");
+
+  // Existing disk directory
+  mkdirSync(join(cwd, "existing-dir"));
+  write("existing-dir/a.txt", "a\n");
+
+  // Deleted directory whose child is still in index
+  mkdirSync(join(cwd, "indexed-dir"));
+  write("indexed-dir/child.txt", "c\n");
+  git("add", "indexed-dir/child.txt");
+  rmSync(join(cwd, "indexed-dir"), { recursive: true });
+
+  // Deleted directory removed from index (git rm -r) but still a tree in HEAD
+  mkdirSync(join(cwd, "head-tree-dir"));
+  write("head-tree-dir/leaf.txt", "leaf\n");
+  git("add", "head-tree-dir/leaf.txt");
+
+  // File with spaces and special characters
+  write("space name (1).txt", "spaces\n");
+  git("add", "space name (1).txt");
+  git("commit", "-q", "-m", "Add head-tree-dir and spaced file");
+
+  // Remove head-tree-dir from both working tree and index, leaving it only as a tree in HEAD.
+  git("rm", "-rq", "head-tree-dir");
+  write("space name (1).txt", "spaces updated\n");
+
+  const validContext = (await commands.run("git_staged_context", {
+    cwd,
+    paths: ["space name (1).txt", "space name (1).txt"],
+  })) as { patch: string };
+  expect(validContext.patch).toContain("+spaces updated");
+
+  // Exact error messages
+  await expect(
+    commands.run("git_staged_context", { cwd, paths: [] }),
+  ).rejects.toThrow("Select at least one file");
+
+  await expect(
+    commands.run("git_staged_context", { cwd, paths: ["../escape"] }),
+  ).rejects.toThrow("Invalid selected file path");
+
+  await expect(
+    commands.run("git_staged_context", { cwd, paths: ["existing-dir"] }),
+  ).rejects.toThrow("Select files rather than directories");
+
+  await expect(
+    commands.run("git_staged_context", { cwd, paths: ["indexed-dir"] }),
+  ).rejects.toThrow("Select files rather than directories");
+
+  await expect(
+    commands.run("git_staged_context", { cwd, paths: ["head-tree-dir"] }),
+  ).rejects.toThrow("Select files rather than directories");
+
+  await expect(
+    commands.run("git_staged_context", {
+      cwd,
+      paths: ["nested/chosen.txt"],
+    }),
+  ).rejects.toThrow("Selected files must belong to this repository");
+
+  await expect(
+    commands.run("git_staged_context", { cwd, paths: ["does-not-exist.txt"] }),
+  ).rejects.toThrow("Selected file does not exist in this repository");
+
+  // Empty repository (no HEAD): untracked file succeeds, missing file fails.
+  const empty = repo("empty-repo", false);
+  empty.write("fresh.txt", "fresh\n");
+  const emptyContext = (await commands.run("git_staged_context", {
+    cwd: empty.cwd,
+    paths: ["fresh.txt"],
+  })) as { patch: string };
+  expect(emptyContext.patch).toContain("+fresh");
+  await expect(
+    commands.run("git_staged_context", {
+      cwd: empty.cwd,
+      paths: ["no-such-file.txt"],
+    }),
+  ).rejects.toThrow("Selected file does not exist in this repository");
+
+  // Request-scoped cache isolation: initializing a nested git repo between requests is detected immediately.
+  const sub = join(cwd, "dynamic-sub");
+  mkdirSync(sub, { recursive: true });
+  write("dynamic-sub/item.txt", "before\n");
+  expect(
+    await commands.run("git_locate_files", {
+      paths: [join(sub, "item.txt")],
+    }),
+  ).toEqual([{ root: apiRoot(cwd), relative: "dynamic-sub/item.txt" }]);
+
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: sub });
+  await expect(
+    commands.run("git_staged_context", {
+      cwd,
+      paths: ["dynamic-sub/item.txt"],
+    }),
+  ).rejects.toThrow("Selected files must belong to this repository");
+
+  // Out-of-bounds symlink directory (non-Windows).
+  if (process.platform !== "win32") {
+    writeFileSync(join(home, "outside-secret.txt"), "secret\n");
+    symlinkSync(home, join(cwd, "escape-dir"));
+    await expect(
+      commands.run("git_staged_context", {
+        cwd,
+        paths: ["escape-dir/outside-secret.txt"],
+      }),
+    ).rejects.toThrow("Path is outside this machine’s projects");
+  }
+});

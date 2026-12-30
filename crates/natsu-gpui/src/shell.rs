@@ -130,6 +130,9 @@ actions!(
         SearchFiles,
         FocusNext,
         FocusPrevious,
+        FocusNextRegion,
+        FocusPreviousRegion,
+        FocusMainContent,
         CloseOtherTabs,
         PreviousSession,
         NextSession,
@@ -168,6 +171,15 @@ actions!(
         About
     ]
 );
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorkspaceRegion {
+    ProjectRail,
+    Sidebar,
+    Main,
+    RightPanel,
+    TerminalDock,
+}
 
 #[derive(Clone, Copy)]
 enum ChromeKind {
@@ -703,7 +715,9 @@ pub(crate) struct Shell {
     order: Vec<i64>,
     pub(crate) workspace: Workspace,
     focus: FocusHandle,
+    project_rail_focus: FocusHandle,
     sidebar_focus: FocusHandle,
+    main_focus: FocusHandle,
     query: String,
     sidebar_hover: Option<&'static str>,
     tab_hover: Option<i64>,
@@ -1172,7 +1186,9 @@ impl Shell {
             order: Vec::new(),
             workspace,
             focus: cx.focus_handle(),
+            project_rail_focus: cx.focus_handle(),
             sidebar_focus: cx.focus_handle(),
+            main_focus: cx.focus_handle(),
             query: String::new(),
             sidebar_hover: None,
             tab_hover: None,
@@ -4749,6 +4765,129 @@ impl Shell {
             self.focus_active(window, cx);
         }
     }
+    fn visible_regions(&self, cx: &App) -> Vec<WorkspaceRegion> {
+        let mut regions = Vec::with_capacity(5);
+        if self.workspace.classic_layout {
+            regions.push(WorkspaceRegion::ProjectRail);
+        }
+        let sidebar_visible = if self.workspace.classic_layout {
+            self.session_sidebar_available(cx) && self.workspace.sidebar_visible
+        } else if self.settings.is_some() {
+            self.settings_nav_visible
+        } else {
+            self.workspace.sidebar_visible
+        };
+        if sidebar_visible {
+            regions.push(WorkspaceRegion::Sidebar);
+        }
+        regions.push(WorkspaceRegion::Main);
+        if self.workspace.right_panel_open
+            && self.right_panel_shown(cx)
+            && (self.mono_active(cx) || self.right_panel.is_some())
+        {
+            regions.push(WorkspaceRegion::RightPanel);
+        }
+        if !self.terminal_in_panel(cx)
+            && !self.terminal_footer_hidden(cx)
+            && self
+                .workspace
+                .docks
+                .get(&self.workspace.project)
+                .is_some_and(|dock| dock.open)
+        {
+            regions.push(WorkspaceRegion::TerminalDock);
+        }
+        regions
+    }
+    fn current_region(&self, window: &Window, cx: &App) -> Option<WorkspaceRegion> {
+        if self.workspace.classic_layout && self.project_rail_focus.contains_focused(window, cx) {
+            return Some(WorkspaceRegion::ProjectRail);
+        }
+        if self.sidebar_focus.contains_focused(window, cx) {
+            return Some(WorkspaceRegion::Sidebar);
+        }
+        let right_panel_focused = if self.mono_active(cx) {
+            self.monos.as_ref().is_some_and(|m| {
+                m.read(cx)
+                    .details
+                    .focus_handle(cx)
+                    .contains_focused(window, cx)
+            })
+        } else {
+            self.right_panel.as_ref().is_some_and(|panel| {
+                panel.focus_handle(cx).contains_focused(window, cx)
+                    || (self.terminal_in_panel(cx)
+                        && panel.read(cx).tab() == crate::right_panel::RightTab::Terminal
+                        && self.dock_focused(window, cx).is_some())
+            })
+        };
+        if self.workspace.right_panel_open && self.right_panel_shown(cx) && right_panel_focused {
+            return Some(WorkspaceRegion::RightPanel);
+        }
+        if !self.terminal_in_panel(cx) && self.dock_focused(window, cx).is_some() {
+            return Some(WorkspaceRegion::TerminalDock);
+        }
+        if self.main_focus.contains_focused(window, cx) {
+            return Some(WorkspaceRegion::Main);
+        }
+        None
+    }
+    fn focus_region(
+        &mut self,
+        region: WorkspaceRegion,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match region {
+            WorkspaceRegion::ProjectRail => window.focus(&self.project_rail_focus, cx),
+            WorkspaceRegion::Sidebar => window.focus(&self.sidebar_focus, cx),
+            WorkspaceRegion::Main => self.focus_main_content(window, cx),
+            WorkspaceRegion::RightPanel => {
+                if self.mono_active(cx) {
+                    if let Some(monos) = &self.monos {
+                        let focus = monos.read(cx).details.focus_handle(cx);
+                        window.focus(&focus, cx);
+                    }
+                } else if let Some(panel) = self.right_panel.clone() {
+                    if self.terminal_in_panel(cx)
+                        && panel.read(cx).tab() == crate::right_panel::RightTab::Terminal
+                    {
+                        let project = self.workspace.project.clone();
+                        self.ensure_terminals(&project, cx);
+                        self.focus_terminal(window, cx);
+                    } else {
+                        panel.update(cx, |p, cx| p.focus_pane(window, cx));
+                    }
+                }
+            }
+            WorkspaceRegion::TerminalDock => {
+                let project = self.workspace.project.clone();
+                self.ensure_terminals(&project, cx);
+                self.focus_terminal(window, cx);
+            }
+        }
+    }
+    fn cycle_region(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let regions = self.visible_regions(cx);
+        if regions.is_empty() {
+            return;
+        }
+        let current = self
+            .current_region(window, cx)
+            .and_then(|region| regions.iter().position(|r| *r == region));
+        let next = match current {
+            Some(index) => (index as isize + step).rem_euclid(regions.len() as isize) as usize,
+            None if step < 0 => regions.len() - 1,
+            None => 0,
+        };
+        self.focus_region(regions[next], window, cx);
+    }
+    fn focus_main_content(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_workspace(window, cx);
+        if self.focus.is_focused(window) {
+            window.focus(&self.main_focus, cx);
+        }
+    }
     fn toggle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_preview(cx);
         if self.workspace.sidebar_visible && self.sidebar_focus.contains_focused(window, cx) {
@@ -7310,7 +7449,7 @@ impl Shell {
             let search = settings.update(cx, |v, cx| v.search_field(true, cx));
             let select = cx.weak_entity();
             let back = select.clone();
-            return crate::settings::nav(
+            let nav = crate::settings::nav(
                 section,
                 search,
                 move |section, _, cx| {
@@ -7320,6 +7459,16 @@ impl Shell {
                     let _ = back.update(cx, |this, cx| this.close_settings(window, cx));
                 },
             );
+            return if self.workspace.classic_layout {
+                nav
+            } else {
+                div()
+                    .id("settings-sidebar")
+                    .track_focus(&self.sidebar_focus)
+                    .size_full()
+                    .child(nav)
+                    .into_any_element()
+            };
         }
         if self.workspace.classic_layout {
             return self.classic_sidebar(cx);
@@ -7329,6 +7478,8 @@ impl Shell {
         div()
             .id("natsu-sidebar")
             .debug_selector(|| "sidebar-content".into())
+            .role(Role::Navigation)
+            .aria_label(tr("Sessions"))
             .track_focus(&self.sidebar_focus)
             .key_context("SessionSidebar")
             .on_action(
@@ -9393,8 +9544,6 @@ impl Render for Shell {
         div()
             .id("natsu-workspace")
             .relative()
-            .role(Role::Application)
-            .aria_label("Natsu")
             .key_context("Workspace")
             .track_focus(&self.focus)
             .capture_key_up(cx.listener(|this, _, _, _| this.archive_shortcut_held = false))
@@ -13670,7 +13819,6 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
     #[gpui::test]
     fn title_particle_frames_only_invalidate_the_sidebar(cx: &mut TestAppContext) {
         let (window, _, id) = window(cx);
@@ -13687,6 +13835,29 @@ mod tests {
             .unwrap();
         cx.run_until_parked();
         cx.refresh().unwrap();
+        // Let every animation from opening the window and the first title
+        // finish, so only the second title asks for frames below. Titles
+        // follow the test clock; anything else runs on real time.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let callbacks = cx
+                .update_window(window.into(), |_, window, cx| {
+                    let callbacks = window.simulate_next_frame(cx);
+                    window.draw(cx).clear(cx);
+                    callbacks
+                })
+                .unwrap();
+            cx.run_until_parked();
+            if callbacks == 0 {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the window still requests frames 20 s after opening"
+            );
+        }
         window
             .update(cx, |shell, _, cx| {
                 shell.sessions[&id].update(cx, |session, cx| {
@@ -13729,11 +13900,19 @@ mod tests {
             .unwrap();
             cx.run_until_parked();
         }
-        assert!(sidebar.read_with(cx, |view, _| view.renders) > before.0);
-        assert_eq!(tabs.read_with(cx, |view, _| view.renders), before.1);
+        assert!(
+            sidebar.read_with(cx, |view, _| view.renders) > before.0,
+            "title frames must redraw the sidebar"
+        );
+        assert_eq!(
+            tabs.read_with(cx, |view, _| view.renders),
+            before.1,
+            "title frames must reuse the tabs"
+        );
         assert_eq!(
             transcript.read_with(cx, |view, _| view.render_passes),
-            before.2
+            before.2,
+            "title frames must reuse the transcript"
         );
     }
 }

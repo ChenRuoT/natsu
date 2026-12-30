@@ -1,0 +1,98 @@
+name: Bench
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'crates/natsu-core/**'
+      - 'crates/natsu-gpui/**'
+      - 'crates/mobile-link/**'
+      - 'vendor/gpui-pre*/**'
+      - 'rust-toolchain.toml'
+      - '.github/actions/setup-rust/**'
+      - '.github/workflows/bench.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bench:
+    name: Headless Benchmarks (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+      - id: rust-cache
+        uses: Swatinem/rust-cache@v2
+        env:
+          VENDOR_GPUI_HASH: ${{ hashFiles('vendor/gpui-pre*/**') }}
+        with:
+          workspaces: crates/natsu-gpui
+          key: native-bench-linux-v1
+          env-vars: VENDOR_GPUI_HASH
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Normalize vendor gpui-pre timestamps
+        env:
+          VENDOR_GPUI_HASH: ${{ hashFiles('vendor/gpui-pre*/**') }}
+        run: node scripts/normalize-vendor-mtime.mjs --mode ${{ steps.rust-cache.outputs.cache-hit == 'true' && 'normalize' || 'touch' }}
+      - name: Install Linux GUI dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libdbus-1-dev pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libx11-xcb-dev libxcb1-dev libxcb-xkb-dev libvulkan-dev libasound2-dev libfontconfig-dev libfreetype-dev libssl-dev xvfb
+      - name: Build release benchmark harness
+        run: cargo build --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --release --features bench-harness
+      - name: Run headless benchmarks
+        run: xvfb-run -a crates/natsu-gpui/target/release/natsu-gpui bench --output bench-results.json
+      - name: Print benchmark results JSON
+        run: cat bench-results.json
+      - name: Write benchmark step summary
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const data = JSON.parse(fs.readFileSync("bench-results.json", "utf8"));
+            const b = data.benchmarks;
+            const rows = [
+              ["desktop_startup_1000_sessions_ms", b.desktop_startup_1000_sessions_ms],
+              ["git_status_diff_load_ms", b.git_status_diff_load_ms],
+              ["streaming_render_frame_ms", b.streaming_render_frame_ms],
+            ];
+            const lines = [
+              "## Headless Performance Benchmarks",
+              "",
+              `- **Commit**: \`${data.metadata.commit_sha}\``,
+              `- **Platform**: \`${data.metadata.os}/${data.metadata.arch}\``,
+              `- **Timestamp**: \`${data.metadata.timestamp}\``,
+              "",
+              "| Metric | p50 (ms) | p95 (ms) | min (ms) | max (ms) | Samples |",
+              "|---|---:|---:|---:|---:|---:|",
+              ...rows.map(([name, s]) => `| \`${name}\` | ${s.p50_ms.toFixed(3)} | ${s.p95_ms.toFixed(3)} | ${s.min_ms.toFixed(3)} | ${s.max_ms.toFixed(3)} | ${s.samples.length} |`),
+              "",
+              "### Key Metrics (JSON)",
+              "```json",
+              JSON.stringify({
+                desktop_startup_1000_sessions_ms: data.desktop_startup_1000_sessions_ms,
+                git_status_diff_load_ms: data.git_status_diff_load_ms,
+                streaming_render_frame_ms: data.streaming_render_frame_ms,
+              }, null, 2),
+              "```",
+              "",
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n"));
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: bench-results.json
+          if-no-files-found: error

@@ -134,8 +134,6 @@ impl Shell {
         let root = div()
             .id("natsu-first-launch")
             .relative()
-            .role(Role::Application)
-            .aria_label("Natsu")
             .size_full()
             .bg(shell_fill())
             .text_color(content(1.))
