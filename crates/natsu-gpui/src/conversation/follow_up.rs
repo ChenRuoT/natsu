@@ -99,6 +99,7 @@ impl Conversation {
                     }
                     Err(error) if this.follow_ups.state.revision == revision => {
                         this.follow_ups.state.paused = true;
+                        this.follow_ups.requested = None;
                         this.status =
                             tr_fmt("Could not save messages: {error}", &[("error", &error)]);
                         if let Some(head) = this.follow_ups.state.messages.first_mut() {
@@ -304,10 +305,11 @@ impl Conversation {
                 self.follow_ups.requested = None;
             }
             self.save_follow_ups(cx);
+            cx.emit(SessionChanged);
         }
     }
     pub(super) fn pump_follow_ups(&mut self, cx: &mut Context<Self>) {
-        if self.editing_last_turn.pending() || self.stopping {
+        if self.workspace_waiting() || self.editing_last_turn.pending() || self.stopping {
             return;
         }
         if !self.history_ready() {
@@ -354,7 +356,7 @@ impl Conversation {
             let requested = self.follow_ups.requested.as_deref() == Some(message.id.as_str());
             if self.settings.pending_provider_switch.is_some() {
                 if requested {
-                    self.stop(cx);
+                    self.stop(natsu_core::agent::StopReason::ProviderSwitch, cx);
                     self.follow_ups.requested = Some(message.id.clone());
                     self.follow_ups.continuations.push_back(message.id);
                 }
@@ -435,6 +437,9 @@ impl Conversation {
         ) = previous;
     }
     fn resume_queue(&mut self, cx: &mut Context<Self>) {
+        if self.workspace_waiting() {
+            return;
+        }
         if self.stopping {
             self.defer_history_action(|this, cx| this.resume_queue(cx), cx);
             return;
@@ -537,7 +542,20 @@ impl Conversation {
             .messages
             .iter()
             .any(|m| m.error.is_some());
+        let destination = self
+            .workspace_intent
+            .as_ref()
+            .filter(|i| i.status == "authorized")
+            .and_then(|i| i.destination());
+        let label = if let Some(path) = destination {
+            tr_fmt("Queued after successful move to {path}", &[("path", &path)])
+        } else if self.workspace_waiting() {
+            tr("Queue held for workspace decision").to_owned()
+        } else {
+            tr_fmt("Queued in {path}", &[("path", &self.execution_cwd())])
+        };
         let card = composer_shelf::card("message-queue-card", self.classic_layout)
+            .child(div().px_2().text_size(px(11.)).child(label))
             .when(self.follow_ups.state.paused && !self.follow_ups.resuming, |d| d.child(
                 div().h(px(28.)).flex().items_center().gap_2().border_b_1().border_color(content(0.1))
                     .child(icon("queue-pause", 14.))
@@ -868,7 +886,7 @@ mod tests {
                 view.input
                     .update(cx, |input, cx| input.set_text("keep this".into(), cx));
                 view.send(cx);
-                view.stop(cx);
+                view.stop(natsu_core::agent::StopReason::Composer, cx);
                 assert!(view.stopping);
                 assert!(view.follow_ups.state.paused);
                 assert!(!view.follow_ups.ready);
@@ -1101,6 +1119,74 @@ mod tests {
     #[gpui::test]
     fn cmd_enter_cannot_steer_a_mode_turn(cx: &mut TestAppContext) {
         assert!(!alternate_send(cx, "queue", "/plan sketch it first"));
+    }
+
+    #[gpui::test]
+    fn cmd_enter_preference_uses_enter_for_newline_and_shift_cmd_enter_to_invert_follow_up(
+        cx: &mut TestAppContext,
+    ) {
+        let modifier = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        for (follow_up, default_steer, inverted_steer) in
+            [("steer", true, false), ("queue", false, true)]
+        {
+            let window = conversation(cx);
+            let prefs = crate::settings::Preferences {
+                follow_up: follow_up.into(),
+                composer_send_shortcut: "cmd_enter".into(),
+                ..Default::default()
+            };
+            cx.update(|cx| cx.set_global(prefs.clone()));
+            window
+                .update(cx, |view, window, cx| {
+                    view.apply_preferences(&prefs, cx);
+                    assert!(view.input.read(cx).secondary_submit());
+                    view.busy = true;
+                    view.input
+                        .update(cx, |input, cx| input.set_text("line one".into(), cx));
+                    window.focus(&view.input.focus_handle(cx), cx);
+                })
+                .unwrap();
+            cx.run_until_parked();
+
+            // Enter inserts a newline instead of sending.
+            cx.simulate_keystrokes(window.into(), "enter");
+            cx.run_until_parked();
+            window
+                .update(cx, |view, _, cx| {
+                    assert_eq!(view.input.read(cx).content.as_ref(), "line one\n");
+                    assert!(view.follow_ups.state.messages.is_empty());
+                })
+                .unwrap();
+
+            // Cmd/Ctrl+Enter sends with the default follow-up behavior.
+            cx.simulate_keystrokes(window.into(), &format!("{modifier}-enter"));
+            cx.run_until_parked();
+            window
+                .update(cx, |view, _, cx| {
+                    assert!(view.input.read(cx).content.is_empty());
+                    assert_eq!(view.follow_ups.state.messages.len(), 1);
+                    assert_eq!(view.follow_ups.state.messages[0].steer, default_steer);
+                    view.input
+                        .update(cx, |input, cx| input.set_text("inverted".into(), cx));
+                })
+                .unwrap();
+            cx.run_until_parked();
+
+            // Shift+Cmd/Ctrl+Enter inverts steer/queue.
+            cx.simulate_keystrokes(window.into(), &format!("{modifier}-shift-enter"));
+            cx.run_until_parked();
+            window
+                .update(cx, |view, _, cx| {
+                    assert!(view.input.read(cx).content.is_empty());
+                    assert_eq!(view.follow_ups.state.messages.len(), 2);
+                    assert_eq!(view.follow_ups.state.messages[1].steer, inverted_steer);
+                })
+                .unwrap();
+        }
     }
 
     #[gpui::test]

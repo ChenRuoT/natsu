@@ -1,5 +1,8 @@
 //! GeneralPage and UpdateRow.
-use crate::notifications::updater::{self, Action};
+use crate::notifications::{
+    harness_updates::{self, Action as HarnessAction},
+    updater::{self, Action},
+};
 use crate::settings::{
     SettingsView,
     widgets::{primary_button, secondary_button},
@@ -263,6 +266,10 @@ impl SettingsView {
             ));
         }
         let version = crate::notifications::updater::version();
+        let harness_status = cx
+            .try_global::<harness_updates::Shared>()
+            .map(|shared| harness_updates::status(&shared.0, &p.hidden_providers, cx))
+            .unwrap_or_else(|| harness_updates::default_status(&p.hidden_providers));
         let about = vec![
             self.row(
                 Some("update"),
@@ -300,21 +307,16 @@ impl SettingsView {
                                     cx.emit(crate::settings::SettingsEvent::WhatsNew)
                                 })),
                         )
-                        .child(
-                            secondary_button(
-                                "check-harness-updates",
-                                tr("Check harness updates"),
-                                false,
-                                false,
-                            )
-                            .child(tr("Check harness updates"))
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                cx.emit(crate::settings::SettingsEvent::CheckHarnessUpdates)
-                            })),
-                        )
                         .child(self.app_update_button(cx))
                         .into_any_element(),
                 ],
+            ),
+            self.row(
+                Some("harness-updates"),
+                false,
+                tr("Harness updates"),
+                Some(harness_status.into()),
+                vec![self.harness_update_button(cx)],
             ),
         ];
         vec![
@@ -325,6 +327,37 @@ impl SettingsView {
     }
 }
 impl SettingsView {
+    fn harness_update_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let state = cx
+            .try_global::<harness_updates::Shared>()
+            .map(|shared| harness_updates::action(&shared.0, cx));
+        match state {
+            Some(HarnessAction::Checking) => {
+                secondary_button("check-harness-updates", tr("Checking…"), false, true)
+                    .child(icon("loader", 14.).text_color(content(0.7)))
+                    .child(tr("Checking…"))
+                    .into_any_element()
+            }
+            Some(HarnessAction::Updating) => {
+                secondary_button("check-harness-updates", tr("Updating"), false, true)
+                    .child(icon("loader", 14.).text_color(content(0.7)))
+                    .child(tr("Updating"))
+                    .into_any_element()
+            }
+            Some(HarnessAction::Check) | None => secondary_button(
+                "check-harness-updates",
+                tr("Check harness updates"),
+                false,
+                false,
+            )
+            .child(icon("refresh-cw", 14.).text_color(content(0.7)))
+            .child(tr("Check harness updates"))
+            .on_click(cx.listener(|_, _, _, cx| {
+                cx.emit(crate::settings::SettingsEvent::CheckHarnessUpdates)
+            }))
+            .into_any_element(),
+        }
+    }
     /// Check for updates, or once one is found, install it in place.
     fn app_update_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let updater = cx

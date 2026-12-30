@@ -21,6 +21,40 @@ impl Accounts {
                 && s.adding.is_none()
         })
     }
+    #[cfg(test)]
+    pub(crate) fn footer_signed_in_for_test(&mut self, kind: Kind) {
+        self.signin = Some(SignIn {
+            kind,
+            profile: self.profile(accounts::DEFAULT),
+            action: AuthAction::SignIn,
+            surface: Surface::Footer,
+            cancel: Arc::new(AtomicBool::new(false)),
+            complete: true,
+            error: None,
+            adding: None,
+            started: std::time::Instant::now(),
+        });
+    }
+    /// A finished sign-in is shown until the check that follows it answers.
+    /// Then the popover shows that answer: the usage, why it could not be
+    /// read, or another sign-in. An account without a usage plan has nothing
+    /// to show, so it keeps the confirmation.
+    pub(super) fn settle_footer_signin(&mut self, key: &Key) {
+        let answered = self.usage.get(key).is_some_and(|state| {
+            !state.fetching
+                && state
+                    .error
+                    .as_ref()
+                    .is_none_or(|e| !e.unavailable || e.signed_out())
+        });
+        if answered
+            && self
+                .footer_signin(key.kind, &key.profile.id)
+                .is_some_and(|s| s.complete)
+        {
+            self.signin = None;
+        }
+    }
     /// ProviderSignInPanel.tsx, embedded in the usage popover.
     pub(crate) fn footer_auth_panel(
         &self,
@@ -296,6 +330,56 @@ mod tests {
                 assert!(accounts.dialog_focus.is_focused(window));
             })
             .unwrap();
+    }
+    #[gpui::test]
+    fn a_finished_footer_signin_gives_way_to_what_the_next_check_says(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let store = Arc::new(std::sync::Mutex::new(
+            natsu_core::store::Store::open(Path::new(":memory:")).unwrap(),
+        ));
+        let view =
+            cx.new(|cx| Accounts::new(PathBuf::from("/fixture"), Book::default(), store, cx));
+        let error = |message: &str, unavailable| {
+            Err(natsu_core::usage::FetchError {
+                message: message.into(),
+                unavailable,
+            })
+        };
+        let expired = "Sign in with codex login, then refresh usage.";
+        for (complete, result, kept) in [
+            (true, Ok(Default::default()), false),
+            (true, error("Offline", false), false),
+            (true, error(expired, true), false),
+            (true, error("No Codex subscription usage", true), true),
+            // The browser is still open: whatever a check says, keep waiting.
+            (false, error(expired, true), true),
+        ] {
+            view.update(cx, |accounts, _| {
+                accounts.signin = Some(SignIn {
+                    kind: Kind::Codex,
+                    profile: accounts.profile(accounts::DEFAULT),
+                    action: AuthAction::SignIn,
+                    surface: Surface::Footer,
+                    cancel: Arc::new(AtomicBool::new(false)),
+                    complete,
+                    error: None,
+                    adding: None,
+                    started: std::time::Instant::now(),
+                });
+                let key = Key::new(Kind::Codex, accounts.profile(accounts::DEFAULT), None);
+                accounts
+                    .usage
+                    .entry(key.clone())
+                    .or_default()
+                    .complete(result);
+                accounts.settle_footer_signin(&key);
+                assert_eq!(
+                    accounts.has_footer_auth(Kind::Codex, accounts::DEFAULT),
+                    kept
+                );
+            });
+        }
     }
     #[gpui::test]
     fn returning_to_the_app_resets_a_sign_in_the_browser_abandoned(cx: &mut gpui::TestAppContext) {

@@ -78,6 +78,14 @@ impl Shell {
                 .as_ref()
                 .map(|inbox| inbox.read(cx).connection_statuses())
                 .unwrap_or_default(),
+            primary_counts: self
+                .session_summaries
+                .keys()
+                .filter_map(|id| self.primary_path(*id, cx))
+                .fold(HashMap::new(), |mut counts, path| {
+                    *counts.entry(natsu_core::files::path_key(path)).or_default() += 1;
+                    counts
+                }),
             sessions: self
                 .order
                 .iter()
@@ -127,6 +135,23 @@ impl Shell {
                 .iter()
                 .map(|path| (path.clone(), self.project_label(path)))
                 .collect(),
+            diagnostics_sessions: {
+                let mut sessions: HashMap<i64, (String, String)> = self
+                    .sessions
+                    .iter()
+                    .map(|(id, session)| {
+                        let summary = &session.read(cx).summary;
+                        (*id, (summary.title.clone(), summary.provider.clone()))
+                    })
+                    .collect();
+                if let Some(m) = &self.monos {
+                    for (id, info) in m.read(cx).resource_sessions(cx) {
+                        sessions.insert(id, (info.title.to_string(), info.provider));
+                    }
+                }
+                sessions
+            },
+            diagnostics_terminals: self.terminal_programs(cx),
         }
     }
     pub(super) fn open_settings(
@@ -166,10 +191,9 @@ impl Shell {
                         .update(cx, |updater, cx| updater.check(true, cx));
                 }
                 SettingsEvent::CheckHarnessUpdates => {
-                    let hidden = this.workspace.preferences.hidden_providers.clone();
                     this.notification_state
                         .harness
-                        .update(cx, |notice, cx| notice.check_now(hidden, cx));
+                        .update(cx, |notice, cx| notice.check_manual(cx));
                 }
                 SettingsEvent::Changed(prefs) => {
                     #[cfg(target_os = "linux")]
@@ -258,6 +282,15 @@ impl Shell {
                 SettingsEvent::MobileRevoke(id) => this.mobile_revoke(id, cx),
                 SettingsEvent::MobilePushDetails(on) => this.mobile_push_details(*on, cx),
                 SettingsEvent::DirectAccessChanged => this.publish_mobile_catalog(cx),
+                SettingsEvent::StopSession(id) => {
+                    if let Some(session) = this.sessions.get(id) {
+                        session.update(cx, |session, cx| {
+                            session.stop_if_busy(natsu_core::agent::StopReason::Resources, cx)
+                        });
+                    } else if let Some(m) = this.monos.clone() {
+                        m.update(cx, |m, cx| m.stop_session(*id, cx));
+                    }
+                }
             },
         ));
         // This dialog is painted at the window root, like React's portal.
@@ -383,6 +416,10 @@ impl Shell {
         // After the keymap, so the menu shows rebound shortcuts.
         crate::app_menu::install(&self.workspace.preferences, cx);
         cx.set_global(self.workspace.preferences.clone());
+        let hidden = self.workspace.preferences.hidden_providers.clone();
+        self.notification_state
+            .harness
+            .update(cx, |notice, cx| notice.configure(hidden, cx));
         self.sync_right_panel(cx);
         if let Some(center) = crate::accounts::get(cx) {
             center.update(cx, |center, cx| {
@@ -396,8 +433,14 @@ impl Shell {
             });
         }
         for session in self.sessions.values() {
-            session.read(cx).transcript.clone().update(cx, |view, cx| {
+            session.update(cx, |view, cx| {
                 view.apply_preferences(&self.workspace.preferences, cx)
+            });
+        }
+        if let Some(handle) = self.quick.window {
+            let prefs = self.workspace.preferences.clone();
+            let _ = handle.update(cx, |view, _, cx| {
+                view.apply_preferences(&prefs, cx);
             });
         }
         self.usage_footer.update(cx, |footer, cx| {
@@ -551,6 +594,14 @@ impl Shell {
                     return;
                 }
             }
+            let deleting_checkout=if delete_sessions {
+                let root=cwd.clone();
+                let target=path.clone();
+                cx.background_executor().spawn(async move {
+                    natsu_core::git::inventory::Inventory::read(Path::new(&root)).ok()
+                        .and_then(|i|i.at(&target).map(|tree|tree.id.clone()))
+                }).await
+            }else{None};
             let pending=match this.update_in(cx,|this,window,cx| {
                 // Recheck before deleting any conversations after the preflight
                 // worker. From here until Git is done no process starts inside it.
@@ -558,7 +609,14 @@ impl Shell {
                 // Sessions created or moved into the worktree during the preflight count too.
                 let ids=this.session_summaries.keys().filter(|id|is_equal_or_inside(this.session_working_copy(**id,cx),&path)).copied().collect::<Vec<_>>();
                 if this.terminals.values().flatten().any(|t|is_equal_or_inside(&t.read(cx).cwd,&path))||ids.iter().any(|id|this.sessions.get(id).is_some_and(|s|s.read(cx).busy)) {return Err("This worktree is now in use. Close its terminals and stop its sessions first.".to_owned());}
-                if delete_sessions {for id in &ids{this.delete_session(*id,window,cx);}}
+                if delete_sessions {
+                    // A reused folder cannot authorize deleting the previous
+                    // checkout's history, even if the settings page was stale.
+                    if ids.iter().any(|id|this.owners.get(id).is_some_and(|owner|Some(&owner.primary.id)!=deleting_checkout.as_ref())){
+                        return Err(tr("The original checkout is unavailable or has changed. Check the worktree before continuing.").into());
+                    }
+                    for id in &ids{this.delete_session(*id,window,cx);}
+                }
                 Ok((this.group_writes.take(),this.store.clone(),reservation))
             }) {Ok(Ok(v))=>v,Ok(Err(e))=>{let _=this.update(cx,|this,cx|this.finish_worktree_action(Err(e),cx));return;},Err(_)=>return};
             if let Some(task)=pending.0 {task.await;}
@@ -789,6 +847,7 @@ mod tests {
             "settings-nav-connections",
             "settings-nav-appearance",
             "settings-nav-keybindings",
+            "settings-nav-diagnostics",
             "settings-nav-chat",
             "settings-nav-providers",
             "settings-nav-mcp",

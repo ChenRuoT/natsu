@@ -536,7 +536,7 @@ impl Shell {
                             worktree_removed: view.settings.worktree_removed,
                             access: view.settings.access,
                         },
-                        busy: view.busy,
+                        busy: view.responding(),
                         waiting: match view.mobile_waiting(cx) {
                             Some(crate::conversation::MobileWaiting::Approval) => Some("approval"),
                             Some(crate::conversation::MobileWaiting::Question) => Some("question"),
@@ -891,9 +891,16 @@ impl Shell {
             let path = string(&params, "path").unwrap_or_default();
             match method.as_str() {
                 "project.worktrees" => project::worktrees(&cwd),
-                "project.changes" => {
-                    project::changes(&project::resolve_root(&cwd, worktree)?, worktree)
-                }
+                "project.changes" => project::changes(
+                    &project::resolve_root(&cwd, worktree)?,
+                    worktree,
+                    params["supportsFileDiff"] == true,
+                ),
+                "project.fileDiff" => project::file_diff(
+                    &project::resolve_root(&cwd, worktree)?,
+                    &path,
+                    params["staged"].as_bool(),
+                ),
                 "project.files" => project::files(&project::resolve_root(&cwd, worktree)?, &path),
                 "project.file" => project::file(&project::resolve_root(&cwd, worktree)?, &path),
                 "project.search" => project::search(
@@ -1182,7 +1189,7 @@ impl Shell {
             cwd: &chat.summary.cwd,
             harness: &chat.summary.provider,
             model: chat.mobile_model().map(str::to_owned),
-            busy: chat.busy,
+            busy: chat.responding(),
             waiting,
             mono,
             pending: chat.mobile_pending(cx),

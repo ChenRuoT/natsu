@@ -563,3 +563,574 @@ fn a_short_window_keeps_the_table_and_opens_the_chart_on_demand(cx: &mut TestApp
     click(visual, "limits-chart-back");
     assert!(visual.debug_bounds("limits-burndown").is_none());
 }
+
+// GPUI parks simulated timers, but a real 30-second cache boundary can still
+// fall between two mouse moves. Settle the page at the sample time first.
+fn set_page_time(page: &gpui::Entity<PlanLimits>, visual: &mut VisualTestContext, now: i64) {
+    page.update(visual, |p, cx| {
+        p.test_now_ms = Some(now);
+        cx.notify();
+    });
+    visual.run_until_parked();
+}
+
+#[gpui::test]
+fn pointer_hover_updates_only_chart_plot_entity_and_clears_on_mode_changes(
+    cx: &mut TestAppContext,
+) {
+    let dir = std::env::temp_dir().join(format!(
+        "natsu-plan-limits-hover-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Arc::new(Mutex::new(
+        Store::open_natsu(&dir.join("natsu.db")).unwrap(),
+    ));
+    let now = usage::now_ms();
+    let min = 60_000_i64;
+    let reset_5h = Some(now + 180 * min);
+    let reset_7d = Some(now + 5 * 24 * 60 * min);
+
+    {
+        let guard = store.lock().unwrap();
+        let records = [
+            usage::QuotaSampleRecord {
+                key: usage::QuotaSampleKey::summary("claude", core_accounts::DEFAULT, "", 300),
+                scope: String::new(),
+                label: String::new(),
+                minutes: 300,
+                resets_at: reset_5h,
+                used_percent: 15.0,
+                recorded_at: now - 60 * min,
+            },
+            usage::QuotaSampleRecord {
+                key: usage::QuotaSampleKey::summary("claude", core_accounts::DEFAULT, "", 300),
+                scope: String::new(),
+                label: String::new(),
+                minutes: 300,
+                resets_at: reset_5h,
+                used_percent: 32.0,
+                recorded_at: now - 30 * min,
+            },
+            usage::QuotaSampleRecord {
+                key: usage::QuotaSampleKey::summary("claude", core_accounts::DEFAULT, "", 300),
+                scope: String::new(),
+                label: String::new(),
+                minutes: 300,
+                resets_at: reset_5h,
+                used_percent: 50.0,
+                recorded_at: now,
+            },
+            usage::QuotaSampleRecord {
+                key: usage::QuotaSampleKey::summary("codex", core_accounts::DEFAULT, "", 10_080),
+                scope: String::new(),
+                label: String::new(),
+                minutes: 10_080,
+                resets_at: reset_7d,
+                used_percent: 10.0,
+                recorded_at: now - 24 * 60 * min,
+            },
+            usage::QuotaSampleRecord {
+                key: usage::QuotaSampleKey::summary("codex", core_accounts::DEFAULT, "", 10_080),
+                scope: String::new(),
+                label: String::new(),
+                minutes: 10_080,
+                resets_at: reset_7d,
+                used_percent: 25.0,
+                recorded_at: now,
+            },
+        ];
+        assert_eq!(guard.record_quota_samples(&records).unwrap(), 5);
+    }
+
+    let center = cx.update(|cx| {
+        accounts::install(store, cx);
+        accounts::get(cx).unwrap()
+    });
+    center.update(cx, |center, cx| {
+        let claude_key = Key::new(Kind::Claude, center.profile(core_accounts::DEFAULT), None);
+        let mut claude = Cached::default();
+        claude.complete(Ok(Snapshot {
+            windows: vec![Window {
+                used_percent: 50.0,
+                minutes: 300,
+                resets_at: reset_5h,
+            }],
+            updated_at: now,
+            ..Default::default()
+        }));
+        center.usage.insert(claude_key, claude);
+
+        let codex_key = Key::new(Kind::Codex, center.profile(core_accounts::DEFAULT), None);
+        let mut codex = Cached::default();
+        codex.complete(Ok(Snapshot {
+            windows: vec![Window {
+                used_percent: 25.0,
+                minutes: 10_080,
+                resets_at: reset_7d,
+            }],
+            updated_at: now,
+            ..Default::default()
+        }));
+        center.usage.insert(codex_key, codex);
+        cx.notify();
+    });
+
+    let window = open_limits_settings(cx);
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+
+    let page = window
+        .update(visual, |v, _, _| v.plan_limits.clone().unwrap())
+        .unwrap();
+    set_page_time(&page, visual, now);
+    let chart = page.read_with(visual, |p, _| p.chart.clone());
+
+    let trend_bounds = visual.debug_bounds("limits-trend-chart").unwrap();
+    assert!(chart.read_with(visual, |c, _| c.slot().get().is_some()));
+
+    let (plan_collects, trend_builds, burndown_builds) = page.read_with(visual, |p, _| {
+        (
+            p.collect_entries_count.get(),
+            p.trend_build_count,
+            p.burndown_build_count,
+        )
+    });
+    let chart_renders = chart.read_with(visual, |c, _| c.render_count);
+
+    for step in 1..=5 {
+        let x = trend_bounds.origin.x + trend_bounds.size.width * (0.2 + 0.1 * step as f32);
+        let y = trend_bounds.center().y;
+        visual.simulate_mouse_move(point(x, y), None, gpui::Modifiers::none());
+    }
+    visual.run_until_parked();
+
+    assert!(chart.read_with(visual, |c, _| c.hover().is_some()));
+    assert!(chart.read_with(visual, |c, _| c.render_count) > chart_renders);
+    assert_eq!(
+        page.read_with(visual, |p, _| p.collect_entries_count.get()),
+        plan_collects
+    );
+    assert_eq!(
+        page.read_with(visual, |p, _| p.trend_build_count),
+        trend_builds
+    );
+    assert_eq!(
+        page.read_with(visual, |p, _| p.burndown_build_count),
+        burndown_builds
+    );
+
+    // Switching trend_span clears child hover.
+    click(visual, "limits-trend-span-1");
+    assert_eq!(chart.read_with(visual, |c, _| c.hover()), None);
+
+    // Hovering again then toggling chart closed clears child hover.
+    let short_bounds = visual.debug_bounds("limits-trend-chart").unwrap();
+    visual.simulate_mouse_move(short_bounds.center(), None, gpui::Modifiers::none());
+    visual.run_until_parked();
+    assert!(chart.read_with(visual, |c, _| c.hover().is_some()));
+    click(visual, "limits-toggle-chart");
+    assert_eq!(chart.read_with(visual, |c, _| c.hover()), None);
+    click(visual, "limits-toggle-chart");
+
+    // Hovering Trend then switching to Burndown clears child hover.
+    let trend_bounds = visual.debug_bounds("limits-trend-chart").unwrap();
+    visual.simulate_mouse_move(trend_bounds.center(), None, gpui::Modifiers::none());
+    visual.run_until_parked();
+    assert!(chart.read_with(visual, |c, _| c.hover().is_some()));
+    click(visual, "limits-trend-series-0");
+    assert!(visual.debug_bounds("limits-burndown-chart").is_some());
+    assert_eq!(chart.read_with(visual, |c, _| c.hover()), None);
+
+    // Hovering Burndown updates only the child entity, with zero recomputation on PlanLimits.
+    let burndown_bounds = visual.debug_bounds("limits-burndown-chart").unwrap();
+    let (plan_collects, trend_builds, burndown_builds) = page.read_with(visual, |p, _| {
+        (
+            p.collect_entries_count.get(),
+            p.trend_build_count,
+            p.burndown_build_count,
+        )
+    });
+    let chart_renders = chart.read_with(visual, |c, _| c.render_count);
+
+    for step in 1..=5 {
+        let x = burndown_bounds.origin.x + burndown_bounds.size.width * (0.2 + 0.1 * step as f32);
+        let y = burndown_bounds.center().y;
+        visual.simulate_mouse_move(point(x, y), None, gpui::Modifiers::none());
+    }
+    visual.run_until_parked();
+
+    assert!(chart.read_with(visual, |c, _| c.hover().is_some()));
+    assert!(chart.read_with(visual, |c, _| c.render_count) > chart_renders);
+    assert_eq!(
+        page.read_with(visual, |p, _| p.collect_entries_count.get()),
+        plan_collects
+    );
+    assert_eq!(
+        page.read_with(visual, |p, _| p.trend_build_count),
+        trend_builds
+    );
+    assert_eq!(
+        page.read_with(visual, |p, _| p.burndown_build_count),
+        burndown_builds
+    );
+
+    // Window resize keeps chart_slot bounds synchronized.
+    let width_before = chart.read_with(visual, |c, _| c.slot().get().unwrap().size.width);
+    visual.simulate_resize(size(px(900.), px(1800.)));
+    visual.run_until_parked();
+    let width_after = chart.read_with(visual, |c, _| c.slot().get().unwrap().size.width);
+    assert!(
+        width_after < width_before,
+        "expected chart slot width to shrink on resize: before={width_before:?} after={width_after:?}"
+    );
+
+    // New content set while the page renders is drawn in that same frame.
+    let renders = chart.read_with(visual, |c, _| c.render_count);
+    page.update(visual, |p, cx| {
+        p.sync_prefs(true, false, "");
+        cx.notify();
+    });
+    visual.run_until_parked();
+    assert!(chart.read_with(visual, |c, _| c.render_count) > renders);
+
+    // Switching Burndown back to Trend clears child hover.
+    let burndown_bounds = visual.debug_bounds("limits-burndown-chart").unwrap();
+    visual.simulate_mouse_move(burndown_bounds.center(), None, gpui::Modifiers::none());
+    visual.run_until_parked();
+    assert!(chart.read_with(visual, |c, _| c.hover().is_some()));
+    click(visual, "limits-chart-back");
+    assert_eq!(chart.read_with(visual, |c, _| c.hover()), None);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn linear_recorded_samples_matches_nested_scan_on_large_and_unsorted_inputs() {
+    let now = 1_800_000_000_000_i64;
+    let minute = 60_000_i64;
+    let resets_at = Some(now + 120 * minute);
+    let window = Window {
+        used_percent: 88.0,
+        minutes: 10_080,
+        resets_at,
+    };
+
+    // 500 samples spanning old cycle + active cycle, unsorted, with duplicate timestamps.
+    let mut samples: Vec<QuotaSample> = (0..500)
+        .map(|i| {
+            let old_cycle = i < 100;
+            QuotaSample {
+                recorded_at: now - (500 - i) * 15 * minute,
+                used_percent: if old_cycle {
+                    (i as f64) * 0.5
+                } else {
+                    ((i - 100) as f64) * 0.2
+                },
+                resets_at: if old_cycle {
+                    Some(now - 5_000 * minute)
+                } else {
+                    resets_at
+                },
+            }
+        })
+        .collect();
+    samples.reverse();
+
+    let cycle = forecast::cycle_samples(&window, now, now, &samples);
+    let prior_count = cycle
+        .iter()
+        .filter(|point| samples.iter().any(|s| s.recorded_at == point.recorded_at))
+        .count();
+    assert_eq!(
+        widgets::recorded_samples(&window, now, now, &samples),
+        prior_count
+    );
+    assert_eq!(
+        widgets::recorded_samples_in_cycle(&cycle, &samples),
+        prior_count
+    );
+    // Live unsaved reading at `now` is appended to `cycle` but not in `samples`.
+    assert_eq!(cycle.len(), prior_count + 1);
+}
+
+#[gpui::test]
+fn span_filtered_trend_series_matches_full_series_for_each_span(cx: &mut TestAppContext) {
+    let now = 1_800_000_000_000_i64;
+    let min = 60_000_i64;
+    let reset_5h = Some(now + 180 * min);
+    let reset_7d = Some(now + 5 * 24 * 60 * min);
+
+    let make_meter = |provider: &str,
+                      kind: Kind,
+                      minutes: u64,
+                      used: f64,
+                      reset: Option<i64>,
+                      samples: &[QuotaSample]| {
+        let key = QuotaSampleKey::summary(provider, core_accounts::DEFAULT, "", minutes);
+        let w = Window {
+            used_percent: used,
+            minutes,
+            resets_at: reset,
+        };
+        let active = forecast::cycle_samples(&w, now, now, samples);
+        let f = forecast::forecast_with_cycle_samples(&w, now, now, &active);
+        Meter {
+            key,
+            kind,
+            name: kind.label().into(),
+            scope: None,
+            title: window_title(minutes, None),
+            window: w,
+            updated_at: now,
+            forecast: f,
+            cycle_samples: active.into(),
+        }
+    };
+
+    let s_5h = vec![
+        QuotaSample {
+            recorded_at: now - 60 * min,
+            used_percent: 10.,
+            resets_at: reset_5h,
+        },
+        QuotaSample {
+            recorded_at: now - 30 * min,
+            used_percent: 30.,
+            resets_at: reset_5h,
+        },
+        QuotaSample {
+            recorded_at: now,
+            used_percent: 50.,
+            resets_at: reset_5h,
+        },
+    ];
+    let s_7d = vec![
+        QuotaSample {
+            recorded_at: now - 24 * 60 * min,
+            used_percent: 15.,
+            resets_at: reset_7d,
+        },
+        QuotaSample {
+            recorded_at: now,
+            used_percent: 35.,
+            resets_at: reset_7d,
+        },
+    ];
+    let m1 = make_meter("claude", Kind::Claude, 300, 50., reset_5h, &s_5h);
+    let m2 = make_meter("claude", Kind::Claude, 10_080, 35., reset_7d, &s_7d);
+    let m3 = make_meter("codex", Kind::Codex, 10_080, 20., reset_7d, &s_7d);
+
+    let page = cx.new(|cx| PlanLimits::new(false, false, String::new(), cx));
+    page.update(cx, |p, _| {
+        p.history.insert(m1.key.clone(), s_5h.clone());
+        p.history.insert(m2.key.clone(), s_7d.clone());
+        p.history.insert(m3.key.clone(), s_7d.clone());
+
+        let meters = [&m1, &m2, &m3];
+        let (span, both) = p.active_span(&meters);
+        assert_eq!(span, trend::Span::Long);
+        assert!(both);
+
+        let long_series = p.trend_series(&meters, trend::Span::Long, now);
+        assert_eq!(long_series.len(), 2);
+        let short_series = p.trend_series(&meters, trend::Span::Short, now);
+        assert_eq!(short_series.len(), 1);
+        // Same provider/account keeps the exact same color across Long and Short spans.
+        assert_eq!(long_series[0].color, short_series[0].color);
+        assert_ne!(long_series[0].color, long_series[1].color);
+    });
+}
+
+#[gpui::test]
+fn benchmark_500_sample_refresh_and_hover_timings(cx: &mut TestAppContext) {
+    use std::time::Instant;
+
+    let dir = std::env::temp_dir().join(format!(
+        "natsu-plan-limits-bench-test-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let store = Arc::new(Mutex::new(
+        Store::open_natsu(&dir.join("natsu.db")).unwrap(),
+    ));
+    let now = usage::now_ms();
+    let min = 60_000_i64;
+    let reset_5h = Some(now + 120 * min);
+    let reset_7d = Some(now + 3 * 24 * 60 * min);
+
+    let providers = [
+        (Kind::Claude, "claude"),
+        (Kind::Codex, "codex"),
+        (Kind::Antigravity, "antigravity"),
+        (Kind::Pi, "pi"),
+    ];
+
+    // Seed 4 providers x 2 windows (5h + 7d) x 500 samples = 4,000 samples.
+    let mut raw_samples: Vec<(Window, Vec<QuotaSample>)> = Vec::new();
+    {
+        let guard = store.lock().unwrap();
+        let mut records = Vec::with_capacity(providers.len() * 2 * 500);
+        for &(_, provider_id) in &providers {
+            for (minutes, reset, step_min) in
+                [(300_u64, reset_5h, 15_i64), (10_080_u64, reset_7d, 60_i64)]
+            {
+                let key = QuotaSampleKey::summary(provider_id, core_accounts::DEFAULT, "", minutes);
+                let mut series_samples = Vec::with_capacity(500);
+                for i in 0..500_i64 {
+                    let recorded_at = now - (499 - i) * step_min * min;
+                    let used_percent = ((i % 90) as f64) + 5.0;
+                    let sample_reset = if i >= 450 {
+                        reset
+                    } else {
+                        Some(recorded_at + 60 * min)
+                    };
+                    series_samples.push(QuotaSample {
+                        recorded_at,
+                        used_percent,
+                        resets_at: sample_reset,
+                    });
+                    records.push(usage::QuotaSampleRecord {
+                        key: key.clone(),
+                        scope: String::new(),
+                        label: String::new(),
+                        minutes,
+                        resets_at: sample_reset,
+                        used_percent,
+                        recorded_at,
+                    });
+                }
+                raw_samples.push((
+                    Window {
+                        used_percent: 54.0,
+                        minutes,
+                        resets_at: reset,
+                    },
+                    series_samples,
+                ));
+            }
+        }
+        guard.record_quota_samples(&records).unwrap();
+    }
+
+    // 1. Measure baseline vs deduplicated refresh computation across 8 meters x 500 samples.
+    let iterations = 25;
+    let baseline_start = Instant::now();
+    let mut baseline_sink = 0usize;
+    for _ in 0..iterations {
+        for (w, samples) in &raw_samples {
+            let f = forecast::forecast_with_samples(w, now, now, samples);
+            let curve = forecast::build_burndown(w, now, now, samples);
+            let cycle = forecast::cycle_samples(w, now, now, samples);
+            let recorded = cycle
+                .iter()
+                .filter(|p| samples.iter().any(|s| s.recorded_at == p.recorded_at))
+                .count();
+            baseline_sink += f.sample_count + curve.map_or(0, |c| c.actual.len()) + recorded;
+        }
+    }
+    let baseline_refresh_us = baseline_start.elapsed().as_micros() as f64 / iterations as f64;
+
+    let optimized_start = Instant::now();
+    let mut optimized_sink = 0usize;
+    for _ in 0..iterations {
+        for (w, samples) in &raw_samples {
+            let active = forecast::cycle_samples(w, now, now, samples);
+            let f = forecast::forecast_with_cycle_samples(w, now, now, &active);
+            let curve = forecast::build_burndown_with_forecast(w, now, f, &active);
+            let recorded = widgets::recorded_samples_in_cycle(&active, samples);
+            optimized_sink += f.sample_count + curve.map_or(0, |c| c.actual.len()) + recorded;
+        }
+    }
+    let optimized_refresh_us = optimized_start.elapsed().as_micros() as f64 / iterations as f64;
+    assert_eq!(baseline_sink, optimized_sink);
+
+    // 2. Measure post-fix GPUI hover frame timings (60 mouse-move frames) with 0 parent renders.
+    let center = cx.update(|cx| {
+        accounts::install(store, cx);
+        accounts::get(cx).unwrap()
+    });
+    center.update(cx, |center, cx| {
+        for &(kind, _) in &providers {
+            let key = Key::new(kind, center.profile(core_accounts::DEFAULT), None);
+            let mut cached = Cached::default();
+            cached.complete(Ok(Snapshot {
+                windows: vec![
+                    Window {
+                        used_percent: 54.0,
+                        minutes: 300,
+                        resets_at: reset_5h,
+                    },
+                    Window {
+                        used_percent: 54.0,
+                        minutes: 10_080,
+                        resets_at: reset_7d,
+                    },
+                ],
+                updated_at: now,
+                ..Default::default()
+            }));
+            center.usage.insert(key, cached);
+        }
+        cx.notify();
+    });
+
+    let window = open_limits_settings(cx);
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+
+    let page = window
+        .update(visual, |v, _, _| v.plan_limits.clone().unwrap())
+        .unwrap();
+    set_page_time(&page, visual, now);
+    let chart = page.read_with(visual, |p, _| p.chart.clone());
+    let bounds = visual.debug_bounds("limits-trend-chart").unwrap();
+
+    let (plan_collects, trend_builds, burndown_builds) = page.read_with(visual, |p, _| {
+        (
+            p.collect_entries_count.get(),
+            p.trend_build_count,
+            p.burndown_build_count,
+        )
+    });
+    let hover_frames = 60;
+    let hover_start = Instant::now();
+    for i in 0..hover_frames {
+        let frac = 0.1 + 0.8 * (i as f32 / hover_frames as f32);
+        let x = bounds.origin.x + bounds.size.width * frac;
+        visual.simulate_mouse_move(point(x, bounds.center().y), None, gpui::Modifiers::none());
+    }
+    visual.run_until_parked();
+    let hover_frame_us = hover_start.elapsed().as_micros() as f64 / hover_frames as f64;
+
+    assert_eq!(
+        page.read_with(visual, |p, _| p.collect_entries_count.get()),
+        plan_collects
+    );
+    assert_eq!(
+        page.read_with(visual, |p, _| p.trend_build_count),
+        trend_builds
+    );
+    assert_eq!(
+        page.read_with(visual, |p, _| p.burndown_build_count),
+        burndown_builds
+    );
+    assert!(chart.read_with(visual, |c, _| c.hover().is_some()));
+
+    // A clock tick must still invalidate both time-dependent caches.
+    set_page_time(&page, visual, now + 30_000);
+    page.read_with(visual, |p, _| {
+        assert_eq!(p.collect_entries_count.get(), plan_collects + 1);
+        assert_eq!(p.trend_build_count, trend_builds + 1);
+        assert_eq!(p.burndown_build_count, burndown_builds);
+    });
+
+    eprintln!(
+        "[plan_limits benchmark] 8 meters x 500 samples: baseline_refresh={baseline_refresh_us:.1}us, optimized_refresh={optimized_refresh_us:.1}us ({:.2}x faster), post_fix_hover_frame={hover_frame_us:.1}us (0 collect_entries / forecast / chart-build calls across {hover_frames} frames)",
+        baseline_refresh_us / optimized_refresh_us.max(1.0),
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

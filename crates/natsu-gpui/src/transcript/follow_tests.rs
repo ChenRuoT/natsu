@@ -7,6 +7,7 @@ fn row(role: &str, text: &str) -> Row {
         text: text.into(),
         first: true,
         sent_at: None,
+        delivered: false,
     }
 }
 
@@ -2849,4 +2850,104 @@ fn a_reinstalled_history_keeps_following_the_tail(cx: &mut TestAppContext) {
         assert!(same, "the list stopped following the tail at {after:?}");
         assert!(consumed, "the suspended position is still pending");
     }
+}
+
+#[gpui::test]
+fn mono_response_actions_compute_merged_prose_on_click_for_copy_note_and_quote(
+    cx: &mut TestAppContext,
+) {
+    let saved_notes: std::rc::Rc<std::cell::RefCell<Vec<(usize, String, bool)>>> =
+        Default::default();
+    let quoted: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+    let saved_ref = saved_notes.clone();
+    let quoted_ref = quoted.clone();
+
+    let window = cx.update(|cx| {
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    point(px(0.), px(0.)),
+                    size(px(900.), px(600.)),
+                ))),
+                ..Default::default()
+            },
+            |_, cx| {
+                let view = cx.new(|cx| {
+                    let mut view = TranscriptView::new();
+                    view.mono_mode("cat", 0xe86b5f, "MonoCat");
+                    view.patch(
+                        0,
+                        vec![
+                            row("user", "Part one"),
+                            row("assistant", "Opening note."),
+                            row("mono-system", "Session finished"),
+                            row("assistant", "Final merged reply."),
+                        ],
+                        cx,
+                    );
+                    view.streaming(false, cx);
+                    view
+                });
+                cx.subscribe(&view, move |_, event: &ResponseRequest, _| {
+                    if let ResponseRequest::SaveNote {
+                        turn,
+                        text,
+                        selection,
+                    } = event
+                    {
+                        saved_ref
+                            .borrow_mut()
+                            .push((*turn, text.clone(), *selection));
+                    }
+                })
+                .detach();
+                cx.subscribe(&view, move |_, event: &MonoResponseAction, _| {
+                    if let MonoResponseAction::Quote { text, .. } = event {
+                        quoted_ref.borrow_mut().push(text.clone());
+                    }
+                })
+                .detach();
+                view
+            },
+        )
+        .unwrap()
+    });
+
+    let expected = "Opening note.\n\nFinal merged reply.";
+    window
+        .update(cx, |view, _, _| {
+            assert_eq!(view.mono_group_start(3), 1);
+            let slice = view.response_slice(1);
+            let (rows, through) = view.response_rows(1);
+            assert_eq!(rows.as_slice(), slice);
+            assert_eq!(through.len(), 4);
+            assert!(natsu_core::response::has_prose(slice));
+            assert_eq!(view.response_prose(1), expected);
+        })
+        .unwrap();
+
+    let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+
+    let copy_bounds = visual.debug_bounds("mono-copy-response-1").unwrap();
+    let note_bounds = visual.debug_bounds("mono-note-response-1").unwrap();
+    let quote_bounds = visual.debug_bounds("mono-quote-response-1").unwrap();
+
+    visual.simulate_click(copy_bounds.center(), Default::default());
+    visual.run_until_parked();
+    assert_eq!(
+        visual
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .as_deref(),
+        Some(expected)
+    );
+
+    visual.simulate_click(note_bounds.center(), Default::default());
+    visual.run_until_parked();
+    assert_eq!(*saved_notes.borrow(), vec![(1, expected.to_owned(), false)]);
+
+    visual.simulate_click(quote_bounds.center(), Default::default());
+    visual.run_until_parked();
+    assert_eq!(*quoted.borrow(), vec![expected.to_owned()]);
 }

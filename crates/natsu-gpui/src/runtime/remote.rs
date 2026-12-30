@@ -14,11 +14,14 @@ use std::{
 
 fn update(status: impl Into<String>, finished: bool) -> Update {
     Update {
+        linked_drafts: vec![],
+        checkout_visits: None,
         worktree_cwd: None,
         commands: None,
         provider_turn_id: None,
         turn_ready: false,
         follow_up_delivered: vec![],
+        rejected_stops: vec![],
         follow_up_errors: vec![],
         delivered: None,
         start: 0,
@@ -32,6 +35,7 @@ fn update(status: impl Into<String>, finished: bool) -> Update {
         metrics: None,
         usage_limit: None,
         background: None,
+        yielded: None,
         approvals: vec![],
         approvals_resolved: vec![],
         approvals_decided: vec![],
@@ -775,8 +779,8 @@ pub(crate) fn run_with_client(
                 stopping_run = Some(run_id.into());
             }
             while let Ok(control) = controls.try_recv() {
-                // The host writes its own transcript.
-                if matches!(control.decision, Decision::Note(_)) {
+                // The host writes its own transcript; StopTask is local Claude-only.
+                if matches!(control.decision, Decision::Note(_) | Decision::StopTask(_)) {
                     continue;
                 }
                 let mut next = command("approve", Some(&id));
@@ -806,7 +810,7 @@ pub(crate) fn run_with_client(
                         next["type"] = json!("answer");
                         next["reply"] = reply(question, answers);
                     }
-                    Decision::KeepOpen | Decision::Note(_) => continue,
+                    Decision::KeepOpen | Decision::Note(_) | Decision::StopTask(_) => continue,
                     Decision::Steer(_) => {
                         return Err(tr("Steering is not supported by this remote host").into());
                     }

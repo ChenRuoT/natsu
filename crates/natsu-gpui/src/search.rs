@@ -1476,6 +1476,7 @@ mod tests {
                     text: "saved needle message".into(),
                     first: true,
                     sent_at: None,
+                    delivered: false,
                 }],
             )
             .unwrap();

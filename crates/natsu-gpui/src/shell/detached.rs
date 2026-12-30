@@ -320,7 +320,10 @@ impl Render for Detached {
                     .child(div().flex_shrink_0().h(px(6.)).bg(inset_chrome_wash()))
                     .into_any_element()
             })
-            .map(|root| with_lightbox(root, self, cx, |s| &mut s.image_lightbox))
+            .map(|root| {
+                // A file's tab is never in a chat window.
+                with_lightbox(root, self, cx, |s| &mut s.image_lightbox, |_, _, _, _| ())
+            })
             .child(buttons)
             .map(|root| {
                 #[cfg(any(target_os = "linux", target_os = "windows"))]

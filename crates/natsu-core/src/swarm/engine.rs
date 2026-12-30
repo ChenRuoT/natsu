@@ -1323,6 +1323,7 @@ impl SwarmEngine {
                 }
             }
             next.status = SwarmStatus::Active;
+            next.ended_at = None;
             next.error = None;
             next.cli = cli;
             next.epoch = host.new_id();
@@ -1360,6 +1361,7 @@ impl SwarmEngine {
         };
         let mut stopped = run.clone();
         stopped.status = SwarmStatus::Stopped;
+        stopped.ended_at = Some(host.now());
         if let Err(error) = self.commit(host, stopped) {
             eprintln!("Could not save the stopped swarm: {error}");
         }
@@ -2041,6 +2043,7 @@ impl SwarmEngine {
                 }
                 let mut next = self.latest(run_id)?;
                 next.status = SwarmStatus::Finished;
+                next.ended_at = Some(host.now());
                 let lead_id = next.lead_id.clone();
                 let result =
                     self.record(host, next, request_id, signature, json!({"finished": true}))?;

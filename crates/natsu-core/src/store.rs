@@ -15,14 +15,18 @@ pub use remote::{
     RemoteProject, RemoteProjectSyncResult, RemoteSession, RemoteSessionSummary, RemoteUpload,
 };
 pub(crate) use shared::handle as desktop_session_handle;
+pub mod ownership;
 mod session_metadata;
-pub use session_metadata::{MobileSessionMetadata, SessionSidebarMetadata};
+mod workspace_intents;
+pub mod workspace_map;
+pub use session_metadata::{MobileSessionMetadata, SessionSidebarMetadata, StartupSnapshot};
 mod session_preview;
 pub use session_preview::SessionPreviewData;
 mod edit;
 mod shared;
 mod side_threads;
 mod teams;
+pub(crate) use teams::HARNESS_PROVIDER_SESSION_INDEX;
 pub use teams::{validate_id as validate_team_id, MAX_SWARM_STATE};
 mod thread_files;
 mod usage_turns;
@@ -58,6 +62,26 @@ pub struct Reminder {
     /// Unix milliseconds.
     pub due_at: u64,
     pub fired_at: Option<u64>,
+}
+
+/// Lightweight persisted record for a session armed to resume at quota reset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArmedUsageResume {
+    pub session_id: i64,
+    pub provider: String,
+    pub account: crate::accounts::Profile,
+    pub model: Option<String>,
+    pub resets_at: Option<i64>,
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct ArmedUsageSettings {
+    #[serde(default)]
+    pub(super) account: crate::accounts::Profile,
+    #[serde(default)]
+    pub(super) model: Option<String>,
+    #[serde(default)]
+    pub(super) usage_limit: Option<crate::usage::Limit>,
 }
 
 /// One consistent local read for opening a conversation, decoding a
@@ -167,18 +191,23 @@ impl Store {
                 .map_err(|e| e.to_string())?;
             }
         }
-        let has_sent_at = conn
+        let row_columns = conn
             .prepare("PRAGMA table_info(native_rows)")
             .map_err(|e| e.to_string())?
             .query_map([], |row| row.get::<_, String>(1))
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?
-            .iter()
-            .any(|name| name == "sent_at");
-        if !has_sent_at {
+            .map_err(|e| e.to_string())?;
+        if !row_columns.iter().any(|name| name == "sent_at") {
             conn.execute("ALTER TABLE native_rows ADD COLUMN sent_at INTEGER", [])
                 .map_err(|e| e.to_string())?;
+        }
+        if !row_columns.iter().any(|name| name == "delivered") {
+            conn.execute(
+                "ALTER TABLE native_rows ADD COLUMN delivered INTEGER NOT NULL DEFAULT 0",
+                [],
+            )
+            .map_err(|e| e.to_string())?;
         }
         // Older native histories have completion times in their turn receipts.
         // Preserve unknown ages instead of stamping all old conversations now.
@@ -339,6 +368,88 @@ impl Store {
             .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())
     }
+    /// Lightweight read-only query of persisted local sessions with an armed
+    /// usage-limit resume (`resume_at_reset == true`), avoiding transcript loads.
+    pub fn armed_usage_resumes(&self) -> Result<Vec<ArmedUsageResume>, String> {
+        if self.shared.is_some() {
+            return self.shared_armed_usage_resumes();
+        }
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT s.id, s.provider, a.value
+                 FROM native_sessions s
+                 JOIN native_settings a ON a.key = 'agent:' || s.id
+                 WHERE json_valid(a.value)
+                   AND json_extract(a.value, '$.usage_limit.resume_at_reset') = 1",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, provider, raw) = row.map_err(|e| e.to_string())?;
+            if id < 0 || self.remote_session(id)?.is_some() {
+                continue;
+            }
+            let Ok(parsed) = serde_json::from_str::<ArmedUsageSettings>(&raw) else {
+                continue;
+            };
+            let Some(limit) = parsed.usage_limit.filter(|limit| limit.resume_at_reset) else {
+                continue;
+            };
+            out.push(ArmedUsageResume {
+                session_id: id,
+                provider,
+                account: parsed.account,
+                model: parsed.model,
+                resets_at: limit.resets_at,
+            });
+        }
+        out.sort_unstable_by_key(|item| (item.resets_at.unwrap_or(i64::MAX), item.session_id));
+        Ok(out)
+    }
+    /// Called under the desktop database mutex immediately before provider dispatch.
+    /// A crash after this durable write has an unknown delivery outcome. Never replay it.
+    pub fn claim_usage_resume(
+        &self,
+        id: i64,
+        grant: &crate::usage::ResumeGrant,
+    ) -> Result<(), String> {
+        let saved = self.agent_settings(id)?.ok_or("Missing resume settings")?;
+        let session = self.mono_session(id)?.ok_or("Missing resume session")?;
+        let key = format!("usage-resume:{id}:{}", grant.id);
+        if session.archived
+            || session.provider != grant.provider
+            || saved.usage_grant.as_ref() != Some(grant)
+            || saved.account.id != grant.account
+            || saved.model != grant.model
+            || saved.worktree_removed
+            || saved.worktree_cwd.as_deref().unwrap_or(&session.cwd) != grant.cwd
+            || !saved.usage_limit.as_ref().is_some_and(|l| {
+                l.resets_at == grant.reset && l.resume_due(crate::usage::now_ms(), false)
+            })
+            || self.setting(&key)?.is_some()
+        {
+            return Err("Resume authorization is stale or already claimed".into());
+        }
+        // Preserve the raw preferences (including unknown fields). On shared
+        // stores the turn receipts belong to the transcript, not this batch.
+        let agent = format!("agent:{id}");
+        let mut raw: serde_json::Value =
+            serde_json::from_str(&self.setting(&agent)?.ok_or("Missing saved grant")?)
+                .map_err(|e| e.to_string())?;
+        raw["usage_limit"] = serde_json::Value::Null;
+        raw["usage_grant"] = serde_json::Value::Null;
+        self.save_settings_batch(&[(key, "claimed".into()), (agent, raw.to_string())])
+    }
     pub fn context_usage(&self, id: i64) -> Result<Option<crate::context::Usage>, String> {
         if self.shared.is_some() {
             return self.shared_context(id);
@@ -442,14 +553,22 @@ impl Store {
         provider: &str,
         settings: &crate::agent::Settings,
     ) -> Result<(), String> {
-        if self
-            .agent_settings(id)?
+        let saved = self.agent_settings(id)?;
+        if saved
+            .as_ref()
             .is_some_and(|saved| saved.revision > settings.revision)
         {
             return Ok(());
         }
         self.change_provider(id, provider)?;
-        self.save_agent_settings(id, settings)
+        // Existing explicit reattachment after a managed removal. Old turn
+        // receipts survive. Merely recreating the directory never clears this.
+        let reattaching = saved.is_some_and(|s| s.worktree_removed) && !settings.worktree_removed;
+        self.save_agent_settings(id, settings)?;
+        if reattaching && id >= 0 {
+            self.clear_owner(id)?;
+        }
+        Ok(())
     }
     pub fn change_provider(&self, id: i64, provider: &str) -> Result<(), String> {
         if let Some(mut remote) = self.remote_session(id)? {
@@ -847,7 +966,9 @@ impl Store {
 
         let mut stmt = self
             .conn
-            .prepare("SELECT role,body,first,sent_at FROM native_rows WHERE session_id=? ORDER BY row_ix")
+            .prepare(
+                "SELECT role,body,first,sent_at,delivered FROM native_rows WHERE session_id=? ORDER BY row_ix",
+            )
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map([session], |r| {
@@ -858,6 +979,7 @@ impl Store {
                     sent_at: r
                         .get::<_, Option<i64>>(3)?
                         .and_then(|at| u64::try_from(at).ok()),
+                    delivered: r.get(4)?,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -907,8 +1029,8 @@ impl Store {
         {
             let mut stmt = tx
                 .prepare(
-                    "INSERT INTO native_rows(session_id,row_ix,role,body,first,sent_at) VALUES(?1,?2,?3,?4,?5,?6)
-                ON CONFLICT(session_id,row_ix) DO UPDATE SET body=excluded.body",
+                    "INSERT INTO native_rows(session_id,row_ix,role,body,first,sent_at,delivered) VALUES(?1,?2,?3,?4,?5,?6,?7)
+                ON CONFLICT(session_id,row_ix) DO UPDATE SET body=excluded.body, delivered=excluded.delivered",
                 )
                 .map_err(|e| e.to_string())?;
             for (offset, row) in rows.iter().enumerate() {
@@ -918,7 +1040,8 @@ impl Store {
                     row.role,
                     row.text,
                     row.first,
-                    row.sent_at.and_then(|at| i64::try_from(at).ok())
+                    row.sent_at.and_then(|at| i64::try_from(at).ok()),
+                    row.delivered
                 ])
                 .map_err(|e| e.to_string())?;
             }
@@ -1206,14 +1329,124 @@ impl Store {
         path: &str,
         main: &str,
     ) -> Result<Vec<(Session, crate::agent::Settings)>, String> {
+        let candidates = self.worktree_removal_candidates(path)?;
+        self.detach_worktree_candidates(candidates, path, main)
+    }
+
+    pub(super) fn worktree_removal_candidates(
+        &self,
+        path: &str,
+    ) -> Result<Vec<WorktreeRemovalCandidate>, String> {
         if self.shared.is_some() {
-            return self.shared_detach_worktree(path, main);
+            return self.shared_worktree_removal_candidates(path);
         }
 
-        let sessions = self.sessions()?;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT s.id, s.cwd,
+                    CASE WHEN json_valid(a.value) AND json_type(a.value, '$.worktree_cwd')='text'
+                         THEN json_extract(a.value, '$.worktree_cwd') END
+                 FROM native_sessions s
+                 LEFT JOIN native_settings a ON a.key = 'agent:' || s.id
+                 WHERE NOT EXISTS(SELECT 1 FROM native_settings WHERE key = 'inbox-ask:' || s.id)
+                   AND NOT (json_valid(a.value) AND COALESCE(json_extract(a.value, '$.worktree_removed'), 0) != 0)
+                 ORDER BY s.updated_at DESC, s.id DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut matched_ids = Vec::new();
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (id, cwd, worktree_cwd) = row.map_err(|e| e.to_string())?;
+            let execution = removal_execution_path(worktree_cwd.as_deref(), &cwd);
+            if crate::files::is_equal_or_inside(execution, path) {
+                matched_ids.push(id);
+            }
+        }
+        drop(stmt);
+        if matched_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut detail_stmt = self
+            .conn
+            .prepare(
+                "SELECT s.id, s.title, s.provider, s.cwd, s.provider_id,
+                    (EXISTS(SELECT 1 FROM native_rows WHERE session_id=s.id)
+                     OR EXISTS(SELECT 1 FROM native_settings WHERE key='follow-up:'||s.id AND json_valid(value) AND (json_type(value,'$.draft')='object' OR json_array_length(value,'$.messages')>0))),
+                    s.updated_at, s.archived, s.pinned, s.work_item, a.value
+                 FROM native_sessions s
+                 LEFT JOIN native_settings a ON a.key = 'agent:' || s.id
+                 WHERE s.id = ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut candidates = Vec::with_capacity(matched_ids.len());
+        for id in matched_ids {
+            use rusqlite::OptionalExtension;
+            let row = detail_stmt
+                .query_row([id], |r| {
+                    Ok((
+                        Session {
+                            id: r.get(0)?,
+                            title: r.get(1)?,
+                            provider: r.get(2)?,
+                            cwd: r.get(3)?,
+                            provider_id: r.get(4)?,
+                            has_messages: r.get(5)?,
+                            updated_at: r.get::<_, i64>(6)?.max(0) as u64,
+                            archived: r.get(7)?,
+                            pinned: r.get(8)?,
+                            work_item: r
+                                .get::<_, Option<String>>(9)?
+                                .and_then(|text| serde_json::from_str(&text).ok()),
+                        },
+                        r.get::<_, Option<String>>(10)?,
+                    ))
+                })
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some((session, native_settings_raw)) = row {
+                candidates.push(WorktreeRemovalCandidate {
+                    session,
+                    persisted_id: None,
+                    in_memory_new_chat: false,
+                    native_settings_raw,
+                });
+            }
+        }
+        Ok(candidates)
+    }
+
+    pub(super) fn detach_worktree_candidates(
+        &self,
+        candidates: Vec<WorktreeRemovalCandidate>,
+        path: &str,
+        main: &str,
+    ) -> Result<Vec<(Session, crate::agent::Settings)>, String> {
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        if self.shared.is_some() {
+            return self.shared_detach_worktree_candidates(candidates, path, main);
+        }
+
         let mut changed = Vec::new();
-        for mut session in sessions {
-            let mut settings = self.agent_settings(session.id)?.unwrap_or_default();
+        for candidate in candidates {
+            let mut session = candidate.session;
+            let mut settings: crate::agent::Settings = candidate
+                .native_settings_raw
+                .as_deref()
+                .map(|raw| serde_json::from_str(raw).map_err(|e| e.to_string()))
+                .transpose()?
+                .unwrap_or_default();
             // Detached by an earlier removal of a worktree at the same path:
             // it lives on the main copy now (Tauri's `worktree_removed = 0`).
             if settings.worktree_removed {
@@ -1233,6 +1466,9 @@ impl Store {
             }
             session.provider_id = None;
             changed.push((session, settings));
+        }
+        if changed.is_empty() {
+            return Ok(changed);
         }
         // A savepoint, so a removal journal can hold the detach in its own
         // transaction (`begin_worktree_removal`).
@@ -1333,15 +1569,22 @@ impl Store {
     }
 }
 
+pub(super) struct WorktreeRemovalCandidate {
+    pub(super) session: Session,
+    pub(super) persisted_id: Option<String>,
+    pub(super) in_memory_new_chat: bool,
+    pub(super) native_settings_raw: Option<String>,
+}
+
 /// The folder a session runs in, as a worktree removal matches it: its
 /// worktree, or its cwd when it has none (Tauri's
 /// `COALESCE(NULLIF(worktree_cwd, ''), cwd)`).
+pub(super) fn removal_execution_path<'a>(worktree_cwd: Option<&'a str>, cwd: &'a str) -> &'a str {
+    worktree_cwd.filter(|cwd| !cwd.is_empty()).unwrap_or(cwd)
+}
+
 fn removal_execution<'a>(settings: &'a crate::agent::Settings, session: &'a Session) -> &'a str {
-    settings
-        .worktree_cwd
-        .as_deref()
-        .filter(|cwd| !cwd.is_empty())
-        .unwrap_or(&session.cwd)
+    removal_execution_path(settings.worktree_cwd.as_deref(), &session.cwd)
 }
 
 #[cfg(test)]
@@ -1367,6 +1610,7 @@ mod tests {
                     text: "Keep my conversation".into(),
                     first: true,
                     sent_at: None,
+                    delivered: false,
                 }],
             )
             .unwrap();
@@ -1435,6 +1679,7 @@ mod tests {
             text: "Keep this conversation".into(),
             first: true,
             sent_at: None,
+            delivered: false,
         }];
         store.write_rows(session.id, 0, &rows).unwrap();
         store.provider_id(session.id, "resume-this-thread").unwrap();
@@ -1662,5 +1907,142 @@ mod tests {
             store.sessions().unwrap()[0].provider_id.as_deref(),
             Some("thread-1")
         );
+    }
+    #[test]
+    fn delivered_flag_persists_in_native_rows_and_migrates_older_databases() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("legacy-native.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE native_sessions(id INTEGER PRIMARY KEY,title TEXT NOT NULL,provider TEXT NOT NULL,cwd TEXT NOT NULL,provider_id TEXT);
+                CREATE TABLE native_rows(session_id INTEGER NOT NULL,row_ix INTEGER NOT NULL,role TEXT NOT NULL,body TEXT NOT NULL,first INTEGER NOT NULL,PRIMARY KEY(session_id,row_ix));
+                INSERT INTO native_sessions VALUES(1,'Legacy','claude','/project',NULL);
+                INSERT INTO native_rows VALUES(1,0,'user','Run scan',1),(1,1,'assistant','Scan started.',1);",
+            )
+            .unwrap();
+        }
+        let mut store = Store::open(&path).unwrap();
+        let loaded = store.load(1).unwrap();
+        assert_eq!(loaded.rows.len(), 2);
+        assert!(!loaded.rows[1].delivered);
+
+        let mut updated = loaded.rows[1].clone();
+        updated.delivered = true;
+        store.write_rows(1, 1, &[updated]).unwrap();
+        drop(store);
+
+        let reloaded = Store::open(&path).unwrap().load(1).unwrap();
+        assert!(!reloaded.rows[0].delivered);
+        assert!(reloaded.rows[1].delivered);
+    }
+    #[test]
+    fn usage_claim_rejects_changed_context_and_replay_after_reopen() {
+        for shared in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("claims.db");
+            let open = || {
+                if shared {
+                    Store::open_natsu(&path).unwrap()
+                } else {
+                    Store::open(&path).unwrap()
+                }
+            };
+            let db = open();
+            let session = db.create("codex", "/project").unwrap();
+            let mut settings = crate::agent::Settings::default();
+            let grant = crate::usage::ResumeGrant {
+                id: "only-once".into(),
+                provider: "codex".into(),
+                model: None,
+                account: settings.account.id.clone(),
+                cwd: session.cwd.clone(),
+                reset: Some(1),
+                prompt: None,
+            };
+            settings.usage_grant = Some(grant.clone());
+            settings.usage_limit = Some(crate::usage::Limit {
+                resets_at: Some(1),
+                resume_at_reset: true,
+            });
+            db.save_agent_settings(session.id, &settings).unwrap();
+            let mut wrong = grant.clone();
+            wrong.cwd = "/other".into();
+            assert!(db.claim_usage_resume(session.id, &wrong).is_err());
+            db.claim_usage_resume(session.id, &grant).unwrap();
+            db.save_agent_settings(session.id, &settings).unwrap();
+            drop(db);
+            assert!(open().claim_usage_resume(session.id, &grant).is_err());
+        }
+    }
+    #[test]
+    fn armed_usage_resumes_queries_armed_sessions_in_native_and_shared_stores() {
+        let tmp = tempfile::tempdir().unwrap();
+        for shared in [false, true] {
+            let path = tmp
+                .path()
+                .join(if shared { "shared.db" } else { "native.db" });
+            let mut store = if shared {
+                Store::open_natsu(&path).unwrap()
+            } else {
+                Store::open(&path).unwrap()
+            };
+            let armed_due = store.create("claude", "/project").unwrap();
+            let mut due_settings = crate::agent::Settings::default();
+            due_settings.account.id = "work".into();
+            due_settings.model = Some("claude-sonnet-4-5".into());
+            due_settings.usage_limit = Some(crate::usage::Limit {
+                resets_at: Some(1_000),
+                resume_at_reset: true,
+            });
+            store
+                .save_agent_settings(armed_due.id, &due_settings)
+                .unwrap();
+
+            let armed_unknown = store.create("codex", "/project").unwrap();
+            let unknown_settings = crate::agent::Settings {
+                usage_limit: Some(crate::usage::Limit {
+                    resets_at: None,
+                    resume_at_reset: true,
+                }),
+                ..Default::default()
+            };
+            store
+                .save_agent_settings(armed_unknown.id, &unknown_settings)
+                .unwrap();
+
+            let unarmed = store.create("claude", "/project").unwrap();
+            let unarmed_settings = crate::agent::Settings {
+                usage_limit: Some(crate::usage::Limit {
+                    resets_at: Some(500),
+                    resume_at_reset: false,
+                }),
+                ..Default::default()
+            };
+            store
+                .save_agent_settings(unarmed.id, &unarmed_settings)
+                .unwrap();
+
+            let unlimited = store.create("codex", "/project").unwrap();
+            store
+                .save_agent_settings(unlimited.id, &crate::agent::Settings::default())
+                .unwrap();
+
+            let deleted = store.create("codex", "/project").unwrap();
+            store
+                .save_agent_settings(deleted.id, &due_settings)
+                .unwrap();
+            store.delete(deleted.id).unwrap();
+
+            let found = store.armed_usage_resumes().unwrap();
+            assert_eq!(found.len(), 2, "shared={shared}");
+            assert_eq!(found[0].session_id, armed_due.id);
+            assert_eq!(found[0].provider, "claude");
+            assert_eq!(found[0].account.id, "work");
+            assert_eq!(found[0].resets_at, Some(1_000));
+            assert_eq!(found[1].session_id, armed_unknown.id);
+            assert_eq!(found[1].provider, "codex");
+            assert_eq!(found[1].resets_at, None);
+        }
     }
 }

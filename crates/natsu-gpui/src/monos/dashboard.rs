@@ -6,7 +6,7 @@ use super::*;
 use crate::heatmap;
 use crate::right_panel::{DIFF_ADD, DIFF_DEL, format_integer, tabular};
 use crate::runtime::{Database, locked};
-use crate::visuals::dither::{Align, CELL, Grid, Label, Motion, hoverable, readout};
+use crate::visuals::dither::{Align, CELL, Grid, Label, Motion, readout};
 use chrono::{DateTime, Datelike, Duration as Days, Local, NaiveDate};
 use gpui::{Bounds, Div, FontWeight, Hsla, canvas, point, size};
 use natsu_core::contributions::{self, Contribution, Kind};
@@ -321,9 +321,51 @@ const GUTTER: f32 = 28.;
 const MONTHS: f32 = 18.;
 const LEGEND: f32 = 22.;
 
+/// Pure data-driven summary for the Mono contributions calendar heatmap.
+pub(crate) fn contributions_summary(days: &[Day]) -> String {
+    let Some((first, last)) = days.first().zip(days.last()) else {
+        return format!("{}. {}", tr("Contributions calendar"), tr("No data"));
+    };
+    let start = first.date.format("%b %-d, %Y").to_string();
+    let end = last.date.format("%b %-d, %Y").to_string();
+    let mut parts = vec![
+        tr("Contributions calendar").to_owned(),
+        tr_fmt("from {start} to {end}", &[("start", &start), ("end", &end)]),
+    ];
+    let mut total: u32 = 0;
+    let mut active_days: usize = 0;
+    let mut peak: Option<(NaiveDate, u32)> = None;
+    for day in days {
+        let count = day.count();
+        if count > 0 {
+            total += count;
+            active_days += 1;
+            if peak.is_none_or(|(_, best)| count > best) {
+                peak = Some((day.date, count));
+            }
+        }
+    }
+    if let Some((peak_date, peak_count)) = peak {
+        let peak_day = peak_date.format("%b %-d").to_string();
+        parts.push(tr_fmt(
+            "{total} contributions across {active} active days",
+            &[("total", &total), ("active", &active_days)],
+        ));
+        parts.push(tr_fmt(
+            "peak {count} on {date}",
+            &[("count", &peak_count), ("date", &peak_day)],
+        ));
+        parts.push(tr("Darker squares indicate more contributions").to_owned());
+    } else {
+        parts.push(tr("No contributions").to_owned());
+    }
+    parts.join(". ")
+}
+
 /// The contribution calendar: weeks as columns, Sunday to Saturday down,
 /// each day a Bayer-dithered square in the Mono's colour.
 fn graph(days: Arc<Vec<Day>>, tint: Hsla, motion: Motion) -> AnyElement {
+    let summary = contributions_summary(&days);
     let levels = levels(&days);
     let start = days.first().map(|d| d.date);
     let height = MONTHS + (7 * PITCH) as f32 * CELL + LEGEND;
@@ -467,7 +509,7 @@ fn graph(days: Arc<Vec<Day>>, tint: Hsla, motion: Motion) -> AnyElement {
         },
     )
     .size_full();
-    hoverable("mono-contributions-graph".into())
+    crate::visuals::a11y::accessible_hoverable("mono-contributions-graph".into(), summary, None)
         .debug_selector(|| "mono-contributions-graph".into())
         .w_full()
         .h(px(height))
@@ -533,12 +575,13 @@ fn figure(text: String) -> Div {
 impl Monos {
     /// The Mono's contributions as last loaded, reloading them in the
     /// background once they are stale. Drawing never touches the store.
+    /// Returns `None` while the initial load is still in flight.
     pub(super) fn contributions_for(
         &mut self,
         mono: &Mono,
         today: NaiveDate,
         cx: &mut Context<Self>,
-    ) -> (Arc<Vec<Day>>, usize) {
+    ) -> Option<(Arc<Vec<Day>>, usize)> {
         let loaded = self.contributions.get(&mono.id);
         let stale = loaded.is_none_or(|l| l.at.elapsed() > FRESH);
         if stale && self.contributions_loading.insert(mono.id.clone()) {
@@ -592,10 +635,9 @@ impl Monos {
             })
             .detach();
         }
-        match self.contributions.get(&mono.id) {
-            Some(l) => (l.days.clone(), l.merged_today),
-            None => (Arc::new(days_from(&[], today)), 0),
-        }
+        self.contributions
+            .get(&mono.id)
+            .map(|l| (l.days.clone(), l.merged_today))
     }
 
     pub(super) fn dashboard(
@@ -725,44 +767,72 @@ impl Monos {
                     ),
             );
 
-        // Contributions: placeholder history until they are recorded.
-        let (days, merged_today) = self.contributions_for(mono, today, cx);
-        let total: u32 = days.iter().map(Day::count).sum();
-        let streak = streak(&days);
-        let today_stats = *days.last().expect("the graph always includes today");
-        let contributions = section(tr("Contributions"))
-            .child(
+        let loaded_contributions = self.contributions_for(mono, today, cx);
+        let contributions = match &loaded_contributions {
+            None => section(tr("Contributions")).child(
                 div()
+                    .debug_selector(|| "mono-contributions-loading".into())
                     .px_1()
-                    .flex()
-                    .items_end()
-                    .gap_1p5()
-                    .child(
+                    .py_2()
+                    .text_size(px(12.))
+                    .text_color(content(0.45))
+                    .child(tr("Loading…")),
+            ),
+            Some((days, _)) => {
+                let total: u32 = days.iter().map(Day::count).sum();
+                if total == 0 {
+                    section(tr("Contributions")).child(
                         div()
-                            .text_size(px(13.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .font_features(tabular())
-                            .text_color(content(0.9))
-                            .child(format_integer(total as i64)),
-                    )
-                    .child(
-                        div()
+                            .debug_selector(|| "mono-contributions-empty".into())
+                            .px_1()
+                            .py_2()
                             .text_size(px(12.))
-                            .text_color(content(0.5))
-                            .child(tr("in the last 6 months")),
+                            .text_color(content(0.45))
+                            .child(tr(
+                                "Commits, reviews, and PRs will appear here once it has worked.",
+                            )),
                     )
-                    .when(streak > 1, |d| {
-                        d.child(
+                } else {
+                    let streak = streak(days);
+                    section(tr("Contributions"))
+                        .child(
                             div()
-                                .ml_auto()
-                                .text_size(px(11.))
-                                .font_features(tabular())
-                                .text_color(content(0.5))
-                                .child(tr_fmt("{streak}-day streak", &[("streak", &streak)])),
+                                .px_1()
+                                .flex()
+                                .items_end()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .font_features(tabular())
+                                        .text_color(content(0.9))
+                                        .child(format_integer(total as i64)),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .text_color(content(0.5))
+                                        .child(tr("in the last 6 months")),
+                                )
+                                .when(streak > 1, |d| {
+                                    d.child(
+                                        div()
+                                            .ml_auto()
+                                            .text_size(px(11.))
+                                            .font_features(tabular())
+                                            .text_color(content(0.5))
+                                            .child(tr_fmt(
+                                                "{streak}-day streak",
+                                                &[("streak", &streak)],
+                                            )),
+                                    )
+                                }),
                         )
-                    }),
-            )
-            .child(graph(days, accent_color(), Motion(shown)));
+                        .child(graph(days.clone(), accent_color(), Motion(shown)))
+                }
+            }
+        };
 
         // Today's numbers: code from contributions, work from the Mono.
         let sessions_today = mine
@@ -784,49 +854,83 @@ impl Monos {
             .iter()
             .filter(|h| h.enabled && h.next_run_at > now && local_day(h.next_run_at) == Some(today))
             .count();
-        let lines = div()
-            .flex()
-            .items_end()
-            .gap_1p5()
-            .text_size(px(20.))
-            .line_height(px(26.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .font_features(tabular())
-            .child(
+        let today_tiles = match &loaded_contributions {
+            None => section(tr("Today")).child(
                 div()
-                    .text_color(rgb(DIFF_ADD))
-                    .child(format!("+{}", format_integer(today_stats.additions as i64))),
-            )
-            .child(
-                div()
-                    .text_color(rgb(DIFF_DEL))
-                    .child(format!("−{}", format_integer(today_stats.deletions as i64))),
-            );
-        let today_tiles = section(tr("Today"))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(tile(
-                        figure(merged_today.to_string()).into_any_element(),
-                        tr("PRs merged"),
-                    ))
-                    .child(tile(lines.into_any_element(), tr("Lines changed"))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(tile(
-                        figure(sessions_today.to_string()).into_any_element(),
-                        tr("Sessions"),
-                    ))
-                    .child(tile(
-                        figure(format!("{ran_today}/{}", ran_today + still_today))
-                            .into_any_element(),
-                        tr("Habits run"),
-                    )),
-            );
+                    .debug_selector(|| "mono-today-loading".into())
+                    .px_1()
+                    .py_2()
+                    .text_size(px(12.))
+                    .text_color(content(0.45))
+                    .child(tr("Loading…")),
+            ),
+            Some((days, merged_today)) => {
+                let total: u32 = days.iter().map(Day::count).sum();
+                let has_activity = total > 0
+                    || *merged_today > 0
+                    || sessions_today > 0
+                    || ran_today > 0
+                    || still_today > 0
+                    || !mine.is_empty();
+                if !has_activity {
+                    section(tr("Today")).child(
+                        div()
+                            .debug_selector(|| "mono-today-empty".into())
+                            .px_1()
+                            .py_2()
+                            .text_size(px(12.))
+                            .text_color(content(0.45))
+                            .child(tr(
+                                "Today’s PRs, line changes, sessions, and habits will appear here once it has worked.",
+                            )),
+                    )
+                } else {
+                    let today_stats = *days.last().expect("the graph always includes today");
+                    let lines =
+                        div()
+                            .flex()
+                            .items_end()
+                            .gap_1p5()
+                            .text_size(px(20.))
+                            .line_height(px(26.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_features(tabular())
+                            .child(div().text_color(rgb(DIFF_ADD)).child(format!(
+                                "+{}",
+                                format_integer(today_stats.additions as i64)
+                            )))
+                            .child(div().text_color(rgb(DIFF_DEL)).child(format!(
+                                "−{}",
+                                format_integer(today_stats.deletions as i64)
+                            )));
+                    section(tr("Today"))
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(tile(
+                                    figure(merged_today.to_string()).into_any_element(),
+                                    tr("PRs merged"),
+                                ))
+                                .child(tile(lines.into_any_element(), tr("Lines changed"))),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(tile(
+                                    figure(sessions_today.to_string()).into_any_element(),
+                                    tr("Sessions"),
+                                ))
+                                .child(tile(
+                                    figure(format!("{ran_today}/{}", ran_today + still_today))
+                                        .into_any_element(),
+                                    tr("Habits run"),
+                                )),
+                        )
+                }
+            }
+        };
 
         // Up next: the soonest scheduled habits, running ones first.
         let mut upcoming: Vec<_> = self
@@ -1125,6 +1229,8 @@ mod tests {
             completed: false,
             dismissed: false,
             notify_on_complete: true,
+            request_id: None,
+            origin_session_id: Some(root),
             origin_turn: 1,
         });
         let sessions = contribution_sessions(&store, vec![Owner::new(&mono, true)]);
@@ -1277,5 +1383,30 @@ mod tests {
         visual.simulate_mouse_move(graph.origin, None, Default::default());
         visual.run_until_parked();
         assert_eq!(dots(visual, 1.), before);
+    }
+
+    #[test]
+    fn contributions_summary_reports_span_totals_peak_and_empty_states() {
+        let empty = contributions_summary(&[]);
+        assert!(empty.contains("Contributions calendar"));
+        assert!(empty.contains("No data"));
+
+        let d1 = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let d2 = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
+        let d3 = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+        let quiet = contributions_summary(&[Day::empty(d1), Day::empty(d2)]);
+        assert!(quiet.contains("from Dec 1, 2026 to Dec 2, 2026"));
+        assert!(quiet.contains("No contributions"));
+
+        let mut active1 = Day::empty(d1);
+        active1.commits = 2;
+        let mut active2 = Day::empty(d3);
+        active2.commits = 4;
+        active2.reviews = 1;
+        let populated = contributions_summary(&[active1, Day::empty(d2), active2]);
+        assert!(populated.contains("from Dec 1, 2026 to Dec 3, 2026"));
+        assert!(populated.contains("7 contributions across 2 active days"));
+        assert!(populated.contains("peak 5 on Dec 3"));
+        assert!(populated.contains("Darker squares indicate more contributions"));
     }
 }

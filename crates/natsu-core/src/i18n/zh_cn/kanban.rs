@@ -2,7 +2,6 @@
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("To do", "待办"),
-    ("In progress", "进行中"),
     ("Auto-run: On", "自动运行：开"),
     ("Auto-run: Off", "自动运行：关"),
     ("Max parallel", "最大并行数"),

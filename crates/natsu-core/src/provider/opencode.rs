@@ -463,6 +463,8 @@ pub(super) fn run(
                         emit(vec![Decision::note(text)])?;
                     } else if let Decision::Steer(message) = control.decision {
                         queue.push_back(message);
+                    } else if matches!(control.decision, Decision::StopTask(_)) {
+                        // Only Claude exposes background task stop_task control requests.
                     } else {
                         let events = state.respond(&client, control)?;
                         if !events.is_empty() {
@@ -555,7 +557,7 @@ pub(super) fn run(
             if compact && started.elapsed() >= Duration::from_secs(30 * 60) {
                 return Err("OpenCode compaction timed out".into());
             }
-            if request.settings.text_only && started.elapsed() >= Duration::from_secs(45) {
+            if text_timed_out(&request.settings, started) {
                 return Err("Background text request timed out".into());
             }
         }

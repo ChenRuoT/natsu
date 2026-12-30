@@ -26,24 +26,7 @@ pub(crate) fn bind(cx: &mut App) {
     ]);
 }
 
-use crate::accounts::{Cached as CachedUsage, Key};
-
-/// natsu-core reports fetch failures in English; translate the ones the
-/// Antigravity quota check sends.
-fn error_text(message: &str) -> String {
-    use natsu_core::usage::antigravity as agy;
-    match message {
-        agy::CLI_UNAVAILABLE => tr("Install or update the Antigravity CLI, then refresh."),
-        agy::SIGN_IN_REQUIRED => tr("Run agy acp --login in your terminal, then refresh."),
-        agy::TIMED_OUT => {
-            tr("Quota check timed out. Check your sign-in with agy acp --login and try again.")
-        }
-        agy::UNAVAILABLE => tr("The CLI did not report quota for this account."),
-        agy::ERROR => tr("Could not check Antigravity quota. Try refreshing."),
-        _ => return message.to_owned(),
-    }
-    .to_owned()
-}
+use crate::accounts::{Cached as CachedUsage, Key, account_label, error_text};
 
 fn index(kind: Kind) -> usize {
     match kind {
@@ -83,6 +66,7 @@ pub(crate) struct UsageFooter {
     open: bool,
     /// UsageFooter's `footer` variant: the classic layout's bordered strip.
     classic: bool,
+    visible: bool,
     show_remaining: bool,
     keep_awake_mode: KeepAwakeMode,
     keep_awake_active: bool,
@@ -111,7 +95,9 @@ impl UsageFooter {
             self.confirm_reset = None;
             self.confirm_query = false;
             self.cache[index(kind)] = Default::default();
-            self.refresh(false, cx);
+            if self.visible {
+                self.refresh(false, cx);
+            }
             cx.notify();
         }
     }
@@ -123,8 +109,10 @@ impl UsageFooter {
                     .await;
                 if this
                     .update(cx, |this, cx| {
-                        this.refresh(false, cx);
-                        cx.notify();
+                        if this.visible {
+                            this.refresh(false, cx);
+                            cx.notify();
+                        }
                     })
                     .is_err()
                 {
@@ -181,6 +169,7 @@ impl UsageFooter {
             previous_focus: None,
             open: false,
             classic: false,
+            visible: true,
             show_remaining: false,
             keep_awake_mode: KeepAwakeMode::Agent,
             keep_awake_active: false,
@@ -240,6 +229,18 @@ impl UsageFooter {
             self.classic = classic;
             cx.notify();
         }
+    }
+    pub(crate) fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if self.visible != visible {
+            self.visible = visible;
+            if visible {
+                self.refresh(false, cx);
+            }
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn is_visible(&self) -> bool {
+        self.visible
     }
     #[cfg(test)]
     pub(crate) fn provider(&mut self, kind: Kind, cx: &mut Context<Self>) {
@@ -369,15 +370,18 @@ impl UsageFooter {
     }
     fn login_view(&self, cx: &App) -> bool {
         let state = &self.cache[index(self.kind)];
+        // Only a sign-in that no longer works outranks usage that is there.
+        let signed_out = state.error.as_ref().is_some_and(|e| e.signed_out());
         natsu_core::accounts::login_arguments(self.kind, natsu_core::accounts::AuthAction::SignIn)
             .is_some()
-            && state.snapshot.as_ref().is_none_or(|s| s.windows.is_empty())
-            && (state.error.as_ref().is_some_and(|e| e.unavailable)
-                || crate::accounts::get(cx).is_some_and(|center| {
-                    center
-                        .read(cx)
-                        .has_footer_auth(self.kind, &self.key.profile.id)
-                }))
+            && (signed_out
+                || state.snapshot.as_ref().is_none_or(|s| s.windows.is_empty())
+                    && (state.error.as_ref().is_some_and(|e| e.unavailable)
+                        || crate::accounts::get(cx).is_some_and(|center| {
+                            center
+                                .read(cx)
+                                .has_footer_auth(self.kind, &self.key.profile.id)
+                        })))
     }
     /// React's AccountSwitchRow, above the sign-in panel.
     fn account_row(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -619,7 +623,11 @@ impl UsageFooter {
                                 } else if self.claude_auth() == Some(usage::ClaudeAuth::OauthToken)
                                 {
                                     tr("Signed in with a Claude token. Refresh to read its quota.")
-                                } else if state.error.as_ref().is_some_and(|e| e.unavailable) {
+                                } else if state
+                                    .error
+                                    .as_ref()
+                                    .is_some_and(|e| e.unavailable || e.signed_out())
+                                {
                                     tr("Not connected")
                                 } else {
                                     tr("Usage unavailable")
@@ -947,7 +955,7 @@ impl UsageFooter {
                                         .min_w_0()
                                         .truncate()
                                         .font_weight(FontWeight::MEDIUM)
-                                        .child(account.label.clone()),
+                                        .child(account_label(&account)),
                                 )
                                 .child(
                                     crate::accounts::ui::status_label(&status).text_size(px(10.)),
@@ -981,11 +989,13 @@ impl Render for UsageFooter {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = &self.cache[index(self.kind)];
         let now = usage::now_ms();
+        let signed_out = state.error.as_ref().is_some_and(|e| e.signed_out());
         // A snapshot without windows has nothing to show in the chip.
-        let label = if let Some(snapshot) = state
-            .snapshot
-            .as_ref()
-            .filter(|snapshot| !snapshot.windows.is_empty())
+        let label = if !signed_out
+            && let Some(snapshot) = state
+                .snapshot
+                .as_ref()
+                .filter(|snapshot| !snapshot.windows.is_empty())
         {
             snapshot
                 .windows
@@ -999,18 +1009,18 @@ impl Render for UsageFooter {
                 })
                 .collect::<Vec<_>>()
                 .join(" · ")
-        } else if let Some(auth) = self.claude_auth() {
+        } else if !signed_out && let Some(auth) = self.claude_auth() {
             tr(auth.label()).into()
         } else if state.fetching || state.error.is_none() {
             "···".into()
-        } else if state.error.as_ref().is_some_and(|e| e.unavailable) {
+        } else if signed_out || state.error.as_ref().is_some_and(|e| e.unavailable) {
             tr("not connected").into()
         } else {
             tr("usage unavailable").into()
         };
-        let description = state
-            .snapshot
-            .as_ref()
+        let description = (!signed_out)
+            .then_some(state.snapshot.as_ref())
+            .flatten()
             .filter(|s| !s.windows.is_empty() || s.claude_auth.is_none())
             .map(|s| {
                 s.windows
@@ -1025,18 +1035,24 @@ impl Render for UsageFooter {
                     .collect::<Vec<_>>()
                     .join(" · ")
             })
-            .or_else(|| self.claude_auth().map(|auth| tr(auth.label()).into()))
+            .or_else(|| {
+                (!signed_out)
+                    .then(|| self.claude_auth())
+                    .flatten()
+                    .map(|auth| tr(auth.label()).into())
+            })
             .or_else(|| state.error.as_ref().map(|e| error_text(&e.message)))
             .unwrap_or_else(|| tr("Loading usage").into());
         let fetching = state.fetching;
-        let tightest = state
-            .snapshot
-            .as_ref()
+        let tightest = (!signed_out)
+            .then_some(state.snapshot.as_ref())
+            .flatten()
             .and_then(|s| s.windows.iter().map(|w| w.used_percent).reduce(f64::max));
         let weak = cx.weak_entity();
         let classic = self.classic;
         div()
             .id("usage-footer")
+            .debug_selector(|| "usage-footer".into())
             .role(Role::Group)
             .aria_label(tr("Provider usage"))
             .h(px(if classic { 28. } else { 30. }))
@@ -1320,5 +1336,106 @@ mod tests {
         assert!(state.snapshot.is_none());
         state.complete(Ok(Snapshot::default()));
         assert!(state.error.is_none());
+    }
+
+    #[gpui::test]
+    fn login_view_opens_on_codex_auth_expiry_even_with_stale_windows(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let store = std::sync::Arc::new(std::sync::Mutex::new(
+            natsu_core::store::Store::open(std::path::Path::new(":memory:")).unwrap(),
+        ));
+        cx.update(|cx| crate::accounts::install(store, cx));
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| UsageFooter::new(Kind::Codex, cx))
+            })
+            .unwrap()
+        });
+        let stale_snapshot = Snapshot {
+            windows: vec![usage::Window {
+                used_percent: 25.,
+                minutes: 10080,
+                resets_at: None,
+            }],
+            updated_at: usage::now_ms(),
+            ..Default::default()
+        };
+        window
+            .update(cx, |footer, _, cx| {
+                // Ordinary transient network error with stale snapshot stays on snapshot banner.
+                footer.cache[0].snapshot = Some(stale_snapshot.clone());
+                footer.cache[0].error = Some(FetchError {
+                    message: "Offline".into(),
+                    unavailable: false,
+                });
+                assert!(!footer.login_view(cx));
+
+                // Auth-expiry error opens the login recovery view even if stale windows remain.
+                footer.cache[0].snapshot = Some(stale_snapshot.clone());
+                footer.cache[0].error = Some(FetchError {
+                    message: "Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again.".into(),
+                    unavailable: false,
+                });
+                assert!(footer.login_view(cx));
+
+                // Unavailable error with residual snapshot also opens login recovery view.
+                footer.cache[0].snapshot = Some(stale_snapshot);
+                footer.cache[0].error = Some(FetchError {
+                    message: "Sign in with codex login, then refresh usage.".into(),
+                    unavailable: true,
+                });
+                assert!(footer.login_view(cx));
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn usage_read_after_signing_in_again_replaces_the_sign_in_panel(cx: &mut gpui::TestAppContext) {
+        let store = std::sync::Arc::new(std::sync::Mutex::new(
+            natsu_core::store::Store::open(std::path::Path::new(":memory:")).unwrap(),
+        ));
+        cx.update(|cx| crate::accounts::install(store, cx));
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| UsageFooter::new(Kind::Codex, cx))
+            })
+            .unwrap()
+        });
+        let usage = || Snapshot {
+            windows: vec![usage::Window {
+                used_percent: 7.,
+                minutes: 300,
+                resets_at: None,
+            }],
+            updated_at: usage::now_ms(),
+            ..Default::default()
+        };
+        window
+            .update(cx, |footer, _, cx| {
+                let center = crate::accounts::get(cx).unwrap();
+                footer.cache[0].complete(Err(FetchError {
+                    message: "Sign in with codex login, then refresh usage.".into(),
+                    unavailable: true,
+                }));
+                assert!(footer.login_view(cx));
+                center.update(cx, |center, _| {
+                    center.footer_signed_in_for_test(Kind::Codex)
+                });
+                // Signed in, and the usage is still being read.
+                footer.cache[0] = Default::default();
+                assert!(footer.login_view(cx));
+                // The bar and the panel switch to the usage together.
+                footer.cache[0].complete(Ok(usage()));
+                assert!(!footer.login_view(cx));
+                // A failed request later keeps the usage and gives its reason.
+                footer.cache[0].complete(Err(FetchError {
+                    message: "Codex usage request timed out or exited".into(),
+                    unavailable: false,
+                }));
+                assert!(!footer.login_view(cx));
+                assert!(footer.cache[0].snapshot.is_some());
+            })
+            .unwrap();
     }
 }

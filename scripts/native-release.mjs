@@ -1,11 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { appendFile, readdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { appId, releaseVersion } from "./package-native.mjs";
 
 /** The update channel; app_update::CHANNEL in natsu-core must match. */
 export const channel = "stable";
+
+export const defaultPreviewNotesPath = "docs/native/preview-release-notes.md";
+export const versionedNotesDir = "docs/native/releases";
 
 export const nativeTargets = [
   "darwin-aarch64-app",
@@ -15,6 +19,107 @@ export const nativeTargets = [
   "linux-x86_64-deb",
   "linux-x86_64-rpm",
 ];
+
+function firstNonEmptyLine(markdown) {
+  return markdown
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0);
+}
+
+/** Checks that the first Markdown H1 heading explicitly names the exact version. */
+export function headingMatchesVersion(markdown, version) {
+  if (typeof markdown !== "string") return false;
+  const heading = firstNonEmptyLine(markdown);
+  if (!heading || !heading.startsWith("# ")) return false;
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(
+    `(?<![0-9A-Za-z.-])(?:(?:native-)?v)?${escaped}(?![0-9A-Za-z.-])`,
+  );
+  return pattern.test(heading);
+}
+
+async function readIfPresent(filePath) {
+  try {
+    return await readFile(filePath, "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/**
+ * Resolves release notes in priority order:
+ * 1. Explicit non-empty `notes` (e.g. GitHub draft body / NATIVE_RELEASE_NOTES).
+ * 2. Versioned file `docs/native/releases/<version>.md`.
+ * 3. `docs/native/preview-release-notes.md` only when its H1 heading matches `version`.
+ */
+export async function resolveReleaseNotes({
+  version,
+  notes,
+  notesFile = defaultPreviewNotesPath,
+  repoRoot = ".",
+} = {}) {
+  releaseVersion(version);
+  if (typeof notes === "string" && notes.trim().length > 0) return notes;
+
+  const versionedRelative = join(versionedNotesDir, `${version}.md`);
+  const versionedContent = await readIfPresent(
+    resolve(repoRoot, versionedRelative),
+  );
+  if (versionedContent !== null && versionedContent.trim().length > 0) {
+    return versionedContent;
+  }
+
+  const previewContent = await readIfPresent(resolve(repoRoot, notesFile));
+  if (
+    previewContent !== null &&
+    previewContent.trim().length > 0 &&
+    headingMatchesVersion(previewContent, version)
+  ) {
+    return previewContent;
+  }
+
+  const staleHeading = previewContent
+    ? firstNonEmptyLine(previewContent)
+    : null;
+  const staleDetail = staleHeading
+    ? ` Found stale ${notesFile} heading: "${staleHeading}".`
+    : "";
+  throw new Error(
+    `Missing release notes for ${version}.${staleDetail} Create a non-empty draft GitHub release for native-v${version}, add ${versionedNotesDir}/${version}.md, or update ${notesFile} so its heading includes ${version}.`,
+  );
+}
+
+/**
+ * Resolves release notes from the tag's GitHub release list (from `gh api`),
+ * enforcing published release immutability and falling back to repo notes.
+ */
+export async function resolveReleaseNotesFromReleases({
+  version,
+  releases = [],
+  notes,
+  notesFile = defaultPreviewNotesPath,
+  repoRoot = ".",
+} = {}) {
+  if (!Array.isArray(releases))
+    throw new Error("Expected GitHub releases list to be a JSON array");
+  if (releases.some((release) => release?.draft !== true))
+    throw new Error("Published releases are immutable. Use a new tag.");
+  const draft = releases.find(
+    (release) =>
+      release?.draft === true &&
+      typeof release.body === "string" &&
+      release.body.trim().length > 0,
+  );
+  return resolveReleaseNotes({
+    version,
+    notes: draft ? draft.body : notes,
+    notesFile,
+    repoRoot,
+  });
+}
 export function nativeManifest({ version, baseUrl, artifacts, notes = "" }) {
   releaseVersion(version);
   const base = new URL(baseUrl);
@@ -64,6 +169,10 @@ export async function prepareNativeRelease(directory, env = process.env) {
   releaseVersion(version);
   if (!env.NATSU_UPDATER_PRIVATE_KEY || !env.NATSU_UPDATER_PUBKEY)
     throw new Error("The update signing key and public key are required");
+  const notes = await resolveReleaseNotes({
+    version,
+    notes: env.NATIVE_RELEASE_NOTES,
+  });
   directory = resolve(directory);
   const records = [];
   const files = [];
@@ -119,9 +228,7 @@ export async function prepareNativeRelease(directory, env = process.env) {
     version,
     baseUrl: env.R2_PUBLIC_BASE_URL,
     artifacts: records,
-    notes:
-      env.NATIVE_RELEASE_NOTES ||
-      (await readFile("docs/native/preview-release-notes.md", "utf8")),
+    notes,
   });
   const payload = Buffer.from(JSON.stringify(manifest));
   const payloadPath = join(directory, "native-manifest.payload");
@@ -136,9 +243,50 @@ export async function prepareNativeRelease(directory, env = process.env) {
   return files;
 }
 
+export async function resolveAndExportReleaseNotes({
+  outputPath,
+  releasesJsonPath,
+  env = process.env,
+  repoRoot = ".",
+} = {}) {
+  const version = env.NATSU_NATIVE_VERSION;
+  const releases = releasesJsonPath
+    ? JSON.parse(await readFile(releasesJsonPath, "utf8"))
+    : [];
+  const notes = await resolveReleaseNotesFromReleases({
+    version,
+    releases,
+    notes: env.NATIVE_RELEASE_NOTES,
+    repoRoot,
+  });
+  if (outputPath) await writeFile(outputPath, notes, "utf8");
+  if (env.GITHUB_ENV) {
+    const delimiter = `NATSU_RELEASE_NOTES_${randomUUID().replace(/-/g, "")}`;
+    await appendFile(
+      env.GITHUB_ENV,
+      `NATIVE_RELEASE_NOTES<<${delimiter}\n${notes}\n${delimiter}\n`,
+      "utf8",
+    );
+  }
+  return notes;
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
-  await prepareNativeRelease(process.argv[2]);
+  if (process.argv[2] === "--resolve-notes") {
+    const outputPath = process.argv[3];
+    const releasesFlagIdx = process.argv.indexOf("--releases-json");
+    const releasesJsonPath =
+      releasesFlagIdx !== -1 ? process.argv[releasesFlagIdx + 1] : undefined;
+    try {
+      await resolveAndExportReleaseNotes({ outputPath, releasesJsonPath });
+    } catch (error) {
+      console.log(`::error::${error.message.replace(/\s*\r?\n\s*/g, " ")}`);
+      process.exitCode = 1;
+    }
+  } else {
+    await prepareNativeRelease(process.argv[2]);
+  }
 }

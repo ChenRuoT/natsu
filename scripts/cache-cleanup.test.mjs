@@ -9,7 +9,9 @@ import {
   MIN_AGE_MS,
   MS_PER_DAY,
   parseMaxIdleDays,
+  parseSupersededMinAgeMs,
   planCacheCleanup,
+  SUPERSEDED_MIN_AGE_MS,
 } from "./cache-cleanup.mjs";
 
 const NOW = Date.parse("2026-12-25T12:00:00Z");
@@ -46,8 +48,25 @@ test("cacheFamily groups active Rust, npm, and host-runtime keys and drops retir
     "v0-rust-native-desktop-macOS-v2",
   );
   assert.equal(
+    cacheFamily("v0-rust-native-desktop-Windows-v2-11223344-55667788"),
+    "v0-rust-native-desktop-Windows-v2",
+  );
+  assert.equal(
     cacheFamily("v0-rust-native-desktop-linux-11223344-55667788"),
     "v0-rust-native-desktop-linux",
+  );
+  assert.equal(
+    cacheFamily(
+      "v0-rust-native-release-x86_64-pc-windows-msvc-11223344-55667788",
+    ),
+    "v0-rust-native-release-x86_64-pc-windows-msvc",
+  );
+  // Changing the 8-char envHash (e.g. via VENDOR_GPUI_HASH) keeps the same family.
+  assert.equal(
+    cacheFamily(
+      "v0-rust-native-release-x86_64-pc-windows-msvc-99887766-55667788",
+    ),
+    "v0-rust-native-release-x86_64-pc-windows-msvc",
   );
   assert.equal(
     cacheFamily(
@@ -90,6 +109,7 @@ test("isActiveMainFamily allowlists only current workflow cache families", () =>
     "v0-rust-native-desktop-macOS-v2",
     "v0-rust-native-desktop-Windows-v2",
     "v0-rust-native-desktop-linux",
+    "v0-rust-native-release-x86_64-pc-windows-msvc",
     "v0-rust-host-link-x86_64-unknown-linux-musl",
     "npm-Linux",
     "npm-macOS",
@@ -132,7 +152,7 @@ test("retains newest entry of active families and prunes older superseded genera
     }),
     makeCache({
       id: 20,
-      key: "v0-rust-native-desktop-macOS-v2-11223344-aaaaaaaa",
+      key: "v0-rust-native-desktop-macOS-v2-99887766-aaaaaaaa",
       created_at: isoAgo(1 * 60 * 60 * 1000),
       last_accessed_at: isoAgo(1 * 60 * 60 * 1000),
     }),
@@ -142,6 +162,18 @@ test("retains newest entry of active families and prunes older superseded genera
       created_at: isoAgo(3 * 60 * 60 * 1000),
       last_accessed_at: isoAgo(2 * 60 * 60 * 1000),
     }),
+    makeCache({
+      id: 30,
+      key: "v0-rust-native-release-x86_64-pc-windows-msvc-99887766-aaaaaaaa",
+      created_at: isoAgo(1 * 60 * 60 * 1000),
+      last_accessed_at: isoAgo(1 * 60 * 60 * 1000),
+    }),
+    makeCache({
+      id: 29,
+      key: "v0-rust-native-release-x86_64-pc-windows-msvc-11223344-aaaaaaaa",
+      created_at: isoAgo(4 * 60 * 60 * 1000),
+      last_accessed_at: isoAgo(3 * 60 * 60 * 1000),
+    }),
   ];
 
   const plan = planCacheCleanup(caches, new Set(), { now: NOW });
@@ -150,9 +182,10 @@ test("retains newest entry of active families and prunes older superseded genera
     [
       { id: 9, reason: "superseded" },
       { id: 19, reason: "superseded" },
+      { id: 29, reason: "superseded" },
     ],
   );
-  assert.equal(plan.stats.superseded, 2);
+  assert.equal(plan.stats.superseded, 3);
   assert.equal(plan.stats.retired, 0);
   assert.equal(plan.stats.stale, 0);
 });
@@ -266,29 +299,39 @@ test("prunes stale newest entries of active families using last_accessed_at with
   );
 });
 
-test("enforces 30-minute MIN_AGE_MS guard for retired, superseded, and closed PR caches", () => {
+test("enforces 30-minute MIN_AGE_MS for retired, stale, closed PR, and tag caches while using shorter SUPERSEDED_MIN_AGE_MS for superseded entries", () => {
+  assert.equal(MIN_AGE_MS, 30 * 60 * 1000);
+  assert.equal(SUPERSEDED_MIN_AGE_MS, 5 * 60 * 1000);
+
   const caches = [
-    // Brand-new unlisted family from an in-flight workflow run -> skip.
+    // Brand-new unlisted family from an in-flight workflow run -> skip (30m guard).
     makeCache({
       id: 301,
       key: "v0-rust-new-job-11223344-55667788",
       created_at: isoAgo(10 * 60 * 1000),
       last_accessed_at: isoAgo(5 * 60 * 1000),
     }),
-    // Active family with a recent superseded entry -> skip superseded entry.
+    // Active family: newest (1m ago) kept; 3m-old superseded skipped (< 5m);
+    // 20m-old superseded pruned (>= 5m, even though < 30m MIN_AGE_MS).
     makeCache({
       id: 302,
       key: `npm-Linux-${HASH64}`,
-      created_at: isoAgo(5 * 60 * 1000),
-      last_accessed_at: isoAgo(5 * 60 * 1000),
+      created_at: isoAgo(1 * 60 * 1000),
+      last_accessed_at: isoAgo(1 * 60 * 1000),
     }),
     makeCache({
       id: 303,
       key: `npm-Linux-${HASH64_B}`,
+      created_at: isoAgo(3 * 60 * 1000),
+      last_accessed_at: isoAgo(2 * 60 * 1000),
+    }),
+    makeCache({
+      id: 305,
+      key: `npm-Linux-${"c".repeat(64)}`,
       created_at: isoAgo(20 * 60 * 1000),
       last_accessed_at: isoAgo(15 * 60 * 1000),
     }),
-    // Closed PR cache created 10 minutes ago -> skip.
+    // Closed PR cache created 10 minutes ago -> skip (30m guard).
     makeCache({
       id: 304,
       ref: "refs/pull/42/merge",
@@ -296,11 +339,77 @@ test("enforces 30-minute MIN_AGE_MS guard for retired, superseded, and closed PR
       created_at: isoAgo(10 * 60 * 1000),
       last_accessed_at: isoAgo(10 * 60 * 1000),
     }),
+    // Tag cache created 10 minutes ago -> skip (30m guard).
+    makeCache({
+      id: 306,
+      ref: "refs/tags/native-v0.3.0",
+      key: "v0-rust-native-release-x86_64-pc-windows-msvc-11223344-55667788",
+      created_at: isoAgo(10 * 60 * 1000),
+      last_accessed_at: isoAgo(10 * 60 * 1000),
+    }),
+  ];
+
+  const plan = planCacheCleanup(caches, new Set(), { now: NOW });
+  assert.deepEqual(
+    plan.toDelete.map((item) => ({ id: item.entry.id, reason: item.reason })),
+    [{ id: 305, reason: "superseded" }],
+  );
+  assert.equal(plan.stats.superseded, 1);
+  assert.equal(plan.stats.skippedRecent, 4);
+
+  // Custom supersededMinAgeMs=0 prunes both superseded entries while still
+  // keeping retired, closed_pr, and tag entries protected by 30m MIN_AGE_MS.
+  const immediatePlan = planCacheCleanup(caches, new Set(), {
+    now: NOW,
+    supersededMinAgeMs: 0,
+  });
+  assert.deepEqual(
+    immediatePlan.toDelete.map((item) => ({
+      id: item.entry.id,
+      reason: item.reason,
+    })),
+    [
+      { id: 303, reason: "superseded" },
+      { id: 305, reason: "superseded" },
+    ],
+  );
+  assert.equal(immediatePlan.stats.skippedRecent, 3);
+});
+
+test("fails closed on invalid created_at for superseded entries and keeps stale 30-minute MIN_AGE_MS guard", () => {
+  const caches = [
+    makeCache({
+      id: 312,
+      key: `npm-macOS-${HASH64}`,
+      created_at: isoAgo(10 * 60 * 1000),
+      last_accessed_at: isoAgo(10 * 60 * 1000),
+    }),
+    makeCache({
+      id: 311,
+      key: `npm-macOS-${HASH64_B}`,
+      created_at: "invalid-timestamp",
+      last_accessed_at: isoAgo(2 * MS_PER_DAY),
+    }),
+    // Stale active family (last_accessed_at older than maxIdleDays=1) but
+    // created 10m ago -> still skipped by 30m MIN_AGE_MS.
+    makeCache({
+      id: 313,
+      key: `npm-Windows-${HASH64}`,
+      created_at: isoAgo(10 * 60 * 1000),
+      last_accessed_at: isoAgo(2 * MS_PER_DAY),
+    }),
   ];
 
   const plan = planCacheCleanup(caches, new Set(), { now: NOW });
   assert.equal(plan.toDelete.length, 0);
-  assert.equal(plan.stats.skippedRecent, 3);
+  assert.equal(plan.stats.skippedRecent, 1);
+
+  const stalePlan = planCacheCleanup(caches, new Set(), {
+    now: NOW,
+    maxIdleDays: 1,
+  });
+  assert.equal(stalePlan.toDelete.length, 0);
+  assert.equal(stalePlan.stats.skippedRecent, 2);
 });
 
 test("preserves open PR caches and prunes closed PR and tag caches past MIN_AGE_MS", () => {
@@ -530,4 +639,19 @@ test("parseMaxIdleDays defaults to 5 and rejects non-positive or invalid values"
   assert.throws(() => parseMaxIdleDays("0"));
   assert.throws(() => parseMaxIdleDays("-3"));
   assert.throws(() => parseMaxIdleDays("abc"));
+});
+
+test("parseSupersededMinAgeMs defaults to 5 minutes, allows 0, and rejects negative or invalid values", () => {
+  assert.equal(parseSupersededMinAgeMs(undefined), SUPERSEDED_MIN_AGE_MS);
+  assert.equal(parseSupersededMinAgeMs(null), SUPERSEDED_MIN_AGE_MS);
+  assert.equal(parseSupersededMinAgeMs(""), SUPERSEDED_MIN_AGE_MS);
+  assert.equal(parseSupersededMinAgeMs("   "), SUPERSEDED_MIN_AGE_MS);
+  assert.equal(parseSupersededMinAgeMs("0"), 0);
+  assert.equal(parseSupersededMinAgeMs(0), 0);
+  assert.equal(parseSupersededMinAgeMs("60000"), 60_000);
+  assert.equal(parseSupersededMinAgeMs(120_000), 120_000);
+  assert.throws(() => parseSupersededMinAgeMs("-1"));
+  assert.throws(() => parseSupersededMinAgeMs(-1000));
+  assert.throws(() => parseSupersededMinAgeMs("abc"));
+  assert.throws(() => parseSupersededMinAgeMs("Infinity"));
 });

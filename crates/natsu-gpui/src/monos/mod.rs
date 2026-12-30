@@ -67,6 +67,11 @@ fn checked_home(path: Option<PathBuf>) -> Result<String, String> {
 pub(crate) struct Changed;
 pub(crate) struct TabOpened(pub String);
 pub(crate) struct ShowDetails(pub String);
+/// Annotate an image file from a Mono's changes for its chat.
+pub(crate) struct AnnotateImage {
+    pub mono: String,
+    pub file: crate::image_lightbox::ImageFile,
+}
 pub(crate) use notifications::{NotificationChanged, NotificationFinished, NotificationPosted};
 #[derive(Clone, PartialEq)]
 pub(crate) struct OverviewChrome {
@@ -84,7 +89,7 @@ struct RunningHabit {
     failure: Option<String>,
     waiting_since: Option<u64>,
     cards: Vec<serde_json::Value>,
-    mailbox: Vec<String>,
+    mailbox: Vec<Message>,
 }
 pub(crate) struct Monos {
     #[cfg(all(target_os = "macos", not(test)))]
@@ -103,6 +108,7 @@ pub(crate) struct Monos {
     _clock: Option<gpui::Task<()>>,
     writes: Option<gpui::Task<()>>,
     loading_chats: HashSet<String>,
+    pending_usage_resumes: HashMap<String, Option<i64>>,
     legacy_conflicts: HashSet<String>,
     work: work::Cache,
     pub(crate) error: Option<String>,
@@ -157,7 +163,7 @@ pub(crate) struct Monos {
     rail_ids: Vec<String>,
     running: HashMap<i64, RunningHabit>,
     active_run: Option<i64>,
-    completion_work: HashSet<(String, u64)>,
+    completion_work: HashSet<(String, (Option<i64>, u64))>,
     /// The open background dialog, centred in the window it opened in.
     background: Option<(
         Entity<crate::project_settings::BackgroundDialog>,
@@ -184,7 +190,25 @@ pub(crate) struct Monos {
 impl EventEmitter<Changed> for Monos {}
 impl EventEmitter<TabOpened> for Monos {}
 impl EventEmitter<ShowDetails> for Monos {}
+impl EventEmitter<AnnotateImage> for Monos {}
 impl Monos {
+    pub(super) fn origin_candidates(&self, mono: &Mono, cx: &App) -> Vec<i64> {
+        let mut ids = Vec::with_capacity(mono.habit_sessions.len() + 2);
+        if let Some(id) = mono.session_id {
+            ids.push(id);
+        }
+        ids.extend(mono.habit_sessions.iter().copied());
+        if let Some(chat) = self.chats.get(&mono.id) {
+            ids.push(chat.read(cx).summary.id);
+        }
+        ids.extend(
+            self.running
+                .iter()
+                .filter(|(_, r)| r.mono == mono.id)
+                .map(|(&id, _)| id),
+        );
+        ids
+    }
     pub(crate) fn resource_sessions(
         &self,
         cx: &App,
@@ -211,7 +235,9 @@ impl Monos {
             .chain(self.running.values().map(|r| &r.view))
             .find(|v| v.read(cx).summary.id == id)
         {
-            view.update(cx, |v, cx| v.stop_if_busy(cx));
+            view.update(cx, |v, cx| {
+                v.stop_if_busy(natsu_core::agent::StopReason::Resources, cx)
+            });
         }
     }
     pub(crate) fn bind_window(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -377,6 +403,7 @@ impl Monos {
             _clock: None,
             writes: None,
             loading_chats: HashSet::new(),
+            pending_usage_resumes: HashMap::new(),
             legacy_conflicts,
             work: work::Cache::default(),
             error: roster_error,
@@ -484,6 +511,48 @@ impl Monos {
                 .monos
                 .iter()
                 .any(|m| m.habit_sessions.contains(&id))
+    }
+    pub(crate) fn resume_usage_for_session(
+        &mut self,
+        session_id: i64,
+        expected_resets_at: Option<i64>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(mono_id) = self.roster.of_session(session_id).map(|m| m.id.clone()) else {
+            return false;
+        };
+        if !self
+            .roster
+            .get(&mono_id)
+            .is_some_and(|m| m.session_id == Some(session_id) && m.outbox.is_empty())
+            || self.inflight.contains_key(&mono_id)
+        {
+            return false;
+        }
+        if let Some(view) = self.chats.get(&mono_id).cloned() {
+            let chat = view.read(cx);
+            if chat.busy
+                || chat.usage_resume_pending()
+                || !chat
+                    .settings
+                    .usage_limit
+                    .as_ref()
+                    .is_some_and(|l| l.resume_at_reset)
+            {
+                return false;
+            }
+            view.update(cx, |v, cx| {
+                v.resume_usage_auto(expected_resets_at, cx);
+            });
+            return true;
+        }
+        if self.pending_usage_resumes.contains_key(&mono_id) {
+            return false;
+        }
+        self.pending_usage_resumes
+            .insert(mono_id.clone(), expected_resets_at);
+        self.ensure_chat(&mono_id, cx);
+        true
     }
     pub(crate) fn hidden_session(&self, id: i64) -> bool {
         self.is_mono_session(id)
@@ -620,6 +689,13 @@ impl Monos {
     /// A Mono's chat when it is open, without opening it.
     pub(crate) fn open_chat(&self, id: &str) -> Option<Entity<Conversation>> {
         self.chats.get(id).cloned()
+    }
+    /// Leaves whatever covers the chat of the Mono on screen.
+    pub(crate) fn show_chat(&mut self, chat: &Entity<Conversation>, cx: &mut Context<Self>) {
+        if self.chat().as_ref() == Some(chat) {
+            self.route = None;
+            cx.notify();
+        }
     }
     /// A Mono's chat for a paired phone, opening it in the background when
     /// it is not open yet.
@@ -777,6 +853,7 @@ impl Monos {
                 let (summary, settings, delivered) = match result {
                     Ok(value) => value,
                     Err(e) => {
+                        this.pending_usage_resumes.remove(&id);
                         this.error = Some(e);
                         this.changed(cx);
                         return;
@@ -908,7 +985,15 @@ impl Monos {
                         this.card_action(&source, &event.0, cx)
                     },
                 ));
-                this.chats.insert(id.clone(), view);
+                this.chats.insert(id.clone(), view.clone());
+                if let Some(expected_resets_at) = this.pending_usage_resumes.remove(&id)
+                    && this.roster.get(&id).is_some_and(|m| m.outbox.is_empty())
+                    && !this.inflight.contains_key(&id)
+                {
+                    view.update(cx, |v, cx| {
+                        v.resume_usage_auto(expected_resets_at, cx);
+                    });
+                }
                 if let Some(handle) = this.parent_window {
                     let owner = cx.weak_entity();
                     let id = id.clone();
@@ -1016,7 +1101,8 @@ impl Monos {
             changed = before != mono.outbox.len();
             for (id, error) in failures {
                 if let Some(message) = mono.outbox.iter_mut().find(|m| m.id == id) {
-                    message.error = Some(error);
+                    message.error =
+                        Some(crate::conversation::composer_features::compact_error_summary(&error));
                     changed = true;
                 }
             }
@@ -1104,18 +1190,20 @@ impl Monos {
             mono.seen_rows = row_count;
         }
         if finished {
-            if let Some(mut sent) = self.inflight.remove(id) {
-                let (ok, status) = self.chats[id].read(cx).external_outcome(cx);
-                if !ok && !status.starts_with("Stopped") {
-                    if let Some(mono) = self.roster.get_mut(id) {
-                        if let Some(queued) = mono.outbox.iter_mut().find(|m| m.id == sent.id) {
-                            queued.error = Some(status);
-                        } else {
-                            sent.id = mono::new_id();
-                            sent.error = Some(status);
-                            mono.outbox.insert(0, sent);
-                        }
-                    }
+            if let Some(sent) = self.inflight.remove(id) {
+                let (delivered, diagnostic) = {
+                    let chat = self.chats[id].read(cx);
+                    (
+                        chat.mono_delivered().contains(&sent.id),
+                        chat.external_failure_diagnostic(cx),
+                    )
+                };
+                if !delivered
+                    && let Some(diagnostic) = diagnostic
+                    && let Some(mono) = self.roster.get_mut(id)
+                    && let Some(queued) = mono.outbox.iter_mut().find(|m| m.id == sent.id)
+                {
+                    queued.error = Some(diagnostic);
                     self.save(cx);
                     self.configure_chat(id, cx);
                 }
@@ -1464,21 +1552,15 @@ impl Monos {
                             .child(avatar::avatar(&mono.mascot, mono.color, state, 16., true))
                             .when(original, |d| {
                                 d.child(
-                                    div()
-                                        .absolute()
-                                        .right(px(-2.))
-                                        .top(px(-2.))
-                                        .size(px(6.))
-                                        .rounded_full()
-                                        .border_1()
-                                        .border_color(rgb(crate::right_panel::BACKGROUND_BASE))
-                                        .bg(if state == "working" {
-                                            rgb(mono.color).into()
-                                        } else if state == "needs-you" {
-                                            accent_color()
-                                        } else {
-                                            content(0.3)
-                                        }),
+                                    crate::status_indicator::mono_status_badge(
+                                        state,
+                                        mono.color,
+                                        rgb(crate::right_panel::BACKGROUND_BASE).into(),
+                                        8.,
+                                    )
+                                    .absolute()
+                                    .right(px(-2.))
+                                    .top(px(-2.)),
                                 )
                             }),
                     )

@@ -36,13 +36,26 @@ pub(super) fn render(
         Panel::Agent(run) => agent(view, call, &run, start, width, cx),
     })
 }
+fn task_progress(list: &TaskList) -> String {
+    let (done, total) = list.progress_counts();
+    if total > 0 && done == total {
+        tr("Complete").into()
+    } else {
+        tr_fmt(
+            "{current} of {total}",
+            &[("current", &done), ("total", &total)],
+        )
+    }
+}
+
 fn task_list(list: &TaskList, start: usize) -> AnyElement {
+    let progress = task_progress(list);
     div()
         .id(("task-progress", start))
         .role(Role::Group)
         .aria_label(tr_fmt(
             "Task progress: {progress}",
-            &[("progress", &list.progress())],
+            &[("progress", &progress)],
         ))
         .w_full()
         .min_w_0()
@@ -78,7 +91,7 @@ fn task_list(list: &TaskList, start: usize) -> AnyElement {
                                 .bg(content(0.07))
                                 .text_size(px(10.))
                                 .text_color(content(0.5))
-                                .child(list.progress()),
+                                .child(progress),
                         ),
                 )
                 .when(!list.explanation.is_empty(), |d| {
@@ -122,7 +135,7 @@ fn task_list(list: &TaskList, start: usize) -> AnyElement {
                             div()
                                 .id(("task-item", index))
                                 .role(Role::Label)
-                                .aria_label(format!("{}: {}", task.status.label(), task.text))
+                                .aria_label(format!("{}: {}", tr(task.status.label()), task.text))
                                 .flex()
                                 .items_start()
                                 .gap_2p5()
@@ -541,6 +554,7 @@ fn agent(
             } else {
                 markdown_text(
                     view,
+                    start,
                     report,
                     &format!("{}:report", call.id),
                     markdown::Tone::Normal,
@@ -827,6 +841,7 @@ fn agent_trail(
                 let headline = phase.headline.unwrap();
                 let body = markdown_text(
                     view,
+                    start,
                     &headline.text,
                     &format!("{}:{}:headline", parent.id, phase.id),
                     markdown::Tone::Normal,
@@ -970,6 +985,7 @@ fn agent_step(
         row = row.child(div().min_w_0().pb_2().when(!bare, |d| d.pl(px(20.))).child(
             markdown_text(
                 view,
+                start,
                 &step.text,
                 &identity,
                 if reasoning {
@@ -986,11 +1002,13 @@ fn agent_step(
 
 fn markdown_text(
     view: &mut TranscriptView,
+    start: usize,
     text: &str,
     identity: &str,
     tone: markdown::Tone,
     cx: &mut Context<TranscriptView>,
 ) -> AnyElement {
+    let context = view.tool_context(start);
     let tree = markdown_model::parse_full(text);
     let mut body = div().w_full().min_w_0().flex().flex_col();
     for (index, mut row) in tree
@@ -999,11 +1017,15 @@ fn markdown_text(
         .flat_map(|block| markdown::rows(&block.block))
         .enumerate()
     {
-        if let Some(base) = &view.file_link_base {
-            markdown::resolve_file_links(&mut row, base);
-        }
+        markdown::bind_file_links(&mut row, &context);
         let rendered = if let markdown::Part::Code { fence, lines } = &row.part {
-            view.code(fence.clone(), lines.clone(), fence.key as usize, cx)
+            view.code(
+                &context,
+                fence.clone(),
+                lines.clone(),
+                fence.key as usize,
+                cx,
+            )
         } else {
             markdown::body(
                 &row,
@@ -1053,5 +1075,72 @@ impl gpui::Render for AgentBrief {
             .line_height(px(18.))
             .text_color(content(0.85))
             .child(self.0.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::task_progress;
+    use natsu_core::i18n::{Locale, has_chinese, locale, set_locale};
+    use natsu_core::tool::tasks::{Task, TaskList, TaskStatus};
+
+    #[test]
+    fn task_progress_and_status_labels_are_localized() {
+        let prev = locale();
+        let partial = TaskList {
+            items: vec![
+                Task {
+                    id: None,
+                    text: "One".into(),
+                    status: TaskStatus::Completed,
+                },
+                Task {
+                    id: None,
+                    text: "Two".into(),
+                    status: TaskStatus::InProgress,
+                },
+                Task {
+                    id: None,
+                    text: "Three".into(),
+                    status: TaskStatus::Pending,
+                },
+                Task {
+                    id: None,
+                    text: "Four".into(),
+                    status: TaskStatus::Pending,
+                },
+            ],
+            explanation: String::new(),
+        };
+        let done = TaskList {
+            items: vec![Task {
+                id: None,
+                text: "One".into(),
+                status: TaskStatus::Completed,
+            }],
+            explanation: String::new(),
+        };
+
+        set_locale(Locale::En);
+        assert_eq!(task_progress(&partial), "1 of 4");
+        assert_eq!(task_progress(&done), "Complete");
+
+        set_locale(Locale::ZhCn);
+        assert_eq!(task_progress(&partial), "1 / 4");
+        assert_eq!(task_progress(&done), "已完成");
+        for status in [
+            TaskStatus::Pending,
+            TaskStatus::InProgress,
+            TaskStatus::Completed,
+            TaskStatus::Cancelled,
+        ] {
+            assert!(
+                has_chinese(status.label()),
+                "missing zh-CN for task status {:?}",
+                status.label()
+            );
+        }
+
+        set_locale(prev);
     }
 }

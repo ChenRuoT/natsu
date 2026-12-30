@@ -918,6 +918,378 @@ describe("headless session ownership", () => {
     await recovered.close();
   });
 
+  it("recovers running sessions and binds idle sessions from summaries without loading idle snapshots", async () => {
+    const { engine, store, provider, project, id: runningId } = await setup();
+    const idleBoundId = (
+      await engine.command({
+        type: "create",
+        commandId: "create-idle-bound",
+        projectId: project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      })
+    ).sessionId;
+    const idleUnboundId = (
+      await engine.command({
+        type: "create",
+        commandId: "create-idle-unbound",
+        projectId: project.id,
+        harness: "claude",
+        model: "claude:test",
+        runtimeMode: "supervised",
+      })
+    ).sessionId;
+
+    const runningValue = store.session(runningId);
+    store.save(
+      {
+        ...runningValue,
+        revision: runningValue.revision + 1,
+        status: "running",
+        runId: "running-old-run",
+        session: {
+          ...runningValue.session,
+          busy: true,
+          providerSessionId: "running-provider-id",
+          blocks: [
+            {
+              id: "running-turn",
+              role: "user",
+              text: "Work",
+              startedAt: runningValue.updatedAt - 1_500,
+            },
+          ],
+        },
+      },
+      { type: "accepted" },
+    );
+
+    const idleBoundValue = store.session(idleBoundId);
+    store.save(
+      {
+        ...idleBoundValue,
+        revision: idleBoundValue.revision + 1,
+        session: {
+          ...idleBoundValue.session,
+          providerSessionId: "idle-provider-id",
+        },
+      },
+      { type: "session.test" },
+    );
+
+    vi.mocked(provider.bind).mockClear();
+    vi.mocked(provider.send).mockClear();
+    const readableSpy = vi.spyOn(store, "readable");
+
+    const recovered = new HostEngine(store, {
+      codex: provider,
+      claude: provider,
+    });
+    try {
+      expect(readableSpy.mock.calls).toEqual([[runningId]]);
+      expect(provider.send).not.toHaveBeenCalled();
+      expect(provider.bind).toHaveBeenCalledTimes(2);
+      expect(provider.bind).toHaveBeenCalledWith(
+        runningId,
+        "running-provider-id",
+        runningValue.session.cwd,
+      );
+      expect(provider.bind).toHaveBeenCalledWith(
+        idleBoundId,
+        "idle-provider-id",
+        idleBoundValue.session.cwd,
+      );
+      expect(provider.bind).not.toHaveBeenCalledWith(
+        idleUnboundId,
+        expect.anything(),
+        expect.anything(),
+      );
+
+      const settledRunning = store.session(runningId);
+      expect(settledRunning.status).toBe("interrupted");
+      expect(settledRunning.session.busy).toBe(false);
+      expect(settledRunning.session.blocks.at(-1)).toMatchObject({
+        role: "system",
+        text: "Host restarted. This turn was interrupted; inspect its work before continuing.",
+      });
+    } finally {
+      await recovered.close();
+    }
+  });
+
+  it("recovers sessions and backfills summaries when legacy rows have NULL summary or missing cwd", async () => {
+    const { engine, store, provider, project, id: runningId } = await setup();
+    const legacyCwdId = (
+      await engine.command({
+        type: "create",
+        commandId: "create-legacy-cwd",
+        projectId: project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      })
+    ).sessionId;
+
+    const runningValue = store.session(runningId);
+    store.save(
+      {
+        ...runningValue,
+        revision: runningValue.revision + 1,
+        status: "running",
+        runId: "legacy-run",
+        session: {
+          ...runningValue.session,
+          busy: true,
+          providerSessionId: "null-summary-provider",
+        },
+      },
+      { type: "accepted" },
+    );
+    store.db
+      .prepare("UPDATE sessions SET summary = NULL WHERE id = ?")
+      .run(runningId);
+
+    const legacyCwdValue = store.session(legacyCwdId);
+    store.save(
+      {
+        ...legacyCwdValue,
+        revision: legacyCwdValue.revision + 1,
+        session: {
+          ...legacyCwdValue.session,
+          providerSessionId: "legacy-cwd-provider",
+        },
+      },
+      { type: "session.test" },
+    );
+    const legacySummary = {
+      ...store.summaries(project.id).find((s) => s.id === legacyCwdId)!,
+    };
+    delete legacySummary.cwd;
+    store.db
+      .prepare("UPDATE sessions SET summary = ? WHERE id = ?")
+      .run(JSON.stringify(legacySummary), legacyCwdId);
+
+    vi.mocked(provider.bind).mockClear();
+    const recovered = new HostEngine(store, {
+      codex: provider,
+      claude: provider,
+    });
+    try {
+      expect(store.session(runningId).status).toBe("interrupted");
+      const repairedRow = store.db
+        .prepare("SELECT summary FROM sessions WHERE id = ?")
+        .get(runningId)!;
+      expect(JSON.parse(String(repairedRow.summary))).toMatchObject({
+        id: runningId,
+        status: "interrupted",
+        providerSessionId: "null-summary-provider",
+      });
+      expect(provider.bind).toHaveBeenCalledWith(
+        runningId,
+        "null-summary-provider",
+        runningValue.session.cwd,
+      );
+      expect(provider.bind).toHaveBeenCalledWith(
+        legacyCwdId,
+        "legacy-cwd-provider",
+        legacyCwdValue.session.cwd,
+      );
+    } finally {
+      await recovered.close();
+    }
+  });
+
+  /** Sessions as a host left them that wrote no complete summaries. */
+  async function upgraded(count: number) {
+    const base = await setup();
+    const { engine, store, project } = base;
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const { sessionId } = await engine.command({
+        type: "create",
+        commandId: `create-${i}`,
+        projectId: project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      });
+      const value = store.session(sessionId);
+      store.save(
+        {
+          ...value,
+          revision: value.revision + 1,
+          updatedAt: 1_000 + i,
+          session: { ...value.session, providerSessionId: `provider-${i}` },
+        },
+        { type: "session.test" },
+      );
+      ids.push(sessionId);
+    }
+    const expected = store.allSummaries();
+    store.db.exec("UPDATE sessions SET summary = NULL");
+    const raw = (id: string) =>
+      store.db.prepare("SELECT summary FROM sessions WHERE id=?").get(id)
+        ?.summary as string | null | undefined;
+    return { ...base, ids, expected, raw };
+  }
+
+  it("fills missing summaries after startup, in steps, without holding up lists", async () => {
+    const { store, provider, ids, expected, raw } = await upgraded(12);
+    vi.mocked(provider.bind).mockClear();
+    const reopened = new HostEngine(store, { codex: provider });
+    cleanups.push(() => reopened.close());
+    // Startup binds every session and writes nothing.
+    expect(provider.bind).toHaveBeenCalledTimes(ids.length);
+    expect(ids.map(raw)).toEqual(ids.map(() => null));
+
+    // Lists are complete before, during and after, whoever writes the summary.
+    expect(store.allSummaries()).toEqual(expected);
+    expect(ids.map(raw)).toEqual(ids.map(() => null));
+    expect(store.fillSummaries(0)).toBe(true);
+    expect(ids.filter((id) => raw(id)).length).toBeLessThanOrEqual(1);
+    expect(store.allSummaries()).toEqual(expected);
+
+    reopened.fillSummaries();
+    await vi.waitFor(() => expect(ids.every(raw)).toBe(true));
+    const byId = new Map(expected.map((entry) => [entry.id, entry]));
+    for (const id of ids) expect(JSON.parse(raw(id)!)).toEqual(byId.get(id));
+    expect(store.fillSummaries(0)).toBe(false);
+  });
+
+  it("never replaces a newer summary while filling old ones", async () => {
+    const { store, provider, project, ids, raw } = await upgraded(4);
+    const reopened = new HostEngine(store, { codex: provider });
+    cleanups.push(() => reopened.close());
+    // A list keeps the old summaries in memory until they are written.
+    store.summaries(project.id);
+    reopened.updateSession(ids[0], { title: "Renamed", pinned: true });
+    store.deleteSession(ids[1]);
+    // A change that fails is rolled back and leaves the old state.
+    vi.spyOn(store, "save").mockImplementationOnce((value, event) => {
+      vi.mocked(store.save).mockRestore();
+      store.save(value, event);
+      throw new Error("disk full");
+    });
+    expect(() => reopened.updateSession(ids[2], { title: "Lost" })).toThrow(
+      "disk full",
+    );
+    while (store.fillSummaries(0));
+    const titles = new Map(
+      store.summaries(project.id).map((entry) => [entry.id, entry.title]),
+    );
+    expect(titles.get(ids[0])).toBe("Renamed");
+    expect(JSON.parse(raw(ids[0])!)).toMatchObject({
+      title: "Renamed",
+      pinned: true,
+    });
+    expect(titles.has(ids[1])).toBe(false);
+    expect(raw(ids[1])).toBeUndefined();
+    expect(titles.get(ids[2])).toBe(store.session(ids[2]).session.title);
+    expect(titles.get(ids[2])).not.toBe("Lost");
+    expect(raw(ids[3])).toBeTruthy();
+  });
+
+  it("stops filling summaries when the host closes and resumes on the next start", async () => {
+    const { store, provider, ids, raw } = await upgraded(3);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const closed = new HostEngine(store, { codex: provider });
+    closed.fillSummaries();
+    await closed.close();
+    closed.fillSummaries();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(ids.map(raw)).toEqual(ids.map(() => null));
+
+    // A failed write is reported and leaves the host running.
+    const failing = new HostEngine(store, { codex: provider });
+    cleanups.push(() => failing.close());
+    store.db.exec(
+      "CREATE TRIGGER refuse BEFORE UPDATE ON sessions BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    );
+    failing.fillSummaries();
+    await vi.waitFor(() => expect(errors).toHaveBeenCalledTimes(1));
+    expect(store.allSummaries().length).toBeGreaterThanOrEqual(ids.length);
+    store.db.exec("DROP TRIGGER refuse");
+
+    const next = new HostEngine(store, { codex: provider });
+    cleanups.push(() => next.close());
+    next.fillSummaries();
+    await vi.waitFor(() => expect(ids.every(raw)).toBe(true));
+    errors.mockRestore();
+  });
+
+  it("repairs a damaged summary and skips only a session that is damaged itself", async () => {
+    const { store, provider, project, ids, expected } = await upgraded(6);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const [repairable, lost, shapeless, hollow, runningLost, healthy] = ids;
+    const damage = (id: string, column: string, text: string) =>
+      store.db
+        .prepare(`UPDATE sessions SET ${column}=? WHERE id=?`)
+        .run(text, id);
+    const row = (id: string) =>
+      store.db.prepare("SELECT * FROM sessions WHERE id=?").get(id);
+    damage(repairable, "summary", '{"id":"');
+    damage(lost, "summary", '{"id":"');
+    damage(lost, "snapshot", '{"session":{"secret text');
+    damage(shapeless, "snapshot", "{}");
+    damage(
+      hollow,
+      "snapshot",
+      JSON.stringify({ session: { id: hollow, blocks: [null] } }),
+    );
+    // Its summary is fine, but the turn it says is running cannot be ended.
+    damage(
+      runningLost,
+      "summary",
+      JSON.stringify({
+        ...expected.find((entry) => entry.id === runningLost),
+        status: "running",
+      }),
+    );
+    damage(runningLost, "snapshot", "");
+    const unreadable = [lost, shapeless, hollow, runningLost];
+    const before = unreadable.map(row);
+
+    // A store that has these rows in no cache, as after a restart.
+    const reopened = new HostStore(join(project.cwd, "host.db"));
+    cleanups.push(() => reopened.close());
+    vi.mocked(provider.bind).mockClear();
+    const engine = new HostEngine(reopened, { codex: provider });
+    cleanups.push(() => engine.close());
+    expect(
+      vi
+        .mocked(provider.bind)
+        .mock.calls.map(([id]) => id)
+        .sort(),
+    ).toEqual([healthy, repairable].sort());
+
+    const listed = () =>
+      new Map(reopened.summaries(project.id).map((entry) => [entry.id, entry]));
+    for (const filled of [false, true]) {
+      if (filled) while (reopened.fillSummaries(0));
+      const all = listed();
+      for (const id of [lost, shapeless, hollow])
+        expect(all.has(id)).toBe(false);
+      for (const id of [healthy, repairable])
+        expect(all.get(id)).toEqual(expected.find((entry) => entry.id === id));
+      expect(all.get(runningLost)?.status).toBe("interrupted");
+      expect(reopened.sessions(project.id).map((v) => v.session.id)).toEqual(
+        expect.arrayContaining([healthy, repairable]),
+      );
+    }
+    expect(JSON.parse(String(row(repairable)!.summary)).id).toBe(repairable);
+    // A branch switch is not blocked by the turn nobody is running.
+    await expect(
+      engine.withIdleProject(project.id, async () => "switched"),
+    ).resolves.toBe("switched");
+    // Damaged rows are kept as they were, and each is logged once, without
+    // any of its text.
+    expect(unreadable.map(row)).toEqual(before);
+    expect(errors).toHaveBeenCalledTimes(4);
+    expect(errors.mock.calls.flat().join()).not.toContain("secret");
+    errors.mockRestore();
+  });
+
   it("retries a failed event write and settles the stopped turn", async () => {
     const { engine, store, turns, id } = await setup();
     await engine.command({
@@ -1144,5 +1516,442 @@ describe("headless session ownership", () => {
 
     await engine.close();
     expect(keepAwake.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("recovers mid-stream incremental deltas deterministically after an abrupt crash", async () => {
+    const { directory, engine, store, provider, turns, id, project } =
+      await setup();
+    await engine.command({
+      type: "send",
+      commandId: "crash-turn",
+      sessionId: id,
+      text: "Stream and crash",
+    });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+
+    turns[0].input.onEvent({
+      type: "session.providerBound",
+      providerSessionId: "provider-crash-id",
+    });
+    turns[0].input.onEvent({
+      type: "tool.started",
+      callId: "call-1",
+      title: "Read file",
+      kind: "read",
+      status: "running",
+    });
+    turns[0].input.onEvent({
+      type: "message.delta",
+      text: "Partial streamed reply",
+    });
+    await vi.waitFor(() =>
+      expect(
+        store
+          .session(id)
+          .session.blocks.some((b) => b.text === "Partial streamed reply"),
+      ).toBe(true),
+    );
+
+    const beforeCrash = store.session(id);
+    const deltaCountBefore = Number(
+      store.db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM session_deltas WHERE session_id=?",
+        )
+        .get(id)!.count,
+    );
+    expect(deltaCountBefore).toBeGreaterThan(0);
+    const snapRevBefore = Number(
+      store.db
+        .prepare("SELECT snapshot_revision FROM sessions WHERE id=?")
+        .get(id)!.snapshot_revision,
+    );
+    expect(snapRevBefore).toBeLessThan(beforeCrash.revision);
+
+    // Simulate abrupt process crash: copy the live DB + WAL/SHM files before closing
+    // the original engine so the restarted store sees the exact uncompacted crash state.
+    const crashDir = mkdtempSync(join(tmpdir(), "natsu-crash-copy-"));
+    cleanups.push(() => rmSync(crashDir, { recursive: true, force: true }));
+    const { copyFileSync, existsSync } = await import("node:fs");
+    for (const suffix of ["", "-wal", "-shm"]) {
+      const src = join(directory, `host.db${suffix}`);
+      if (existsSync(src))
+        copyFileSync(src, join(crashDir, `host.db${suffix}`));
+    }
+    const recoveredStore = new HostStore(join(crashDir, "host.db"));
+    cleanups.push(() => recoveredStore.close());
+    vi.mocked(provider.bind).mockClear();
+    const recoveredEngine = new HostEngine(recoveredStore, {
+      codex: provider,
+      claude: provider,
+    });
+    cleanups.push(() => recoveredEngine.close());
+
+    const afterRecovery = recoveredStore.session(id);
+    expect(afterRecovery.status).toBe("interrupted");
+    expect(afterRecovery.session.busy).toBe(false);
+    expect(afterRecovery.revision).toBe(beforeCrash.revision + 1);
+    expect(afterRecovery.session.providerSessionId).toBe("provider-crash-id");
+    // Preserve exact block IDs and contents from before the crash (plus the trailing interrupted system notice).
+    expect(
+      afterRecovery.session.blocks
+        .slice(0, beforeCrash.session.blocks.length)
+        .map((b) => ({ id: b.id, role: b.role, text: b.text })),
+    ).toEqual(
+      beforeCrash.session.blocks.map((b) => ({
+        id: b.id,
+        role: b.role,
+        text: b.text,
+      })),
+    );
+    expect(afterRecovery.session.blocks.at(-1)).toMatchObject({
+      role: "system",
+      text: "Host restarted. This turn was interrupted; inspect its work before continuing.",
+    });
+    expect(provider.bind).toHaveBeenCalledWith(
+      id,
+      "provider-crash-id",
+      beforeCrash.session.cwd,
+    );
+    expect(recoveredStore.summaries(project.id)[0]).toMatchObject({
+      id,
+      status: "interrupted",
+      revision: afterRecovery.revision,
+      providerSessionId: "provider-crash-id",
+    });
+    // Settlement compacted the delta log and advanced snapshot_revision.
+    const deltaCountAfter = Number(
+      recoveredStore.db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM session_deltas WHERE session_id=?",
+        )
+        .get(id)!.count,
+    );
+    expect(deltaCountAfter).toBe(0);
+    const snapRevAfter = Number(
+      recoveredStore.db
+        .prepare("SELECT snapshot_revision FROM sessions WHERE id=?")
+        .get(id)!.snapshot_revision,
+    );
+    expect(snapRevAfter).toBe(afterRecovery.revision);
+
+    // Clean up original turn promise so setup()'s engine.close() resolves cleanly.
+    turns[0].finish();
+  });
+
+  it.each([
+    "DELETE FROM session_deltas WHERE revision=3",
+    "UPDATE session_deltas SET revision=5 WHERE revision=4",
+    "UPDATE session_deltas SET payload=json_set(payload,'$.host.revision',4) WHERE revision=3",
+    "DELETE FROM session_deltas WHERE revision=4",
+    "DELETE FROM session_deltas",
+    "UPDATE sessions SET snapshot_revision=2",
+    "UPDATE sessions SET snapshot=json_set(snapshot,'$.session.id','wrong')",
+    "UPDATE sessions SET snapshot=json_set(snapshot,'$.revision',0)",
+    "UPDATE sessions SET snapshot=json_set(snapshot,'$.session.blocks',json('[null]'))",
+  ])("isolates a corrupt log without rewriting it: %s", async (sql) => {
+    const { store, id, directory } = await setup();
+    expect(store.db.prepare("PRAGMA synchronous").get()?.synchronous).toBe(2);
+    const initial = store.session(id);
+    for (const revision of [2, 3, 4])
+      store.save(
+        {
+          ...initial,
+          revision,
+          session: { ...initial.session, title: String(revision) },
+        },
+        {},
+        { incremental: true },
+      );
+    // Simulate on-disk damage beneath the downgrade guard. Reopening restores it.
+    if (sql.startsWith("UPDATE sessions SET snapshot="))
+      store.db.exec("DROP TRIGGER protect_pending_snapshot");
+    store.db.exec(sql);
+    store.save(
+      { ...initial, session: { ...initial.session, id: "healthy" } },
+      {},
+    );
+    const rows = () =>
+      ["sessions", "session_deltas", "events"].map((table) =>
+        store.db.prepare(`SELECT * FROM ${table}`).all(),
+      );
+    const before = rows();
+    const reopened = new HostStore(join(directory, "host.db"));
+    cleanups.push(() => reopened.close());
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(reopened.recovery().map((s) => s.id)).toEqual(["healthy"]);
+      expect(reopened.readable(id)).toBeUndefined();
+      expect(reopened.allSummaries().map((s) => s.id)).toEqual(["healthy"]);
+      for (const rev of [1, 3, 4])
+        expect(() => reopened.sync(id, rev)).toThrow(/damaged/);
+      expect(() => reopened.save({ ...initial, revision: 5 }, {})).toThrow(
+        /damaged/,
+      );
+      reopened.fillSummaries(100);
+      reopened.compactPending();
+      expect(errors).toHaveBeenCalledTimes(1);
+      expect(rows()).toEqual(before);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("counts UTF-8 bytes across restart and preserves appended blocks", async () => {
+    const { store, id, directory } = await setup();
+    const base = store.session(id);
+    const block = {
+      id: "a",
+      role: "assistant" as const,
+      text: "雪".repeat(90000),
+    };
+    store.save(
+      { ...base, revision: 2, session: { ...base.session, blocks: [block] } },
+      {},
+      { incremental: true },
+    );
+    const db = new HostStore(join(directory, "host.db"));
+    cleanups.push(() => db.close());
+    const next = db.session(id);
+    expect(next.session.blocks).toEqual([block]);
+    expect(db.sync(id, 2).kind).toBe("unchanged");
+    const blocks = [block, { ...block, id: "b" }];
+    db.save(
+      { ...next, revision: 3, session: { ...next.session, blocks } },
+      {},
+      { incremental: true },
+    );
+    expect(db.db.prepare("SELECT 1 FROM session_deltas").get()).toBeUndefined();
+    const row = db.db.prepare("SELECT snapshot FROM sessions").get();
+    expect(JSON.parse(String(row?.snapshot)).session.blocks).toEqual(blocks);
+  });
+
+  it("allows old host writes only after compaction and reopens the result", async () => {
+    const { store, id, directory } = await setup();
+    const next = store.save(
+      { ...store.session(id), revision: 2 },
+      {},
+      { incremental: true },
+    );
+    const oldWrite = () =>
+      store.transaction(() => {
+        store.db
+          .prepare("UPDATE sessions SET snapshot=?,summary=? WHERE id=?")
+          .run(
+            JSON.stringify({ ...next, revision: 3 }),
+            JSON.stringify({ ...store.allSummaries()[0], revision: 3 }),
+            id,
+          );
+        store.db.prepare("INSERT INTO events VALUES (?,3,'{}')").run(id);
+      });
+    expect(oldWrite).toThrow(/pending session deltas/);
+    store.compactPending();
+    oldWrite();
+    const db = new HostStore(join(directory, "host.db"));
+    cleanups.push(() => db.close());
+    expect(db.session(id).revision).toBe(3);
+  });
+
+  it("compacts incremental deltas when count or byte thresholds are reached", async () => {
+    const { store, id } = await setup();
+    let current = store.session(id);
+    const baseRev = current.revision;
+    // Append 99 tiny incremental deltas -> stays in session_deltas.
+    for (let i = 1; i <= 99; i++) {
+      current = store.save(
+        {
+          ...current,
+          revision: current.revision + 1,
+          updatedAt: current.updatedAt + i,
+          session: {
+            ...current.session,
+            blocks: [{ id: "b1", role: "assistant", text: `tick ${i}` }],
+          },
+        },
+        { type: "events", events: [] },
+        { incremental: true },
+      );
+    }
+    expect(
+      Number(
+        store.db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM session_deltas WHERE session_id=?",
+          )
+          .get(id)!.count,
+      ),
+    ).toBe(99);
+    expect(
+      Number(
+        store.db
+          .prepare("SELECT snapshot_revision FROM sessions WHERE id=?")
+          .get(id)!.snapshot_revision,
+      ),
+    ).toBe(baseRev);
+
+    // 100th incremental save triggers compaction.
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: current.updatedAt + 100,
+        session: {
+          ...current.session,
+          blocks: [{ id: "b1", role: "assistant", text: "tick 100" }],
+        },
+      },
+      { type: "events", events: [] },
+      { incremental: true },
+    );
+    expect(
+      Number(
+        store.db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM session_deltas WHERE session_id=?",
+          )
+          .get(id)!.count,
+      ),
+    ).toBe(0);
+    expect(
+      Number(
+        store.db
+          .prepare("SELECT snapshot_revision FROM sessions WHERE id=?")
+          .get(id)!.snapshot_revision,
+      ),
+    ).toBe(current.revision);
+
+    // Large incremental delta exceeding 512 KiB also triggers compaction.
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: current.updatedAt + 101,
+        session: {
+          ...current.session,
+          blocks: [
+            { id: "b1", role: "assistant", text: "x".repeat(520 * 1024) },
+          ],
+        },
+      },
+      { type: "events", events: [] },
+      { incremental: true },
+    );
+    expect(
+      Number(
+        store.db
+          .prepare(
+            "SELECT COUNT(*) AS count FROM session_deltas WHERE session_id=?",
+          )
+          .get(id)!.count,
+      ),
+    ).toBe(0);
+    expect(
+      Number(
+        store.db
+          .prepare("SELECT snapshot_revision FROM sessions WHERE id=?")
+          .get(id)!.snapshot_revision,
+      ),
+    ).toBe(current.revision);
+  });
+
+  it("upgrades a legacy database without snapshot_revision or session_deltas and isolates damaged deltas", async () => {
+    const { directory, store, id, project } = await setup();
+    const other = store.save(
+      {
+        ...store.session(id),
+        revision: 1,
+        session: { ...store.session(id).session, id: "healthy-session" },
+      },
+      { type: "init" },
+    );
+    // Simulate legacy row where snapshot_revision is NULL and corrupt one session's delta.
+    store.db
+      .prepare("UPDATE sessions SET snapshot_revision = NULL WHERE id = ?")
+      .run(id);
+    store.db
+      .prepare("INSERT INTO session_deltas VALUES (?, ?, ?)")
+      .run(id, store.session(id).revision + 1, '{"host":');
+
+    const reopened = new HostStore(join(directory, "host.db"));
+    cleanups.push(() => reopened.close());
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(reopened.readable(id)).toBeUndefined();
+      // Logged once and does not affect healthy sessions.
+      expect(reopened.readable(id)).toBeUndefined();
+      expect(errors).toHaveBeenCalledTimes(1);
+      expect(reopened.readable(other.session.id)?.session.id).toBe(
+        other.session.id,
+      );
+      expect(reopened.summaries(project.id).map((s) => s.id)).toContain(
+        other.session.id,
+      );
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("pins >32 active streaming sessions in cache so flushes never fall back to JSON.stringify block diffing", async () => {
+    const { engine, store, turns, project } = await setup();
+    const sessionIds: string[] = [];
+    for (let i = 0; i < 36; i++) {
+      const created = await engine.command({
+        type: "create",
+        commandId: `pin-create-${i}`,
+        projectId: project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      });
+      const base = store.session(created.sessionId);
+      store.save(
+        {
+          ...base,
+          revision: base.revision + 1,
+          session: {
+            ...base.session,
+            blocks: Array.from({ length: 10 }, (_, idx) => ({
+              id: `hist-${i}-${idx}`,
+              role: "assistant" as const,
+              text: `history-sentinel-${i}-${idx}`,
+            })),
+          },
+        },
+        { type: "seed" },
+      );
+      await engine.command({
+        type: "send",
+        commandId: `pin-send-${i}`,
+        sessionId: created.sessionId,
+        text: `Prompt ${i}`,
+      });
+      sessionIds.push(created.sessionId);
+    }
+    await vi.waitFor(() => expect(turns).toHaveLength(36));
+
+    // Flush the very first session (index 0), which would have been evicted from the 32-entry LRU without pinning.
+    const spy = vi.spyOn(JSON, "stringify");
+    try {
+      turns[0].input.onEvent({ type: "message.delta", text: "pinned delta" });
+      await vi.waitFor(() =>
+        expect(
+          store
+            .session(sessionIds[0])
+            .session.blocks.some((b) => b.text === "pinned delta"),
+        ).toBe(true),
+      );
+      // None of the historical blocks should have been passed to JSON.stringify during the flush.
+      const stringifiedHistoryBlock = spy.mock.calls.some(([arg]) => {
+        if (!arg || typeof arg !== "object") return false;
+        const text = (arg as { text?: unknown }).text;
+        return (
+          typeof text === "string" && text.startsWith("history-sentinel-0-")
+        );
+      });
+      expect(stringifiedHistoryBlock).toBe(false);
+    } finally {
+      spy.mockRestore();
+      for (const turn of turns) turn.finish();
+    }
   });
 });

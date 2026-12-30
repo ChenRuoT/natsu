@@ -22,7 +22,7 @@ npx expo-doctor             # diagnose dependency and config issues
 npx expo install --fix      # fix incompatible package versions
 ```
 
-Run `npm run lint` (zero warnings), `npx tsc --noEmit`, and `npx vitest run --config mobile/vitest.config.ts` (from the repository root) before declaring any task done.
+Root Lefthook (`lefthook.yml`) automatically runs zero-warning ESLint (`mobile-lint`) on staged `mobile/src/` JS/TS files at commit time, the files `npm run lint` covers (skipped in Git worktrees without `mobile/node_modules`). Before declaring any task done, still run full `npm run lint` (zero warnings), `npx tsc --noEmit`, and `npx vitest run --config mobile/vitest.config.ts` (from the repository root).
 
 ## Navigation & Routing
 

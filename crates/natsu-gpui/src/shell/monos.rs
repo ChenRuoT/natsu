@@ -4,8 +4,9 @@ pub(crate) struct MonoSession {
     pub id: i64,
     pub title: String,
     pub cwd: String,
-    /// Running, waiting on Mono input, or still settling a stop.
+    /// Running, waiting on Mono input, starting up, or still settling a stop.
     pub busy: bool,
+    pub launch_failure: Option<String>,
     pub has_messages: bool,
     pub archived: bool,
     pub updated_at: u64,
@@ -71,7 +72,12 @@ impl Shell {
                     title: metadata.summary.title.clone(),
                     cwd: metadata.summary.cwd.clone(),
                     busy: metadata.busy
-                        || live.is_some_and(|v| v.mono_external_pending() || v.mono_stopping()),
+                        || live.is_some_and(|v| {
+                            v.mono_external_pending()
+                                || v.mono_stopping()
+                                || v.mono_launch_pending()
+                        }),
+                    launch_failure: live.and_then(|v| v.mono_launch_failure()),
                     has_messages: metadata.summary.has_messages,
                     archived: metadata.summary.archived,
                     updated_at: metadata.summary.updated_at,

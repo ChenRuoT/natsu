@@ -479,7 +479,7 @@ impl UsageStats {
                     continue;
                 };
                 let placeholder = self.rate_placeholder(model, field);
-                if *input.read(cx).placeholder() != placeholder {
+                if input.read(cx).placeholder() != placeholder {
                     input.update(cx, |input, cx| input.set_placeholder(placeholder, cx));
                 }
             }

@@ -32,6 +32,7 @@ import { createHostServer } from "./server";
 import { approvalRequest } from "./shared/integrations/harness/core/approvalRequest";
 import type { SendTurnInput } from "./shared/integrations/harness/core/types";
 import { HostStore } from "./store";
+import * as workspace from "./workspace";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -905,6 +906,52 @@ describe("continuing work from a directly paired phone", () => {
       "cfg1",
     );
   });
+
+  it("calls the underlying models(projectId) only once per models.list request even with failing providers", async () => {
+    const context = await setup();
+    const models = vi.fn(async () => ({
+      models: {
+        codex: [
+          {
+            id: "codex:gpt-test",
+            harness: "codex" as const,
+            name: "GPT Test",
+            settings: [],
+          },
+        ],
+      },
+      errors: {
+        claude: "Login required",
+      },
+    }));
+    context.mobile.bind({
+      engine: context.engine,
+      providers: ["codex", "claude"],
+      models,
+    });
+    const paired = await pair(context.mobile);
+    const sheet = (await context.mobile.request(paired.peer, {
+      version: 1,
+      id: "models.list",
+      method: "models.list",
+      params: { projectId: context.project.id },
+    })) as {
+      harnesses: Array<{ id: string }>;
+      models: Array<{ id: string }>;
+      current: { harness: string; model: string };
+    };
+    expect(models).toHaveBeenCalledTimes(1);
+    expect(models).toHaveBeenCalledWith(context.project.id);
+    expect(sheet.harnesses.map((entry) => entry.id)).toEqual([
+      "codex",
+      "claude",
+    ]);
+    expect(sheet.models.map((entry) => entry.id)).toEqual(["codex:gpt-test"]);
+    expect(sheet.current).toMatchObject({
+      harness: "codex",
+      model: "codex:test",
+    });
+  });
 });
 
 describe("a project's pages from a directly paired phone", () => {
@@ -969,17 +1016,32 @@ describe("a project's pages from a directly paired phone", () => {
     expect((await send("project.search", { query: "main" })).results).toEqual([
       { path: "src/main.ts", name: "main.ts" },
     ]);
-    const { files } = await send("project.changes");
-    expect(files).toMatchObject([
+    const changesReply = await send("project.changes", {
+      supportsFileDiff: true,
+    });
+    expect(changesReply.revision).toMatch(/^[0-9a-f]{16}$/);
+    expect(changesReply.files).toMatchObject([
       {
         relative: "src/main.ts",
         status: "modified",
         staged: false,
         unstaged: true,
+        hasDiff: true,
       },
     ]);
+    expect("lines" in changesReply.files[0]).toBe(false);
+    const diffReply = await send("project.fileDiff", { path: "src/main.ts" });
+    const legacy = await send("project.changes");
+    expect(legacy.files[0].lines).toEqual(diffReply.lines);
+    expect(legacy.revision).toBeUndefined();
+    expect(diffReply).toMatchObject({
+      relative: "src/main.ts",
+      status: "modified",
+      binary: false,
+      tooLarge: false,
+    });
     expect(
-      files[0].lines
+      diffReply.lines
         .filter((line: any) => line.kind !== "context" && line.kind !== "hunk")
         .map((line: any) => [line.kind, line.text]),
     ).toEqual([
@@ -996,10 +1058,16 @@ describe("a project's pages from a directly paired phone", () => {
       "../outside.txt",
       "/etc/passwd",
       "C:\\Windows\\win.ini",
-    ])
+      ".git/config",
+    ]) {
       await expect(send("project.file", { path })).rejects.toThrow();
+      await expect(send("project.fileDiff", { path })).rejects.toThrow();
+    }
     await expect(
       send("project.changes", { worktreePath: tmpdir() }),
+    ).rejects.toThrow("worktree");
+    await expect(
+      send("project.fileDiff", { path: "src/main.ts", worktreePath: tmpdir() }),
     ).rejects.toThrow("worktree");
   });
 
@@ -1035,6 +1103,220 @@ describe("a project's pages from a directly paired phone", () => {
       "running host sessions",
     );
     turns[0].finish();
+  });
+
+  it("batches multi-path stage/unstage, keeps project.changes lightweight without calling hostFileDiff, and serves on-demand project.fileDiff", async () => {
+    const { send, directory, git } = await repository();
+    const until = async (params: object, id: string) => {
+      for (;;) {
+        const reply = await send("project.gitAction", params, id);
+        if (!reply.pending) return reply;
+      }
+    };
+    mkdirSync(join(directory, "batch"), { recursive: true });
+    for (let i = 0; i < 32; i++) {
+      const name = `file-${String(i).padStart(2, "0")}.ts`;
+      writeFileSync(join(directory, "batch", name), `before ${i}\n`);
+    }
+    writeFileSync(join(directory, "batch", "deleted.ts"), "gone soon\n");
+    git("add", ".");
+    git("commit", "-q", "-m", "seed batch");
+
+    for (let i = 0; i < 32; i++) {
+      const name = `file-${String(i).padStart(2, "0")}.ts`;
+      const body =
+        i === 0 || i === 1 ? `${"a".repeat(550_000)}\n` : `after ${i}\n`;
+      writeFileSync(join(directory, "batch", name), body);
+    }
+    rmSync(join(directory, "batch", "deleted.ts"));
+
+    const fileDiffSpy = vi.spyOn(workspace, "hostFileDiff");
+    const firstReply = await send("project.changes", {
+      supportsFileDiff: true,
+    });
+    const secondReply = await send("project.changes", {
+      supportsFileDiff: true,
+    });
+    expect(fileDiffSpy).not.toHaveBeenCalled();
+    expect(firstReply.revision).toBe(secondReply.revision);
+    expect(firstReply.files).toHaveLength(33);
+    expect(
+      firstReply.files.every((f: any) => !("lines" in f) && !("palette" in f)),
+    ).toBe(true);
+    const deletedEntry = firstReply.files.find(
+      (f: any) => f.relative === "batch/deleted.ts",
+    );
+    expect(deletedEntry).toMatchObject({ status: "deleted", hasDiff: false });
+    const firstFile = firstReply.files.find(
+      (f: any) => f.relative === "batch/file-00.ts",
+    );
+    expect(firstFile).toMatchObject({ status: "modified", hasDiff: true });
+
+    // On-demand diff works for any file, including beyond the old 30-file cap.
+    const diff31 = await send("project.fileDiff", {
+      path: "batch/file-31.ts",
+    });
+    expect(fileDiffSpy).toHaveBeenCalledTimes(1);
+    expect(diff31.lines.length).toBeGreaterThan(0);
+
+    // Oversized file returns tooLarge protection instead of huge lines.
+    writeFileSync(
+      join(directory, "batch", "huge.ts"),
+      `${"x".repeat(1_100_000)}\n`,
+    );
+    const hugeDiff = await send("project.fileDiff", {
+      path: "batch/huge.ts",
+    });
+    expect(hugeDiff).toMatchObject({
+      relative: "batch/huge.ts",
+      binary: false,
+      tooLarge: true,
+      lines: [],
+    });
+
+    // Binary file returns binary flag instead of garbled diff lines.
+    writeFileSync(
+      join(directory, "batch", "bin.dat"),
+      Buffer.from([0x00, 0x01, 0x02, 0x03]),
+    );
+    const binDiff = await send("project.fileDiff", { path: "batch/bin.dat" });
+    expect(binDiff).toMatchObject({
+      relative: "batch/bin.dat",
+      binary: true,
+      tooLarge: false,
+      lines: [],
+    });
+    fileDiffSpy.mockRestore();
+
+    const batchPaths = [
+      "batch/file-02.ts",
+      "batch/file-03.ts",
+      "batch/file-04.ts",
+    ];
+    await expect(
+      until({ action: "stage", paths: [...batchPaths, "../outside.ts"] }, "b0"),
+    ).rejects.toThrow("outside");
+    expect(git("diff", "--cached", "--name-only").trim()).toBe("");
+
+    expect(await until({ action: "stage", paths: batchPaths }, "b1")).toEqual(
+      {},
+    );
+    expect(git("diff", "--cached", "--name-only").trim().split("\n")).toEqual(
+      batchPaths,
+    );
+
+    // Staged file diff compares HEAD vs index when staged is true or omitted.
+    const stagedDiff = await send("project.fileDiff", {
+      path: "batch/file-02.ts",
+    });
+    expect(
+      stagedDiff.lines
+        .filter((line: any) => line.kind === "add" || line.kind === "del")
+        .map((line: any) => [line.kind, line.text]),
+    ).toEqual([
+      ["del", "before 2"],
+      ["add", "after 2"],
+    ]);
+
+    // Modifying the working tree after staging allows choosing staged vs unstaged.
+    writeFileSync(join(directory, "batch", "file-02.ts"), "working tree 2\n");
+    const unstagedOnly = await send("project.fileDiff", {
+      path: "batch/file-02.ts",
+      staged: false,
+    });
+    expect(
+      unstagedOnly.lines
+        .filter((line: any) => line.kind === "add" || line.kind === "del")
+        .map((line: any) => [line.kind, line.text]),
+    ).toEqual([
+      ["del", "after 2"],
+      ["add", "working tree 2"],
+    ]);
+    const stagedOnly = await send("project.fileDiff", {
+      path: "batch/file-02.ts",
+      staged: true,
+    });
+    expect(
+      stagedOnly.lines
+        .filter((line: any) => line.kind === "add" || line.kind === "del")
+        .map((line: any) => [line.kind, line.text]),
+    ).toEqual([
+      ["del", "before 2"],
+      ["add", "after 2"],
+    ]);
+
+    expect(await until({ action: "unstage", paths: batchPaths }, "b2")).toEqual(
+      {},
+    );
+    expect(git("diff", "--cached", "--name-only").trim()).toBe("");
+  });
+
+  it("keeps lines arrays beyond the legacy diff budget unless explicitly opted in", async () => {
+    const { send, directory } = await repository();
+    for (let i = 0; i < 31; i++)
+      writeFileSync(join(directory, i + ".ts"), "new\n");
+    const reply = await send("project.changes", { supportsFileDiff: "true" });
+    expect(reply.files).toHaveLength(31);
+    expect(reply.files.every((f: any) => Array.isArray(f.lines))).toBe(true);
+    expect(reply.files[0].lines.length).toBeGreaterThan(0);
+    expect(reply.files[30].lines).toEqual([]);
+  });
+
+  it("serves project.changes via hostGitWorkingTreeFiles without calling hostGitIndex or hostFileDiff, while project.git keeps full sync metadata", async () => {
+    const { send, directory, git } = await repository();
+    writeFileSync(join(directory, "src", "main.ts"), "one\nchanged\n");
+    writeFileSync(join(directory, "z-untracked.ts"), "u1\nu2\n");
+
+    const indexSpy = vi.spyOn(workspace, "hostGitIndex");
+    const treeSpy = vi.spyOn(workspace, "hostGitWorkingTreeFiles");
+    const fileDiffSpy = vi.spyOn(workspace, "hostFileDiff");
+
+    const changesReply = await send("project.changes", {
+      supportsFileDiff: true,
+    });
+    expect(indexSpy).not.toHaveBeenCalled();
+    expect(fileDiffSpy).not.toHaveBeenCalled();
+    expect(treeSpy).toHaveBeenCalledTimes(1);
+    expect(changesReply.branch).toBe("main");
+    expect(changesReply.files.map((f: any) => f.relative)).toEqual([
+      "src/main.ts",
+      "z-untracked.ts",
+    ]);
+    expect(changesReply.files[1]).toMatchObject({
+      relative: "z-untracked.ts",
+      status: "untracked",
+      additions: 2,
+      deletions: 0,
+      hasDiff: true,
+    });
+    expect("lines" in changesReply.files[0]).toBe(false);
+
+    // Detached HEAD returns empty string for branch without calling hostGitIndex.
+    git("checkout", "-q", "--detach", "HEAD");
+    const detachedChanges = await send("project.changes", {
+      supportsFileDiff: true,
+    });
+    expect(detachedChanges.branch).toBe("");
+    expect(indexSpy).not.toHaveBeenCalled();
+    expect(fileDiffSpy).not.toHaveBeenCalled();
+
+    // project.git (status) still uses hostGitIndex for full sync metadata.
+    const statusReply = await send("project.git");
+    expect(indexSpy).toHaveBeenCalledTimes(1);
+    expect(statusReply).toMatchObject({
+      branch: "",
+      files: 2,
+      remote: false,
+      upstream: false,
+      defaultBranch: "",
+      ahead: 0,
+      behind: 0,
+      aheadOfDefault: 0,
+    });
+
+    indexSpy.mockRestore();
+    treeSpy.mockRestore();
+    fileDiffSpy.mockRestore();
   });
 });
 

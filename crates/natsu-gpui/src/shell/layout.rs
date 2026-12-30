@@ -257,8 +257,11 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let classic = self.workspace.boxy_layout();
-        self.usage_footer
-            .update(cx, |footer, cx| footer.set_classic(classic, cx));
+        let usage_visible = !(classic && self.settings.is_some());
+        self.usage_footer.update(cx, |footer, cx| {
+            footer.set_classic(classic, cx);
+            footer.set_visible(usage_visible, cx);
+        });
         self.resources
             .update(cx, |monitor, cx| monitor.set_classic(classic, cx));
         if classic {
@@ -276,6 +279,9 @@ impl Shell {
         let footer = self.footer_row(cx);
         vec![
             div()
+                .id("workspace-banner")
+                .role(Role::Banner)
+                .aria_label(tr("Workspace title bar"))
                 .h(px(TITLE_BAR_HEIGHT))
                 .flex_shrink_0()
                 .bg(inset_chrome_wash())
@@ -375,7 +381,7 @@ impl Shell {
             .clone()
             .filter(|_| right_shown && self.settings.is_none())
             .map(|panel| self.right_panel_frame(panel, right_width, full, window, cx));
-        let footer = (!self.classic_surface_open(cx)).then(|| self.footer_row(cx));
+        let footer = self.settings.is_none().then(|| self.footer_row(cx));
         let spans_window = self.classic_titlebar_spans_window(cx);
         let original = self.workspace.classic_layout;
         let compact_surface = cfg!(target_os = "macos")
@@ -392,7 +398,16 @@ impl Shell {
             Some(self.titlebar_controls_space(bar, window))
         } else {
             Some(self.titlebar(window, cx))
-        };
+        }
+        .map(|bar| {
+            div()
+                .id("workspace-banner")
+                .role(Role::Banner)
+                .aria_label(tr("Workspace title bar"))
+                .w_full()
+                .flex_shrink_0()
+                .child(bar)
+        });
         let show_navigation = !spans_window;
         let navigation = show_navigation.then(|| self.navigation(cx));
         let corner = (self.settings.is_none() && !original).then(|| self.panel_toggle(window, cx));
@@ -511,7 +526,15 @@ impl Shell {
                 .size_full()
                 .flex()
                 .flex_col()
-                .child(self.titlebar(window, cx))
+                .child(
+                    div()
+                        .id("workspace-banner")
+                        .role(Role::Banner)
+                        .aria_label(tr("Workspace title bar"))
+                        .w_full()
+                        .flex_shrink_0()
+                        .child(self.titlebar(window, cx)),
+                )
                 .child(body)
                 .into_any_element()
         } else {
@@ -733,24 +756,34 @@ impl Shell {
         full: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    ) -> AnyElement {
         if let Some(search) = self.app_search.as_ref().filter(|s| !s.panel) {
             return div()
+                .id("workspace-main")
+                .role(Role::Main)
+                .aria_label(tr("Main workspace"))
+                .track_focus(&self.main_focus)
                 .flex_1()
                 .min_h_0()
                 .min_w_0()
                 .flex()
                 .overflow_hidden()
-                .child(search.view.clone());
+                .child(search.view.clone())
+                .into_any_element();
         }
         if let Some(settings) = &self.settings {
             return div()
+                .id("workspace-main")
+                .role(Role::Main)
+                .aria_label(tr("Main workspace"))
+                .track_focus(&self.main_focus)
                 .flex_1()
                 .min_h_0()
                 .min_w_0()
                 .flex()
                 .overflow_hidden()
-                .child(settings.clone());
+                .child(settings.clone())
+                .into_any_element();
         }
         let panel: Option<Entity<RightPanel>> = self
             .right_panel
@@ -763,54 +796,68 @@ impl Shell {
             .flex()
             .child(self.background_card.probe())
             .child(
-                div().flex_1().min_w_0().h_full().flex().flex_col().child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .min_w_0()
-                        // Every project lands on a blank session, as in
-                        // Natsu; this is empty only while one is created.
-                        .child({
-                            if let Some(monos) =
-                                self.monos.clone().filter(|m| m.read(cx).active.is_some())
-                            {
-                                let session = monos.read(cx).active_notification_session(cx);
-                                let linked = session.and_then(|id| self.linked_notice(id, cx));
-                                div()
-                                    .relative()
-                                    .size_full()
-                                    .child(self.mono_bounds.layout_probe())
-                                    .child(monos)
-                                    .children(self.drop_hint(super::mono_panes::MONO_VIEW))
-                                    .children(linked.map(|notice| {
-                                        div()
-                                            .absolute()
-                                            .top(px(12.))
-                                            .right(px(12.))
-                                            .w(px(320.))
-                                            .max_w_full()
-                                            .child(notice)
-                                    }))
-                                    .into_any_element()
-                            } else {
-                                let body = self.workspace_body(window, cx);
-                                self.with_dock(body, window, cx)
-                            }
-                        }),
-                ),
+                div()
+                    .id("workspace-main")
+                    .role(Role::Main)
+                    .aria_label(tr("Main workspace"))
+                    .track_focus(&self.main_focus)
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .min_w_0()
+                            // Every project lands on a blank session, as in
+                            // Natsu; this is empty only while one is created.
+                            .child({
+                                if let Some(monos) =
+                                    self.monos.clone().filter(|m| m.read(cx).active.is_some())
+                                {
+                                    let session = monos.read(cx).active_notification_session(cx);
+                                    let linked = session.and_then(|id| self.linked_notice(id, cx));
+                                    div()
+                                        .relative()
+                                        .size_full()
+                                        .child(self.mono_bounds.layout_probe())
+                                        .child(monos)
+                                        .children(self.drop_hint(super::mono_panes::MONO_VIEW))
+                                        .children(linked.map(|notice| {
+                                            div()
+                                                .absolute()
+                                                .top(px(12.))
+                                                .right(px(12.))
+                                                .w(px(320.))
+                                                .max_w_full()
+                                                .child(notice)
+                                        }))
+                                        .into_any_element()
+                                } else {
+                                    let body = self.workspace_body(window, cx);
+                                    self.with_dock(body, window, cx)
+                                }
+                            }),
+                    ),
             )
             .when_some(panel, |d, panel| {
                 d.child(self.right_panel_frame(panel, right_width, full, window, cx))
             })
+            .into_any_element()
     }
     /// The usage chips with the terminal controls at the far end.
-    fn footer_row(&mut self, cx: &mut Context<Self>) -> gpui::Div {
+    fn footer_row(&mut self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let height = if self.workspace.boxy_layout() {
             28.
         } else {
             30.
         };
         div()
+            .id("workspace-footer")
+            .role(Role::ContentInfo)
+            .aria_label(tr("Status bar"))
             .w_full()
             .h(px(30.))
             .flex_shrink_0()
@@ -839,6 +886,15 @@ impl Shell {
                     .children(terminal)
             })
     }
+    /// Workspace terminal/action controls belong only to a project workspace,
+    /// not Mono chats, app views, search, or settings.
+    pub(super) fn terminal_footer_hidden(&self, cx: &gpui::App) -> bool {
+        self.app_view_open()
+            || self.mono_active(cx)
+            || self.search_page()
+            || self.settings.is_some()
+            || self.workspace.project.is_empty()
+    }
     /// ResourcePressureNotice's chip, just before the terminal controls.
     fn pressure_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.resources.read(cx).chip_shown() {
@@ -846,9 +902,10 @@ impl Shell {
         }
         let classic = self.workspace.boxy_layout();
         // The terminal group sits one footer gap on; alone, the chip takes its inset margin.
-        let alone = self.app_view_open() || self.workspace.project.is_empty();
+        let alone = self.terminal_footer_hidden(cx);
         Some(
             div()
+                .debug_selector(|| "pressure-chip".into())
                 .flex_shrink_0()
                 .map(|d| match (classic, alone) {
                     (true, true) => d,
@@ -1231,5 +1288,77 @@ mod tests {
                 .unwrap())
         );
         assert!(visual.debug_bounds("mono-overview-panel").is_some());
+    }
+
+    #[gpui::test]
+    fn landmark_containers_render_in_focused_classic_and_onboarding_without_root_application_role(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let (window, _, _) = window(cx);
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+
+        // Focused layout with right panel open.
+        window
+            .update(visual, |shell, w, cx| {
+                shell.workspace.classic_layout = false;
+                shell.workspace.sidebar_visible = true;
+                shell.toggle_right_panel(w, cx);
+                shell.layout_changed(cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("sidebar-content").is_some());
+        assert!(visual.debug_bounds("main-pane-frame").is_some());
+        assert!(visual.debug_bounds("right-panel-frame").is_some());
+
+        // Classic layout with project rail and session sidebar both visible.
+        window
+            .update(visual, |shell, _, cx| {
+                shell.workspace.classic_layout = true;
+                shell.workspace.sidebar_visible = true;
+                shell.layout_changed(cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("project-rail").is_some());
+        assert!(visual.debug_bounds("sidebar-content").is_some());
+        assert!(visual.debug_bounds("main-pane-frame").is_some());
+
+        // First-launch onboarding view.
+        window
+            .update(visual, |shell, w, cx| {
+                shell.start_onboarding(w, cx);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("first-launch-panel").is_some());
+
+        // Verify landmark role declarations and absence of root Role::Application.
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let shell_rs = std::fs::read_to_string(src.join("shell.rs")).unwrap();
+        let layout_rs = std::fs::read_to_string(src.join("shell/layout.rs")).unwrap();
+        let classic_sidebar_rs =
+            std::fs::read_to_string(src.join("shell/classic_sidebar.rs")).unwrap();
+        let project_rail_rs = std::fs::read_to_string(src.join("shell/project_rail.rs")).unwrap();
+        let right_panel_rs = std::fs::read_to_string(src.join("right_panel.rs")).unwrap();
+        let onboarding_glue_rs =
+            std::fs::read_to_string(src.join("onboarding/shell_glue.rs")).unwrap();
+        let onboarding_rs = std::fs::read_to_string(src.join("onboarding.rs")).unwrap();
+
+        assert!(!shell_rs.contains("Role::Application"));
+        assert!(!onboarding_glue_rs.contains("Role::Application"));
+        assert!(layout_rs.contains("Role::Banner"));
+        assert!(layout_rs.contains("Role::Main"));
+        assert!(layout_rs.contains("Role::ContentInfo"));
+        assert!(shell_rs.contains(".role(Role::Navigation)"));
+        assert!(shell_rs.contains("aria_label(tr(\"Sessions\"))"));
+        assert!(classic_sidebar_rs.contains(".role(Role::Navigation)"));
+        assert!(classic_sidebar_rs.contains("aria_label(tr(\"Sessions\"))"));
+        assert!(project_rail_rs.contains("aria_label(tr(\"Projects\"))"));
+        assert!(project_rail_rs.contains("aria_label(tr(\"Project shortcuts\"))"));
+        assert!(right_panel_rs.contains(".role(Role::Complementary)"));
+        assert!(!right_panel_rs.contains(".role(Role::Group)"));
+        assert!(onboarding_rs.contains(".role(Role::Main)"));
     }
 }

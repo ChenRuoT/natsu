@@ -4,9 +4,20 @@ mod avatar;
 pub(crate) mod cleanup;
 mod diff;
 mod document;
+mod index;
 mod ui;
 pub(crate) use avatar::image as avatar_image;
 pub(crate) use ui::relative_time;
+
+#[cfg(feature = "bench-harness")]
+pub(crate) fn bench_prepare_session_index(sessions: &[Session]) -> usize {
+    let index = index::SessionIndex::build(sessions);
+    std::hint::black_box(index);
+    sessions
+        .iter()
+        .filter(|session| session.work_item.is_some())
+        .count()
+}
 
 fn is_http_url(url: &str) -> bool {
     let url = url.trim();
@@ -18,7 +29,7 @@ fn is_http_url(url: &str) -> bool {
 }
 
 use crate::{
-    diff_view::{DiffEvent, DiffView},
+    diff_view::{DiffEvent, DiffView, DraftKey, DraftOwner},
     input::{self, Input},
     popover::AnchorSlot,
     runtime::{Database, locked},
@@ -62,10 +73,17 @@ pub(crate) struct Inbox {
         std::collections::HashMap<String, natsu_core::project_appearance::ProjectAppearance>,
     state: ViewState,
     snapshot: Snapshot,
+    snapshot_revision: u64,
     snapshot_scope: String,
     loading_more: bool,
     more_failed: bool,
     sessions: Vec<Session>,
+    session_index: index::SessionIndex,
+    visible_cache: std::cell::RefCell<index::VisibleItemsCache>,
+    list_scroll: ListState,
+    list_rows: std::cell::RefCell<ui::ListRows>,
+    #[cfg(test)]
+    rendered_list_rows: std::cell::Cell<usize>,
     focus: FocusHandle,
     search: Entity<Input>,
     comment: Entity<Input>,
@@ -280,10 +298,18 @@ impl Inbox {
             appearances: Default::default(),
             state,
             snapshot: Snapshot::default(),
+            snapshot_revision: 0,
             snapshot_scope: String::new(),
             loading_more: false,
             more_failed: false,
             sessions: vec![],
+            session_index: index::SessionIndex::default(),
+            visible_cache: Default::default(),
+            list_scroll: ListState::new(0, ListAlignment::Top, px(200.))
+                .with_uniform_item_height(ui::INBOX_ROW_HEIGHT),
+            list_rows: Default::default(),
+            #[cfg(test)]
+            rendered_list_rows: std::cell::Cell::new(0),
             focus: cx.focus_handle(),
             search,
             comment,
@@ -366,19 +392,17 @@ impl Inbox {
             self.projects = projects;
             self.service.cwd = cwd.clone();
             self.start_project = cwd;
-            if switched {
-                let visible = self.visible_items(cx);
-                if self
+            if switched
+                && self
                     .selected
                     .as_ref()
-                    .is_some_and(|key| !visible.iter().any(|item| &item.key() == key))
+                    .is_some_and(|key| !self.visible_contains_key(key, cx))
+            {
+                self.deselect(cx);
+                if self.active
+                    && let Some(key) = self.first_visible_key(cx)
                 {
-                    self.deselect(cx);
-                    if self.active
-                        && let Some(item) = visible.first()
-                    {
-                        self.select(item.key(), cx);
-                    }
+                    self.select(key, cx);
                 }
             }
             self.refresh(cx);
@@ -408,8 +432,8 @@ impl Inbox {
             if let Some(item) = self.item() {
                 self.state.seen.mark(&item);
                 self.save();
-            } else if let Some(item) = self.visible_items(cx).first() {
-                self.select(item.key(), cx);
+            } else if let Some(key) = self.first_visible_key(cx) {
+                self.select(key, cx);
             }
         }
         cx.notify();
@@ -506,7 +530,8 @@ impl Inbox {
                 this.snapshot_scope = scope;
                 this.more_failed = false;
                 this.snapshot = snapshot;
-                this.sessions = sessions;
+                this.snapshot_revision = this.snapshot_revision.wrapping_add(1);
+                this.set_sessions(sessions);
                 if this.active
                     && let Some(item) = this.item()
                 {
@@ -537,9 +562,9 @@ impl Inbox {
                 }
                 if this.active
                     && this.selected.is_none()
-                    && let Some(item) = this.visible_items(cx).first()
+                    && let Some(key) = this.first_visible_key(cx)
                 {
-                    this.select(item.key(), cx);
+                    this.select(key, cx);
                 }
                 if std::mem::take(&mut this.refresh_queued) {
                     this.refresh(cx);
@@ -590,7 +615,10 @@ impl Inbox {
         }
         // A manual page is only used for display. Do not emit ItemsChanged.
         match result {
-            Ok(pages) => self.snapshot.install_github_pages(pages),
+            Ok(pages) => {
+                self.snapshot.install_github_pages(pages);
+                self.snapshot_revision = self.snapshot_revision.wrapping_add(1);
+            }
             Err(_) => self.more_failed = true,
         }
     }
@@ -609,23 +637,60 @@ impl Inbox {
             self.error = Some(error);
         }
     }
-    fn visible_items(&self, cx: &App) -> Vec<Item> {
+    fn set_sessions(&mut self, sessions: Vec<Session>) {
+        self.sessions = sessions;
+        self.session_index = index::SessionIndex::build(&self.sessions);
+    }
+
+    fn related_session_count(&self, item: &Item) -> usize {
+        self.session_index.count_for(item)
+    }
+
+    fn related_session_indices(&self, item: &Item) -> Vec<usize> {
+        self.session_index.indices_for(item)
+    }
+
+    fn ensure_visible_cache(&self, cx: &App) {
         let search = self.search.read(cx).content.as_ref();
-        let mut items: Vec<_> = self
-            .snapshot
-            .items
+        self.visible_cache.borrow_mut().ensure(
+            self.snapshot_revision,
+            &self.snapshot,
+            &self.state.source,
+            &self.state.filters,
+            &self.state.hidden_linear_teams,
+            search,
+        );
+    }
+
+    fn first_visible_key(&self, cx: &App) -> Option<String> {
+        self.ensure_visible_cache(cx);
+        let cache = self.visible_cache.borrow();
+        cache
+            .entries
+            .first()
+            .and_then(|entry| entry.resolve(&self.snapshot))
+            .map(Item::key)
+    }
+
+    fn visible_contains_key(&self, key: &str, cx: &App) -> bool {
+        self.ensure_visible_cache(cx);
+        let cache = self.visible_cache.borrow();
+        cache
+            .entries
             .iter()
-            .chain(&self.snapshot.github.items)
-            .filter(|item| self.state.filters.matches(item, &self.state.source, search))
-            .filter(|item| {
-                item.provider != "linear" || !self.state.hidden_linear_teams.contains(&item.team_id)
-            })
-            .cloned()
-            .collect();
-        if !self.snapshot.github.items.is_empty() {
-            items.sort_by_key(|item| std::cmp::Reverse(item.updated_ms()));
-        }
-        items
+            .filter_map(|entry| entry.resolve(&self.snapshot))
+            .any(|item| item.key() == key)
+    }
+
+    #[cfg(test)]
+    fn visible_items(&self, cx: &App) -> Vec<Item> {
+        self.ensure_visible_cache(cx);
+        let cache = self.visible_cache.borrow();
+        cache
+            .entries
+            .iter()
+            .filter_map(|entry| entry.resolve(&self.snapshot).cloned())
+            .collect()
     }
     fn item(&self) -> Option<Item> {
         self.snapshot
@@ -671,8 +736,16 @@ impl Inbox {
         self.tab = Tab::Summary;
         self.diff = None;
         self.extra_request += 1;
-        self.diff_view
-            .update(cx, |view, cx| view.set_files(vec![], cx));
+        // Queued comments stay with the pull request they were written on:
+        // the comment box they go to next posts in public.
+        let key = self.selected.clone().map(|item| DraftKey {
+            owner: DraftOwner::Inbox(item),
+            source: String::new(),
+        });
+        self.diff_view.update(cx, |view, cx| {
+            view.unload(cx);
+            view.set_draft_key(key, cx);
+        });
         self.checks = None;
         self.extra_loading = false;
         self.extra_error = None;
@@ -700,8 +773,8 @@ impl Inbox {
         self.comments.clear();
         self.search
             .update(cx, |input, cx| input.set_text(String::new(), cx));
-        if let Some(item) = self.visible_items(cx).first() {
-            self.select(item.key(), cx);
+        if let Some(key) = self.first_visible_key(cx) {
+            self.select(key, cx);
         }
         self.save();
         cx.notify();
@@ -710,6 +783,26 @@ impl Inbox {
         let Some(item) = self.item() else {
             return;
         };
+        let details_service = self.service.clone();
+        let details_item = item.clone();
+        let thread_service = self.service.clone();
+        self.load_detail_with(
+            clear,
+            move || details_service.details(&details_item),
+            move || thread_service.thread(&item),
+            cx,
+        );
+    }
+    fn load_detail_with<D, T>(
+        &mut self,
+        clear: bool,
+        fetch_details: D,
+        fetch_thread: T,
+        cx: &mut Context<Self>,
+    ) where
+        D: FnOnce() -> Result<Details, String> + Send + 'static,
+        T: FnOnce() -> Result<Thread, String> + Send + 'static,
+    {
         self.detail_generation += 1;
         let generation = self.detail_generation;
         self.detail_loading = true;
@@ -719,12 +812,11 @@ impl Inbox {
             self.document = None;
             self.comments.clear();
         }
-        let service = self.service.clone();
-        let task = cx
-            .background_executor()
-            .spawn(async move { (service.details(&item), service.thread(&item)) });
+        let (details_task, thread_task) =
+            spawn_detail_load(cx.background_executor(), fetch_details, fetch_thread);
         cx.spawn(async move |this, cx| {
-            let (details, thread) = task.await;
+            let details = details_task.await;
+            let thread = thread_task.await;
             let _ = this.update(cx, |this, cx| {
                 if this.detail_generation != generation {
                     return;
@@ -1061,6 +1153,7 @@ impl Inbox {
                             .find(|i| i.key() == key)
                         {
                             *old = item;
+                            this.snapshot_revision = this.snapshot_revision.wrapping_add(1);
                         }
                         this.confirm_action = None;
                         this.load_detail(false, cx);
@@ -1073,5 +1166,243 @@ impl Inbox {
         })
         .detach();
         cx.notify();
+    }
+}
+
+type DetailLoadTasks = (
+    gpui::Task<Result<Details, String>>,
+    gpui::Task<Result<Thread, String>>,
+);
+
+fn spawn_detail_load<D, T>(
+    executor: &gpui::BackgroundExecutor,
+    fetch_details: D,
+    fetch_thread: T,
+) -> DetailLoadTasks
+where
+    D: FnOnce() -> Result<Details, String> + Send + 'static,
+    T: FnOnce() -> Result<Thread, String> + Send + 'static,
+{
+    let details = executor.spawn(async move { fetch_details() });
+    let thread = executor.spawn(async move { fetch_thread() });
+    (details, thread)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{BackgroundExecutor, ForegroundExecutor, TestAppContext, ThreadedDispatcher};
+    use std::sync::{Arc, Barrier, Mutex};
+
+    fn test_inbox(cx: &mut TestAppContext) -> Entity<Inbox> {
+        let item = Item {
+            provider: "github".into(),
+            kind: "pr".into(),
+            state: "open".into(),
+            number: 42,
+            ..Default::default()
+        };
+        cx.new(|cx| {
+            let store = Arc::new(Mutex::new(
+                natsu_core::store::Store::open(std::path::Path::new(":memory:")).unwrap(),
+            ));
+            let mut view = Inbox::new_inner(
+                store,
+                vec![],
+                PathBuf::from("/private/tmp/inbox-load-detail"),
+                false,
+                cx,
+            );
+            view.snapshot.items = vec![item.clone()];
+            view.selected = Some(item.key());
+            view
+        })
+    }
+
+    #[test]
+    fn spawn_detail_load_runs_details_and_thread_concurrently() {
+        let dispatcher = Arc::new(ThreadedDispatcher::new());
+        let background = BackgroundExecutor::new(dispatcher.clone());
+        let foreground = ForegroundExecutor::new(dispatcher.clone());
+
+        // Neither fetch can return until both have started. The timeout only guards against deadlock.
+        let barrier = Arc::new(Barrier::new(2));
+
+        let (details_task, thread_task) = spawn_detail_load(
+            &background,
+            {
+                let barrier = barrier.clone();
+                move || {
+                    barrier.wait();
+                    Ok(Details {
+                        body: "concurrent details".into(),
+                        ..Default::default()
+                    })
+                }
+            },
+            {
+                let barrier = barrier.clone();
+                move || {
+                    barrier.wait();
+                    Ok(Thread {
+                        comments: vec![model::Comment {
+                            id: "c1".into(),
+                            body: "concurrent comment".into(),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                }
+            },
+        );
+
+        let Ok((details, thread)) =
+            foreground.block_with_timeout(Duration::from_secs(5), async move {
+                let details = details_task.await;
+                let thread = thread_task.await;
+                (details, thread)
+            })
+        else {
+            panic!(
+                "details and thread tasks should reach the 2-thread barrier concurrently without deadlocking"
+            );
+        };
+
+        assert_eq!(details.unwrap().body, "concurrent details");
+        assert_eq!(thread.unwrap().comments.len(), 1);
+    }
+
+    #[gpui::test]
+    fn load_detail_with_discards_stale_generation_responses(cx: &mut TestAppContext) {
+        let inbox = test_inbox(cx);
+
+        inbox.update(cx, |inbox, cx| {
+            inbox.load_detail_with(
+                true,
+                || {
+                    Ok(Details {
+                        body: "stale details".into(),
+                        ..Default::default()
+                    })
+                },
+                || Err("stale thread error".into()),
+                cx,
+            );
+            inbox.load_detail_with(
+                true,
+                || {
+                    Ok(Details {
+                        body: "fresh details".into(),
+                        ..Default::default()
+                    })
+                },
+                || {
+                    Ok(Thread {
+                        comments: vec![model::Comment {
+                            id: "fresh-1".into(),
+                            body: "fresh comment".into(),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+
+        inbox.read_with(cx, |inbox, _| {
+            assert_eq!(inbox.detail_generation, 2);
+            assert!(!inbox.detail_loading);
+            assert_eq!(
+                inbox.details.as_ref().map(|d| d.body.as_str()),
+                Some("fresh details")
+            );
+            assert_eq!(inbox.detail_error, None);
+            assert_eq!(inbox.thread_error, None);
+            assert_eq!(inbox.comments.len(), 1);
+            assert_eq!(inbox.comments[0].0.id, "fresh-1");
+        });
+
+        // Also ensure an in-flight load whose generation is superseded before completion
+        // does not overwrite state or clear `detail_loading`.
+        inbox.update(cx, |inbox, cx| {
+            inbox.load_detail_with(
+                false,
+                || Err("late stale detail error".into()),
+                || Err("late stale thread error".into()),
+                cx,
+            );
+            inbox.detail_generation += 1;
+        });
+        cx.run_until_parked();
+
+        inbox.read_with(cx, |inbox, _| {
+            assert!(inbox.detail_loading);
+            assert_eq!(
+                inbox.details.as_ref().map(|d| d.body.as_str()),
+                Some("fresh details")
+            );
+            assert_eq!(inbox.detail_error, None);
+            assert_eq!(inbox.thread_error, None);
+        });
+    }
+
+    #[gpui::test]
+    fn load_detail_with_preserves_partial_success_on_single_side_error(cx: &mut TestAppContext) {
+        let inbox = test_inbox(cx);
+
+        inbox.update(cx, |inbox, cx| {
+            inbox.load_detail_with(
+                true,
+                || {
+                    Ok(Details {
+                        body: "details loaded".into(),
+                        ..Default::default()
+                    })
+                },
+                || Err("thread rate limited".into()),
+                cx,
+            );
+        });
+        cx.run_until_parked();
+
+        inbox.read_with(cx, |inbox, _| {
+            assert!(!inbox.detail_loading);
+            assert_eq!(
+                inbox.details.as_ref().map(|d| d.body.as_str()),
+                Some("details loaded")
+            );
+            assert!(inbox.document.is_some());
+            assert_eq!(inbox.detail_error, None);
+            assert_eq!(inbox.thread_error.as_deref(), Some("thread rate limited"));
+        });
+
+        inbox.update(cx, |inbox, cx| {
+            inbox.load_detail_with(
+                false,
+                || Err("details failed".into()),
+                || {
+                    Ok(Thread {
+                        comments: vec![model::Comment {
+                            id: "c-ok".into(),
+                            body: "thread loaded".into(),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+
+        inbox.read_with(cx, |inbox, _| {
+            assert!(!inbox.detail_loading);
+            assert_eq!(inbox.detail_error.as_deref(), Some("details failed"));
+            assert_eq!(inbox.thread_error, None);
+            assert_eq!(inbox.comments.len(), 1);
+            assert_eq!(inbox.comments[0].0.id, "c-ok");
+        });
     }
 }

@@ -15,8 +15,10 @@ pub mod files;
 pub mod follow_up;
 pub mod git;
 pub mod github_star;
+pub mod handoff_summary;
 pub mod harness_updates;
 pub mod i18n;
+pub mod image_annotation;
 pub mod inbox;
 pub mod instance;
 pub mod kanban;
@@ -47,6 +49,7 @@ pub mod visual;
 pub mod visual_bridge;
 #[cfg(windows)]
 pub mod windows_registry;
+pub mod workspace_bridge;
 
 pub mod composer;
 pub mod contributions;

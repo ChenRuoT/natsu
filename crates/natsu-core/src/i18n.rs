@@ -94,6 +94,53 @@ pub fn apply_preference(preference: &str) {
     ));
 }
 
+#[cfg(any(windows, test))]
+fn locale_from_windows_utf16_list(buf: &[u16]) -> Option<Locale> {
+    buf.split(|&unit| unit == 0)
+        .filter(|slice| !slice.is_empty())
+        .map(String::from_utf16_lossy)
+        .find(|tag| !tag.trim().is_empty())
+        .map(|tag| Locale::from_tag(&tag))
+}
+
+#[cfg(windows)]
+fn windows_system_locale() -> Option<Locale> {
+    use windows_sys::Win32::Globalization::{
+        GetUserDefaultLocaleName, GetUserPreferredUILanguages, MUI_LANGUAGE_NAME,
+    };
+    const LOCALE_NAME_MAX_LENGTH: usize = 85;
+
+    let mut count = 0u32;
+    let mut len = 0u32;
+    if unsafe {
+        GetUserPreferredUILanguages(
+            MUI_LANGUAGE_NAME,
+            &mut count,
+            std::ptr::null_mut(),
+            &mut len,
+        )
+    } != 0
+        && len > 0
+    {
+        let mut buf = vec![0u16; len as usize];
+        if unsafe {
+            GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, buf.as_mut_ptr(), &mut len)
+        } != 0
+        {
+            if let Some(locale) = locale_from_windows_utf16_list(&buf) {
+                return Some(locale);
+            }
+        }
+    }
+
+    let mut buf = [0u16; LOCALE_NAME_MAX_LENGTH];
+    let len = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
+    if len > 0 {
+        return locale_from_windows_utf16_list(&buf[..len as usize]);
+    }
+    None
+}
+
 fn system_locale() -> Locale {
     for key in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
         if let Ok(value) = std::env::var(key) {
@@ -115,6 +162,10 @@ fn system_locale() -> Locale {
         {
             return Locale::from_tag(first);
         }
+    }
+    #[cfg(windows)]
+    if let Some(locale) = windows_system_locale() {
+        return locale;
     }
     Locale::En
 }
@@ -224,9 +275,29 @@ mod tests {
     #[test]
     fn tags_select_chinese() {
         assert_eq!(Locale::from_tag("zh-Hans-CN"), Locale::ZhCn);
+        assert_eq!(Locale::from_tag("zh-TW"), Locale::ZhCn);
         assert_eq!(Locale::from_tag("zh_CN.UTF-8"), Locale::ZhCn);
         assert_eq!(Locale::from_tag("en_US.UTF-8"), Locale::En);
         assert_eq!(Locale::from_tag("C"), Locale::En);
+    }
+
+    #[test]
+    fn windows_utf16_language_lists_select_the_first_non_empty_tag() {
+        let utf16 = |text: &str| text.encode_utf16().collect::<Vec<u16>>();
+        assert_eq!(
+            locale_from_windows_utf16_list(&utf16("zh-Hans-CN\0en-US\0\0")),
+            Some(Locale::ZhCn)
+        );
+        assert_eq!(
+            locale_from_windows_utf16_list(&utf16("zh-TW\0\0")),
+            Some(Locale::ZhCn)
+        );
+        assert_eq!(
+            locale_from_windows_utf16_list(&utf16("en-US\0zh-Hans-CN\0\0")),
+            Some(Locale::En)
+        );
+        assert_eq!(locale_from_windows_utf16_list(&utf16("\0\0")), None);
+        assert_eq!(locale_from_windows_utf16_list(&[]), None);
     }
 
     #[test]
@@ -257,6 +328,66 @@ mod tests {
     fn translations_keep_the_placeholders() {
         for (english, chinese) in zh_cn::TABLES.iter().flat_map(|t| t.iter()) {
             assert_eq!(placeholders(english), placeholders(chinese), "{english}");
+        }
+    }
+
+    fn english_sentences(text: &str) -> usize {
+        let mut count = 0;
+        let bytes = text.as_bytes();
+        for (i, &b) in bytes.iter().enumerate() {
+            if matches!(b, b'.' | b'!' | b'?') {
+                let next = bytes.get(i + 1).copied();
+                let at_boundary = next.is_none_or(|c| {
+                    c.is_ascii_whitespace() || c == b')' || c == b'"' || c == b'\''
+                });
+                // Ignore ellipses (`..` / `...`) and abbreviations like `e.g.` or `i.e.`.
+                let prev = i.checked_sub(1).and_then(|p| bytes.get(p).copied());
+                let prev2 = i.checked_sub(2).and_then(|p| bytes.get(p).copied());
+                let is_abbrev = b == b'.'
+                    && prev2 == Some(b'.')
+                    && prev.is_some_and(|c| c.is_ascii_alphabetic());
+                if at_boundary && prev != Some(b'.') && !is_abbrev {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    fn chinese_sentences(text: &str) -> usize {
+        let mut count = 0;
+        let chars: Vec<char> = text.chars().collect();
+        for (i, &c) in chars.iter().enumerate() {
+            if matches!(c, '。' | '！' | '？' | '；') {
+                count += 1;
+            } else if matches!(c, '.' | '!' | '?') {
+                let next = chars.get(i + 1).copied();
+                let prev = i.checked_sub(1).and_then(|p| chars.get(p).copied());
+                if next.is_none_or(|n| n.is_whitespace()) && prev != Some('.') {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    #[test]
+    fn multi_sentence_translations_are_not_truncated() {
+        for (english, chinese) in zh_cn::TABLES.iter().flat_map(|t| t.iter()) {
+            let en = english_sentences(english);
+            if en >= 3 {
+                let zh = chinese_sentences(chinese);
+                assert!(
+                    zh * 2 >= en,
+                    "Chinese translation looks truncated ({zh} sentences vs {en} in English):\n  en: {english}\n  zh: {chinese}"
+                );
+                let en_chars = english.chars().count();
+                let zh_chars = chinese.chars().count();
+                assert!(
+                    zh_chars * 100 >= en_chars * 15,
+                    "Chinese translation is suspiciously short ({zh_chars} chars vs {en_chars} in English):\n  en: {english}\n  zh: {chinese}"
+                );
+            }
         }
     }
 

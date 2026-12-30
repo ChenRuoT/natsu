@@ -5,7 +5,6 @@ use crate::theme::*;
 use chrono::{Local, TimeZone};
 use gpui::{AnyElement, FontWeight, Hsla, SharedString, div, prelude::*, px, relative, rgb};
 use natsu_core::{
-    accounts::{Account, DEFAULT},
     i18n::{locale, tr, tr_fmt},
     usage::{
         self, QuotaSample,
@@ -13,6 +12,7 @@ use natsu_core::{
         statistics::Format,
     },
 };
+use std::collections::HashSet;
 
 /// Theme-safe critical red ink/bar color.
 pub(crate) fn critical_color(alpha: f32) -> Hsla {
@@ -268,18 +268,30 @@ pub(super) fn rate_text(per_hour: f64, minutes: u64) -> String {
     }
 }
 
+/// How many of a window's already-filtered cycle samples came from the store.
+/// The curve also draws the reading in memory, which may not be saved.
+pub(super) fn recorded_samples_in_cycle(cycle: &[QuotaSample], samples: &[QuotaSample]) -> usize {
+    if cycle.is_empty() || samples.is_empty() {
+        return 0;
+    }
+    let saved: HashSet<i64> = samples.iter().map(|s| s.recorded_at).collect();
+    cycle
+        .iter()
+        .filter(|point| saved.contains(&point.recorded_at))
+        .count()
+}
+
 /// How many of a window's samples in this cycle came from the store. The
 /// curve also draws the reading in memory, which may not be saved.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) fn recorded_samples(
     window: &usage::Window,
     updated_at: i64,
     now: i64,
     samples: &[QuotaSample],
 ) -> usize {
-    forecast::cycle_samples(window, updated_at, now, samples)
-        .iter()
-        .filter(|point| samples.iter().any(|s| s.recorded_at == point.recorded_at))
-        .count()
+    let cycle = forecast::cycle_samples(window, updated_at, now, samples);
+    recorded_samples_in_cycle(&cycle, samples)
 }
 
 /// Human-friendly ETA string for KPI tiles and sub-lines.
@@ -297,13 +309,7 @@ pub(crate) fn format_eta_summary(eta_ms: i64, now: i64) -> String {
 }
 
 /// An account's name; the default account's saved name is a fixed English one.
-pub(crate) fn account_label(account: &Account) -> String {
-    if account.id == DEFAULT && account.label == "Default account" {
-        tr("Default account").into()
-    } else {
-        account.label.clone()
-    }
-}
+pub(crate) use crate::accounts::account_label;
 
 /// A model group's name. Only names known to come from a CLI are translated.
 pub(super) fn group_title(name: &str) -> SharedString {

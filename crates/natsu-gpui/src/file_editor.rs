@@ -95,7 +95,10 @@ pub(crate) fn bind(cx: &mut App) {
 }
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(namespace = file_editor, no_json)]
-pub(crate) struct OpenPath(pub String);
+pub(crate) struct OpenPath(pub FileLink);
+
+mod provenance;
+pub(crate) use provenance::{FileContext, FileLink, Target};
 
 /// A tool's path as a plain one: `file://` URIs decoded, and `/E:/a`
 /// (`file:///E:/a`, Antigravity's paths) as `E:/a` (the desktop's
@@ -161,17 +164,28 @@ pub(crate) fn display_link_target(raw: &str) -> &str {
 }
 
 /// File links may include a one-based line and column (`:12:4` or `#L12`).
+#[cfg(test)]
 pub(crate) fn file_location(raw: &str, cwd: &str) -> (String, Option<(usize, usize)>) {
+    let (path, location) = parse_location(raw);
+    (provenance::resolve(&path, cwd), location)
+}
+
+fn hash_location(start: &str) -> Option<(usize, usize)> {
+    let (line, column) = start.split_once('C').unwrap_or((start, "1"));
+    Some((line.parse().ok()?, column.parse().ok()?))
+}
+
+fn parse_location(raw: &str) -> (String, Option<(usize, usize)>) {
     if let Some(literal) = strip_literal_file(raw) {
-        let path = document::resolve_path(std::path::Path::new(literal), std::path::Path::new(cwd));
-        return (path.to_string_lossy().into_owned(), None);
+        return (literal.to_owned(), None);
     }
     let mut path = raw.to_owned();
     let mut location = None;
-    if let Some((file, line)) = path.rsplit_once("#L")
-        && let Ok(line) = line.split('-').next().unwrap_or("").parse::<usize>()
+    if let Some((file, position)) = path.rsplit_once("#L")
+        && let Some(start) = position.split('-').next()
+        && let Some((line, column)) = hash_location(start)
     {
-        location = Some((line.max(1), 1));
+        location = Some((line.max(1), column.max(1)));
         path = file.into();
     } else if let Some((prefix, number)) = path.rsplit_once(':')
         && let Ok(last) = number.parse::<usize>()
@@ -186,15 +200,25 @@ pub(crate) fn file_location(raw: &str, cwd: &str) -> (String, Option<(usize, usi
             path = prefix.into();
         }
     }
-    path = if path.starts_with("file://") {
-        normalize_tool_path(&path)
-    } else if path.contains('%') {
-        percent_decode(&path)
-    } else {
-        path
-    };
-    let path = document::resolve_path(std::path::Path::new(&path), std::path::Path::new(cwd));
-    (path.to_string_lossy().into_owned(), location)
+    if let Some(authority) = path.strip_prefix("file://")
+        && !authority.starts_with('/')
+        && !authority.starts_with("localhost/")
+        && authority.as_bytes().get(1) != Some(&b':')
+    {
+        return (format!("//{}", percent_decode(authority)), location);
+    }
+    if !path.starts_with("file://") && path.contains('%') {
+        path = percent_decode(&path);
+    }
+    (normalize_tool_path(&path), location)
+}
+
+/// The last part of a path, as its tab is named.
+fn file_name(path: &str) -> String {
+    std::path::Path::new(path).file_name().map_or_else(
+        || path.to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 pub(crate) enum FileEvent {
@@ -203,6 +227,8 @@ pub(crate) enum FileEvent {
     SaveFailed,
     WordWrap(bool),
     AddToChat(String),
+    /// Annotate this image for the chat the file belongs to.
+    Annotate(crate::image_lightbox::ImageFile),
 }
 
 pub(crate) struct FileEditor {
@@ -265,14 +291,29 @@ impl Focusable for FileEditor {
     }
 }
 impl FileEditor {
+    #[cfg(test)]
+    pub(crate) fn test_git_source(&self) -> (&str, Option<&str>) {
+        (&self.cwd, self.git_original.as_deref())
+    }
+    #[cfg(test)]
     pub(crate) fn new(path: String, git: Entity<ProjectGit>, cx: &mut Context<Self>) -> Self {
         let mut this = Self::new_deferred(path, git, cx);
         this.load(false, cx);
         this
     }
+    #[cfg(test)]
     pub(crate) fn new_deferred(
         path: String,
         git: Entity<ProjectGit>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::in_checkout(path, git.read(cx).project().to_owned(), git, true, cx)
+    }
+    pub(crate) fn in_checkout(
+        path: String,
+        cwd: String,
+        git: Entity<ProjectGit>,
+        deferred: bool,
         cx: &mut Context<Self>,
     ) -> Self {
         let input = cx.new(Input::editor);
@@ -358,9 +399,9 @@ impl FileEditor {
             }
         })
         .detach();
-        Self {
+        let mut this = Self {
             path,
-            cwd: git.read(cx).project().to_owned(),
+            cwd,
             git,
             git_original: None,
             git_staged: false,
@@ -408,7 +449,11 @@ impl FileEditor {
             navigation: None,
             _subscriptions: subscriptions,
             _poll: poll,
+        };
+        if !deferred {
+            this.load(false, cx);
         }
+        this
     }
     pub(crate) fn navigate(&mut self, line: usize, column: usize, cx: &mut Context<Self>) {
         self.navigation = Some((line, column));
@@ -568,6 +613,10 @@ impl FileEditor {
                                 cx,
                             )
                         }));
+                        this.media_events = this
+                            .media
+                            .as_ref()
+                            .map(|media| cx.subscribe(media, Self::media_event));
                         this.image = Some(image);
                         this.dirty = false;
                         this.disk_changed = false;
@@ -603,10 +652,7 @@ impl FileEditor {
                         }
                         if let Some(media) = &this.media {
                             media.update(cx, |m, _| m.set_visible(this.visible));
-                            this.media_events =
-                                Some(cx.subscribe(media, |this, _, _: &media::MediaEvent, cx| {
-                                    this.load(true, cx)
-                                }));
+                            this.media_events = Some(cx.subscribe(media, Self::media_event));
                         }
                         this.document = None;
                         this.image = None;
@@ -658,6 +704,21 @@ impl FileEditor {
             self.find_matches(cx);
         }
         cx.notify();
+    }
+    /// Reopening a tab saved by an older version must keep its draft, but
+    /// discard a baseline computed for a different checkout.
+    pub(crate) fn set_checkout(&mut self, cwd: &str, cx: &mut Context<Self>) {
+        if self.cwd == cwd {
+            return;
+        }
+        self.cwd = cwd.to_owned();
+        self.git_task = None;
+        self.git_original = None;
+        self.git_staged = false;
+        self.schedule_analysis(cx);
+        if self.visible {
+            self.refresh_git(cx);
+        }
     }
     fn refresh_git(&mut self, cx: &mut Context<Self>) {
         let cwd = PathBuf::from(&self.cwd);
@@ -903,6 +964,17 @@ impl FileEditor {
         })
         .detach();
     }
+    fn media_event(
+        &mut self,
+        _: Entity<media::MediaPreview>,
+        event: &media::MediaEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            media::MediaEvent::Retry => self.load(true, cx),
+            media::MediaEvent::Annotate(file) => cx.emit(FileEvent::Annotate(file.clone())),
+        }
+    }
     fn is_svg(&self) -> bool {
         PathBuf::from(&self.path)
             .extension()
@@ -1135,8 +1207,22 @@ impl gpui::Render for FileEditor {
                 .size_full()
                 .p_4()
                 .flex()
+                .relative()
                 .items_center()
                 .justify_center()
+                .when_some(self.svg_preview.clone(), |d, image| {
+                    d.child(
+                        crate::image_lightbox::annotate_button().on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                cx.emit(FileEvent::Annotate(crate::image_lightbox::ImageFile {
+                                    image: image.clone(),
+                                    name: file_name(&this.path).into(),
+                                    photo: false,
+                                }))
+                            },
+                        )),
+                    )
+                })
                 .child(
                     img(image)
                         .size_full()

@@ -226,4 +226,11 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("{used} / {window} tokens", "{used} / {window} 个 token"),
     ("Add emoji", "添加表情"),
     ("Open project…", "打开项目…"),
+    ("Commits, reviews, and PRs will appear here once it has worked.", "开始工作后，提交、审查和 PR 会显示在这里。"),
+    ("Today’s PRs, line changes, sessions, and habits will appear here once it has worked.", "开始工作后，今日的 PR、代码行更改、会话和习惯会显示在这里。"),
+    ("Contributions calendar", "贡献热力图"),
+    ("{total} contributions across {active} active days", "共 {total} 次贡献，活跃 {active} 天"),
+    ("peak {count} on {date}", "峰值 {count} 次（{date}）"),
+    ("No contributions", "暂无贡献"),
+    ("Darker squares indicate more contributions", "颜色越深表示贡献越多"),
 ];
