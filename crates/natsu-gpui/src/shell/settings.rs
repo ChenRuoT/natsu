@@ -433,8 +433,14 @@ impl Shell {
             });
         }
         for session in self.sessions.values() {
-            session.read(cx).transcript.clone().update(cx, |view, cx| {
+            session.update(cx, |view, cx| {
                 view.apply_preferences(&self.workspace.preferences, cx)
+            });
+        }
+        if let Some(handle) = self.quick.window {
+            let prefs = self.workspace.preferences.clone();
+            let _ = handle.update(cx, |view, _, cx| {
+                view.apply_preferences(&prefs, cx);
             });
         }
         self.usage_footer.update(cx, |footer, cx| {

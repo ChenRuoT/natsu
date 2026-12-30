@@ -64,12 +64,7 @@ pub(super) fn restore(store: &natsu_core::store::Store, now: i64) -> bool {
     found
 }
 
-fn error_text(message: &str) -> String {
-    claude_query::ALL
-        .into_iter()
-        .find(|known| *known == message)
-        .map_or_else(|| message.to_owned(), |known| tr(known).to_owned())
-}
+use super::error_text;
 
 impl Accounts {
     pub(super) fn claude_key(&self) -> Key {

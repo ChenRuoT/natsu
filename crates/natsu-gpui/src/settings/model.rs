@@ -485,6 +485,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "queue steer interrupt send while running",
     ),
     (
+        "composer-send-shortcut",
+        Section::Chat,
+        "Send message",
+        "enter cmd ctrl shift newline send shortcut keybinding ime composer",
+    ),
+    (
         "model-controls",
         Section::Chat,
         "Model controls",

@@ -644,7 +644,7 @@ impl Render for RightPanel {
         div()
             .id("right-panel")
             .track_focus(&self.focus)
-            .role(Role::Group)
+            .role(Role::Complementary)
             .aria_label(tr("Project tools"))
             .size_full()
             .min_h_0()

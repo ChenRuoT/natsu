@@ -2,6 +2,7 @@
 //! One file per area so screens can be translated independently. Follow
 //! `docs/i18n-glossary.md` for terminology.
 
+mod automations;
 mod browser;
 mod changes;
 mod contextual;
@@ -18,6 +19,7 @@ mod workspace;
 pub(super) const CONTEXTUAL: &[(&str, &str, &str)] = contextual::ENTRIES;
 
 pub(super) const TABLES: &[&[(&str, &str)]] = &[
+    automations::ENTRIES,
     settings::ENTRIES,
     workspace::ENTRIES,
     monos::ENTRIES,
