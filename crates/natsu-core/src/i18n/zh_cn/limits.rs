@@ -153,4 +153,11 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Natsu cannot tell which turns count toward this window.", "Natsu 无法判断哪些回合计入此窗口。"),
     ("~ is a rough estimate for each limit's current cycle, as if the account were used only in Natsu.", "~ 为粗略估算，对应各限额的当前周期，并假设该账号只在 Natsu 中使用。"),
     ("What the provider reports as used is split among the turns Natsu saved in that cycle: by reported cost when every turn has one, otherwise by tokens. Providers do not publish how they weigh models.", "把提供方报告的已用比例分摊到该周期内 Natsu 保存的回合：每个回合都有费用时按费用分摊，否则按 tokens 分摊。提供方不公布各模型的计入权重。"),
+    // Failover cooldown & auto-switch controls (settings/plan_limits/table.rs)
+    ("Failover cooldown (quota) · {duration}", "故障转移冷却中（配额）· {duration}"),
+    ("Failover cooldown (error) · {duration}", "故障转移冷却中（错误）· {duration}"),
+    ("Probe now", "立即探测"),
+    ("Auto-switch accounts", "自动切换账号"),
+    ("Auto-switch: On", "自动切号：开"),
+    ("Auto-switch: Off", "自动切号：关"),
 ];

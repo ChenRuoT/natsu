@@ -450,4 +450,12 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("This request was already allowed on the desktop", "此请求已在桌面端允许"),
     ("This request was already denied on the desktop", "此请求已在桌面端拒绝"),
     ("Your phone can’t show all of this request. Allow it on the desktop.", "手机无法完整显示此请求，请在桌面端允许。"),
+    // Two-tier automatic failover (conversation/failover.rs, transcript.rs)
+    ("Switching to healthy account…", "正在切换至健康账号…"),
+    (
+        "Automatic failover paused because earlier tool actions may have changed files. Review and retry manually.",
+        "由于此前的工具调用可能已修改本地文件，自动故障转移已暂停。请确认状态后手动重试。",
+    ),
+    ("Switched account · {account}", "已切换账号 · {account}"),
+    ("Fallback · {target}", "备用模型 · {target}"),
 ];

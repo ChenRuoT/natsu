@@ -1,5 +1,6 @@
 //! Shared provider accounts, identities and per-account subscription snapshots.
 pub(crate) mod claude_quota;
+pub(crate) mod failover;
 mod masked;
 pub(crate) mod resets;
 mod signin;
@@ -232,6 +233,7 @@ pub(crate) struct Accounts {
     pub root: PathBuf,
     pub usage: HashMap<Key, Cached>,
     pub reset_actions: HashMap<Key, resets::ResetAction>,
+    pub failover: failover::CooldownTable,
     claude_query: claude_quota::QuotaQuery,
     pub identities: HashMap<(Kind, String), accounts::Identity>,
     identity_loading: std::collections::HashSet<(Kind, String)>,
@@ -284,6 +286,7 @@ impl Accounts {
             sample_revision: 0,
             usage: HashMap::new(),
             reset_actions: HashMap::new(),
+            failover: failover::CooldownTable::default(),
             claude_query: Default::default(),
             identities: HashMap::new(),
             identity_loading: Default::default(),
@@ -401,6 +404,63 @@ impl Accounts {
         cx.stop_propagation();
         cx.notify();
     }
+    pub(crate) fn account_label(&self, kind: Kind, id: &str) -> String {
+        self.book
+            .list(kind)
+            .into_iter()
+            .find(|a| a.id == id)
+            .map(|a| a.label)
+            .unwrap_or_else(|| {
+                if id == accounts::DEFAULT {
+                    "Default account".into()
+                } else {
+                    id.to_owned()
+                }
+            })
+    }
+    pub(crate) fn allow_probe_for_account(&mut self, kind: Kind, id: &str, cx: &mut Context<Self>) {
+        if self
+            .failover
+            .allow_probe_for_account(kind, id, usage::now_ms())
+        {
+            cx.notify();
+        }
+    }
+    pub(crate) fn failover_account_candidate(
+        &mut self,
+        kind: Kind,
+        selected: &str,
+        allowed_accounts: Option<&[String]>,
+        tried_accounts: &[String],
+        now_ms: i64,
+    ) -> Option<(Account, Option<u64>)> {
+        let mut candidates: Vec<(Account, f64)> = self
+            .book
+            .list(kind)
+            .into_iter()
+            .filter(|a| a.id != selected)
+            .filter(|a| !tried_accounts.iter().any(|id| id == &a.id))
+            .filter(|a| allowed_accounts.is_none_or(|allowed| allowed.iter().any(|id| id == &a.id)))
+            .filter(|a| !self.failover.is_blocked(kind, &a.id, None, now_ms))
+            .filter_map(|a| {
+                let headroom = self
+                    .usage
+                    .get(&Key::new(kind, self.profile(&a.id), None))?
+                    .snapshot
+                    .as_ref()?
+                    .headroom(now_ms)?;
+                (headroom > 20.).then_some((a, headroom))
+            })
+            .collect();
+        candidates.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (account, _) in candidates {
+            let decision = self.failover.try_acquire(kind, &account.id, None, now_ms);
+            if decision.is_usable() {
+                return Some((account, decision.probe_token()));
+            }
+        }
+        None
+    }
     pub(crate) fn suggestion(&self, kind: Kind, selected: &str) -> Option<Account> {
         let now = usage::now_ms();
         let room = |id: &str| {
@@ -417,6 +477,7 @@ impl Accounts {
             .list(kind)
             .into_iter()
             .filter(|a| a.id != selected)
+            .filter(|a| !self.failover.is_blocked(kind, &a.id, None, now))
             .filter_map(|a| {
                 let n = room(&a.id)?;
                 (n > 20.).then_some((a, n))
@@ -570,6 +631,10 @@ impl Accounts {
     }
 
     pub(crate) fn refresh(&mut self, key: Key, force: bool, cx: &mut Context<Self>) {
+        if force {
+            self.failover
+                .allow_probe_for_account(key.kind, &key.profile.id, usage::now_ms());
+        }
         if cfg!(test) {
             return;
         }

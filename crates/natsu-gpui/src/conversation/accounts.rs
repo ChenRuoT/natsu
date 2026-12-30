@@ -368,6 +368,8 @@ impl Conversation {
         {
             return;
         }
+        // Manual account switching immediately overrides any automatic failover state.
+        self.clear_failover_state(cx);
         let limit = self.account_recovery_limit(cx);
         let limited = limit.is_some();
         if limited {
@@ -612,6 +614,13 @@ impl Conversation {
                                 this.set_usage_resume_at_reset(enabled, cx);
                             }
                         } else {
+                            let kind = Kind::from_id(&this.summary.provider);
+                            let account_id = this.settings.account.id.clone();
+                            if let Some(center) = crate::accounts::get(cx) {
+                                center.update(cx, |center, cx| {
+                                    center.allow_probe_for_account(kind, &account_id, cx);
+                                });
+                            }
                             this.resume_usage(cx);
                         }
                     }))

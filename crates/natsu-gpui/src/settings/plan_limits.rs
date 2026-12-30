@@ -54,6 +54,7 @@ pub(crate) enum PlanLimitsEvent {
     OpenStatistics,
     SetShowRemaining(bool),
     SetMaskEmails(bool),
+    SetAutoFailoverAccount(bool),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,6 +99,7 @@ struct AccountEntry {
     plan: Option<String>,
     email: Option<String>,
     suggestion: Option<(core_accounts::Account, accounts::Status)>,
+    cooldown: Option<accounts::failover::CooldownEntry>,
     needs_attention: bool,
     reset_action: Option<resets::ResetAction>,
     meters: Vec<Meter>,
@@ -194,6 +196,7 @@ pub(crate) struct PlanLimits {
     unmetered_open: bool,
     show_remaining: bool,
     mask_emails: bool,
+    auto_failover_account: bool,
     project: String,
     confirm_reset: Option<(Key, String)>,
     confirm_query: bool,
@@ -269,6 +272,7 @@ impl PlanLimits {
             unmetered_open: false,
             show_remaining,
             mask_emails,
+            auto_failover_account: false,
             project,
             confirm_reset: None,
             confirm_query: false,
@@ -369,6 +373,10 @@ impl PlanLimits {
         }
     }
 
+    pub(crate) fn set_auto_failover_account(&mut self, on: bool) {
+        self.auto_failover_account = on;
+    }
+
     /// Too narrow for every column of the table: each window stacks its figures.
     fn stacked(&self) -> bool {
         self.frame
@@ -455,6 +463,11 @@ impl PlanLimits {
         force: bool,
         cx: &mut Context<Accounts>,
     ) {
+        if force {
+            center
+                .failover
+                .allow_probe_for_provider(kind, usage::now_ms());
+        }
         if core_accounts::PROVIDERS.contains(&kind) {
             center.load_provider(kind, force, cx);
         } else {
@@ -500,6 +513,10 @@ impl PlanLimits {
                         let s = center.status(kind, &suggested.id);
                         (suggested, s)
                     });
+                let cooldown = center
+                    .failover
+                    .active_cooldown(kind, &account.id, None, now)
+                    .cloned();
                 let base = if several {
                     format!("{} · {label}", kind.label())
                 } else {
@@ -547,6 +564,7 @@ impl PlanLimits {
                     plan,
                     email,
                     suggestion,
+                    cooldown,
                     needs_attention,
                     reset_action,
                     meters,

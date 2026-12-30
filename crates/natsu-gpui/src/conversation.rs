@@ -9,6 +9,7 @@ mod commands;
 pub(crate) mod composer_features;
 mod composer_shelf;
 mod edit_last_turn;
+mod failover;
 mod find;
 pub(crate) use find::bind_find;
 mod follow_up;
@@ -237,6 +238,7 @@ pub(crate) struct Conversation {
     catalog: Vec<Model>,
     catalog_epoch: u64,
     account_switching: bool,
+    failover: failover::FailoverState,
     usage_resume_generation: u64,
     usage_resume_pending: bool,
     pending_workspace_usage_resume: Option<(bool, Option<i64>, u64)>,
@@ -774,6 +776,7 @@ impl Conversation {
             catalog: Vec::new(),
             catalog_epoch: 0,
             account_switching: false,
+            failover: failover::FailoverState::default(),
             usage_resume_generation: 0,
             usage_resume_pending: false,
             pending_workspace_usage_resume: None,
@@ -1310,6 +1313,9 @@ impl Conversation {
             self.generate_title(&prompt, cx);
         }
         let model_label = self.model_label();
+        self.failover.begin_user_turn(&prompt);
+        let turn_account_label = self.current_account_label(cx);
+        let turn_failover_info = self.failover.active_info.clone();
         self.sync_tool_paths(cx);
         self.transcript
             .update(cx, |v, _| v.identity(&self.summary.provider, &model_label));
@@ -1352,6 +1358,8 @@ impl Conversation {
                 .model_info()
                 .map(|model| model.id.clone())
                 .or(self.model.clone()),
+            account_label: turn_account_label.clone(),
+            failover: turn_failover_info.clone(),
             started_at: Some(natsu_core::time::now_ms()),
             ..Default::default()
         });
@@ -1832,7 +1840,13 @@ impl Conversation {
                                 {
                                     match &reported_model {
                                         Some(id) => info.report_model(id),
-                                        None => info.model_id = model_id,
+                                        None => info.model_id = model_id.clone(),
+                                    }
+                                    if info.account_label.is_none() {
+                                        info.account_label = turn_account_label.clone();
+                                    }
+                                    if info.failover.is_none() {
+                                        info.failover = turn_failover_info.clone();
                                     }
                                     info.stopped = stopped;
                                     info.stop_reason = recorded_stop_reason;
@@ -1847,6 +1861,17 @@ impl Conversation {
                             this.finish_swarm_plan(stopping, cx);
                             this.settings.turns = this.transcript.read(cx).window_turns();
                             this.save_settings(cx);
+                            let failover_retrying = this.handle_turn_finished_failover(
+                                stopped,
+                                &source_provider,
+                                &source_account,
+                                model_id.as_deref(),
+                                cx,
+                            );
+                            if failover_retrying && !this.follow_ups.state.messages.is_empty() {
+                                this.follow_ups.state.paused = false;
+                                this.save_follow_ups(cx);
+                            }
                             this.refresh_git(cx);
                             this.refresh_workspace_intent(cx);
                             this.run_history_actions(cx);
@@ -2645,6 +2670,8 @@ impl Conversation {
         if self.editing_last_turn.pending() || self.status == "Preparing handoff…" {
             return false;
         }
+        // Manual model changes immediately override any automatic failover state.
+        self.clear_failover_state(cx);
         let changed_model = self.summary.provider != picked.0.id() || self.model != picked.1;
         if std::env::var_os("NATSU_NATIVE_TRACE").is_some() {
             eprintln!(
