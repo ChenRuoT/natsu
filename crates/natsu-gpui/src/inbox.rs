@@ -1205,9 +1205,8 @@ mod tests {
         let background = BackgroundExecutor::new(dispatcher.clone());
         let foreground = ForegroundExecutor::new(dispatcher.clone());
 
+        // Neither fetch can return until both have started. The timeout only guards against deadlock.
         let barrier = Arc::new(Barrier::new(2));
-        let delay = Duration::from_millis(120);
-        let started = Instant::now();
 
         let (details_task, thread_task) = spawn_detail_load(
             &background,
@@ -1215,7 +1214,6 @@ mod tests {
                 let barrier = barrier.clone();
                 move || {
                     barrier.wait();
-                    std::thread::sleep(delay);
                     Ok(Details {
                         body: "concurrent details".into(),
                         ..Default::default()
@@ -1226,7 +1224,6 @@ mod tests {
                 let barrier = barrier.clone();
                 move || {
                     barrier.wait();
-                    std::thread::sleep(delay);
                     Ok(Thread {
                         comments: vec![model::Comment {
                             id: "c1".into(),
@@ -1250,15 +1247,9 @@ mod tests {
                 "details and thread tasks should reach the 2-thread barrier concurrently without deadlocking"
             );
         };
-        let elapsed = started.elapsed();
 
         assert_eq!(details.unwrap().body, "concurrent details");
         assert_eq!(thread.unwrap().comments.len(), 1);
-        assert!(
-            elapsed < delay * 2,
-            "concurrent detail load took {elapsed:?}, expected less than serial {:?}",
-            delay * 2
-        );
     }
 
     #[gpui::test]
