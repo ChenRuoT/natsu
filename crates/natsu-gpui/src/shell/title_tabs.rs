@@ -3,6 +3,15 @@ use super::*;
 use crate::workspace::TitleTab;
 use natsu_core::files::path_key;
 
+const CLOSED_TAB_LIMIT: usize = 32;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ClosedTab {
+    pub(super) tab: TitleTab,
+    pub(super) focus: Option<i64>,
+    pub(super) pinned: bool,
+}
+
 impl Shell {
     /// The workspace keys a tab by one of its sessions. Replacing that session
     /// changes the key, but the same slot and selected width stay on screen.
@@ -33,6 +42,29 @@ impl Shell {
         }
         if self.pin_card_hover.as_ref() == Some(&previous) {
             self.pin_card_hover = Some(TitleTab::Session(to));
+        }
+        let next_tab = TitleTab::Session(to);
+        let mut changed = false;
+        for entry in &mut self.closed_tabs {
+            if entry.tab == previous {
+                entry.tab = next_tab.clone();
+                changed = true;
+            }
+            if entry.focus == Some(from) {
+                entry.focus = Some(to);
+                changed = true;
+            }
+        }
+        if changed {
+            let mut seen = HashSet::new();
+            let mut deduped = Vec::with_capacity(self.closed_tabs.len());
+            for entry in self.closed_tabs.drain(..).rev() {
+                if seen.insert(entry.tab.clone()) {
+                    deduped.push(entry);
+                }
+            }
+            deduped.reverse();
+            self.closed_tabs = deduped;
         }
     }
 
@@ -351,6 +383,30 @@ impl Shell {
         self.tab_hover = None;
         self.tab_scroll_task = None;
         self.cancel_pane_drag(cx);
+        let mut recorded = Vec::new();
+        let mut seen = HashSet::new();
+        let mut active_closed = None;
+        for tab in tabs {
+            if !closing.contains(tab) || !seen.insert(tab.clone()) {
+                continue;
+            }
+            let entry = ClosedTab {
+                tab: tab.clone(),
+                focus: tab.session().map(|id| self.workspace.tab_focus(id)),
+                pinned: self.workspace.pinned_tabs.contains(tab),
+            };
+            if active.as_ref() == Some(tab) {
+                active_closed = Some(entry);
+            } else {
+                recorded.push(entry);
+            }
+        }
+        if let Some(entry) = active_closed {
+            recorded.push(entry);
+        }
+        for entry in recorded {
+            self.push_closed_tab(entry);
+        }
         let session_active = self.workspace.active;
         for tab in &closing {
             if let TitleTab::App(view) = tab
@@ -398,6 +454,102 @@ impl Shell {
         }
         self.persist(cx);
         cx.notify();
+    }
+
+    fn push_closed_tab(&mut self, entry: ClosedTab) {
+        self.closed_tabs
+            .retain(|existing| existing.tab != entry.tab);
+        self.closed_tabs.push(entry);
+        if self.closed_tabs.len() > CLOSED_TAB_LIMIT {
+            let overflow = self.closed_tabs.len() - CLOSED_TAB_LIMIT;
+            self.closed_tabs.drain(..overflow);
+        }
+    }
+
+    pub(super) fn reopen_closed_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some(entry) = self.closed_tabs.pop() {
+            match &entry.tab {
+                TitleTab::Session(id) => {
+                    let target_id = entry
+                        .focus
+                        .filter(|focus_id| {
+                            self.session_summaries.contains_key(focus_id)
+                                && !self.deleting.contains(focus_id)
+                        })
+                        .or_else(|| {
+                            (self.session_summaries.contains_key(id) && !self.deleting.contains(id))
+                                .then_some(*id)
+                        });
+                    let Some(target_id) = target_id else {
+                        continue;
+                    };
+                    if self.session_metadata(target_id, cx).summary.archived {
+                        let feedback = if entry.pinned {
+                            archive::Feedback::ReopenPinned
+                        } else {
+                            archive::Feedback::Reopen
+                        };
+                        self.set_session_archived(target_id, false, feedback, cx);
+                        return;
+                    }
+                    self.open(target_id, window, cx);
+                    if entry.pinned
+                        && let Some(tab) = self.workspace.tab_of(target_id).map(TitleTab::Session)
+                        && !self.tab_pinned(&tab)
+                    {
+                        self.toggle_pin_tab(tab, cx);
+                    }
+                    return;
+                }
+                TitleTab::Search => {
+                    if self.workspace.preferences.search_panel {
+                        continue;
+                    }
+                    self.open_title_tab(&entry.tab, window, cx);
+                    if entry.pinned && !self.tab_pinned(&entry.tab) {
+                        self.toggle_pin_tab(entry.tab, cx);
+                    }
+                    return;
+                }
+                TitleTab::App(view) => {
+                    if self.workspace.classic_layout
+                        || (*view == app_views::AppView::Notes && !self.workspace.preferences.notes)
+                    {
+                        continue;
+                    }
+                    self.open_title_tab(&entry.tab, window, cx);
+                    if entry.pinned && !self.tab_pinned(&entry.tab) {
+                        self.toggle_pin_tab(entry.tab, cx);
+                    }
+                    return;
+                }
+                TitleTab::Mono {
+                    id,
+                    project,
+                    worktree,
+                } => {
+                    if self.workspace.classic_layout
+                        || !self.workspace.preferences.monos
+                        || *project != self.workspace.project
+                        || path_key(worktree) != path_key(self.working_copy())
+                        || !self
+                            .monos
+                            .as_ref()
+                            .is_some_and(|m| m.read(cx).roster.get(id).is_some())
+                    {
+                        continue;
+                    }
+                    self.open_title_tab(&entry.tab, window, cx);
+                    if entry.pinned {
+                        self.remember_title_tab(entry.tab.clone());
+                        if !self.tab_pinned(&entry.tab) {
+                            self.toggle_pin_tab(entry.tab, cx);
+                        }
+                    }
+                    return;
+                }
+            }
+        }
     }
 
     /// Moves `tab` to strip slot `to`; pinned tabs keep their places.
@@ -716,6 +868,219 @@ mod tests {
                     );
                 }
                 assert_eq!(shell.active_title_tab(cx).as_ref(), tabs.last());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn reopen_closed_tab_restores_single_tab_and_shortcut_works(cx: &mut TestAppContext) {
+        let (window, _, first) = window(cx);
+        cx.update(|cx| {
+            bind_keys(cx);
+            input::bind(cx);
+            cx.set_reduce_motion(true);
+        });
+        let second = window.update(cx, add_session).unwrap();
+        let modifier = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        window
+            .update(cx, |shell, w, cx| {
+                shell.close(second, w, cx);
+                assert_eq!(shell.active_title_tab(cx), Some(TitleTab::Session(first)));
+                assert!(!shell.workspace.tabs.contains(&second));
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        cx.simulate_keystrokes(window.into(), &format!("{modifier}-shift-t"));
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, cx| {
+                assert_eq!(shell.active_title_tab(cx), Some(TitleTab::Session(second)));
+                assert!(shell.workspace.tabs.contains(&second));
+                assert!(shell.closed_tabs.is_empty());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn reopen_closed_tab_bulk_close_restores_active_first_then_lifo(cx: &mut TestAppContext) {
+        let (window, _, first) = window(cx);
+        let second = window.update(cx, add_session).unwrap();
+        let third = window.update(cx, add_session).unwrap();
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open(second, w, cx);
+                let all = shell.visible_tabs(cx);
+                assert_eq!(
+                    all,
+                    [
+                        TitleTab::Session(first),
+                        TitleTab::Session(second),
+                        TitleTab::Session(third),
+                    ]
+                );
+                shell.close_title_tabs(&all, None, w, cx);
+                shell.reopen_closed_tab(w, cx);
+                assert_eq!(shell.active_title_tab(cx), Some(TitleTab::Session(second)));
+                shell.reopen_closed_tab(w, cx);
+                assert_eq!(shell.active_title_tab(cx), Some(TitleTab::Session(third)));
+                shell.reopen_closed_tab(w, cx);
+                assert_eq!(shell.active_title_tab(cx), Some(TitleTab::Session(first)));
+                assert!(shell.closed_tabs.is_empty());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn reopen_closed_tab_evicts_oldest_past_capacity_limit(cx: &mut TestAppContext) {
+        let (window, _, _first) = window(cx);
+        let total = CLOSED_TAB_LIMIT + 5;
+        let mut ids = Vec::with_capacity(total);
+        for _ in 0..total {
+            ids.push(window.update(cx, add_session).unwrap());
+        }
+        window
+            .update(cx, |shell, w, cx| {
+                for &id in &ids {
+                    shell.close(id, w, cx);
+                }
+                assert_eq!(shell.closed_tabs.len(), CLOSED_TAB_LIMIT);
+                assert_eq!(
+                    shell.closed_tabs.first().map(|e| &e.tab),
+                    Some(&TitleTab::Session(ids[5]))
+                );
+                assert_eq!(
+                    shell.closed_tabs.last().map(|e| &e.tab),
+                    Some(&TitleTab::Session(*ids.last().unwrap()))
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn reopen_closed_tab_skips_deleted_and_unarchives_archived_and_restores_pin(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, _, first) = window(cx);
+        let pinned_session = window.update(cx, add_session).unwrap();
+        let archived_session = window.update(cx, add_session).unwrap();
+        let deleted_session = window.update(cx, add_session).unwrap();
+        window
+            .update(cx, |shell, w, cx| {
+                shell.toggle_pin_tab(TitleTab::Session(pinned_session), cx);
+                assert!(shell.tab_pinned(&TitleTab::Session(pinned_session)));
+                shell.close_title_tabs(&[TitleTab::Session(pinned_session)], None, w, cx);
+                shell.close(archived_session, w, cx);
+                shell.close(deleted_session, w, cx);
+
+                // Mark deleted_session as deleted, and archived_session as archived.
+                shell.session_summaries.remove(&deleted_session);
+                shell.set_session_archived(archived_session, true, archive::Feedback::Silent, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                assert!(
+                    shell
+                        .session_metadata(archived_session, cx)
+                        .summary
+                        .archived
+                );
+                // First reopen skips deleted_session and unarchives + reopens archived_session.
+                shell.reopen_closed_tab(w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                assert!(
+                    !shell
+                        .session_metadata(archived_session, cx)
+                        .summary
+                        .archived
+                );
+                assert_eq!(
+                    shell.active_title_tab(cx),
+                    Some(TitleTab::Session(archived_session))
+                );
+                // Next reopen restores pinned_session with its pinned state.
+                shell.reopen_closed_tab(w, cx);
+                assert_eq!(
+                    shell.active_title_tab(cx),
+                    Some(TitleTab::Session(pinned_session))
+                );
+                assert!(shell.tab_pinned(&TitleTab::Session(pinned_session)));
+                // Empty stack is a no-op.
+                let before_tabs = shell.visible_tabs(cx);
+                let before_active = shell.active_title_tab(cx);
+                shell.reopen_closed_tab(w, cx);
+                assert_eq!(shell.visible_tabs(cx), before_tabs);
+                assert_eq!(shell.active_title_tab(cx), before_active);
+                assert!(shell.workspace.tabs.contains(&first));
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn reopen_closed_tab_restores_app_and_mono_and_skips_split_pane_close(cx: &mut TestAppContext) {
+        let (window, _, first) = window(cx);
+        let mono = add_mono(window, cx);
+        let second = window.update(cx, add_session).unwrap();
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open_notes(w, cx);
+                assert_eq!(
+                    shell.active_title_tab(cx),
+                    Some(TitleTab::App(app_views::AppView::Notes))
+                );
+                shell.close_title_tabs(&[TitleTab::App(app_views::AppView::Notes)], None, w, cx);
+                shell.close_title_tabs(std::slice::from_ref(&mono), None, w, cx);
+
+                // Reopen Mono tab first (LIFO).
+                shell.reopen_closed_tab(w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                assert_eq!(shell.active_title_tab(cx), Some(mono));
+                // Reopen Notes app view tab next.
+                shell.reopen_closed_tab(w, cx);
+                assert_eq!(
+                    shell.active_title_tab(cx),
+                    Some(TitleTab::App(app_views::AppView::Notes))
+                );
+                assert!(shell.closed_tabs.is_empty());
+
+                // Closing a single pane in a split tab does not record a closed tab.
+                shell.open(first, w, cx);
+                shell.workspace.split(second, SplitDir::Right);
+                shell.close_pane(second, w, cx);
+                assert!(shell.closed_tabs.is_empty());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn replace_title_tab_key_updates_closed_tabs(cx: &mut TestAppContext) {
+        let (window, _, first) = window(cx);
+        let second = window.update(cx, add_session).unwrap();
+        window
+            .update(cx, |shell, w, cx| {
+                shell.close(second, w, cx);
+                shell.replace_title_tab_key(second, first);
+                assert_eq!(
+                    shell.closed_tabs.last(),
+                    Some(&ClosedTab {
+                        tab: TitleTab::Session(first),
+                        focus: Some(first),
+                        pinned: false,
+                    })
+                );
             })
             .unwrap();
     }

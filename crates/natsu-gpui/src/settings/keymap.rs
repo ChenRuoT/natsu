@@ -62,6 +62,7 @@ fn command(binding: &KeyBinding) -> Option<&'static str> {
         "workspace::ToggleRightPanel" => "App: Toggle Session Sidebar",
         "workspace::SwitchModel" => "App: Switch Model",
         "workspace::NewCodex" if keys.ends_with("-t") => "Tab: New",
+        "workspace::ReopenClosedTab" => "Tab: Reopen Closed",
         "workspace::CloseOtherTabs" => "Tab: Close Others",
         "workspace::CloseAllTabs" => "Tab: Close All",
         "workspace::NextTab" if keys == "ctrl-tab" => "Tab: Cycle Next",

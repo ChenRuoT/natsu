@@ -118,6 +118,7 @@ actions!(
         OpenProject,
         CloseTab,
         CloseAllTabs,
+        ReopenClosedTab,
         ArchiveSession,
         VisitBack,
         VisitForward,
@@ -717,6 +718,8 @@ pub(crate) struct Shell {
     /// Tab animations: the selected tab before the last switch, the one now
     /// selected and when it changed, so one eases down as the other widens.
     title_tab_selection: (Option<TitleTab>, Option<TitleTab>, std::time::Instant),
+    /// Bounded LIFO stack of recently closed title tabs for Cmd/Ctrl+Shift+T.
+    closed_tabs: Vec<title_tabs::ClosedTab>,
     session_hover: Option<i64>,
     session_preview: Option<SessionPreview>,
     preview_tab: Option<(i64, Subscription)>,
@@ -1181,6 +1184,7 @@ impl Shell {
             pin_card_hover: None,
             title_tab_motion: Default::default(),
             title_tab_selection: (None, None, std::time::Instant::now()),
+            closed_tabs: Vec::new(),
             session_hover: None,
             session_preview: None,
             preview_tab: None,

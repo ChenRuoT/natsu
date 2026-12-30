@@ -441,6 +441,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("View: Zoom Out", "视图：缩小"),
     ("View: Reset Zoom", "视图：重置缩放"),
     ("Tab: New", "标签页：新建"),
+    ("Tab: Reopen Closed", "标签页：重新打开已关闭"),
     ("Tab: Close Others", "标签页：关闭其他"),
     ("Tab: Close All", "标签页：全部关闭"),
     ("Tab: Next", "标签页：下一个"),

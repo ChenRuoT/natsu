@@ -30,6 +30,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Close Pane", "关闭窗格"),
     ("Close Other Tabs", "关闭其他标签页"),
     ("Close All Tabs", "关闭所有标签页"),
+    ("Reopen Closed Tab", "重新打开已关闭的标签页"),
     ("Previous Tab", "上一个标签页"),
     ("Next Tab", "下一个标签页"),
     ("Back", "后退"),
