@@ -27,7 +27,7 @@ export type GitAction =
   | { action: "sync" }
   | { action: "pr" };
 
-function sameGitStatus(before: GitStatus, next: GitStatus): boolean {
+export function sameGitStatus(before: GitStatus, next: GitStatus): boolean {
   return (
     before.branch === next.branch &&
     before.files === next.files &&

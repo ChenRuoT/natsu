@@ -142,6 +142,23 @@ vi.mock("react-native", () => ({
       {children}
     </button>
   ),
+  FlatList: ({
+    data,
+    renderItem,
+    keyExtractor,
+  }: {
+    data: unknown[];
+    renderItem: (info: { item: unknown; index: number }) => ReactNode;
+    keyExtractor?: (item: unknown, index: number) => string;
+  }) => (
+    <div>
+      {data.map((item, index) => (
+        <div key={keyExtractor ? keyExtractor(item, index) : String(index)}>
+          {renderItem({ item, index })}
+        </div>
+      ))}
+    </div>
+  ),
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   StyleSheet: { create: (styles: unknown) => styles },
   Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,

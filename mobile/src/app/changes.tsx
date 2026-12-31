@@ -11,11 +11,13 @@ import {
   HeaderButton,
 } from "@/features/files/codeScreen";
 import { SheetLayout } from "@/features/sessions/SessionScreen";
-import type { Project } from "@/features/workspace/types";
+import type { ChangedFile, Project } from "@/features/workspace/types";
 import { projectForRoute } from "@/features/workspace/routing";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { useColors } from "@/ui/theme";
+
+const EMPTY_FILES: ChangedFile[] = [];
 
 // A session's working copy, staged and committed from a native modal over it,
 // as the desktop's Changes panel (see the root layout).
@@ -71,7 +73,7 @@ function ProjectChanges({
           projectId={project.id}
           worktreePath={worktreePath}
           active={focused}
-          files={changes.result?.files ?? []}
+          files={changes.result?.files ?? EMPTY_FILES}
           loading={!changes.result && !changes.error}
           error={changes.error}
           onChanged={changes.reload}
