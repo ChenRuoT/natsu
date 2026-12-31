@@ -6,6 +6,7 @@ import { errorText, LinkError } from "./linkErrors";
 
 type PickedDocument = { name: string | null; mimeType: string | null; data: string | null };
 type NativeLink = {
+  shouldExplainNotificationPermission?(): Promise<boolean>;
   readPickedDocument?(uri: string, limit: number): Promise<PickedDocument>;
   execute(input: string): Promise<string>;
   hideScrollEdgeEffects?(testID: string): Promise<boolean>;
@@ -19,6 +20,11 @@ export const hasNativeTranscript =
 
 export const hasTypingPosture =
   Platform.OS === "ios" && module?.typingPostureVersion === 1;
+
+/** Older native builds only have Expo's permission status. */
+export async function shouldExplainNotificationPermission() {
+  return (await module?.shouldExplainNotificationPermission?.()) === true;
+}
 
 /** Only Android picker grants need the document provider. Older clients
  * and local file URLs can still use the Expo File implementation. */

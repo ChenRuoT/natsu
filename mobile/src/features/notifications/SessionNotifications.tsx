@@ -6,6 +6,7 @@ import { Alert, AppState, Platform } from "react-native";
 
 import { useConnection } from "@/features/connection/ConnectionProvider";
 import { errorText } from "@/features/connection/linkErrors";
+import { shouldExplainNotificationPermission } from "@/features/connection/nativeLink";
 import { isViewing } from "@/features/sessions/activityStore";
 import {
   disabledForPush,
@@ -38,6 +39,22 @@ const RETRY_MS = [5_000, 15_000, 45_000];
 /** Where a computer's notification leads, once asked; null when nowhere any more. */
 type Target = Pick<NoticeData, "projectId" | "sessionId" | "monoId"> | null;
 const SESSION_CHANNEL = "sessions";
+
+// Android can return denied + canAskAgain both before the first prompt and
+// after a refusal. In the latter case leave the decision to the Settings link.
+async function notificationPermission() {
+  const settings = await Notifications.getPermissionsAsync();
+  const declined = settings.status === "denied" && (
+    !settings.canAskAgain ||
+    (Platform.OS === "android" && await shouldExplainNotificationPermission())
+  );
+  const shouldRequest = settings.canAskAgain && !declined && (
+    Platform.OS === "ios"
+      ? settings.ios?.status === Notifications.IosAuthorizationStatus.NOT_DETERMINED
+      : settings.status !== "granted"
+  );
+  return { declined, shouldRequest };
+}
 
 /**
  * Notifications for the desktop's sessions. A desktop that can sends them
@@ -84,6 +101,7 @@ export function SessionNotifications() {
   // Ask after pairing, only when alerts are enabled and the OS allows asking.
   useEffect(() => {
     if (!anyOn || !connection.pairing) return;
+    let cancelled = false;
     const prepare = async () => {
       // Android needs a channel before its permission prompt can appear.
       if (Platform.OS === "android") {
@@ -92,20 +110,15 @@ export function SessionNotifications() {
           importance: Notifications.AndroidImportance.DEFAULT,
         });
       }
-      const settings = await Notifications.getPermissionsAsync();
-      const shouldRequest =
-        Platform.OS === "ios"
-          ? settings.ios?.status ===
-            Notifications.IosAuthorizationStatus.NOT_DETERMINED
-          : settings.status !== "granted";
-      if (shouldRequest && settings.canAskAgain) {
-        await Notifications.requestPermissionsAsync();
-      }
-      setPermissionCheck((count) => count + 1);
+      const { shouldRequest } = await notificationPermission();
+      if (cancelled) return;
+      if (shouldRequest) await Notifications.requestPermissionsAsync();
+      if (!cancelled) setPermissionCheck((count) => count + 1);
     };
     void prepare().catch((reason) =>
       console.warn("Could not enable session notifications", reason),
     );
+    return () => { cancelled = true; };
   }, [anyOn, connection.pairing]);
 
   useEffect(() => {
@@ -306,15 +319,21 @@ function openTarget({ monoId, projectId, sessionId }: NoticeData): boolean {
 export function useNotificationsBlocked() {
   const [blocked, setBlocked] = useState(false);
   useEffect(() => {
-    const check = () =>
-      void Notifications.getPermissionsAsync().then((settings) =>
-        setBlocked(settings.status === "denied" && !settings.canAskAgain),
-      );
+    let generation = 0;
+    const check = () => {
+      const current = ++generation;
+      void notificationPermission().then(({ declined }) => {
+        if (generation === current) setBlocked(declined);
+      }).catch((reason) => console.warn("Could not check notification permission", reason));
+    };
     check();
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") check();
     });
-    return () => subscription.remove();
+    return () => {
+      generation++;
+      subscription.remove();
+    };
   }, []);
   return blocked;
 }
