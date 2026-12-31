@@ -99,7 +99,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const saved = useRef<Desktop[]>([]);
   const identityRef = useRef<Identity | null>(null);
   const [catalog, setCatalog] = useState<Catalog>(EMPTY);
-  const [selection, setSelection] = useState<MobileSelection | null>(null);
+  // Undefined while reading this computer's choice. Null means the picker
+  // really is needed. Never render the previous computer's selection here.
+  const [selection, setSelection] = useState<MobileSelection | null | undefined>(null);
   const [connected, setConnected] = useState(false);
   const [working, setWorking] = useState(false);
   const [connectionError, setError] = useState<string | null>(null);
@@ -116,7 +118,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const pairingNow = useRef(false);
   const generation = useRef(0);
   /** Shows `desktop`: its saved catalog and choice at once, then fresh ones. */
-  const activate = useCallback(async (desktop: Desktop | undefined) => {
+  const activate = useCallback(async (
+    desktop: Desktop | undefined,
+    restored?: { active: string | null; pairing: string | null },
+  ) => {
     generation.current++;
     lastCatalog.current = null;
     retryCatalogSave.current = false;
@@ -136,7 +141,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     setConnected(false);
     setError(null);
     setCatalog(EMPTY);
-    setSelection(null);
+    setSelection(undefined);
     // A cached catalog may paint first but never after a successful poll.
     // Do not hold restoration or connecting to a different computer on it.
     void Storage.getItem(key(desktop.fingerprint, "catalog")).then((raw) => {
@@ -145,13 +150,23 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       if (Array.isArray(cached?.projects) && Array.isArray(cached.monos) && Array.isArray(cached.sessions))
         setCatalog(cached);
     }).catch(() => {});
-    const [chosen] = await Promise.all([
-      Storage.getItem(key(desktop.fingerprint, "selection")),
-      Storage.setItem(ACTIVE, desktop.fingerprint),
-      Storage.setItem(PAIRING, JSON.stringify(desktop)),
+    // Loading the saved choice is independent of the compatibility writes.
+    // A failed write must not turn a returning user into a first-time user.
+    const loadSelection = async () => {
+      let choice: MobileSelection | null = null;
+      try {
+        const raw = await Storage.getItem(key(desktop.fingerprint, "selection"));
+        if (raw) choice = normalizeSelection(JSON.parse(raw));
+      } finally {
+        if (active.current === value) setSelection(choice);
+      }
+    };
+    const serialized = JSON.stringify(desktop);
+    await Promise.all([
+      loadSelection(),
+      restored?.active === desktop.fingerprint ? undefined : Storage.setItem(ACTIVE, desktop.fingerprint),
+      restored?.pairing === serialized ? undefined : Storage.setItem(PAIRING, serialized),
     ]);
-    if (active.current !== value) return;
-    setSelection(chosen ? normalizeSelection(JSON.parse(chosen)) : null);
   }, []);
   /** Saves the list with `desktop` added or updated in place. */
   const savePairing = useCallback(async (desktop: Desktop) => {
@@ -187,7 +202,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         void resumeReceipts(desktops.map((desktop) => ({ desktop, identity })));
         setPairings(desktops);
         if (disposed || !desktop) return;
-        await activate(desktop);
+        await activate(desktop, { active: chosenActive, pairing: legacy });
       } catch {
         if (!disposed)
           setError(tNow("workspace.connectionProvider.restoreFailed"));
@@ -393,12 +408,12 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   // Every screen reads this; a new object each render would re-render them all.
   const value = useMemo(
     () => ({
-      restoring,
+      restoring: restoring || selection === undefined,
       pairing,
       pairings,
       adding,
       catalog,
-      selection,
+      selection: selection ?? null,
       connected,
       working,
       error,

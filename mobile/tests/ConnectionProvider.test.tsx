@@ -212,6 +212,67 @@ describe("ConnectionProvider polling address updates", () => {
     expect(connection.catalog.projects[0].name).toBe("Computer B");
   });
 
+  it("restores a saved selection without rewriting an unchanged pairing on cold start", async () => {
+    const selected = { projectIds: ["p1"], monoIds: ["m"] };
+    mocks.storage.set("natsu.mobile.a.selection", JSON.stringify(selected));
+    mocks.request.mockResolvedValue(makeCatalog());
+    mocks.setItem.mockImplementation(async (key, value) => {
+      if (key === PAIRING_KEY || key === ACTIVE_KEY) throw new Error("disk full");
+      mocks.storage.set(key, value);
+    });
+    await mountProvider([makeDesktop("a", [])]);
+    expect(connection.selection).toEqual(selected);
+    expect(connection.restoring).toBe(false);
+    const keys = mocks.setItem.mock.calls.map(([key]) => key);
+    expect(keys).not.toContain(ACTIVE_KEY);
+    expect(keys).not.toContain(PAIRING_KEY);
+  });
+
+  it("does not show first-run setup while waiting for a switched computer's choice", async () => {
+    const b = deferred<string | null>();
+    const selected = { projectIds: ["b-project"], monoIds: [] };
+    mocks.getItem.mockImplementation(async (key) =>
+      key === "natsu.mobile.b.selection" ? b.promise : mocks.storage.get(key) ?? null);
+    mocks.request.mockResolvedValue(makeCatalog());
+    await mountProvider([makeDesktop("a", []), makeDesktop("b", [])]);
+    let changed!: Promise<void>;
+    await act(async () => { changed = connection.switchTo("b"); });
+    expect(connection.pairing?.desktop.fingerprint).toBe("b");
+    expect(connection.restoring).toBe(true);
+    await act(async () => { b.resolve(JSON.stringify(selected)); await changed; });
+    expect(connection.restoring).toBe(false);
+    expect(connection.selection).toEqual(selected);
+  });
+
+  it("keeps a switched computer's choice even when recording the active computer fails", async () => {
+    const selected = { projectIds: ["b-project"], monoIds: [] };
+    mocks.storage.set("natsu.mobile.b.selection", JSON.stringify(selected));
+    mocks.request.mockResolvedValue(makeCatalog());
+    await mountProvider([makeDesktop("a", []), makeDesktop("b", [])]);
+    mocks.setItem.mockImplementation(async (key, value) => {
+      if (key === ACTIVE_KEY) throw new Error("disk full");
+      mocks.storage.set(key, value);
+    });
+    await act(async () => { await expect(connection.switchTo("b")).rejects.toThrow("disk full"); });
+    expect(connection.selection).toEqual(selected);
+    expect(connection.restoring).toBe(false);
+  });
+
+  it("ignores a delayed choice from a previous computer while preserving actual first-run setup", async () => {
+    const b = deferred<string | null>();
+    mocks.getItem.mockImplementation(async (key) =>
+      key === "natsu.mobile.b.selection" ? b.promise : mocks.storage.get(key) ?? null);
+    mocks.request.mockResolvedValue(makeCatalog());
+    await mountProvider(["a", "b", "c"].map((id) => makeDesktop(id, [])));
+    let changed!: Promise<void>;
+    await act(async () => { changed = connection.switchTo("b"); });
+    await act(async () => connection.switchTo("c"));
+    await act(async () => { b.resolve(JSON.stringify({ projectIds: ["b"], monoIds: [] })); await changed; });
+    expect(connection.pairing?.desktop.fingerprint).toBe("c");
+    expect(connection.restoring).toBe(false);
+    expect(connection.selection).toBeNull();
+  });
+
   it("a late catalog cache cannot hold restoration or overwrite a fresh snapshot", async () => {
     const slow = deferred<string | null>();
     mocks.getItem.mockImplementation(async (key) =>
