@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import { AppState } from "react-native";
-import Storage from "expo-sqlite/kv-store";
+import { TAIL, turnCache } from "./turnCache";
 import {
   useConnection,
   type Conversation,
@@ -62,7 +62,8 @@ type Workspace = {
   projects: Project[];
   monos: Mono[];
   sessions: SessionSummary[];
-  watch: (id: string | null) => void;
+  watch: (id: string) => () => void;
+  clearMono: (method: "mono.reset" | "mono.delete", monoId: string) => Promise<void>;
   startSession: (
     projectId: string,
     text: string,
@@ -148,8 +149,6 @@ export type SessionListFilters = { since: number; hiddenHarnesses: string[] };
 export const SESSION_PAGE = 30;
 /** Earlier turns of a conversation, and whether there are earlier still. */
 type History = { turns: Turn[]; older: boolean };
-/** Turns a conversation opens on; older ones page in as the reader scrolls up. */
-const TAIL = 3;
 const OLDER_PAGE = 20;
 /** An accepted new session may precede its desktop routing catalog by one poll. */
 const STARTUP_GRACE_MS = 5_000;
@@ -176,41 +175,6 @@ const WorkspaceContext = createContext<Workspace | null>(null);
 const LiveContext = createContext<Live | null>(null);
 const StatusContext = createContext<Status | null>(null);
 
-/** Conversations whose latest turns are kept on the phone, so one opened
- *  again after a restart shows at once while its watch reopens. */
-const CACHED_CONVERSATIONS = 12;
-const cacheKey = (desktop: string, id: string) =>
-  `natsu.mobile.${desktop}.turns.${id}`;
-const cacheIndexKey = (desktop: string) => `natsu.mobile.${desktop}.turns`;
-
-async function readCachedTurns(desktop: string, id: string): Promise<Turn[] | null> {
-  try {
-    const saved = await Storage.getItem(cacheKey(desktop, id));
-    const turns = saved ? JSON.parse(saved) : null;
-    return Array.isArray(turns) ? turns : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Keeps a conversation's latest turns, the most recent conversations only. */
-async function writeCachedTurns(desktop: string, id: string, turns: Turn[]) {
-  // Its own local echo is not the desktop's.
-  const kept = turns.filter((turn) => !turn.id.startsWith("pending:")).slice(-TAIL);
-  if (kept.length === 0) return;
-  try {
-    const saved = await Storage.getItem(cacheIndexKey(desktop));
-    const index: string[] = saved ? JSON.parse(saved) : [];
-    const next = [id, ...index.filter((other) => other !== id)];
-    await Promise.all([
-      Storage.setItem(cacheKey(desktop, id), JSON.stringify(kept)),
-      Storage.setItem(cacheIndexKey(desktop), JSON.stringify(next.slice(0, CACHED_CONVERSATIONS))),
-      ...next.slice(CACHED_CONVERSATIONS).map((old) => Storage.removeItem(cacheKey(desktop, old))),
-    ]);
-  } catch {
-    // A cache only; the watch brings the turns either way.
-  }
-}
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const connection = useConnection();
   const current = useRef(connection);
@@ -302,31 +266,72 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [renamed, setRenamed] = useState<Record<string, { title: string; from: string }>>({});
   const [monoEdits, setMonoEdits] = useState<MonoEdits>({});
   const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
-  const [watching, watch] = useState<string | null>(null);
+  // Each mounted route owns its registration. A sheet can leave its parent
+  // mounted, and a late cleanup must only release that sheet's own watch.
+  const [viewers, setViewers] = useState<{ id: string }[]>([]);
+  const watch = useCallback((id: string) => {
+    const viewer = { id };
+    setViewers((all) => [...all, viewer]);
+    return () => setViewers((all) => all.filter((entry) => entry !== viewer));
+  }, []);
+  const watching = viewers.at(-1)?.id ?? null;
   const watchingRef = useRef(watching);
   useLayoutEffect(() => {
     watchingRef.current = watching;
   }, [watching]);
-  // Conversations showing turns from the disk cache, until the desktop's arrive.
-  // They may be long out of date, so a watch opens on the latest turns rather
-  // than carrying on from them.
-  const cachedOnly = useRef(new Set<string>());
   const desktop = connection.pairing?.desktop.fingerprint;
-  const read = useCallback(async (id: string) => {
+  const cache = useMemo(() => desktop ? turnCache(desktop) : null, [desktop]);
+  // Invalidate pending work synchronously, before the next effect runs.
+  const versions = useRef(new Map<string, number>());
+  const snapshots = useRef(new Map<string, number>());
+  const [reset, setReset] = useState<Record<string, number>>({});
+  const generation = watching ? reset[watching] : undefined;
+  const clearConversation = useCallback((id: string) => {
+    const version = (versions.current.get(id) ?? 0) + 1;
+    versions.current.set(id, version);
+    setReset((previous) => withValue(previous, id, version));
+    runIds.current.delete(id);
+    starting.current.delete(id);
+    setHistory((previous) => withoutKey(previous, id));
+    setWindowOlder((previous) => withoutKey(previous, id));
+    setPending((previous) => withoutKey(previous, id));
+    setErrors((previous) => withoutKey(previous, id));
+    setMessages((previous) => withoutKey(previous, id));
+    setBusy((previous) => withoutKey(previous, id));
+    showApprovals(id, []);
+    showQuestion(id, null);
+    showUsageLimit(id, null);
+    turnsRef.current = withoutKey(turnsRef.current, id);
+    setTurns((previous) => withoutKey(previous, id));
+    void cache?.save(id, []);
+  }, [cache, showApprovals, showQuestion, showUsageLimit]);
+  // Backgrounding can start and finish during the same native next() wait.
+  // End the old stream explicitly so returning always gets a fresh snapshot.
+  const [foreground, setForeground] = useState(() => AppState.currentState === "active");
+  useEffect(() => {
+    if (hasNativeTranscript) return;
+    const subscription = AppState.addEventListener("change", (state) => setForeground(state === "active"));
+    return () => subscription.remove();
+  }, []);
+  const read = useCallback(async (id: string, valid: () => boolean = () => true) => {
     const paired = current.current.pairing;
+    const version = versions.current.get(id);
+    const snapshot = snapshots.current.get(id);
+    const relevant = () => current.current.pairing === paired && versions.current.get(id) === version
+      && snapshot === snapshots.current.get(id) && valid();
     try {
       const result = await current.current.command<Conversation>(
         "conversation.read",
         { conversationId: id },
       );
-      if (current.current.pairing !== paired) return;
-      cachedOnly.current.delete(id);
+      if (!relevant()) return;
+      snapshots.current.set(id, (snapshot ?? 0) + 1);
       const received = result.turns ?? turnsFromMessages(result.messages);
       setMessages((previous) => ({ ...previous, [id]: result.messages }));
-      setTurns((previous) => ({
-        ...previous,
-        [id]: keepUnchanged(previous[id], received),
-      }));
+      const next = keepUnchanged(turnsRef.current[id], received);
+      turnsRef.current = { ...turnsRef.current, [id]: next };
+      setTurns((previous) => ({ ...previous, [id]: next }));
+      if (!result.busy || !next.length) void cache?.save(id, next);
       setPending((previous) => withoutConfirmedPending(previous, id, received));
       if (countUserItems(received) > 0) starting.current.delete(id);
       setBusy((previous) => withValue(previous, id, result.busy));
@@ -334,29 +339,29 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       showApprovals(id, result.approvals);
       if (result.runId !== undefined) runIds.current.set(id, result.runId);
       showUsageLimit(id, result.usageLimit);
-      // A read carries the whole conversation.
-      setWindowOlder((previous) => withValue(previous, id, false));
+      setWindowOlder((previous) => withValue(previous, id, !!result.older));
       setErrors((previous) => withoutKey(previous, id));
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
-      if (current.current.pairing === paired && !startupCatalogError(starting.current, id, message))
+      if (relevant() && !startupCatalogError(starting.current, id, message))
         setErrors((previous) => withValue(previous, id, message));
     }
-  }, [showApprovals, showQuestion, showUsageLimit]);
+  }, [cache, showApprovals, showQuestion, showUsageLimit]);
   // The open conversation streams from the desktop: one watch, whose frames
   // land as the desktop sends them. A desktop that cannot watch, or a dropped
   // link, falls back to reading once a second until a watch opens again.
   useEffect(() => {
-    if (!watching || !desktop || hasNativeTranscript) return;
+    if (!watching || !cache || !foreground || hasNativeTranscript) return;
     const id = watching;
     let disposed = false;
     let watchId: number | null = null;
     const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     // What the watch has built so far: frames are changes against it.
     let known: Turn[] = [];
-    // The turn a reopened watch was asked to carry on from. If it opens
-    // elsewhere, the history paged in before may no longer join up with it.
-    let from: string | null = null;
+    const valid = () => !disposed && versions.current.get(id) === generation;
+    let firstSnapshot = true;
+    let unsaved = false;
+    let streaming = false;
     // Timing for the first frame, to see where opening a conversation spends.
     const opened = Date.now();
     let firstFrame = true;
@@ -367,15 +372,32 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         firstFrame = false;
         console.log(`[mobile] ${id}: first frame after ${Date.now() - opened}ms`);
       }
-      if (from && applied.turns.length > 0) {
-        if (applied.turns[0].id !== from)
-          setHistory((previous) => withoutKey(previous, id));
-        from = null;
-      }
-      cachedOnly.current.delete(id);
-      if (applied.turns !== known) {
+      if (applied.busy !== undefined) streaming = applied.busy;
+      if (frames.some((frame) => frame.order && !frame.error)) {
+        snapshots.current.set(id, (snapshots.current.get(id) ?? 0) + 1);
+        if (firstSnapshot || !applied.turns.length) {
+          const previous = turnsRef.current[id];
+          // Keep earlier pages only if they still join the new window.
+          const overlap = previous?.findIndex((turn) => turn.id === applied.turns[0]?.id) ?? -1;
+          if (overlap < 0) setHistory((history) => withoutKey(history, id));
+          else if (previous && overlap > 0) {
+            setHistory((history) => history[id] ? {
+              ...history,
+              [id]: { ...history[id], turns: withHistory(history[id].turns, previous.slice(0, overlap)) },
+            } : history);
+          }
+          firstSnapshot = false;
+        }
+        if (applied.turns !== turnsRef.current[id]) {
+          turnsRef.current = { ...turnsRef.current, [id]: applied.turns };
+          setTurns((previous) => ({ ...previous, [id]: applied.turns }));
+        }
+        unsaved = streaming && applied.turns.length > 0;
+        if (!unsaved) void cache.save(id, applied.turns);
         known = applied.turns;
-        setTurns((previous) => ({ ...previous, [id]: applied.turns }));
+      } else if (unsaved && applied.busy === false) {
+        void cache.save(id, known);
+        unsaved = false;
       }
       setPending((previous) => withoutConfirmedPending(previous, id, applied.turns));
       if (countUserItems(applied.turns) > 0) starting.current.delete(id);
@@ -394,73 +416,54 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       );
       return true;
     };
-    // What it said when it was last open is not the turn at work now.
     runIds.current.delete(id);
+    if (!turnsRef.current[id]) {
+      // A slow cold cache must neither hold up the watch nor overwrite it.
+      void cache.read(id).then((cached) => {
+        if (!cached || !valid() || turnsRef.current[id]) return;
+        turnsRef.current = { ...turnsRef.current, [id]: cached };
+        setTurns((previous) => previous[id] ? previous : { ...previous, [id]: cached });
+      });
+    }
+    const close = () => {
+      if (watchId !== null) void closeWatch(watchId);
+      watchId = null;
+    };
     const run = async () => {
-      // Opened before, on an earlier run of the app: show its last turns
-      // while the watch opens.
-      if (!turnsRef.current[id]) {
-        const cached = await readCachedTurns(desktop, id);
-        if (disposed) return;
-        if (cached && !turnsRef.current[id]) {
-          cachedOnly.current.add(id);
-          turnsRef.current = { ...turnsRef.current, [id]: cached };
-          setTurns((previous) => (previous[id] ? previous : { ...previous, [id]: cached }));
-        }
-      }
-      while (!disposed) {
+      while (valid()) {
         const pairing = current.current.pairing;
-        if (AppState.currentState !== "active" || !pairing) {
-          await pause(500);
-          continue;
-        }
+        if (!pairing) return;
         try {
-          // Open on the latest turns, or on from the first one already here so
-          // the history paged in before still joins up.
+          // Reopen on the latest window. A previous first turn is a paging
+          // anchor, not a resume token, and could replay months of history.
           known = turnsRef.current[id] ?? [];
-          // Carry on from the first turn already here, so a conversation opened
-          // before comes back as it was rather than cut to the latest turns.
-          from = cachedOnly.current.has(id) ? null : (known[0]?.id ?? null);
           watchId = await openWatch(pairing, "conversation.watch", {
-            conversationId: id,
-            tail: TAIL,
-            incremental: true,
-            ...(from ? { from } : {}),
+            conversationId: id, tail: TAIL, incremental: true,
           });
-          if (disposed) break;
+          if (!valid()) break;
           if (__DEV__) console.log(`[mobile] ${id}: watch open after ${Date.now() - opened}ms`);
-          // The first frame brings every turn; keep the ones that did not change.
-          known = turnsRef.current[id] ?? [];
-          while (!disposed && AppState.currentState === "active") {
+          firstSnapshot = true;
+          while (valid()) {
             const frames = await nextUpdates<WatchFrame>(watchId, 10_000);
-            if (disposed || current.current.pairing !== pairing) break;
+            if (!valid() || current.current.pairing !== pairing) break;
             if (frames.length && !apply(frames)) break;
           }
         } catch {
-          if (disposed) break;
-          await read(id);
-          await pause((starting.current.get(id) ?? 0) > Date.now() ? 200 : 1000);
+          if (!valid()) break;
+          await read(id, valid);
+          if (valid()) await pause((starting.current.get(id) ?? 0) > Date.now() ? 200 : 1000);
+        } finally {
+          close();
         }
-        if (watchId !== null) void closeWatch(watchId);
-        watchId = null;
       }
     };
     void run();
-    // Kept for next time once the reader leaves it, or the app goes to the background.
-    const save = () => {
-      const turns = turnsRef.current[id];
-      if (turns) void writeCachedTurns(desktop, id, turns);
-    };
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "background") save();
-    });
     return () => {
+      if (valid() && unsaved) void cache.save(id, turnsRef.current[id] ?? known);
       disposed = true;
-      subscription.remove();
-      save();
-      if (watchId !== null) void closeWatch(watchId);
+      close();
     };
-  }, [watching, desktop, read, showApprovals, showQuestion, showUsageLimit]);
+  }, [watching, foreground, cache, generation, read, showApprovals, showQuestion, showUsageLimit]);
   // The native transcript keeps its own watch, and passes on only the fields
   // its build knows, which approvals are not. While the catalog says the open
   // conversation waits on the user, a second, small watch brings them.
@@ -640,6 +643,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         historyRef.current[conversationId]?.turns[0] ?? turnsRef.current[conversationId]?.[0]
       )?.id;
       if (!before) return;
+      const version = versions.current.get(conversationId);
       loadingOlder.current.add(conversationId);
       try {
         const page = await command<History>("conversation.older", {
@@ -647,6 +651,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           before,
           limit: OLDER_PAGE,
         });
+        const currentBefore = (historyRef.current[conversationId]?.turns[0] ?? turnsRef.current[conversationId]?.[0])?.id;
+        if (versions.current.get(conversationId) !== version || currentBefore !== before) return;
         setHistory((previous) => ({
           ...previous,
           [conversationId]: {
@@ -795,11 +801,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
     [command, refresh],
   );
+  const clearMono = useCallback(async (method: "mono.reset" | "mono.delete", monoId: string) => {
+    await command(method, { monoId });
+    clearConversation(monoConversationId(monoId));
+  }, [command, clearConversation]);
   const removeSession = useCallback(
     async (method: "session.delete" | "session.archive", conversationId: string) => {
       setDeleted((previous) => new Set(previous).add(conversationId));
       try {
         await mutate(method, { conversationId });
+        clearConversation(conversationId);
       } catch (reason) {
         setDeleted((previous) => {
           const next = new Set(previous);
@@ -810,7 +821,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
       void refresh();
     },
-    [mutate, refresh],
+    [mutate, refresh, clearConversation],
   );
   const deleteSession = useCallback(
     (conversationId: string) => removeSession("session.delete", conversationId),
@@ -893,6 +904,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         ...Object.values(remembered).filter((session) => !known.has(session.id)),
       ].flatMap((session) => edited(session) ?? []),
       watch,
+      clearMono,
       startSession,
       sendMessage,
       stop,
@@ -920,6 +932,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     catalog,
     selection,
     remembered,
+    watch,
+    clearMono,
     startSession,
     sendMessage,
     stop,
@@ -976,9 +990,7 @@ export function useConversation(id: string | null, watching = true) {
   const status = use(StatusContext);
   if (!status) throw new Error("useConversation must be used inside WorkspaceProvider");
   useEffect(() => {
-    if (!watching) return;
-    watch(id);
-    return () => watch(null);
+    if (watching && id) return watch(id);
   }, [id, watch, watching]);
   return {
     busy: id ? !!status.busy[id] : false,

@@ -21,14 +21,22 @@ const link = vi.hoisted(() => ({
   nextUpdates: vi.fn(),
   closeWatch: vi.fn(),
   storage: new Map<string, string>(),
+  readCache: vi.fn(),
+  stateChange: undefined as undefined | ((state: string) => void),
   nativeTranscript: false,
 }));
 vi.mock("react-native", () => ({
-  AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
+  AppState: {
+    currentState: "active",
+    addEventListener: (_: string, handler: (state: string) => void) => {
+      link.stateChange = handler;
+      return { remove: () => { link.stateChange = undefined; } };
+    },
+  },
 }));
 vi.mock("expo-sqlite/kv-store", () => ({
   default: {
-    getItem: async (key: string) => link.storage.get(key) ?? null,
+    getItem: link.readCache,
     setItem: async (key: string, value: string) => void link.storage.set(key, value),
     removeItem: async (key: string) => void link.storage.delete(key),
   },
@@ -90,6 +98,7 @@ describe("starting mobile sessions", () => {
     link.nativeTranscript = false;
     link.sessions = [];
     link.storage.clear();
+    link.readCache.mockImplementation(async (key: string) => link.storage.get(key) ?? null);
     // Its own each time: an unpaired one is never asked again.
     link.pairing = { desktop: { fingerprint: "desktop", name: "Tower" } };
     vi.stubGlobal("__DEV__", false);
@@ -258,6 +267,86 @@ describe("starting mobile sessions", () => {
     await act(async () => { render(null); });
     expect(JSON.parse(link.storage.get("natsu.mobile.desktop.turns.existing")!)).toEqual([latest]);
     expect(JSON.parse(link.storage.get("natsu.mobile.desktop.turns")!)).toEqual(["existing"]);
+  });
+
+  const beforeTurn: Turn = { id: "t1", items: [{ id: "u1", type: "user", text: "Before" }] };
+  const afterTurn: Turn = { id: "t2", items: [{ id: "u2", type: "user", text: "After" }] };
+  const cacheKey = "natsu.mobile.desktop.turns.mono:a";
+
+  it("restores the mounted parent when a launched session closes and ignores the old stream", async () => {
+    const stack = (...ids: string[]) => act(async () => root.render(
+      <WorkspaceProvider>{ids.map(id => <Probe key={id} id={id} />)}</WorkspaceProvider>,
+    ));
+    link.openWatch.mockResolvedValueOnce(1).mockResolvedValueOnce(2).mockResolvedValueOnce(3);
+    await stack("mono:a");
+    await frame([{ order: ["t1"], turns: [beforeTurn] }]);
+    const first = update;
+    await stack("mono:a", "child");
+    await stack("mono:a");
+    expect(link.openWatch.mock.calls.map(call => call[2].conversationId)).toEqual(["mono:a", "child", "mono:a"]);
+    expect(link.closeWatch.mock.calls).toEqual([[1], [2]]);
+    expect(link.openWatch.mock.lastCall?.[2]).toEqual({ conversationId: "mono:a", tail: 3, incremental: true });
+    await frame([{ order: ["t2"], turns: [afterTurn] }]);
+    await act(async () => first.resolve([{ order: ["t1"], turns: [beforeTurn] }]));
+    expect(conversation.turns).toEqual([afterTurn]);
+  });
+
+  it("closes a native watch that finishes opening after the screen leaves", async () => {
+    const opening = deferred<number>();
+    link.openWatch.mockReturnValueOnce(opening.promise);
+    await act(async () => render("mono:a"));
+    await act(async () => render(null));
+    await act(async () => opening.resolve(19));
+    expect(link.closeWatch.mock.calls).toEqual([[19]]);
+    expect(link.nextUpdates).not.toHaveBeenCalled();
+  });
+
+  it("does not wait for a cold cache or let a late cache replace the live snapshot", async () => {
+    const slow = deferred<string>();
+    link.readCache.mockReturnValueOnce(slow.promise);
+    await act(async () => render("mono:a"));
+    expect(link.openWatch).toHaveBeenCalledOnce();
+    await frame([{ order: ["t2"], turns: [afterTurn], busy: false }]);
+    await act(async () => slow.resolve(JSON.stringify([beforeTurn])));
+    expect(conversation.turns).toEqual([afterTurn]);
+    expect(JSON.parse(link.storage.get(cacheKey)!)).toEqual([afterTurn]);
+  });
+
+  it("forgets a confirmed empty page but keeps the cache through empty polls", async () => {
+    link.storage.set(cacheKey, JSON.stringify([beforeTurn]));
+    await act(async () => render("mono:a"));
+    await frame([]);
+    expect(conversation.turns).toEqual([beforeTurn]);
+    expect(link.storage.has(cacheKey)).toBe(true);
+    await frame([{ order: [], turns: [], busy: false }]);
+    expect(conversation.turns).toEqual([]);
+    expect(link.storage.has(cacheKey)).toBe(false);
+    await act(async () => render(null));
+    expect(link.storage.has(cacheKey)).toBe(false);
+  });
+
+  it("refreshes after returning within one idle poll and saves the streaming window", async () => {
+    await act(async () => render("mono:a"));
+    await frame([{ order: ["t1"], turns: [beforeTurn], busy: true }]);
+    expect(link.storage.has(cacheKey)).toBe(false);
+    await act(async () => link.stateChange?.("background"));
+    expect(link.closeWatch).toHaveBeenCalledOnce();
+    expect(JSON.parse(link.storage.get(cacheKey)!)).toEqual([beforeTurn]);
+    await act(async () => link.stateChange?.("active"));
+    expect(link.openWatch).toHaveBeenCalledTimes(2);
+  });
+
+  it("invalidates the old stream and cached page after an acknowledged reset", async () => {
+    link.command.mockResolvedValue({});
+    await act(async () => render("mono:a"));
+    await frame([{ order: ["t1"], turns: [beforeTurn], busy: false }]);
+    const stale = update;
+    await act(async () => workspace.clearMono("mono.reset", "a"));
+    expect(link.command).toHaveBeenCalledWith("mono.reset", { monoId: "a" });
+    expect(link.openWatch).toHaveBeenCalledTimes(2);
+    await act(async () => stale.resolve([{ order: ["t1"], turns: [beforeTurn] }]));
+    expect(conversation.turns).toEqual([]);
+    expect(link.storage.has(cacheKey)).toBe(false);
   });
 
   const question = (requestId: number) => ({

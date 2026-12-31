@@ -11,6 +11,7 @@ import {
 import { AppState, Platform } from "react-native";
 import Constants from "expo-constants";
 import Storage from "expo-sqlite/kv-store";
+import { forgetCachedTurns } from "@/features/workspace/turnCache";
 import type {
   ApprovalPrompt,
   Project,
@@ -320,12 +321,16 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       setPairings(list);
       await Storage.setItem(PAIRINGS, JSON.stringify(list));
       if (identity) void request({ desktop, identity }, "device.leave").catch(() => {});
-      await Storage.removeItem(key(fingerprint, "catalog"));
-      if (active.current?.desktop.fingerprint === fingerprint) {
-        setError(null);
-        await activate(list[0]);
-        if (list[0]) await refresh();
-      }
+      // Detach the old watch and invalidate its in-flight catalog poll before
+      // removing cached data, even when storage is slow or cleanup fails.
+      const switching = active.current?.desktop.fingerprint === fingerprint;
+      if (switching) setError(null);
+      await Promise.all([
+        switching ? activate(list[0]) : undefined,
+        Storage.removeItem(key(fingerprint, "catalog")),
+        forgetCachedTurns(fingerprint),
+      ]);
+      if (switching && list[0]) await refresh();
       // Keep this installation's identity, so a new invitation can recover cleanly.
     },
     [activate, refresh],
@@ -427,6 +432,7 @@ export function useConnection() {
 export type Conversation = {
   id: string;
   messages: Message[];
+  older?: boolean;
   /** Missing from desktops that predate turn-shaped transcripts. */
   turns?: Turn[];
   busy: boolean;

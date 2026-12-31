@@ -70,14 +70,15 @@ function PushedMono() {
 
 function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
   const { monoId } = useLocalSearchParams<{ monoId: string }>();
-  const { monos, sendMessage, stop } = useWorkspace();
+  const { monos, sendMessage, stop, clearMono } = useWorkspace();
   useDrawerSwipe(!monoOnly);
   const t = useT();
   const mono = monos.find((m) => m.id === monoId);
   const conversationId = mono ? monoConversationId(mono.id) : null;
-  const conversation = useConversation(conversationId);
+  const focused = useIsFocused();
+  const conversation = useConversation(conversationId, focused || hasNativeTranscript);
   // Where the app opens next time.
-  const { command, refresh } = useConnection();
+  const { refresh } = useConnection();
   // The older desktop app has no profile, reset or delete for a Mono.
   const tools = useMonoTools();
   const desktop = useConnection().pairing?.desktop.fingerprint;
@@ -87,7 +88,6 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
   }, [desktop, placeId]);
   // Its replies are seen as they arrive while its chat is in front, unless
   // it was just marked unread: that holds until the chat is left.
-  const focused = useIsFocused();
   const keptUnread = useRef(false);
   useEffect(() => {
     if (!focused) keptUnread.current = false;
@@ -160,7 +160,7 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
         {
           text: t("app.monoRoute.reset"),
           style: "destructive",
-          onPress: () => void act(() => command("mono.reset", { monoId: mono.id })),
+          onPress: () => void act(() => clearMono("mono.reset", mono.id)),
         },
       ],
     );
@@ -173,7 +173,7 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
         {
           text: t("app.monoRoute.delete"),
           style: "destructive",
-          onPress: () => void act(() => command("mono.delete", { monoId: mono.id })),
+          onPress: () => void act(() => clearMono("mono.delete", mono.id)),
         },
       ],
     );
