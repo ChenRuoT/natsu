@@ -49,7 +49,15 @@ vi.mock("react-native", () => {
       </div>
     ),
     Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
-    Image: () => null,
+    Image: ({
+      accessible,
+      accessibilityRole,
+      accessibilityLabel,
+    }: {
+      accessible?: boolean;
+      accessibilityRole?: string;
+      accessibilityLabel?: string;
+    }) => <img data-accessible={accessible} role={accessibilityRole} aria-label={accessibilityLabel} />,
     Alert: { alert: vi.fn() },
     StyleSheet: { absoluteFill: {} },
     Modal: ({
@@ -691,4 +699,14 @@ it("drops an image pasted meanwhile that would take the restored message past th
   await act(async () => fail(new Error("Desktop went away")));
   expect(held()).toEqual(["One.png", "Two.png"]);
   expect(Alert.alert).toHaveBeenCalledWith("Message not sent", expect.stringContaining("Three.png"));
+});
+
+it("announces held photo thumbnails with image role and attachment name", async () => {
+  runtime.paste.mockResolvedValueOnce([chip("diagram.png")]);
+  render();
+  act(() => runtime.clipboard!(true));
+  await choose("Paste Image");
+  const thumb = container.querySelector('img[role="image"][data-accessible="true"]');
+  expect(thumb).not.toBeNull();
+  expect(thumb!.getAttribute("aria-label")).toBe("Attached image diagram.png");
 });

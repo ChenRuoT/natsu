@@ -231,6 +231,7 @@ export const sessionsZh: Record<keyof typeof sessions, string> = {
   "sessions.composer.pasteImage": "粘贴图片",
   "sessions.composer.photoLibrary": "照片图库",
   "sessions.composer.files": "文件",
+  "sessions.composer.imageAttachment": "已附加图片 {name}",
   "sessions.composer.removeAttachment": "移除 {name}",
   "sessions.sessionScreen.projectsAndMonos": "项目和 Mono",
   "sessions.sessionScreen.projectsAndMonosUnread": "项目和 Mono，有新回复",
