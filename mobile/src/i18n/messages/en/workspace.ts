@@ -190,6 +190,9 @@ export const workspace = {
   "workspace.receipts.unconfirmed":
     "Result unknown: {name} couldn't say whether this went through. Check the conversation before trying again.",
   "workspace.receipts.dismissHint": "Dismisses this message",
+  "workspace.connectionNotice.checking": "Checking for newer messages…",
+  "workspace.connectionNotice.stale": "Messages may be out of date.",
+  "workspace.connectionNotice.retry": "Retry",
   "workspace.connectionNotice.reconnectingLabel": "Reconnecting to your desktop. Tap to try again now.",
   "workspace.connectionNotice.reconnecting": "Reconnecting to desktop",
   "workspace.connectionProvider.restoreFailed": "Could not restore the desktop connection. Connect again.",

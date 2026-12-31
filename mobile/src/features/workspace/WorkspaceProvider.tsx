@@ -17,11 +17,12 @@ import {
 } from "react";
 import { AppState } from "react-native";
 import { TAIL, turnCache } from "./turnCache";
+import { conversationHint, watchRecovery, type RepairResult, type SyncState } from "./watchRecovery";
 import {
   useConnection,
   type Conversation,
 } from "@/features/connection/ConnectionProvider";
-import { replyLost } from "@/features/connection/linkErrors";
+import { LinkError, replyLost } from "@/features/connection/linkErrors";
 import {
   commandIdFor,
   forgetCommandId,
@@ -134,6 +135,8 @@ type Live = {
  *  far less often than the turns, so the screen around a transcript reads
  *  this and leaves the streaming to the transcript. */
 type Status = {
+  sync: { id: string; state: SyncState } | null;
+  retry: () => void;
   busy: Record<string, boolean>;
   errors: Record<string, string>;
   /** What each conversation's agent waits on the user to answer. */
@@ -313,7 +316,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const subscription = AppState.addEventListener("change", (state) => setForeground(state === "active"));
     return () => subscription.remove();
   }, []);
-  const read = useCallback(async (id: string, valid: () => boolean = () => true) => {
+  const [sync, setSync] = useState<Status["sync"]>(null);
+  const recovery = useRef<ReturnType<typeof watchRecovery> | null>(null);
+  const retry = useCallback(() => recovery.current?.retry(), []);
+  const read = useCallback(async (
+    id: string, valid: () => boolean = () => true, tail?: number,
+  ): Promise<RepairResult> => {
     const paired = current.current.pairing;
     const version = versions.current.get(id);
     const snapshot = snapshots.current.get(id);
@@ -322,9 +330,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try {
       const result = await current.current.command<Conversation>(
         "conversation.read",
-        { conversationId: id },
+        { conversationId: id, ...(tail ? { tail } : {}) },
       );
-      if (!relevant()) return;
+      if (!relevant()) return "superseded";
+      // Responses must still belong to this exact viewer and window.
+      if (result.id && result.id !== id) throw new Error(tNow("workspace.connectionProvider.invalidWorkspace"));
       snapshots.current.set(id, (snapshot ?? 0) + 1);
       const received = result.turns ?? turnsFromMessages(result.messages);
       setMessages((previous) => ({ ...previous, [id]: result.messages }));
@@ -341,37 +351,36 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       showUsageLimit(id, result.usageLimit);
       setWindowOlder((previous) => withValue(previous, id, !!result.older));
       setErrors((previous) => withoutKey(previous, id));
+      return "received";
     } catch (reason) {
+      if (!relevant()) return "superseded";
       const message = reason instanceof Error ? reason.message : String(reason);
-      if (relevant() && !startupCatalogError(starting.current, id, message))
+      if (!startupCatalogError(starting.current, id, message))
         setErrors((previous) => withValue(previous, id, message));
+      return reason instanceof LinkError && !replyLost(reason) ? "refused" : "retry";
     }
   }, [cache, showApprovals, showQuestion, showUsageLimit]);
-  // The open conversation streams from the desktop: one watch, whose frames
-  // land as the desktop sends them. A desktop that cannot watch, or a dropped
-  // link, falls back to reading once a second until a watch opens again.
+  // A native next() can be silent for a full heartbeat. Its deadline must
+  // not gate a cold open, foreground recovery or a newer catalog entry.
   useEffect(() => {
     if (!watching || !cache || !foreground || hasNativeTranscript) return;
     const id = watching;
     let disposed = false;
     let watchId: number | null = null;
-    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    let epoch = 0;
+    let reopen: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
     // What the watch has built so far: frames are changes against it.
     let known: Turn[] = [];
     const valid = () => !disposed && versions.current.get(id) === generation;
     let firstSnapshot = true;
     let unsaved = false;
     let streaming = false;
-    // Timing for the first frame, to see where opening a conversation spends.
     const opened = Date.now();
-    let firstFrame = true;
+    let confirmed = false;
     const apply = (frames: WatchFrame[]) => {
       const applied = applyFrames(known, frames);
       if (!applied) return false;
-      if (__DEV__ && firstFrame) {
-        firstFrame = false;
-        console.log(`[mobile] ${id}: first frame after ${Date.now() - opened}ms`);
-      }
       if (applied.busy !== undefined) streaming = applied.busy;
       if (frames.some((frame) => frame.order && !frame.error)) {
         snapshots.current.set(id, (snapshots.current.get(id) ?? 0) + 1);
@@ -395,6 +404,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         unsaved = streaming && applied.turns.length > 0;
         if (!unsaved) void cache.save(id, applied.turns);
         known = applied.turns;
+        failures = 0;
+        monitor.snapshot(known, streaming);
       } else if (unsaved && applied.busy === false) {
         void cache.save(id, known);
         unsaved = false;
@@ -411,6 +422,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const error = applied.error && !startupCatalogError(starting.current, id, applied.error)
         ? applied.error
         : undefined;
+      if (error) monitor.failed();
       setErrors((previous) =>
         error ? withValue(previous, id, error) : withoutKey(previous, id),
       );
@@ -429,41 +441,81 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (watchId !== null) void closeWatch(watchId);
       watchId = null;
     };
-    const run = async () => {
-      while (valid()) {
-        const pairing = current.current.pairing;
-        if (!pairing) return;
-        try {
-          // Reopen on the latest window. A previous first turn is a paging
-          // anchor, not a resume token, and could replay months of history.
-          known = turnsRef.current[id] ?? [];
-          watchId = await openWatch(pairing, "conversation.watch", {
-            conversationId: id, tail: TAIL, incremental: true,
-          });
-          if (!valid()) break;
-          if (__DEV__) console.log(`[mobile] ${id}: watch open after ${Date.now() - opened}ms`);
-          firstSnapshot = true;
-          while (valid()) {
-            const frames = await nextUpdates<WatchFrame>(watchId, 10_000);
-            if (!valid() || current.current.pairing !== pairing) break;
-            if (frames.length && !apply(frames)) break;
-          }
-        } catch {
-          if (!valid()) break;
-          await read(id, valid);
-          if (valid()) await pause((starting.current.get(id) ?? 0) > Date.now() ? 200 : 1000);
-        } finally {
-          close();
+    const start = async () => {
+      const pairing = current.current.pairing;
+      if (!pairing || !valid()) return;
+      const own = ++epoch;
+      const active = () => valid() && own === epoch && current.current.pairing === pairing;
+      try {
+        // A previous first turn is a paging anchor, not a resume token.
+        const handle = await openWatch(pairing, "conversation.watch", {
+          conversationId: id, tail: TAIL, incremental: true,
+        });
+        if (!active()) {
+          void closeWatch(handle);
+          return;
         }
+        watchId = handle;
+        known = turnsRef.current[id] ?? [];
+        firstSnapshot = true;
+        while (active()) {
+          const frames = await nextUpdates<WatchFrame>(handle, 10_000);
+          if (!active()) return;
+          if (frames.length && !apply(frames)) break;
+        }
+      } catch {
+        // A lost stream and a patch with no valid baseline both need a read.
       }
+      if (!active()) return;
+      close();
+      failures++;
+      if ((starting.current.get(id) ?? 0) > Date.now()) {
+        // A newly accepted session may not have reached the routing catalog.
+        await read(id, active);
+        if (active()) reopen = setTimeout(() => void start(), 200);
+      } else monitor.retry();
     };
-    void run();
+    const monitor = watchRecovery(
+      conversationHint(current.current.catalog, id),
+      (state) => {
+        if (!valid()) return;
+        if (state === "current" && !confirmed) {
+          confirmed = true;
+          if (__DEV__) console.log(`[mobile] first confirmed transcript after ${Date.now() - opened}ms`);
+        }
+        setSync({ id, state });
+      },
+      (relevant) => read(id, () => valid() && relevant(), TAIL),
+      () => {
+        epoch++;
+        close();
+        clearTimeout(reopen);
+        // Old peers that only answer reads must not trigger a tight open loop.
+        const delay = failures ? Math.min(1_000 * 2 ** (failures - 1), 10_000) : 0;
+        reopen = setTimeout(() => void start(), delay);
+      },
+    );
+    recovery.current = monitor;
+    void start();
     return () => {
       if (valid() && unsaved) void cache.save(id, turnsRef.current[id] ?? known);
       disposed = true;
+      monitor.dispose();
+      recovery.current = null;
+      clearTimeout(reopen);
       close();
+      setSync(null);
     };
   }, [watching, foreground, cache, generation, read, showApprovals, showQuestion, showUsageLimit]);
+  useEffect(() => {
+    recovery.current?.catalog(conversationHint(connection.catalog, watching));
+  }, [connection.catalog, watching]);
+  const offline = !!connection.error && !connection.connected;
+  const wasOffline = useRef(offline);
+  useEffect(() => {
+    if (wasOffline.current && connection.connected) recovery.current?.retry();
+    wasOffline.current = offline;
+  }, [offline, connection.connected]);
   // The native transcript keeps its own watch, and passes on only the fields
   // its build knows, which approvals are not. While the catalog says the open
   // conversation waits on the user, a second, small watch brings them.
@@ -598,6 +650,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const userCount = hasNativeTranscript
       ? (nativeUserCounts.current[conversationId] ?? 0)
       : countUserItems(turnsRef.current[conversationId]);
+    const afterUserId = hasNativeTranscript
+      ? nativeLastUsers.current[conversationId]
+      : lastUser(turnsRef.current[conversationId])?.id;
     setPending((previous) => ({
       ...previous,
       [conversationId]: {
@@ -613,8 +668,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           ],
         },
         userCount,
-        ...(hasNativeTranscript && nativeLastUsers.current[conversationId]
-          ? { afterUserId: nativeLastUsers.current[conversationId]! } : {}),
+        ...(afterUserId ? { afterUserId } : {}),
       },
     }));
     try {
@@ -628,11 +682,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       throw reason;
     }
     if (hasNativeTranscript) return; // The native watch retires the local echo.
+    // Retire only a confirmed echo. A failed read is not confirmation,
+    // and the bounded tail can still have the same number of user items.
     await read(conversationId);
-    // The read has the message; the watch may have brought it already.
-    setPending((previous) =>
-      previous[conversationId]?.turn.id === id ? withoutKey(previous, conversationId) : previous,
-    );
   }, [mutate, read]);
   // Pages in the turns before the earliest one here.
   const loadingOlder = useRef(new Set<string>());
@@ -687,13 +739,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // that stops whichever turn is at work.
       let runId: string | null | undefined;
       if (watchingRef.current === conversationId) {
-        const shown = nativeLastUsers.current[conversationId];
+        const shown = hasNativeTranscript
+          ? nativeLastUsers.current[conversationId]
+          : lastUser(turnsRef.current[conversationId])?.id;
         const sent = pendingRef.current[conversationId];
-        if (!hasNativeTranscript) runId = runIds.current.get(conversationId);
-        else if (shown || sent) {
-          // The native transcript doesn't pass the turn on. Read it, and take
-          // it only while the latest message is still the one on screen, or
-          // one just sent from here that the transcript has yet to show.
+        if (!hasNativeTranscript && runIds.current.has(conversationId)) {
+          runId = runIds.current.get(conversationId);
+          if (runId === null) return;
+        } else if (shown || sent || (!hasNativeTranscript && turnsRef.current[conversationId]?.length)) {
+          // The native view and cached pages don't carry a run ID. Bind
+          // Stop to the last visible prompt or a just-sent local message.
           const latest = await command<Conversation>("conversation.read", { conversationId });
           if (latest.runId === null) return;
           const last = lastUser(latest.turns);
@@ -956,8 +1011,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [messages, turns, pending, history, windowOlder],
   );
   const status = useMemo<Status>(
-    () => ({ busy, errors, questions, approvals, usageLimits }),
-    [busy, errors, questions, approvals, usageLimits],
+    () => ({ busy, errors, questions, approvals, usageLimits, sync, retry }),
+    [busy, errors, questions, approvals, usageLimits, sync, retry],
   );
   return (
     <WorkspaceContext value={workspace}>
@@ -992,7 +1047,10 @@ export function useConversation(id: string | null, watching = true) {
   useEffect(() => {
     if (watching && id) return watch(id);
   }, [id, watch, watching]);
+  const sync = !id || hasNativeTranscript ? "current" : status.sync?.id === id ? status.sync.state : "checking";
   return {
+    sync,
+    retry: status.retry,
     busy: id ? !!status.busy[id] : false,
     error: id ? (status.errors[id] ?? null) : null,
     question: id ? (status.questions[id] ?? null) : null,
@@ -1057,8 +1115,14 @@ function withHistory(earlier: Turn[] | undefined, turns: Turn[]): Turn[] {
   return [...earlier.filter((turn) => !watched.has(turn.id)), ...turns];
 }
 
+function confirmsSend(turns: Turn[], send: PendingSend) {
+  if (!send.afterUserId) return countUserItems(turns) > send.userCount;
+  const latest = lastUser(turns);
+  return !!latest && latest.id !== send.afterUserId && latest.text === lastUser([send.turn])?.text;
+}
+
 function withPending(turns: Turn[], send: PendingSend | undefined): Turn[] {
-  return send && countUserItems(turns) <= send.userCount ? [...turns, send.turn] : turns;
+  return send && !confirmsSend(turns, send) ? [...turns, send.turn] : turns;
 }
 
 function withoutConfirmedPending(
@@ -1067,7 +1131,7 @@ function withoutConfirmedPending(
   turns: Turn[],
 ): Record<string, PendingSend> {
   const sent = pending[id];
-  return sent && countUserItems(turns) > sent.userCount ? withoutKey(pending, id) : pending;
+  return sent && confirmsSend(turns, sent) ? withoutKey(pending, id) : pending;
 }
 
 function startupCatalogError(starting: Map<string, number>, id: string, message: string) {

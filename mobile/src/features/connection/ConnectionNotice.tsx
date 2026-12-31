@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -13,6 +13,7 @@ import { useT } from "@/i18n/i18n";
 import { LiquidView } from "@/ui/LiquidView";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
+import type { SyncState } from "@/features/workspace/watchRecovery";
 import { useConnection } from "./ConnectionProvider";
 
 /** The desktop can't be reached: a poll failed and none has since succeeded. */
@@ -27,14 +28,49 @@ export function useOffline() {
  * load, as a quiet line under the header. Losing the desktop shows in the
  * composer instead, and under the project's worktree line.
  */
-export function ConnectionNotice({ error }: { error?: string | null }) {
+export function ConnectionNotice({
+  error, sync, retry,
+}: {
+  error?: string | null;
+  sync?: SyncState;
+  retry?: () => void;
+}) {
   const styles = useStyles();
   const offline = useOffline();
   const { top } = useSessionLayout();
-  return !offline && error ? (
-    <Text style={[styles.inline, { top }]} numberOfLines={2}>
-      {error}
-    </Text>
+  const t = useT();
+  if (offline) return null;
+  if (sync === "checking" && !error) return <Checking top={top} />;
+  const stale = sync === "stale";
+  const message = error || (stale ? t("workspace.connectionNotice.stale") : null);
+  if (!message) return null;
+  const actionable = retry && (stale || !!error);
+  return (
+    <Pressable
+      style={[styles.inline, { top }]}
+      disabled={!actionable}
+      accessibilityRole={actionable ? "button" : "text"}
+      onPress={retry}
+    >
+      <Text style={styles.inlineText} numberOfLines={2}>{message}</Text>
+      {actionable ? <Text style={styles.retry}>{t("workspace.connectionNotice.retry")}</Text> : null}
+    </Pressable>
+  );
+}
+
+// Avoid flashing a notice when the first frame arrives immediately.
+function Checking({ top }: { top: number }) {
+  const [delayed, setDelayed] = useState(false);
+  const styles = useStyles();
+  const t = useT();
+  useEffect(() => {
+    const timer = setTimeout(() => setDelayed(true), 300);
+    return () => clearTimeout(timer);
+  }, []);
+  return delayed ? (
+    <View pointerEvents="none" style={[styles.inline, { top }]}>
+      <Text style={styles.inlineText}>{t("workspace.connectionNotice.checking")}</Text>
+    </View>
   ) : null;
 }
 
@@ -132,7 +168,17 @@ const useStyles = themedStyles((colors) => ({
     zIndex: 5,
     left: 20,
     right: 20,
-    padding: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderRadius: 12,
+    backgroundColor: colors.sheet,
+  },
+  retry: { color: colors.accent, fontWeight: "600", fontSize: 13 },
+  inlineText: {
+    flexShrink: 1,
     color: colors.muted,
     fontSize: 13,
   },
