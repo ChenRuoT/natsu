@@ -1,6 +1,7 @@
 //! GPUI port of AgentMarkdown.tsx and its .agent-markdown CSS.
 use natsu_core::i18n::tr;
 mod cache;
+mod math;
 pub(crate) mod mermaid;
 mod search;
 use crate::markdown_model::{Block, InlineRun, TableAlign};
@@ -375,6 +376,11 @@ fn split_runs(runs: &[InlineRun]) -> Vec<Vec<InlineRun>> {
     let mut bytes = 0;
     let mut lines = 0;
     for run in runs {
+        if run.style.math {
+            bytes += run.text.len();
+            part.push(run.clone());
+            continue;
+        }
         let mut text = run.text.as_str();
         while !text.is_empty() {
             if bytes >= PART_BYTES || lines >= 12 {
@@ -436,7 +442,7 @@ fn inline_selected(
     selection: Option<TextSelection>,
     prepared: Option<&cache::PreparedInline>,
 ) -> AnyElement {
-    if runs.iter().any(|r| r.style.code) {
+    if runs.iter().any(|r| r.style.code || r.style.math) {
         return rich_inline(runs, id, tone, fade, now, word_base, font_size, selection);
     }
     let uncached;
@@ -602,6 +608,21 @@ fn rich_inline(
     let mut offset = 0;
     for (run_ix, run) in runs.iter().enumerate() {
         let style = &run.style;
+        if style.math {
+            children.push(
+                math::Formula {
+                    id: format!("{id}-math-{run_ix}").into(),
+                    source: run.text.clone().into(),
+                    display: style.display_math,
+                    font_size,
+                    selection: selection.as_ref().map(|s| s.offset(offset)),
+                    search: style.search,
+                }
+                .into_any_element(),
+            );
+            offset += run.text.len();
+            continue;
+        }
         if style.code {
             let text = run.text.clone();
             let target = style.link.clone().or_else(|| {
@@ -996,20 +1017,16 @@ pub(crate) fn body_selected(
                 caption.clone()
             })
             .into_any_element(),
-        Part::Math(tex) => {
-            let styled = StyledText::new(tex.clone());
-            let layout = styled.layout().clone();
-            let child = styled.into_any_element();
-            let child = if let Some(selection) = selection {
-                selection.wrap(tex.clone().into(), layout, child)
-            } else {
-                child
-            };
-            body.font_family(crate::fonts::mono())
-                .text_color(content(0.78))
-                .child(child)
-                .into_any_element()
-        }
+        Part::Math(tex) => body
+            .child(math::Formula {
+                id,
+                source: tex.clone().into(),
+                display: true,
+                font_size: 16.,
+                selection,
+                search: None,
+            })
+            .into_any_element(),
         Part::Table {
             cells,
             columns,

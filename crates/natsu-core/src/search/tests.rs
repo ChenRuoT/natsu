@@ -145,6 +145,11 @@ fn chat_find_rejoins_rows_and_only_navigates_searchable_messages() {
     assert_eq!(matching_message_rows(&rows, "中文 [abc]"), [0, 3]);
     assert_eq!(matching_message_rows(&rows, "[a"), [0, 3]);
     assert!(matching_message_rows(&rows, "").is_empty());
+
+    assert!(MessageMatcher::new("").is_none());
+    let matcher = MessageMatcher::new("中文 [abc]").unwrap();
+    assert_eq!(matcher.matching_rows(&rows), [0, 3]);
+    assert_eq!(matcher.matching_rows(&rows[2..]), [1]);
 }
 
 #[test]

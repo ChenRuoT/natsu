@@ -173,12 +173,13 @@ export function ProjectScreen({
     : workspace.mode === "existing"
       ? workspace.worktree.path
       : undefined;
+  const focused = useIsFocused();
   // Read while the screen is up so the switch can mark that there are some,
   // as the desktop's Changes tab does. Guessing from its branch, a session's
   // wait for the worktree list rather than read the checkout's and throw them away.
   const changesState = useProjectChanges(
     project.id,
-    sessionId ? pushedIn && (loaded || !offCheckout) : !fresh,
+    focused && (sessionId ? pushedIn && (loaded || !offCheckout) : !fresh),
     worktreePath,
   );
   const changes = fresh ? [] : (changesState.result?.files ?? []);
@@ -214,7 +215,6 @@ export function ProjectScreen({
   // that session is closed again.
   const emptyOpacity = useSharedValue(1);
   const emptyStyle = useAnimatedStyle(() => ({ opacity: emptyOpacity.get() }));
-  const focused = useIsFocused();
   useEffect(() => {
     if (focused) emptyOpacity.set(1);
   }, [focused, emptyOpacity]);
