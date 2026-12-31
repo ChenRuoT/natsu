@@ -444,9 +444,6 @@ impl Shell {
         items.push(MenuAction::new("pin", if all_pinned { tr("Unpin") } else { tr("Pin") }).into());
         if !multiple {
             items.extend([
-                MenuAction::new("fork", tr("Fork session"))
-                    .disabled(summary.cwd.starts_with("remote://") || !summary.has_messages)
-                    .into(),
                 MenuAction::new("rename", tr("Rename"))
                     .shortcut("F2")
                     .into(),
@@ -456,6 +453,9 @@ impl Shell {
                             .disabled(summary.provider_id.is_none()),
                         MenuAction::new("copy-natsu-session-id", tr("Natsu session ID")),
                     ])
+                    .into(),
+                MenuAction::new("fork", tr("Fork session"))
+                    .disabled(summary.cwd.starts_with("remote://") || !summary.has_messages)
                     .into(),
                 MenuAction::new(
                     "link-work-item",
