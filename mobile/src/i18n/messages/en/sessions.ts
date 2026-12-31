@@ -243,6 +243,7 @@ export const sessions = {
   "sessions.composer.pasteImage": "Paste Image",
   "sessions.composer.photoLibrary": "Photo Library",
   "sessions.composer.files": "Files",
+  "sessions.composer.imageAttachment": "Attached image {name}",
   "sessions.composer.removeAttachment": "Remove {name}",
 
   "sessions.sessionScreen.projectsAndMonos": "Projects and monos",

@@ -2,7 +2,6 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import { useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -22,6 +21,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AccessibleModal } from "@/ui/AccessibleModal";
 import { NATSU_MARK } from "@/ui/brand";
+import { DecorativeImage } from "@/ui/DecorativeImage";
 import { LiquidView } from "@/ui/LiquidView";
 import { themedStyles, useColors, withAlpha, type Palette } from "@/ui/theme";
 import { AsciiField } from "@/features/background/AsciiField";
@@ -82,7 +82,7 @@ export function ConnectScreen() {
           style={styles.brand}
           entering={FadeIn.duration(700).delay(150).easing(EASE)}
         >
-          <Image
+          <DecorativeImage
             source={NATSU_MARK}
             style={styles.mark}
             tintColor={colors.content}
