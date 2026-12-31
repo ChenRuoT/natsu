@@ -148,12 +148,106 @@ pub(crate) fn actions() -> Div {
         .gap(px(8.))
 }
 
+/// Captures the previously focused element before a dialog opens and restores
+/// it when the dialog closes.
+#[derive(Default)]
+pub(crate) struct DialogFocus {
+    previous: Option<FocusHandle>,
+}
+
+impl DialogFocus {
+    pub(crate) fn capture(&mut self, window: &Window, cx: &App) {
+        self.previous = window.focused(cx);
+    }
+
+    pub(crate) fn restore(&mut self, window: &mut Window, cx: &mut App) {
+        if let Some(previous) = self.previous.take() {
+            window.focus(&previous, cx);
+        }
+    }
+}
+
+/// Steps keyboard focus to the next or previous tab stop strictly inside
+/// `container`, wrapping without escaping to background panes.
+pub(crate) fn step_focus_within(
+    container: &FocusHandle,
+    back: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if !container.contains_focused(window, cx) {
+        window.focus(container, cx);
+    }
+    let before = window.focused(cx);
+    for _ in 0..256 {
+        if back {
+            window.focus_prev(cx);
+        } else {
+            window.focus_next(cx);
+        }
+        if container.contains_focused(window, cx) {
+            return;
+        }
+        if window.focused(cx) == before {
+            break;
+        }
+    }
+    window.focus(container, cx);
+}
+
+/// Base accessible dialog shell: sets `Role::Dialog`, a required localized
+/// `aria_label`, `track_focus`, and `tab_group`. Use this when a dialog
+/// implements custom `Tab` handling (such as explicit focus-stop lists or
+/// scope switching); otherwise prefer [`dialog_shell`].
+pub(crate) fn dialog_shell_base(
+    id: impl Into<ElementId>,
+    aria_label: impl Into<SharedString>,
+    focus: &FocusHandle,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(Role::Dialog)
+        .aria_label(aria_label.into())
+        .track_focus(focus)
+        .tab_group()
+}
+
+/// Shared accessible dialog shell: sets `Role::Dialog`, a required localized
+/// `aria_label`, `track_focus`, `tab_group`, and traps `Tab`/`Shift-Tab`
+/// focus cycling within the dialog.
+pub(crate) fn dialog_shell(
+    id: impl Into<ElementId>,
+    aria_label: impl Into<SharedString>,
+    focus: &FocusHandle,
+) -> Stateful<Div> {
+    let trap_next = focus.clone();
+    let trap_prev = focus.clone();
+    let trap_key = focus.clone();
+    dialog_shell_base(id, aria_label, focus)
+        .on_action(move |_: &crate::shell::FocusNext, window, cx| {
+            cx.stop_propagation();
+            step_focus_within(&trap_next, false, window, cx);
+        })
+        .on_action(move |_: &crate::shell::FocusPrevious, window, cx| {
+            cx.stop_propagation();
+            step_focus_within(&trap_prev, true, window, cx);
+        })
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
+            if event.keystroke.key == "tab" {
+                cx.stop_propagation();
+                step_focus_within(&trap_key, event.keystroke.modifiers.shift, window, cx);
+            }
+        })
+}
+
 fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     let label = label.into();
     div()
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
+        .focusable()
+        .tab_index(0)
         .flex()
         .flex_shrink_0()
         .items_center()
@@ -210,7 +304,7 @@ pub(crate) fn danger_button(
 /// Disables a dialog button without changing its size.
 pub(crate) fn disabled(button: Stateful<Div>, disabled: bool) -> Stateful<Div> {
     if disabled {
-        button.opacity(0.4)
+        button.opacity(0.4).tab_stop(false)
     } else {
         button.cursor_pointer()
     }
@@ -350,6 +444,10 @@ impl Prompt {
                 .iter()
                 .position(|button| button.is_focused(window))
                 .or_else(|| self.default().filter(|_| !self.destructive())),
+            "space" => self
+                .buttons
+                .iter()
+                .position(|button| button.is_focused(window)),
             "tab" => {
                 self.focus_button(event.keystroke.modifiers.shift, window, cx);
                 None
@@ -378,6 +476,7 @@ impl Render for Prompt {
             };
             button
                 .track_focus(&self.buttons[ix])
+                .tab_index(0)
                 .border_2()
                 .border_color(gpui::transparent_black())
                 .focus(|s| s.border_color(content(0.8)))
@@ -396,9 +495,8 @@ impl Render for Prompt {
                 })
                 .child(actions().flex_wrap().children(buttons)),
         );
-        div()
+        dialog_shell_base("prompt-dialog", self.message.clone(), &self.focus)
             .size_full()
-            .track_focus(&self.focus)
             .key_context("Prompt")
             // GPUI dispatches bound actions before raw key events. Consume the
             // workspace action here even when no answer is safe to select.
@@ -532,5 +630,198 @@ mod tests {
         visual.simulate_keystrokes("enter");
         visual.run_until_parked();
         assert_eq!(answer.try_recv(), Ok(Some(0)));
+    }
+
+    struct BackgroundHost {
+        trigger: FocusHandle,
+        other: FocusHandle,
+    }
+
+    impl Render for BackgroundHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .flex()
+                .gap_2()
+                .child(
+                    div()
+                        .id("bg-trigger")
+                        .track_focus(&self.trigger)
+                        .tab_index(0)
+                        .child("Trigger"),
+                )
+                .child(
+                    div()
+                        .id("bg-other")
+                        .track_focus(&self.other)
+                        .tab_index(0)
+                        .child("Other"),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn prompt_traps_tab_focus_activates_with_space_and_restores_prior_focus(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| cx.set_prompt_builder(prompt_builder));
+        let (host, visual) = cx.add_window_view(|_, cx| BackgroundHost {
+            trigger: cx.focus_handle(),
+            other: cx.focus_handle(),
+        });
+        let trigger = host.read_with(visual, |h, _| h.trigger.clone());
+        let other = host.read_with(visual, |h, _| h.other.clone());
+        visual.update(|window, cx| window.focus(&trigger, cx));
+        visual.run_until_parked();
+        assert!(visual.update(|window, _| trigger.is_focused(window)));
+
+        // Open a destructive prompt: focus moves inside the prompt (Cancel first).
+        let mut answer = visual.update(|window, cx| {
+            window.prompt(
+                PromptLevel::Critical,
+                "Delete branch?",
+                Some("This cannot be undone."),
+                &confirm_buttons("Delete"),
+                cx,
+            )
+        });
+        visual.run_until_parked();
+        assert!(!visual.update(|window, _| trigger.is_focused(window)));
+        assert!(!visual.update(|window, _| other.is_focused(window)));
+
+        // Pressing Tab and Shift-Tab cycles only within prompt buttons and never
+        // escapes to background elements.
+        for stroke in ["tab", "tab", "shift-tab"] {
+            visual.simulate_keystrokes(stroke);
+            visual.run_until_parked();
+            assert!(!visual.update(|window, _| trigger.is_focused(window)));
+            assert!(!visual.update(|window, _| other.is_focused(window)));
+        }
+
+        // After Cancel -> Tab (Delete) -> Tab (Cancel) -> Shift-Tab (Delete),
+        // Space activates the focused Delete button (index 0) and restores focus.
+        visual.simulate_keystrokes("space");
+        visual.run_until_parked();
+        assert_eq!(answer.try_recv(), Ok(Some(0)));
+        assert!(visual.update(|window, _| trigger.is_focused(window)));
+
+        // Opening another prompt and pressing Escape also restores prior focus.
+        let mut dismissed = visual.update(|window, cx| {
+            window.prompt(
+                PromptLevel::Critical,
+                "Reset settings?",
+                None,
+                &confirm_buttons("Reset"),
+                cx,
+            )
+        });
+        visual.run_until_parked();
+        visual.simulate_keystrokes("escape");
+        visual.run_until_parked();
+        assert_eq!(dismissed.try_recv(), Ok(Some(1)));
+        assert!(visual.update(|window, _| trigger.is_focused(window)));
+    }
+
+    struct DialogShellHost {
+        bg: FocusHandle,
+        dialog: FocusHandle,
+        first: FocusHandle,
+        second: FocusHandle,
+        saved: DialogFocus,
+        open: bool,
+    }
+
+    impl Render for DialogShellHost {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .child(
+                    div()
+                        .id("shell-bg")
+                        .track_focus(&self.bg)
+                        .tab_index(0)
+                        .child("Background"),
+                )
+                .when(self.open, |root| {
+                    root.child(
+                        dialog_shell("test-dialog", "Test dialog", &self.dialog)
+                            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                                if event.keystroke.key == "escape" {
+                                    this.open = false;
+                                    this.saved.restore(window, cx);
+                                    cx.notify();
+                                }
+                            }))
+                            .child(
+                                div()
+                                    .id("dialog-first")
+                                    .track_focus(&self.first)
+                                    .tab_index(0)
+                                    .child("First"),
+                            )
+                            .child(
+                                div()
+                                    .id("dialog-second")
+                                    .track_focus(&self.second)
+                                    .tab_index(0)
+                                    .child("Second"),
+                            ),
+                    )
+                })
+        }
+    }
+
+    #[gpui::test]
+    fn dialog_shell_traps_tab_and_shift_tab_within_dialog_and_restores_focus(
+        cx: &mut TestAppContext,
+    ) {
+        let (host, visual) = cx.add_window_view(|_, cx| DialogShellHost {
+            bg: cx.focus_handle().tab_stop(true),
+            dialog: cx.focus_handle(),
+            first: cx.focus_handle().tab_stop(true),
+            second: cx.focus_handle().tab_stop(true),
+            saved: DialogFocus::default(),
+            open: false,
+        });
+        let bg = host.read_with(visual, |h, _| h.bg.clone());
+        let first = host.read_with(visual, |h, _| h.first.clone());
+        let second = host.read_with(visual, |h, _| h.second.clone());
+
+        visual.update(|window, cx| {
+            window.focus(&bg, cx);
+        });
+        visual.run_until_parked();
+        assert!(visual.update(|window, _| bg.is_focused(window)));
+
+        // Open dialog, capturing prior focus and focusing first dialog stop.
+        host.update_in(visual, |this, window, cx| {
+            this.saved.capture(window, cx);
+            this.open = true;
+            window.focus(&this.first, cx);
+            cx.notify();
+        });
+        visual.run_until_parked();
+        assert!(visual.update(|window, _| first.is_focused(window)));
+
+        // Tab cycles first -> second -> first without escaping to `bg`.
+        visual.simulate_keystrokes("tab");
+        visual.run_until_parked();
+        assert!(visual.update(|window, _| second.is_focused(window)));
+        assert!(!visual.update(|window, _| bg.is_focused(window)));
+
+        visual.simulate_keystrokes("tab");
+        visual.run_until_parked();
+        assert!(visual.update(|window, _| first.is_focused(window)));
+        assert!(!visual.update(|window, _| bg.is_focused(window)));
+
+        // Shift-Tab wraps back to second without escaping to `bg`.
+        visual.simulate_keystrokes("shift-tab");
+        visual.run_until_parked();
+        assert!(visual.update(|window, _| second.is_focused(window)));
+        assert!(!visual.update(|window, _| bg.is_focused(window)));
+
+        // Escape closes dialog and restores focus to `bg`.
+        visual.simulate_keystrokes("escape");
+        visual.run_until_parked();
+        assert!(visual.update(|window, _| bg.is_focused(window)));
     }
 }

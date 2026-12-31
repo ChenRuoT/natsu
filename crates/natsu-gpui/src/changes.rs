@@ -269,6 +269,8 @@ struct CreatePrModal {
     submit_error: Option<String>,
     base_menu: Option<OpenBaseMenu>,
     base_anchor: AnchorSlot,
+    focus: gpui::FocusHandle,
+    previous_focus: crate::modal::DialogFocus,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -949,6 +951,14 @@ impl Changes {
             cancel.store(true, Ordering::Relaxed);
         }
     }
+    fn close_pr_modal_and_restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(mut modal) = self.pr_modal.take() {
+            if let Some(cancel) = modal.generate_cancel {
+                cancel.store(true, Ordering::Relaxed);
+            }
+            modal.previous_focus.restore(window, cx);
+        }
+    }
     fn open_pr_modal(&mut self, needs_push: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(index) = self.index(cx) else {
             return;
@@ -986,6 +996,8 @@ impl Changes {
         };
         self.pr_modals += 1;
         let modal_id = self.pr_modals;
+        let mut previous_focus = crate::modal::DialogFocus::default();
+        previous_focus.capture(window, cx);
         self.pr_modal = Some(CreatePrModal {
             id: modal_id,
             cwd: cwd.clone(),
@@ -1008,6 +1020,8 @@ impl Changes {
             submit_error: None,
             base_menu: None,
             base_anchor: AnchorSlot::default(),
+            focus: cx.focus_handle(),
+            previous_focus,
             _subscriptions: vec![title_sub, desc_sub],
         });
         cx.notify();
@@ -2608,48 +2622,49 @@ impl Changes {
                                 .child(modal.description.clone()),
                         ),
                 )
-                .child(
-                    div()
-                        .id("pr-draft-toggle")
-                        .role(Role::CheckBox)
-                        .aria_label(tr("Create as draft"))
-                        .aria_toggled(if draft {
-                            gpui::Toggled::True
-                        } else {
-                            gpui::Toggled::False
-                        })
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .when(!submitting, |d| {
-                            d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                .child({
+                    let entity = cx.weak_entity();
+                    crate::a11y::a11y_checkbox(
+                        "pr-draft-toggle",
+                        tr("Create as draft"),
+                        draft,
+                        move |next, _, cx| {
+                            if submitting {
+                                return;
+                            }
+                            let _ = entity.update(cx, |this, cx| {
                                 if let Some(modal) = &mut this.pr_modal {
-                                    modal.draft = !modal.draft;
+                                    modal.draft = next;
                                     cx.notify();
                                 }
-                            }))
-                        })
-                        .child(
-                            div()
-                                .size(px(15.))
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .rounded(px(4.))
-                                .border_1()
-                                .border_color(if draft { accent_color() } else { content(0.25) })
-                                .when(draft, |d| {
-                                    d.bg(accent_color())
-                                        .child(icon("check-2", 11.).text_color(white(1.)))
-                                }),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(12.))
-                                .text_color(content(0.85))
-                                .child(tr("Create as draft")),
-                        ),
-                )
+                            });
+                        },
+                    )
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .when(!submitting, |d| d.cursor_pointer())
+                    .child(
+                        div()
+                            .size(px(15.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(4.))
+                            .border_1()
+                            .border_color(if draft { accent_color() } else { content(0.25) })
+                            .when(draft, |d| {
+                                d.bg(accent_color())
+                                    .child(icon("check-2", 11.).text_color(white(1.)))
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(content(0.85))
+                            .child(tr("Create as draft")),
+                    )
+                })
                 .when_some(modal.submit_error.clone(), |d, err| {
                     d.child(
                         div()
@@ -2667,8 +2682,8 @@ impl Changes {
                                 submitting,
                             )
                             .when(!submitting, |d| {
-                                d.on_click(cx.listener(|this, _, _, cx| {
-                                    this.close_pr_modal();
+                                d.on_click(cx.listener(|this, _, window, cx| {
+                                    this.close_pr_modal_and_restore(window, cx);
                                     cx.notify();
                                 }))
                             }),
@@ -2693,32 +2708,50 @@ impl Changes {
                         ),
                 ),
         );
+        let dialog_focus = modal.focus.clone();
         Some(
-            div()
-                .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+            crate::modal::dialog_shell(
+                "create-pr-dialog",
+                tr("Create Pull Request"),
+                &dialog_focus,
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::shell::DismissMenu, window, cx| {
                     let idle = this
                         .pr_modal
                         .as_ref()
                         .is_some_and(|m| !m.submitting && m.base_menu.is_none());
-                    if event.keystroke.key == "escape" && idle {
-                        this.close_pr_modal();
+                    if idle {
+                        this.close_pr_modal_and_restore(window, cx);
                         cx.stop_propagation();
                         cx.notify();
                     }
-                }))
-                .child(crate::modal::window_overlay(
-                    window,
-                    crate::modal::overlay("create-pr", card, move |_, cx| {
-                        dismiss_entity.update(cx, |this, cx| {
-                            if this.pr_modal.as_ref().is_some_and(|m| !m.submitting) {
-                                this.close_pr_modal();
-                                cx.notify();
-                            }
-                        });
-                    }),
-                ))
-                .children(base_menu)
-                .into_any_element(),
+                }),
+            )
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                let idle = this
+                    .pr_modal
+                    .as_ref()
+                    .is_some_and(|m| !m.submitting && m.base_menu.is_none());
+                if event.keystroke.key == "escape" && idle {
+                    this.close_pr_modal_and_restore(window, cx);
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
+            .child(crate::modal::window_overlay(
+                window,
+                crate::modal::overlay("create-pr", card, move |window, cx| {
+                    dismiss_entity.update(cx, |this, cx| {
+                        if this.pr_modal.as_ref().is_some_and(|m| !m.submitting) {
+                            this.close_pr_modal_and_restore(window, cx);
+                            cx.notify();
+                        }
+                    });
+                }),
+            ))
+            .children(base_menu)
+            .into_any_element(),
         )
     }
 }

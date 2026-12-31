@@ -1409,51 +1409,101 @@ impl Render for ImageLightbox {
                 .map(|region| region.geometry.clone()),
         };
 
-        div()
-            .id("image-lightbox")
-            .debug_selector(|| "image-lightbox".into())
-            .role(Role::Dialog)
-            .aria_label(tr_fmt("Image preview: {alt}", &[("alt", &self.alt)]))
-            .key_context("ImageLightbox")
-            .track_focus(&self.canvas_focus)
-            .absolute()
-            .top_0()
-            .left_0()
-            .w(self.viewport.width)
-            .h(self.viewport.height)
-            .overflow_hidden()
-            .on_action(cx.listener(|this, _: &Close, window, cx| this.escape(window, cx)))
-            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_key(KEY_ZOOM_STEP, cx)))
-            .on_action(
-                cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_key(1. / KEY_ZOOM_STEP, cx)),
-            )
-            .on_action(cx.listener(|this, _: &ResetZoom, _, cx| {
-                this.set_view(View::IDENTITY, cx);
+        crate::modal::dialog_shell(
+            "image-lightbox",
+            tr_fmt("Image preview: {alt}", &[("alt", &self.alt)]),
+            &self.canvas_focus,
+        )
+        .debug_selector(|| "image-lightbox".into())
+        .key_context("ImageLightbox")
+        .absolute()
+        .top_0()
+        .left_0()
+        .w(self.viewport.width)
+        .h(self.viewport.height)
+        .overflow_hidden()
+        .on_action(cx.listener(|this, _: &Close, window, cx| this.escape(window, cx)))
+        .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.zoom_key(KEY_ZOOM_STEP, cx)))
+        .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.zoom_key(1. / KEY_ZOOM_STEP, cx)))
+        .on_action(cx.listener(|this, _: &ResetZoom, _, cx| {
+            this.set_view(View::IDENTITY, cx);
+            cx.stop_propagation();
+        }))
+        .on_action(
+            cx.listener(|this, _: &UndoAnnotation, window, cx| this.undo_annotation(window, cx)),
+        )
+        .on_action(
+            cx.listener(|this, _: &RedoAnnotation, window, cx| this.redo_annotation(window, cx)),
+        )
+        .on_action(cx.listener(|this, _: &ApplyAnnotations, window, cx| {
+            this.apply_annotations(window, cx);
+            cx.stop_propagation();
+        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
                 cx.stop_propagation();
-            }))
-            .on_action(
-                cx.listener(|this, _: &UndoAnnotation, window, cx| {
-                    this.undo_annotation(window, cx)
-                }),
-            )
-            .on_action(
-                cx.listener(|this, _: &RedoAnnotation, window, cx| {
-                    this.redo_annotation(window, cx)
-                }),
-            )
-            .on_action(cx.listener(|this, _: &ApplyAnnotations, window, cx| {
-                this.apply_annotations(window, cx);
-                cx.stop_propagation();
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    let img_bounds = this.image_bounds(this.displayed_view());
-                    if this.annotating {
-                        // A drag may start beside the image, to reach its edge.
-                        if this.image.is_some() && !this.applying {
-                            let at = screen_to_normalized(
+                let img_bounds = this.image_bounds(this.displayed_view());
+                if this.annotating {
+                    // A drag may start beside the image, to reach its edge.
+                    if this.image.is_some() && !this.applying {
+                        let at = screen_to_normalized(
+                            event.position.x.as_f32(),
+                            event.position.y.as_f32(),
+                            img_bounds.origin.x.as_f32(),
+                            img_bounds.origin.y.as_f32(),
+                            img_bounds.size.width.as_f32(),
+                            img_bounds.size.height.as_f32(),
+                        );
+                        this.transition = None;
+                        this.export_error = None;
+                        this.select(None, window, cx);
+                        this.draft = Some(Draft {
+                            tool: this.active_tool,
+                            color: this.document.next_color(this.first_number),
+                            points: vec![at, at],
+                            from: event.position,
+                        });
+                    } else if this.failed {
+                        this.request_close(window, cx);
+                    }
+                    return;
+                }
+                if !img_bounds.contains(&event.position) || this.image.is_none() {
+                    this.request_close(window, cx);
+                } else if event.click_count == 2 {
+                    this.drag = None;
+                    if this.view.scale > MIN_SCALE {
+                        this.set_view(View::IDENTITY, cx);
+                    } else {
+                        this.zoom_at(DOUBLE_CLICK_SCALE, event.position, cx);
+                    }
+                } else if this.view.scale > MIN_SCALE {
+                    this.transition = None;
+                    this.drag = Some((this.view, event.position));
+                    cx.notify();
+                }
+            }),
+        )
+        .on_click(cx.listener(|this, _, window, cx| {
+            this.finish_draft(window, cx);
+            this.drag = None;
+            this.edit = None;
+            cx.stop_propagation();
+        }))
+        .on_mouse_move(
+            cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
+                if this.annotating {
+                    if this.edit.is_some() {
+                        if event.pressed_button == Some(MouseButton::Left) {
+                            this.drag_edit(event.position, window, cx);
+                        } else {
+                            this.edit = None;
+                        }
+                    } else if this.draft.is_some() {
+                        if event.pressed_button == Some(MouseButton::Left) {
+                            let img_bounds = this.image_bounds(this.displayed_view());
+                            let pt = screen_to_normalized(
                                 event.position.x.as_f32(),
                                 event.position.y.as_f32(),
                                 img_bounds.origin.x.as_f32(),
@@ -1461,433 +1511,355 @@ impl Render for ImageLightbox {
                                 img_bounds.size.width.as_f32(),
                                 img_bounds.size.height.as_f32(),
                             );
-                            this.transition = None;
-                            this.export_error = None;
-                            this.select(None, window, cx);
-                            this.draft = Some(Draft {
-                                tool: this.active_tool,
-                                color: this.document.next_color(this.first_number),
-                                points: vec![at, at],
-                                from: event.position,
-                            });
-                        } else if this.failed {
-                            this.request_close(window, cx);
-                        }
-                        return;
-                    }
-                    if !img_bounds.contains(&event.position) || this.image.is_none() {
-                        this.request_close(window, cx);
-                    } else if event.click_count == 2 {
-                        this.drag = None;
-                        if this.view.scale > MIN_SCALE {
-                            this.set_view(View::IDENTITY, cx);
-                        } else {
-                            this.zoom_at(DOUBLE_CLICK_SCALE, event.position, cx);
-                        }
-                    } else if this.view.scale > MIN_SCALE {
-                        this.transition = None;
-                        this.drag = Some((this.view, event.position));
-                        cx.notify();
-                    }
-                }),
-            )
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.finish_draft(window, cx);
-                this.drag = None;
-                this.edit = None;
-                cx.stop_propagation();
-            }))
-            .on_mouse_move(
-                cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
-                    if this.annotating {
-                        if this.edit.is_some() {
-                            if event.pressed_button == Some(MouseButton::Left) {
-                                this.drag_edit(event.position, window, cx);
-                            } else {
-                                this.edit = None;
-                            }
-                        } else if this.draft.is_some() {
-                            if event.pressed_button == Some(MouseButton::Left) {
-                                let img_bounds = this.image_bounds(this.displayed_view());
-                                let pt = screen_to_normalized(
-                                    event.position.x.as_f32(),
-                                    event.position.y.as_f32(),
-                                    img_bounds.origin.x.as_f32(),
-                                    img_bounds.origin.y.as_f32(),
-                                    img_bounds.size.width.as_f32(),
-                                    img_bounds.size.height.as_f32(),
-                                );
-                                if let Some(Draft {
-                                    tool, points: pts, ..
-                                }) = &mut this.draft
-                                {
-                                    if *tool == AnnotationTool::Brush {
-                                        let push = pts.last().is_none_or(|prev| {
-                                            let dx = pt.x - prev.x;
-                                            let dy = pt.y - prev.y;
-                                            (dx * dx + dy * dy).sqrt() >= 0.002
-                                        });
-                                        if push {
-                                            pts.push(pt);
-                                        }
-                                    } else if pts.len() >= 2 {
-                                        pts[1] = pt;
-                                    } else {
+                            if let Some(Draft {
+                                tool, points: pts, ..
+                            }) = &mut this.draft
+                            {
+                                if *tool == AnnotationTool::Brush {
+                                    let push = pts.last().is_none_or(|prev| {
+                                        let dx = pt.x - prev.x;
+                                        let dy = pt.y - prev.y;
+                                        (dx * dx + dy * dy).sqrt() >= 0.002
+                                    });
+                                    if push {
                                         pts.push(pt);
                                     }
+                                } else if pts.len() >= 2 {
+                                    pts[1] = pt;
+                                } else {
+                                    pts.push(pt);
                                 }
-                                cx.notify();
-                            } else {
-                                this.finish_draft(window, cx);
                             }
-                        }
-                        cx.stop_propagation();
-                        return;
-                    }
-                    if let Some((origin, pointer)) = this.drag {
-                        if event.pressed_button == Some(MouseButton::Left) {
-                            this.set_view(
-                                View {
-                                    x: origin.x + (event.position.x - pointer.x).as_f32(),
-                                    y: origin.y + (event.position.y - pointer.y).as_f32(),
-                                    ..origin
-                                },
-                                cx,
-                            );
-                        } else {
-                            this.drag = None;
                             cx.notify();
+                        } else {
+                            this.finish_draft(window, cx);
                         }
                     }
                     cx.stop_propagation();
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    this.finish_draft(window, cx);
-                    this.edit = None;
-                    this.drag = None;
-                    cx.notify();
-                    cx.stop_propagation();
-                }),
-            )
-            .on_mouse_up_out(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    this.finish_draft(window, cx);
-                    this.edit = None;
-                    this.drag = None;
-                    cx.notify();
-                }),
-            )
-            .on_scroll_wheel(cx.listener(|this, event: &gpui::ScrollWheelEvent, _, cx| {
-                let delta = event.delta.pixel_delta(px(16.));
-                if event.modifiers.control || event.modifiers.platform {
-                    // GPUI's wheel deltas have the opposite sign to DOM wheel deltas.
-                    this.zoom_at(
-                        this.view.scale * (delta.y.as_f32() * 0.01).exp(),
-                        event.position,
-                        cx,
-                    );
-                } else if this.view.scale > MIN_SCALE {
-                    this.set_view(
-                        View {
-                            x: this.view.x + delta.x.as_f32(),
-                            y: this.view.y + delta.y.as_f32(),
-                            ..this.view
-                        },
-                        cx,
-                    );
+                    return;
+                }
+                if let Some((origin, pointer)) = this.drag {
+                    if event.pressed_button == Some(MouseButton::Left) {
+                        this.set_view(
+                            View {
+                                x: origin.x + (event.position.x - pointer.x).as_f32(),
+                                y: origin.y + (event.position.y - pointer.y).as_f32(),
+                                ..origin
+                            },
+                            cx,
+                        );
+                    } else {
+                        this.drag = None;
+                        cx.notify();
+                    }
                 }
                 cx.stop_propagation();
-            }))
-            .on_pinch(cx.listener(|this, event: &gpui::PinchEvent, _, cx| {
-                this.zoom_at(this.view.scale * (1. + event.delta), event.position, cx);
+            }),
+        )
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                this.finish_draft(window, cx);
+                this.edit = None;
+                this.drag = None;
+                cx.notify();
                 cx.stop_propagation();
-            }))
-            .child(
-                canvas(
-                    |_, _, _| {},
-                    |bounds, _, window, _| {
-                        let quad = gpui::fill(bounds, black(0.85));
-                        #[cfg(any(target_os = "macos", target_os = "windows"))]
-                        let quad = quad
-                            .border_color(gpui::backdrop_blur_marker(4. * window.scale_factor()));
-                        window.paint_quad(quad);
+            }),
+        )
+        .on_mouse_up_out(
+            MouseButton::Left,
+            cx.listener(|this, _, window, cx| {
+                this.finish_draft(window, cx);
+                this.edit = None;
+                this.drag = None;
+                cx.notify();
+            }),
+        )
+        .on_scroll_wheel(cx.listener(|this, event: &gpui::ScrollWheelEvent, _, cx| {
+            let delta = event.delta.pixel_delta(px(16.));
+            if event.modifiers.control || event.modifiers.platform {
+                // GPUI's wheel deltas have the opposite sign to DOM wheel deltas.
+                this.zoom_at(
+                    this.view.scale * (delta.y.as_f32() * 0.01).exp(),
+                    event.position,
+                    cx,
+                );
+            } else if this.view.scale > MIN_SCALE {
+                this.set_view(
+                    View {
+                        x: this.view.x + delta.x.as_f32(),
+                        y: this.view.y + delta.y.as_f32(),
+                        ..this.view
                     },
+                    cx,
+                );
+            }
+            cx.stop_propagation();
+        }))
+        .on_pinch(cx.listener(|this, event: &gpui::PinchEvent, _, cx| {
+            this.zoom_at(this.view.scale * (1. + event.delta), event.position, cx);
+            cx.stop_propagation();
+        }))
+        .child(
+            canvas(
+                |_, _, _| {},
+                |bounds, _, window, _| {
+                    let quad = gpui::fill(bounds, black(0.85));
+                    #[cfg(any(target_os = "macos", target_os = "windows"))]
+                    let quad =
+                        quad.border_color(gpui::backdrop_blur_marker(4. * window.scale_factor()));
+                    window.paint_quad(quad);
+                },
+            )
+            .absolute()
+            .size_full(),
+        )
+        .when_some(self.image.clone(), |d, image| {
+            let w = bounds.size.width.as_f32();
+            let h = bounds.size.height.as_f32();
+            d.child(
+                crate::visuals::a11y::accessible_image(
+                    "lightbox-image",
+                    crate::visuals::a11y::image_alt_label(&self.alt),
                 )
                 .absolute()
-                .size_full(),
-            )
-            .when_some(self.image.clone(), |d, image| {
-                let w = bounds.size.width.as_f32();
-                let h = bounds.size.height.as_f32();
-                d.child(
-                    crate::visuals::a11y::accessible_image(
-                        "lightbox-image",
-                        crate::visuals::a11y::image_alt_label(&self.alt),
-                    )
-                    .absolute()
-                    .left(bounds.left())
-                    .top(bounds.top())
-                    .w(bounds.size.width)
-                    .h(bounds.size.height)
-                    .debug_selector(|| "lightbox-image".into())
-                    .cursor(if annotating {
-                        CursorStyle::Crosshair
-                    } else if !zoomed {
-                        CursorStyle::PointingHand
-                    } else if self.drag.is_some() {
-                        CursorStyle::ClosedHand
-                    } else {
-                        CursorStyle::OpenHand
-                    })
-                    .shadow(vec![
-                        BoxShadow::new(px(0.), px(25.), black(0.25))
-                            .blur_radius(px(50.))
-                            .spread_radius(px(-12.)),
-                    ])
-                    .child(img(image).size_full())
-                    .when(
-                        !regions_for_paint.is_empty() || draft_for_paint.is_some(),
-                        |d| {
-                            d.child(
-                                canvas(
-                                    |_, _, _| {},
-                                    move |canvas_bounds, _, window, _| {
-                                        if let Some(geometry) = &spotlight {
-                                            paint_spotlight(geometry, canvas_bounds, window);
-                                        }
-                                        for region in &regions_for_paint {
-                                            paint_region(
-                                                &region.geometry,
-                                                region.color,
-                                                region.unit * shown,
-                                                canvas_bounds,
-                                                window,
-                                            );
-                                        }
-                                        if let Some((color, ref geom)) = draft_for_paint {
-                                            paint_region(
-                                                geom,
-                                                color,
-                                                draw_unit,
-                                                canvas_bounds,
-                                                window,
-                                            );
-                                        }
-                                    },
-                                )
-                                .absolute()
-                                .inset_0()
-                                .size_full(),
+                .left(bounds.left())
+                .top(bounds.top())
+                .w(bounds.size.width)
+                .h(bounds.size.height)
+                .debug_selector(|| "lightbox-image".into())
+                .cursor(if annotating {
+                    CursorStyle::Crosshair
+                } else if !zoomed {
+                    CursorStyle::PointingHand
+                } else if self.drag.is_some() {
+                    CursorStyle::ClosedHand
+                } else {
+                    CursorStyle::OpenHand
+                })
+                .shadow(vec![
+                    BoxShadow::new(px(0.), px(25.), black(0.25))
+                        .blur_radius(px(50.))
+                        .spread_radius(px(-12.)),
+                ])
+                .child(img(image).size_full())
+                .when(
+                    !regions_for_paint.is_empty() || draft_for_paint.is_some(),
+                    |d| {
+                        d.child(
+                            canvas(
+                                |_, _, _| {},
+                                move |canvas_bounds, _, window, _| {
+                                    if let Some(geometry) = &spotlight {
+                                        paint_spotlight(geometry, canvas_bounds, window);
+                                    }
+                                    for region in &regions_for_paint {
+                                        paint_region(
+                                            &region.geometry,
+                                            region.color,
+                                            region.unit * shown,
+                                            canvas_bounds,
+                                            window,
+                                        );
+                                    }
+                                    if let Some((color, ref geom)) = draft_for_paint {
+                                        paint_region(geom, color, draw_unit, canvas_bounds, window);
+                                    }
+                                },
                             )
-                        },
-                    )
-                    .children(
-                        self.document
-                            .regions()
-                            .iter()
-                            .enumerate()
-                            .map(|(idx, region)| {
-                                let num = idx + self.first_number;
-                                let id = region.id;
-                                let unit = region.unit * shown;
-                                let side = BADGE * unit;
-                                let (cx_, cy_) = region.geometry.badge_center(w, h, unit);
-                                div()
-                                    .id(("annotation-badge", id as usize))
-                                    .debug_selector(move || format!("annotation-badge-{num}"))
-                                    .absolute()
-                                    .left(px(cx_ - side / 2.))
-                                    .top(px(cy_ - side / 2.))
-                                    .size(px(side))
-                                    .rounded(px(side / 2.))
-                                    .rounded_bl(px(BADGE_CORNER * unit))
-                                    .bg(rgb(region.color.hex()))
-                                    .border(px(BADGE_RING * unit))
-                                    .border_color(rgb(LIGHT))
-                                    .text_color(rgb(LIGHT))
-                                    .text_size(px(DIGITS * unit))
-                                    .line_height(px(DIGITS * unit))
-                                    .font_weight(FontWeight::BOLD)
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .when(annotating, |d| {
-                                        d.cursor(CursorStyle::OpenHand).tip(tr("Drag to move"))
-                                    })
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(
-                                            move |this,
-                                                  event: &gpui::MouseDownEvent,
-                                                  window,
-                                                  cx| {
-                                                this.start_edit(
-                                                    id,
-                                                    None,
-                                                    event.position,
-                                                    window,
-                                                    cx,
-                                                );
-                                            },
-                                        ),
-                                    )
-                                    .child(num.to_string())
-                            }),
-                    )
-                    .children(self.render_handles(w, h, cx)),
+                            .absolute()
+                            .inset_0()
+                            .size_full(),
+                        )
+                    },
                 )
-            })
-            .when(self.failed, |d| {
-                d.child(
+                .children(
+                    self.document
+                        .regions()
+                        .iter()
+                        .enumerate()
+                        .map(|(idx, region)| {
+                            let num = idx + self.first_number;
+                            let id = region.id;
+                            let unit = region.unit * shown;
+                            let side = BADGE * unit;
+                            let (cx_, cy_) = region.geometry.badge_center(w, h, unit);
+                            div()
+                                .id(("annotation-badge", id as usize))
+                                .debug_selector(move || format!("annotation-badge-{num}"))
+                                .absolute()
+                                .left(px(cx_ - side / 2.))
+                                .top(px(cy_ - side / 2.))
+                                .size(px(side))
+                                .rounded(px(side / 2.))
+                                .rounded_bl(px(BADGE_CORNER * unit))
+                                .bg(rgb(region.color.hex()))
+                                .border(px(BADGE_RING * unit))
+                                .border_color(rgb(LIGHT))
+                                .text_color(rgb(LIGHT))
+                                .text_size(px(DIGITS * unit))
+                                .line_height(px(DIGITS * unit))
+                                .font_weight(FontWeight::BOLD)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .when(annotating, |d| {
+                                    d.cursor(CursorStyle::OpenHand).tip(tr("Drag to move"))
+                                })
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(
+                                        move |this, event: &gpui::MouseDownEvent, window, cx| {
+                                            this.start_edit(id, None, event.position, window, cx);
+                                        },
+                                    ),
+                                )
+                                .child(num.to_string())
+                        }),
+                )
+                .children(self.render_handles(w, h, cx)),
+            )
+        })
+        .when(self.failed, |d| {
+            d.child(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(white(0.8))
+                    .child(tr("Couldn’t load image")),
+            )
+        })
+        .when(self.annotating, |d| d.child(self.render_toolbar(cx)))
+        .children(self.render_notes(bounds, cx))
+        .when_some(self.export_error.clone(), |d, err| {
+            d.child(
+                div()
+                    .debug_selector(|| "annotation-error".into())
+                    .absolute()
+                    .bottom(px(20.))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .px(px(12.))
+                            .py(px(6.))
+                            .rounded_lg()
+                            .bg(rgb(0x991b1b))
+                            .text_color(white(0.95))
+                            .text_xs()
+                            .shadow_md()
+                            .child(err),
+                    ),
+            )
+        })
+        .child(
+            div()
+                .absolute()
+                .top(px(16.))
+                .right(px(16.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .when(self.image.is_some() && self.target.is_some(), |d| {
+                    let active = self.annotating;
+                    d.child(
+                        div()
+                            .id("toggle-annotate-mode")
+                            .debug_selector(|| "toggle-annotate-mode".into())
+                            .role(Role::Button)
+                            .aria_label(if active {
+                                tr("Exit annotate mode")
+                            } else {
+                                tr("Annotate")
+                            })
+                            .h(px(36.))
+                            .px(px(12.))
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(if active { accent_color() } else { white(0.15) })
+                            .bg(if active { accent_color() } else { black(0.45) })
+                            .text_color(if active { white(1.) } else { white(0.85) })
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .shadow_lg()
+                            .cursor_pointer()
+                            .hover(|s| {
+                                if active {
+                                    s.opacity(0.92)
+                                } else {
+                                    s.bg(black(0.65)).text_color(white(1.))
+                                }
+                            })
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_annotate(window, cx);
+                                cx.stop_propagation();
+                            }))
+                            .child(icon("pencil", 14.).text_color(if active {
+                                white(1.)
+                            } else {
+                                white(0.85)
+                            }))
+                            .child(tr("Annotate")),
+                    )
+                })
+                .child(
                     div()
-                        .size_full()
+                        .id("close-image-preview")
+                        .group("image-preview-close")
+                        .debug_selector(|| "close-image-preview".into())
+                        .role(Role::Button)
+                        .aria_label(tr("Close image preview"))
+                        .tip(tr("Close image preview"))
+                        .track_focus(&self.focus)
+                        .size(px(36.))
                         .flex()
                         .items_center()
                         .justify_center()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(white(0.15))
+                        .bg(black(0.45))
                         .text_color(white(0.8))
-                        .child(tr("Couldn’t load image")),
-                )
-            })
-            .when(self.annotating, |d| d.child(self.render_toolbar(cx)))
-            .children(self.render_notes(bounds, cx))
-            .when_some(self.export_error.clone(), |d, err| {
-                d.child(
-                    div()
-                        .debug_selector(|| "annotation-error".into())
-                        .absolute()
-                        .bottom(px(20.))
-                        .left_0()
-                        .right_0()
-                        .flex()
-                        .justify_center()
+                        .shadow_lg()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(black(0.65)).text_color(white(1.)))
+                        .focus_visible(|s| s.border_2().border_color(white(0.8)))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|this, _, window, cx| this.request_close(window, cx)))
                         .child(
-                            div()
-                                .px(px(12.))
-                                .py(px(6.))
-                                .rounded_lg()
-                                .bg(rgb(0x991b1b))
-                                .text_color(white(0.95))
-                                .text_xs()
-                                .shadow_md()
-                                .child(err),
-                        ),
-                )
-            })
-            .child(
-                div()
-                    .absolute()
-                    .top(px(16.))
-                    .right(px(16.))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .when(self.image.is_some() && self.target.is_some(), |d| {
-                        let active = self.annotating;
-                        d.child(
-                            div()
-                                .id("toggle-annotate-mode")
-                                .debug_selector(|| "toggle-annotate-mode".into())
-                                .role(Role::Button)
-                                .aria_label(if active {
-                                    tr("Exit annotate mode")
-                                } else {
-                                    tr("Annotate")
-                                })
-                                .h(px(36.))
-                                .px(px(12.))
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .rounded_full()
-                                .border_1()
-                                .border_color(if active { accent_color() } else { white(0.15) })
-                                .bg(if active { accent_color() } else { black(0.45) })
-                                .text_color(if active { white(1.) } else { white(0.85) })
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .shadow_lg()
-                                .cursor_pointer()
-                                .hover(|s| {
-                                    if active {
-                                        s.opacity(0.92)
-                                    } else {
-                                        s.bg(black(0.65)).text_color(white(1.))
-                                    }
-                                })
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.toggle_annotate(window, cx);
-                                    cx.stop_propagation();
-                                }))
-                                .child(icon("pencil", 14.).text_color(if active {
-                                    white(1.)
-                                } else {
-                                    white(0.85)
-                                }))
-                                .child(tr("Annotate")),
+                            canvas(
+                                |_, _, _| {},
+                                |bounds, _, window, _| {
+                                    #[cfg(any(target_os = "macos", target_os = "windows"))]
+                                    window.paint_quad(
+                                        gpui::fill(bounds, gpui::transparent_black())
+                                            .corner_radii(px(18.))
+                                            .border_color(gpui::backdrop_blur_marker(
+                                                12. * window.scale_factor(),
+                                            )),
+                                    );
+                                    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+                                    let _ = (bounds, window);
+                                },
+                            )
+                            .absolute()
+                            .size_full(),
                         )
-                    })
-                    .child(
-                        div()
-                            .id("close-image-preview")
-                            .group("image-preview-close")
-                            .debug_selector(|| "close-image-preview".into())
-                            .role(Role::Button)
-                            .aria_label(tr("Close image preview"))
-                            .tip(tr("Close image preview"))
-                            .track_focus(&self.focus)
-                            .size(px(36.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(white(0.15))
-                            .bg(black(0.45))
-                            .text_color(white(0.8))
-                            .shadow_lg()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(black(0.65)).text_color(white(1.)))
-                            .focus_visible(|s| s.border_2().border_color(white(0.8)))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.request_close(window, cx)),
-                            )
-                            .child(
-                                canvas(
-                                    |_, _, _| {},
-                                    |bounds, _, window, _| {
-                                        #[cfg(any(target_os = "macos", target_os = "windows"))]
-                                        window.paint_quad(
-                                            gpui::fill(bounds, gpui::transparent_black())
-                                                .corner_radii(px(18.))
-                                                .border_color(gpui::backdrop_blur_marker(
-                                                    12. * window.scale_factor(),
-                                                )),
-                                        );
-                                        #[cfg(not(any(
-                                            target_os = "macos",
-                                            target_os = "windows"
-                                        )))]
-                                        let _ = (bounds, window);
-                                    },
-                                )
-                                .absolute()
-                                .size_full(),
-                            )
-                            .child(
-                                icon("close", 16.)
-                                    .text_color(white(0.8))
-                                    .group_hover("image-preview-close", |s| {
-                                        s.text_color(white(1.))
-                                    }),
-                            ),
-                    ),
-            )
+                        .child(
+                            icon("close", 16.)
+                                .text_color(white(0.8))
+                                .group_hover("image-preview-close", |s| s.text_color(white(1.))),
+                        ),
+                ),
+        )
     }
 }
 

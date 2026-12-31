@@ -388,14 +388,10 @@ impl Render for CommandRun {
             }
         };
         let view = cx.weak_entity();
-        div()
-            .id("command-run")
+        modal::dialog_shell("command-run", run.request.title.clone(), &self.focus)
             .debug_selector(|| "command-run".into())
-            .role(Role::Dialog)
-            .aria_label(run.request.title.clone())
             .absolute()
             .inset_0()
-            .track_focus(&self.focus)
             .on_key_down(
                 cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
                     // Only the Stop button ends a command.

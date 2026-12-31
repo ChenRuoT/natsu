@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod a11y;
 mod accounts;
 mod activity;
 mod agent_install;

@@ -368,37 +368,39 @@ impl SettingsView {
         cx: &mut Context<Self>,
         change: impl Fn(&mut Self, bool, &mut Context<Self>) + 'static,
     ) -> AnyElement {
-        div()
-            .id(SharedString::from(format!("toggle-{id}")))
-            .debug_selector(move || format!("settings-toggle-{id}"))
-            .role(Role::Switch)
-            .aria_label(label.into())
-            .aria_toggled(if on {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
-            })
-            .relative()
-            .h(px(20.))
-            .w(px(36.))
-            .flex_shrink_0()
-            .rounded_full()
-            .bg(if on { accent_color() } else { content(0.2) })
-            .when(disabled, |d| d.opacity(0.4))
-            .child(
-                div()
-                    .absolute()
-                    .top(px(2.))
-                    .left(px(if on { 18. } else { 2. }))
-                    .size(px(16.))
-                    .rounded_full()
-                    .bg(rgb(0xffffff)),
-            )
-            .when(!disabled, |d| {
-                d.cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| change(this, !on, cx)))
-            })
-            .into_any_element()
+        let entity = cx.weak_entity();
+        let change = std::rc::Rc::new(change);
+        crate::a11y::a11y_switch(
+            SharedString::from(format!("toggle-{id}")),
+            label.into(),
+            on,
+            move |next, _, cx| {
+                if disabled {
+                    return;
+                }
+                let change = change.clone();
+                let _ = entity.update(cx, |this, cx| change(this, next, cx));
+            },
+        )
+        .debug_selector(move || format!("settings-toggle-{id}"))
+        .relative()
+        .h(px(20.))
+        .w(px(36.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(if on { accent_color() } else { content(0.2) })
+        .when(disabled, |d| d.opacity(0.4))
+        .child(
+            div()
+                .absolute()
+                .top(px(2.))
+                .left(px(if on { 18. } else { 2. }))
+                .size(px(16.))
+                .rounded_full()
+                .bg(rgb(0xffffff)),
+        )
+        .when(!disabled, |d| d.cursor_pointer())
+        .into_any_element()
     }
 
     /// Segmented: equal-width options in a hairline frame.
@@ -485,39 +487,60 @@ impl SettingsView {
             .gap_3()
             .when(disabled, |d| d.opacity(0.4))
             .child(
-                div()
-                    .id(SharedString::from(format!("slider-{}", kind.id())))
-                    .debug_selector(move || format!("settings-slider-{}", kind.id()))
-                    .role(Role::Slider)
-                    .aria_label(kind.label())
-                    .min_w_0()
-                    .flex_1()
-                    .h(px(12.))
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .child(slot.layout_probe())
-                    .child(div().w_full().h(px(4.)).rounded_full().bg(content(0.15)))
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left(relative(fraction))
-                            .ml(px(-6. + 12. * (0.5 - fraction)))
-                            .size(px(12.))
-                            .rounded_full()
-                            .bg(content(1.)),
+                {
+                    let entity = cx.weak_entity();
+                    crate::a11y::a11y_slider(
+                        SharedString::from(format!("slider-{}", kind.id())),
+                        kind.label(),
+                        crate::a11y::SliderSpec {
+                            value: value as f64,
+                            min: min as f64,
+                            max: max as f64,
+                            step: 1.0,
+                        },
+                        move |next, _, cx| {
+                            if disabled {
+                                return;
+                            }
+                            let next = (next.round() as u32).clamp(min, max);
+                            let _ = entity.update(cx, |this, cx| {
+                                if kind.get(&this.prefs) != next {
+                                    this.update(cx, |p| kind.set(p, next));
+                                }
+                            });
+                        },
                     )
-                    .when(!disabled, |d| {
-                        d.cursor_pointer().on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                                this.slider_drag = Some(kind);
-                                this.slide(kind, event.position.x, cx);
-                                cx.stop_propagation();
-                            }),
-                        )
-                    }),
+                }
+                .debug_selector(move || format!("settings-slider-{}", kind.id()))
+                .when(disabled, |d| d.tab_stop(false))
+                .min_w_0()
+                .flex_1()
+                .h(px(12.))
+                .relative()
+                .flex()
+                .items_center()
+                .child(slot.layout_probe())
+                .child(div().w_full().h(px(4.)).rounded_full().bg(content(0.15)))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(relative(fraction))
+                        .ml(px(-6. + 12. * (0.5 - fraction)))
+                        .size(px(12.))
+                        .rounded_full()
+                        .bg(content(1.)),
+                )
+                .when(!disabled, |d| {
+                    d.cursor_pointer().on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            this.slider_drag = Some(kind);
+                            this.slide(kind, event.position.x, cx);
+                            cx.stop_propagation();
+                        }),
+                    )
+                }),
             )
             .child(
                 div()
