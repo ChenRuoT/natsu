@@ -1,10 +1,13 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useSessionPages } from "@/features/sessions/useSessionPages";
+import { useSessionPages, visibleSessions } from "@/features/sessions/useSessionPages";
 import type { SessionSummary } from "@/features/workspace/types";
 
-const app = vi.hoisted(() => ({ list: vi.fn() }));
+const app = vi.hoisted(() => ({ list: vi.fn(), catalog: [] as SessionSummary[] }));
+vi.mock("@/features/connection/ConnectionProvider", () => ({
+  useConnection: () => ({ catalog: { sessions: app.catalog } }),
+}));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({ listSessions: app.list }),
 }));
@@ -26,6 +29,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   app.list = vi.fn();
+  app.catalog = [];
   root = createRoot(document.createElement("div"));
 });
 afterEach(() => {
@@ -95,4 +99,66 @@ it("keeps a bounded number of recent searches and clips only cached scrollback",
   }
   render("first");
   expect(list).toBeNull();
+});
+
+const summary = (id: string, extra: Partial<SessionSummary> = {}): SessionSummary => ({
+  id, title: id, model: "", branch: "", harness: "codex", projectId: "same-project", updatedAt: 0, ...extra,
+});
+
+it("refreshes a visible list on catalog membership and order, not every activity tick", async () => {
+  app.catalog = [summary("a"), summary("b")];
+  app.list.mockResolvedValueOnce(page(["a", "b"])).mockResolvedValueOnce(page(["b", "a"]))
+    .mockResolvedValueOnce(page(["new", "b"]));
+  render();
+  await tick();
+  app.catalog = [summary("a", { revision: 8, busy: true }), summary("b"), summary("x", { projectId: "other" })];
+  render();
+  await tick();
+  expect(app.list).toHaveBeenCalledOnce();
+  app.catalog = [summary("b"), summary("a")];
+  render();
+  await tick();
+  expect(ids()).toEqual(["b", "a"]);
+  app.catalog = [summary("new"), summary("b")];
+  render();
+  await tick();
+  expect(ids()).toEqual(["new", "b"]);
+  expect(app.list).toHaveBeenCalledTimes(3);
+});
+
+it("updates matching searches on remote rename and ignores a late pre-rename page", async () => {
+  let release!: (value: ReturnType<typeof page>) => void;
+  app.catalog = [summary("a", { title: "old name" })];
+  app.list.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }))
+    .mockResolvedValueOnce(page(["a"]));
+  render("new");
+  await tick();
+  app.catalog = [summary("a", { title: "New title" })];
+  render("new");
+  await tick();
+  await act(async () => { release(page([])); });
+  expect(ids()).toEqual(["a"]);
+  expect(app.list).toHaveBeenLastCalledWith("same-project", "new", 0);
+});
+
+it("reattaches loaded history at a shared boundary when newer rows move up", async () => {
+  app.list.mockResolvedValueOnce(page(["a", "b", "c"], true))
+    .mockResolvedValueOnce(page(["d", "e"], true))
+    .mockResolvedValueOnce(page(["d", "a", "b"], true));
+  render();
+  await tick();
+  await act(async () => list?.loadMore());
+  expect(ids()).toEqual(["a", "b", "c", "d", "e"]);
+  render("", false);
+  render();
+  await tick();
+  expect(ids()).toEqual(["d", "a", "b", "c", "e"]);
+});
+
+it("does not let an old catalog cover a newer Host row or show a renamed search miss", () => {
+  const newer = summary("a", { revision: 4, title: "current" });
+  const older = summary("a", { revision: 3, title: "old" });
+  const pages = { sessions: [newer], hasMore: false, loadMore: vi.fn(), loadingMore: false };
+  expect(visibleSessions(pages, [older], "", (s) => s)).toEqual([newer]);
+  expect(visibleSessions(pages, [summary("a", { title: "renamed", revision: 5 })], "current", (s) => s)).toEqual([]);
 });

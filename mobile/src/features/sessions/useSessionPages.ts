@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { useConnection } from "@/features/connection/ConnectionProvider";
 import type { SessionSummary } from "@/features/workspace/types";
 import { type SessionPage, useWorkspace } from "@/features/workspace/WorkspaceProvider";
 
@@ -25,10 +26,22 @@ function remember(page: Pages) {
   if (oldest !== undefined && cache.size > MAX_LISTS) cache.delete(oldest);
 }
 
+function matches(session: SessionSummary, query: string) {
+  return !query || [session.title, session.model, session.branch]
+    .some((field) => field.toLowerCase().includes(query));
+}
+
 /** Show the most recent page while the visible project refreshes. Only the
  * live list holds its full scrollback. An inactive list sends no requests. */
 export function useSessionPages(projectId: string, query: string, active: boolean) {
   const { listSessions } = useWorkspace();
+  const { catalog } = useConnection();
+  // The poll carries only a prefix plus active sessions. It can invalidate
+  // a page, but cannot decide which older rows were archived or displaced.
+  // Ignore progress ticks and changes to other projects.
+  const order = active ? JSON.stringify(catalog.sessions
+    .filter((session) => session.projectId === projectId && matches(session, query))
+    .map((session) => session.id)) : "";
   const key = JSON.stringify([projectId, query]);
   const [pages, setPages] = useState<Pages | null>(null);
   const [loading, setLoading] = useState<Pages | null>(null);
@@ -41,7 +54,7 @@ export function useSessionPages(projectId: string, query: string, active: boolea
       fetching.current = null;
       setLoading(null);
     };
-  }, [current, active]);
+  }, [current, active, order]);
 
   useEffect(() => {
     if (pages) remember(pages);
@@ -55,12 +68,12 @@ export function useSessionPages(projectId: string, query: string, active: boolea
         listSessions(projectId, query, 0).then(
           (page) => {
             if (cancelled) return;
-            setPages((previous) =>
-              previous?.source === listSessions && previous.key === key &&
-              sameFirstPage(previous, page)
-                ? previous
-                : { source: listSessions, key, ...page },
-            );
+            setPages((previous) => {
+              const next = { source: listSessions, key, ...page };
+              if (previous?.source !== listSessions || previous.key !== key) return next;
+              if (sameFirstPage(previous, page)) return previous;
+              return joinScrollback(next, previous);
+            });
           },
           () => {
             // An older desktop without paging: the poll's recent sessions stand in.
@@ -73,7 +86,7 @@ export function useSessionPages(projectId: string, query: string, active: boolea
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [active, key, projectId, query, listSessions]);
+  }, [active, key, projectId, query, listSessions, order]);
 
   if (!current) return null;
   const loadMore = () => {
@@ -104,6 +117,19 @@ export function useSessionPages(projectId: string, query: string, active: boolea
   return { sessions: current.sessions, hasMore: current.hasMore, loadMore, loadingMore: loading === current };
 }
 
+// A prepend or reorder shifts offsets. Keep loaded history only when the
+// refreshed page still has a boundary in it. A final page replaces it all.
+function joinScrollback(next: Pages, previous: Pages): Pages {
+  if (!next.hasMore || !next.sessions.length || previous.sessions.length <= next.sessions.length)
+    return next;
+  const last = next.sessions.at(-1)!.id;
+  const boundary = previous.sessions.findIndex((session) => session.id === last);
+  if (boundary < 0) return next;
+  const seen = new Set(next.sessions.map((session) => session.id));
+  const tail = previous.sessions.slice(boundary + 1).filter((session) => !seen.has(session.id));
+  return { ...next, sessions: [...next.sessions, ...tail] };
+}
+
 function sameFirstPage(shown: SessionPage, page: SessionPage) {
   // A shorter final page is authoritative, even when it is empty or the
   // remaining sessions are an unchanged prefix of the old results.
@@ -126,10 +152,15 @@ export function visibleSessions(
   query: string,
   edited: (session: SessionSummary) => SessionSummary | null,
 ) {
+  if (!pages) return recent.filter((session) => matches(session, query));
   const live = new Map(recent.map((session) => [session.id, session]));
-  return pages
-    ? pages.sessions.flatMap((session) => live.get(session.id) ?? edited(session) ?? [])
-    : recent.filter((s) =>
-        [s.title, s.model, s.branch].some((field) => field.toLowerCase().includes(query)),
-      );
+  return pages.sessions.flatMap((session) => {
+    const poll = live.get(session.id);
+    // A page can be newer than the last workspace poll, especially when
+    // returning from a chat. Only Host revisions can be ordered reliably.
+    const newerPage = poll?.revision !== undefined && session.revision !== undefined &&
+      poll.revision < session.revision;
+    const row = edited(poll && !newerPage ? poll : session);
+    return row && matches(row, query) ? row : [];
+  });
 }
