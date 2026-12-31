@@ -319,8 +319,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [sync, setSync] = useState<Status["sync"]>(null);
   const recovery = useRef<ReturnType<typeof watchRecovery> | null>(null);
   const retry = useCallback(() => recovery.current?.retry(), []);
+  // A compact read can move the live window forward while a reader has
+  // older pages open. Keep a contiguous prefix only if it still joins.
+  const reconcileHistory = useCallback((id: string, received: Turn[], older?: boolean) => {
+    const previous = turnsRef.current[id];
+    const overlap = previous?.findIndex((turn) => turn.id === received[0]?.id) ?? -1;
+    if (overlap < 0 || older === false) {
+      setHistory((history) => withoutKey(history, id));
+    } else if (previous && overlap > 0) {
+      setHistory((history) => history[id] ? {
+        ...history,
+        [id]: { ...history[id], turns: withHistory(history[id].turns, previous.slice(0, overlap)) },
+      } : history);
+    }
+  }, []);
   const read = useCallback(async (
-    id: string, valid: () => boolean = () => true, tail?: number,
+    id: string, valid: () => boolean = () => true,
   ): Promise<RepairResult> => {
     const paired = current.current.pairing;
     const version = versions.current.get(id);
@@ -330,13 +344,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try {
       const result = await current.current.command<Conversation>(
         "conversation.read",
-        { conversationId: id, ...(tail ? { tail } : {}) },
+        { conversationId: id, tail: TAIL },
       );
       if (!relevant()) return "superseded";
       // Responses must still belong to this exact viewer and window.
       if (result.id && result.id !== id) throw new Error(tNow("workspace.connectionProvider.invalidWorkspace"));
-      snapshots.current.set(id, (snapshot ?? 0) + 1);
       const received = result.turns ?? turnsFromMessages(result.messages);
+      if (watchingRef.current === id && recovery.current &&
+          !recovery.current.acceptRead(received, result.busy, result)) return "retry";
+      snapshots.current.set(id, (snapshot ?? 0) + 1);
+      reconcileHistory(id, received, result.older);
       setMessages((previous) => ({ ...previous, [id]: result.messages }));
       const next = keepUnchanged(turnsRef.current[id], received);
       turnsRef.current = { ...turnsRef.current, [id]: next };
@@ -359,7 +376,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setErrors((previous) => withValue(previous, id, message));
       return reason instanceof LinkError && !replyLost(reason) ? "refused" : "retry";
     }
-  }, [cache, showApprovals, showQuestion, showUsageLimit]);
+  }, [cache, reconcileHistory, showApprovals, showQuestion, showUsageLimit]);
   // A native next() can be silent for a full heartbeat. Its deadline must
   // not gate a cold open, foreground recovery or a newer catalog entry.
   useEffect(() => {
@@ -381,22 +398,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const apply = (frames: WatchFrame[]) => {
       const applied = applyFrames(known, frames);
       if (!applied) return false;
-      if (applied.busy !== undefined) streaming = applied.busy;
-      if (frames.some((frame) => frame.order && !frame.error)) {
+      const latest = frames.findLast((frame) => frame.order && !frame.error);
+      if (latest) {
+        if (!monitor.snapshot(applied.turns, applied.busy ?? streaming, latest)) {
+          // Keep the discarded baseline private so the next patch can be
+          // decoded, but don't publish old text or control state.
+          known = applied.turns;
+          return true;
+        }
         snapshots.current.set(id, (snapshots.current.get(id) ?? 0) + 1);
         if (firstSnapshot || !applied.turns.length) {
-          const previous = turnsRef.current[id];
-          // Keep earlier pages only if they still join the new window.
-          const overlap = previous?.findIndex((turn) => turn.id === applied.turns[0]?.id) ?? -1;
-          if (overlap < 0) setHistory((history) => withoutKey(history, id));
-          else if (previous && overlap > 0) {
-            setHistory((history) => history[id] ? {
-              ...history,
-              [id]: { ...history[id], turns: withHistory(history[id].turns, previous.slice(0, overlap)) },
-            } : history);
-          }
+          reconcileHistory(id, applied.turns, applied.older);
           firstSnapshot = false;
         }
+        if (applied.busy !== undefined) streaming = applied.busy;
         if (applied.turns !== turnsRef.current[id]) {
           turnsRef.current = { ...turnsRef.current, [id]: applied.turns };
           setTurns((previous) => ({ ...previous, [id]: applied.turns }));
@@ -405,10 +420,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (!unsaved) void cache.save(id, applied.turns);
         known = applied.turns;
         failures = 0;
-        monitor.snapshot(known, streaming);
-      } else if (unsaved && applied.busy === false) {
-        void cache.save(id, known);
-        unsaved = false;
+      } else if (applied.busy !== undefined) {
+        streaming = applied.busy;
+        if (unsaved && !streaming) {
+          void cache.save(id, known);
+          unsaved = false;
+        }
       }
       setPending((previous) => withoutConfirmedPending(previous, id, applied.turns));
       if (countUserItems(applied.turns) > 0) starting.current.delete(id);
@@ -485,7 +502,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         setSync({ id, state });
       },
-      (relevant) => read(id, () => valid() && relevant(), TAIL),
+      (relevant) => read(id, () => valid() && relevant()),
       () => {
         epoch++;
         close();
@@ -506,7 +523,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       close();
       setSync(null);
     };
-  }, [watching, foreground, cache, generation, read, showApprovals, showQuestion, showUsageLimit]);
+  }, [watching, foreground, cache, generation, read, reconcileHistory, showApprovals, showQuestion, showUsageLimit]);
   useEffect(() => {
     recovery.current?.catalog(conversationHint(connection.catalog, watching));
   }, [connection.catalog, watching]);
@@ -749,7 +766,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         } else if (shown || sent || (!hasNativeTranscript && turnsRef.current[conversationId]?.length)) {
           // The native view and cached pages don't carry a run ID. Bind
           // Stop to the last visible prompt or a just-sent local message.
-          const latest = await command<Conversation>("conversation.read", { conversationId });
+          const latest = await command<Conversation>("conversation.read", {
+            conversationId, ...(!hasNativeTranscript && { tail: TAIL }),
+          });
           if (latest.runId === null) return;
           const last = lastUser(latest.turns);
           const onScreen = !!last && (last.id === shown ||
@@ -937,12 +956,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const workspace = useMemo<Workspace>(() => {
     const selected = selectedWorkspace(catalog, selection);
     const known = new Set(selected.sessions.map((session) => session.id));
-    const edited = (session: SessionSummary) =>
-      deleted.has(session.id)
-        ? null
-        : renamed[session.id]?.from === session.title
-          ? { ...session, title: renamed[session.id].title }
-          : session;
+    const edited = (session: SessionSummary) => {
+      if (deleted.has(session.id)) return null;
+      const rename = renamed[session.id];
+      return rename && rename.from === session.title ? { ...session, title: rename.title } : session;
+    };
     return {
       projects: selected.projects,
       allProjects: catalog.projects,

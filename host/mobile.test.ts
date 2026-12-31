@@ -1645,6 +1645,95 @@ describe("mobile addresses", () => {
 });
 
 describe("shared session view cache for mobile watches", () => {
+  it("bounds recovery reads, preserves older pages and names the same revision as the watch and catalog", async () => {
+    const { store, mobile, session } = await setup();
+    const { peer } = await pair(mobile);
+    const current = store.session(session);
+    const blocks = Array.from({ length: 120 }, (_, i) => [
+      {
+        id: `u-${i}`,
+        role: "user",
+        text: `Question ${i}`,
+        startedAt: 1000 * (1 + i),
+      } as Block,
+      {
+        id: `a-${i}`,
+        role: "assistant",
+        text: `Answer ${i} ${"a".repeat(2048)}`,
+      } as Block,
+    ]).flat();
+    const saved = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        runId: "active-run",
+        status: "running",
+        updatedAt: Date.now(),
+        session: { ...current.session, busy: true, blocks },
+      },
+      { type: "seed" },
+    );
+    const read = (tail?: number) =>
+      mobile.request(
+        peer,
+        call("conversation.read", {
+          conversationId: session,
+          ...(tail !== undefined && { tail }),
+        }),
+      ) as Promise<{ messages: object[]; turns: { id: string }[] }>;
+    const legacy = await read();
+    const latest = await read(3);
+    expect(legacy.messages).toHaveLength(200);
+    expect(legacy.turns).toHaveLength(30);
+    expect(latest).toMatchObject({
+      revision: saved.revision,
+      updatedAt: saved.updatedAt,
+      messages: [],
+      older: true,
+      busy: true,
+      runId: "active-run",
+      approvals: [],
+      question: null,
+    });
+    expect(latest.turns).toEqual(legacy.turns.slice(-3));
+    expect((await read(0)).turns).toHaveLength(1);
+    expect((await read(300)).turns).toEqual(legacy.turns);
+    expect(JSON.stringify(latest).length).toBeLessThan(
+      JSON.stringify(legacy).length / 5,
+    );
+    expect(
+      await mobile.request(
+        peer,
+        call("conversation.older", {
+          conversationId: session,
+          before: latest.turns[0].id,
+          limit: 4,
+        }),
+      ),
+    ).toMatchObject({ turns: legacy.turns.slice(-7, -3), older: true });
+    expect(await mobile.request(peer, call("workspace.list"))).toMatchObject({
+      sessions: [
+        expect.objectContaining({
+          id: session,
+          revision: saved.revision,
+          updatedAt: saved.updatedAt,
+        }),
+      ],
+    });
+    const watch = mobile.watch(peer, {
+      ...call("conversation.watch", { conversationId: session, tail: 3 }),
+      watch: true,
+    });
+    const first = await mobile.next(watch, 0);
+    expect(first.frames[0]).toMatchObject({
+      revision: saved.revision,
+      updatedAt: saved.updatedAt,
+      turns: latest.turns,
+    });
+    expect((await mobile.next(watch, 0)).frames).toEqual([]);
+    mobile.closeWatch(watch);
+  });
+
   it("shares view computation across concurrent watches and reclaims cache on close, revoke, and expire", async () => {
     const { store, mobile, session, directory } = await setup();
     const { enrolled, peer } = await pair(mobile);

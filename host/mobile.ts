@@ -73,6 +73,7 @@ export const INVITATION_SECONDS = 15 * 60;
 const RECENT_SESSIONS = 20;
 const SESSION_PAGE_MAX = 100;
 const DEFAULT_TAIL = 3;
+const READ_TURNS = 30;
 const MAX_PAGE = 100;
 const MAX_WATCHES_PER_DEVICE = 8;
 /** A watch the relay stops polling for this long is dropped. */
@@ -449,7 +450,7 @@ export class HostMobile {
       case "sessions.list":
         return this.sessionPage(params);
       case "conversation.read":
-        return this.read(String(params.conversationId ?? ""));
+        return this.read(String(params.conversationId ?? ""), params.tail);
       case "conversation.older":
         return this.older(params);
       case "models.list":
@@ -552,6 +553,7 @@ export class HostMobile {
           branch: "",
           runtimeMode: summary.runtimeMode,
           updatedAt: summary.updatedAt,
+          revision: summary.revision,
           busy: summary.status === "running",
           ...(summary.waiting ? { waiting: summary.waiting } : {}),
         };
@@ -693,13 +695,19 @@ export class HostMobile {
     );
   }
 
-  private read(id: string) {
+  private read(id: string, requested: unknown) {
     const value = this.session(id);
+    // An explicit tail opts into a compact turn-shaped snapshot. Older
+    // clients still receive the full flat list alongside their last 30 turns.
+    const tail =
+      typeof requested === "number" && Number.isSafeInteger(requested)
+        ? Math.max(1, Math.min(READ_TURNS, requested))
+        : null;
     let older = false;
     const conversation = this.conversation(
       value,
       (turnIds) => {
-        const window = watchWindow(turnIds, null, 30);
+        const window = watchWindow(turnIds, null, tail ?? READ_TURNS);
         older = window.older;
         return [window.start, turnIds.length];
       },
@@ -707,15 +715,24 @@ export class HostMobile {
     );
     return {
       id,
-      messages: value.session.blocks
-        .filter(
-          (block) =>
-            (block.role === "user" || block.role === "assistant") &&
-            !block.internal &&
-            !block.draft,
-        )
-        .slice(-200)
-        .map((block) => ({ id: block.id, role: block.role, text: block.text })),
+      revision: value.revision,
+      updatedAt: value.updatedAt,
+      messages:
+        tail !== null
+          ? []
+          : value.session.blocks
+              .filter(
+                (block) =>
+                  (block.role === "user" || block.role === "assistant") &&
+                  !block.internal &&
+                  !block.draft,
+              )
+              .slice(-200)
+              .map((block) => ({
+                id: block.id,
+                role: block.role,
+                text: block.text,
+              })),
       ...conversation,
       older,
     };
@@ -1294,7 +1311,11 @@ export class HostMobile {
       );
       if (!next) return null;
       watch.baseline = next.baseline;
-      return next.update;
+      return {
+        ...next.update,
+        revision: value.revision,
+        updatedAt: value.updatedAt,
+      };
     } catch (error) {
       return { error: error instanceof Error ? error.message : String(error) };
     }
