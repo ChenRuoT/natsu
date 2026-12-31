@@ -162,6 +162,9 @@ pub(crate) struct Terminal {
     /// Where the input method was last told the composition is.
     ime_anchor: Cell<Option<(usize, usize, usize)>>,
     pub(crate) visible: bool,
+    /// When false (default), bare `F6` and `Shift+F6` propagate out of the
+    /// terminal for workspace focus escape instead of sending `\x1b[17~`.
+    pty_f6_passthrough: bool,
     _events: Task<()>,
     _poll: Task<()>,
 }
@@ -440,6 +443,7 @@ impl Terminal {
             cursor_cell: Cell::new(None),
             ime_anchor: Cell::new(None),
             visible: true,
+            pty_f6_passthrough: false,
             _events: events,
             _poll: poll,
         }
@@ -583,10 +587,20 @@ impl Terminal {
         }
     }
 
+    #[allow(dead_code)]
+    pub(crate) fn set_pty_f6_passthrough(&mut self, enabled: bool) {
+        self.pty_f6_passthrough = enabled;
+    }
+
     fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
         // Typed text, AltGr characters included, arrives through the input
         // handler, so an input method can compose it first.
         if types_text(event) {
+            return;
+        }
+        if !self.pty_f6_passthrough
+            && crate::focus_escape::is_terminal_focus_escape_keystroke(&event.keystroke)
+        {
             return;
         }
         let mode = *self.term.lock().mode();
@@ -929,6 +943,9 @@ impl Render for Terminal {
         let focused = self.focus.is_focused(window);
         div()
             .id("terminal")
+            .role(gpui::Role::Terminal)
+            .aria_label(crate::focus_escape::terminal_aria_label(&self.title))
+            .aria_description(crate::focus_escape::terminal_aria_description())
             .key_context("Terminal")
             .track_focus(&self.focus)
             .size_full()
@@ -2686,5 +2703,82 @@ mod tests {
             }
         }
         assert!(exited);
+    }
+
+    #[gpui::test]
+    fn terminal_exposes_a11y_metadata_and_lets_f6_escape_by_default(cx: &mut gpui::TestAppContext) {
+        use gpui::Element;
+
+        struct StandaloneTerminalHost {
+            terminal: Entity<Terminal>,
+            bubbled_keys: Rc<std::cell::RefCell<Vec<String>>>,
+        }
+        impl Render for StandaloneTerminalHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let bubbled = self.bubbled_keys.clone();
+                div()
+                    .id("standalone-terminal-host")
+                    .size_full()
+                    .on_key_down(move |event: &KeyDownEvent, _, _| {
+                        bubbled.borrow_mut().push(event.keystroke.key.clone());
+                    })
+                    .child(self.terminal.clone())
+            }
+        }
+
+        cx.update(bind);
+        let terminal = cx.new(|cx| Terminal::new("/tmp".into(), cx));
+        let bubbled = Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let terminal_clone = terminal.clone();
+        let bubbled_clone = bubbled.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), move |_, cx| {
+                cx.new(|_| StandaloneTerminalHost {
+                    terminal: terminal_clone,
+                    bubbled_keys: bubbled_clone,
+                })
+            })
+            .unwrap()
+        });
+        cx.run_until_parked();
+
+        // Verify Terminal exposes Role::Terminal, non-empty aria_label, and F6 aria_description.
+        window
+            .update(cx, |_, w, cx| {
+                terminal.update(cx, |t, cx| {
+                    let rendered = t.render(w, cx).into_element();
+                    assert_eq!(rendered.a11y_role(), Some(gpui::Role::Terminal));
+                    let mut node = gpui::accesskit::Node::new(gpui::Role::Terminal);
+                    rendered.write_a11y_info(&mut node);
+                    assert!(node.label().is_some_and(|l| !l.is_empty()));
+                    let desc = node.description().expect("Terminal aria_description");
+                    assert!(desc.contains("F6"));
+                    w.focus(&t.focus_handle(cx), cx);
+                });
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        // Bare F6 and Shift+F6 must NOT be swallowed by Terminal::key_down.
+        cx.simulate_keystrokes(window.into(), "f6");
+        cx.simulate_keystrokes(window.into(), "shift-f6");
+        cx.run_until_parked();
+        assert_eq!(*bubbled.borrow(), vec!["f6".to_owned(), "f6".to_owned()]);
+
+        // Ctrl+F6 is still forwarded to the PTY (stopped at Terminal::key_down).
+        bubbled.borrow_mut().clear();
+        cx.simulate_keystrokes(window.into(), "ctrl-f6");
+        cx.run_until_parked();
+        assert!(bubbled.borrow().is_empty());
+
+        // Opt-in PTY F6 passthrough restores forwarding of bare F6.
+        window
+            .update(cx, |_, _, cx| {
+                terminal.update(cx, |t, _| t.set_pty_f6_passthrough(true));
+            })
+            .unwrap();
+        cx.simulate_keystrokes(window.into(), "f6");
+        cx.run_until_parked();
+        assert!(bubbled.borrow().is_empty());
     }
 }

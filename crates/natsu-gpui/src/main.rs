@@ -30,6 +30,7 @@ mod explorer;
 mod file_editor;
 mod file_icons;
 mod fixtures;
+mod focus_escape;
 mod fonts;
 mod frame_log;
 mod fs_watch;

@@ -1074,4 +1074,175 @@ mod tests {
             .unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[gpui::test]
+    fn single_region_f6_escapes_code_editor_and_tab_moves_focus_leaves_editor(
+        cx: &mut TestAppContext,
+    ) {
+        use super::super::WorkspaceRegion;
+        use gpui::Focusable;
+
+        cx.update(|cx| {
+            crate::input::bind(cx);
+            crate::terminal::bind(cx);
+            super::bind_keys(cx);
+            cx.set_reduce_motion(true);
+        });
+        let (window, session, _) = super::super::tests::window(cx);
+        let dir =
+            std::env::temp_dir().join(format!("natsu-single-region-escape-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("sample.rs");
+        std::fs::write(&file, "fn main() {}\n").unwrap();
+
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open(session, w, cx);
+                shell.workspace.sidebar_visible = false;
+                shell.workspace.right_panel_open = false;
+                shell
+                    .try_open_review(
+                        crate::review::ReviewTab::File {
+                            cwd: dir.to_string_lossy().into_owned(),
+                            path: file.to_string_lossy().into_owned(),
+                        },
+                        w,
+                        cx,
+                    )
+                    .unwrap();
+                shell.review_focused = true;
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+
+        // Focus CodeEditor inside FileEditor.
+        window
+            .update(cx, |shell, w, cx| {
+                let editor = shell.active_file_editor(cx).expect("active file editor");
+                w.focus(&editor.read(cx).input.focus_handle(cx), cx);
+                assert_eq!(
+                    shell.visible_regions(cx),
+                    vec![WorkspaceRegion::Main, WorkspaceRegion::EditorToolbar]
+                );
+                assert_eq!(shell.current_region(w, cx), Some(WorkspaceRegion::Main));
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        // F6 escapes CodeEditor to EditorToolbar even when only Main is visible.
+        cx.simulate_keystrokes(window.into(), "f6");
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                let editor = shell.active_file_editor(cx).expect("active file editor");
+                assert_eq!(
+                    shell.current_region(w, cx),
+                    Some(WorkspaceRegion::EditorToolbar)
+                );
+                assert!(editor.read(cx).header_controls_focused(w, cx));
+                assert!(!editor.read(cx).input.focus_handle(cx).is_focused(w));
+            })
+            .unwrap();
+
+        // F6 again cycles back to Main (CodeEditor), and Shift+F6 also escapes to EditorToolbar.
+        cx.simulate_keystrokes(window.into(), "f6");
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+        window
+            .update(cx, |shell, w, cx| {
+                assert_eq!(shell.current_region(w, cx), Some(WorkspaceRegion::Main));
+            })
+            .unwrap();
+
+        cx.simulate_keystrokes(window.into(), "shift-f6");
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                assert_eq!(
+                    shell.current_region(w, cx),
+                    Some(WorkspaceRegion::EditorToolbar)
+                );
+            })
+            .unwrap();
+
+        // Return focus to CodeEditor, toggle Tab-moves-focus, and verify Tab escapes CodeEditor.
+        window
+            .update(cx, |shell, w, cx| {
+                let editor = shell.active_file_editor(cx).expect("active file editor");
+                w.focus(&editor.read(cx).input.focus_handle(cx), cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.simulate_keystrokes(
+            window.into(),
+            crate::focus_escape::tab_moves_focus_keybinding(),
+        );
+        cx.run_until_parked();
+        cx.simulate_keystrokes(window.into(), "tab");
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                let editor = shell.active_file_editor(cx).expect("active file editor");
+                assert!(editor.read(cx).input.read(cx).tab_moves_focus());
+                assert!(!editor.read(cx).input.focus_handle(cx).is_focused(w));
+            })
+            .unwrap();
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[gpui::test]
+    fn terminal_dock_shows_escape_hint_when_focused_and_f6_leaves_terminal(
+        cx: &mut TestAppContext,
+    ) {
+        use super::super::WorkspaceRegion;
+
+        cx.update(|cx| {
+            crate::input::bind(cx);
+            crate::terminal::bind(cx);
+            super::bind_keys(cx);
+            cx.set_reduce_motion(true);
+        });
+        let (window, session, _) = super::super::tests::window(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                shell.open(session, w, cx);
+                shell.toggle_terminal(w, cx);
+                shell.focus_terminal(w, cx);
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.refresh().unwrap();
+
+        window
+            .update(cx, |shell, w, cx| {
+                assert_eq!(
+                    shell.current_region(w, cx),
+                    Some(WorkspaceRegion::TerminalDock)
+                );
+            })
+            .unwrap();
+        {
+            let mut visual = gpui::VisualTestContext::from_window(window.into(), cx);
+            visual.run_until_parked();
+            assert!(
+                visual.debug_bounds("terminal-escape-hint").is_some(),
+                "focused terminal dock must display visible focus-escape hint"
+            );
+        }
+
+        cx.simulate_keystrokes(window.into(), "f6");
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                assert_ne!(
+                    shell.current_region(w, cx),
+                    Some(WorkspaceRegion::TerminalDock)
+                );
+            })
+            .unwrap();
+    }
 }

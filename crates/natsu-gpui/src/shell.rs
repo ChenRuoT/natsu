@@ -178,6 +178,8 @@ enum WorkspaceRegion {
     ProjectRail,
     Sidebar,
     Main,
+    EditorToolbar,
+    TitleBar,
     RightPanel,
     TerminalDock,
 }
@@ -716,6 +718,7 @@ pub(crate) struct Shell {
     order: Vec<i64>,
     pub(crate) workspace: Workspace,
     focus: FocusHandle,
+    titlebar_focus: FocusHandle,
     project_rail_focus: FocusHandle,
     sidebar_focus: FocusHandle,
     main_focus: FocusHandle,
@@ -1189,6 +1192,7 @@ impl Shell {
             order: Vec::new(),
             workspace,
             focus: cx.focus_handle(),
+            titlebar_focus: cx.focus_handle(),
             project_rail_focus: cx.focus_handle(),
             sidebar_focus: cx.focus_handle(),
             main_focus: cx.focus_handle(),
@@ -3137,7 +3141,7 @@ impl Shell {
             return self.mono_pane_surface(id, split, cx);
         }
         if self.workspace.terminal_panes.contains_key(&id) {
-            return self.terminal_pane_surface(id, split, cx);
+            return self.terminal_pane_surface(id, split, window, cx);
         }
         let in_split = split.is_some();
         let chat = self.sessions.get(&id).cloned();
@@ -3817,6 +3821,14 @@ impl Shell {
         let track = size * progress.unwrap_or(1.);
         let vertical = dock.side.vertical();
         let leading = matches!(dock.side, DockSide::Top | DockSide::Left);
+        let active_terminal = self
+            .terminals
+            .get(&project)
+            .and_then(|t| t.get(dock.active))
+            .cloned();
+        let terminal_focused = active_terminal
+            .as_ref()
+            .is_some_and(|t| t.focus_handle(cx).is_focused(window));
         let surface = div()
             .absolute()
             .flex()
@@ -3837,14 +3849,17 @@ impl Shell {
             .child(self.dock_header(&dock, false, window, cx))
             .child(
                 div().flex_1().min_h_0().min_w_0().children(
-                    self.terminals
-                        .get(&project)
-                        .and_then(|t| t.get(dock.active))
+                    active_terminal
                         // The grid shapes every line; redraw it only when the
                         // terminal itself changes.
-                        .map(|t| t.clone().cached(StyleRefinement::default().size_full())),
+                        .map(|t| t.cached(StyleRefinement::default().size_full())),
                 ),
-            );
+            )
+            .when(terminal_focused, |d| {
+                d.child(crate::focus_escape::terminal_escape_hint_bar(
+                    "dock-terminal-escape-hint",
+                ))
+            });
         let sash = div()
             .id("terminal-dock-sash")
             .debug_selector(|| "terminal-dock-sash".into())
@@ -4837,6 +4852,15 @@ impl Shell {
             self.focus_active(window, cx);
         }
     }
+    fn active_file_editor(&self, cx: &App) -> Option<Entity<crate::file_editor::FileEditor>> {
+        let id = self.workspace.active?;
+        self.reviews.get(&id)?.read(cx).active_editor()
+    }
+    fn active_is_terminal_pane(&self) -> bool {
+        self.workspace
+            .active
+            .is_some_and(|id| self.workspace.terminal_panes.contains_key(&id))
+    }
     fn visible_regions(&self, cx: &App) -> Vec<WorkspaceRegion> {
         let mut regions = Vec::with_capacity(5);
         if self.workspace.classic_layout {
@@ -4869,6 +4893,20 @@ impl Shell {
         {
             regions.push(WorkspaceRegion::TerminalDock);
         }
+        // When only Main is visible, add a secondary focus target for surfaces
+        // that capture Tab (FileEditor / Terminal pane) so F6 / Shift+F6 can
+        // reliably escape them without looping back into the input.
+        if regions.len() == 1 {
+            if let Some(editor) = self.active_file_editor(cx) {
+                if editor.read(cx).has_focusable_header_controls() {
+                    regions.push(WorkspaceRegion::EditorToolbar);
+                } else {
+                    regions.push(WorkspaceRegion::TitleBar);
+                }
+            } else if self.active_is_terminal_pane() {
+                regions.push(WorkspaceRegion::TitleBar);
+            }
+        }
         regions
     }
     fn current_region(&self, window: &Window, cx: &App) -> Option<WorkspaceRegion> {
@@ -4899,6 +4937,15 @@ impl Shell {
         if !self.terminal_in_panel(cx) && self.dock_focused(window, cx).is_some() {
             return Some(WorkspaceRegion::TerminalDock);
         }
+        if self
+            .active_file_editor(cx)
+            .is_some_and(|editor| editor.read(cx).header_controls_focused(window, cx))
+        {
+            return Some(WorkspaceRegion::EditorToolbar);
+        }
+        if self.titlebar_focus.contains_focused(window, cx) {
+            return Some(WorkspaceRegion::TitleBar);
+        }
         if self.main_focus.contains_focused(window, cx) {
             return Some(WorkspaceRegion::Main);
         }
@@ -4914,6 +4961,14 @@ impl Shell {
             WorkspaceRegion::ProjectRail => window.focus(&self.project_rail_focus, cx),
             WorkspaceRegion::Sidebar => window.focus(&self.sidebar_focus, cx),
             WorkspaceRegion::Main => self.focus_main_content(window, cx),
+            WorkspaceRegion::EditorToolbar => {
+                if !self.active_file_editor(cx).is_some_and(|editor| {
+                    editor.update(cx, |editor, cx| editor.focus_header_controls(window, cx))
+                }) {
+                    window.focus(&self.titlebar_focus, cx);
+                }
+            }
+            WorkspaceRegion::TitleBar => window.focus(&self.titlebar_focus, cx),
             WorkspaceRegion::RightPanel => {
                 if self.mono_active(cx) {
                     if let Some(monos) = &self.monos {
@@ -5604,6 +5659,7 @@ impl Shell {
             let search = !self.workspace.classic_layout && !self.settings_nav_visible;
             let header = settings.update(cx, |v, cx| v.header(!classic, search, cx));
             return div()
+                .track_focus(&self.titlebar_focus)
                 .h(px(TITLE_BAR_HEIGHT))
                 .flex_shrink_0()
                 .flex()
@@ -5624,6 +5680,7 @@ impl Shell {
         let tabs_width = px(self.tabs_width(window, cx));
         let classic = self.workspace.boxy_layout();
         div()
+            .track_focus(&self.titlebar_focus)
             .h(px(TITLE_BAR_HEIGHT))
             .flex_shrink_0()
             .flex()

@@ -108,6 +108,8 @@ impl FileEditor {
             } else {
                 gpui::Toggled::False
             })
+            .track_focus(&self.word_wrap_focus)
+            .tab_index(0)
             .cursor_pointer()
             .flex_shrink_0()
             .h(px(CONTROL_HEIGHT))
@@ -115,17 +117,28 @@ impl FileEditor {
             .flex()
             .items_center()
             .rounded_md()
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .focus(|s| s.border_color(accent_color()).text_color(content(1.)))
             .text_size(px(11.))
             .line_height(px(14.))
             .text_color(content(if wrap { 1. } else { 0.45 }))
             .when(wrap, |d| d.bg(content(0.15)))
             .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
             .child(tr("Wrap"))
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                    this.toggle_word_wrap(cx);
+                    cx.stop_propagation();
+                }
+            }))
             .on_click(cx.listener(|this, _, _, cx| this.toggle_word_wrap(cx)))
             .into_any_element()
     }
 
     pub(super) fn view_mode_control(&self, cx: &mut Context<Self>) -> AnyElement {
+        let preview_focus = self.preview_tab_focus.clone();
+        let source_focus = self.source_tab_focus.clone();
         div()
             .id("file-mode")
             .role(Role::TabList)
@@ -138,32 +151,50 @@ impl FileEditor {
             .bg(content(0.1))
             .p(px(2.))
             .children(
-                [("Preview", true), ("Source", false)]
-                    .into_iter()
-                    .map(|(label, preview)| {
-                        div()
-                            .id(label)
-                            .role(Role::Tab)
-                            .aria_label(tr(label))
-                            .aria_selected(self.preview == preview)
-                            .cursor_pointer()
-                            .h_full()
-                            .flex()
-                            .items_center()
-                            .px_2()
-                            .rounded(px(4.))
-                            .text_size(px(11.))
-                            .line_height(px(14.))
-                            .text_color(content(if self.preview == preview { 1. } else { 0.45 }))
-                            .when(self.preview == preview, |d| d.bg(content(0.15)))
-                            .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
-                            .child(tr(label))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                if this.preview != preview {
-                                    this.toggle_preview(window, cx);
+                [
+                    ("Preview", true, preview_focus),
+                    ("Source", false, source_focus),
+                ]
+                .into_iter()
+                .map(|(label, preview, focus)| {
+                    div()
+                        .id(label)
+                        .role(Role::Tab)
+                        .aria_label(tr(label))
+                        .aria_selected(self.preview == preview)
+                        .track_focus(&focus)
+                        .tab_index(0)
+                        .cursor_pointer()
+                        .h_full()
+                        .flex()
+                        .items_center()
+                        .px_2()
+                        .rounded(px(4.))
+                        .border_1()
+                        .border_color(gpui::transparent_black())
+                        .focus(|s| s.border_color(accent_color()).text_color(content(1.)))
+                        .text_size(px(11.))
+                        .line_height(px(14.))
+                        .text_color(content(if self.preview == preview { 1. } else { 0.45 }))
+                        .when(self.preview == preview, |d| d.bg(content(0.15)))
+                        .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
+                        .child(tr(label))
+                        .on_key_down(cx.listener(
+                            move |this, event: &gpui::KeyDownEvent, window, cx| {
+                                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                                    if this.preview != preview {
+                                        this.toggle_preview(window, cx);
+                                    }
+                                    cx.stop_propagation();
                                 }
-                            }))
-                    }),
+                            },
+                        ))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if this.preview != preview {
+                                this.toggle_preview(window, cx);
+                            }
+                        }))
+                }),
             )
             .into_any_element()
     }
@@ -172,6 +203,8 @@ impl FileEditor {
         let input = self.input.read(cx);
         let (line, column) = input.cursor_location();
         let lines = input.editor_line_count();
+        let tab_moves_focus = input.tab_moves_focus();
+        let focus_hint = crate::focus_escape::code_editor_status_hint(tab_moves_focus);
         let document = self.document.as_ref();
         use natsu_core::files::document::{LineEnding, TextEncoding};
         let ending = match document {
@@ -220,8 +253,12 @@ impl FileEditor {
             .debug_selector(|| "file-editor-status".into())
             .role(Role::Status)
             .aria_label(tr_fmt(
-                "{position} · {details}",
-                &[("position", &position), ("details", &details)],
+                "{position} · {hint} · {details}",
+                &[
+                    ("position", &position),
+                    ("hint", &focus_hint.as_ref()),
+                    ("details", &details),
+                ],
             ))
             .h(px(24.))
             .flex_shrink_0()
@@ -237,6 +274,19 @@ impl FileEditor {
             .line_height(px(16.))
             .text_color(content(0.45))
             .child(div().flex_shrink_0().child(position))
+            .child(
+                div()
+                    .id("file-editor-focus-mode")
+                    .debug_selector(|| "file-editor-focus-mode".into())
+                    .flex_shrink_0()
+                    .when(tab_moves_focus, |d| {
+                        d.px_1p5()
+                            .rounded(px(4.))
+                            .bg(accent_color().opacity(0.18))
+                            .text_color(content(1.))
+                    })
+                    .child(focus_hint),
+            )
             .child(
                 div()
                     .flex_1()

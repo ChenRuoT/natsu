@@ -324,9 +324,13 @@ impl Shell {
         &mut self,
         pane: i64,
         split: Option<f32>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let view = self.terminal_pane_view(pane, cx);
+        let focused = view
+            .as_ref()
+            .is_some_and(|t| t.focus_handle(cx).is_focused(window));
         div()
             .id(("terminal-pane", pane.unsigned_abs() as usize))
             .debug_selector(move || format!("terminal-pane-{pane}"))
@@ -343,6 +347,12 @@ impl Shell {
                 // terminal itself changes.
                 view.map(|t| t.cached(StyleRefinement::default().size_full())),
             ))
+            .when(focused, |d| {
+                d.child(crate::focus_escape::terminal_escape_hint_bar((
+                    "terminal-pane-escape-hint",
+                    pane.unsigned_abs() as usize,
+                )))
+            })
             .into_any_element()
     }
 }
