@@ -8,7 +8,7 @@ import type { Turn } from "@/features/workspace/types";
 const scrollToEnd = vi.hoisted(() => vi.fn());
 const native = vi.hoisted(() => ({
   scrollTo: vi.fn(), dismissKeyboard: vi.fn(), top: 156, bottom: 106,
-  focused: true, pushedIn: true,
+  focused: true, pushedIn: true, OS: "ios", growth: 0, mono: false,
 }));
 type ListProps = {
   data: Turn[];
@@ -53,6 +53,7 @@ vi.mock("react-native", async () => {
   return {
     View,
     FlatList,
+    Platform: native,
     ActivityIndicator: () => null,
     Keyboard: { dismiss: native.dismissKeyboard },
     StyleSheet: { create: (styles: unknown) => styles },
@@ -78,7 +79,7 @@ vi.mock("react-native-reanimated", async () => {
   };
 });
 vi.mock("@/features/sessions/SessionScreen", () => ({
-  useSessionLayout: () => ({ top: native.top, bottom: native.bottom }),
+  useSessionLayout: () => ({ top: native.top, bottom: native.bottom, composerGrowth: native.growth }),
   useJumpToEnd: () => null,
 }));
 vi.mock("expo-router", () => ({ useIsFocused: () => native.focused }));
@@ -119,7 +120,8 @@ describe("transcript anchoring", () => {
   let frameId: number;
   let mounted = false;
   const render = (turns: Turn[], busy = false, onTailVisible?: (turns: Turn[]) => void) => {
-    act(() => root.render(<Transcript turns={turns} busy={busy} onTailVisible={onTailVisible} />));
+    const agent = native.mono ? { name: "Worker", mascot: "cat", color: "blue" } : undefined;
+    act(() => root.render(<Transcript agent={agent} turns={turns} busy={busy} onTailVisible={onTailVisible} />));
     if (mounted) return;
     mounted = true;
     // The turns are drawn a frame after the list mounts.
@@ -157,6 +159,9 @@ describe("transcript anchoring", () => {
     scrollToEnd.mockClear();
     native.scrollTo.mockClear();
     native.dismissKeyboard.mockClear();
+    native.OS = "ios";
+    native.growth = 0;
+    native.mono = false;
     native.top = 156;
     native.bottom = 106;
     native.focused = true;
@@ -174,6 +179,26 @@ describe("transcript anchoring", () => {
     act(() => root.unmount());
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it.each([
+    ["android", true, 80], ["android", false, 0], ["ios", true, 0],
+  ] as const)("reserves composer growth once on %s with Mono=%s", (os, mono, growth) => {
+    native.OS = os;
+    native.mono = mono;
+    const turns = [userTurn("question", "Read this")];
+    render(turns);
+    flushFrames();
+    native.growth = 80;
+    render(turns);
+    flushFrames();
+    expect(listProps.contentContainerStyle.at(-1)?.paddingBottom).toBe(native.bottom + growth);
+    expect(Object.hasOwn(listProps.renderScrollComponent(listProps).props, "extraContentPadding"))
+      .toBe(growth > 0);
+    native.growth = 0;
+    render(turns);
+    flushFrames();
+    expect(listProps.contentContainerStyle.at(-1)?.paddingBottom).toBe(native.bottom);
   });
 
   it("reports the tail only when focused, positioned and still visible after a reply", () => {

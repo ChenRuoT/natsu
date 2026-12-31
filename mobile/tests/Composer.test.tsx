@@ -195,6 +195,7 @@ vi.mock("@/features/sessions/dictation", () => ({
   insertDictation: vi.fn(),
 }));
 // The real merge, restore and limits; only what reaches native code is stood in for.
+vi.mock("@/features/connection/nativeLink", () => ({ readPickedDocument: vi.fn() }));
 vi.mock("expo-clipboard", () => ({}));
 vi.mock("expo-file-system", () => ({}));
 vi.mock("expo-image-manipulator", () => ({}));

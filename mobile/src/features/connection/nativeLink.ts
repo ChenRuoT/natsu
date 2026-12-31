@@ -4,7 +4,9 @@ import { Platform } from "react-native";
 import { t as tNow } from "@/i18n/i18n";
 import { errorText, LinkError } from "./linkErrors";
 
+type PickedDocument = { name: string | null; mimeType: string | null; data: string | null };
 type NativeLink = {
+  readPickedDocument?(uri: string, limit: number): Promise<PickedDocument>;
   execute(input: string): Promise<string>;
   hideScrollEdgeEffects?(testID: string): Promise<boolean>;
   nativeTranscriptVersion?: number;
@@ -17,6 +19,13 @@ export const hasNativeTranscript =
 
 export const hasTypingPosture =
   Platform.OS === "ios" && module?.typingPostureVersion === 1;
+
+/** Only Android picker grants need the document provider. Older clients
+ * and local file URLs can still use the Expo File implementation. */
+export function readPickedDocument(uri: string, limit: number) {
+  if (Platform.OS === "android" && uri.startsWith("content://"))
+    return module?.readPickedDocument?.(uri, limit);
+}
 
 export type Identity = { certificate: string; privateKey: string };
 export type Address = { host: string; port: number };
