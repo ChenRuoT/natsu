@@ -136,6 +136,9 @@ npm run host:build          # Typecheck + esbuild bundle
 npm run test:host           # Build + unit tests of host/shared/ + host test suite
 node --test host/runtime-download.test.mjs  # Host runtime download script tests
 
+# Android JNI library for one ABI. Omit -- --abi arm64-v8a for all four.
+npm --prefix mobile run native:android -- --abi arm64-v8a  # or x86_64 for the emulator
+
 # Phone link crates (root Cargo workspace)
 npm run links:check         # fmt + clippy + tests of crates/mobile-link and crates/natsu-host-link
 
