@@ -5,7 +5,7 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
-    io::Write,
+    io::{Read, Write},
     path::Path,
     process::Stdio,
 };
@@ -556,7 +556,12 @@ pub fn file_diffs_batch(
             }
         }
     }
-    let blobs = git_blobs_batch(&root, &specs);
+    let Some(blobs) = try_git_blobs_batch(&root, &specs) else {
+        return Ok(requests
+            .iter()
+            .map(|req| file_diff(cwd, req.relative, req.staged))
+            .collect());
+    };
 
     let mut out = Vec::with_capacity(prepared.len());
     for item in prepared {
@@ -796,7 +801,12 @@ pub fn commit_file_diffs_batch(
             specs.push(current_spec.as_str());
         }
     }
-    let blobs = git_blobs_batch(&root, &specs);
+    let Some(blobs) = try_git_blobs_batch(&root, &specs) else {
+        return Ok(relatives
+            .iter()
+            .map(|relative| commit_file_diff(cwd, &sha, relative))
+            .collect());
+    };
 
     let mut out = Vec::with_capacity(prepared.len());
     for item in prepared {
@@ -898,47 +908,33 @@ fn git_blob(root: &Path, spec: &str) -> Option<Vec<u8>> {
     git_output(root, &["cat-file", "-p", spec])
 }
 
-fn git_blobs_batch(root: &Path, specs: &[&str]) -> HashMap<String, Option<Vec<u8>>> {
-    if specs.is_empty() {
-        return HashMap::new();
-    }
-    let mut seen = HashSet::with_capacity(specs.len());
-    let mut batch_specs: Vec<&str> = Vec::with_capacity(specs.len());
-    let mut fallback_specs: Vec<&str> = Vec::new();
-    for &spec in specs {
-        if !seen.insert(spec) {
-            continue;
-        }
-        // Line-delimited `cat-file --batch` stdin cannot represent newlines or NULs.
-        if spec.contains(['\n', '\r', '\0']) {
-            fallback_specs.push(spec);
-        } else {
-            batch_specs.push(spec);
-        }
-    }
-
-    let mut out = HashMap::with_capacity(seen.len());
-    if batch_specs.len() == 1 {
-        let spec = batch_specs[0];
-        out.insert(spec.to_string(), git_blob(root, spec));
-    } else if batch_specs.len() > 1 {
-        let parsed = run_git_cat_file_batch(root, &batch_specs)
-            .and_then(|stdout| parse_cat_file_batch(&stdout, &batch_specs));
-        if let Some(bodies) = parsed {
-            for (spec, body) in batch_specs.into_iter().zip(bodies) {
-                out.insert(spec.to_string(), body);
-            }
-        } else {
-            // Safe per-file fallback if an older Git binary or unexpected output fails batch parsing.
-            fallback_specs.extend(batch_specs);
-        }
-    }
-
-    for spec in fallback_specs {
-        out.insert(spec.to_string(), git_blob(root, spec));
-    }
-    out
+// Only the two sides of a single file can fall back together. For larger
+// requests the callers process one file at a time when the batch exceeds
+// the budget, so oversized binary objects never accumulate in the map.
+fn git_blobs_batch(root: &Path, specs: &[&str; 2]) -> HashMap<String, Option<Vec<u8>>> {
+    try_git_blobs_batch(root, specs).unwrap_or_else(|| {
+        specs
+            .iter()
+            .map(|&spec| (spec.to_owned(), git_blob(root, spec)))
+            .collect()
+    })
 }
+
+fn try_git_blobs_batch(root: &Path, specs: &[&str]) -> Option<HashMap<String, Option<Vec<u8>>>> {
+    let mut seen = HashSet::with_capacity(specs.len());
+    let specs: Vec<_> = specs.iter().copied().filter(|s| seen.insert(*s)).collect();
+    if specs.is_empty() {
+        return Some(HashMap::new());
+    }
+    if specs.iter().any(|s| s.contains(['\n', '\r', '\0'])) {
+        return None;
+    }
+    let stdout = run_git_cat_file_batch(root, &specs)?;
+    let bodies = parse_cat_file_batch(&stdout, &specs)?;
+    Some(specs.into_iter().map(str::to_owned).zip(bodies).collect())
+}
+
+const MAX_BATCH_BYTES: u64 = 4 * MAX_TEXT_FILE_BYTES;
 
 fn run_git_cat_file_batch(root: &Path, specs: &[&str]) -> Option<Vec<u8>> {
     let args = ["cat-file", "--batch"];
@@ -961,7 +957,7 @@ fn run_git_cat_file_batch(root: &Path, specs: &[&str]) -> Option<Vec<u8>> {
         .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::null());
     let mut child = command.spawn().ok()?;
     let mut stdin = child.stdin.take()?;
     let writer = std::thread::spawn(move || {
@@ -969,13 +965,19 @@ fn run_git_cat_file_batch(root: &Path, specs: &[&str]) -> Option<Vec<u8>> {
         drop(stdin);
         result
     });
-    let output = child.wait_with_output().ok()?;
-    let write_ok = writer.join().ok().is_some_and(|r| r.is_ok());
-    if write_ok && output.status.success() {
-        Some(output.stdout)
-    } else {
-        None
+    let mut output = Vec::new();
+    let read = child
+        .stdout
+        .take()?
+        .take(MAX_BATCH_BYTES + 1)
+        .read_to_end(&mut output);
+    let complete = matches!(read, Ok(n) if n as u64 <= MAX_BATCH_BYTES);
+    if !complete {
+        let _ = child.kill();
     }
+    let status = child.wait();
+    let written = writer.join();
+    (complete && status.ok()?.success() && written.ok()?.is_ok()).then_some(output)
 }
 
 fn parse_cat_file_batch(stdout: &[u8], specs: &[&str]) -> Option<Vec<Option<Vec<u8>>>> {

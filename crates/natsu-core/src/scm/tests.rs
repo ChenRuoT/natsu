@@ -2431,3 +2431,36 @@ fn batch_diff_subprocess_count_is_constant_regardless_of_file_count() {
         "expected cat-file --batch call in commit batch, got: {commit_calls:?}"
     );
 }
+
+#[test]
+fn file_diffs_batch_falls_back_per_file_above_output_budget() {
+    let dir = tmp();
+    let root = dir.path();
+    assert!(init_git(root, "main"));
+    let bytes = vec![0u8; 8 * 1024 * 1024 + 1];
+    for name in ["a.bin", "b.bin", "c.bin", "d.bin"] {
+        std::fs::write(root.join(name), &bytes).unwrap();
+    }
+    std::fs::write(root.join("small.txt"), "still visible").unwrap();
+    assert!(git(root, &["add", "."]));
+    let requests =
+        ["a.bin", "b.bin", "c.bin", "d.bin", "small.txt"].map(|relative| FileDiffRequest {
+            relative,
+            staged: true,
+            untracked: false,
+        });
+    let (diffs, calls) = record_git_calls(|| file_diffs_batch(root, &requests).unwrap());
+    assert!(
+        calls
+            .iter()
+            .filter(|args| *args == &["cat-file", "--batch"])
+            .count()
+            > 1
+    );
+    assert_eq!(diffs.len(), 5);
+    for diff in &diffs[..4] {
+        let diff = diff.as_ref().unwrap();
+        assert!(diff.binary && diff.too_large);
+    }
+    assert_eq!(diffs[4].as_ref().unwrap().current, "still visible");
+}
