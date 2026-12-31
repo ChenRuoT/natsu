@@ -494,7 +494,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         // A newly accepted session may not have reached the routing catalog.
         await read(id, active);
         if (active()) reopen = setTimeout(() => void start(), 200);
-      } else monitor.retry();
+      } else monitor.retry("stream-ended");
     };
     const monitor = watchRecovery(
       conversationHint(current.current.catalog, id),

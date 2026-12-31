@@ -61,7 +61,8 @@ export function watchRecovery(
   let lastAt: number | undefined;
   let revision = 0;
   let failures = 0;
-  let confirmed = false;
+  let hasBaseline = false;
+  let streamEnded = false;
   let catalogAdvanced = false;
   let disposed = false;
   let checking = false;
@@ -74,6 +75,7 @@ export function watchRecovery(
     return value !== undefined && lastRevision !== undefined && value < lastRevision;
   }
   function remember(text: string | null, busy: boolean | undefined, progress: ConversationProgress) {
+    hasBaseline = true;
     lastText = text;
     lastBusy = busy;
     lastRevision = version(progress.revision);
@@ -108,7 +110,6 @@ export function watchRecovery(
   function current() {
     cancel();
     failures = 0;
-    confirmed = true;
     catalogAdvanced = false;
     change("current");
   }
@@ -132,6 +133,7 @@ export function watchRecovery(
       replaceStream();
       return;
     }
+    hasBaseline = false;
     change("stale");
     if (result === "retry" && failures < RETRY_MS.length) schedule(RETRY_MS[failures++]);
   }
@@ -144,6 +146,13 @@ export function watchRecovery(
         return false;
       remember(latestText(turns), busy, progress);
       current();
+      if (streamEnded) {
+        // Any authoritative read can restore a closed watch, including a
+        // post-send read. Supersede the repair so it cannot reopen twice.
+        revision++;
+        streamEnded = false;
+        replaceStream();
+      }
       return true;
     },
     snapshot(turns: Turn[], busy: boolean | undefined, progress: ConversationProgress) {
@@ -156,6 +165,7 @@ export function watchRecovery(
         schedule(CATALOG_GRACE_MS);
         return false;
       }
+      streamEnded = false;
       revision++;
       const text = latestText(turns);
       const advanced = lastText !== null && text !== lastText;
@@ -179,21 +189,25 @@ export function watchRecovery(
       catalogAdvanced = true;
       revision++;
       failures = 0;
-      // Avoid another read if this stream already delivered that progress.
-      if (confirmed && matches(next)) {
+      // A first frame can beat an old catalog. It is evidence even while
+      // checking, but a matching preview cannot bring back a closed watch.
+      if (hasBaseline && !streamEnded && matches(next)) {
         current();
         return;
       }
       change("checking");
       schedule(CATALOG_GRACE_MS);
     },
-    retry() {
-      if (disposed || checking) return;
+    retry(reason?: "stream-ended") {
+      if (disposed) return;
+      if (reason === "stream-ended") streamEnded = true;
+      if (checking) return;
       failures = 0;
       change("checking");
       void repair();
     },
     failed() {
+      hasBaseline = false;
       revision++;
       cancel();
       change("stale");
