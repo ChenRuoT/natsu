@@ -343,6 +343,21 @@ describe("starting mobile sessions", () => {
     expect(link.openWatch).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves the watch alone when it advances twice ahead of a cached drawer preview", async () => {
+    vi.useFakeTimers();
+    link.monos = [idle(1)];
+    await act(async () => { render("mono:a"); });
+    await frame([snap({ id: "mid", items: [{ id: "u", type: "user", text: "Middle" }] })]);
+    await frame([snap(afterTurn)]);
+    await advance(5_000);
+    link.monos = [idle(2)];
+    await act(async () => { render("mono:a"); });
+    await advance(30_000);
+    expect(link.command).not.toHaveBeenCalled();
+    expect(link.openWatch).toHaveBeenCalledTimes(1);
+    expect(conversation.sync).toBe("current");
+  });
+
   it("coalesces catalog advances during a read and does not publish the superseded response", async () => {
     vi.useFakeTimers();
     const slow = deferred<object>();

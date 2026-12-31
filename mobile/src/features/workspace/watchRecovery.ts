@@ -52,6 +52,7 @@ export function watchRecovery(
   let revision = 0;
   let failures = 0;
   let confirmed = false;
+  let catalogAdvanced = false;
   let disposed = false;
   let checking = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -78,6 +79,7 @@ export function watchRecovery(
     cancel();
     failures = 0;
     confirmed = true;
+    catalogAdvanced = false;
     change("current");
   }
   async function repair() {
@@ -107,11 +109,15 @@ export function watchRecovery(
   return {
     snapshot(turns: Turn[], busy: boolean | undefined) {
       revision++;
-      lastText = latestText(turns);
+      const text = latestText(turns);
+      const advanced = lastText !== null && text !== lastText;
+      lastText = text;
       lastBusy = busy;
-      // A Mono preview can already be ahead when the watch opens. A later
-      // live frame can also be ahead of an old catalog, so only check once.
-      if (state !== "current" && target?.preview && lastText !== target.preview.trim() && !busy) {
+      // A Mono preview may be ahead when the watch opens. If the live
+      // transcript then keeps moving while the catalog stands still, don't
+      // restart a healthy stream just because the old preview hasn't caught up.
+      if (state !== "current" && target?.preview && lastText !== target.preview.trim() &&
+          !busy && (catalogAdvanced || !advanced)) {
         change("checking");
         schedule(CATALOG_GRACE_MS);
         return;
@@ -122,6 +128,7 @@ export function watchRecovery(
       if (same(next, target)) return;
       target = next;
       if (!next) return;
+      catalogAdvanced = true;
       revision++;
       failures = 0;
       // A matching preview and state were already streamed. A timestamp
