@@ -13,6 +13,7 @@ const native = vi.hoisted(() => ({
 type ListProps = {
   data: Turn[];
   renderItem: (row: { item: Turn }) => ReactNode;
+  onScroll: (event: { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }) => void;
   onLayout: (event: { nativeEvent: { layout: { height: number } } }) => void;
   onContentSizeChange: (width: number, height: number) => void;
   contentContainerStyle: { paddingTop?: number; paddingBottom?: number }[];
@@ -117,8 +118,8 @@ describe("transcript anchoring", () => {
   let frames: Map<number, FrameRequestCallback>;
   let frameId: number;
   let mounted = false;
-  const render = (turns: Turn[], busy = false) => {
-    act(() => root.render(<Transcript turns={turns} busy={busy} />));
+  const render = (turns: Turn[], busy = false, onTailVisible?: (turns: Turn[]) => void) => {
+    act(() => root.render(<Transcript turns={turns} busy={busy} onTailVisible={onTailVisible} />));
     if (mounted) return;
     mounted = true;
     // The turns are drawn a frame after the list mounts.
@@ -172,6 +173,32 @@ describe("transcript anchoring", () => {
   afterEach(() => {
     act(() => root.unmount());
     vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("reports the tail only when focused, positioned and still visible after a reply", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const seen = vi.fn();
+    const turns = [userTurn("previous", "Earlier message")];
+    render(turns, false, seen);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(seen).not.toHaveBeenCalled();
+    flushFrames();
+    const scroll = (y: number) => act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y }, contentSize: { height: 1_200 }, layoutMeasurement: { height: 800 },
+    } }));
+    scroll(0);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(seen).not.toHaveBeenCalled();
+    scroll(400);
+    native.focused = false;
+    render(turns, false, seen);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(seen).not.toHaveBeenCalled();
+    native.focused = true;
+    render(turns, false, seen);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(seen).toHaveBeenCalledExactlyOnceWith(turns);
   });
 
   it("anchors a sent message once, including its desktop confirmation", () => {

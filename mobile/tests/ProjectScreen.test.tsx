@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProjectScreen } from "@/features/workspace/ProjectScreen";
 import MonoScreen from "@/app/mono/[monoId]";
-import type { UsageLimitState, Project } from "@/features/workspace/types";
+import type { UsageLimitState, Project, Turn } from "@/features/workspace/types";
 import type { Workspace } from "@/features/workspace/WorkspaceMenu";
 import { GlassBlurTarget } from "@/ui/LiquidView";
 
@@ -19,6 +19,8 @@ const desktop = vi.hoisted(() => ({
   usageLimit: undefined as UsageLimitState | undefined,
   cardMounts: 0,
   monoId: "first",
+  drawerOpen: false, sync: "current", markSeen: vi.fn(),
+  turns: [] as Turn[], visible: undefined as undefined | ((turns: Turn[]) => void),
   watched: null as string | null,
   headerTarget: undefined as unknown,
   header: {} as {
@@ -45,13 +47,13 @@ vi.mock("expo-sqlite/kv-store", () => ({
 vi.mock("@/ui/useNativeHeaderHeight", () => ({ useNativeHeaderHeight: () => 0 }));
 vi.mock("@/features/settings/monoOnly", () => ({ useMonoOnlyLayout: () => [false] }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({}),
+  useConnection: () => ({ connected: !desktop.offline }),
   useMonoTools: () => false,
 }));
 vi.mock("@/features/models/useMonoModel", () => ({ useMonoModel: () => ({}) }));
 vi.mock("@/features/workspace/monoAccent", () => ({ useMonoAccent: () => "theme" }));
 vi.mock("@/features/workspace/lastPlace", () => ({ rememberPlace: vi.fn() }));
-vi.mock("@/features/workspace/monoSeen", () => ({ markMonoSeen: vi.fn(), markMonoUnread: vi.fn() }));
+vi.mock("@/features/workspace/monoSeen", () => ({ markMonoSeen: desktop.markSeen, markMonoUnread: vi.fn() }));
 vi.mock("@/features/sessions/MonoCards", () => ({
   MonoChoose: ({ children }: { children: ReactNode }) => children,
   MonoMessageActions: ({ children }: { children: ReactNode }) => children,
@@ -243,7 +245,10 @@ vi.mock("@/features/sessions/SessionToolbar", () => ({
   SessionToolbar: () => null,
 }));
 vi.mock("@/features/sessions/Transcript", () => ({
-  Transcript: () => null,
+  Transcript: ({ onTailVisible }: { onTailVisible?: (turns: Turn[]) => void }) => {
+    desktop.visible = onTailVisible;
+    return null;
+  },
   TranscriptLoading: () => null,
 }));
 vi.mock("@/features/workspace/ProjectPages", () => ({
@@ -255,11 +260,11 @@ vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({
     startSession: desktop.startSession,
     sendMessage: desktop.sendMessage,
-    monos: ["first", "second"].map(id => ({ id, name: id, mascot: "cat", color: "blue", status: "idle" })),
+    monos: ["first", "second"].map(id => ({ id, name: id, mascot: "cat", color: "blue", status: "idle", lastMessage: "Latest" })),
   }),
   monoConversationId: (id: string) => `mono:${id}`,
-  useConversation: (id: string | null) => { desktop.watched = id; return { usageLimit: desktop.usageLimit, approvals: [] }; },
-  useConversationTurns: () => ({ turns: [], hasOlder: false }),
+  useConversation: (id: string | null) => { desktop.watched = id; return { sync: desktop.sync, usageLimit: desktop.usageLimit, approvals: [] }; },
+  useConversationTurns: () => ({ turns: desktop.turns, hasOlder: false }),
 }));
 vi.mock("@/features/workspace/WorkspaceMenu", () => ({
   WorkspaceMenu: ({
@@ -297,6 +302,7 @@ vi.mock("@/ui/ScenePager", () => ({
     closeThen: (change: () => void) => change(),
     allowSwipe: () => () => {},
   }),
+  useDrawerOpen: () => desktop.drawerOpen,
   useDrawerSwipe: vi.fn(),
   useSceneSwapping: () => false,
   useSceneSwitching: () => false,
@@ -403,6 +409,11 @@ describe("new session composer workspace", () => {
     desktop.usageLimit = undefined;
     desktop.cardMounts = 0;
     desktop.monoId = "first";
+    desktop.turns = [];
+    desktop.drawerOpen = false;
+    desktop.visible = undefined;
+    desktop.sync = "current";
+    desktop.markSeen.mockClear();
     container = document.createElement("div");
     root = createRoot(container);
   });
@@ -422,6 +433,29 @@ describe("new session composer workspace", () => {
     render("second");
     expect(container.querySelector("[data-usage-card]")).toBeNull();
   });
+  it("only marks the confirmed, visible Mono reply as seen", () => {
+    const reply = (text: string): Turn => ({ id: "a", items: [{ id: "t", type: "text", text }] });
+    const show = () => {
+      act(() => root.render(<MonoScreen />));
+      desktop.visible!(desktop.turns);
+    };
+    desktop.turns = [reply("Old")];
+    show();
+    desktop.turns = [reply("Latest")];
+    desktop.sync = "checking";
+    show();
+    desktop.sync = "current";
+    desktop.drawerOpen = true;
+    show();
+    desktop.drawerOpen = false;
+    desktop.focused = false;
+    show();
+    expect(desktop.markSeen).not.toHaveBeenCalled();
+    desktop.focused = true;
+    show();
+    expect(desktop.markSeen).toHaveBeenCalledTimes(1);
+  });
+
   it("wires usage cards into Mono sessions and remounts them when the Mono changes", () => {
     desktop.usageLimit = usageLimit;
     act(() => root.render(<MonoScreen />));

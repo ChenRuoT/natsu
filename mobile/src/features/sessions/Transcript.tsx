@@ -77,6 +77,7 @@ const NO_TURNS: Turn[] = [];
 export function Transcript({
   turns: allTurns,
   agent,
+  onTailVisible,
   hasOlder = false,
   loadOlder,
   pushed = false,
@@ -88,6 +89,8 @@ export function Transcript({
   /** On a screen pushed over another: wait for the push to start. */
   pushed?: boolean;
   agent?: TranscriptAgent;
+  /** Report the displayed tail only after the list has been positioned. */
+  onTailVisible?: (turns: Turn[]) => void;
   /** Whether there are turns before the first one here to page in. */
   hasOlder?: boolean;
   loadOlder?: () => Promise<void>;
@@ -336,6 +339,24 @@ export function Transcript({
 
   // A Mono's chat follows its reply down while the reader is at the end.
   const atEnd = useRef(true);
+  const [tailVisible, setTailVisible] = useState(false);
+  const offset = useRef(0);
+  const reportedHeight = useRef(0);
+  const reportPosition = (end: number, height: number) => {
+    reportedHeight.current = height;
+    if (onTailVisible) setTailVisible(height > 0 && end >= height - 48);
+  };
+  useEffect(() => {
+    if (!onTailVisible || !tailVisible || !focused || !settled || !turns.length) return;
+    // Give native layout and momentum events time to catch up to a new
+    // reply. A background/covered screen or a reader paging up cancels it.
+    const timer = setTimeout(() => {
+      if (!pendingScroll.current && viewportHeight.current > 0 &&
+          offset.current + viewportHeight.current >= reportedHeight.current - 48)
+        onTailVisible(turns);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [turns, focused, settled, tailVisible, onTailVisible]);
   const follow = () => {
     if (!agent || !atEnd.current || pendingScroll.current) return;
     const scroll = list.current?.getNativeScrollRef() as
@@ -362,6 +383,7 @@ export function Transcript({
             viewportHeight.current = Math.round(
               event.nativeEvent.layout.height,
             );
+            reportPosition(offset.current + viewportHeight.current, reportedHeight.current);
             update();
           }}
           contentContainerStyle={[
@@ -389,7 +411,9 @@ export function Transcript({
               layoutMeasurement,
             } = event.nativeEvent;
             const visibleEnd = contentOffset.y + layoutMeasurement.height;
+            offset.current = contentOffset.y;
             atEnd.current = visibleEnd >= contentSize.height - 48;
+            reportPosition(visibleEnd, contentSize.height);
             // The bottom inset holds the blank space under an anchored message.
             showJump(
               contentSize.height + (contentInset?.bottom ?? 0) - visibleEnd >
@@ -399,6 +423,7 @@ export function Transcript({
           scrollEventThrottle={100}
           onContentSizeChange={(_, height) => {
             contentHeight.current = height;
+            reportPosition(offset.current + viewportHeight.current, height);
             update();
             follow();
           }}

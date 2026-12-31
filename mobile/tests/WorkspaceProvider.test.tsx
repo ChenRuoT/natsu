@@ -14,6 +14,7 @@ import type { Turn } from "@/features/workspace/types";
 const link = vi.hoisted(() => ({
   pairing: { desktop: { fingerprint: "desktop", name: "Tower" } },
   sessions: [] as object[],
+  monos: [] as object[],
   request: vi.fn(),
   command: vi.fn(),
   refresh: vi.fn(),
@@ -21,14 +22,22 @@ const link = vi.hoisted(() => ({
   nextUpdates: vi.fn(),
   closeWatch: vi.fn(),
   storage: new Map<string, string>(),
+  readCache: vi.fn(),
+  stateChange: undefined as undefined | ((state: string) => void),
   nativeTranscript: false,
 }));
 vi.mock("react-native", () => ({
-  AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
+  AppState: {
+    currentState: "active",
+    addEventListener: (_: string, handler: (state: string) => void) => {
+      link.stateChange = handler;
+      return { remove: () => { link.stateChange = undefined; } };
+    },
+  },
 }));
 vi.mock("expo-sqlite/kv-store", () => ({
   default: {
-    getItem: async (key: string) => link.storage.get(key) ?? null,
+    getItem: link.readCache,
     setItem: async (key: string, value: string) => void link.storage.set(key, value),
     removeItem: async (key: string) => void link.storage.delete(key),
   },
@@ -36,7 +45,7 @@ vi.mock("expo-sqlite/kv-store", () => ({
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => ({
     pairing: link.pairing,
-    catalog: { projects: [{ id: "project" }], monos: [], sessions: link.sessions },
+    catalog: { projects: [{ id: "project" }], monos: link.monos, sessions: link.sessions },
     selection: { projectIds: ["project"], monoIds: [] },
     command: link.command,
     refresh: link.refresh,
@@ -89,7 +98,10 @@ describe("starting mobile sessions", () => {
     vi.clearAllMocks();
     link.nativeTranscript = false;
     link.sessions = [];
+    link.monos = [];
+    link.command.mockReset();
     link.storage.clear();
+    link.readCache.mockImplementation(async (key: string) => link.storage.get(key) ?? null);
     // Its own each time: an unpaired one is never asked again.
     link.pairing = { desktop: { fingerprint: "desktop", name: "Tower" } };
     vi.stubGlobal("__DEV__", false);
@@ -258,6 +270,241 @@ describe("starting mobile sessions", () => {
     await act(async () => { render(null); });
     expect(JSON.parse(link.storage.get("natsu.mobile.desktop.turns.existing")!)).toEqual([latest]);
     expect(JSON.parse(link.storage.get("natsu.mobile.desktop.turns")!)).toEqual(["existing"]);
+  });
+
+  const beforeTurn: Turn = { id: "t1", items: [{ id: "u1", type: "user", text: "Before" }] };
+  const afterTurn: Turn = { id: "t2", items: [{ id: "u2", type: "user", text: "After" }] };
+  const cacheKey = "natsu.mobile.desktop.turns.mono:a";
+
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const idle = (rev: number) => ({ id: "a", lastActiveAt: rev, lastMessage: rev === 1 ? "Before" : "After", status: "idle" });
+  const snap = (turn: Turn) => ({ order: [turn.id], turns: [turn], busy: false });
+
+  it("recovers a cached open even while native next() is still waiting and ignores that stream later", async () => {
+    vi.useFakeTimers();
+    link.storage.set(cacheKey, JSON.stringify([beforeTurn]));
+    link.command.mockResolvedValue({ messages: [], turns: [afterTurn], busy: false });
+    await act(async () => { render("mono:a"); });
+    const old = update;
+    expect(conversation.sync).toBe("checking");
+    expect(conversation.turns).toEqual([beforeTurn]);
+    await advance(1_999);
+    expect(link.command).not.toHaveBeenCalled();
+    await advance(2);
+    expect(link.command).toHaveBeenCalledWith("conversation.read", { conversationId: "mono:a", tail: 3 });
+    expect(conversation.turns).toEqual([afterTurn]);
+    expect(conversation.sync).toBe("current");
+    expect(link.closeWatch).toHaveBeenCalledTimes(1);
+    await act(async () => { old.resolve([snap(beforeTurn)]); });
+    await advance(60_000);
+    expect(conversation.turns).toEqual([afterTurn]);
+    expect(link.openWatch).toHaveBeenCalledTimes(2);
+    expect(link.command).toHaveBeenCalledTimes(1);
+  });
+
+  it("recovers a silent subscription when the drawer advances but leaves a current idle stream alone", async () => {
+    vi.useFakeTimers();
+    link.monos = [idle(1)];
+    link.command.mockResolvedValue({ messages: [], turns: [afterTurn], busy: false });
+    await act(async () => { render("mono:a"); });
+    await frame([snap(beforeTurn)]);
+    await frame([]);
+    await advance(30_000);
+    expect(link.command).not.toHaveBeenCalled();
+    link.monos = [idle(2)];
+    await act(async () => { render("mono:a"); });
+    expect(conversation.sync).toBe("checking");
+    await advance(1_000);
+    expect(conversation.turns).toEqual([afterTurn]);
+    await frame([]);
+    await advance(30_000);
+    expect(link.command).toHaveBeenCalledTimes(1);
+  });
+
+  it("matches a Mono which already streamed the drawer preview and cancels a late recovery", async () => {
+    vi.useFakeTimers();
+    link.monos = [idle(1)];
+    const late = deferred<object>();
+    link.command.mockReturnValueOnce(late.promise);
+    await act(async () => { render("mono:a"); });
+    await frame([snap(beforeTurn)]);
+    link.monos = [idle(2)];
+    await act(async () => { render("mono:a"); });
+    await advance(910);
+    expect(link.command).toHaveBeenCalledTimes(1);
+    await frame([snap(afterTurn)]);
+    expect(conversation.sync).toBe("current");
+    await act(async () => { late.resolve({ messages: [], turns: [beforeTurn], busy: false }); });
+    link.monos = [idle(3)];
+    await act(async () => { render("mono:a"); });
+    await advance(30_000);
+    expect(link.command).toHaveBeenCalledTimes(1);
+    expect(conversation.turns).toEqual([afterTurn]);
+    expect(link.openWatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the watch alone when it advances twice ahead of a cached drawer preview", async () => {
+    vi.useFakeTimers();
+    link.monos = [idle(1)];
+    await act(async () => { render("mono:a"); });
+    await frame([snap({ id: "mid", items: [{ id: "u", type: "user", text: "Middle" }] })]);
+    await frame([snap(afterTurn)]);
+    await advance(5_000);
+    link.monos = [idle(2)];
+    await act(async () => { render("mono:a"); });
+    await advance(30_000);
+    expect(link.command).not.toHaveBeenCalled();
+    expect(link.openWatch).toHaveBeenCalledTimes(1);
+    expect(conversation.sync).toBe("current");
+  });
+
+  it("coalesces catalog advances during a read and does not publish the superseded response", async () => {
+    vi.useFakeTimers();
+    const slow = deferred<object>();
+    link.sessions = [{ id: "s", title: "Session", updatedAt: 1, projectId: "project" }];
+    link.command.mockReturnValueOnce(slow.promise).mockResolvedValue({ messages: [], turns: [afterTurn], busy: false });
+    await act(async () => { render("s"); });
+    await frame([snap(beforeTurn)]);
+    for (const updatedAt of [2, 3, 4]) {
+      link.sessions = [{ id: "s", title: "Session", updatedAt, projectId: "project" }];
+      await act(async () => { render("s"); });
+      await advance(1_000);
+    }
+    expect(link.command).toHaveBeenCalledTimes(1);
+    await act(async () => { slow.resolve({ messages: [], turns: [], busy: false }); });
+    expect(conversation.turns).toEqual([beforeTurn]);
+    await advance(1_000);
+    expect(link.command).toHaveBeenCalledTimes(2);
+    expect(conversation.turns).toEqual([afterTurn]);
+    expect(conversation.sync).toBe("current");
+  });
+
+  it("bounds failed reads and allows a manual retry without repeating any mutation", async () => {
+    vi.useFakeTimers();
+    link.command.mockRejectedValue(new Error("timed out"));
+    await act(async () => { render("mono:a"); });
+    await advance(90_000);
+    expect(link.command).toHaveBeenCalledTimes(3);
+    expect(conversation.sync).toBe("stale");
+    link.command.mockResolvedValue({ messages: [], turns: [afterTurn], busy: false });
+    await act(async () => { conversation.retry(); conversation.retry(); });
+    expect(link.command.mock.calls.map(([method]) => method)).toEqual(Array(4).fill("conversation.read"));
+    expect(conversation.sync).toBe("current");
+    expect(link.request).not.toHaveBeenCalled();
+  });
+
+  it("does not start a read off screen or accept one for an earlier visit to the same chat", async () => {
+    vi.useFakeTimers();
+    const slow = deferred<object>();
+    link.command.mockReturnValueOnce(slow.promise);
+    await act(async () => { render("one"); });
+    await advance(2_100);
+    await act(async () => { render("two"); });
+    await act(async () => { render("one"); });
+    await act(async () => { slow.resolve({ messages: [], turns: [beforeTurn], busy: false }); });
+    expect(conversation.turns).toEqual([]);
+    await act(async () => { link.stateChange?.("background"); });
+    await advance(60_000);
+    expect(link.command).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an accepted echo across a failed read and retires it as a bounded window rolls", async () => {
+    vi.useFakeTimers();
+    link.command.mockImplementation(async (method: string) => {
+      if (method === "conversation.read") throw new Error("timed out");
+      return {};
+    });
+    await act(async () => { render("one"); });
+    await frame([snap(beforeTurn)]);
+    await act(async () => { await workspace.sendMessage("one", "After"); });
+    expect(conversation.turns.at(-1)?.id).toMatch(/^pending:/);
+    await frame([snap(afterTurn)]);
+    expect(conversation.turns).toEqual([afterTurn]);
+    expect(link.command.mock.calls.filter(([method]) => method === "conversation.send")).toHaveLength(1);
+  });
+
+  it("refuses to stop a different turn while only the disk preview is on screen", async () => {
+    link.storage.set(cacheKey, JSON.stringify([beforeTurn]));
+    link.command.mockResolvedValue({ messages: [], turns: [afterTurn], busy: true, runId: "new-run" });
+    await act(async () => { render("mono:a"); });
+    await act(async () => { await expect(workspace.stop("mono:a")).rejects.toThrow(); });
+    expect(link.command.mock.calls.map(([method]) => method)).toEqual(["conversation.read"]);
+  });
+
+  it("restores the mounted parent when a launched session closes and ignores the old stream", async () => {
+    const stack = (...ids: string[]) => act(async () => root.render(
+      <WorkspaceProvider>{ids.map(id => <Probe key={id} id={id} />)}</WorkspaceProvider>,
+    ));
+    link.openWatch.mockResolvedValueOnce(1).mockResolvedValueOnce(2).mockResolvedValueOnce(3);
+    await stack("mono:a");
+    await frame([{ order: ["t1"], turns: [beforeTurn] }]);
+    const first = update;
+    await stack("mono:a", "child");
+    await stack("mono:a");
+    expect(link.openWatch.mock.calls.map(call => call[2].conversationId)).toEqual(["mono:a", "child", "mono:a"]);
+    expect(link.closeWatch.mock.calls).toEqual([[1], [2]]);
+    expect(link.openWatch.mock.lastCall?.[2]).toEqual({ conversationId: "mono:a", tail: 3, incremental: true });
+    await frame([{ order: ["t2"], turns: [afterTurn] }]);
+    await act(async () => first.resolve([{ order: ["t1"], turns: [beforeTurn] }]));
+    expect(conversation.turns).toEqual([afterTurn]);
+  });
+
+  it("closes a native watch that finishes opening after the screen leaves", async () => {
+    const opening = deferred<number>();
+    link.openWatch.mockReturnValueOnce(opening.promise);
+    await act(async () => render("mono:a"));
+    await act(async () => render(null));
+    await act(async () => opening.resolve(19));
+    expect(link.closeWatch.mock.calls).toEqual([[19]]);
+    expect(link.nextUpdates).not.toHaveBeenCalled();
+  });
+
+  it("does not wait for a cold cache or let a late cache replace the live snapshot", async () => {
+    const slow = deferred<string>();
+    link.readCache.mockReturnValueOnce(slow.promise);
+    await act(async () => render("mono:a"));
+    expect(link.openWatch).toHaveBeenCalledOnce();
+    await frame([{ order: ["t2"], turns: [afterTurn], busy: false }]);
+    await act(async () => slow.resolve(JSON.stringify([beforeTurn])));
+    expect(conversation.turns).toEqual([afterTurn]);
+    expect(JSON.parse(link.storage.get(cacheKey)!)).toEqual([afterTurn]);
+  });
+
+  it("forgets a confirmed empty page but keeps the cache through empty polls", async () => {
+    link.storage.set(cacheKey, JSON.stringify([beforeTurn]));
+    await act(async () => render("mono:a"));
+    await frame([]);
+    expect(conversation.turns).toEqual([beforeTurn]);
+    expect(link.storage.has(cacheKey)).toBe(true);
+    await frame([{ order: [], turns: [], busy: false }]);
+    expect(conversation.turns).toEqual([]);
+    expect(link.storage.has(cacheKey)).toBe(false);
+    await act(async () => render(null));
+    expect(link.storage.has(cacheKey)).toBe(false);
+  });
+
+  it("refreshes after returning within one idle poll and saves the streaming window", async () => {
+    await act(async () => render("mono:a"));
+    await frame([{ order: ["t1"], turns: [beforeTurn], busy: true }]);
+    expect(link.storage.has(cacheKey)).toBe(false);
+    await act(async () => link.stateChange?.("background"));
+    expect(link.closeWatch).toHaveBeenCalledOnce();
+    expect(JSON.parse(link.storage.get(cacheKey)!)).toEqual([beforeTurn]);
+    await act(async () => link.stateChange?.("active"));
+    expect(link.openWatch).toHaveBeenCalledTimes(2);
+  });
+
+  it("invalidates the old stream and cached page after an acknowledged reset", async () => {
+    link.command.mockResolvedValue({});
+    await act(async () => render("mono:a"));
+    await frame([{ order: ["t1"], turns: [beforeTurn], busy: false }]);
+    const stale = update;
+    await act(async () => workspace.clearMono("mono.reset", "a"));
+    expect(link.command).toHaveBeenCalledWith("mono.reset", { monoId: "a" });
+    expect(link.openWatch).toHaveBeenCalledTimes(2);
+    await act(async () => stale.resolve([{ order: ["t1"], turns: [beforeTurn] }]));
+    expect(conversation.turns).toEqual([]);
+    expect(link.storage.has(cacheKey)).toBe(false);
   });
 
   const question = (requestId: number) => ({

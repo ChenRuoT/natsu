@@ -54,6 +54,7 @@ vi.mock("expo-sqlite/kv-store", () => ({
     getItem: mocks.getItem,
     setItem: mocks.setItem,
     removeItem: mocks.removeItem,
+    getAllKeys: async () => [...mocks.storage.keys()],
   },
 }));
 
@@ -173,6 +174,18 @@ describe("ConnectionProvider polling address updates", () => {
   afterEach(() => {
     act(() => root.unmount());
     vi.useRealTimers();
+  });
+
+  it("clears forgotten transcript pages, including orphans, without touching other pairings", async () => {
+    mocks.request.mockResolvedValue(makeCatalog());
+    await mountProvider([makeDesktop("fp", [])]);
+    mocks.storage.set("natsu.mobile.fp.turns", "[]");
+    mocks.storage.set("natsu.mobile.fp.turns.old", "stale");
+    mocks.storage.set("natsu.mobile.fp-2.turns.old", "other");
+    await act(async () => connection.forget("fp"));
+    expect(mocks.storage.has("natsu.mobile.fp.turns")).toBe(false);
+    expect(mocks.storage.has("natsu.mobile.fp.turns.old")).toBe(false);
+    expect(mocks.storage.get("natsu.mobile.fp-2.turns.old")).toBe("other");
   });
 
   it("performs zero SQLite writes and zero extra consumer renders on unchanged idle polls", async () => {
