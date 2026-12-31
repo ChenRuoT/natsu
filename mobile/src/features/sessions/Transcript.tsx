@@ -13,7 +13,9 @@ import {
   FlatList,
   Keyboard,
   Platform,
+  Pressable,
   StyleSheet,
+  Text,
   View,
   type LayoutChangeEvent,
   type ScrollView,
@@ -34,6 +36,7 @@ import {
   CollapseMotionContext,
   type CollapseMotion,
 } from "@/ui/Collapsible";
+import { useT } from "@/i18n/i18n";
 import { useColors } from "@/ui/theme";
 import { usePushStarted } from "@/ui/usePushedIn";
 
@@ -97,6 +100,7 @@ export function Transcript({
   loadOlder?: () => Promise<void>;
 }) {
   const colors = useColors();
+  const t = useT();
   const { top, bottom: restingBottom, composerGrowth } = useSessionLayout();
   // A short Mono uses flex-end to sit above the composer. Android's native
   // scroll inset extends the range but doesn't move that flex boundary.
@@ -177,6 +181,9 @@ export function Transcript({
     transform: [{ translateY: (1 - reveal.get()) * REVEAL_RISE }],
   }));
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
+  const paging = useRef(false);
+  const dragged = useRef(false);
 
   // What is there on open shows as is; replies that arrive after fade in.
   const [opened, setOpened] = useState(false);
@@ -308,12 +315,39 @@ export function Transcript({
   });
 
   const pageOlder = () => {
-    if (!settled || !hasOlder || !loadOlder || loadingOlder) return;
+    if (!settled || !focused || !hasOlder || !loadOlder || paging.current) return;
+    paging.current = true;
+    dragged.current = false;
     setLoadingOlder(true);
+    setOlderFailed(false);
     loadOlder()
-      .catch(() => {})
-      .finally(() => setLoadingOlder(false));
+      .catch(() => setOlderFailed(true))
+      .finally(() => {
+        paging.current = false;
+        setLoadingOlder(false);
+      });
   };
+
+  // A short first page can fit without scrolling. Android then reports
+  // onStartReached only during layout, before the initial scroll settles.
+  // Include the control in the measured first row so anchoring still works.
+  const earlierLabel = t(olderFailed ? "sessions.transcript.retryEarlier" : "sessions.transcript.earlier");
+  const earlier = Platform.OS === "android" && hasOlder && loadOlder ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={earlierLabel}
+      accessibilityState={{ busy: loadingOlder, disabled: !settled || loadingOlder }}
+      disabled={!settled || loadingOlder}
+      onPress={pageOlder}
+      style={({ pressed }) => [styles.earlier, pressed && styles.pressed]}
+    >
+      {loadingOlder ? (
+        <ActivityIndicator color={colors.muted} />
+      ) : (
+        <Text style={{ color: colors.accent }}>{earlierLabel}</Text>
+      )}
+    </Pressable>
+  ) : null;
 
   const onRowLayout = (id: string, event: LayoutChangeEvent) => {
     const height = Math.round(event.nativeEvent.layout.height);
@@ -371,7 +405,7 @@ export function Transcript({
   };
 
   return (
-    <TranscriptOpened value={opened}>
+    <>
       {selectedError ? (
         <SessionErrorSheet
           message={selectedError.text}
@@ -400,12 +434,17 @@ export function Transcript({
           showsVerticalScrollIndicator={false}
           // The whole window the desktop sends, in one pass.
           initialNumToRender={25}
-          onStartReached={pageOlder}
+          onScrollBeginDrag={() => { dragged.current = true; }}
+          onStartReached={() => {
+            // One automatic page per gesture. A layout change or a retry
+            // must not fetch the rest of the transcript by itself.
+            if (Platform.OS !== "android" || dragged.current) pageOlder();
+          }}
           onStartReachedThreshold={1}
           // Keep the reader's place as earlier turns land above it.
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           ListHeaderComponent={
-            loadingOlder ? (
+            loadingOlder && Platform.OS !== "android" ? (
               <ActivityIndicator style={styles.older} color={colors.muted} />
             ) : null
           }
@@ -440,13 +479,17 @@ export function Transcript({
               motion={motion}
               slack={!agent && index >= anchorIndex ? slack : null}
               onLayout={(event) => onRowLayout(item.id, event)}
+              earlier={index === 0 ? earlier : null}
             >
-              <TranscriptTurn turn={item} agent={agent} onError={showError} />
+              {/* A prepended page is history, even when it mounts after open. */}
+              <TranscriptOpened value={opened && (Platform.OS !== "android" || index === turns.length - 1)}>
+                <TranscriptTurn turn={item} agent={agent} onError={showError} />
+              </TranscriptOpened>
             </HeldRow>
           )}
         />
       </Animated.View>
-    </TranscriptOpened>
+    </>
   );
 }
 
@@ -464,6 +507,7 @@ function HeldRow({
   motion,
   slack,
   onLayout,
+  earlier,
   children,
 }: {
   turn: Turn;
@@ -472,6 +516,7 @@ function HeldRow({
   motion: Omit<CollapseMotion, "slack">;
   slack: SharedValue<number> | null;
   onLayout: (event: LayoutChangeEvent) => void;
+  earlier: ReactNode;
   children: ReactNode;
 }) {
   // Held from the render new content lands in, so the hold is in place in the
@@ -499,6 +544,7 @@ function HeldRow({
           });
         }}
       >
+        {earlier}
         <CollapseMotionContext value={context}>{children}</CollapseMotionContext>
       </View>
     </View>
@@ -545,6 +591,14 @@ const styles = StyleSheet.create({
   fill: {
     flex: 1,
   },
+  earlier: {
+    minHeight: 48,
+    alignSelf: "center",
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  pressed: { opacity: 0.6 },
   older: {
     paddingVertical: 12,
   },

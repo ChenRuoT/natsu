@@ -7,6 +7,8 @@ export const sessionsZh: Record<keyof typeof sessions, string> = {
     "点按输入框中的模型，打开“账号”，然后选择其他账号以开始新的对话。",
   "sessions.sessionError.couldntContinueTitle": "无法继续",
 
+  "sessions.transcript.earlier": "加载更早的消息",
+  "sessions.transcript.retryEarlier": "重新加载更早的消息",
   "sessions.transcriptFormat.workedNamed": "{who} 已完成工作",
   "sessions.transcriptFormat.worked": "已完成工作",
   "sessions.transcriptFormat.workingNamed": "{who} 工作中…",
