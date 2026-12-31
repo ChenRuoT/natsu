@@ -14,6 +14,7 @@ import Storage from "expo-sqlite/kv-store";
 import { forgetCachedTurns } from "@/features/workspace/turnCache";
 import type {
   ApprovalPrompt,
+  ConversationProgress,
   Project,
   Mono,
   SessionSummary,
@@ -458,7 +459,7 @@ export function useConnection() {
   if (!value) throw new Error("ConnectionProvider is missing");
   return value;
 }
-export type Conversation = {
+export type Conversation = ConversationProgress & {
   id: string;
   messages: Message[];
   older?: boolean;

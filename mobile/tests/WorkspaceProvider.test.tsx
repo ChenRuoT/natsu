@@ -223,7 +223,7 @@ describe("starting mobile sessions", () => {
     render();
     await act(async () => { await workspace.startSession("project", "Hello"); });
     await act(async () => { render("session"); });
-    expect(link.command).toHaveBeenCalledWith("conversation.read", { conversationId: "session" });
+    expect(link.command).toHaveBeenCalledWith("conversation.read", { conversationId: "session", tail: 3 });
     expect(conversation.error).toBeNull();
     expect(conversation.turns[0].items[0]).toMatchObject({ type: "user", text: "Hello" });
 
@@ -356,6 +356,96 @@ describe("starting mobile sessions", () => {
     expect(link.command).not.toHaveBeenCalled();
     expect(link.openWatch).toHaveBeenCalledTimes(1);
     expect(conversation.sync).toBe("current");
+  });
+
+  it("matches an already streamed revision even if the catalog polls land out of order", async () => {
+    vi.useFakeTimers();
+    const session = (revision: number) => ({ id: "s", title: "Session", projectId: "project", updatedAt: 12, revision });
+    link.sessions = [session(5)];
+    await act(async () => { render("s"); });
+    await frame([{ ...snap(beforeTurn), revision: 5 }]);
+    await frame([{ ...snap(afterTurn), revision: 7 }]);
+    for (const revision of [6, 7]) {
+      link.sessions = [session(revision)];
+      await act(async () => { render("s"); });
+      expect(conversation.sync).toBe("current");
+      await advance(5_500);
+    }
+    expect(link.command).not.toHaveBeenCalled();
+    link.sessions = [session(8)];
+    link.command.mockResolvedValue({ messages: [], turns: [], revision: 8, busy: false });
+    await act(async () => { render("s"); });
+    expect(conversation.sync).toBe("checking");
+    await advance(1_000);
+    expect(conversation.turns).toEqual([]);
+    expect(link.command).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses a GPUI timestamp as an equality hint but checks a waiting transition at that timestamp", async () => {
+    vi.useFakeTimers();
+    const entry = { id: "s", projectId: "project", updatedAt: 400 };
+    link.sessions = [entry];
+    await act(async () => { render("s"); });
+    await frame([{ ...snap(afterTurn), updatedAt: 410 }]);
+    link.sessions = [{ ...entry, updatedAt: 410 }];
+    await act(async () => { render("s"); });
+    await advance(4_000);
+    expect(link.command).not.toHaveBeenCalled();
+    link.sessions = [{ ...entry, updatedAt: 410, waiting: "question" }];
+    link.command.mockResolvedValue({ messages: [], turns: [afterTurn], updatedAt: 410, busy: true });
+    await act(async () => { render("s"); });
+    await advance(910);
+    expect(link.command).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an older read and a restarted watch from rolling back the latest turn or its controls", async () => {
+    vi.useFakeTimers();
+    link.sessions = [{ id: "s", title: "Session", projectId: "project", updatedAt: 10, revision: 10 }];
+    const stale = { ...snap(beforeTurn), revision: 9, busy: true, runId: "previous" };
+    link.command.mockResolvedValueOnce({ messages: [], ...stale })
+      .mockResolvedValue({ messages: [], turns: [afterTurn], busy: false, runId: null, revision: 10 });
+    await act(async () => { render("s"); });
+    await frame([stale]);
+    await advance(2_100);
+    expect(conversation.turns).toEqual([]);
+    expect(conversation.sync).toBe("stale");
+    await advance(3_100);
+    expect(link.openWatch).toHaveBeenCalledTimes(2);
+    expect(conversation.sync).toBe("current");
+    await frame([stale]);
+    expect(conversation.turns).toEqual([afterTurn]);
+    expect(conversation.busy).toBe(false);
+    await advance(60_000);
+    expect(link.command).toHaveBeenCalledTimes(2);
+    await frame([{ ...snap(beforeTurn), revision: 11 }]);
+    expect(conversation.turns).toEqual([beforeTurn]);
+  });
+
+  it("keeps joined older pages when a compact read moves forward and drops them after a gap or reset", async () => {
+    vi.useFakeTimers();
+    const turn = (n: number) => ({ ...beforeTurn, id: "turn-" + n });
+    const initial = [turn(3), turn(4), turn(5)];
+    await act(async () => { render("s"); });
+    await frame([{ order: initial.map((t) => t.id), turns: initial, busy: false, older: true }]);
+    link.command.mockResolvedValueOnce({ turns: [turn(1), turn(2)], older: false });
+    await act(async () => { await conversation.loadOlder(); });
+    expect(conversation.turns.map((t) => t.id)).toEqual([1, 2, 3, 4, 5].map((n) => turn(n).id));
+    const repair = async (turns: Turn[], older: boolean) => {
+      link.command.mockResolvedValueOnce({ turns, messages: [], older, busy: false });
+      await act(async () => { conversation.retry(); });
+      await advance(5);
+    };
+    await repair([turn(4), turn(5), turn(6)], true);
+    expect(conversation.turns.map((t) => t.id)).toEqual([1, 2, 3, 4, 5, 6].map((n) => turn(n).id));
+    expect(conversation.hasOlder).toBe(false);
+    await repair([turn(9)], true);
+    expect(conversation.turns).toEqual([turn(9)]);
+    expect(conversation.hasOlder).toBe(true);
+    link.command.mockResolvedValueOnce({ turns: [turn(8)], older: true });
+    await act(async () => { await conversation.loadOlder(); });
+    await repair([], false);
+    expect(conversation.turns).toEqual([]);
+    expect(conversation.hasOlder).toBe(false);
   });
 
   it("coalesces catalog advances during a read and does not publish the superseded response", async () => {

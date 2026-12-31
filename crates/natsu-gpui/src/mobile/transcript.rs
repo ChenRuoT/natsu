@@ -154,6 +154,18 @@ pub(crate) fn turn_ids(source: &Source) -> Vec<String> {
 /// turns[range] as the phone's `Turn` objects.
 pub(crate) fn build(source: &Source, range: std::ops::Range<usize>) -> Vec<Value> {
     let turns = turns(source.rows, source.mono.is_some());
+    render_range(source, &turns, range)
+}
+
+/// Build a recent snapshot in one grouping pass without allocating IDs for
+/// the entire history. Older pages can still name any turn in this window.
+pub(crate) fn recent(source: &Source, tail: usize) -> (Vec<Value>, bool) {
+    let turns = turns(source.rows, source.mono.is_some());
+    let start = turns.len().saturating_sub(tail);
+    (render_range(source, &turns, start..turns.len()), start > 0)
+}
+
+fn render_range(source: &Source, turns: &[Turn], range: std::ops::Range<usize>) -> Vec<Value> {
     let end = range.end.min(turns.len());
     let start = range.start.min(end);
     (start..end)
@@ -193,13 +205,35 @@ pub(crate) fn build(source: &Source, range: std::ops::Range<usize>) -> Vec<Value
         .collect()
 }
 
-/// mobileMessages: the last 200 user and assistant messages.
+/// Walk backwards over complete message boundaries. A page can start with
+/// a continuation row, which is its first message just as in messages_in.
+fn recent_messages(rows: &[Row]) -> impl Iterator<Item = (usize, &[Row])> {
+    let mut end = rows.len();
+    (0..rows.len()).rev().filter_map(move |at| {
+        if at > 0 && !rows[at].first {
+            return None;
+        }
+        let message = &rows[at..end];
+        end = at;
+        matches!(rows[at].role.as_str(), "user" | "assistant").then_some((at, message))
+    })
+}
+
+/// Catalog refreshes only need the preview, never the preceding messages.
+pub(crate) fn last_message(rows: &[Row]) -> String {
+    recent_messages(rows)
+        .next()
+        .map(|(_, message)| joined(message))
+        .unwrap_or_default()
+}
+
+/// Legacy mobileMessages: the last 200 user and assistant messages.
 pub(crate) fn messages(rows: &[Row]) -> Vec<Value> {
-    let mut out: Vec<Value> = messages_in(rows, 0, rows.len())
-        .filter(|&(at, _)| matches!(rows[at].role.as_str(), "user" | "assistant"))
-        .map(|(at, end)| json!({"id": format!("r{at}"), "role": rows[at].role, "text": joined(&rows[at..end])}))
+    let mut out: Vec<Value> = recent_messages(rows)
+        .take(MAX_MESSAGES)
+        .map(|(at, message)| json!({"id": format!("r{at}"), "role": message[0].role, "text": joined(message)}))
         .collect();
-    out.drain(..out.len().saturating_sub(MAX_MESSAGES));
+    out.reverse();
     out
 }
 
@@ -1245,6 +1279,47 @@ mod tests {
                 json!({"id":"r1","role":"assistant","text":"Hello!"})
             ]
         );
+    }
+
+    #[test]
+    fn preview_joins_the_last_message_without_trailing_tools_or_notices() {
+        let mut part = row("assistant", " 🏔");
+        part.first = false;
+        let rows = [
+            row("user", "question"),
+            row("assistant", "Lake"),
+            part,
+            row("tool", "done"),
+            row("notice", "end"),
+        ];
+        assert_eq!(last_message(&rows), "Lake 🏔");
+        assert_eq!(last_message(&rows[2..]), " 🏔");
+        assert_eq!(last_message(&rows[3..]), "");
+        assert_eq!(last_message(&[]), "");
+        assert_eq!(
+            messages(&rows)[1],
+            json!({"id":"r1","role":"assistant","text":"Lake 🏔"})
+        );
+    }
+
+    #[test]
+    fn recent_preserves_window_ids_and_legacy_messages_are_chronological() {
+        let mut rows = Vec::new();
+        for n in 0..150 {
+            rows.push(row("user", &format!("ask {n}")));
+            rows.push(row("assistant", &format!("answer {n}")));
+        }
+        let messages = messages(&rows);
+        assert_eq!(messages.len(), MAX_MESSAGES);
+        assert_eq!(messages[0]["id"], "r100");
+        assert_eq!(messages[199]["text"], last_message(&rows));
+        let infos = HashMap::new();
+        let source = source(&rows, &infos, false);
+        let (latest, older) = recent(&source, 3);
+        assert!(older);
+        assert_eq!(latest, build(&source, 147..150));
+        assert_eq!(latest[0]["id"], "t294");
+        assert!(!recent(&source, 150).1);
     }
 
     #[test]
