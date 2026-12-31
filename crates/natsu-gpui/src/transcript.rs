@@ -732,6 +732,10 @@ pub(crate) struct TranscriptView {
     tool_parse_count: usize,
     /// Incremented on content edits, independent of scrolling and highlighting.
     pub(crate) text_revision: u64,
+    /// Monotonic generation incremented when loaded row indices shift or reset.
+    history_epoch: u64,
+    /// Bounded log of `(text_revision, affected_start)` for incremental search.
+    search_patch_log: VecDeque<(u64, usize)>,
     source_bytes: usize,
     attachment_images: HashMap<String, gpui::Entity<attachments::Photo>>,
     visuals: HashMap<usize, visuals::CachedVisual>,
@@ -978,6 +982,51 @@ impl TranscriptView {
     /// and response actions are.
     pub(crate) fn history_rows(&self) -> &[Row] {
         &self.source
+    }
+    /// Monotonic generation of the loaded history layout. Increments whenever
+    /// loaded row indices shift or reset (prepend, replace, suspend, restore, pager change).
+    pub(crate) fn history_epoch(&self) -> u64 {
+        self.history_epoch
+    }
+    pub(super) fn bump_history_epoch(&mut self) {
+        self.history_epoch = self.history_epoch.wrapping_add(1);
+        self.search_patch_log.clear();
+    }
+    /// Earliest loaded row index modified since `(since_epoch, since_revision)`,
+    /// aligned to a message boundary (`first == true`). Returns `None` when the
+    /// history epoch changed or the patch log overflowed, signaling a full rescan.
+    pub(crate) fn search_dirty_from(&self, since_epoch: u64, since_revision: u64) -> Option<usize> {
+        if since_epoch != self.history_epoch {
+            return None;
+        }
+        if since_revision == self.text_revision {
+            return Some(self.source.len());
+        }
+        let delta = usize::try_from(self.text_revision.wrapping_sub(since_revision)).ok()?;
+        if delta == 0 || delta > self.search_patch_log.len() {
+            return None;
+        }
+        let start_ix = self.search_patch_log.len() - delta;
+        if self.search_patch_log.get(start_ix)?.0 != since_revision.wrapping_add(1) {
+            return None;
+        }
+        if self.search_patch_log.back()?.0 != self.text_revision {
+            return None;
+        }
+        let mut dirty_from = self.source.len();
+        for &(_, affected_start) in self.search_patch_log.range(start_ix..) {
+            dirty_from = dirty_from.min(affected_start);
+        }
+        if dirty_from > self.source.len() {
+            return None;
+        }
+        if dirty_from > 0 && self.source.get(dirty_from).is_some_and(|row| !row.first) {
+            dirty_from = self.source[..dirty_from]
+                .iter()
+                .rposition(|row| row.first)
+                .unwrap_or(0);
+        }
+        Some(dirty_from)
     }
     /// Whether `history_rows` holds every turn, not only the newest pages.
     pub(crate) fn history_complete(&self) -> bool {
@@ -2661,6 +2710,8 @@ impl TranscriptView {
             #[cfg(test)]
             tool_parse_count: 0,
             text_revision: 0,
+            history_epoch: 0,
+            search_patch_log: VecDeque::new(),
             source_bytes: 0,
             attachment_images: HashMap::new(),
             visuals: HashMap::new(),
@@ -3168,6 +3219,20 @@ impl TranscriptView {
             }
             self.source_bytes = self.source_bytes.saturating_add(bytes);
         }
+        let affected_start = if start > 0 && (boundaries_changed || !self.source[start].first) {
+            self.source[..start]
+                .iter()
+                .rposition(|row| row.first)
+                .unwrap_or(0)
+        } else {
+            start
+        };
+        const SEARCH_PATCH_LOG_LIMIT: usize = 256;
+        if self.search_patch_log.len() >= SEARCH_PATCH_LOG_LIMIT {
+            self.search_patch_log.pop_front();
+        }
+        self.search_patch_log
+            .push_back((self.text_revision, affected_start));
         self.sync_source_tools_for_patch(
             start,
             start + patch_len,
