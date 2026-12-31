@@ -475,6 +475,98 @@ describe("starting mobile sessions", () => {
     expect(conversation.turns).toEqual([beforeTurn]);
   });
 
+  it("reopens a closed Android transcript from a small tail, without mounting all 43 retained rows", async () => {
+    const make = (n: number) => ({ ...beforeTurn, id: "t" + n });
+    const window = [make(41), make(42), make(43)];
+    await act(async () => { render("s"); });
+    await frame([{ order: window.map((t) => t.id), turns: window, busy: false, older: true }]);
+    for (const first of [21, 1]) {
+      link.command.mockResolvedValueOnce({ turns: Array.from({ length: 20 }, (_, i) => make(i + first)), older: first > 1 });
+      await act(async () => { await conversation.loadOlder(); });
+    }
+    expect(conversation.turns).toHaveLength(43);
+    expect(conversation.hasOlder).toBe(false);
+    // Putting the app away leaves the reader and its position intact.
+    await act(async () => { link.stateChange?.("background"); });
+    await act(async () => { link.stateChange?.("active"); });
+    expect(conversation.turns).toHaveLength(43);
+    await act(async () => { render(null); });
+    await act(async () => { render("s"); });
+    expect(conversation.turns).toEqual(window);
+    expect(conversation.hasOlder).toBe(true);
+    link.command.mockResolvedValueOnce({ turns: [make(40)], older: true });
+    await act(async () => { await conversation.loadOlder(); });
+    expect(link.command).toHaveBeenLastCalledWith("conversation.older", { conversationId: "s", before: "t41", limit: 20 });
+    expect(conversation.turns).toEqual([make(40), ...window]);
+  });
+
+  it("keeps the loaded window until the last mounted reader leaves, even under a child route", async () => {
+    function Parent() {
+      useConversationTurns("s");
+      return null;
+    }
+    const show = (parent: boolean, id: string) => root.render(
+      <WorkspaceProvider>{parent ? <Parent /> : null}<Probe id={id} /></WorkspaceProvider>,
+    );
+    await act(async () => { show(true, "s"); });
+    await frame([{ ...snap(afterTurn), older: true }]);
+    link.command.mockResolvedValueOnce({ turns: [beforeTurn], older: false });
+    await act(async () => { await conversation.loadOlder(); });
+    await act(async () => { show(true, "child"); });
+    await act(async () => { show(true, "s"); });
+    expect(conversation.turns).toEqual([beforeTurn, afterTurn]);
+    await act(async () => { show(false, "s"); });
+    expect(conversation.turns).toEqual([beforeTurn, afterTurn]);
+    await act(async () => { show(false, "child"); });
+    await act(async () => { show(false, "s"); });
+    expect(conversation.turns).toEqual([afterTurn]);
+    expect(conversation.hasOlder).toBe(true);
+  });
+
+  it("lets a reopened reader page immediately and ignores the earlier reader's late page", async () => {
+    await act(async () => { render("s"); });
+    await frame([{ ...snap(afterTurn), older: true }]);
+    const slow = deferred<object>();
+    link.command.mockReturnValueOnce(slow.promise);
+    let old!: Promise<void>;
+    act(() => { old = conversation.loadOlder(); });
+    await act(async () => { render(null); });
+    await act(async () => { render("s"); });
+    link.command.mockResolvedValueOnce({ turns: [beforeTurn], older: false });
+    await act(async () => { await conversation.loadOlder(); });
+    expect(conversation.turns).toEqual([beforeTurn, afterTurn]);
+    await act(async () => {
+      slow.resolve({ turns: [{ ...beforeTurn, id: "old-page" }], older: false });
+      await old;
+    });
+    expect(conversation.turns).toEqual([beforeTurn, afterTurn]);
+  });
+
+  it("keeps only three recent turns of a growing stream after the last transcript unmounts", async () => {
+    const turns = Array.from({ length: 8 }, (_, n) => ({ ...beforeTurn, id: "t" + n }));
+    await act(async () => { render("s"); });
+    await frame([{ turns, order: turns.map((t) => t.id), busy: false, older: false }]);
+    expect(conversation.turns).toHaveLength(8);
+    await act(async () => { render("other"); });
+    await act(async () => { render("s"); });
+    expect(conversation.turns).toEqual(turns.slice(-3));
+    expect(conversation.hasOlder).toBe(true);
+  });
+
+  it("evicts old inactive windows while keeping the most recent chats warm", async () => {
+    for (let n = 0; n < 13; n++) {
+      await act(async () => { render("s" + n); });
+      await frame([snap({ ...afterTurn, id: "turn" + n })]);
+    }
+    await act(async () => { render(null); });
+    // Simulate a device on which storage is unavailable.
+    link.readCache.mockResolvedValue(null);
+    await act(async () => { render("s1"); });
+    expect(conversation.turns[0]?.id).toBe("turn1");
+    await act(async () => { render("s0"); });
+    expect(conversation.turns).toEqual([]);
+  });
+
   it("keeps joined older pages when a compact read moves forward and drops them after a gap or reset", async () => {
     vi.useFakeTimers();
     const turn = (n: number) => ({ ...beforeTurn, id: "turn-" + n });
