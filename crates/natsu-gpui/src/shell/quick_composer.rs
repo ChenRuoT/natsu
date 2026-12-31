@@ -100,6 +100,8 @@ impl Shell {
                 let view = cx.new(|cx| {
                     crate::quick_composer::QuickComposer::new(projects, appearance, choice, cx)
                 });
+                let title = view.read(cx).window_title();
+                crate::window_title::sync_window_title(window, &title);
                 view.update(cx, |v, cx| v.focus(window, cx));
                 view
             },
@@ -231,6 +233,123 @@ mod tests {
                     AccessMode::Supervised
                 );
                 assert_eq!(shell.workspace.preferences.default_access, None);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn quick_composer_window_title_tracks_project_selection(cx: &mut TestAppContext) {
+        let (window, _, _) = super::super::tests::window(cx);
+        cx.update(|cx| cx.set_global(crate::settings::Preferences::default()));
+        let quick = window
+            .update(cx, |shell, window, cx| {
+                shell.workspace.project = "/tmp/demo-project".into();
+                shell.workspace.projects =
+                    vec!["/tmp/demo-project".into(), "/tmp/other-app".into()];
+                shell.show_quick_composer(window, cx);
+                shell.quick.window.expect("quick composer window opened")
+            })
+            .unwrap();
+        cx.run_until_parked();
+        quick
+            .update(cx, |_, window, _| {
+                assert_eq!(
+                    crate::window_title::synced_title(window).as_deref(),
+                    Some("Quick Composer — demo-project — Natsu")
+                );
+            })
+            .unwrap();
+        let mut next_choice = window
+            .update(cx, |shell, _, cx| shell.quick_choice(cx))
+            .unwrap();
+        next_choice.cwd = "/tmp/other-app".into();
+        quick
+            .update(cx, |view, _, cx| {
+                view.reopen(
+                    vec!["/tmp/other-app".into()],
+                    Default::default(),
+                    next_choice,
+                    cx,
+                );
+            })
+            .unwrap();
+        cx.run_until_parked();
+        quick
+            .update(cx, |_, window, _| {
+                assert_eq!(
+                    crate::window_title::synced_title(window).as_deref(),
+                    Some("Quick Composer — other-app — Natsu")
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn shell_window_title_tracks_view_priority_and_transitions(cx: &mut TestAppContext) {
+        let (window, _, _) = super::super::tests::window(cx);
+        cx.update(|cx| cx.set_global(crate::settings::Preferences::default()));
+        cx.run_until_parked();
+
+        // Active conversation + project
+        window
+            .update(cx, |shell, window, cx| {
+                let active_id = shell
+                    .workspace
+                    .active
+                    .map(|pane| shell.workspace.session_for_pane(pane))
+                    .expect("active session");
+                let chat = shell.sessions[&active_id].read(cx);
+                let chat_title = chat.display_title();
+                let project = crate::workspace::project_name(&chat.summary.cwd);
+                assert_eq!(
+                    crate::window_title::synced_title(window).as_deref(),
+                    Some(crate::window_title::format_title(&[&chat_title, &project]).as_str())
+                );
+                // Switch to AppView::Inbox
+                shell.active_app_view = Some(crate::workspace::AppView::Inbox);
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(
+                    crate::window_title::synced_title(window).as_deref(),
+                    Some("Inbox — Natsu")
+                );
+                // Open Settings (higher priority than AppView)
+                shell.open_settings(crate::settings::Section::Appearance, window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(
+                    crate::window_title::synced_title(window).as_deref(),
+                    Some("Appearance — Settings — Natsu")
+                );
+                // Switch Settings section
+                shell.select_settings(crate::settings::Section::General, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, window, cx| {
+                assert_eq!(
+                    crate::window_title::synced_title(window).as_deref(),
+                    Some("General — Settings — Natsu")
+                );
+                // Start Onboarding (highest priority)
+                shell.start_onboarding(window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |_, window, _| {
+                assert_eq!(
+                    crate::window_title::synced_title(window).as_deref(),
+                    Some("Appearance — Setup — Natsu")
+                );
             })
             .unwrap();
     }

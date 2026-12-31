@@ -305,6 +305,13 @@ impl Floating {
         }
     }
 }
+fn floating_window_title(mono_name: Option<&str>) -> String {
+    match mono_name.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => crate::window_title::format_title(&[name]),
+        None => crate::window_title::format_title(&[tr("Monos")]),
+    }
+}
+
 impl gpui::Render for Floating {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let shell = self.owner.read(cx).owner.clone();
@@ -323,6 +330,8 @@ impl gpui::Render for Floating {
         let chat = owner.chats.get(&self.selected).cloned();
         let roster = owner.roster.monos.clone();
         let mono = owner.roster.get(&self.selected).cloned();
+        let title = floating_window_title(mono.as_ref().map(|m| m.name.as_str()));
+        crate::window_title::sync_window_title(window, &title);
         let failure = owner.error.clone();
         let (state, busy) = chat.as_ref().map_or(("idle".to_owned(), false), |c| {
             let c = c.read(cx);
@@ -577,8 +586,14 @@ impl Monos {
             let result = cx.open_window(options, |window, cx| {
                 #[cfg(all(target_os = "macos", not(test)))]
                 crate::traffic_lights::floating_panel(window, true);
-                #[cfg(any(not(target_os = "macos"), test))]
-                let _ = window;
+                let initial_title = floating_window_title(
+                    window_owner
+                        .read(cx)
+                        .roster
+                        .get(&id)
+                        .map(|m| m.name.as_str()),
+                );
+                crate::window_title::sync_window_title(window, &initial_title);
                 cx.new(|cx| {
                     let observation = cx.observe(&window_owner, |_, _, cx| cx.notify());
                     Floating {
@@ -624,5 +639,21 @@ impl Monos {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod window_title_tests {
+    use super::floating_window_title;
+
+    #[test]
+    fn floating_window_title_uses_mono_name_or_falls_back_to_monos() {
+        assert_eq!(floating_window_title(Some("Nova")), "Nova — Natsu");
+        assert_eq!(
+            floating_window_title(Some("  Nova\nPrime  ")),
+            "Nova Prime — Natsu"
+        );
+        assert_eq!(floating_window_title(Some("   ")), "Monos — Natsu");
+        assert_eq!(floating_window_title(None), "Monos — Natsu");
     }
 }

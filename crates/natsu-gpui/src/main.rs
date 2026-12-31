@@ -110,6 +110,7 @@ mod visuals;
 #[cfg(test)]
 mod wheel_glide_tests;
 mod window_state;
+mod window_title;
 mod workspace;
 mod worktree_switcher;
 

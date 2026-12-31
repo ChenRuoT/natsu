@@ -116,14 +116,12 @@ impl Render for Detached {
         let Some((_, chat)) = self.tabs.iter().find(|(id, _)| *id == active) else {
             return div().into_any_element();
         };
-        let title = format!(
-            "{} — {} — Natsu",
-            chat.read(cx).display_title(),
-            project_name(&chat.read(cx).summary.cwd)
-        );
-        if window.window_title() != title {
-            window.set_window_title(&title);
-        }
+        let chat_ref = chat.read(cx);
+        let title = crate::window_title::format_title(&[
+            &chat_ref.display_title(),
+            &project_name(&chat_ref.summary.cwd),
+        ]);
+        crate::window_title::sync_window_title(window, &title);
         let controls = client_controls_width(window);
         let lead = if window.is_fullscreen() {
             NO_TRAFFIC_LIGHTS
