@@ -238,7 +238,7 @@ vi.mock("@/features/sessions/SessionScreen", () => ({
   ),
 }));
 vi.mock("@/features/sessions/SessionsPage", () => ({
-  SessionsPage: () => null,
+  SessionsPage: ({ active }: { active: boolean }) => <section data-list-active={String(active)} />,
 }));
 vi.mock("@/features/sessions/SessionToolbar", () => ({
   SessionTitle: () => null,
@@ -253,7 +253,7 @@ vi.mock("@/features/sessions/Transcript", () => ({
 }));
 vi.mock("@/features/workspace/ProjectPages", () => ({
   useProjectPages: () => ({ progress: { get: () => 0 }, view: desktop.page }),
-  ProjectPages: () => null,
+  ProjectPages: ({ sessions }: { sessions: ReactNode }) => <>{sessions}</>,
   ProjectSwitch: () => null,
 }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
@@ -465,6 +465,21 @@ describe("new session composer workspace", () => {
     act(() => root.render(<MonoScreen />));
     expect(container.querySelector("[data-usage-card]")?.textContent).toBe("mono:second:paused");
     expect(desktop.cardMounts).toBe(2);
+  });
+
+  it("refreshes Sessions on return from a pushed chat and suspends it while covered", () => {
+    const active = () => container.querySelector("[data-list-active]")!.getAttribute("data-list-active");
+    render();
+    expect(active()).toBe("false");
+    desktop.page = "sessions";
+    render();
+    expect(active()).toBe("true");
+    desktop.focused = false;
+    render();
+    expect(active()).toBe("false");
+    desktop.focused = true;
+    render();
+    expect(active()).toBe("true");
   });
 
   it("permits posture focus only for a visible chat composer", () => {
