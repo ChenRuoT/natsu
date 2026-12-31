@@ -2,7 +2,7 @@ import Storage from "expo-sqlite/kv-store";
 import type { Turn } from "./types";
 
 export const TAIL = 3;
-const MAX_CONVERSATIONS = 12;
+export const MAX_CONVERSATIONS = 12;
 const MAX_CHARS = 256 * 1024;
 
 function ids(raw: string | null): string[] {
