@@ -321,6 +321,60 @@ describe("starting mobile sessions", () => {
     expect(link.command).toHaveBeenCalledTimes(1);
   });
 
+  it("confirms the first live frame when an older Mono preview catches up without an extra read", async () => {
+    vi.useFakeTimers();
+    link.monos = [idle(1)];
+    await act(async () => { render("mono:a"); });
+    await frame([snap(afterTurn)]);
+    expect(conversation.sync).toBe("checking");
+    await advance(80);
+    link.monos = [idle(2)];
+    await act(async () => { render("mono:a"); });
+    expect(conversation.sync).toBe("current");
+    await advance(30_000);
+    expect(link.command).not.toHaveBeenCalled();
+    expect(link.openWatch).toHaveBeenCalledTimes(1);
+  });
+
+  it("reopens a failed watch even if the catalog agrees with its final frame during repair", async () => {
+    vi.useFakeTimers();
+    const repair = deferred<object>();
+    link.command.mockReturnValueOnce(repair.promise).mockResolvedValue({ messages: [], ...snap(afterTurn) });
+    link.monos = [idle(1)];
+    await act(async () => { render("mono:a"); });
+    link.nextUpdates.mockRejectedValueOnce(new Error("Watch ended"));
+    await frame([snap(beforeTurn)]);
+    expect(link.closeWatch).toHaveBeenCalledOnce();
+    link.monos = [{ ...idle(1), lastActiveAt: 2 }];
+    await act(async () => { render("mono:a"); });
+    expect(conversation.sync).toBe("checking");
+    await act(async () => { repair.resolve({ messages: [], ...snap(beforeTurn) }); });
+    await advance(5_000);
+    expect(link.openWatch).toHaveBeenCalledTimes(2);
+    await frame([snap(afterTurn)]);
+    expect(conversation.sync).toBe("current");
+    expect(conversation.turns).toEqual([afterTurn]);
+  });
+
+  it("replaces a closed watch once when a post-send snapshot wins the race with repair", async () => {
+    vi.useFakeTimers();
+    const slow = deferred<object>();
+    link.command.mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ messages: [], ...snap(afterTurn) });
+    await act(async () => { render("mono:a"); });
+    link.nextUpdates.mockRejectedValueOnce(new Error("Watch ended"));
+    await frame([snap(beforeTurn)]);
+    await act(async () => { await workspace.sendMessage("mono:a", "After"); });
+    await advance(1_100);
+    expect(link.openWatch).toHaveBeenCalledTimes(2);
+    expect(conversation.sync).toBe("current");
+    await act(async () => { slow.resolve({ messages: [], ...snap(beforeTurn) }); });
+    await advance(30_000);
+    expect(link.openWatch).toHaveBeenCalledTimes(2);
+    expect(conversation.turns).toEqual([afterTurn]);
+  });
+
   it("matches a Mono which already streamed the drawer preview and cancels a late recovery", async () => {
     vi.useFakeTimers();
     link.monos = [idle(1)];
