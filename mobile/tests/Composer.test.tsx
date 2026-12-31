@@ -397,7 +397,49 @@ it("keeps the field open while the desktop is away and holds the message until i
   expect(send).toHaveBeenCalledWith("Written on the train", []);
 });
 
-it("can't stop a turn while the desktop is away, but dictation still works", () => {
+it("uses a disabled Send instead of advertising iOS dictation on an idle Android composer", async () => {
+  render(true, { busy: false });
+  expect(button("Dictate")).toBeNull();
+  expect(button("Send").disabled).toBe(true);
+  type("  ");
+  expect(button("Send").disabled).toBe(true);
+  type("Hello");
+  expect(button("Send").disabled).toBe(false);
+  await act(async () => button("Send").click());
+  expect(button("Send").disabled).toBe(true);
+  act(() => button("Send").click());
+  expect(send).toHaveBeenCalledOnce();
+  expect(Alert.alert).not.toHaveBeenCalled();
+});
+
+it("guards Android Send turning into Stop on a double tap, without waiting for a slow receipt", async () => {
+  vi.useFakeTimers();
+  try {
+    render();
+    type("First");
+    let finish!: () => void;
+    send.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
+    await act(async () => button("Send").click());
+    expect(button("Stop").disabled).toBe(true);
+    act(() => button("Stop").click());
+    expect(stop).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(400));
+    expect(button("Stop").disabled).toBe(false);
+    act(() => button("Stop").click());
+    expect(stop).toHaveBeenCalledOnce();
+    type("Another draft");
+    expect(button("Stop")).toBeNull();
+    expect(button("Send").disabled).toBe(true);
+    await act(async () => finish());
+    expect(button("Send").disabled).toBe(false);
+    expect(send).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("can't stop a turn while the desktop is away, but iOS still offers dictation", () => {
+  runtime.os = "ios";
   runtime.offline = true;
   render();
   expect(button("Stop").disabled).toBe(true);

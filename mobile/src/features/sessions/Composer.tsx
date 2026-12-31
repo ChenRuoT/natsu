@@ -148,7 +148,14 @@ export function Composer({
   useEffect(() => watchClipboardImage(setClipboardImage), []);
   // Where dictated words go: the cursor, or the selection they replace.
   const selection = useRef({ start: 0, end: 0 });
-  const canSend = (text.trim().length > 0 || attachments.length > 0) && !sending;
+  const hasMessage = text.trim().length > 0 || attachments.length > 0;
+  const canSend = hasMessage && !sending;
+  // Android has no native transcriber. Leave Send in place while idle and
+  // while a second draft is waiting for the first send's receipt.
+  const showSend = canSend || (Platform.OS === "android" && (hasMessage || !busy || !onStop));
+  const [guardStop, setGuardStop] = useState(false);
+  const stopTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(stopTimer.current), []);
   // A draft, in words or files, keeps the card open.
   const hasText = text.length > 0 || attachments.length > 0;
   // A compact draft past the pill's one line, measured at the pill's width so
@@ -312,6 +319,13 @@ export function Composer({
     const files = original.attachments;
     if (blocked || offline || original.sending || (!message && !files.length)) return;
     const operation = channel.begin();
+    if (Platform.OS === "android") {
+      // A double tap on Send must not stop the very turn it just started.
+      // Keep Stop usable even if the receipt is delayed for many seconds.
+      clearTimeout(stopTimer.current);
+      setGuardStop(true);
+      stopTimer.current = setTimeout(() => setGuardStop(false), 350);
+    }
     channel.update({ sending: true, text: "", attachments: [] });
     morph(false);
     if (!compact) {
@@ -529,17 +543,17 @@ export function Composer({
         style={[styles.button, styles.trailing, undictated, blocked && styles.disabled]}
       >
         {/* A draft mid-turn sends; without one the button stops the turn. */}
-        {canSend ? (
+        {showSend ? (
           <RoundButton
             icon="send"
             label={t("sessions.composer.send")}
-            hint={offline ? t("sessions.composer.sendOfflineHint") : undefined}
+            hint={offline && canSend ? t("sessions.composer.sendOfflineHint") : undefined}
             onPress={() => void send()}
             primary
-            disabled={offline}
+            disabled={!canSend || offline}
           />
         ) : busy && onStop ? (
-          <RoundButton label={t("sessions.composer.stop")} onPress={() => { void onStop().catch(reason => Alert.alert(tNow("sessions.composer.couldNotStop"), String(reason))); }} primary disabled={offline}>
+          <RoundButton label={t("sessions.composer.stop")} onPress={() => { void onStop().catch(reason => Alert.alert(tNow("sessions.composer.couldNotStop"), String(reason))); }} primary disabled={offline || guardStop}>
             <View style={styles.stop} />
           </RoundButton>
         ) : (
