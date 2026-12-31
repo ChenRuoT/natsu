@@ -318,6 +318,7 @@ pub(crate) enum MenuTarget {
     SearchTab,
     AppTab(app_views::AppView),
     Session(i64),
+    GlobalPin(i64),
     Folder(String),
     /// The sidebar project header's menu.
     Header,
@@ -486,6 +487,21 @@ enum ResizeTarget {
         index: usize,
         span: f32,
     },
+}
+
+#[derive(Clone, PartialEq)]
+enum ShellSplitterTarget {
+    Resize(ResizeTarget),
+    Review(i64),
+}
+
+struct ActiveSplitterPopover {
+    id: &'static str,
+    label: SharedString,
+    orientation: crate::accessible_splitter::SplitterOrientation,
+    target: ShellSplitterTarget,
+    anchor: AnchorSlot,
+    focus: FocusHandle,
 }
 /// A pane split into the tree pushes in from its edge while its neighbours
 /// follow; a closed pane's neighbours grow back over its room.
@@ -719,6 +735,25 @@ pub(crate) struct Shell {
     project_rail_focus: FocusHandle,
     sidebar_focus: FocusHandle,
     main_focus: FocusHandle,
+    sidebar_resize_focus: FocusHandle,
+    sidebar_resize_anchor: AnchorSlot,
+    project_rail_resize_focus: FocusHandle,
+    project_rail_resize_anchor: AnchorSlot,
+    graph_sash_focus: FocusHandle,
+    graph_sash_anchor: AnchorSlot,
+    dock_sash_focus: FocusHandle,
+    dock_sash_anchor: AnchorSlot,
+    right_panel_resize_focus: FocusHandle,
+    right_panel_resize_anchor: AnchorSlot,
+    titlebar_right_panel_resize_focus: FocusHandle,
+    titlebar_right_panel_resize_anchor: AnchorSlot,
+    pane_sash_handles: std::cell::RefCell<HashMap<usize, (FocusHandle, AnchorSlot)>>,
+    review_sash_handles: std::cell::RefCell<HashMap<i64, (FocusHandle, AnchorSlot)>>,
+    global_pin_focus: std::cell::RefCell<HashMap<i64, FocusHandle>>,
+    title_tab_focus: std::cell::RefCell<HashMap<TitleTab, FocusHandle>>,
+    dock_tab_focus: std::cell::RefCell<HashMap<gpui::EntityId, FocusHandle>>,
+    active_splitter_popover: Option<ActiveSplitterPopover>,
+    splitter_dragged: bool,
     query: String,
     sidebar_hover: Option<&'static str>,
     tab_hover: Option<i64>,
@@ -1192,6 +1227,25 @@ impl Shell {
             project_rail_focus: cx.focus_handle(),
             sidebar_focus: cx.focus_handle(),
             main_focus: cx.focus_handle(),
+            sidebar_resize_focus: cx.focus_handle().tab_stop(true),
+            sidebar_resize_anchor: AnchorSlot::default(),
+            project_rail_resize_focus: cx.focus_handle().tab_stop(true),
+            project_rail_resize_anchor: AnchorSlot::default(),
+            graph_sash_focus: cx.focus_handle().tab_stop(true),
+            graph_sash_anchor: AnchorSlot::default(),
+            dock_sash_focus: cx.focus_handle().tab_stop(true),
+            dock_sash_anchor: AnchorSlot::default(),
+            right_panel_resize_focus: cx.focus_handle().tab_stop(true),
+            right_panel_resize_anchor: AnchorSlot::default(),
+            titlebar_right_panel_resize_focus: cx.focus_handle().tab_stop(true),
+            titlebar_right_panel_resize_anchor: AnchorSlot::default(),
+            pane_sash_handles: std::cell::RefCell::new(HashMap::new()),
+            review_sash_handles: std::cell::RefCell::new(HashMap::new()),
+            global_pin_focus: std::cell::RefCell::new(HashMap::new()),
+            title_tab_focus: std::cell::RefCell::new(HashMap::new()),
+            dock_tab_focus: std::cell::RefCell::new(HashMap::new()),
+            active_splitter_popover: None,
+            splitter_dragged: false,
             query: String::new(),
             sidebar_hover: None,
             tab_hover: None,
@@ -3012,68 +3066,130 @@ impl Shell {
                 let row = sash.dir == SplitDir::Right;
                 let g = sash.group;
                 let key = sash.path.iter().fold(sash.index, |k, ix| k * 31 + ix + 1);
-                div()
-                    .id(("pane-sash", key))
-                    .debug_selector(move || format!("pane-sash-{key}"))
-                    .group("resize-handle")
-                    .role(Role::Splitter)
-                    .aria_label(tr("Resize panes"))
-                    .absolute()
-                    .map(|d| {
-                        if row {
-                            d.left(gpui::relative(g.x + sash.boundary * g.w))
-                                .top(gpui::relative(g.y))
-                                .h(gpui::relative(g.h))
-                                .ml(px(-5.5))
-                                .w(px(12.))
-                                .cursor(CursorStyle::ResizeLeftRight)
-                        } else {
-                            d.top(gpui::relative(g.y + sash.boundary * g.h))
-                                .left(gpui::relative(g.x))
-                                .w(gpui::relative(g.w))
-                                .mt(px(-5.5))
-                                .h(px(12.))
-                                .cursor(CursorStyle::ResizeUpDown)
-                        }
-                    })
-                    .map(|d| {
-                        let drag = self
-                            .pane_sash
-                            .as_ref()
-                            .filter(|drag| drag.path == sash.path && drag.index == sash.index);
-                        let snapped = drag.is_some_and(|drag| drag.snapped);
-                        d.child(resize_border(row, drag.is_some()))
-                            .when(snapped, |d| d.child(sash_snap_line(row)))
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            // A double-click evens out the two panes.
-                            if event.click_count == 2 {
-                                this.pane_sash = None;
-                                if let Some(middle) = this
-                                    .workspace
-                                    .sash_snaps(tab, &sash.path, sash.index)
-                                    .first()
-                                {
-                                    this.workspace
-                                        .place_sash(tab, &sash.path, sash.index, *middle);
-                                    this.persist(cx);
-                                    cx.notify();
-                                }
-                                return;
+                let (focus, anchor) = self.pane_sash_handle(key, cx);
+                let span = self.pane_bounds.get().map_or(1., |bounds| {
+                    if row {
+                        (g.w * bounds.size.width.as_f32()).max(1.)
+                    } else {
+                        (g.h * bounds.size.height.as_f32()).max(1.)
+                    }
+                });
+                let target = ResizeTarget::Sash {
+                    tab,
+                    path: sash.path.clone(),
+                    index: sash.index,
+                    span,
+                };
+                let metrics = self
+                    .splitter_metrics(&ShellSplitterTarget::Resize(target.clone()), cx)
+                    .unwrap_or_else(|| {
+                        crate::accessible_splitter::SplitterMetrics::ratio(
+                            sash.boundary,
+                            0.1,
+                            0.9,
+                            0.5,
+                            false,
+                        )
+                    });
+                let orientation = if row {
+                    crate::accessible_splitter::SplitterOrientation::Vertical
+                } else {
+                    crate::accessible_splitter::SplitterOrientation::Horizontal
+                };
+                let entity = cx.entity();
+                let step_target = target.clone();
+                let click_target = target;
+                let click_focus = focus.clone();
+                let click_anchor = anchor.clone();
+                crate::accessible_splitter::AccessibleSplitter::new(
+                    ("pane-sash", key),
+                    tr("Resize panes"),
+                    orientation,
+                    metrics,
+                    &focus,
+                    &anchor,
+                    move |action, _, cx| {
+                        entity.update(cx, |this, cx| {
+                            this.step_resize(step_target.clone(), action, cx);
+                        });
+                    },
+                )
+                .into_div()
+                .debug_selector(move || format!("pane-sash-{key}"))
+                .absolute()
+                .map(|d| {
+                    if row {
+                        d.left(gpui::relative(g.x + sash.boundary * g.w))
+                            .top(gpui::relative(g.y))
+                            .h(gpui::relative(g.h))
+                            .ml(px(-5.5))
+                            .w(px(12.))
+                    } else {
+                        d.top(gpui::relative(g.y + sash.boundary * g.h))
+                            .left(gpui::relative(g.x))
+                            .w(gpui::relative(g.w))
+                            .mt(px(-5.5))
+                            .h(px(12.))
+                    }
+                })
+                .map(|d| {
+                    let drag = self
+                        .pane_sash
+                        .as_ref()
+                        .filter(|drag| drag.path == sash.path && drag.index == sash.index);
+                    let snapped = drag.is_some_and(|drag| drag.snapped);
+                    d.child(resize_border(row, drag.is_some()))
+                        .when(snapped, |d| d.child(sash_snap_line(row)))
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.splitter_dragged = false;
+                        // A double-click evens out the two panes.
+                        if event.click_count == 2 {
+                            this.pane_sash = None;
+                            this.active_splitter_popover = None;
+                            if let Some(middle) = this
+                                .workspace
+                                .sash_snaps(tab, &sash.path, sash.index)
+                                .first()
+                            {
+                                this.workspace
+                                    .place_sash(tab, &sash.path, sash.index, *middle);
+                                this.persist(cx);
+                                cx.notify();
                             }
-                            this.pane_sash = Some(SashDrag {
-                                tab,
-                                path: sash.path.clone(),
-                                index: sash.index,
-                                dir: sash.dir,
-                                group: g,
-                                snapped: false,
-                            });
-                        }),
-                    )
+                            return;
+                        }
+                        this.pane_sash = Some(SashDrag {
+                            tab,
+                            path: sash.path.clone(),
+                            index: sash.index,
+                            dir: sash.dir,
+                            group: g,
+                            snapped: false,
+                        });
+                    }),
+                )
+                .on_click(cx.listener(
+                    move |this, event: &gpui::ClickEvent, window, cx| {
+                        if event.click_count() == 1 && !std::mem::take(&mut this.splitter_dragged) {
+                            this.toggle_splitter_popover(
+                                ActiveSplitterPopover {
+                                    id: "pane-sash-popover",
+                                    label: tr("Resize panes").into(),
+                                    orientation,
+                                    target: ShellSplitterTarget::Resize(click_target.clone()),
+                                    anchor: click_anchor.clone(),
+                                    focus: click_focus.clone(),
+                                },
+                                window,
+                                cx,
+                            );
+                        }
+                    },
+                ))
             }))
             .into_any_element()
     }
@@ -3300,29 +3416,76 @@ impl Shell {
                     }),
             )
             .when(!chat_hidden && !sliding_now, |d| {
+                let (focus, anchor) = self.review_sash_handle(id, cx);
+                let metrics = crate::accessible_splitter::SplitterMetrics::ratio(
+                    ratio, 0.15, 0.85, 0.5, true,
+                );
+                let entity = cx.entity();
+                let click_focus = focus.clone();
+                let click_anchor = anchor.clone();
                 d.child(
-                    div()
-                        .id(("review-sash", id as usize))
-                        .group("resize-handle")
-                        .role(Role::Splitter)
-                        .aria_label(tr("Resize panes"))
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left(gpui::relative(1. - ratio))
-                        .ml(px(-5.5))
-                        .w(px(12.))
-                        .cursor(CursorStyle::ResizeLeftRight)
-                        .child(resize_border(true, dragging))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _, window, cx| {
+                    crate::accessible_splitter::AccessibleSplitter::new(
+                        ("review-sash", id as usize),
+                        tr("Resize panes"),
+                        crate::accessible_splitter::SplitterOrientation::Vertical,
+                        metrics,
+                        &focus,
+                        &anchor,
+                        move |action, _, cx| {
+                            entity.update(cx, |this, cx| {
+                                this.step_review_ratio(id, action, cx);
+                            });
+                        },
+                    )
+                    .into_div()
+                    .debug_selector(move || format!("review-sash-{id}"))
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(gpui::relative(1. - ratio))
+                    .ml(px(-5.5))
+                    .w(px(12.))
+                    .child(resize_border(true, dragging))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            this.splitter_dragged = false;
+                            if event.click_count == 2 {
+                                this.active_splitter_popover = None;
+                                this.step_review_ratio(
+                                    id,
+                                    crate::accessible_splitter::SplitterAction::Reset,
+                                    cx,
+                                );
+                            } else {
                                 this.focus_pane(id, window, cx);
                                 this.review_drag = true;
-                                cx.stop_propagation();
-                                cx.notify();
-                            }),
-                        ),
+                            }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+                    .on_click(cx.listener(
+                        move |this, event: &gpui::ClickEvent, window, cx| {
+                            if event.click_count() == 1
+                                && !std::mem::take(&mut this.splitter_dragged)
+                            {
+                                this.toggle_splitter_popover(
+                                ActiveSplitterPopover {
+                                    id: "review-sash-popover",
+                                    label: tr("Resize panes").into(),
+                                    orientation:
+                                        crate::accessible_splitter::SplitterOrientation::Vertical,
+                                    target: ShellSplitterTarget::Review(id),
+                                    anchor: click_anchor.clone(),
+                                    focus: click_focus.clone(),
+                                },
+                                window,
+                                cx,
+                            );
+                            }
+                        },
+                    )),
                 )
             })
             .into_any_element()
@@ -3346,6 +3509,8 @@ impl Shell {
         };
         let width = bounds.size.width.as_f32().max(1.);
         let ratio = (1. - (event.position.x - bounds.left()).as_f32() / width).clamp(0.15, 0.85);
+        self.splitter_dragged = true;
+        self.active_splitter_popover = None;
         review.update(cx, |r, cx| {
             r.state.ratio = ratio;
             cx.notify();
@@ -3845,46 +4010,95 @@ impl Shell {
                         .map(|t| t.clone().cached(StyleRefinement::default().size_full())),
                 ),
             );
-        let sash = div()
-            .id("terminal-dock-sash")
-            .debug_selector(|| "terminal-dock-sash".into())
-            .group("resize-handle")
-            .role(Role::Splitter)
-            .aria_label(tr("Resize terminal"))
-            .absolute()
-            .child(resize_border(!vertical, self.dock_resize.is_some()))
-            .map(|d| match dock.side {
-                DockSide::Bottom => d.bottom(px(track - 3.5)).left_0().right_0().h(px(6.)),
-                DockSide::Top => d.top(px(track - 3.5)).left_0().right_0().h(px(6.)),
-                DockSide::Left => d.left(px(track - 3.5)).top_0().bottom_0().w(px(6.)),
-                DockSide::Right => d.right(px(track - 3.5)).top_0().bottom_0().w(px(6.)),
-            })
-            .cursor(if vertical {
-                CursorStyle::ResizeUpDown
-            } else {
-                CursorStyle::ResizeLeftRight
-            })
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    // A double click restores the side's default size.
-                    if event.click_count == 2 {
-                        if let Some(dock) = this.workspace.docks.get_mut(&this.workspace.project) {
-                            dock.size = dock.side.default_size();
-                        }
-                        this.persist(cx);
-                        cx.notify();
-                        return;
-                    }
-                    let at = if vertical {
-                        event.position.y.as_f32()
-                    } else {
-                        event.position.x.as_f32()
-                    };
-                    this.dock_resize = Some((at, size));
-                }),
-            );
+        let dock_target = ResizeTarget::Dock(project.clone());
+        let dock_orientation = if vertical {
+            crate::accessible_splitter::SplitterOrientation::Horizontal
+        } else {
+            crate::accessible_splitter::SplitterOrientation::Vertical
+        };
+        let dock_metrics = self
+            .splitter_metrics(&ShellSplitterTarget::Resize(dock_target.clone()), cx)
+            .unwrap_or_else(|| {
+                let (min, max) = dock.side.limits(self.viewport());
+                crate::accessible_splitter::SplitterMetrics::pixels(
+                    size,
+                    min,
+                    max,
+                    dock.side.default_size(),
+                    matches!(dock.side, DockSide::Bottom | DockSide::Right),
+                )
+            });
+        let dock_entity = cx.entity();
+        let dock_step_target = dock_target.clone();
+        let sash = crate::accessible_splitter::AccessibleSplitter::new(
+            "terminal-dock-sash",
+            tr("Resize terminal"),
+            dock_orientation,
+            dock_metrics,
+            &self.dock_sash_focus,
+            &self.dock_sash_anchor,
+            move |action, _, cx| {
+                dock_entity.update(cx, |this, cx| {
+                    this.step_resize(dock_step_target.clone(), action, cx);
+                });
+            },
+        )
+        .into_div()
+        .debug_selector(|| "terminal-dock-sash".into())
+        .absolute()
+        .child(resize_border(!vertical, self.dock_resize.is_some()))
+        .map(|d| match dock.side {
+            DockSide::Bottom => d.bottom(px(track - 3.5)).left_0().right_0().h(px(6.)),
+            DockSide::Top => d.top(px(track - 3.5)).left_0().right_0().h(px(6.)),
+            DockSide::Left => d.left(px(track - 3.5)).top_0().bottom_0().w(px(6.)),
+            DockSide::Right => d.right(px(track - 3.5)).top_0().bottom_0().w(px(6.)),
+        })
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.splitter_dragged = false;
+                // A double click restores the side's default size.
+                if event.click_count == 2 {
+                    this.active_splitter_popover = None;
+                    let target = ResizeTarget::Dock(this.workspace.project.clone());
+                    this.step_resize(
+                        target,
+                        crate::accessible_splitter::SplitterAction::Reset,
+                        cx,
+                    );
+                    return;
+                }
+                let at = if vertical {
+                    event.position.y.as_f32()
+                } else {
+                    event.position.x.as_f32()
+                };
+                this.dock_resize = Some((at, size));
+            }),
+        )
+        .on_click(
+            cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                if event.click_count() == 1 && !std::mem::take(&mut this.splitter_dragged) {
+                    let focus = this.dock_sash_focus.clone();
+                    let anchor = this.dock_sash_anchor.clone();
+                    this.toggle_splitter_popover(
+                        ActiveSplitterPopover {
+                            id: "terminal-dock-sash-popover",
+                            label: tr("Resize terminal").into(),
+                            orientation: dock_orientation,
+                            target: ShellSplitterTarget::Resize(ResizeTarget::Dock(
+                                this.workspace.project.clone(),
+                            )),
+                            anchor,
+                            focus,
+                        },
+                        window,
+                        cx,
+                    );
+                }
+            }),
+        );
         let frame = div()
             .id("terminal-dock")
             .debug_selector(|| "terminal-dock".into())
@@ -4501,7 +4715,7 @@ impl Shell {
     }
     /// Follows the pointer to `value`, stopping at the target's limits.
     fn drag_resize(&mut self, target: ResizeTarget, value: f32, cx: &mut Context<Self>) {
-        let Some((_, min, max, _)) = self.resize_extent(&target, cx) else {
+        let Some((current, min, max, _)) = self.resize_extent(&target, cx) else {
             return;
         };
         let clamped = value.clamp(min, max);
@@ -4510,8 +4724,227 @@ impl Shell {
         } else {
             clamped.round()
         };
+        if (to - current).abs() > 1e-3 {
+            self.splitter_dragged = true;
+            self.active_splitter_popover = None;
+        }
         self.set_resize(&target, to);
         cx.notify();
+    }
+
+    fn pane_sash_handle(&self, key: usize, cx: &App) -> (FocusHandle, AnchorSlot) {
+        self.pane_sash_handles
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| (cx.focus_handle().tab_stop(true), AnchorSlot::default()))
+            .clone()
+    }
+
+    fn review_sash_handle(&self, id: i64, cx: &App) -> (FocusHandle, AnchorSlot) {
+        self.review_sash_handles
+            .borrow_mut()
+            .entry(id)
+            .or_insert_with(|| (cx.focus_handle().tab_stop(true), AnchorSlot::default()))
+            .clone()
+    }
+
+    fn global_pin_focus_handle(&self, id: i64, cx: &App) -> FocusHandle {
+        self.global_pin_focus
+            .borrow_mut()
+            .entry(id)
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+
+    fn title_tab_focus_handle(&self, tab: &TitleTab, cx: &App) -> FocusHandle {
+        self.title_tab_focus
+            .borrow_mut()
+            .entry(tab.clone())
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+
+    fn dock_tab_focus_handle(&self, id: gpui::EntityId, cx: &App) -> FocusHandle {
+        self.dock_tab_focus
+            .borrow_mut()
+            .entry(id)
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+
+    fn resize_default(&self, target: &ResizeTarget) -> Option<f32> {
+        Some(match target {
+            ResizeTarget::Projects => 220.,
+            ResizeTarget::Sidebar => 260.,
+            ResizeTarget::RightPanel => crate::right_panel::WIDTH_DEFAULT,
+            ResizeTarget::Graph => crate::history::GRAPH_DEFAULT,
+            ResizeTarget::Dock(project) => self.workspace.docks.get(project)?.side.default_size(),
+            ResizeTarget::Sash {
+                tab, path, index, ..
+            } => self
+                .workspace
+                .sash_snaps(*tab, path, *index)
+                .first()
+                .copied()
+                .unwrap_or(0.5),
+        })
+    }
+
+    fn splitter_metrics(
+        &self,
+        target: &ShellSplitterTarget,
+        cx: &App,
+    ) -> Option<crate::accessible_splitter::SplitterMetrics> {
+        match target {
+            ShellSplitterTarget::Resize(target) => {
+                let (value, min, max, _) = self.resize_extent(target, cx)?;
+                let default = self.resize_default(target)?;
+                let invert_axis = match target {
+                    ResizeTarget::RightPanel | ResizeTarget::Graph => true,
+                    ResizeTarget::Dock(project) => self
+                        .workspace
+                        .docks
+                        .get(project)
+                        .is_some_and(|d| matches!(d.side, DockSide::Bottom | DockSide::Right)),
+                    _ => false,
+                };
+                if matches!(target, ResizeTarget::Sash { .. }) {
+                    Some(crate::accessible_splitter::SplitterMetrics::ratio(
+                        value,
+                        min,
+                        max,
+                        default,
+                        invert_axis,
+                    ))
+                } else {
+                    Some(crate::accessible_splitter::SplitterMetrics::pixels(
+                        value,
+                        min,
+                        max,
+                        default,
+                        invert_axis,
+                    ))
+                }
+            }
+            ShellSplitterTarget::Review(session_id) => {
+                let review = self.reviews.get(session_id)?;
+                Some(crate::accessible_splitter::SplitterMetrics::ratio(
+                    review.read(cx).state.ratio,
+                    0.15,
+                    0.85,
+                    0.5,
+                    true,
+                ))
+            }
+        }
+    }
+
+    /// Shared step/reset resize path used by keyboard, AccessKit, double-click,
+    /// and single-pointer step controls across all `ResizeTarget` variants.
+    fn step_resize(
+        &mut self,
+        target: ResizeTarget,
+        action: crate::accessible_splitter::SplitterAction,
+        cx: &mut Context<Self>,
+    ) -> Option<f32> {
+        let metrics = self.splitter_metrics(&ShellSplitterTarget::Resize(target.clone()), cx)?;
+        let round = !matches!(target, ResizeTarget::Sash { .. });
+        let next = crate::accessible_splitter::apply_splitter_action(metrics, action, round);
+        self.set_resize(&target, next);
+        match target {
+            ResizeTarget::Projects => {
+                self.fit_sidebar(cx);
+                self.invalidate_chrome(cx);
+            }
+            ResizeTarget::Sidebar => {
+                self.invalidate_chrome(cx);
+            }
+            ResizeTarget::Graph => {
+                self.sidebar_frame.update(cx, |_, cx| cx.notify());
+            }
+            _ => {}
+        }
+        self.persist(cx);
+        cx.notify();
+        Some(next)
+    }
+
+    fn step_review_ratio(
+        &mut self,
+        session_id: i64,
+        action: crate::accessible_splitter::SplitterAction,
+        cx: &mut Context<Self>,
+    ) -> Option<f32> {
+        let review = self.reviews.get(&session_id).cloned()?;
+        let metrics = self.splitter_metrics(&ShellSplitterTarget::Review(session_id), cx)?;
+        let next = crate::accessible_splitter::apply_splitter_action(metrics, action, false);
+        review.update(cx, |r, cx| {
+            r.state.ratio = next;
+            cx.emit(crate::review::ReviewEvent::Changed);
+            cx.notify();
+        });
+        self.persist(cx);
+        cx.notify();
+        Some(next)
+    }
+
+    fn step_splitter(
+        &mut self,
+        target: ShellSplitterTarget,
+        action: crate::accessible_splitter::SplitterAction,
+        cx: &mut Context<Self>,
+    ) -> Option<f32> {
+        match target {
+            ShellSplitterTarget::Resize(target) => self.step_resize(target, action, cx),
+            ShellSplitterTarget::Review(id) => self.step_review_ratio(id, action, cx),
+        }
+    }
+
+    fn toggle_splitter_popover(
+        &mut self,
+        popover: ActiveSplitterPopover,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let same = self
+            .active_splitter_popover
+            .as_ref()
+            .is_some_and(|open| open.id == popover.id && open.target == popover.target);
+        if same {
+            self.active_splitter_popover = None;
+        } else {
+            let focus = popover.focus.clone();
+            self.active_splitter_popover = Some(popover);
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    fn splitter_popover_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let open = self.active_splitter_popover.as_ref()?;
+        let metrics = self.splitter_metrics(&open.target, cx)?;
+        let target = open.target.clone();
+        let step_entity = cx.entity();
+        let dismiss_entity = cx.entity();
+        Some(crate::accessible_splitter::splitter_step_popover(
+            open.id,
+            open.label.clone(),
+            open.orientation,
+            metrics,
+            open.anchor.clone(),
+            open.focus.clone(),
+            move |action, _, cx| {
+                step_entity.update(cx, |this, cx| {
+                    this.step_splitter(target.clone(), action, cx);
+                });
+            },
+            move |_, cx| {
+                dismiss_entity.update(cx, |this, cx| {
+                    this.active_splitter_popover = None;
+                    cx.notify();
+                });
+            },
+        ))
     }
     /// Ends every resize in progress.
     fn release_resizes(&mut self, cx: &mut Context<Self>) -> bool {
@@ -5486,36 +5919,91 @@ impl Shell {
         id: &'static str,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        div()
-            .id(id)
-            .debug_selector(move || id.into())
-            .group("resize-handle")
-            .role(Role::Splitter)
-            .aria_label(tr("Resize right sidebar"))
-            .w(px(6.))
-            .cursor(CursorStyle::ResizeLeftRight)
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if this.right_resize_hovered != *hovered {
-                    this.right_resize_hovered = *hovered;
-                    cx.notify();
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    this.right_resize = Some((event.position.x, this.right_panel_width()));
-                    cx.stop_propagation();
-                    cx.notify();
-                }),
+        let titlebar = id == "titlebar-right-panel-resize";
+        let (focus, anchor, popover_id) = if titlebar {
+            (
+                &self.titlebar_right_panel_resize_focus,
+                &self.titlebar_right_panel_resize_anchor,
+                "titlebar-right-panel-resize-popover",
             )
-            .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
+        } else {
+            (
+                &self.right_panel_resize_focus,
+                &self.right_panel_resize_anchor,
+                "right-panel-resize-popover",
+            )
+        };
+        let metrics = self
+            .splitter_metrics(&ShellSplitterTarget::Resize(ResizeTarget::RightPanel), cx)
+            .unwrap_or_else(|| {
+                crate::accessible_splitter::SplitterMetrics::pixels(
+                    self.right_panel_width(),
+                    self.right_panel_min,
+                    crate::right_panel::WIDTH_MAX,
+                    crate::right_panel::WIDTH_DEFAULT,
+                    true,
+                )
+            });
+        let entity = cx.entity();
+        let click_focus = focus.clone();
+        let click_anchor = anchor.clone();
+        crate::accessible_splitter::AccessibleSplitter::new(
+            id,
+            tr("Resize right sidebar"),
+            crate::accessible_splitter::SplitterOrientation::Vertical,
+            metrics,
+            focus,
+            anchor,
+            move |action, _, cx| {
+                entity.update(cx, |this, cx| {
+                    this.step_resize(ResizeTarget::RightPanel, action, cx);
+                });
+            },
+        )
+        .into_div()
+        .debug_selector(move || id.into())
+        .w(px(6.))
+        .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+            if this.right_resize_hovered != *hovered {
+                this.right_resize_hovered = *hovered;
+                cx.notify();
+            }
+        }))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                this.splitter_dragged = false;
+                this.right_resize = Some((event.position.x, this.right_panel_width()));
+                cx.stop_propagation();
+                cx.notify();
+            }),
+        )
+        .on_click(
+            cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                 if event.click_count() == 2 {
                     this.right_resize = None;
-                    this.workspace.right_panel_width = crate::right_panel::WIDTH_DEFAULT;
-                    this.persist(cx);
-                    cx.notify();
+                    this.active_splitter_popover = None;
+                    this.step_resize(
+                        ResizeTarget::RightPanel,
+                        crate::accessible_splitter::SplitterAction::Reset,
+                        cx,
+                    );
+                } else if event.click_count() == 1 && !std::mem::take(&mut this.splitter_dragged) {
+                    this.toggle_splitter_popover(
+                        ActiveSplitterPopover {
+                            id: popover_id,
+                            label: tr("Resize right sidebar").into(),
+                            orientation: crate::accessible_splitter::SplitterOrientation::Vertical,
+                            target: ShellSplitterTarget::Resize(ResizeTarget::RightPanel),
+                            anchor: click_anchor.clone(),
+                            focus: click_focus.clone(),
+                        },
+                        window,
+                        cx,
+                    );
                 }
-            }))
+            }),
+        )
     }
     /// Mono detail layers occlude the shell's ordinary mouse handlers. An
     /// active resize must keep receiving moves and release over those layers.
@@ -6095,6 +6583,8 @@ impl Shell {
                 let count = tabs.len();
                 let closable = tab.session().is_none_or(|id| self.tab_can_close(id, cx));
                 let pinned = self.tab_pinned(&tab);
+                let strip = self.strip_tabs(cx);
+                let strip_ix = strip.iter().position(|entry| *entry == tab);
                 let mut items = vec![
                     MenuAction::new(
                         if pinned { "unpin" } else { "pin" },
@@ -6105,6 +6595,15 @@ impl Shell {
                         },
                     )
                     .into(),
+                ];
+                if let Some(strip_ix) = strip_ix {
+                    items.push(MenuItem::Separator);
+                    items.extend(crate::reorderable::reorder_menu_items(
+                        strip_ix,
+                        strip.len(),
+                    ));
+                }
+                items.extend([
                     MenuItem::Separator,
                     MenuAction::new("close", tr("Close Tab"))
                         .shortcut(format!("{MOD}W"))
@@ -6128,7 +6627,7 @@ impl Shell {
                         })
                         .disabled(count < 2 && !closable)
                         .into(),
-                ];
+                ]);
                 // Closing a tab keeps its session; archive also hides it from
                 // the active history while preserving everything on disk.
                 if let Some(id) = tab.session().filter(|id| {
@@ -6173,12 +6672,28 @@ impl Shell {
                     MenuStyle::Explorer,
                 )
             }
-            MenuTarget::Session(id) => (
-                tr_fmt("Session actions for {title}", &[("title", &title(id))]).into(),
-                self.session_menu_items(*id, cx),
-                228.,
-                MenuStyle::Explorer,
-            ),
+            MenuTarget::Session(id) => {
+                let mut items = self.session_menu_items(*id, cx);
+                let pins = self.global_pin_ids(cx);
+                if let Some(pin_ix) = pins.iter().position(|pin| pin == id) {
+                    items.push(MenuItem::Separator);
+                    items.extend(crate::reorderable::reorder_menu_items(pin_ix, pins.len()));
+                }
+                (
+                    tr_fmt("Session actions for {title}", &[("title", &title(id))]).into(),
+                    items,
+                    228.,
+                    MenuStyle::Explorer,
+                )
+            }
+            MenuTarget::GlobalPin(id) => {
+                let pins = self.global_pin_ids(cx);
+                let pin_ix = pins.iter().position(|pin| pin == id).unwrap_or(0);
+                let mut items = crate::reorderable::reorder_menu_items(pin_ix, pins.len());
+                items.push(MenuItem::Separator);
+                items.push(MenuAction::new("unpin", tr("Unpin")).into());
+                (tr("Pin actions").into(), items, 200., MenuStyle::Explorer)
+            }
             MenuTarget::Folder(folder) => (
                 tr("Folder actions").into(),
                 self.folder_menu_items(folder, events, cx),
@@ -6577,7 +7092,27 @@ impl Shell {
             MenuTarget::AppTab(view) => {
                 self.run_title_tab_menu(TitleTab::App(view), action, window, cx)
             }
-            MenuTarget::Session(id) => self.run_session_menu(id, action, window, cx),
+            MenuTarget::Session(id) => {
+                if let Some(reorder) = crate::reorderable::reorder_action_from_menu_id(action) {
+                    if self.reorder_pin_action(id, reorder, cx) {
+                        let focus = self.global_pin_focus_handle(id, cx);
+                        window.focus(&focus, cx);
+                    }
+                } else {
+                    self.run_session_menu(id, action, window, cx);
+                }
+            }
+            MenuTarget::GlobalPin(id) => {
+                if let Some(reorder) = crate::reorderable::reorder_action_from_menu_id(action) {
+                    if self.reorder_pin_action(id, reorder, cx) {
+                        let focus = self.global_pin_focus_handle(id, cx);
+                        window.focus(&focus, cx);
+                    }
+                } else if action == "unpin" {
+                    self.selected_sessions.clear();
+                    self.run_session_menu(id, "pin", window, cx);
+                }
+            }
             MenuTarget::Folder(folder) => self.run_folder_menu(folder, action, window, cx),
             MenuTarget::ProjectRailAdd => match action {
                 "open-project" => self.open_project(cx),
@@ -8973,11 +9508,15 @@ impl Shell {
                     .into_iter()
                     .filter(|pane| self.session_summaries.contains_key(pane))
                     .any(|pane| self.session_metadata(pane, cx).has_saved_draft());
-                let tab = self
-                    .session_title_tab(
+                let tab_key = TitleTab::Session(id);
+                let focus = self.title_tab_focus_handle(&tab_key, cx);
+                let reorder_entity = cx.entity();
+                let reorder_key = tab_key.clone();
+                let tab = crate::reorderable::configure_reorderable_item(
+                    self.session_title_tab(
                         SessionTabStyle {
                             id,
-                            width: tab_width(&TitleTab::Session(id)),
+                            width: tab_width(&tab_key),
                             active,
                             hovered,
                             close,
@@ -8989,66 +9528,76 @@ impl Shell {
                             cx.stop_propagation();
                             this.close(id, window, cx);
                         }),
-                    )
-                    .left(shifts[ix])
-                    .map(|d| {
-                        let bar = || {
-                            div()
-                                .absolute()
-                                .top(px(9.))
-                                .h(px(22.))
-                                .w(px(2.))
-                                .rounded_full()
-                                .bg(accent_color())
-                        };
-                        d.when(insert == Some(ix), |d| d.child(bar().left(px(-2.))))
-                            .when(insert == Some(count) && ix + 1 == count, |d| {
-                                d.child(bar().right(px(-2.)))
-                            })
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event, _, cx| {
-                            this.start_tab_drag(TitleTab::Session(id), event, cx)
-                        }),
-                    )
-                    .on_hover(cx.listener(move |this, hovered, _, cx| {
-                        if *hovered {
-                            this.tab_hover = Some(id);
-                        } else if this.tab_hover == Some(id) {
-                            this.tab_hover = None;
+                    ),
+                    crate::reorderable::ReorderAxis::Horizontal,
+                    ix,
+                    count,
+                    &focus,
+                    move |action, _, cx| {
+                        reorder_entity.update(cx, |this, cx| {
+                            this.reorder_title_tab_action(&reorder_key, action, cx);
+                        });
+                    },
+                )
+                .left(shifts[ix])
+                .map(|d| {
+                    let bar = || {
+                        div()
+                            .absolute()
+                            .top(px(9.))
+                            .h(px(22.))
+                            .w(px(2.))
+                            .rounded_full()
+                            .bg(accent_color())
+                    };
+                    d.when(insert == Some(ix), |d| d.child(bar().left(px(-2.))))
+                        .when(insert == Some(count) && ix + 1 == count, |d| {
+                            d.child(bar().right(px(-2.)))
+                        })
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event, _, cx| {
+                        this.start_tab_drag(TitleTab::Session(id), event, cx)
+                    }),
+                )
+                .on_hover(cx.listener(move |this, hovered, _, cx| {
+                    if *hovered {
+                        this.tab_hover = Some(id);
+                    } else if this.tab_hover == Some(id) {
+                        this.tab_hover = None;
+                    }
+                    this.tabs_frame.update(cx, |_, cx| cx.notify());
+                }))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        this.open_menu(
+                            MenuTarget::Tab(id),
+                            Anchor::Point(event.position),
+                            window,
+                            cx,
+                        );
+                    }),
+                )
+                .on_mouse_up(
+                    MouseButton::Middle,
+                    cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.close(id, window, cx);
+                    }),
+                )
+                .on_click(cx.listener(
+                    move |this, event: &gpui::ClickEvent, window, cx| {
+                        if std::mem::take(&mut this.skip_tab_click) {
+                            return;
                         }
-                        this.tabs_frame.update(cx, |_, cx| cx.notify());
-                    }))
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            this.open_menu(
-                                MenuTarget::Tab(id),
-                                Anchor::Point(event.position),
-                                window,
-                                cx,
-                            );
-                        }),
-                    )
-                    .on_mouse_up(
-                        MouseButton::Middle,
-                        cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.close(id, window, cx);
-                        }),
-                    )
-                    .on_click(
-                        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                            if std::mem::take(&mut this.skip_tab_click) {
-                                return;
-                            }
-                            if event.click_count() == 2 {
-                                this.keep_preview_tab(id, cx);
-                            }
-                            this.open_title_tab(&TitleTab::Session(id), window, cx);
-                        }),
-                    );
+                        if event.click_count() == 2 {
+                            this.keep_preview_tab(id, cx);
+                        }
+                        this.open_title_tab(&TitleTab::Session(id), window, cx);
+                    },
+                ));
                 let element = if dragging {
                     gpui::deferred(tab).with_priority(1).into_any()
                 } else {
@@ -9063,9 +9612,22 @@ impl Shell {
             .filter_map(|(ix, tab)| match tab {
                 TitleTab::Session(id) => session_elements.remove(id),
                 TitleTab::App(view) => {
-                    let element = self
-                        .app_title_tab(*view, tab_width(tab), cx)
-                        .left(shifts[ix]);
+                    let focus = self.title_tab_focus_handle(tab, cx);
+                    let reorder_entity = cx.entity();
+                    let reorder_key = tab.clone();
+                    let element = crate::reorderable::configure_reorderable_item(
+                        self.app_title_tab(*view, tab_width(tab), cx),
+                        crate::reorderable::ReorderAxis::Horizontal,
+                        ix,
+                        count,
+                        &focus,
+                        move |action, _, cx| {
+                            reorder_entity.update(cx, |this, cx| {
+                                this.reorder_title_tab_action(&reorder_key, action, cx);
+                            });
+                        },
+                    )
+                    .left(shifts[ix]);
                     Some(if dragged.as_ref() == Some(tab) {
                         gpui::deferred(element).with_priority(1).into_any_element()
                     } else {
@@ -9073,7 +9635,22 @@ impl Shell {
                     })
                 }
                 TitleTab::Search => {
-                    let element = self.search_title_tab(tab_width(tab), cx).left(shifts[ix]);
+                    let focus = self.title_tab_focus_handle(tab, cx);
+                    let reorder_entity = cx.entity();
+                    let reorder_key = tab.clone();
+                    let element = crate::reorderable::configure_reorderable_item(
+                        self.search_title_tab(tab_width(tab), cx),
+                        crate::reorderable::ReorderAxis::Horizontal,
+                        ix,
+                        count,
+                        &focus,
+                        move |action, _, cx| {
+                            reorder_entity.update(cx, |this, cx| {
+                                this.reorder_title_tab_action(&reorder_key, action, cx);
+                            });
+                        },
+                    )
+                    .left(shifts[ix]);
                     Some(if dragged.as_ref() == Some(tab) {
                         gpui::deferred(element).with_priority(1).into_any_element()
                     } else {
@@ -9087,31 +9664,44 @@ impl Shell {
                     let drag_id = tab.clone();
                     let menu_id = id.clone();
                     let dragging = dragged.as_ref() == Some(tab);
-                    let element = div()
-                        .id(SharedString::from(format!("mono-tab-slot-{id}")))
-                        .h(px(TITLE_BAR_HEIGHT))
-                        .w(px(w))
-                        .flex_shrink_0()
-                        .relative()
-                        .left(shifts[ix])
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event, _, cx| {
-                                this.start_tab_drag(drag_id.clone(), event, cx);
-                            }),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Right,
-                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                this.open_menu(
-                                    MenuTarget::MonoTab(menu_id.clone()),
-                                    Anchor::Point(event.position),
-                                    window,
-                                    cx,
-                                );
-                            }),
-                        )
-                        .child(element);
+                    let focus = self.title_tab_focus_handle(tab, cx);
+                    let reorder_entity = cx.entity();
+                    let reorder_key = tab.clone();
+                    let element = crate::reorderable::configure_reorderable_item(
+                        div().id(SharedString::from(format!("mono-tab-slot-{id}"))),
+                        crate::reorderable::ReorderAxis::Horizontal,
+                        ix,
+                        count,
+                        &focus,
+                        move |action, _, cx| {
+                            reorder_entity.update(cx, |this, cx| {
+                                this.reorder_title_tab_action(&reorder_key, action, cx);
+                            });
+                        },
+                    )
+                    .h(px(TITLE_BAR_HEIGHT))
+                    .w(px(w))
+                    .flex_shrink_0()
+                    .relative()
+                    .left(shifts[ix])
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event, _, cx| {
+                            this.start_tab_drag(drag_id.clone(), event, cx);
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            this.open_menu(
+                                MenuTarget::MonoTab(menu_id.clone()),
+                                Anchor::Point(event.position),
+                                window,
+                                cx,
+                            );
+                        }),
+                    )
+                    .child(element);
                     Some(if dragging {
                         gpui::deferred(element).with_priority(1).into_any()
                     } else {
@@ -9279,28 +9869,7 @@ fn sash_snap_line(vertical: bool) -> gpui::Div {
         }
     })
 }
-fn resize_border(vertical: bool, dragging: bool) -> gpui::Div {
-    div()
-        .absolute()
-        .bg(content(0.12))
-        .opacity(if dragging { 1. } else { 0. })
-        .group_hover("resize-handle", |s| s.opacity(1.))
-        .map(|d| {
-            if vertical {
-                d.top_0()
-                    .h_full()
-                    .left(gpui::relative(0.5))
-                    .ml(px(-0.5))
-                    .w(px(1.))
-            } else {
-                d.left_0()
-                    .w_full()
-                    .top(gpui::relative(0.5))
-                    .mt(px(-0.5))
-                    .h(px(1.))
-            }
-        })
-}
+use crate::accessible_splitter::resize_border;
 
 /// paneEnterFrom/collapsedRect: a pane on an outer edge slides in from it;
 /// one in the middle opens from its centre line.
@@ -9766,6 +10335,7 @@ impl Render for Shell {
                         p.side(Side::Top).align(crate::popover::Align::End)
                     })
             }))
+            .children(self.splitter_popover_overlay(cx))
             .children(self.drag_ghost(cx))
             .children(self.background_modal(window, cx))
             .children(self.link_modal(window, cx))
@@ -14032,5 +14602,188 @@ mod tests {
             before.2,
             "title frames must reuse the transcript"
         );
+    }
+
+    #[gpui::test]
+    fn accessible_splitter_steps_clamp_and_reset_all_resize_targets(cx: &mut TestAppContext) {
+        use crate::accessible_splitter::SplitterAction;
+        let (window, a, b) = same_project_window(cx);
+        window
+            .update(cx, |shell, w, cx| {
+                // Enable classic graph + right panel + split pane + terminal dock so all 6 ResizeTarget variants are active.
+                shell.open(b, w, cx);
+                shell.workspace.classic_layout = true;
+                shell.workspace.classic_graph_open = true;
+                shell.workspace.right_panel_open = true;
+                shell.viewport_width = 1400.;
+                shell.classic_changes_bounds.set(Some(gpui::Bounds::new(
+                    gpui::point(px(0.), px(0.)),
+                    gpui::size(px(320.), px(640.)),
+                )));
+                shell.ensure_right_panel(w, cx);
+                let project = shell.workspace.project.clone();
+                shell
+                    .workspace
+                    .docks
+                    .entry(project.clone())
+                    .or_default()
+                    .open = true;
+                shell.workspace.split(a, SplitDir::Right);
+                let tab = shell.workspace.active_tab().unwrap();
+
+                let targets = [
+                    ResizeTarget::Projects,
+                    ResizeTarget::Sidebar,
+                    ResizeTarget::RightPanel,
+                    ResizeTarget::Graph,
+                    ResizeTarget::Dock(project),
+                    ResizeTarget::Sash {
+                        tab,
+                        path: Vec::new(),
+                        index: 0,
+                        span: 1000.,
+                    },
+                ];
+                for target in targets {
+                    let (start, min, max, _) = shell
+                        .resize_extent(&target, cx)
+                        .expect("resize_extent should be Some");
+                    let default = shell
+                        .resize_default(&target)
+                        .expect("resize_default should be Some");
+                    assert!(start >= min - 1e-2 && start <= max + 1e-2);
+
+                    shell.step_resize(target.clone(), SplitterAction::Step(1.), cx);
+                    let (after_inc, _, _, _) = shell.resize_extent(&target, cx).unwrap();
+                    assert!(after_inc >= start - 1e-2 && after_inc <= max + 1e-2);
+
+                    shell.step_resize(target.clone(), SplitterAction::Max, cx);
+                    let (at_max, _, _, _) = shell.resize_extent(&target, cx).unwrap();
+                    assert!((at_max - max).abs() < 1e-2);
+
+                    shell.step_resize(target.clone(), SplitterAction::Step(1.), cx);
+                    let (still_max, _, _, _) = shell.resize_extent(&target, cx).unwrap();
+                    assert!((still_max - max).abs() < 1e-2);
+
+                    shell.step_resize(target.clone(), SplitterAction::Min, cx);
+                    let (at_min, _, _, _) = shell.resize_extent(&target, cx).unwrap();
+                    assert!((at_min - min).abs() < 1e-2);
+
+                    shell.step_resize(target.clone(), SplitterAction::Step(-1.), cx);
+                    let (still_min, _, _, _) = shell.resize_extent(&target, cx).unwrap();
+                    assert!((still_min - min).abs() < 1e-2);
+
+                    shell.step_resize(target.clone(), SplitterAction::Reset, cx);
+                    let (at_default, _, _, _) = shell.resize_extent(&target, cx).unwrap();
+                    assert!((at_default - default.clamp(min, max)).abs() < 1e-2);
+                }
+
+                // Review sash ratio stepping, clamping, and reset.
+                let git = shell.git.clone();
+                let review =
+                    cx.new(|cx| crate::review::ReviewPane::new(git, Default::default(), cx));
+                shell.reviews.insert(b, review.clone());
+                shell.step_review_ratio(b, SplitterAction::Max, cx);
+                assert!((review.read(cx).state.ratio - 0.85).abs() < 1e-3);
+                shell.step_review_ratio(b, SplitterAction::Step(0.05), cx);
+                assert!((review.read(cx).state.ratio - 0.85).abs() < 1e-3);
+                shell.step_review_ratio(b, SplitterAction::Min, cx);
+                assert!((review.read(cx).state.ratio - 0.15).abs() < 1e-3);
+                shell.step_review_ratio(b, SplitterAction::Step(-0.05), cx);
+                assert!((review.read(cx).state.ratio - 0.15).abs() < 1e-3);
+                shell.step_review_ratio(b, SplitterAction::Reset, cx);
+                assert!((review.read(cx).state.ratio - 0.5).abs() < 1e-3);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn accessible_reorder_actions_cover_pins_title_tabs_and_terminal_dock(cx: &mut TestAppContext) {
+        use crate::reorderable::ReorderAction;
+        let (window, id1, id2) = same_project_window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                // Mark existing sessions non-empty so create_session allocates a distinct third session.
+                for id in [id1, id2] {
+                    shell.ensure_session(id, cx);
+                    shell.sessions[&id].update(cx, |s, _| {
+                        s.summary.pinned = true;
+                        s.summary.has_messages = true;
+                    });
+                }
+                shell.create_session(shell.default_choice(), false, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, w, cx| {
+                let id3 = shell.workspace.active.unwrap();
+                assert_ne!(id3, id1);
+                assert_ne!(id3, id2);
+                shell.ensure_session(id3, cx);
+                shell.sessions[&id3].update(cx, |s, _| {
+                    s.summary.pinned = true;
+                    s.summary.has_messages = true;
+                });
+
+                // 1. Global pins reorder bounds and swaps.
+                shell.workspace.global_pin_order = vec![id1, id2, id3];
+                assert_eq!(shell.global_pin_ids(cx), vec![id1, id2, id3]);
+                assert!(!shell.reorder_pin_action(id1, ReorderAction::MoveEarlier, cx));
+                assert!(shell.reorder_pin_action(id1, ReorderAction::MoveLater, cx));
+                assert_eq!(shell.workspace.global_pin_order, vec![id2, id1, id3]);
+                assert!(shell.reorder_pin_action(id3, ReorderAction::MoveToStart, cx));
+                assert_eq!(shell.workspace.global_pin_order, vec![id3, id2, id1]);
+                assert!(shell.reorder_pin_action(id3, ReorderAction::MoveToEnd, cx));
+                assert_eq!(shell.workspace.global_pin_order, vec![id2, id1, id3]);
+                assert!(!shell.reorder_pin_action(id3, ReorderAction::MoveLater, cx));
+
+                // 2. Titlebar tabs reorder bounds and swaps.
+                let t1 = TitleTab::Session(id1);
+                let t2 = TitleTab::Session(id2);
+                let t3 = TitleTab::Session(id3);
+                shell.workspace.title_order = vec![t1.clone(), t2.clone(), t3.clone()];
+                assert!(!shell.reorder_title_tab_action(&t1, ReorderAction::MoveEarlier, cx));
+                assert!(shell.reorder_title_tab_action(&t1, ReorderAction::MoveLater, cx));
+                assert_eq!(
+                    shell.workspace.title_order,
+                    vec![t2.clone(), t1.clone(), t3.clone()]
+                );
+                assert!(shell.reorder_title_tab_action(&t3, ReorderAction::MoveToStart, cx));
+                assert_eq!(
+                    shell.workspace.title_order,
+                    vec![t3.clone(), t2.clone(), t1.clone()]
+                );
+                assert!(shell.reorder_title_tab_action(&t3, ReorderAction::MoveToEnd, cx));
+                assert_eq!(
+                    shell.workspace.title_order,
+                    vec![t2.clone(), t1.clone(), t3.clone()]
+                );
+                assert!(!shell.reorder_title_tab_action(&t3, ReorderAction::MoveLater, cx));
+
+                // 3. Terminal dock tabs reorder bounds and swaps.
+                shell.toggle_terminal(w, cx);
+                shell.new_terminal(w, cx);
+                shell.new_terminal(w, cx);
+                let project = shell.workspace.project.clone();
+                let dock_ids = |s: &Shell| -> Vec<gpui::EntityId> {
+                    s.terminals[&project]
+                        .iter()
+                        .map(|t| t.entity_id())
+                        .collect()
+                };
+                let initial = dock_ids(shell);
+                assert_eq!(initial.len(), 3);
+                let [tid_a, tid_b, tid_c] = [initial[0], initial[1], initial[2]];
+                assert!(!shell.reorder_dock_terminal_action(0, ReorderAction::MoveEarlier, cx));
+                assert!(shell.reorder_dock_terminal_action(0, ReorderAction::MoveLater, cx));
+                assert_eq!(dock_ids(shell), vec![tid_b, tid_a, tid_c]);
+                assert!(shell.reorder_dock_terminal_action(2, ReorderAction::MoveToStart, cx));
+                assert_eq!(dock_ids(shell), vec![tid_c, tid_b, tid_a]);
+                assert!(shell.reorder_dock_terminal_action(0, ReorderAction::MoveToEnd, cx));
+                assert_eq!(dock_ids(shell), vec![tid_b, tid_a, tid_c]);
+                assert!(!shell.reorder_dock_terminal_action(2, ReorderAction::MoveLater, cx));
+            })
+            .unwrap();
     }
 }

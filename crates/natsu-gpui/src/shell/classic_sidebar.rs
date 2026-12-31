@@ -684,35 +684,76 @@ impl Shell {
     }
 
     fn classic_graph_sash(&self, height: f32, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .id("classic-graph-sash")
-            .debug_selector(|| "classic-graph-sash".into())
-            .group("resize-handle")
-            .role(Role::Splitter)
-            .aria_label(tr("Resize graph"))
-            .aria_numeric_value(height.into())
-            .absolute()
-            .top(px(-3.5))
-            .left_0()
-            .right_0()
-            .h(px(6.))
-            .cursor(CursorStyle::ResizeUpDown)
-            .child(resize_border(false, self.graph_resize.is_some()))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    // A double click restores the default height.
-                    if event.click_count == 2 {
-                        this.workspace.classic_graph_height = crate::history::GRAPH_DEFAULT;
-                        this.persist(cx);
-                    } else if let Some((height, ..)) = this.resize_extent(&ResizeTarget::Graph, cx)
-                    {
-                        this.graph_resize = Some((event.position.y.as_f32(), height));
-                        this.sidebar_frame.update(cx, |_, cx| cx.notify());
-                    }
-                }),
-            )
+        let metrics = self
+            .splitter_metrics(&ShellSplitterTarget::Resize(ResizeTarget::Graph), cx)
+            .unwrap_or_else(|| {
+                crate::accessible_splitter::SplitterMetrics::pixels(
+                    height,
+                    crate::history::GRAPH_MIN,
+                    height.max(crate::history::GRAPH_MIN),
+                    crate::history::GRAPH_DEFAULT,
+                    true,
+                )
+            });
+        let entity = cx.entity();
+        crate::accessible_splitter::AccessibleSplitter::new(
+            "classic-graph-sash",
+            tr("Resize graph"),
+            crate::accessible_splitter::SplitterOrientation::Horizontal,
+            metrics,
+            &self.graph_sash_focus,
+            &self.graph_sash_anchor,
+            move |action, _, cx| {
+                entity.update(cx, |this, cx| {
+                    this.step_resize(ResizeTarget::Graph, action, cx);
+                });
+            },
+        )
+        .into_div()
+        .debug_selector(|| "classic-graph-sash".into())
+        .absolute()
+        .top(px(-3.5))
+        .left_0()
+        .right_0()
+        .h(px(6.))
+        .child(resize_border(false, self.graph_resize.is_some()))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                cx.stop_propagation();
+                this.splitter_dragged = false;
+                // A double click restores the default height.
+                if event.click_count == 2 {
+                    this.active_splitter_popover = None;
+                    this.step_resize(
+                        ResizeTarget::Graph,
+                        crate::accessible_splitter::SplitterAction::Reset,
+                        cx,
+                    );
+                } else if let Some((height, ..)) = this.resize_extent(&ResizeTarget::Graph, cx) {
+                    this.graph_resize = Some((event.position.y.as_f32(), height));
+                    this.sidebar_frame.update(cx, |_, cx| cx.notify());
+                }
+            }),
+        )
+        .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
+            if event.click_count() == 1 && !std::mem::take(&mut this.splitter_dragged) {
+                let focus = this.graph_sash_focus.clone();
+                let anchor = this.graph_sash_anchor.clone();
+                this.toggle_splitter_popover(
+                    ActiveSplitterPopover {
+                        id: "classic-graph-sash-popover",
+                        label: tr("Resize graph").into(),
+                        orientation: crate::accessible_splitter::SplitterOrientation::Horizontal,
+                        target: ShellSplitterTarget::Resize(ResizeTarget::Graph),
+                        anchor,
+                        focus,
+                    },
+                    window,
+                    cx,
+                );
+            }
+        }))
     }
 
     /// The graph's heights that leave Changes its own room.

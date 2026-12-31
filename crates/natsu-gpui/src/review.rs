@@ -327,6 +327,7 @@ pub(crate) struct ReviewPane {
     /// Tab animations: opening and closing file tabs, with each tab's last look.
     tab_motion: crate::tab_motion::TabMotion<String, ReviewTab>,
     tab_drag: Option<FileTabDrag>,
+    tab_focus: std::cell::RefCell<HashMap<gpui::EntityId, FocusHandle>>,
     skip_tab_click: bool,
     pending_close: Option<(usize, bool)>,
     close_prompted: bool,
@@ -446,6 +447,7 @@ impl ReviewPane {
             tab_scroll: ScrollHandle::new(),
             tab_motion: Default::default(),
             tab_drag: None,
+            tab_focus: std::cell::RefCell::new(HashMap::new()),
             skip_tab_click: false,
             pending_close: None,
             close_prompted: false,
@@ -946,22 +948,52 @@ impl ReviewPane {
             .map_or(drag.from, |(ix, _)| ix);
         cx.notify();
     }
+    fn tab_focus_handle(&self, view_id: gpui::EntityId, cx: &gpui::App) -> FocusHandle {
+        self.tab_focus
+            .borrow_mut()
+            .entry(view_id)
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+
+    pub(crate) fn reorder_tab(&mut self, from: usize, to: usize, cx: &mut Context<Self>) -> bool {
+        if !crate::reorderable::apply_reorder(&mut self.sources, from, to) {
+            return false;
+        }
+        if self.state.active == from {
+            self.state.active = to;
+        } else if from < self.state.active && self.state.active <= to {
+            self.state.active -= 1;
+        } else if to <= self.state.active && self.state.active < from {
+            self.state.active += 1;
+        }
+        self.hovered_tab = None;
+        self.sync_state();
+        cx.emit(ReviewEvent::Changed);
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn reorder_tab_action(
+        &mut self,
+        ix: usize,
+        action: crate::reorderable::ReorderAction,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(to) = crate::reorderable::reorder_target_index(ix, self.sources.len(), action)
+        else {
+            return false;
+        };
+        self.reorder_tab(ix, to, cx)
+    }
+
     fn finish_tab_drag(&mut self, cx: &mut Context<Self>) {
         let Some(drag) = self.tab_drag.take() else {
             return;
         };
         self.skip_tab_click = drag.active;
-        if drag.active
-            && drag.from != drag.to
-            && drag.from < self.sources.len()
-            && drag.to < self.sources.len()
-        {
-            let source = self.sources.remove(drag.from);
-            self.sources.insert(drag.to, source);
-            self.state.active = drag.to;
-            self.hovered_tab = None;
-            self.sync_state();
-            cx.emit(ReviewEvent::Changed);
+        if drag.active {
+            self.reorder_tab(drag.from, drag.to, cx);
         }
         cx.notify();
     }
@@ -1725,24 +1757,45 @@ impl ReviewPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let items = vec![
+        let mut items = vec![
             MenuAction::new("close", tr("Close")).into(),
             MenuAction::new("close-others", tr("Close Others"))
                 .disabled(self.sources.len() < 2)
                 .into(),
         ];
+        items.push(crate::popover::MenuItem::Separator);
+        items.extend(crate::reorderable::reorder_menu_items(
+            ix,
+            self.sources.len(),
+        ));
+        let focus = self
+            .sources
+            .get(ix)
+            .map(|s| self.tab_focus_handle(s.view.entity_id(), cx));
         let menu = cx.new(|cx| Menu::new(tr("File tab actions"), items, window, cx));
-        let events = cx.subscribe(&menu, move |this, _, event: &MenuEvent, cx| {
-            this.menu = None;
-            if let MenuEvent::Picked(id, _) = event {
-                match id.as_ref() {
-                    "close" => this.close_tab(ix, cx),
-                    "close-others" => this.close_others(ix, cx),
-                    _ => {}
+        let events = cx.subscribe_in(
+            &menu,
+            window,
+            move |this, _, event: &MenuEvent, window, cx| {
+                this.menu = None;
+                if let MenuEvent::Picked(id, _) = event {
+                    if let Some(action) = crate::reorderable::reorder_action_from_menu_id(id) {
+                        if this.reorder_tab_action(ix, action, cx)
+                            && let Some(focus) = &focus
+                        {
+                            window.focus(focus, cx);
+                        }
+                    } else {
+                        match id.as_ref() {
+                            "close" => this.close_tab(ix, cx),
+                            "close-others" => this.close_others(ix, cx),
+                            _ => {}
+                        }
+                    }
                 }
-            }
-            cx.notify();
-        });
+                cx.notify();
+            },
+        );
         self.menu = Some((ix, at, menu, events));
         cx.notify();
     }
@@ -1887,6 +1940,8 @@ impl ReviewPane {
             )
     }
     fn tab_elements(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let count = self.sources.len();
+        let entity = cx.entity();
         self.sources
             .iter()
             .enumerate()
@@ -1895,6 +1950,9 @@ impl ReviewPane {
                 let hovered = self.hovered_tab == Some(ix);
                 let preview = matches!(&source.tab, ReviewTab::File { path, .. } if self.preview_path.as_ref() == Some(path));
                 let label: SharedString = source.tab.label().into();
+                let view_id = source.view.entity_id();
+                let focus = self.tab_focus_handle(view_id, cx);
+                let entity = entity.clone();
                 div()
                     .id(("review-tab", ix))
                     .relative()
@@ -1938,11 +1996,28 @@ impl ReviewPane {
                         }),
                     )
                     .child(
-                        div()
-                            .id(("review-tab-button", ix))
-                            .role(Role::Tab)
-                            .aria_label(label.clone())
-                            .aria_selected(active)
+                        crate::reorderable::configure_reorderable_item(
+                            div()
+                                .id(("review-tab-button", ix))
+                                .role(Role::Tab)
+                                .aria_label(label.clone())
+                                .aria_selected(active),
+                            crate::reorderable::ReorderAxis::Horizontal,
+                            ix,
+                            count,
+                            &focus,
+                            move |action, _, cx| {
+                                entity.update(cx, |this, cx| {
+                                    if let Some(current) = this
+                                        .sources
+                                        .iter()
+                                        .position(|s| s.view.entity_id() == view_id)
+                                    {
+                                        this.reorder_tab_action(current, action, cx);
+                                    }
+                                });
+                            },
+                        )
                             .relative()
                             .h(px(TAB_PLATE_HEIGHT))
                             .min_w_0()
@@ -2731,5 +2806,75 @@ mod tests {
             path: Some("a".into()),
             staged: None
         }));
+    }
+
+    #[gpui::test]
+    fn accessible_reorder_review_tabs_respects_bounds_and_tracks_active(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use crate::reorderable::ReorderAction;
+        let repo = Repo::new();
+        cx.update(|cx| cx.set_global(crate::settings::Preferences::default()));
+        let cwd = repo.cwd();
+        let a = repo.0.join("a.txt").to_string_lossy().into_owned();
+        let b = repo.0.join("b.txt").to_string_lossy().into_owned();
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |_, cx| {
+                let git = cx.new(|cx| ProjectGit::new(cwd.clone(), cx));
+                cx.new(|cx| {
+                    let mut pane = ReviewPane::new(git, Default::default(), cx);
+                    pane.open(
+                        ReviewTab::Changes {
+                            cwd: cwd.clone(),
+                            path: Some(a.clone()),
+                            staged: Some(false),
+                        },
+                        cx,
+                    );
+                    pane.open(
+                        ReviewTab::Changes {
+                            cwd: cwd.clone(),
+                            path: Some(b.clone()),
+                            staged: Some(false),
+                        },
+                        cx,
+                    );
+                    pane.open(
+                        ReviewTab::Changes {
+                            cwd: cwd.clone(),
+                            path: None,
+                            staged: Some(true),
+                        },
+                        cx,
+                    );
+                    pane
+                })
+            })
+            .unwrap()
+        });
+        cx.run_until_parked();
+        window
+            .update(cx, |pane, _, cx| {
+                assert_eq!(pane.sources.len(), 3);
+                let id0 = pane.sources[0].view.entity_id();
+                let id1 = pane.sources[1].view.entity_id();
+                let id2 = pane.sources[2].view.entity_id();
+                let ids = |p: &ReviewPane| -> Vec<gpui::EntityId> {
+                    p.sources.iter().map(|s| s.view.entity_id()).collect()
+                };
+                assert_eq!(pane.state.active, 2);
+                assert!(!pane.reorder_tab_action(0, ReorderAction::MoveEarlier, cx));
+                assert!(!pane.reorder_tab_action(2, ReorderAction::MoveLater, cx));
+                assert!(pane.reorder_tab_action(2, ReorderAction::MoveToStart, cx));
+                assert_eq!(ids(pane), vec![id2, id0, id1]);
+                assert_eq!(pane.state.active, 0);
+                assert!(pane.reorder_tab_action(0, ReorderAction::MoveLater, cx));
+                assert_eq!(ids(pane), vec![id0, id2, id1]);
+                assert_eq!(pane.state.active, 1);
+                assert!(pane.reorder_tab_action(1, ReorderAction::MoveToEnd, cx));
+                assert_eq!(ids(pane), vec![id0, id1, id2]);
+                assert_eq!(pane.state.active, 2);
+            })
+            .unwrap();
     }
 }

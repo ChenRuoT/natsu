@@ -4618,3 +4618,20 @@ fn internal_queue_scroll_hint_only_renders_when_list_overflows(cx: &mut TestAppC
         "overflowing internal completion list must show scroll hint"
     );
 }
+
+#[gpui::test]
+fn accessible_reorder_mono_rail_respects_bounds_and_updates_order(cx: &mut TestAppContext) {
+    use crate::reorderable::ReorderAction;
+    let s = setup(cx);
+    s.manager.update(cx, |m, cx| {
+        m.rail_ids = vec!["mono-a".into(), "mono-b".into(), "mono-c".into()];
+        assert!(!m.reorder_mono_action("mono-a", ReorderAction::MoveEarlier, cx));
+        assert!(m.reorder_mono_action("mono-a", ReorderAction::MoveLater, cx));
+        assert_eq!(m.rail_ids, vec!["mono-b", "mono-a", "mono-c"]);
+        assert!(m.reorder_mono_action("mono-c", ReorderAction::MoveToStart, cx));
+        assert_eq!(m.rail_ids, vec!["mono-c", "mono-b", "mono-a"]);
+        assert!(m.reorder_mono_action("mono-c", ReorderAction::MoveToEnd, cx));
+        assert_eq!(m.rail_ids, vec!["mono-b", "mono-a", "mono-c"]);
+        assert!(!m.reorder_mono_action("mono-c", ReorderAction::MoveLater, cx));
+    });
+}
