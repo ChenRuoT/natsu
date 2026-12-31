@@ -29,6 +29,9 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     // Rail and page names, and page descriptions (model.rs).
     ("General", "通用"),
+    ("Composer: Stash Prompt", "输入框：暂存提示词"),
+    ("Composer: Pop Stashed Prompt", "输入框：弹出暂存提示词"),
+    ("Composer: Toggle Prompt Stash", "输入框：切换提示词暂存栈"),
     ("Connections", "连接"),
     ("Appearance", "外观"),
     ("Keybindings", "快捷键"),

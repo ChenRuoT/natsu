@@ -29,6 +29,7 @@ pub mod notes;
 pub mod onboarding;
 pub mod process;
 pub mod project_appearance;
+pub mod prompt_stash;
 pub mod provider;
 pub mod remote;
 pub mod resources;

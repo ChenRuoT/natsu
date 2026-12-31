@@ -99,6 +99,9 @@ fn command(binding: &KeyBinding) -> Option<&'static str> {
         "workspace::ZoomOut" | "image_lightbox::ZoomOut" => "View: Zoom Out",
         "workspace::ResetZoom" | "image_lightbox::ResetZoom" => "View: Reset Zoom",
         "workspace::Reload" => "View: Reload",
+        "composer::StashPrompt" => "Composer: Stash Prompt",
+        "composer::PopPromptStash" => "Composer: Pop Stashed Prompt",
+        "composer::TogglePromptStash" => "Composer: Toggle Prompt Stash",
         _ => return None,
     })
 }

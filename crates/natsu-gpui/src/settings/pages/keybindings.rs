@@ -99,6 +99,24 @@ pub(crate) const BINDINGS: &[Binding] = &[
         fixed: false,
     },
     Binding {
+        command: "Composer: Stash Prompt",
+        keys: "⌥S",
+        when: "Composer",
+        fixed: false,
+    },
+    Binding {
+        command: "Composer: Pop Stashed Prompt",
+        keys: "⌥⇧P",
+        when: "Composer",
+        fixed: false,
+    },
+    Binding {
+        command: "Composer: Toggle Prompt Stash",
+        keys: "⌥⇧S",
+        when: "Composer",
+        fixed: false,
+    },
+    Binding {
         command: "View: Reload",
         keys: "⌘⇧R",
         when: "Always",

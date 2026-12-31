@@ -827,6 +827,28 @@ impl Store {
             .get(key)
             .cloned())
     }
+    pub(super) fn shared_fresh_setting(&self, key: &str) -> Result<Option<String>, String> {
+        let shared = self.shared.as_ref().unwrap();
+        if let Some(conn) = &shared.extras_db {
+            use rusqlite::OptionalExtension;
+            let value: Option<String> = sql(conn
+                .query_row("SELECT value FROM settings WHERE key=?1", [key], |row| {
+                    row.get(0)
+                })
+                .optional())?;
+            let mut extras = shared.extras.borrow_mut();
+            match &value {
+                Some(v) => {
+                    extras.insert(key.into(), v.clone());
+                }
+                None => {
+                    extras.remove(key);
+                }
+            }
+            return Ok(value);
+        }
+        self.shared_setting(key)
+    }
     pub(super) fn shared_save_setting(&self, key: &str, value: &str) -> Result<(), String> {
         self.shared_writable()?;
         let shared = self.shared.as_ref().unwrap();

@@ -57,8 +57,13 @@ impl Conversation {
     ) -> Message {
         static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let prepared = self.completion.read(cx).prepare_prompt(&text);
+        let prepared_prompt = if prepared != text {
+            Some(prepared)
+        } else {
+            self.settings.prepared_prompt.clone()
+        };
         Message {
-            prepared_prompt: (prepared != text).then_some(prepared),
+            prepared_prompt,
             id: format!(
                 "composer-{}-{}-{}",
                 self.summary.id,

@@ -265,6 +265,14 @@ impl Store {
             .optional()
             .map_err(|e| e.to_string())
     }
+    /// Reads a setting directly from durable storage so concurrent windows
+    /// sharing the same sidecar database see each other's latest writes.
+    pub(crate) fn fresh_setting(&self, key: &str) -> Result<Option<String>, String> {
+        if self.shared.is_some() {
+            return self.shared_fresh_setting(key);
+        }
+        self.setting(key)
+    }
     pub fn save_setting(&self, key: &str, value: &str) -> Result<(), String> {
         if self.shared.is_some() {
             return self.shared_save_setting(key, value);

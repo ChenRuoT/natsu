@@ -18,6 +18,7 @@ mod history;
 mod mobile;
 mod mono;
 mod notifications;
+mod prompt_stash;
 mod remote;
 pub(crate) mod remote_plans;
 mod response_menu;
@@ -268,6 +269,11 @@ pub(crate) struct Conversation {
     last_send_click: Option<Instant>,
     menu: Option<OpenMenu>,
     add_anchor: AnchorSlot,
+    stash_anchor: AnchorSlot,
+    prompt_stash_count: usize,
+    prompt_stash_picker: Option<Entity<prompt_stash::PromptStashPicker>>,
+    prompt_stash_events: Option<Subscription>,
+    stashed_prepared_source: Option<(String, String)>,
     model_anchor: AnchorSlot,
     access_anchor: AnchorSlot,
     account_anchor: AnchorSlot,
@@ -399,6 +405,7 @@ impl Conversation {
         self.menu.is_some()
             || self.response_menu.is_some()
             || self.git_picker.is_some()
+            || self.prompt_stash_picker.is_some()
             || self.needs_approval()
             || self.input.read(cx).is_composing()
     }
@@ -626,6 +633,7 @@ impl Conversation {
                 this.draft_has_value = has_value;
                 cx.notify();
             }
+            this.sync_stashed_prepared_prompt(cx);
             this.open_typed_btw(cx);
         });
         input.update(cx, |input, _| input.set_alternate_submit(true));
@@ -698,7 +706,7 @@ impl Conversation {
             })
         });
         perf_prompt(cx);
-        Self {
+        let mut view = Self {
             find: None,
             editing_last_turn: Default::default(),
             btw: None,
@@ -804,6 +812,11 @@ impl Conversation {
             last_send_click: None,
             menu: None,
             add_anchor: AnchorSlot::default(),
+            stash_anchor: AnchorSlot::default(),
+            prompt_stash_count: 0,
+            prompt_stash_picker: None,
+            prompt_stash_events: None,
+            stashed_prepared_source: None,
             model_anchor: AnchorSlot::default(),
             access_anchor: AnchorSlot::default(),
             account_anchor: AnchorSlot::default(),
@@ -836,7 +849,9 @@ impl Conversation {
             summary,
             remote_state: remote::State::default(),
             remote_plans: remote_plans::State::default(),
-        }
+        };
+        view.refresh_prompt_stash(cx);
+        view
     }
     pub(crate) fn reveal_search(&mut self, row: usize, query: String, cx: &mut Context<Self>) {
         // The user chose a global result. Cancel any in-flight local jump.
@@ -2501,6 +2516,10 @@ impl Conversation {
                     self.toggle_mode(id, cx);
                     return;
                 }
+                "stash" => {
+                    self.stash_current_prompt(cx);
+                    return;
+                }
                 _ => return,
             }
         }
@@ -3035,6 +3054,8 @@ impl Conversation {
             .update(cx, |completion, cx| completion.dismiss(cx));
         self.git_picker = None;
         self.git_events = None;
+        self.prompt_stash_picker = None;
+        self.prompt_stash_events = None;
         let mut events = Vec::new();
         let (label, items, width, style) = self.menu_items(kind, &mut events, window, cx);
         // The recent models open on the current one.
@@ -3199,6 +3220,10 @@ impl Conversation {
                             .icon("circle-dashed-hi")
                             .description(tr("Save this message without starting the agent"))
                             .disabled(self.busy || self.follow_ups.state.draft.is_some()),
+                        MenuAction::new("stash", tr("Stash prompt"))
+                            .icon("archive")
+                            .description(tr("Save to cross-session prompt stash"))
+                            .disabled(!self.can_stash_prompt(cx)),
                     ]
                     .into_iter()
                     .map(|action| {
@@ -3575,6 +3600,7 @@ impl Conversation {
                         .child(picker),
                 )
             })
+            .children(self.prompt_stash_popover(cx))
             .child(self.approval_shelf(window, cx))
             .child(
                 div()
@@ -3584,6 +3610,18 @@ impl Conversation {
                         if this.paste_attachments(cx) {
                             cx.stop_propagation();
                         }
+                    }))
+                    .capture_action(cx.listener(|this, _: &input::StashPrompt, _, cx| {
+                        this.stash_current_prompt(cx);
+                        cx.stop_propagation();
+                    }))
+                    .capture_action(cx.listener(|this, _: &input::PopPromptStash, window, cx| {
+                        this.pop_prompt_stash(window, cx);
+                        cx.stop_propagation();
+                    }))
+                    .capture_action(cx.listener(|this, _: &input::TogglePromptStash, window, cx| {
+                        this.toggle_prompt_stash_picker(window, cx);
+                        cx.stop_propagation();
                     }))
                     .relative()
                     .rounded(px(radius))
@@ -3739,6 +3777,7 @@ impl Conversation {
                                             .child(icon("chevron-down", 12.)),
                                     ),
                             )
+                            .children(self.prompt_stash_button(cx))
                             .child(self.action(has_value, window, cx)),
                     )
                     .children(self.attachment_drop_overlay(12.)),

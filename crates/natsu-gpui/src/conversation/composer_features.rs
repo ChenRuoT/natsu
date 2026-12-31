@@ -99,6 +99,8 @@ impl Conversation {
         self.settings.plan = false;
         self.settings.operator = false;
         self.settings.orchestrator = false;
+        self.settings.prepared_prompt = None;
+        self.stashed_prepared_source = None;
         self.swarm_selected = false;
         self.input
             .update(cx, |input, cx| input.selected_command(None, cx));
@@ -884,7 +886,7 @@ pub(crate) enum SwarmWrap {
 }
 
 /// The composer's leading mode command, `/swarm` included (it has no chip).
-fn leading_mode(text: &str) -> Option<&'static str> {
+pub(super) fn leading_mode(text: &str) -> Option<&'static str> {
     input::Command::leading(text)
         .map(input::Command::name)
         .or_else(|| natsu_core::composer::consume_command(text, "swarm").map(|_| "swarm"))

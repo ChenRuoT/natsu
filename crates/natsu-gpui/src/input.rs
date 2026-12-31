@@ -72,6 +72,9 @@ actions!(
         Submit,
         SubmitSecondary,
         SubmitAlternate,
+        StashPrompt,
+        PopPromptStash,
+        TogglePromptStash,
         Up,
         Down
     ]
@@ -155,6 +158,9 @@ pub fn bind(cx: &mut App) {
             SubmitAlternate,
             Some("Composer"),
         ),
+        KeyBinding::new("alt-s", StashPrompt, Some("Composer")),
+        KeyBinding::new("alt-shift-p", PopPromptStash, Some("Composer")),
+        KeyBinding::new("alt-shift-s", TogglePromptStash, Some("Composer")),
     ]);
     if cfg!(target_os = "macos") {
         cx.bind_keys([
