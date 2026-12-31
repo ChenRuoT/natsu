@@ -17,6 +17,7 @@ export function SessionRenameDialog({
   const styles = useStyles();
   const [value, setValue] = useState(title);
   const finished = useRef(false);
+  const input = useRef<TextInput>(null);
   const finish = (name?: string) => {
     if (finished.current) return;
     finished.current = true;
@@ -27,7 +28,14 @@ export function SessionRenameDialog({
     if (!disabled) finish(value.trim());
   };
   return (
-    <Modal transparent visible animationType="fade" onRequestClose={() => finish()}>
+    <Modal
+      transparent
+      visible
+      animationType="fade"
+      onRequestClose={() => finish()}
+      // Android may select the text but drop the keyboard during presentation.
+      onShow={() => { requestAnimationFrame(() => input.current?.focus()); }}
+    >
       <ScrollView
         contentContainerStyle={styles.backdrop}
         keyboardShouldPersistTaps="handled"
@@ -40,7 +48,7 @@ export function SessionRenameDialog({
           <TextInput
             accessibilityLabel={t("sessions.sessionToolbar.sessionName")}
             style={styles.input}
-            autoFocus
+            ref={input}
             selectTextOnFocus
             value={value}
             onChangeText={setValue}
