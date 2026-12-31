@@ -90,7 +90,7 @@ export function Transcript({
   turns: Turn[];
   /** Whether the session is working; one that is opens anchored. */
   busy?: boolean;
-  /** On a screen pushed over another: wait for the push to start. */
+  /** A route pushed over another screen, with a native slide on iOS. */
   pushed?: boolean;
   agent?: TranscriptAgent;
   /** Report the displayed tail only after the list has been positioned. */
@@ -106,11 +106,10 @@ export function Transcript({
   // tail above a growing composer. Include growth in layout exactly once.
   const measureComposer = Platform.OS === "android";
   const bottom = restingBottom + (measureComposer ? composerGrowth : 0);
-  // On a pushed screen the turns are drawn once the push starts, or the
-  // slide waits for them to be laid out; elsewhere a frame after the list
-  // mounts. The list itself mounts with the screen, as iOS blurs the native
-  // header over it.
-  const pushStarted = usePushStarted(pushed);
+  // Android can miss transitionStart when a cached chat mounts. Yield the
+  // first render to navigation, then start layout on the next frame. iOS
+  // still waits for the push so layout cannot hold back its slide.
+  const pushStarted = usePushStarted(pushed && Platform.OS !== "android");
   const [drawing, setDrawing] = useState(false);
   useEffect(() => {
     if (!pushStarted) return;
@@ -179,7 +178,7 @@ export function Transcript({
   useEffect(() => {
     if (settled)
       reveal.set(
-        withTiming(1, { duration: 280, easing: Easing.out(Easing.cubic) }),
+        withTiming(1, { duration: Platform.OS === "android" ? 120 : 280, easing: Easing.out(Easing.cubic) }),
       );
   }, [settled, reveal]);
   const revealStyle = useAnimatedStyle(() => ({

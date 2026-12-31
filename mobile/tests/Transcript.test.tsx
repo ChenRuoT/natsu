@@ -9,7 +9,7 @@ const scrollToEnd = vi.hoisted(() => vi.fn());
 const jump = vi.hoisted(() => ({ visible: { set: vi.fn() }, setTarget: vi.fn() }));
 const native = vi.hoisted(() => ({
   scrollTo: vi.fn(), dismissKeyboard: vi.fn(), top: 156, bottom: 106,
-  focused: true, pushedIn: true, OS: "ios", growth: 0, mono: false,
+  focused: true, pushedIn: true, pushStarted: true, OS: "ios", growth: 0, mono: false,
 }));
 type ListProps = {
   data: Turn[];
@@ -92,7 +92,7 @@ vi.mock("@/features/sessions/SessionScreen", () => ({
 vi.mock("expo-router", () => ({ useIsFocused: () => native.focused }));
 vi.mock("expo-sqlite/kv-store", () => ({ default: { getItemSync: () => null } }));
 vi.mock("@/ui/usePushedIn", () => ({
-  usePushStarted: () => true,
+  usePushStarted: (pushed: boolean) => !pushed || native.pushStarted,
   usePushedIn: () => native.pushedIn,
 }));
 vi.mock("@/features/sessions/ChatScrollView", () => ({ ChatScrollView: () => null }));
@@ -174,6 +174,7 @@ describe("transcript anchoring", () => {
     native.bottom = 106;
     native.focused = true;
     native.pushedIn = true;
+    native.pushStarted = true;
     vi.stubGlobal("__DEV__", false);
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frames.set(++frameId, callback);
@@ -230,6 +231,22 @@ describe("transcript anchoring", () => {
       expect(scrollToEnd).toHaveBeenCalledTimes(follows);
     },
   );
+
+  it.each(["android", "ios"])("handles a late navigation event for a pushed %s chat", (os) => {
+    native.OS = os;
+    native.pushStarted = false;
+    const turns = [userTurn("cached", "Cached")];
+    const show = () => act(() => root.render(<Transcript turns={turns} pushed />));
+    show();
+    expect(listProps.data).toHaveLength(0);
+    flushQueuedFrames();
+    if (os === "android") expect(listProps.data).toBe(turns);
+    else expect(listProps.data).toHaveLength(0);
+    native.pushStarted = true;
+    show();
+    flushQueuedFrames();
+    expect(listProps.data).toBe(turns);
+  });
 
   it("offers a jump when a streaming Android answer grows without a scroll event", () => {
     native.OS = "android";
