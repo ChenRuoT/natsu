@@ -176,6 +176,73 @@ describe("ConnectionProvider polling address updates", () => {
     vi.useRealTimers();
   });
 
+  it("can switch and refresh immediately while a previous pairing is still waiting", async () => {
+    const a = makeDesktop("a", []);
+    const b = makeDesktop("b", []);
+    const blocked = deferred<Catalog>();
+    const fromB = { ...makeCatalog(), projects: [{ ...makeCatalog().projects[0], name: "Computer B" }] };
+    mocks.request.mockImplementation((pairing: { desktop: Desktop }) =>
+      pairing.desktop.fingerprint === "a" ? blocked.promise : Promise.resolve(fromB));
+    await mountProvider([a, b]);
+    await act(async () => connection.switchTo("b"));
+    expect(connection.connected).toBe(true);
+    expect(connection.catalog.projects[0].name).toBe("Computer B");
+    await act(async () => { blocked.resolve(makeCatalog()); });
+    expect(connection.catalog.projects[0].name).toBe("Computer B");
+  });
+
+  it("a late catalog cache cannot hold restoration or overwrite a fresh snapshot", async () => {
+    const slow = deferred<string | null>();
+    mocks.getItem.mockImplementation(async (key) =>
+      key.endsWith(".catalog") ? slow.promise : mocks.storage.get(key) ?? null);
+    mocks.request.mockResolvedValue(makeCatalog());
+    await mountProvider([makeDesktop("a", [])]);
+    expect(connection.restoring).toBe(false);
+    expect(connection.catalog.projects[0].name).toBe("Natsu");
+    await act(async () => { slow.resolve(JSON.stringify({ ...makeCatalog(), projects: [] })); });
+    expect(connection.catalog.projects[0].name).toBe("Natsu");
+  });
+
+  it("keeps polling and showing changes while the catalog writer is blocked, then forgets the final write", async () => {
+    const gate = deferred<void>();
+    const cache = "natsu.mobile.a.catalog";
+    mocks.setItem.mockImplementation(async (key, value) => {
+      if (key === cache) await gate.promise;
+      mocks.storage.set(key, value);
+    });
+    mocks.request.mockResolvedValue(makeCatalog());
+    await mountProvider([makeDesktop("a", [])]);
+    expect(connection.connected).toBe(true);
+    expect(connection.catalog.projects).toHaveLength(1);
+    mocks.request.mockResolvedValue({ ...makeCatalog(), projects: [] });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
+    expect(connection.catalog.projects).toEqual([]);
+    await act(async () => {
+      const forgetting = connection.forget("a");
+      await Promise.resolve();
+      gate.resolve();
+      await forgetting;
+    });
+    expect(mocks.storage.has(cache)).toBe(false);
+    expect(connection.pairing).toBeNull();
+  });
+
+  it("treats catalog storage as optional and retries a failed save without another render", async () => {
+    let failures = 0;
+    mocks.setItem.mockImplementation(async (key, value) => {
+      if (key.endsWith(".catalog") && failures++ === 0) throw new Error("disk full");
+      mocks.storage.set(key, value);
+    });
+    mocks.request.mockResolvedValue(makeCatalog());
+    await mountProvider([makeDesktop("disk", [])]);
+    expect(connection.connected).toBe(true);
+    expect(connection.error).toBeNull();
+    const before = consumerRenders;
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
+    expect(consumerRenders).toBe(before);
+    expect(mocks.storage.has("natsu.mobile.disk.catalog")).toBe(true);
+  });
+
   it("clears forgotten transcript pages, including orphans, without touching other pairings", async () => {
     mocks.request.mockResolvedValue(makeCatalog());
     await mountProvider([makeDesktop("fp", [])]);
