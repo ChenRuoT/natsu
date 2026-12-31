@@ -176,6 +176,27 @@ describe("ConnectionProvider polling address updates", () => {
     vi.useRealTimers();
   });
 
+  it("keeps a second pairing error separate from successful and failed active polls", async () => {
+    mocks.request.mockResolvedValue(makeCatalog());
+    await mountProvider([makeDesktop("a", [])]);
+    act(() => connection.setAdding(true));
+    mocks.parseInvitation.mockImplementationOnce(() => { throw new Error("Invalid pairing code"); });
+    await act(async () => connection.pair("invalid"));
+    expect(connection.error).toBe("Invalid pairing code");
+    await act(async () => connection.refresh());
+    expect(connection.error).toBe("Invalid pairing code");
+    mocks.request.mockRejectedValueOnce(new Error("Old desktop went away"));
+    await act(async () => connection.refresh());
+    expect(connection.error).toBe("Invalid pairing code");
+    act(() => connection.setAdding(false));
+    expect(connection.error).toBeTruthy();
+    expect(connection.error).not.toBe("Invalid pairing code");
+    act(() => connection.setAdding(true));
+    expect(connection.error).toBeNull();
+    expect(connection.pairing?.desktop.fingerprint).toBe("a");
+    expect(mocks.nativeCall).not.toHaveBeenCalled();
+  });
+
   it("can switch and refresh immediately while a previous pairing is still waiting", async () => {
     const a = makeDesktop("a", []);
     const b = makeDesktop("b", []);
