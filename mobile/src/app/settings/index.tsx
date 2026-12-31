@@ -24,6 +24,7 @@ import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { Icon, type IconName } from "@/ui/Icon";
+import { SectionHeading } from "@/ui/SectionHeading";
 import { radii, themedStyles, THEMES, useColors, useTheme } from "@/ui/theme";
 
 const CATEGORY_ICONS: Record<NotificationCategory, IconName> = {
@@ -107,7 +108,7 @@ export default function SettingsScreen() {
       </View>
 
       {/* Every paired computer, desktops and hosts alike; one is active at a time. */}
-      <Text style={styles.heading}>{t("app.settingsIndex.computersHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.settingsIndex.computersHeading")}</SectionHeading>
       <View style={styles.card}>
         {connection.pairings.map((desktop) => {
           const current = desktop.fingerprint === connection.pairing?.desktop.fingerprint;
@@ -141,7 +142,7 @@ export default function SettingsScreen() {
         />
       </View>
 
-      <Text style={styles.heading}>{t("app.settingsIndex.notificationsHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.settingsIndex.notificationsHeading")}</SectionHeading>
       <View style={styles.card}>
         {NOTIFICATION_CATEGORIES.map((category, index) => (
           <Fragment key={category.id}>
@@ -176,7 +177,7 @@ export default function SettingsScreen() {
         </Text>
       ) : null}
 
-      <Text style={styles.heading}>{t("app.settingsIndex.preferencesHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.settingsIndex.preferencesHeading")}</SectionHeading>
       <View style={styles.card}>
         <SettingsRow
           icon="appearance"
@@ -221,7 +222,7 @@ export default function SettingsScreen() {
         />
       </View>
 
-      <Text style={styles.heading}>{t("app.settingsIndex.newSessionsHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.settingsIndex.newSessionsHeading")}</SectionHeading>
       <View style={styles.card}>
         <SettingsRow
           icon="chat"
@@ -243,7 +244,7 @@ export default function SettingsScreen() {
 
       {MONOS_ENABLED ? (
         <>
-          <Text style={styles.heading}>{t("app.settingsIndex.layoutHeading")}</Text>
+          <SectionHeading style={styles.heading}>{t("app.settingsIndex.layoutHeading")}</SectionHeading>
           <View style={styles.card}>
             <SettingsRow
               icon="chat"
@@ -265,7 +266,7 @@ export default function SettingsScreen() {
         </>
       ) : null}
 
-      <Text style={styles.heading}>{t("app.settingsIndex.workspaceHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.settingsIndex.workspaceHeading")}</SectionHeading>
       <View style={styles.card}>
         <SettingsRow
           icon="folder"
