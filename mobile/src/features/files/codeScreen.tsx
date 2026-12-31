@@ -34,7 +34,7 @@ export const HEADER_OWN_BLUR: NativeStackNavigationOptions = SCROLL_EDGE_EFFECTS
  */
 export function HeaderBlur({ color }: { color: string }) {
   const height = useHeaderHeight();
-  return <GradualBlur edge="top" height={height + HEADER_FADE} color={color} />;
+  return <GradualBlur edge="top" height={height + HEADER_FADE} fadeHeight={HEADER_FADE} color={color} />;
 }
 
 /**
@@ -78,7 +78,7 @@ function SheetScreen({
 function SearchBarBlur({ color }: { color: string }) {
   const { bottom } = useSafeAreaInsets();
   return (
-    <GradualBlur edge="bottom" height={bottom + SEARCH_BAR_REACH} color={color} />
+    <GradualBlur edge="bottom" height={bottom + SEARCH_BAR_REACH} fadeHeight={HEADER_FADE} color={color} />
   );
 }
 

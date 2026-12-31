@@ -64,7 +64,8 @@ export const HEADER_HEIGHT = 44;
  *  header sits there too. */
 export const HEADER_GAP = 0;
 /** The scroll-to-end button above the composer. */
-const JUMP = 36;
+const JUMP = Platform.OS === "android" ? 44 : 36;
+const JUMP_GAP = 10;
 /** Gap between the composer and the keyboard while it is open. */
 const KEYBOARD_GAP = 8;
 /** How far past the header and composer the blur keeps fading. Content rests
@@ -147,7 +148,7 @@ export function PageBottomBlur() {
   const colors = useColors();
   const { bareBottom } = use(SessionLayoutContext);
   return (
-    <GradualBlur edge="bottom" height={bareBottom} color={colors.background} />
+    <GradualBlur edge="bottom" height={bareBottom} fadeHeight={PAGE_FADE} color={colors.background} />
   );
 }
 
@@ -600,7 +601,7 @@ export function SessionFrame({
             {covered ? null : (
               <GradualBlur
                 edge="top"
-                height={frameBottom + TOP_FADE}
+                height={frameBottom + (Platform.OS === "android" ? FADE : TOP_FADE)}
                 color={colors.background}
               />
             )}
@@ -699,10 +700,15 @@ export function SessionFrame({
               ]}
             >
               {/* Its own view, since its lift and a screen's dockStyle each set a transform. */}
-              <Animated.View style={keyboardLift}>
+              {/* Include the jump control in the Android accessibility bounds.
+                  The empty space around it must still scroll the transcript. */}
+              <Animated.View
+                pointerEvents={Platform.OS === "android" ? "box-none" : "auto"}
+                style={[keyboardLift, Platform.OS === "android" && hasJumpTarget && styles.jumpSpace]}
+              >
                 <GradualBlur
                   edge="bottom"
-                  height={composerHeight + composerBottom + FADE}
+                  height={contentBottom + (Platform.OS === "android" ? composerGrowth : 0)}
                   color={colors.background}
                 />
                 <View style={{ paddingBottom: composerBottom }}>
@@ -720,7 +726,7 @@ export function SessionFrame({
                   <Animated.View
                     style={[
                       styles.jump,
-                      { bottom: composerHeight + composerBottom + 10 },
+                      { bottom: composerHeight + composerBottom + JUMP_GAP },
                       jumpStyle,
                     ]}
                   >
@@ -1068,6 +1074,7 @@ const useStyles = themedStyles((colors) => ({
   unplaced: {
     opacity: 0,
   },
+  jumpSpace: { paddingTop: JUMP + JUMP_GAP },
   jump: {
     position: "absolute",
     alignSelf: "center",
