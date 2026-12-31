@@ -1,0 +1,93 @@
+import type { ReactNode } from "react";
+import {
+  Modal,
+  Pressable,
+  View,
+  type ModalProps,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
+
+const BACKDROP_FILL: ViewStyle = {
+  position: "absolute",
+  top: 0,
+  right: 0,
+  bottom: 0,
+  left: 0,
+};
+
+export type AccessibleModalProps = Pick<
+  ModalProps,
+  | "visible"
+  | "animationType"
+  | "transparent"
+  | "statusBarTranslucent"
+  | "onRequestClose"
+> & {
+  /** Keeps screen-reader focus contained inside the modal content. Defaults to true. */
+  accessibilityViewIsModal?: boolean;
+  /** Outer overlay container style for transparent dialogs or sheets. */
+  overlayStyle?: StyleProp<ViewStyle>;
+  /** Modal content container style; receives `accessibilityViewIsModal`. */
+  contentStyle?: StyleProp<ViewStyle>;
+  /** When set, renders a labeled backdrop close button behind the modal content. */
+  backdropAccessibilityLabel?: string;
+  /** Style for the optional backdrop button (defaults to absolute fill). */
+  backdropStyle?: StyleProp<ViewStyle>;
+  /** Handler for tapping the optional backdrop (defaults to `onRequestClose`). */
+  onBackdropPress?: () => void;
+  children: ReactNode;
+};
+
+/**
+ * Shared modal wrapper that enforces `accessibilityViewIsModal` on its content
+ * container so VoiceOver and TalkBack keep focus inside active dialogs and
+ * full-screen overlays until dismissed.
+ */
+export function AccessibleModal({
+  visible,
+  animationType,
+  transparent,
+  statusBarTranslucent,
+  onRequestClose,
+  accessibilityViewIsModal = true,
+  overlayStyle,
+  contentStyle,
+  backdropAccessibilityLabel,
+  backdropStyle,
+  onBackdropPress,
+  children,
+}: AccessibleModalProps) {
+  const hasOverlay = overlayStyle !== undefined || !!backdropAccessibilityLabel;
+  const content = (
+    <View accessibilityViewIsModal={accessibilityViewIsModal} style={contentStyle}>
+      {children}
+    </View>
+  );
+
+  return (
+    <Modal
+      visible={visible}
+      animationType={animationType}
+      transparent={transparent}
+      statusBarTranslucent={statusBarTranslucent}
+      onRequestClose={onRequestClose}
+    >
+      {hasOverlay ? (
+        <View style={overlayStyle}>
+          {backdropAccessibilityLabel ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={backdropAccessibilityLabel}
+              onPress={onBackdropPress ?? onRequestClose}
+              style={backdropStyle ?? BACKDROP_FILL}
+            />
+          ) : null}
+          {content}
+        </View>
+      ) : (
+        content
+      )}
+    </Modal>
+  );
+}

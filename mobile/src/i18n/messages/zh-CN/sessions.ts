@@ -137,6 +137,7 @@ export const sessionsZh: Record<keyof typeof sessions, string> = {
   "sessions.dictationBar.cancelLabel": "取消听写",
   "sessions.dictationBar.transcribing": "转写中…",
   "sessions.dictationBar.starting": "启动中…",
+  "sessions.dictationBar.recording": "录音中",
   "sessions.dictationBar.finishLabel": "完成听写",
 
   "sessions.sessionsPage.noMatching": "没有匹配的会话。",

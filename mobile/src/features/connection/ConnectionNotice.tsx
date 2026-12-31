@@ -11,6 +11,7 @@ import Animated, {
 import { useSessionLayout } from "@/features/sessions/SessionScreen";
 import { useT } from "@/i18n/i18n";
 import { LiquidView } from "@/ui/LiquidView";
+import { StatusBanner, useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
 import { useConnection } from "./ConnectionProvider";
@@ -32,9 +33,15 @@ export function ConnectionNotice({ error }: { error?: string | null }) {
   const offline = useOffline();
   const { top } = useSessionLayout();
   return !offline && error ? (
-    <Text style={[styles.inline, { top }]} numberOfLines={2}>
-      {error}
-    </Text>
+    <StatusBanner
+      message={error}
+      politeness="assertive"
+      style={[styles.inline, { top }]}
+    >
+      <Text style={styles.inlineText} numberOfLines={2}>
+        {error}
+      </Text>
+    </StatusBanner>
   ) : null;
 }
 
@@ -52,11 +59,14 @@ export function ReconnectingStatus() {
   const offline = useOffline();
   const connection = useConnection();
   const t = useT();
+  const reconnectingLabel = t("workspace.connectionNotice.reconnectingLabel");
+  useAnnounceStatus(offline ? reconnectingLabel : null, { hasLiveRegion: true });
   if (!offline) return null;
   return (
     // Glass, as the header's buttons are, faintly red.
     <LiquidView
-      accessibilityLabel={t("workspace.connectionNotice.reconnectingLabel")}
+      accessibilityLabel={reconnectingLabel}
+      accessibilityLiveRegion="polite"
       // A failed try shows as staying offline.
       onPress={() => void connection.refresh().catch(() => {})}
       pressedScale={1.04}
@@ -133,6 +143,8 @@ const useStyles = themedStyles((colors) => ({
     left: 20,
     right: 20,
     padding: 10,
+  },
+  inlineText: {
     color: colors.muted,
     fontSize: 13,
   },

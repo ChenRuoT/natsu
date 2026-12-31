@@ -4,7 +4,6 @@ import { router, Stack } from "expo-router";
 import { useState } from "react";
 import {
   Alert,
-  Modal,
   Platform,
   Pressable,
   Text,
@@ -17,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SessionSummary } from "@/features/workspace/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
+import { AccessibleModal } from "@/ui/AccessibleModal";
 import { LiquidView } from "@/ui/LiquidView";
 import { ChoiceMenu } from "@/ui/ChoiceMenu";
 import { useContentWidth } from "@/ui/ContentPane";
@@ -273,51 +273,49 @@ export function SessionToolbar({
           </View>
         ) : null}
         {/* Alert.prompt is iOS-only; keep Android's restored Rename action usable. */}
-        <Modal
+        <AccessibleModal
           visible={renaming}
           transparent
           animationType="fade"
           onRequestClose={() => setRenaming(false)}
+          overlayStyle={styles.renameBackdrop}
+          contentStyle={styles.renameDialog}
         >
-          <View style={styles.renameBackdrop}>
-            <View style={styles.renameDialog}>
-              <Text accessibilityRole="header" style={styles.name}>
-                {t("sessions.sessionToolbar.renameDialogTitle")}
-              </Text>
-              <TextInput
-                accessibilityLabel={t("sessions.sessionToolbar.sessionName")}
-                value={name}
-                onChangeText={setName}
-                autoFocus
-                selectTextOnFocus
-                style={styles.renameInput}
-              />
-              <View style={styles.renameActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setRenaming(false)}
-                  style={styles.dialogButton}
-                >
-                  <Text style={styles.name}>{t("sessions.sessionToolbar.cancel")}</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!name.trim()}
-                  style={styles.dialogButton}
-                  onPress={() => {
-                    setRenaming(false);
-                    if (session && name.trim() && name.trim() !== session.title)
-                      void renameSession(session, name.trim()).catch(
-                        failed(t("sessions.sessionToolbar.renameFailed")),
-                      );
-                  }}
-                >
-                  <Text style={styles.name}>{t("sessions.sessionToolbar.rename")}</Text>
-                </Pressable>
-              </View>
-            </View>
+          <Text accessibilityRole="header" style={styles.name}>
+            {t("sessions.sessionToolbar.renameDialogTitle")}
+          </Text>
+          <TextInput
+            accessibilityLabel={t("sessions.sessionToolbar.sessionName")}
+            value={name}
+            onChangeText={setName}
+            autoFocus
+            selectTextOnFocus
+            style={styles.renameInput}
+          />
+          <View style={styles.renameActions}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setRenaming(false)}
+              style={styles.dialogButton}
+            >
+              <Text style={styles.name}>{t("sessions.sessionToolbar.cancel")}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={!name.trim()}
+              style={styles.dialogButton}
+              onPress={() => {
+                setRenaming(false);
+                if (session && name.trim() && name.trim() !== session.title)
+                  void renameSession(session, name.trim()).catch(
+                    failed(t("sessions.sessionToolbar.renameFailed")),
+                  );
+              }}
+            >
+              <Text style={styles.name}>{t("sessions.sessionToolbar.rename")}</Text>
+            </Pressable>
           </View>
-        </Modal>
+        </AccessibleModal>
       </View>
     );
 
