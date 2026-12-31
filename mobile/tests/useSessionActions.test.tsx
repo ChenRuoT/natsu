@@ -24,6 +24,7 @@ vi.mock("react-native", () => ({
     app.back = onRequestClose;
     return <section>{children}</section>;
   },
+  KeyboardAvoidingView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   ScrollView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   View: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   Text: ({ children }: { children: ReactNode }) => <span>{children}</span>,

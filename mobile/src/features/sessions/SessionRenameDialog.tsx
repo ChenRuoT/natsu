@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { useT } from "@/i18n/i18n";
 import { themedStyles } from "@/ui/theme";
@@ -43,54 +43,59 @@ export function SessionRenameDialog({
         focus.current = setTimeout(() => input.current?.focus(), 250);
       }}
     >
-      <ScrollView
-        contentContainerStyle={styles.backdrop}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.dialog} accessibilityViewIsModal>
-          <Text style={styles.heading} accessibilityRole="header">
-            {t("sessions.useSessionActions.renameTitle")}
-          </Text>
-          <TextInput
-            accessibilityLabel={t("sessions.sessionToolbar.sessionName")}
-            style={styles.input}
-            ref={input}
-            selectTextOnFocus
-            value={value}
-            onChangeText={setValue}
-            returnKeyType="done"
-            onSubmitEditing={submit}
-          />
-          <View style={styles.buttons}>
-            <Pressable style={styles.button} accessibilityRole="button" onPress={() => finish()}>
-              <Text style={styles.cancel}>{t("sessions.useSessionActions.cancelButton")}</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled }}
-              disabled={disabled}
-              onPress={submit}
-              style={styles.button}
-            >
-              <Text style={disabled ? styles.disabled : styles.submit}>
-                {t("sessions.useSessionActions.renameButton")}
-              </Text>
-            </Pressable>
+      <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
+        <ScrollView
+          contentContainerStyle={styles.center}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.dialog} accessibilityViewIsModal>
+            <Text style={styles.heading} accessibilityRole="header">
+              {t("sessions.useSessionActions.renameTitle")}
+            </Text>
+            <TextInput
+              accessibilityLabel={t("sessions.sessionToolbar.sessionName")}
+              style={styles.input}
+              ref={input}
+              selectTextOnFocus
+              value={value}
+              onChangeText={setValue}
+              returnKeyType="done"
+              onSubmitEditing={submit}
+            />
+            <View style={styles.buttons}>
+              <Pressable style={styles.button} accessibilityRole="button" onPress={() => finish()}>
+                <Text style={styles.cancel}>{t("sessions.useSessionActions.cancelButton")}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled }}
+                disabled={disabled}
+                onPress={submit}
+                style={styles.button}
+              >
+                <Text style={disabled ? styles.disabled : styles.submit}>
+                  {t("sessions.useSessionActions.renameButton")}
+                </Text>
+              </Pressable>
+            </View>
           </View>
-        </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
 
 const useStyles = themedStyles((colors) => ({
   backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.4)",
+  },
+  center: {
     flexGrow: 1,
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
-    backgroundColor: "rgba(0,0,0,0.4)",
   },
   dialog: {
     width: "100%",
