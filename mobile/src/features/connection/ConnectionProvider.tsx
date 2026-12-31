@@ -90,14 +90,22 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [restoring, setRestoring] = useState(true);
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const [pairings, setPairings] = useState<Desktop[]>([]);
-  const [adding, setAdding] = useState(false);
+  const [adding, showAdding] = useState(false);
+  const [pairError, setPairError] = useState<string | null>(null);
+  const setAdding = useCallback((next: boolean) => {
+    setPairError(null);
+    showAdding(next);
+  }, []);
   const saved = useRef<Desktop[]>([]);
   const identityRef = useRef<Identity | null>(null);
   const [catalog, setCatalog] = useState<Catalog>(EMPTY);
   const [selection, setSelection] = useState<MobileSelection | null>(null);
   const [connected, setConnected] = useState(false);
   const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [connectionError, setError] = useState<string | null>(null);
+  // Polls from the current computer may finish while the user is pairing
+  // another one. Show each error only on the screen where it can be fixed.
+  const error = adding ? pairError : pairing ? connectionError : pairError ?? connectionError;
   const active = useRef<Pairing | null>(null);
   // Only the same pairing shares a poll. An old, unreachable computer can
   // take many seconds to time out while the new one is already available.
@@ -283,7 +291,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     if (pairingNow.current) return;
     pairingNow.current = true;
     setWorking(true);
-    setError(null);
+    setPairError(null);
+    if (!active.current) setError(null);
     let invited: Invitation | undefined;
     try {
       const invitation = parseInvitation(text);
@@ -315,12 +324,12 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       setAdding(false);
       await refresh();
     } catch (reason) {
-      setError(invited ? explainFailure(reason, invited, true) : errorText(reason));
+      setPairError(invited ? explainFailure(reason, invited, true) : errorText(reason));
     } finally {
       pairingNow.current = false;
       setWorking(false);
     }
-  }, [activate, refresh, savePairing]);
+  }, [activate, refresh, savePairing, setAdding]);
   const select = useCallback(async (value: MobileSelection) => {
     const pairing = active.current;
     if (!pairing) return;
@@ -418,6 +427,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       disconnect,
       switchTo,
       forget,
+      setAdding,
       command,
     ],
   );
