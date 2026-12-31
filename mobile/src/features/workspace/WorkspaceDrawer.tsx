@@ -216,6 +216,8 @@ export function WorkspaceDrawer() {
           <Image
             source={NATSU_MARK}
             style={[styles.mark, { tintColor: colors.content }]}
+            accessibilityRole="image"
+            accessibilityLabel="Natsu"
             accessibilityIgnoresInvertColors
           />
           <View style={styles.headerActions}>

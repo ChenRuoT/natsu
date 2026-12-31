@@ -626,7 +626,13 @@ function AttachmentChip({
   return (
     <View style={image ? styles.thumb : styles.fileChip}>
       {image ? (
-        <Image source={{ uri: attachment.uri }} style={styles.thumbImage} resizeMode="cover" />
+        <Image
+          source={{ uri: attachment.uri }}
+          style={styles.thumbImage}
+          resizeMode="cover"
+          accessibilityRole="image"
+          accessibilityLabel={t("sessions.composer.imageAttachment", { name: attachment.name })}
+        />
       ) : (
         <>
           <FileTypeIcon name={attachment.name} isDir={false} size={20} />

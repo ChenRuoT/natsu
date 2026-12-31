@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, {
   Easing,
@@ -14,6 +14,7 @@ import { PixelMascot } from "@/features/mascots/PixelMascot";
 import type { Project } from "@/features/workspace/types";
 import { useT, type MessageKey } from "@/i18n/i18n";
 import { NATSU_MARK } from "@/ui/brand";
+import { DECORATIVE_CONTAINER_PROPS, DecorativeImage } from "@/ui/DecorativeImage";
 import { themedStyles } from "@/ui/theme";
 
 import { COMPOSER_FADE, useSessionLayout } from "./SessionScreen";
@@ -74,6 +75,7 @@ export function EmptySession({
           pointerEvents="none"
           style={StyleSheet.absoluteFill}
           entering={BACKGROUND_ENTER}
+          {...DECORATIVE_CONTAINER_PROPS}
         >
           <FadingBackground {...background} />
         </Animated.View>
@@ -108,7 +110,7 @@ export function EmptySession({
             </>
           ) : (
             <>
-              <Image
+              <DecorativeImage
                 source={NATSU_MARK}
                 style={styles.mark}
                 accessibilityIgnoresInvertColors

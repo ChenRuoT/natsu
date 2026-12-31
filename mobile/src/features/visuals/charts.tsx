@@ -2,12 +2,30 @@
 // drawn with SVG: the same cells, tones and curves, without its hover
 // readouts and draw-in motion.
 import { useState, type ReactNode } from "react";
-import { type LayoutChangeEvent, StyleSheet, Text, View } from "react-native";
+import {
+  type AccessibilityRole,
+  type AccessibilityValue,
+  type LayoutChangeEvent,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import Svg, { G, Path, Rect, Text as SvgText } from "react-native-svg";
 
 import { useT } from "@/i18n/i18n";
+import { DECORATIVE_CONTAINER_PROPS, DECORATIVE_IMAGE_PROPS } from "@/ui/DecorativeImage";
 import { useColors, useScheme, withAlpha } from "@/ui/theme";
 
+import { AccessibleGraphic } from "./AccessibleGraphic";
+import {
+  summarizeCartesian,
+  summarizeContributionGraph,
+  summarizeDonut,
+  summarizeGauge,
+  summarizeHeatmap,
+  summarizeProgress,
+  summarizeTrend,
+} from "./chartSummary";
 import { CELL, center, cells, inked, step } from "./dither";
 import { compact, Curve, Scale } from "./scale";
 import type { Series, Slice, ThemeColor } from "./types";
@@ -38,14 +56,56 @@ export function useVisualColor() {
 }
 
 /** Measures its width, then draws `children` for it. */
-export function Measured({ height, children }: { height: number; children: (width: number) => ReactNode }) {
+export function Measured({
+  height,
+  accessibilityLabel,
+  accessibilityRole = "image",
+  accessibilityValue,
+  decorative = false,
+  children,
+}: {
+  height: number;
+  accessibilityLabel?: string | ((width: number) => string);
+  accessibilityRole?: AccessibilityRole;
+  accessibilityValue?: AccessibilityValue;
+  decorative?: boolean;
+  children: (width: number) => ReactNode;
+}) {
   const [width, setWidth] = useState(0);
+  const onLayout = (event: LayoutChangeEvent) =>
+    setWidth(Math.floor(event.nativeEvent.layout.width));
+  const content = width > 0 ? children(width) : null;
+  if (decorative) {
+    return (
+      <View
+        style={{ height, width: "100%" }}
+        onLayout={onLayout}
+        {...DECORATIVE_CONTAINER_PROPS}
+      >
+        {content}
+      </View>
+    );
+  }
+  const resolvedLabel =
+    typeof accessibilityLabel === "function"
+      ? accessibilityLabel(width)
+      : accessibilityLabel;
+  if (resolvedLabel !== undefined) {
+    return (
+      <AccessibleGraphic
+        accessibilityLabel={resolvedLabel}
+        accessibilityRole={accessibilityRole}
+        accessibilityValue={accessibilityValue}
+        style={{ height, width: "100%" }}
+        onLayout={onLayout}
+      >
+        {content}
+      </AccessibleGraphic>
+    );
+  }
   return (
-    <View
-      style={{ height, width: "100%" }}
-      onLayout={(event: LayoutChangeEvent) => setWidth(Math.floor(event.nativeEvent.layout.width))}
-    >
-      {width > 0 ? children(width) : null}
+    <View style={{ height, width: "100%" }} onLayout={onLayout}>
+      {content}
     </View>
   );
 }
@@ -92,12 +152,14 @@ export function Cartesian({
   labels: string[];
   height: number;
 }) {
+  const t = useT();
   const color = useVisualColor();
   const colors = useColors();
   const axis = useAxis();
   const dark = useScheme() === "dark";
+  const summary = summarizeCartesian({ kind, series, labels }, t);
   return (
-    <Measured height={height}>
+    <Measured height={height} accessibilityLabel={summary}>
       {(width) => {
         const bars = kind === "bar";
         const count = Math.max(labels.length, ...series.map((s) => s.values.length), 0);
@@ -288,10 +350,12 @@ function Marker({ x, y, color }: { x: number; y: number; color: string }) {
 
 /** The sparkline under a stat: a line over bands that step lighter downward. */
 export function Trend({ values, tint }: { values: number[]; tint: string }) {
+  const t = useT();
   const HEIGHT = 56;
   const LEVELS = [10 / 16, 6 / 16, 3 / 16, 1 / 16];
+  const summary = summarizeTrend({ values }, t);
   return (
-    <Measured height={HEIGHT}>
+    <Measured height={HEIGHT} accessibilityLabel={summary}>
       {(width) => {
         if (values.length < 2) return null;
         const cols = Math.floor(width / CELL);
@@ -341,6 +405,7 @@ export function Gauge({
   unit?: string | null;
   tint: string;
 }) {
+  const t = useT();
   const colors = useColors();
   const axis = useAxis();
   const SEGMENTS = 36;
@@ -352,8 +417,9 @@ export function Gauge({
     unit === "%" ? `${compact(v, 1)}%` : unit ? `${compact(v, 0.1)} ${unit}` : compact(v, 0.1);
   const outerFull = size / 2 - 1 - CELL;
   const height = size / 2 + (outerFull + CELL) * Math.SQRT1_2 + 18;
+  const summary = summarizeGauge({ label, value, min, max, unit }, t);
   return (
-    <Measured height={height}>
+    <Measured height={height} accessibilityLabel={summary}>
       {(width) => {
         const side = Math.min(size, width);
         const offset = Math.round((width - side) / 2);
@@ -420,9 +486,11 @@ export function Gauge({
 
 /** Parts of a whole as a dithered ring with a legend. */
 export function Donut({ slices, label, value }: { slices: Slice[]; label?: string | null; value?: string | null }) {
+  const t = useT();
   const color = useVisualColor();
   const colors = useColors();
   const axis = useAxis();
+  const summary = summarizeDonut({ slices, label, value }, t);
   const SIZE = 184;
   const FLOOR = 3 / 16;
   const total = slices.reduce((sum, s) => sum + Math.max(s.value, 0), 0);
@@ -476,28 +544,30 @@ export function Donut({ slices, label, value }: { slices: Slice[]; label?: strin
   });
   return (
     <View style={styles.donut}>
-      <Svg width={SIZE} height={SIZE}>
-        <Cells paths={paths} />
-        {label ? (
-          <SvgText {...axis} x={half} y={half - 12} textAnchor="middle">
-            {label.toUpperCase().slice(0, 18)}
+      <AccessibleGraphic accessibilityLabel={summary}>
+        <Svg width={SIZE} height={SIZE}>
+          <Cells paths={paths} />
+          {label ? (
+            <SvgText {...axis} x={half} y={half - 12} textAnchor="middle">
+              {label.toUpperCase().slice(0, 18)}
+            </SvgText>
+          ) : null}
+          <SvgText
+            x={half}
+            y={half + (label ? 12 : 8)}
+            fontSize={Math.floor(Math.min(26, (inner * 2 - 16) / (Math.max(figure.length, 1) * 0.62)))}
+            fontWeight="600"
+            fill={colors.content}
+            textAnchor="middle"
+          >
+            {figure}
           </SvgText>
-        ) : null}
-        <SvgText
-          x={half}
-          y={half + (label ? 12 : 8)}
-          fontSize={Math.floor(Math.min(26, (inner * 2 - 16) / (Math.max(figure.length, 1) * 0.62)))}
-          fontWeight="600"
-          fill={colors.content}
-          textAnchor="middle"
-        >
-          {figure}
-        </SvgText>
-      </Svg>
+        </Svg>
+      </AccessibleGraphic>
       <View style={styles.legend}>
         {slices.map((s, index) => (
           <View key={`${s.label}${index}`} style={styles.legendRow}>
-            <View style={[styles.swatch, { backgroundColor: tints[index] }]} />
+            <View {...DECORATIVE_IMAGE_PROPS} style={[styles.swatch, { backgroundColor: tints[index] }]} />
             <Text style={[styles.legendLabel, { color: withAlpha(colors.content, 0.8) }]} numberOfLines={1}>
               {s.label}
             </Text>
@@ -523,6 +593,7 @@ export function Heatmap({
   columns: string[];
   tint: string;
 }) {
+  const t = useT();
   const colors = useColors();
   const axis = useAxis();
   const SQUARE = 4;
@@ -533,8 +604,9 @@ export function Heatmap({
   const height = top + values.length * PITCH * CELL;
   const high = Math.max(1e-9, ...values.flat());
   const track = withAlpha(colors.content, 0.07);
+  const summary = summarizeHeatmap({ values, rows, columns }, t);
   return (
-    <Measured height={height}>
+    <Measured height={height} accessibilityLabel={summary}>
       {(available) => {
         const cols = Math.floor((available - gutter) / CELL);
         const fits = Math.max(1, Math.floor((cols + PITCH - SQUARE) / PITCH));
@@ -591,17 +663,27 @@ export function Progress({
   detail?: string | null;
   tint: string;
 }) {
+  const t = useT();
   const colors = useColors();
   const ratio = Math.min(Math.max(value / (max || 1), 0), 1);
+  const safeMax = Number.isFinite(max) && max > 0 ? max : 0;
+  const safeNow =
+    safeMax > 0 && Number.isFinite(value) ? Math.min(Math.max(value, 0), safeMax) : 0;
+  const summary = summarizeProgress({ label, value, max, detail }, t);
   return (
-    <View style={styles.progress}>
+    <AccessibleGraphic
+      accessibilityRole="progressbar"
+      accessibilityLabel={summary}
+      accessibilityValue={{ min: 0, max: safeMax, now: safeNow }}
+      innerStyle={styles.progress}
+    >
       <View style={styles.progressHead}>
         <Text style={[styles.progressLabel, { color: colors.content }]} numberOfLines={1}>
           {label}
         </Text>
         <Text style={[styles.mono, { color: withAlpha(colors.content, 0.55) }]}>{(ratio * 100).toFixed(0)}%</Text>
       </View>
-      <Measured height={3 * CELL}>
+      <Measured height={3 * CELL} decorative>
         {(width) => {
           const cols = Math.floor(width / CELL);
           const head = Math.round(cols * ratio);
@@ -620,7 +702,7 @@ export function Progress({
         }}
       </Measured>
       {detail ? <Text style={[styles.detail, { color: withAlpha(colors.content, 0.55) }]}>{detail}</Text> : null}
-    </View>
+    </AccessibleGraphic>
   );
 }
 
@@ -644,12 +726,21 @@ export function ContributionGraph({ levels }: { levels: number[] }) {
   const start = new Date();
   start.setHours(0, 0, 0, 0);
   start.setDate(start.getDate() - (levels.length - 1));
+  const visibleWeeksFor = (width: number) => {
+    if (width <= 0) return weeks;
+    const cols = Math.floor((width - GUTTER) / CELL);
+    return Math.min(Math.max(1, Math.floor((cols + PITCH - SQUARE) / PITCH)), weeks);
+  };
   return (
-    <Measured height={height}>
+    <Measured
+      height={height}
+      accessibilityLabel={(width) =>
+        summarizeContributionGraph({ levels, visibleWeeks: visibleWeeksFor(width) }, t)
+      }
+    >
       {(width) => {
-        const cols = Math.floor((width - GUTTER) / CELL);
         // A narrow screen keeps the latest weeks, as calendars do.
-        const fits = Math.min(Math.max(1, Math.floor((cols + PITCH - SQUARE) / PITCH)), weeks);
+        const fits = visibleWeeksFor(width);
         const skip = weeks - fits;
         const track = withAlpha(colors.content, 0.07);
         const pitch = PITCH * CELL;
