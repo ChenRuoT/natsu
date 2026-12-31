@@ -22,6 +22,7 @@ const desktop = vi.hoisted(() => ({
   drawerOpen: false, sync: "current", markSeen: vi.fn(),
   turns: [] as Turn[], visible: undefined as undefined | ((turns: Turn[]) => void),
   watched: null as string | null,
+  pushStarted: true,
   headerTarget: undefined as unknown,
   header: {} as {
     headerTitle?: unknown;
@@ -263,7 +264,7 @@ vi.mock("@/features/workspace/WorkspaceProvider", () => ({
     monos: ["first", "second"].map(id => ({ id, name: id, mascot: "cat", color: "blue", status: "idle", lastMessage: "Latest" })),
   }),
   monoConversationId: (id: string) => `mono:${id}`,
-  useConversation: (id: string | null) => { desktop.watched = id; return { sync: desktop.sync, usageLimit: desktop.usageLimit, approvals: [] }; },
+  useConversation: (id: string | null, watching = true) => { desktop.watched = watching ? id : null; return { sync: desktop.sync, usageLimit: desktop.usageLimit, approvals: [] }; },
   useConversationTurns: () => ({ turns: desktop.turns, hasOlder: false }),
 }));
 vi.mock("@/features/workspace/WorkspaceMenu", () => ({
@@ -359,7 +360,7 @@ vi.mock("@/ui/theme", () => {
 });
 vi.mock("@/ui/usePushedIn", () => ({
   usePushedIn: () => true,
-  usePushStarted: () => true,
+  usePushStarted: (pushed: boolean) => !pushed || desktop.pushStarted,
 }));
 
 (
@@ -406,6 +407,7 @@ describe("new session composer workspace", () => {
     desktop.page = "chat";
     desktop.focused = true;
     desktop.os = "ios";
+    desktop.pushStarted = true;
     desktop.usageLimit = undefined;
     desktop.cardMounts = 0;
     desktop.monoId = "first";
@@ -465,6 +467,21 @@ describe("new session composer workspace", () => {
     act(() => root.render(<MonoScreen />));
     expect(container.querySelector("[data-usage-card]")?.textContent).toBe("mono:second:paused");
     expect(desktop.cardMounts).toBe(2);
+  });
+
+  it("starts Android reads before the slide, only while the route is focused", () => {
+    desktop.pushStarted = false;
+    render("chat");
+    expect(desktop.watched).toBeNull();
+    desktop.os = "android";
+    render("chat");
+    expect(desktop.watched).toBe("chat");
+    desktop.focused = false;
+    render("chat");
+    expect(desktop.watched).toBeNull();
+    desktop.pushStarted = true;
+    render("chat");
+    expect(desktop.watched).toBeNull();
   });
 
   it("refreshes Sessions on return from a pushed chat and suspends it while covered", () => {

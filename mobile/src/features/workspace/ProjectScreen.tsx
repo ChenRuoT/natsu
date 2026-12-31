@@ -121,9 +121,9 @@ export function ProjectScreen({
   // Open, however it was reached, a session is off the finished deck, and
   // stays off it as it finishes in front of the user.
   useEffect(() => (sessionId ? markViewing(sessionId) : undefined), [sessionId]);
-  // The session's watch opens as its push starts: its first turns, landing
-  // before, would hold the slide back.
-  const pushStarted = usePushStarted(!!sessionId);
+  // Start the Android read as soon as the route owns focus. Transcript
+  // still yields its first frame to navigation before laying out rows.
+  const pushStarted = usePushStarted(!!sessionId && Platform.OS !== "android");
   const focused = useIsFocused();
   const conversation = useConversation(sessionId ?? null, pushStarted && (focused || hasNativeTranscript));
 
