@@ -777,42 +777,38 @@ impl Shell {
                                             })),
                                     )
                                     .child(
-                                        div()
-                                            .id(("terminal-tab-close", ix))
-                                            .role(Role::Button)
-                                            .aria_label(SharedString::from(tr_fmt(
-                                                "Close {label}",
-                                                &[("label", &label)],
-                                            )))
-                                            .group("terminal-tab-close")
-                                            .absolute()
-                                            .right_1()
-                                            .top(px(8.))
-                                            .size(px(20.))
-                                            .rounded(px(4.))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .opacity(if (active || hovered) && !held {
-                                                1.
-                                            } else {
-                                                0.
-                                            })
-                                            .hover(|s| s.bg(content(0.1)))
-                                            .child(
-                                                icon("x", 12.)
-                                                    .text_color(content(0.5))
-                                                    .group_hover("terminal-tab-close", |s| {
-                                                        s.text_color(content(1.))
-                                                    }),
-                                            )
-                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                                cx.stop_propagation()
-                                            })
-                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                        interactive_target(
+                                            ("terminal-tab-close", ix),
+                                            Role::Button,
+                                        )
+                                        .aria_label(SharedString::from(tr_fmt(
+                                            "Close {label}",
+                                            &[("label", &label)],
+                                        )))
+                                        .group("terminal-tab-close")
+                                        .absolute()
+                                        .right_1()
+                                        .top(px(6.))
+                                        .size(px(MIN_TARGET_SIZE))
+                                        .rounded(px(4.))
+                                        .opacity(if (active || hovered) && !held { 1. } else { 0. })
+                                        .hover(|s| s.bg(content(0.1)))
+                                        .child(
+                                            icon("x", 12.)
+                                                .text_color(content(0.5))
+                                                .group_hover("terminal-tab-close", |s| {
+                                                    s.text_color(content(1.))
+                                                }),
+                                        )
+                                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                            cx.stop_propagation()
+                                        })
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
                                                 cx.stop_propagation();
                                                 this.close_terminal(ix, window, cx);
-                                            })),
+                                            }),
+                                        ),
                                     )
                                     .into_any_element()
                             })
@@ -1029,7 +1025,7 @@ impl Shell {
                             } else {
                                 gpui::Toggled::False
                             })
-                            .h(px(20.))
+                            .h(px(MIN_TARGET_SIZE))
                             .map(|d| {
                                 if classic {
                                     d.px(px(6.)).rounded_md()
@@ -1097,13 +1093,14 @@ impl Shell {
                             )
                         })
                         .relative()
+                        .min_h(px(MIN_TARGET_SIZE))
                         .map(|d| {
                             // `-mx-1` pulls the hover wash to the footer's edge;
                             // the left pull would close the gap after Actions.
                             if classic {
                                 d.mr(px(-4.)).px(px(4.)).rounded_md()
                             } else {
-                                d.h(px(20.)).px_2().rounded_full()
+                                d.h(px(MIN_TARGET_SIZE)).px_2().rounded_full()
                             }
                         })
                         .max_w(px(256.))

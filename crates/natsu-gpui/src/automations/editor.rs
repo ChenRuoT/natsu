@@ -3,24 +3,26 @@ use chrono::{Local, TimeZone};
 use natsu_core::i18n::{tr, tr_fmt};
 
 pub(super) fn toggle(id: impl Into<gpui::ElementId>, on: bool) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .role(Role::Switch)
+    interactive_target(id, Role::Switch)
         .aria_label(if on {
             tr("Pause automation")
         } else {
             tr("Enable automation")
         })
         .w(px(28.))
-        .h(px(16.))
-        .flex_shrink_0()
-        .rounded_full()
-        .px(px(2.))
-        .flex()
-        .items_center()
-        .when(on, |d| d.bg(accent_color()).justify_end())
-        .when(!on, |d| d.bg(content(0.2)))
-        .child(div().size(px(12.)).rounded_full().bg(rgb(0xffffff)))
+        .h(px(MIN_TARGET_SIZE))
+        .child(
+            div()
+                .w(px(28.))
+                .h(px(16.))
+                .rounded_full()
+                .px(px(2.))
+                .flex()
+                .items_center()
+                .when(on, |d| d.bg(accent_color()).justify_end())
+                .when(!on, |d| d.bg(content(0.2)))
+                .child(div().size(px(12.)).rounded_full().bg(rgb(0xffffff))),
+        )
 }
 fn options(values: &[(&str, &str)]) -> Vec<(String, String)> {
     values

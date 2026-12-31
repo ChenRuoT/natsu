@@ -1424,7 +1424,6 @@ impl Monos {
             d.child(
                 icon_button("new-mono", tr("New mono"), "plus")
                     .debug_selector(|| "sidebar-mono-button".into())
-                    .size(px(20.))
                     // Centred on the sidebar's trailing column, with the
                     // session filter and the navigation hints and counts.
                     .when(!original, |d| d.mr(px(-3.)))
@@ -1721,19 +1720,14 @@ impl Monos {
                         ),
                 )
                 .child(
-                    div()
-                        .id("close-mono-tab")
+                    interactive_target("close-mono-tab", Role::Button)
                         .debug_selector(|| "close-mono-tab-button".into())
-                        .role(Role::Button)
                         .aria_label(tr("Close Mono tab"))
                         .absolute()
                         .right_1()
-                        .top(px(10.))
-                        .size(px(20.))
+                        .top(px(8.))
+                        .size(px(MIN_TARGET_SIZE))
                         .rounded_sm()
-                        .flex()
-                        .items_center()
-                        .justify_center()
                         .opacity(0.)
                         .group_hover(group, |s| s.opacity(1.))
                         .hover(|s| s.bg(content(0.1)))

@@ -314,7 +314,7 @@ impl ThemeDialog {
                             .tab_index(0)
                             .relative()
                             .w(px(172.))
-                            .h(px(12.))
+                            .h(px(MIN_TARGET_SIZE))
                             .flex_shrink_0()
                             .flex()
                             .items_center()
@@ -323,7 +323,7 @@ impl ThemeDialog {
                             .child(
                                 div()
                                     .absolute()
-                                    .top_0()
+                                    .top(px(6.))
                                     .left(px(fraction * 160.))
                                     .size(px(12.))
                                     .rounded_full()

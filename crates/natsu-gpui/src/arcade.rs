@@ -387,14 +387,9 @@ impl Render for Arcade {
                 .justify_center()
                 .gap_1()
                 .children([0, 1].map(|i| {
-                    div()
-                        .id(("game", i))
-                        .role(Role::Button)
+                    interactive_target(("game", i), Role::Button)
                         .aria_label(if i == 0 { "pac-man" } else { "snake" })
-                        .size_4()
-                        .flex()
-                        .items_center()
-                        .justify_center()
+                        .size(px(MIN_TARGET_SIZE))
                         .child(
                             div()
                                 .size(px(6.))

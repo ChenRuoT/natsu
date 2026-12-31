@@ -1841,18 +1841,12 @@ impl ReviewPane {
             .border_color(stroke())
             .when(self.pane_draggable, |d| {
                 d.child(
-                    div()
-                        .id("drag-file-pane")
+                    interactive_target("drag-file-pane", Role::Button)
                         .debug_selector(|| "drag-file-pane".into())
-                        .role(Role::Button)
                         .aria_label(tr("Drag to reorder pane"))
-                        .w(px(20.))
+                        .w(px(MIN_TARGET_SIZE))
                         .h(px(TAB_PLATE_HEIGHT))
                         .ml(px(6.))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
                         .rounded_md()
                         .cursor(CursorStyle::OpenHand)
                         .text_color(content(0.35))
@@ -1992,9 +1986,7 @@ impl ReviewPane {
                             })),
                     )
                     .child(
-                        div()
-                            .id(("review-tab-close", ix))
-                            .role(Role::Button)
+                        interactive_target(("review-tab-close", ix), Role::Button)
                             .aria_label(SharedString::from(tr_fmt(
                                 "Close {label}",
                                 &[("label", &label)],
@@ -2002,11 +1994,8 @@ impl ReviewPane {
                             .absolute()
                             .right_1()
                             .top(gpui::relative(0.5))
-                            .mt(px(-10.))
-                            .size(px(20.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
+                            .mt(px(-12.))
+                            .size(px(MIN_TARGET_SIZE))
                             .rounded(px(4.))
                             .when(!(active || hovered), |d| d.opacity(0.))
                             .hover(|s| s.bg(content(0.1)))

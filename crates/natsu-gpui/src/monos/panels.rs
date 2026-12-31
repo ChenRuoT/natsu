@@ -2104,23 +2104,25 @@ impl Monos {
         change: fn(&mut Mono, bool),
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .id(id)
-            .role(Role::Switch)
+        interactive_target(id, Role::Switch)
             .aria_label(id)
             .aria_selected(on)
             .w(px(36.))
-            .h(px(20.))
-            .flex_shrink_0()
-            .rounded_full()
-            .bg(if on { accent_color() } else { content(0.2) })
+            .h(px(MIN_TARGET_SIZE))
             .child(
                 div()
-                    .size(px(16.))
-                    .mt(px(2.))
-                    .ml(px(if on { 18. } else { 2. }))
+                    .w(px(36.))
+                    .h(px(20.))
                     .rounded_full()
-                    .bg(gpui::white()),
+                    .bg(if on { accent_color() } else { content(0.2) })
+                    .child(
+                        div()
+                            .size(px(16.))
+                            .mt(px(2.))
+                            .ml(px(if on { 18. } else { 2. }))
+                            .rounded_full()
+                            .bg(gpui::white()),
+                    ),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 if disabled {

@@ -538,41 +538,36 @@ impl Conversation {
                         .to_string();
                     let photo = self.attachment_photos.get(path).cloned();
                     let image = natsu_core::composer::image_mime(path).is_some();
-                    let remove = div()
-                        .id(("remove-attachment", ix))
-                        .role(Role::Button)
-                        .aria_label(tr_fmt("Remove {label}", &[("label", &label)]))
-                        .cursor_pointer()
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .when(image, |d| {
-                            d.absolute()
-                                .top(px(-4.))
-                                .right(px(-4.))
-                                .size(px(20.))
-                                .rounded_full()
-                                .bg(content(0.2))
-                                .text_color(content(0.7))
-                                .hover(|s| s.bg(content(0.3)).text_color(content(1.)))
-                        })
-                        .when(!image, |d| {
-                            d.h(px(26.))
-                                .px(px(6.))
-                                .rounded_md()
-                                .bg(content(0.1))
-                                .text_color(content(1.))
-                                .hover(|s| s.bg(content(0.15)))
-                        })
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(icon("close", if image { 12. } else { 10. }))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            if ix < this.attachments.len() {
-                                this.remove_attachment(ix, cx);
-                            }
-                        }));
+                    let remove =
+                        crate::theme::interactive_target(("remove-attachment", ix), Role::Button)
+                            .aria_label(tr_fmt("Remove {label}", &[("label", &label)]))
+                            .cursor_pointer()
+                            .when(image, |d| {
+                                d.absolute()
+                                    .top(px(-8.))
+                                    .right(px(-8.))
+                                    .size(px(crate::theme::MIN_TARGET_SIZE))
+                                    .rounded_full()
+                                    .bg(content(0.2))
+                                    .text_color(content(0.7))
+                                    .hover(|s| s.bg(content(0.3)).text_color(content(1.)))
+                            })
+                            .when(!image, |d| {
+                                d.h(px(26.))
+                                    .px(px(6.))
+                                    .rounded_md()
+                                    .bg(content(0.1))
+                                    .text_color(content(1.))
+                                    .hover(|s| s.bg(content(0.15)))
+                            })
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(icon("close", if image { 12. } else { 10. }))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if ix < this.attachments.len() {
+                                    this.remove_attachment(ix, cx);
+                                }
+                            }));
                     if image {
                         let preview = crate::image_lightbox::Open {
                             source: crate::image_lightbox::Source::Path(path.clone()),

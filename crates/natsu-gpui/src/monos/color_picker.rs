@@ -218,13 +218,16 @@ impl gpui::Render for ColorPicker {
                     .role(Role::Slider)
                     .aria_label(tr("Hue"))
                     .relative()
-                    .mt_2()
-                    .h(px(12.))
+                    .mt(px(2.))
+                    .h(px(crate::theme::MIN_TARGET_SIZE))
                     .w_full()
+                    .flex()
+                    .items_center()
                     .child(self.hue.probe())
                     .child(
                         div()
-                            .size_full()
+                            .w_full()
+                            .h(px(12.))
                             .rounded_full()
                             .overflow_hidden()
                             .flex()
@@ -254,7 +257,7 @@ impl gpui::Render for ColorPicker {
                     )
                     .child(
                         knob()
-                            .top(px(-1.))
+                            .top(px(5.))
                             .left(gpui::relative(self.hsv.h))
                             .ml(px(-7.))
                             .bg(rgb(hue)),

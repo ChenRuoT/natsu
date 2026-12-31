@@ -113,18 +113,12 @@ impl Conversation {
         };
         let dismiss = no_git.then(|| {
             use crate::swarm::Tip as _;
-            div()
-                .id("session-review-notice-dismiss")
+            crate::theme::interactive_target("session-review-notice-dismiss", Role::Button)
                 .debug_selector(|| "session-review-notice-dismiss".into())
-                .role(Role::Button)
                 .aria_label(tr("Hide for this folder"))
                 .tip(tr("Hide for this folder"))
-                .flex_shrink_0()
-                .size(px(18.))
+                .size(px(crate::theme::MIN_TARGET_SIZE))
                 .rounded_sm()
-                .flex()
-                .items_center()
-                .justify_center()
                 .cursor_pointer()
                 .text_color(content(0.45))
                 .hover(|s| s.bg(content(0.1)).text_color(content(0.95)))

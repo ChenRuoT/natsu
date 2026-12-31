@@ -1,5 +1,5 @@
 use crate::{popover::AnchorSlot, theme::*};
-use gpui::{Role, SharedString, div, prelude::*, px};
+use gpui::{Role, SharedString, prelude::*, px};
 use natsu_core::{
     agent::Settings,
     response::{Target, TransferKind},
@@ -50,19 +50,13 @@ pub(crate) fn button(
     glyph: &'static str,
     active: bool,
 ) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id((action, turn))
+    crate::theme::interactive_target((action, turn), Role::Button)
         .debug_selector(move || format!("{action}-{turn}"))
-        .role(Role::Button)
         .aria_label(label.into())
         .group("response-action")
-        .flex_shrink_0()
-        .size(px(22.))
+        .size(px(crate::theme::MIN_TARGET_SIZE))
         .p(px(4.))
         .rounded(px(6.))
-        .flex()
-        .items_center()
-        .justify_center()
         .text_color(content(if active { 0.7 } else { 0.4 }))
         .when(active, |d| d.bg(content(0.08)))
         .hover(|s| s.bg(content(0.08)).text_color(content(0.7)))

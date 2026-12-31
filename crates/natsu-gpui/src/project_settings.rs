@@ -393,20 +393,14 @@ impl Render for AppearanceControls {
                     .gap_1()
                     .px(px(2.))
                     .children(COLORS.into_iter().enumerate().map(|(ix, color)| {
-                        div()
-                            .id(("project-color", ix))
+                        interactive_target(("project-color", ix), Role::Button)
                             .debug_selector(move || format!("project-color-{ix}"))
-                            .role(Role::Button)
                             .aria_label(tr_fmt(
                                 "Project color #{hex}",
                                 &[("hex", &format!("{color:06x}"))],
                             ))
                             .aria_selected(current == color)
-                            .size(px(20.))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .justify_center()
+                            .size(px(MIN_TARGET_SIZE))
                             .rounded_full()
                             .when(current == color, |d| {
                                 d.border_2().border_color(content(0.7))
@@ -419,15 +413,18 @@ impl Render for AppearanceControls {
                             }))
                     }))
                     .child(
-                        div()
-                            .id("custom-project-color")
-                            .role(Role::Button)
+                        interactive_target("custom-project-color", Role::Button)
                             .aria_label(tr("Custom project color"))
-                            .size(px(20.))
+                            .size(px(MIN_TARGET_SIZE))
                             .rounded_full()
-                            .border_2()
-                            .border_color(content(0.4))
-                            .bg(rgb(current))
+                            .child(
+                                div()
+                                    .size(px(18.))
+                                    .rounded_full()
+                                    .border_2()
+                                    .border_color(content(0.4))
+                                    .bg(rgb(current)),
+                            )
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.custom_open = !this.custom_open;
                                 if this.custom_open {
@@ -471,17 +468,12 @@ impl Render for AppearanceControls {
                             .justify_between()
                             .gap_1()
                             .children(MASCOTS.into_iter().enumerate().map(|(ix, name)| {
-                                div()
-                                    .id(("project-mascot", ix))
+                                interactive_target(("project-mascot", ix), Role::Button)
                                     .debug_selector(move || format!("project-mascot-{ix}"))
-                                    .role(Role::Button)
                                     .aria_label(tr_fmt("Mascot {name}", &[("name", &name)]))
                                     .aria_selected(ix == shown)
-                                    .size(px(20.))
+                                    .size(px(MIN_TARGET_SIZE))
                                     .rounded_md()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
                                     .when(ix == shown, |d| {
                                         d.bg(content(0.1)).border_1().border_color(content(0.3))
                                     })
@@ -808,7 +800,7 @@ impl BackgroundDialog {
                             .tab_index(0)
                             .relative()
                             .w(px(172.))
-                            .h(px(12.))
+                            .h(px(MIN_TARGET_SIZE))
                             .flex_shrink_0()
                             .flex()
                             .items_center()
@@ -817,7 +809,7 @@ impl BackgroundDialog {
                             .child(
                                 div()
                                     .absolute()
-                                    .top_0()
+                                    .top(px(6.))
                                     .left(px(fraction * 160.))
                                     .size(px(12.))
                                     .rounded_full()

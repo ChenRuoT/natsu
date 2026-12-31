@@ -1965,20 +1965,16 @@ impl DiffView {
                                 let any_stale = row_annotations.iter().any(|(_, s)| *s);
                                 let badge_ink = if any_stale { warning_ink() } else { accent };
                                 d.child(
-                                    div()
-                                        .id(("diff-queued-badge", ix))
-                                        .role(Role::Button)
+                                    interactive_target(("diff-queued-badge", ix), Role::Button)
                                         .aria_label(SharedString::from(tr_fmt(
                                             "{count} queued",
                                             &[("count", &count)],
                                         )))
                                         .absolute()
                                         .right_2()
-                                        .top(px(1.))
-                                        .h(px(LINE - 2.))
+                                        .top(px(-2.))
+                                        .h(px(MIN_TARGET_SIZE))
                                         .px(px(6.))
-                                        .flex()
-                                        .items_center()
                                         .gap(px(4.))
                                         .rounded_full()
                                         .bg(badge_ink.opacity(0.18))
@@ -2154,16 +2150,10 @@ fn tool_button(
 ) -> gpui::Stateful<gpui::Div> {
     let id = id.into();
     let group: SharedString = format!("diff-tool-{id:?}").into();
-    div()
-        .id(id)
-        .role(Role::Button)
+    interactive_target(id, Role::Button)
         .aria_label(label)
         .group(group.clone())
-        .size(px(24.))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
+        .size(px(MIN_TARGET_SIZE))
         .rounded_md()
         .when(!enabled, |d| d.opacity(0.3))
         .when(enabled, |d| d.hover(|s| s.bg(content(0.05))))
@@ -2261,7 +2251,6 @@ impl Render for DiffView {
                             })
                             .child(
                                 tool_button("cancel-comment", tr("Cancel comment"), "x", true)
-                                    .size(px(20.))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.dismiss_comment(window, cx)
                                     })),
@@ -2452,7 +2441,6 @@ impl Render for DiffView {
                             )
                             .child(
                                 tool_button("close-queue-popover", tr("Close"), "x", true)
-                                    .size(px(20.))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.queue_open = false;
                                         cx.notify();
@@ -2529,7 +2517,6 @@ impl Render for DiffView {
                                                     "pencil-edit",
                                                     true,
                                                 )
-                                                .size(px(20.))
                                                 .on_click(cx.listener(
                                                     move |this, _, window, cx| {
                                                         this.open_edit_annotation(
@@ -2545,7 +2532,6 @@ impl Render for DiffView {
                                                     "trash",
                                                     true,
                                                 )
-                                                .size(px(20.))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     this.remove_annotation(ann_id, cx);
                                                 })),

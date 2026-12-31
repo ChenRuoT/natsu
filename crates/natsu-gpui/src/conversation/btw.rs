@@ -1212,31 +1212,26 @@ impl Btw {
                             .on_click(cx.listener(move |this, _, _, cx| this.select(&id, cx))),
                     )
                     .child(
-                        div()
-                            .id(format!("btw-remove-{remove_id}"))
-                            .role(Role::Button)
-                            .aria_label(if persisted {
-                                tr_fmt("Delete “{label}”", &[("label", &label)])
-                            } else {
-                                tr("Discard new question").into()
-                            })
-                            .cursor_pointer()
-                            .mr(px(4.))
-                            .size(px(20.))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(4.))
-                            .text_color(content(0.4))
-                            .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
-                            .when(!selected, |d| {
-                                d.opacity(0.).group_hover(group, |s| s.opacity(1.))
-                            })
-                            .child(icon("close", 12.))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.remove(&remove_id, cx)),
-                            ),
+                        crate::theme::interactive_target(
+                            format!("btw-remove-{remove_id}"),
+                            Role::Button,
+                        )
+                        .aria_label(if persisted {
+                            tr_fmt("Delete “{label}”", &[("label", &label)])
+                        } else {
+                            tr("Discard new question").into()
+                        })
+                        .cursor_pointer()
+                        .mr(px(4.))
+                        .size(px(crate::theme::MIN_TARGET_SIZE))
+                        .rounded(px(4.))
+                        .text_color(content(0.4))
+                        .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
+                        .when(!selected, |d| {
+                            d.opacity(0.).group_hover(group, |s| s.opacity(1.))
+                        })
+                        .child(icon("close", 12.))
+                        .on_click(cx.listener(move |this, _, _, cx| this.remove(&remove_id, cx))),
                     )
                     .into_any_element()
             })

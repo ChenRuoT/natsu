@@ -1484,7 +1484,6 @@ impl Input {
                             "plus",
                             true,
                         )
-                        .size(px(18.))
                         .on_click(
                             cx.listener(move |_, _, _, cx| cx.emit(CodeAction::Stage(index))),
                         ),
@@ -1497,7 +1496,6 @@ impl Input {
                         "rotate-ccw",
                         true,
                     )
-                    .size(px(18.))
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(CodeAction::Revert(index)))),
                 )
                 .into_any_element(),
