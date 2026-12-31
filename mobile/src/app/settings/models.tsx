@@ -20,6 +20,7 @@ import type { Harness } from "@/features/workspace/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
+import { SectionHeading } from "@/ui/SectionHeading";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 // A provider's models, from Providers: picking one starts new sessions from
@@ -115,7 +116,7 @@ export default function ModelsScreen() {
             </View>
             {others.map((setting) => (
               <View key={setting.id}>
-                <Text style={styles.heading}>{setting.label}</Text>
+                <SectionHeading style={styles.heading}>{setting.label}</SectionHeading>
                 <View style={styles.card}>
                   {setting.options.map((option) => (
                     <SettingsRow
@@ -129,7 +130,7 @@ export default function ModelsScreen() {
                 </View>
               </View>
             ))}
-            <Text style={styles.heading}>{t("app.settingsModels.modelsHeading")}</Text>
+            <SectionHeading style={styles.heading}>{t("app.settingsModels.modelsHeading")}</SectionHeading>
           </>
         ) : null}
 
