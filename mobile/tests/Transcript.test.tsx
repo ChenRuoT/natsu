@@ -12,7 +12,9 @@ const native = vi.hoisted(() => ({
 }));
 type ListProps = {
   data: Turn[];
-  renderItem: (row: { item: Turn }) => ReactNode;
+  renderItem: (row: { item: Turn; index: number }) => ReactNode;
+  onStartReached: () => void;
+  onScrollBeginDrag: () => void;
   onScroll: (event: { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }) => void;
   onLayout: (event: { nativeEvent: { layout: { height: number } } }) => void;
   onContentSizeChange: (width: number, height: number) => void;
@@ -34,7 +36,7 @@ vi.mock("react-native", async () => {
   }) => {
     useLayoutEffect(() => {
       // The row's turn, under whatever providers wrap it.
-      let node = children as ReactElement<{ turn?: Turn; children?: ReactNode }> | undefined;
+      let node = (Array.isArray(children) ? children.at(-1) : children) as ReactElement<{ turn?: Turn; children?: ReactNode }> | undefined;
       while (node?.props && !node.props.turn)
         node = node.props.children as typeof node;
       const turn = node?.props?.turn;
@@ -48,11 +50,15 @@ vi.mock("react-native", async () => {
     useLayoutEffect(() => {
       props.onLayout({ nativeEvent: { layout: { height: 800 } } });
     }, [props.onLayout]);
-    return <div>{props.data.map((item) => <div key={item.id}>{props.renderItem({ item })}</div>)}</div>;
+    return <div>{props.data.map((item, index) => <div key={item.id}>{props.renderItem({ item, index })}</div>)}</div>;
   });
   return {
     View,
     FlatList,
+    Text: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+    Pressable: ({ children, onPress, disabled, accessibilityLabel }: {
+      children: ReactNode; onPress: () => void; disabled: boolean; accessibilityLabel: string;
+    }) => <button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>,
     Platform: native,
     ActivityIndicator: () => null,
     Keyboard: { dismiss: native.dismissKeyboard },
@@ -95,7 +101,8 @@ vi.mock("@/features/sessions/SessionErrorSheet", () => ({
   }) => isPresented ? <button data-sheet onClick={onDismiss}>{message}</button> : null,
 }));
 vi.mock("@/features/sessions/TranscriptTurn", () => ({
-  TranscriptOpened: ({ children }: { children?: ReactNode }) => children,
+  TranscriptOpened: ({ children, value }: { children?: ReactNode; value: boolean }) =>
+    <div data-animate={value}>{children}</div>,
   TranscriptTurn: ({ turn, onError }: {
     turn: Turn; onError: (item: Turn["items"][number]) => void;
   }) => <span>{turn.id}{turn.items.map((item) =>
@@ -119,9 +126,9 @@ describe("transcript anchoring", () => {
   let frames: Map<number, FrameRequestCallback>;
   let frameId: number;
   let mounted = false;
-  const render = (turns: Turn[], busy = false, onTailVisible?: (turns: Turn[]) => void) => {
+  const render = (turns: Turn[], busy = false, onTailVisible?: (turns: Turn[]) => void, older?: () => Promise<void>) => {
     const agent = native.mono ? { name: "Worker", mascot: "cat", color: "blue" } : undefined;
-    act(() => root.render(<Transcript agent={agent} turns={turns} busy={busy} onTailVisible={onTailVisible} />));
+    act(() => root.render(<Transcript agent={agent} hasOlder={!!older} loadOlder={older} turns={turns} busy={busy} onTailVisible={onTailVisible} />));
     if (mounted) return;
     mounted = true;
     // The turns are drawn a frame after the list mounts.
@@ -199,6 +206,56 @@ describe("transcript anchoring", () => {
     render(turns);
     flushFrames();
     expect(listProps.contentContainerStyle.at(-1)?.paddingBottom).toBe(native.bottom);
+  });
+
+  it("does not fade in prepended Android history as a new reply", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    native.OS = "android";
+    const latest = userTurn("now", "Now");
+    render([latest]);
+    flushFrames();
+    act(() => vi.advanceTimersByTime(1));
+    render([userTurn("then", "Then"), latest]);
+    expect(container.querySelector('[data-animate="false"]')?.textContent).toBe("then");
+    expect(container.querySelector('[data-animate="true"]')?.textContent).toBe("now");
+  });
+
+  it("can page a short Android transcript and retry without requiring a scroll event", async () => {
+    native.OS = "android";
+    const read = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
+    const turns = [userTurn("one", "hello")];
+    render(turns, true, undefined, read);
+    flushFrames();
+    const older = () => container.querySelector("button")!;
+    expect(older().textContent).toBe("Load earlier messages");
+    expect(older().disabled).toBe(false);
+    act(() => listProps.onStartReached());
+    expect(read).not.toHaveBeenCalled();
+    await act(async () => { older().click(); older().click(); });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(older().textContent).toBe("Retry loading earlier messages");
+    await act(async () => { older().click(); });
+    expect(read).toHaveBeenCalledTimes(2);
+    render([userTurn("zero", "earlier"), ...turns]);
+    flushFrames();
+    expect(older()).toBeNull();
+  });
+
+  it("requests at most one automatic older page per Android drag and none while covered", async () => {
+    native.OS = "android";
+    const read = vi.fn().mockResolvedValue(undefined);
+    const turns = [userTurn("latest", "hello")];
+    render(turns, false, undefined, read);
+    flushFrames();
+    act(() => listProps.onScrollBeginDrag());
+    await act(async () => listProps.onStartReached());
+    await act(async () => listProps.onStartReached());
+    expect(read).toHaveBeenCalledTimes(1);
+    native.focused = false;
+    render(turns, false, undefined, read);
+    act(() => listProps.onScrollBeginDrag());
+    await act(async () => listProps.onStartReached());
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("reports the tail only when focused, positioned and still visible after a reply", () => {
