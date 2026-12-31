@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
 import { useT } from "@/i18n/i18n";
@@ -18,9 +18,12 @@ export function SessionRenameDialog({
   const [value, setValue] = useState(title);
   const finished = useRef(false);
   const input = useRef<TextInput>(null);
+  const focus = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(focus.current), []);
   const finish = (name?: string) => {
     if (finished.current) return;
     finished.current = true;
+    clearTimeout(focus.current);
     onFinish(name);
   };
   const disabled = !value.trim() || value.trim() === title;
@@ -33,8 +36,12 @@ export function SessionRenameDialog({
       visible
       animationType="fade"
       onRequestClose={() => finish()}
-      // Android may select the text but drop the keyboard during presentation.
-      onShow={() => { requestAnimationFrame(() => input.current?.focus()); }}
+      // onShow can precede the dialog taking input focus. Android then
+      // selects the text but rejects showSoftInput for the unfocused window.
+      onShow={() => {
+        clearTimeout(focus.current);
+        focus.current = setTimeout(() => input.current?.focus(), 250);
+      }}
     >
       <ScrollView
         contentContainerStyle={styles.backdrop}
