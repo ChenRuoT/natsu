@@ -46,6 +46,7 @@ export function ConnectScreen() {
   const connection = useConnection();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
+  const scanTrigger = useRef<View>(null);
   const [scanning, setScanning] = useState(false);
   const [pasting, setPasting] = useState(false);
   const [cameraError, setCameraError] = useState("");
@@ -121,6 +122,7 @@ export function ConnectScreen() {
           <View onLayout={colliders.layout("primary")}>
             {/* Glass in the theme's inverse: white on dark, black on light. */}
             <LiquidView
+              triggerRef={scanTrigger}
               onPress={() => void scan()}
               disabled={connection.working}
               accessibilityLabel={t("workspace.connectScreen.connectButton")}
@@ -165,6 +167,7 @@ export function ConnectScreen() {
       />
       <AccessibleModal
         visible={scanning}
+        returnFocusRef={scanTrigger}
         animationType="slide"
         onRequestClose={() => setScanning(false)}
         contentStyle={{ flex: 1, backgroundColor: colors.background }}

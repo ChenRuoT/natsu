@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode, type RefObject } from "react";
 import {
+  AccessibilityInfo,
+  Platform,
   Modal,
   Pressable,
   View,
@@ -24,6 +26,7 @@ export type AccessibleModalProps = Pick<
   | "statusBarTranslucent"
   | "onRequestClose"
 > & {
+  returnFocusRef?: RefObject<View | null>;
   /** Keeps screen-reader focus contained inside the modal content. Defaults to true. */
   accessibilityViewIsModal?: boolean;
   /** Outer overlay container style for transparent dialogs or sheets. */
@@ -46,6 +49,7 @@ export type AccessibleModalProps = Pick<
  */
 export function AccessibleModal({
   visible,
+  returnFocusRef,
   animationType,
   transparent,
   statusBarTranslucent,
@@ -58,6 +62,23 @@ export function AccessibleModal({
   onBackdropPress,
   children,
 }: AccessibleModalProps) {
+  // iOS keeps the native modal up through its dismissal animation.
+  // Android removes its Dialog on commit and does not emit onDismiss.
+  const wasOpen = useRef(false);
+  const restoreFocus = useCallback(() => {
+    if (visible || !wasOpen.current) return;
+    wasOpen.current = false;
+    const trigger = returnFocusRef?.current;
+    if (trigger) AccessibilityInfo.sendAccessibilityEvent(trigger, "focus");
+  }, [visible, returnFocusRef]);
+  useEffect(() => {
+    if (visible) wasOpen.current = true;
+    else if (wasOpen.current && Platform.OS === "android") {
+      const frame = requestAnimationFrame(restoreFocus);
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [visible, restoreFocus]);
+
   const hasOverlay = overlayStyle !== undefined || !!backdropAccessibilityLabel;
   const content = (
     <View accessibilityViewIsModal={accessibilityViewIsModal} style={contentStyle}>
@@ -68,6 +89,7 @@ export function AccessibleModal({
   return (
     <Modal
       visible={visible}
+      onDismiss={restoreFocus}
       animationType={animationType}
       transparent={transparent}
       statusBarTranslucent={statusBarTranslucent}

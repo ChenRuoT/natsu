@@ -1,7 +1,7 @@
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { router, Stack } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Alert,
   Platform,
@@ -128,6 +128,7 @@ export function SessionToolbar({
   const styles = useStyles();
   const colors = useColors();
   const t = useT();
+  const menuTrigger = useRef<View>(null);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState("");
   const changesLabel =
@@ -216,6 +217,7 @@ export function SessionToolbar({
             </Svg>
           </Pressable>
           <ChoiceMenu
+            triggerRef={menuTrigger}
             label={t("sessions.sessionToolbar.sessionActions")}
             title={t("sessions.sessionToolbar.sessionTitle")}
             sections={[
@@ -275,6 +277,7 @@ export function SessionToolbar({
         {/* Alert.prompt is iOS-only; keep Android's restored Rename action usable. */}
         <AccessibleModal
           visible={renaming}
+          returnFocusRef={menuTrigger}
           transparent
           animationType="fade"
           onRequestClose={() => setRenaming(false)}

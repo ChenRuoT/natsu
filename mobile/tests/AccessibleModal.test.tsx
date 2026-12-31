@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccessibleModal } from "@/ui/AccessibleModal";
 
 const captured = vi.hoisted(() => ({
+  os: "ios",
+  focus: vi.fn(),
+  dismiss: undefined as (() => void) | undefined,
   modalProps: {} as {
     visible?: boolean;
     animationType?: string;
@@ -15,7 +18,10 @@ const captured = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  Platform: { get OS() { return captured.os; } },
+  AccessibilityInfo: { sendAccessibilityEvent: captured.focus },
   Modal: ({
+    onDismiss,
     visible,
     animationType,
     transparent,
@@ -28,8 +34,10 @@ vi.mock("react-native", () => ({
     transparent?: boolean;
     statusBarTranslucent?: boolean;
     onRequestClose?: () => void;
+    onDismiss?: () => void;
     children?: ReactNode;
   }) => {
+    captured.dismiss = onDismiss;
     captured.modalProps = {
       visible,
       animationType,
@@ -90,6 +98,28 @@ describe("AccessibleModal", () => {
   });
 
   afterEach(() => act(() => root.unmount()));
+
+  it.each(["ios", "android"])("returns focus once after dismissal on %s", (os) => {
+    captured.os = os;
+    captured.focus.mockClear();
+    const trigger = { current: {} as import("react-native").View };
+    const render = (visible: boolean) => act(() => root.render(
+      <AccessibleModal visible={visible} returnFocusRef={trigger}><span /></AccessibleModal>,
+    ));
+    vi.useFakeTimers();
+    try {
+      render(false);
+      render(true);
+      render(false);
+      expect(captured.focus).not.toHaveBeenCalled();
+      if (os === "ios") captured.dismiss?.();
+      else vi.advanceTimersByTime(50);
+      captured.dismiss?.();
+      expect(captured.focus).toHaveBeenCalledExactlyOnceWith(trigger.current, "focus");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("forwards Modal props and sets accessibilityViewIsModal on full-screen overlays", () => {
     const onClose = vi.fn();

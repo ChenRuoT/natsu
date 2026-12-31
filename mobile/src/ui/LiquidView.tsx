@@ -134,6 +134,7 @@ export function LiquidView({
   children,
   onPress,
   onPressIn,
+  triggerRef,
   accessibilityLabel,
   accessibilityLiveRegion,
   pressedScale = 1.05,
@@ -150,6 +151,7 @@ export function LiquidView({
   onPress?: () => void;
   /** Fires on touch down, e.g. to keep the keyboard open by refocusing an input. */
   onPressIn?: () => void;
+  triggerRef?: RefObject<View | null>;
   accessibilityLabel?: string;
   accessibilityLiveRegion?: ViewProps["accessibilityLiveRegion"];
   /** Scale while pressed. */
@@ -238,6 +240,7 @@ export function LiquidView({
 
   return (
     <Pressable
+      ref={triggerRef}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityLiveRegion={accessibilityLiveRegion}
