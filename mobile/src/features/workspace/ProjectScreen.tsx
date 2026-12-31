@@ -373,6 +373,7 @@ export function ProjectScreen({
           ) : null}
           <Composer
             key={sessionId ?? project.id}
+            draftId={sessionId ?? undefined}
             active={focused && (sessionId != null || pages.view === "chat")}
             notice={sessionNotice}
             context={project.name}
