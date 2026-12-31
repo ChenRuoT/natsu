@@ -62,7 +62,7 @@ async function setup(harness: "codex" | "claude" = "codex") {
 
 describe("headless session ownership", () => {
   it.each(["send", "compact"] as const)(
-    "clears the old draft when a normal %s starts",
+    "keeps the old draft when a normal %s starts",
     async (type) => {
       const { engine, store, turns, provider, id } = await setup();
       provider.compact = (input) =>
@@ -81,9 +81,37 @@ describe("headless session ownership", () => {
       });
       expect(
         store.session(id).session.blocks.some((block) => block.draft),
-      ).toBe(false);
+      ).toBe(true);
       await vi.waitFor(() => expect(turns).toHaveLength(1));
+      await engine.command({
+        type: "draft",
+        commandId: "second",
+        sessionId: id,
+        text: "Also later",
+        intent: "plan",
+      });
       turns[0].finish();
+      await vi.waitFor(() =>
+        expect(store.session(id).status).not.toBe("running"),
+      );
+      expect(
+        store
+          .session(id)
+          .session.blocks.filter((b) => b.draft)
+          .map((b) => b.id),
+      ).toEqual(["draft", "second"]);
+      await engine.command({
+        type: "send",
+        commandId: "third",
+        sessionId: id,
+        text: "Later",
+        draftBlockId: "draft",
+      });
+      expect(
+        store.session(id).session.blocks.filter((b) => b.draft),
+      ).toMatchObject([{ id: "second", intent: "plan" }]);
+      await vi.waitFor(() => expect(turns).toHaveLength(2));
+      turns[1].finish();
     },
   );
 

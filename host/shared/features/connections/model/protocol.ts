@@ -78,6 +78,7 @@ export type HostSessionSummary = Omit<
   worktreeCwd?: string;
   repo?: string;
   draft?: boolean;
+  draftOnly?: boolean;
 };
 
 export type RemoteAttachment = {
@@ -175,6 +176,7 @@ export type HostCommand =
     }
   | {
       type: "draft";
+      intent?: "plan";
       commandId: string;
       sessionId: string;
       text: string;

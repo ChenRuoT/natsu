@@ -2,6 +2,8 @@
 
 **GPUI is the only desktop app.** The Tauri app was removed in December 2026, ahead of M5 sign-off; its last version is at the tag `tauri-final`. M5 acceptance is still open and there is no fallback app. See the [desktop policy](AGENTS.md#desktop-policy-gpui-only). Older sections below still describe work done while both apps existed.
 
+The session draft list extends `/draft` (#502 discussion). The message bubble shows the latest draft. Expand Drafts above the composer to restore, send or discard by ID. Restoring over nonempty input saves that input first. Check a busy turn, an unavailable attachment, reopening a long session and sending one of multiple drafts. Test older hosts separately because they may clear their single draft on an ordinary send. A host with `sessions.multiDraft` keeps unselected drafts across sends and compaction. The GPUI tests use a loopback host fixture.
+
 [Android conversation loading and Mesh recovery](docs/android-mesh-sync.md) covers the [#517](https://github.com/ChenRuoT/natsu/issues/517) changes to mobile, GPUI and natsu-host. The phone reads a recent window while restoring its cache, verifies it against the visible conversation and can recover independently of the drawer. Record physical LAN and cellular Tailscale checks in the epic. Keep emulator timings separate from device acceptance.
 
 The [Android native build](mobile/README.md) supports Windows NDK wrappers and an optional single ABI. Use `npm --prefix mobile run native:android -- --abi arm64-v8a` or omit the ABI for the full build. The 64-bit Rust JNI library uses 16 KiB ELF alignment. Check the final APK on both page sizes because it also includes third-party libraries.
