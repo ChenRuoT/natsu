@@ -189,7 +189,7 @@ describe("transcript anchoring", () => {
   });
 
   it.each([
-    ["android", true, 80], ["android", false, 0], ["ios", true, 0],
+    ["android", true, 80], ["android", false, 80], ["ios", true, 0], ["ios", false, 0],
   ] as const)("reserves composer growth once on %s with Mono=%s", (os, mono, growth) => {
     native.OS = os;
     native.mono = mono;
@@ -207,6 +207,28 @@ describe("transcript anchoring", () => {
     flushFrames();
     expect(listProps.contentContainerStyle.at(-1)?.paddingBottom).toBe(native.bottom);
   });
+
+  it.each([[400, 1], [120, 0]] as const)(
+    "follows Android composer growth only for a reader at the tail (offset %i)",
+    (y, follows) => {
+      native.OS = "android";
+      const turns = [userTurn("first", "First"), userTurn("latest", "Latest")];
+      render(turns);
+      flushFrames();
+      act(() => listProps.onScroll({ nativeEvent: {
+        contentOffset: { y }, contentSize: { height: 1_200 }, layoutMeasurement: { height: 800 },
+      } }));
+      scrollToEnd.mockClear();
+      native.growth = 100;
+      render(turns);
+      flushFrames();
+      expect(scrollToEnd).toHaveBeenCalledTimes(follows);
+      native.growth = 0;
+      render(turns);
+      flushFrames();
+      expect(scrollToEnd).toHaveBeenCalledTimes(follows);
+    },
+  );
 
   it("does not fade in prepended Android history as a new reply", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

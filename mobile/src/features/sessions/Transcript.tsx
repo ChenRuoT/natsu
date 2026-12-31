@@ -102,9 +102,9 @@ export function Transcript({
   const colors = useColors();
   const t = useT();
   const { top, bottom: restingBottom, composerGrowth } = useSessionLayout();
-  // A short Mono uses flex-end to sit above the composer. Android's native
-  // scroll inset extends the range but doesn't move that flex boundary.
-  const measureComposer = !!agent && Platform.OS === "android";
+  // On Android, a native inset can extend the range without lifting the
+  // tail above a growing composer. Include growth in layout exactly once.
+  const measureComposer = Platform.OS === "android";
   const bottom = restingBottom + (measureComposer ? composerGrowth : 0);
   // On a pushed screen the turns are drawn once the push starts, or the
   // slide waits for them to be laid out; elsewhere a frame after the list
@@ -204,6 +204,7 @@ export function Transcript({
   const anchorTurn = turns[anchorIndex];
   const anchorUser = anchorTurn?.items.findLast((item) => item.type === "user");
   const anchorId = agent ? anchorTurn?.id : anchorUser?.id;
+  const atEnd = useRef(true);
   const previousAnchor = useRef({ id: anchorId, user: anchorUser, top, bottom });
   const onContentInsetChange = useCallback((insets: { bottom: number }) => {
     contentInsetBottom.current = insets.bottom;
@@ -307,6 +308,11 @@ export function Transcript({
     if (anchorId && previous.id && anchorId !== previous.id && !confirmedPending) {
       pendingScroll.current = "animated";
       anchoring.current = true;
+    } else if (measureComposer && settled && atEnd.current && bottom > previous.bottom &&
+        !pendingScroll.current && !anchoring.current) {
+      // Follow only the reader already at the end. Leave history and an
+      // active prompt anchor alone when the keyboard or an attachment opens.
+      pendingScroll.current = "instant";
     } else if (!agent && anchoring.current && anchorIndex === 0 && (
       confirmedPending || top !== previous.top || bottom !== previous.bottom
     )) pendingScroll.current = "instant";
@@ -378,7 +384,6 @@ export function Transcript({
   };
 
   // A Mono's chat follows its reply down while the reader is at the end.
-  const atEnd = useRef(true);
   const [tailVisible, setTailVisible] = useState(false);
   const offset = useRef(0);
   const reportedHeight = useRef(0);
