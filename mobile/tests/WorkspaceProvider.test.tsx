@@ -475,6 +475,35 @@ describe("starting mobile sessions", () => {
     expect(conversation.turns).toEqual([beforeTurn]);
   });
 
+  it.each([true, false])("bounds a legacy 30-turn repair and keeps its hidden prefix pageable (older=%s)", async (older) => {
+    vi.useFakeTimers();
+    const turns = Array.from({ length: 30 }, (_, i) => ({ ...beforeTurn, id: "t" + (i + 1) }));
+    link.command.mockResolvedValueOnce({ id: "s", messages: [], turns, older, busy: false });
+    await act(async () => { render("s"); });
+    await advance(2_001);
+    expect(conversation.sync).toBe("current");
+    expect(conversation.turns.map((turn) => turn.id)).toEqual(["t28", "t29", "t30"]);
+    expect(conversation.hasOlder).toBe(true);
+    link.command.mockResolvedValueOnce({ turns: turns.slice(7, 27), older: true });
+    await act(async () => { await conversation.loadOlder(); });
+    expect(link.command).toHaveBeenLastCalledWith("conversation.older", { conversationId: "s", before: "t28", limit: 20 });
+    expect(conversation.turns).toEqual(turns.slice(7));
+    link.command.mockResolvedValueOnce({ turns: turns.slice(0, 7), older });
+    await act(async () => { await conversation.loadOlder(); });
+    expect(conversation.turns).toEqual(turns);
+    expect(conversation.hasOlder).toBe(older);
+  });
+
+  it("does not drop messages from a computer with no turn paging support", async () => {
+    vi.useFakeTimers();
+    const messages = Array.from({ length: 5 }, (_, i) => ({ id: "u" + i, role: "user", text: String(i) }));
+    link.command.mockResolvedValueOnce({ id: "s", messages, busy: false });
+    await act(async () => { render("s"); });
+    await advance(2_001);
+    expect(conversation.turns.map((turn) => turn.id)).toEqual(messages.map((message) => message.id));
+    expect(conversation.hasOlder).toBe(false);
+  });
+
   it("reopens a closed Android transcript from a small tail, without mounting all 43 retained rows", async () => {
     const make = (n: number) => ({ ...beforeTurn, id: "t" + n });
     const window = [make(41), make(42), make(43)];
