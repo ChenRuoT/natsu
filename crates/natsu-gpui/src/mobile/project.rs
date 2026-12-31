@@ -11,7 +11,7 @@
 
 use std::{
     collections::{HashMap, VecDeque},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::{Arc, LazyLock, Mutex, atomic::AtomicBool},
 };
 
@@ -74,9 +74,25 @@ fn project_name(path: &str) -> String {
 // ---------------------------------------------------------------------------
 // Files
 
+fn raw_path_has_git_component(relative: &str) -> bool {
+    relative
+        .split(['/', '\\'])
+        .any(|part| part.eq_ignore_ascii_case(".git"))
+}
+
+fn has_git_component(path: &Path) -> bool {
+    path.components().any(|component| {
+        matches!(component, Component::Normal(part) if part.eq_ignore_ascii_case(".git"))
+    })
+}
+
 /// A path a phone named under a working copy, refused when it resolves outside
-/// it, through `..`, an absolute path or a symlink alike.
+/// it or into a `.git` component, through `..`, an absolute path or a symlink
+/// alike.
 pub(crate) fn inside_root(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    if raw_path_has_git_component(relative) {
+        return Err("That is outside the project".into());
+    }
     let root = root
         .canonicalize()
         .map_err(|_| "Project folder is unavailable".to_string())?;
@@ -84,7 +100,10 @@ pub(crate) fn inside_root(root: &Path, relative: &str) -> Result<PathBuf, String
         .join(relative)
         .canonicalize()
         .map_err(|_| "No such file or folder".to_string())?;
-    if !path.starts_with(&root) {
+    let Ok(resolved_relative) = path.strip_prefix(&root) else {
+        return Err("That is outside the project".into());
+    };
+    if has_git_component(resolved_relative) {
         return Err("That is outside the project".into());
     }
     Ok(path)
@@ -96,7 +115,7 @@ pub(crate) fn files(root: &Path, relative: &str) -> Result<Value, String> {
     let dir = inside_root(root, relative)?;
     let entries: Vec<Value> = files::list_dir(&dir)?
         .into_iter()
-        .filter(|entry| entry.name != ".git")
+        .filter(|entry| !entry.name.eq_ignore_ascii_case(".git"))
         .map(|entry| json!({ "name": entry.name, "isDir": entry.is_dir, "ignored": entry.ignored }))
         .collect();
     Ok(json!({ "entries": entries }))
@@ -371,12 +390,7 @@ pub(crate) fn file_diff(
     staged: Option<bool>,
 ) -> Result<Value, String> {
     let relative = relative.trim();
-    if relative.is_empty()
-        || relative
-            .replace('\\', "/")
-            .split('/')
-            .any(|part| part.eq_ignore_ascii_case(".git"))
-    {
+    if relative.is_empty() || raw_path_has_git_component(relative) {
         return Err("Invalid path".into());
     }
     if std::fs::symlink_metadata(root.join(relative)).is_ok() {
@@ -978,19 +992,70 @@ mod tests {
         let dir = Temp::new("inside-root");
         let project = dir.0.join("project");
         std::fs::create_dir_all(project.join("src")).unwrap();
+        std::fs::create_dir_all(project.join(".git")).unwrap();
+        std::fs::create_dir_all(project.join("sub/.git")).unwrap();
+        std::fs::create_dir_all(project.join("worktree")).unwrap();
+        std::fs::create_dir_all(project.join(".github/workflows")).unwrap();
         std::fs::write(project.join("src/main.rs"), "fn main() {}").unwrap();
+        std::fs::write(project.join(".git/config"), "[core]\n").unwrap();
+        std::fs::write(project.join("sub/.git/config"), "[core]\n").unwrap();
+        std::fs::write(
+            project.join("worktree/.git"),
+            "gitdir: ../.git/worktrees/w\n",
+        )
+        .unwrap();
+        std::fs::write(project.join(".gitignore"), "target/\n").unwrap();
+        std::fs::write(project.join(".github/workflows/ci.yml"), "name: CI\n").unwrap();
         std::fs::write(dir.0.join("secret"), "").unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(dir.0.join("secret"), project.join("link")).unwrap();
+        {
+            std::os::unix::fs::symlink(dir.0.join("secret"), project.join("link")).unwrap();
+            std::os::unix::fs::symlink(
+                project.join(".git/config"),
+                project.join("git-config-link"),
+            )
+            .unwrap();
+            std::os::unix::fs::symlink(project.join(".git"), project.join("git-dir-link")).unwrap();
+        }
 
         assert!(inside_root(&project, "src/main.rs").is_ok());
         assert!(inside_root(&project, "").is_ok());
+        assert!(inside_root(&project, ".gitignore").is_ok());
+        assert!(inside_root(&project, ".github").is_ok());
+        assert!(inside_root(&project, ".github/workflows/ci.yml").is_ok());
         assert!(inside_root(&project, "../secret").is_err());
         assert!(inside_root(&project, "src/../../secret").is_err());
         assert!(inside_root(&project, &dir.0.join("secret").to_string_lossy()).is_err());
+        assert!(inside_root(&project, ".git").is_err());
+        assert!(inside_root(&project, ".git/config").is_err());
+        assert!(inside_root(&project, ".GIT/config").is_err());
+        assert!(inside_root(&project, r".git\config").is_err());
+        assert!(inside_root(&project, "./.git/config").is_err());
+        assert!(inside_root(&project, "sub/.git").is_err());
+        assert!(inside_root(&project, "sub/.git/config").is_err());
+        assert!(inside_root(&project, "worktree/.git").is_err());
         #[cfg(unix)]
-        assert!(inside_root(&project, "link").is_err());
+        {
+            assert!(inside_root(&project, "link").is_err());
+            assert!(inside_root(&project, "git-config-link").is_err());
+            assert!(inside_root(&project, "git-dir-link").is_err());
+        }
+        assert!(files(&project, ".git").is_err());
+        assert!(files(&project, ".GIT").is_err());
+        assert!(files(&project, "sub/.git").is_err());
+        assert!(files(&project, ".github/workflows").is_ok());
         assert!(file(&project, "../secret").is_err());
+        assert!(file(&project, ".git/config").is_err());
+        assert!(file(&project, ".GIT/config").is_err());
+        assert!(file(&project, "sub/.git/config").is_err());
+        assert!(file(&project, "worktree/.git").is_err());
+        assert!(file(&project, ".gitignore").is_ok());
+        assert!(file(&project, ".github/workflows/ci.yml").is_ok());
+        #[cfg(unix)]
+        {
+            assert!(files(&project, "git-dir-link").is_err());
+            assert!(file(&project, "git-config-link").is_err());
+        }
     }
 
     #[test]
@@ -1108,6 +1173,11 @@ mod tests {
         }
         assert!(file_diff(root, "../secret", None).is_err());
         assert!(file_diff(root, ".git/config", None).is_err());
+        assert!(file_diff(root, ".GIT/config", None).is_err());
+        assert!(file_diff(root, "sub/.git/config", None).is_err());
+        assert!(files(root, ".git").is_err());
+        assert!(file(root, ".git/config").is_err());
+        assert!(file(root, ".GIT/config").is_err());
 
         let read = file(root, "app.rs:2").unwrap();
         assert_eq!(read["path"], "src/app.rs");
@@ -1134,6 +1204,21 @@ mod tests {
         assert!(git_action(root, &json!({ "action": "nope" }), None).is_err());
         assert!(resolve_root(root, Some("/not/a/worktree")).is_err());
         assert_eq!(worktrees(root).unwrap()["worktrees"], json!([]));
+
+        std::fs::create_dir_all(root.join(".github/workflows")).unwrap();
+        std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
+        std::fs::write(root.join(".github/workflows/ci.yml"), "name: CI\n").unwrap();
+        assert!(files(root, ".github/workflows").is_ok());
+        assert!(file(root, ".gitignore").is_ok());
+        assert!(file(root, ".github/workflows/ci.yml").is_ok());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join(".git/config"), root.join("git-link")).unwrap();
+            std::os::unix::fs::symlink(root.join(".git"), root.join("git-dir-link")).unwrap();
+            assert!(files(root, "git-dir-link").is_err());
+            assert!(file(root, "git-link").is_err());
+            assert!(file_diff(root, "git-link", None).is_err());
+        }
     }
 
     #[test]
