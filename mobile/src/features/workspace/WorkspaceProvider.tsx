@@ -402,11 +402,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (!relevant()) return "superseded";
       // Responses must still belong to this exact viewer and window.
       if (result.id && result.id !== id) throw new Error(tNow("workspace.connectionProvider.invalidWorkspace"));
-      const received = result.turns ?? turnsFromMessages(result.messages);
+      // Pre-compact GPUI and Host builds return up to 30 turns regardless of
+      // tail. On a silent cold open that puts the last row beyond Android's
+      // initial render window. Only trim peers that can page those turns back.
+      const turns = result.turns ?? turnsFromMessages(result.messages);
+      const trimmed = !hasNativeTranscript && Array.isArray(result.turns) &&
+        typeof result.older === "boolean" && turns.length > TAIL;
+      const received = trimmed ? turns.slice(-TAIL) : turns;
+      const older = trimmed || result.older;
       if (watchingRef.current === id && recovery.current &&
           !recovery.current.acceptRead(received, result.busy, result)) return "retry";
       snapshots.current.set(id, (snapshot ?? 0) + 1);
-      reconcileHistory(id, received, result.older);
+      reconcileHistory(id, received, older);
       setMessages((previous) => ({ ...previous, [id]: result.messages }));
       const next = keepUnchanged(turnsRef.current[id], received);
       turnsRef.current = { ...turnsRef.current, [id]: next };
@@ -419,7 +426,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       showApprovals(id, result.approvals);
       if (result.runId !== undefined) runIds.current.set(id, result.runId);
       showUsageLimit(id, result.usageLimit);
-      setWindowOlder((previous) => withValue(previous, id, !!result.older));
+      setWindowOlder((previous) => withValue(previous, id, !!older));
       setErrors((previous) => withoutKey(previous, id));
       return "received";
     } catch (reason) {
