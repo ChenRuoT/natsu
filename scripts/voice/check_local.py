@@ -6,13 +6,15 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 
 from model import install
 
 # Inject before executing worker.py. No real sounddevice import or fallback.
 FAKE = """
 import sys, threading, time, types, wave
-import numpy as np
+
+synthetic = sys.argv.pop()
 
 class FakeStream:
     def __init__(self, callback, blocksize, **kwargs):
@@ -25,7 +27,8 @@ class FakeStream:
         return self
 
     def pump(self):
-        with wave.open(sys.argv[2]) as f:
+        import numpy as np
+        with wave.open(synthetic) as f:
             while not self.closed.wait(.04):
                 data = f.readframes(self.size)
                 if not data:
@@ -37,7 +40,7 @@ class FakeStream:
         self.closed.set()
 
 def query(**kwargs):
-    with wave.open(sys.argv[2]) as f:
+    with wave.open(synthetic) as f:
         assert f.getnchannels() == 1 and f.getsampwidth() == 2
         return {"default_samplerate": f.getframerate()}
 
@@ -47,8 +50,12 @@ sys.modules["sounddevice"] = types.SimpleNamespace(query_devices=query, InputStr
 
 def run(model, wav, cancel):
     source = FAKE + Path(__file__).with_name("worker.py").read_text(encoding="utf8")
-    command = [sys.executable, "-I", "-u", "-c", source, model, wav]
+    command = [sys.executable, "-I", "-u", "-c", source, model, "--microphone", wav]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+        # A pipe or import deadlock must fail the test instead of hanging CI.
+        watchdog = threading.Timer(25, child.stdin.close)
+        watchdog.daemon = True
+        watchdog.start()
         preview = False
         stopped = False
         events = []
@@ -57,6 +64,9 @@ def run(model, wav, cancel):
             message = json.loads(line)
             kind = message["event"]
             events.append(kind)
+            if kind == "recording" and len(events) == 5:
+                assert events == ["runtime", "verifying", "loading", "device", "recording"]
+                watchdog.cancel()
             if kind == "recording":
                 if cancel:
                     child.stdin.close()
@@ -70,6 +80,7 @@ def run(model, wav, cancel):
                     child.stdin.flush()
                     stopped = True
             if kind == "done":
+                assert events[:5] == ["runtime", "verifying", "loading", "device", "recording"]
                 assert preview and stopped and peak > 0 and message["text"]
                 assert events[-2:] == ["transcribing", "done"]
                 print(len(events), "events, final:", message["text"])

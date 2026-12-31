@@ -24,10 +24,12 @@ class XAsr:
     def __init__(self, directory):
         import sherpa_onnx
 
+        emit("verifying")
         for name, expected in HASHES.items():
             with (directory / name).open("rb") as data:
                 if hashlib.file_digest(data, "sha256").hexdigest() != expected:
                     raise ValueError(name)
+        emit("loading")
         self.engine = sherpa_onnx.OnlineRecognizer.from_transducer(
             tokens=str(directory / "tokens.txt"),
             encoder=str(directory / "encoder.int8.onnx"),
@@ -56,6 +58,19 @@ class XAsr:
 
 def capture(engine, stopped):
     import numpy as np
+    emit("device")
+    if sys.argv[2:] == ["--mock"]:
+        # Never load PortAudio on the diagnostic path.
+        emit("recording", seconds=0, level=0, text="")
+        for _ in range(100):
+            if stopped.wait(.05):
+                emit("transcribing")
+                return 16000
+            engine.feed(16000, np.zeros(800, dtype=np.float32))
+            emit("recording", seconds=0, level=0, text="")
+        raise TimeoutError()
+    if sys.argv[2:] != ["--microphone"]:
+        raise ValueError("Explicit device selection required")
     import sounddevice as sd
 
     blocks = queue.Queue(maxsize=40)
@@ -87,22 +102,56 @@ def capture(engine, stopped):
     return rate
 
 
+def commands():
+    if sys.platform != "win32":
+        yield from sys.stdin
+        return
+
+    # A blocking CRT read holds the stdin descriptor lock. Loading NumPy's
+    # native extension can need that lock. Only read bytes already in the pipe.
+    import ctypes
+    import msvcrt
+
+    pipe = ctypes.c_void_p(msvcrt.get_osfhandle(0))
+    available = ctypes.c_ulong()
+    pending = b""
+    while ctypes.windll.kernel32.PeekNamedPipe(
+        pipe, None, 0, None, ctypes.byref(available), None
+    ):
+        if not available.value:
+            time.sleep(.02)
+            continue
+        chunk = os.read(0, min(available.value, 128))
+        if not chunk:
+            return
+        pending += chunk
+        while b"\n" in pending:
+            line, pending = pending.split(b"\n", 1)
+            yield line.decode("ascii")
+
+
 def main():
     stopped = threading.Event()
 
     def control():
         # The parent keeps stdin open through finalization. EOF also covers
         # a terminated Windows venv launcher whose child is still running.
-        for command in sys.stdin:
-            if command.strip() == "stop":
-                stopped.set()
-            else:
-                break
-        os._exit(0)
+        try:
+            for command in commands():
+                if command.strip() == "stop":
+                    stopped.set()
+                else:
+                    break
+        finally:
+            os._exit(0)
 
     threading.Thread(target=control, daemon=True).start()
-    error = "model"
+    error = "runtime"
     try:
+        emit("runtime")
+        import numpy
+        import sherpa_onnx
+        error = "model"
         engine = XAsr(Path(sys.argv[1]))
         if stopped.is_set():
             return

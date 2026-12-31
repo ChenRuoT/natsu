@@ -39,6 +39,18 @@ cargo run --manifest-path crates/natsu-gpui/Cargo.toml --profile native-dev
 
 只有用户触发后才启动本地进程。默认输入设备的音频留在内存，预览仅在当前窗口显示。定稿后文字按普通草稿处理，可能由应用保存。手动发送后适用当前 Agent 的数据处理方式。关闭试用进程并从未设置上述变量的环境启动即可停用。
 
+## 准备阶段排查
+
+启动后依次显示运行库加载、模型校验、模型加载和麦克风初始化。准备时可以点取消或按 Esc。总准备时间达到 15 秒会释放进程并提示卡住的阶段，之后可再次点击麦克风。开始录音后计时重新从零开始。
+
+用相同环境运行以下命令可检查 Windows 子进程启动、依赖、模型、管道和停止协议。它在打开数据库前退出，输入为内存中的静音块，不加载 PortAudio。输出仅为阶段和累计毫秒数。若本项成功而实际听写卡在打开麦克风，请检查默认输入设备、Windows 权限和设备占用。
+
+```powershell
+cargo run --manifest-path crates/natsu-gpui/Cargo.toml --profile native-dev -- --check-voice
+```
+
+Windows 的控制线程先检查管道中的可读字节，再读取停止指令。避免在加载 NumPy 原生模块时阻塞读取标准输入。模拟设备也必须等 worker 自行加载 NumPy，否则可能掩盖启动故障。
+
 ## 工程验证
 
 `scripts/voice/worker.py` 嵌入 GPUI，通过独立进程与界面通信。替换识别器时保持 feed(rate, samples) 和 finish(rate) 接口与 JSON 行事件协议。停止命令为 stop，管道关闭即取消。预览显示最近 70 个字符。

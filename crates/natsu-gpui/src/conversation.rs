@@ -24,7 +24,7 @@ mod response_menu;
 #[cfg(test)]
 mod submission_tests;
 mod title;
-mod voice;
+pub(crate) mod voice;
 mod workspace_intent;
 mod worktree_naming;
 use crate::{

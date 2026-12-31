@@ -11,6 +11,10 @@ use std::{
 #[derive(serde::Deserialize)]
 #[serde(tag = "event", rename_all = "lowercase")]
 enum Event {
+    Runtime,
+    Verifying,
+    Loading,
+    Device,
     Recording {
         seconds: u32,
         level: f32,
@@ -35,11 +39,21 @@ impl Drop for Worker {
 }
 
 impl Worker {
+    fn stop(&mut self) -> bool {
+        self.0
+            .as_mut()
+            .and_then(|c| c.stdin.as_mut())
+            .is_some_and(|pipe| pipe.write_all(b"stop\n").is_ok())
+    }
     fn start() -> Option<(Self, async_channel::Receiver<Event>)> {
         // Unit tests cannot open an audio device, even in a configured shell.
         if cfg!(test) {
             return Some((Self(None), async_channel::bounded(1).1));
         }
+        Self::launch(false)
+    }
+
+    fn launch(mock: bool) -> Option<(Self, async_channel::Receiver<Event>)> {
         let python = std::path::PathBuf::from(std::env::var_os("NATSU_VOICE_PYTHON")?);
         let model = std::path::PathBuf::from(std::env::var_os("NATSU_VOICE_MODEL")?);
         if !python.is_absolute() || !model.is_absolute() {
@@ -57,6 +71,7 @@ impl Worker {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        cmd.arg(if mock { "--mock" } else { "--microphone" });
         natsu_core::process::isolate(&mut cmd);
         let mut child = natsu_core::process::spawn_outside_worktrees(&mut cmd).ok()?;
         let stdout = child.stdout.take()?;
@@ -73,6 +88,57 @@ impl Worker {
         });
         Some((Self(Some(child)), rx))
     }
+}
+
+// Use the same interpreter, embedded worker, Windows job, pipes and parser as
+// the composer. This entry point cannot select a real input device.
+pub(crate) fn check() -> bool {
+    let start = Instant::now();
+    let Some((mut worker, rx)) = Worker::launch(true) else {
+        return false;
+    };
+    let mut recording = false;
+    let mut stop = false;
+    let mut finalizing = false;
+    while start.elapsed() < Duration::from_secs(20) {
+        let event = match rx.try_recv() {
+            Ok(e) => e,
+            Err(async_channel::TryRecvError::Closed) => return false,
+            Err(_) => {
+                std::thread::sleep(Duration::from_millis(10));
+                continue;
+            }
+        };
+        let stage = match event {
+            Event::Runtime => "runtime",
+            Event::Verifying => "verify",
+            Event::Loading => "model",
+            Event::Device => "mock device",
+            Event::Recording { .. } if !recording => {
+                recording = true;
+                "ready"
+            }
+            Event::Recording { .. } if !stop => {
+                if !worker.stop() {
+                    return false;
+                }
+                stop = true;
+                "stop"
+            }
+            Event::Recording { .. } => continue,
+            Event::Transcribing => {
+                finalizing = true;
+                "finalizing"
+            }
+            Event::Done { .. } => {
+                println!("{} ms done", start.elapsed().as_millis());
+                return stop && finalizing;
+            }
+            Event::Error { .. } => return false,
+        };
+        println!("{} ms {stage}", start.elapsed().as_millis());
+    }
+    false
 }
 
 #[derive(Default)]
@@ -92,6 +158,8 @@ struct Run {
     seconds: u32,
     level: f32,
     preview: String,
+    started: Instant,
+    stage: &'static str,
     last: Instant,
 }
 #[derive(PartialEq)]
@@ -229,8 +297,9 @@ impl Conversation {
                 Phase::Preparing => self.cancel_voice(cx),
                 Phase::Recording => {
                     run.phase = Phase::Transcribing;
-                    if let Some(stdin) = run.worker.0.as_mut().and_then(|c| c.stdin.as_mut()) {
-                        let _ = stdin.write_all(b"stop\n");
+                    if !run.worker.stop() && !cfg!(test) {
+                        self.cancel_voice(cx);
+                        self.show_notice(tr("Dictation failed. Your draft is unchanged."), cx);
                     }
                     cx.notify();
                 }
@@ -248,6 +317,7 @@ impl Conversation {
         };
         let focus = self.input.focus_handle(cx);
         w.focus(&focus, cx);
+        let started = Instant::now();
         let Some((worker, rx)) = Worker::start() else {
             self.show_notice(tr("Check the local dictation runtime and model paths."), cx);
             return;
@@ -309,6 +379,8 @@ impl Conversation {
             seconds: 0,
             level: 0.,
             preview: String::new(),
+            started,
+            stage: "Starting dictation",
             last: Instant::now(),
         });
         cx.notify();
@@ -346,6 +418,10 @@ impl Conversation {
         while let Ok(event) = rx.try_recv() {
             run.last = Instant::now();
             match event {
+                Event::Runtime => run.stage = "Loading speech libraries",
+                Event::Verifying => run.stage = "Checking speech model",
+                Event::Loading => run.stage = "Loading speech model",
+                Event::Device => run.stage = "Opening microphone",
                 Event::Recording {
                     seconds,
                     level,
@@ -367,6 +443,7 @@ impl Conversation {
                 Event::Error { reason } => {
                     self.cancel_voice(cx);
                     let message = match reason.as_str() {
+                        "runtime" => tr("Check the local dictation runtime and model paths."),
                         "model" => {
                             tr("Check the dictation runtime and reimport the verified model.")
                         }
@@ -381,7 +458,27 @@ impl Conversation {
             }
             cx.notify();
         }
-        if (rx.is_closed() && rx.is_empty()) || run.last.elapsed() > Duration::from_secs(30) {
+        if run.phase == Phase::Preparing {
+            let elapsed = run.started.elapsed().as_secs() as u32;
+            if elapsed >= 15 {
+                let stage = tr(run.stage);
+                self.cancel_voice(cx);
+                self.show_notice(
+                    format!(
+                        "{} · {}",
+                        stage,
+                        tr("Timed out. Click the microphone to retry.")
+                    ),
+                    cx,
+                );
+                return false;
+            }
+            if run.seconds != elapsed {
+                run.seconds = elapsed;
+                cx.notify();
+            }
+        }
+        if (rx.is_closed() && rx.is_empty()) || run.last.elapsed() > Duration::from_secs(10) {
             self.cancel_voice(cx);
             self.show_notice(tr("Dictation failed. Your draft is unchanged."), cx);
             return false;
@@ -450,7 +547,7 @@ impl Conversation {
     pub(super) fn voice_bar(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let run = self.voice.run.as_ref()?;
         let label = match run.phase {
-            Phase::Preparing => tr("Preparing dictation"),
+            Phase::Preparing => tr(run.stage),
             Phase::Recording => tr("Recording"),
             Phase::Transcribing => tr("Transcribing"),
         };
@@ -656,6 +753,51 @@ mod tests {
                 assert!(!chat.voice.active());
                 assert_eq!(chat.input.read(cx).content.as_ref(), "private");
                 assert!(!chat.busy);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn preparation_timeout_cancel_and_retry(cx: &mut TestAppContext) {
+        let window = super::super::menu_tests::conversation(cx);
+        window
+            .update(cx, |chat, w, cx| {
+                chat.input
+                    .update(cx, |i, cx| i.set_text("untouched".into(), cx));
+                chat.toggle_voice(w, cx);
+                let (tx, rx) = async_channel::bounded(8);
+                for stage in ["runtime", "verifying", "loading", "device"] {
+                    tx.try_send(
+                        serde_json::from_value(serde_json::json!({"event": stage})).unwrap(),
+                    )
+                    .unwrap();
+                    assert!(chat.drain_voice(&rx, w, cx));
+                }
+                let run = chat.voice.run.as_mut().unwrap();
+                assert_eq!(run.stage, "Opening microphone");
+                run.started -= Duration::from_secs(16);
+                assert!(!chat.drain_voice(&rx, w, cx));
+                assert!(!chat.voice.active());
+                chat.toggle_voice(w, cx);
+                assert!(chat.voice.active());
+                chat.toggle_voice(w, cx);
+                assert!(!chat.voice.active());
+                chat.toggle_voice(w, cx);
+                tx.try_send(Event::Recording {
+                    seconds: 0,
+                    level: 0.,
+                    text: String::new(),
+                })
+                .unwrap();
+                assert!(chat.drain_voice(&rx, w, cx));
+                assert!(matches!(
+                    chat.voice.run.as_ref().unwrap().phase,
+                    Phase::Recording
+                ));
+                drop(tx);
+                assert!(!chat.drain_voice(&rx, w, cx));
+                assert!(!chat.voice.active());
+                assert_eq!(chat.input.read(cx).content.as_ref(), "untouched");
             })
             .unwrap();
     }

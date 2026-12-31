@@ -25,7 +25,15 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ),
     ("Undo dictation", "撤销听写"),
     ("Start local dictation", "开始本地听写"),
-    ("Preparing dictation", "正在准备听写"),
+    ("Starting dictation", "正在启动听写"),
+    ("Loading speech libraries", "正在加载语音运行库"),
+    ("Checking speech model", "正在校验语音模型"),
+    ("Loading speech model", "正在加载语音模型"),
+    ("Opening microphone", "正在打开麦克风"),
+    (
+        "Timed out. Click the microphone to retry.",
+        "已超时。请点击麦克风重试。",
+    ),
     ("Recording", "录音中"),
     ("Transcribing", "正在转写"),
     // Worktree removal guard (worktree_management/lifecycle.rs).

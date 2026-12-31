@@ -446,6 +446,9 @@ fn main() {
         std::process::exit(code);
     }
     let cli_args: Vec<_> = std::env::args().skip(1).collect();
+    if cli_args.first().is_some_and(|arg| arg == "--check-voice") {
+        std::process::exit(if conversation::voice::check() { 0 } else { 1 });
+    }
     if cli_args
         .first()
         .is_some_and(|arg| arg == "--version" || arg == "-V")
