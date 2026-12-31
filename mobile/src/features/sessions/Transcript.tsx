@@ -313,10 +313,15 @@ export function Transcript({
       previous.user?.text === anchorUser?.text;
     // The first load opens in place; only later messages animate in.
     if (anchorId && previous.id && anchorId !== previous.id && !confirmedPending) {
+      // Another device can start a turn while this reader is far up the
+      // transcript. Preserve the viewport and unread state. A local echo
+      // still takes its author to the prompt they just sent.
+      const keepPlace = Platform.OS === "android" && settled && !atEnd.current &&
+        !followRequested.current && !anchorId.startsWith("pending:");
       cancelFollow();
       followRequested.current = false;
-      pendingScroll.current = "animated";
-      anchoring.current = true;
+      pendingScroll.current = keepPlace ? null : "animated";
+      anchoring.current = !keepPlace;
     } else if (measureComposer && settled && atEnd.current && bottom > previous.bottom &&
         !pendingScroll.current && !anchoring.current) {
       // Follow only the reader already at the end. Leave history and an
@@ -468,6 +473,8 @@ export function Transcript({
           // The whole window the desktop sends, in one pass.
           initialNumToRender={25}
           onScrollBeginDrag={() => {
+            // A gesture can begin in the two frames before the queued scroll.
+            if (Platform.OS === "android" && settled) pendingScroll.current = null;
             cancelFollow();
             followRequested.current = false;
             dragged.current = true;

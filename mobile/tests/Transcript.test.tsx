@@ -342,6 +342,56 @@ describe("transcript anchoring", () => {
     expect(seen).toHaveBeenCalledExactlyOnceWith(turns);
   });
 
+  it.each([false, true])("leaves Android scrollback alone for a remote turn, then follows a local send (Mono=%s)", (mono) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    native.OS = "android";
+    native.mono = mono;
+    const seen = vi.fn();
+    const initial = Array.from({ length: 10 }, (_, index) => userTurn(String(index), "Older"));
+    render(initial, false, seen);
+    flushFrames();
+    act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y: 498 }, contentSize: { height: 1298 }, layoutMeasurement: { height: 800 },
+    } }));
+    scrollToEnd.mockClear();
+    jump.visible.set.mockClear();
+    act(() => listProps.onScrollBeginDrag());
+    act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y: 50 }, contentSize: { height: 1298 }, layoutMeasurement: { height: 800 },
+    } }));
+    const next = [...initial, userTurn("desktop", "From another device")];
+    render(next, true, seen);
+    flushFrames();
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(scrollToEnd).not.toHaveBeenCalled();
+    expect(native.scrollTo).not.toHaveBeenCalled();
+    expect(jump.visible.set).toHaveBeenLastCalledWith(1);
+    expect(seen).not.toHaveBeenCalled();
+    render([...next, userTurn("pending:1", "Mine")], true, seen);
+    flushFrames();
+    expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: true });
+  });
+
+  it("respects an Android drag before a queued follow runs, and follows again at the end", () => {
+    native.OS = "android";
+    const initial = Array.from({ length: 10 }, (_, index) => userTurn(String(index), "Older"));
+    render(initial);
+    flushFrames();
+    scrollToEnd.mockClear();
+    const next = [...initial, userTurn("desktop", "First")];
+    render(next);
+    commitNativeLayout();
+    act(() => listProps.onScrollBeginDrag());
+    flushQueuedFrames();
+    expect(scrollToEnd).not.toHaveBeenCalled();
+    act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y: 602 }, contentSize: { height: 1402 }, layoutMeasurement: { height: 800 },
+    } }));
+    render([...next, userTurn("second", "Second")]);
+    flushFrames();
+    expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: true });
+  });
+
   it("anchors a sent message once, including its desktop confirmation", () => {
     const previous = userTurn("previous", "Earlier message");
     render([previous]);
