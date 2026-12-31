@@ -444,6 +444,9 @@ impl Shell {
         items.push(MenuAction::new("pin", if all_pinned { tr("Unpin") } else { tr("Pin") }).into());
         if !multiple {
             items.extend([
+                MenuAction::new("fork", tr("Fork session"))
+                    .disabled(summary.cwd.starts_with("remote://") || !summary.has_messages)
+                    .into(),
                 MenuAction::new("rename", tr("Rename"))
                     .shortcut("F2")
                     .into(),
@@ -568,6 +571,7 @@ impl Shell {
                 self.store_write("pin the session", cx, move |s| s.set_pinned(&ids, pinned));
                 self.invalidate_chrome(cx);
             }
+            "fork" => self.fork_session_from_sidebar(id, window, cx),
             "rename" => self.start_rename(RenameTarget::Session(id), window, cx),
             "link-work-item" => self.open_link_dialog(id, window, cx),
             "reminder:cancel" => {

@@ -31,6 +31,19 @@ pub(crate) enum Request {
         kind: TransferKind,
         anchor: AnchorSlot,
     },
+    Fork {
+        turn: usize,
+    },
+}
+#[derive(Clone)]
+pub(crate) struct ForkRequest {
+    pub parent_id: i64,
+    /// Number of rows excluded from the tail of the parent's transcript (`0` for latest turn).
+    pub tail_excluded: usize,
+    /// Optional first prompt to send immediately in the forked branch (e.g. `/fork <prompt>`).
+    pub initial_prompt: Option<String>,
+    pub environment: std::collections::HashMap<String, String>,
+    pub disable_claude_hooks: bool,
 }
 #[derive(Clone)]
 pub(crate) struct Transfer {

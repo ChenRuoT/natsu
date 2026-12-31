@@ -626,4 +626,19 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("{n} done", "{n} 个已完成"),
     ("{n} more", "另有 {n} 个"),
     ("No sessions match these filters", "没有符合筛选条件的会话"),
+    (
+        "Forking remote sessions is not supported yet.",
+        "暂不支持分叉远程会话。",
+    ),
+    ("Forked session natively.", "已通过原生分叉创建子会话。"),
+    (
+        "Native fork unavailable; forked using portable history.",
+        "原生分叉不可用，已使用便携历史创建子会话。",
+    ),
+    (
+        "Forked session using portable history.",
+        "已使用便携历史创建子会话。",
+    ),
+    ("Fork · Native", "分叉 · 原生"),
+    ("Fork · Portable", "分叉 · 便携"),
 ];

@@ -522,6 +522,11 @@ pub fn wrap_handoff_prompt(
         crate::agent::SwitchReason::ManualSwitch => {
             format!("The user switched this conversation from {provider}.")
         }
+        crate::agent::SwitchReason::SessionFork => {
+            format!(
+                "This session was forked from an earlier {provider} conversation using portable history."
+            )
+        }
     };
     let body = strip_goal_sections(brief);
     let body = if is_handoff_error_text(&body) {
@@ -539,6 +544,86 @@ pub fn wrap_handoff_prompt(
             "{reason_line} Read the user's message first. If it continues the earlier work, use the handoff summary below. If it asks about something else (including the switch or stoppage itself), answer that directly.\n\n<user_message>\n{user_msg}\n</user_message>\n\nSummary of prior work from {provider}:\n\n<handoff>\n{body}\n</handoff>"
         )
     }
+}
+
+/// Bounded portable history seed for forked sessions when native provider fork
+/// is unavailable or fails. Keeps total length within `FORK_PORTABLE_MAX_CHARS`.
+pub const FORK_PORTABLE_MAX_CHARS: usize = 16_000;
+const FORK_PORTABLE_MESSAGE_CHARS: usize = 2_400;
+
+pub fn fork_portable_context(rows: &[Row]) -> String {
+    let mut turns: Vec<(&'static str, String)> = Vec::new();
+    let mut current_role: Option<&'static str> = None;
+    let mut current_text = String::new();
+    let flush = |role: Option<&'static str>,
+                 text: &mut String,
+                 out: &mut Vec<(&'static str, String)>| {
+        let trimmed = normalized(text);
+        if !trimmed.is_empty() {
+            match role {
+                Some("user") => out.push(("User", limit(&trimmed, FORK_PORTABLE_MESSAGE_CHARS))),
+                Some("assistant") if !is_handoff_error_text(&trimmed) => {
+                    let reply = without_quota_notice(&trimmed);
+                    if !reply.is_empty() {
+                        out.push(("Assistant", limit(reply, FORK_PORTABLE_MESSAGE_CHARS)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        text.clear();
+    };
+    for row in rows {
+        let role = match row.role.as_str() {
+            "user" => Some("user"),
+            "assistant" => Some("assistant"),
+            _ => None,
+        };
+        if let Some(role) = role {
+            if current_role != Some(role) || row.first {
+                flush(current_role, &mut current_text, &mut turns);
+                current_role = Some(role);
+            }
+            current_text.push_str(&row.text);
+        } else {
+            flush(current_role, &mut current_text, &mut turns);
+            current_role = None;
+        }
+    }
+    flush(current_role, &mut current_text, &mut turns);
+
+    let files = edited_files(rows);
+    let mut sections = Vec::new();
+    if !turns.is_empty() {
+        let transcript = turns
+            .into_iter()
+            .map(|(role, text)| format!("### {role}\n{text}"))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let files_budget = if files.is_empty() { 0 } else { 1_200 };
+        let transcript_budget = FORK_PORTABLE_MAX_CHARS.saturating_sub(files_budget + 128);
+        let bounded = limit_tail(
+            &transcript,
+            transcript_budget,
+            "[earlier conversation history truncated for context window]",
+        );
+        sections.push(format!("## Forked conversation history\n\n{bounded}"));
+    }
+    if !files.is_empty() {
+        let list = files
+            .iter()
+            .map(|f| format!("- {f}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        sections.push(format!(
+            "## Files edited before fork\n{}",
+            limit(&list, 1_100)
+        ));
+    }
+    if sections.is_empty() {
+        return handoff(rows);
+    }
+    limit(&sections.join("\n\n"), FORK_PORTABLE_MAX_CHARS)
 }
 
 pub fn strip_goal_sections(markdown: &str) -> String {
@@ -1410,5 +1495,35 @@ mod tests {
                 "has_prose diverged from !prose().is_empty() for {name}"
             );
         }
+    }
+
+    #[test]
+    fn fork_portable_context_is_bounded_and_wraps_session_fork_reason() {
+        let mut long_rows = Vec::new();
+        for i in 0..30 {
+            long_rows.extend(rows(&[
+                ("user", &format!("Turn {i} question: {}", "q".repeat(400))),
+                (
+                    "assistant",
+                    &format!("Turn {i} answer: {}", "a".repeat(800)),
+                ),
+            ]));
+        }
+        let context = fork_portable_context(&long_rows);
+        assert!(
+            context.chars().count() <= FORK_PORTABLE_MAX_CHARS,
+            "portable context exceeded max char limit: {}",
+            context.chars().count()
+        );
+        assert!(context.contains("Turn 29 answer:"));
+        let wrapped = wrap_handoff_prompt(
+            "claude",
+            crate::agent::SwitchReason::SessionFork,
+            &context,
+            "Explore alternative B",
+        );
+        assert!(wrapped.contains("forked from an earlier Claude Code conversation"));
+        assert!(wrapped.contains("<user_message>\nExplore alternative B\n</user_message>"));
+        assert!(wrapped.contains("<handoff>"));
     }
 }

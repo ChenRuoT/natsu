@@ -22,6 +22,7 @@ pub use session_metadata::{MobileSessionMetadata, SessionSidebarMetadata, Startu
 mod session_preview;
 pub use session_preview::SessionPreviewData;
 mod edit;
+mod fork;
 mod shared;
 mod side_threads;
 mod teams;
@@ -32,6 +33,7 @@ mod usage_turns;
 mod worktree_removals;
 use crate::transcript::{Row, Transcript};
 pub use edit::{turn_info, EditSnapshot};
+pub use fork::{default_fork_title, ForkContext, ForkSessionSpec, ForkedSession};
 pub use monocode_import::native_model;
 pub use monocode_import::{monocode_database, natsu_database, ImportReport};
 use rusqlite::{params, Connection};
@@ -1288,7 +1290,7 @@ impl Store {
         tx.execute("DELETE FROM native_reminders WHERE session_id=?1", [id])
             .map_err(|e| e.to_string())?;
         tx.execute(
-            "DELETE FROM native_settings WHERE key IN (?1,?2,?3,?5,?6,?7,?8) OR key LIKE ?4",
+            "DELETE FROM native_settings WHERE key IN (?1,?2,?3,?5,?6,?7,?8,?9) OR key LIKE ?4",
             params![
                 format!("agent:{id}"),
                 format!("context:{id}"),
@@ -1297,7 +1299,8 @@ impl Store {
                 format!("started-by:{id}"),
                 format!("orchestration:{id}"),
                 format!("inbox-ask:{id}"),
-                format!("automation:{id}")
+                format!("automation:{id}"),
+                format!("fork-origin:{id}")
             ],
         )
         .map_err(|e| e.to_string())?;

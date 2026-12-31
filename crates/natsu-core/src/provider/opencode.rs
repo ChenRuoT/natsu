@@ -799,6 +799,67 @@ fn select_rewind_message(
     target.pick(&ids).map(str::to_owned)
 }
 
+pub(super) fn opencode_fork_body(message_id: Option<&str>) -> Value {
+    match message_id.filter(|id| !id.trim().is_empty()) {
+        Some(id) => json!({ "messageID": id }),
+        None => json!({}),
+    }
+}
+
+pub(super) fn select_opencode_fork_message(
+    messages: &Value,
+    target: super::fork::ForkTarget<'_>,
+) -> Result<Option<String>, String> {
+    if target.is_latest() {
+        return Ok(None);
+    }
+    let rewind_target = rewind::RewindTarget {
+        before_turn: target.next_user_turn_id,
+        position: target.next_user_position(),
+    };
+    select_rewind_message(messages, rewind_target).map(Some)
+}
+
+/// Non-destructive OpenCode fork via `POST /session/{id}/fork`.
+/// Never calls `forget_session` so the parent session's warm server stays intact.
+pub(super) fn fork(
+    request: &Request,
+    target: super::fork::ForkTarget<'_>,
+) -> Result<String, String> {
+    let cancel = AtomicBool::new(false);
+    let session = request
+        .provider_id
+        .as_deref()
+        .filter(|id| !id.trim().is_empty())
+        .ok_or("The conversation has no saved provider session to fork")?;
+    let v2 = generation(request, &cancel)?;
+    let (client, _server) = connect(request, &cancel, v2)?;
+    let message_id = if target.is_latest() {
+        None
+    } else {
+        let messages = client.request(
+            "GET",
+            &client.path(&format!("/session/{}/message", client::encode(session))),
+            None,
+        )?;
+        select_opencode_fork_message(&messages, target)?
+    };
+    let forked = client.request(
+        "POST",
+        &client.path(&format!("/session/{}/fork", client::encode(session))),
+        Some(opencode_fork_body(message_id.as_deref())),
+    )?;
+    let forked_id = forked["id"]
+        .as_str()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .ok_or("OpenCode fork returned no session id")?;
+    if forked_id == session {
+        return Err("OpenCode returned the parent session id instead of a new fork".into());
+    }
+    Ok(forked_id.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -933,6 +994,50 @@ mod tests {
         assert_eq!(
             select_rewind_message(&messages, rewind::RewindTarget::default()).unwrap(),
             "m3"
+        );
+    }
+
+    #[test]
+    fn opencode_fork_body_and_message_selection_handle_latest_and_earlier_turns() {
+        let messages = json!([
+            {"info": {"id": "m1", "role": "user", "time": {"created": 100.0}}},
+            {"info": {"id": "a1", "role": "assistant", "time": {"created": 150.0}}},
+            {"info": {"id": "m2", "role": "user", "time": {"created": 200.0}}},
+            {"info": {"id": "m3", "role": "user", "time": {"created": 300.0}}}
+        ]);
+        // Latest turn forks entire session with empty body {}.
+        let latest = super::fork::ForkTarget {
+            next_user_turn_id: None,
+            user_position: Some(rewind::UserPosition { index: 2, total: 3 }),
+        };
+        assert_eq!(
+            select_opencode_fork_message(&messages, latest).unwrap(),
+            None
+        );
+        assert_eq!(opencode_fork_body(None), json!({}));
+
+        // Earlier turn (after user turn 0) selects the next user message ("m2").
+        let earlier = super::fork::ForkTarget {
+            next_user_turn_id: None,
+            user_position: Some(rewind::UserPosition { index: 0, total: 3 }),
+        };
+        let picked = select_opencode_fork_message(&messages, earlier).unwrap();
+        assert_eq!(picked.as_deref(), Some("m2"));
+        assert_eq!(
+            opencode_fork_body(picked.as_deref()),
+            json!({ "messageID": "m2" })
+        );
+
+        // Exact next_user_turn_id takes precedence when present.
+        let exact = super::fork::ForkTarget {
+            next_user_turn_id: Some("m2"),
+            user_position: Some(rewind::UserPosition { index: 0, total: 4 }),
+        };
+        assert_eq!(
+            select_opencode_fork_message(&messages, exact)
+                .unwrap()
+                .as_deref(),
+            Some("m2")
         );
     }
 }
