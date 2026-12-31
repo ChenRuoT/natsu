@@ -11,6 +11,10 @@ class NatsuLinkModule : Module() {
   private external fun nativeCall(input: String): String
   override fun definition() = ModuleDefinition {
     Name("NatsuLink")
+    AsyncFunction("readPickedDocument") Coroutine { uri: String, limit: Int ->
+      val resolver = requireNotNull(appContext.reactContext).contentResolver
+      withContext(Dispatchers.IO) { readPickedDocument(resolver, uri, limit) }
+    }
     AsyncFunction("execute") Coroutine { input: String ->
       // A synchronous JNI call can wait for a watch update for seconds. Keep
       // Expo's shared module queue free for pickers and other native actions.

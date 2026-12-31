@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   FlatList,
   Keyboard,
+  Platform,
   StyleSheet,
   View,
   type LayoutChangeEvent,
@@ -96,7 +97,11 @@ export function Transcript({
   loadOlder?: () => Promise<void>;
 }) {
   const colors = useColors();
-  const { top, bottom } = useSessionLayout();
+  const { top, bottom: restingBottom, composerGrowth } = useSessionLayout();
+  // A short Mono uses flex-end to sit above the composer. Android's native
+  // scroll inset extends the range but doesn't move that flex boundary.
+  const measureComposer = !!agent && Platform.OS === "android";
+  const bottom = restingBottom + (measureComposer ? composerGrowth : 0);
   // On a pushed screen the turns are drawn once the push starts, or the
   // slide waits for them to be laid out; elsewhere a frame after the list
   // mounts. The list itself mounts with the screen, as iOS blurs the native
@@ -203,11 +208,12 @@ export function Transcript({
     (props: ScrollViewProps) => (
       <ChatScrollView
         {...props}
+        {...(measureComposer ? { extraContentPadding: undefined } : {})}
         blankSpace={blankSpace}
         onContentInsetChange={onContentInsetChange}
       />
     ),
-    [blankSpace, onContentInsetChange],
+    [blankSpace, measureComposer, onContentInsetChange],
   );
 
   const update = () => {

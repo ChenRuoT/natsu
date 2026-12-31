@@ -235,6 +235,11 @@ export function Composer({
   // collapsed input, so only their children may receive touches once the card
   // has finished opening. Keep this on the UI thread with the morph (no focus
   // state/React commit that would interrupt the iOS keyboard animation).
+  // The reply and attachment strips are only mounted while expanded.
+  // Give their buttons a stable Android touch target throughout the morph.
+  const stripVisibility = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.get(), [0.35, 1], [0, 1], "clamp") * (1 - dictation.get()),
+  }));
   const expandedOnly = useAnimatedStyle(() => ({
     opacity:
       interpolate(progress.get(), [0.35, 1], [0, 1], "clamp") * (1 - dictation.get()),
@@ -365,7 +370,10 @@ export function Composer({
       ) : null}
 
       {reply ? (
-        <Animated.View style={[styles.reply, { top: topRow - 2 }, expandedOnly]}>
+        <Animated.View
+          pointerEvents={dictating ? "none" : "auto"}
+          style={[styles.reply, { top: topRow - 2 }, stripVisibility]}
+        >
           <Text style={styles.replyText} numberOfLines={1}>
             {reply.replace(/\s+/g, " ").trim()}
           </Text>
@@ -381,7 +389,11 @@ export function Composer({
       ) : null}
 
       {attachments.length > 0 ? (
-        <Animated.View style={[styles.strip, { top: topRow + replyRow }, expandedOnly]}>
+        <Animated.View
+          pointerEvents={dictating ? "none" : "auto"}
+          collapsable={false}
+          style={[styles.strip, { top: topRow + replyRow }, stripVisibility]}
+        >
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -624,7 +636,7 @@ function AttachmentChip({
   const t = useT();
   const image = isImage(attachment);
   return (
-    <View style={image ? styles.thumb : styles.fileChip}>
+    <View collapsable={false} style={image ? styles.thumb : styles.fileChip}>
       {image ? (
         <Image source={{ uri: attachment.uri }} style={styles.thumbImage} resizeMode="cover" />
       ) : (
@@ -748,6 +760,9 @@ const useStyles = themedStyles((colors) => ({
   },
   strip: {
     position: "absolute",
+    // The animated input is a later sibling. Keep it from intercepting
+    // presses on the overlaid remove buttons on Android.
+    zIndex: Platform.OS === "android" ? 1 : undefined,
     left: 0,
     right: 0,
     height: STRIP,
@@ -774,7 +789,7 @@ const useStyles = themedStyles((colors) => ({
     height: THUMB,
     maxWidth: 180,
     paddingLeft: 10,
-    paddingRight: 14,
+    paddingRight: Platform.OS === "android" ? 28 : 14,
     borderRadius: 10,
     backgroundColor: colors.fill,
   },
@@ -791,6 +806,10 @@ const useStyles = themedStyles((colors) => ({
     width: 18,
     height: 18,
     borderRadius: 9,
+    // On Android only the area inside the parent can be tapped.
+    ...(Platform.OS === "android"
+      ? { top: 0, right: 0, width: 24, height: 24, borderRadius: 12 }
+      : {}),
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.surfaceRaised,
