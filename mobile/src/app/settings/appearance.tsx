@@ -35,6 +35,7 @@ import { useCollapsedToolCalls } from "@/features/settings/toolCalls";
 import { projectForRoute } from "@/features/workspace/routing";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { Icon } from "@/ui/Icon";
+import { SectionHeading } from "@/ui/SectionHeading";
 import {
   ACCENTS,
   paletteFor,
@@ -65,15 +66,15 @@ export default function AppearanceScreen() {
       <LanguageList />
       {project ? (
         <>
-          <Text style={styles.heading}>
+          <SectionHeading style={styles.heading}>
             {t("app.appearance.backgroundHeading")}
-          </Text>
+          </SectionHeading>
           <BackgroundSection projectId={project.id} />
         </>
       ) : null}
-      <Text style={styles.heading}>
+      <SectionHeading style={styles.heading}>
         {t("app.appearance.colorSchemeHeading")}
-      </Text>
+      </SectionHeading>
       <SchemeControl />
       <ThemeList />
       <AccentPicker />
@@ -95,9 +96,9 @@ function LanguageList() {
   ];
   return (
     <>
-      <Text style={[styles.heading, styles.firstHeading]}>
+      <SectionHeading style={[styles.heading, styles.firstHeading]}>
         {t("settings.language.heading")}
-      </Text>
+      </SectionHeading>
       <View style={styles.card}>
         {options.map((option, index) => (
           <Fragment key={option.value}>
@@ -203,7 +204,7 @@ function ThemeList() {
   };
   return (
     <>
-      <Text style={styles.heading}>{t("app.appearance.themeHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.appearance.themeHeading")}</SectionHeading>
       <View style={styles.card}>
         {THEME_NAMES.map((name, index) => (
           <Fragment key={name}>
@@ -252,7 +253,7 @@ function AccentPicker() {
   };
   return (
     <>
-      <Text style={styles.heading}>{t("app.appearance.accentHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.appearance.accentHeading")}</SectionHeading>
       <View style={[styles.card, styles.accents]}>
         {ACCENT_NAMES.map((name) => {
           const fill =
@@ -299,7 +300,7 @@ function TranscriptSection() {
   const t = useT();
   return (
     <>
-      <Text style={styles.heading}>{t("app.appearance.transcriptHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.appearance.transcriptHeading")}</SectionHeading>
       <View style={styles.card}>
         <SettingsRow
           icon="wrench"

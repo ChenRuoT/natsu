@@ -7,6 +7,8 @@ export const sessionsZh: Record<keyof typeof sessions, string> = {
     "点按输入框中的模型，打开“账号”，然后选择其他账号以开始新的对话。",
   "sessions.sessionError.couldntContinueTitle": "无法继续",
 
+  "sessions.transcript.earlier": "加载更早的消息",
+  "sessions.transcript.retryEarlier": "重新加载更早的消息",
   "sessions.transcriptFormat.workedNamed": "{who} 已完成工作",
   "sessions.transcriptFormat.worked": "已完成工作",
   "sessions.transcriptFormat.workingNamed": "{who} 工作中…",
@@ -137,6 +139,7 @@ export const sessionsZh: Record<keyof typeof sessions, string> = {
   "sessions.dictationBar.cancelLabel": "取消听写",
   "sessions.dictationBar.transcribing": "转写中…",
   "sessions.dictationBar.starting": "启动中…",
+  "sessions.dictationBar.recording": "录音中",
   "sessions.dictationBar.finishLabel": "完成听写",
 
   "sessions.sessionsPage.noMatching": "没有匹配的会话。",
@@ -229,6 +232,7 @@ export const sessionsZh: Record<keyof typeof sessions, string> = {
   "sessions.composer.pasteImage": "粘贴图片",
   "sessions.composer.photoLibrary": "照片图库",
   "sessions.composer.files": "文件",
+  "sessions.composer.imageAttachment": "已附加图片 {name}",
   "sessions.composer.removeAttachment": "移除 {name}",
   "sessions.sessionScreen.projectsAndMonos": "项目和 Mono",
   "sessions.sessionScreen.projectsAndMonosUnread": "项目和 Mono，有新回复",

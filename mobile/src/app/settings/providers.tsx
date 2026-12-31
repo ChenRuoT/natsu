@@ -18,6 +18,7 @@ import type { Harness } from "@/features/workspace/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
+import { SectionHeading } from "@/ui/SectionHeading";
 import { themedStyles, useColors } from "@/ui/theme";
 
 // Providers, after the desktop's: which provider new sessions from this phone
@@ -50,7 +51,7 @@ export default function ProvidersScreen() {
 
   return (
     <SettingsPage>
-      <Text style={styles.heading}>{t("app.settingsProviders.heading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.settingsProviders.heading")}</SectionHeading>
       <View style={styles.list}>
         {catalog?.harnesses.map((harness, index) => {
           const selected = harness.id === defaults.harness;

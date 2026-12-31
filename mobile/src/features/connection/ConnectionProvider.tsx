@@ -11,8 +11,10 @@ import {
 import { AppState, Platform } from "react-native";
 import Constants from "expo-constants";
 import Storage from "expo-sqlite/kv-store";
+import { forgetCachedTurns } from "@/features/workspace/turnCache";
 import type {
   ApprovalPrompt,
+  ConversationProgress,
   Project,
   Mono,
   SessionSummary,
@@ -88,23 +90,41 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [restoring, setRestoring] = useState(true);
   const [pairing, setPairing] = useState<Pairing | null>(null);
   const [pairings, setPairings] = useState<Desktop[]>([]);
-  const [adding, setAdding] = useState(false);
+  const [adding, showAdding] = useState(false);
+  const [pairError, setPairError] = useState<string | null>(null);
+  const setAdding = useCallback((next: boolean) => {
+    setPairError(null);
+    showAdding(next);
+  }, []);
   const saved = useRef<Desktop[]>([]);
   const identityRef = useRef<Identity | null>(null);
   const [catalog, setCatalog] = useState<Catalog>(EMPTY);
-  const [selection, setSelection] = useState<MobileSelection | null>(null);
+  // Undefined while reading this computer's choice. Null means the picker
+  // really is needed. Never render the previous computer's selection here.
+  const [selection, setSelection] = useState<MobileSelection | null | undefined>(null);
   const [connected, setConnected] = useState(false);
   const [working, setWorking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [connectionError, setError] = useState<string | null>(null);
+  // Polls from the current computer may finish while the user is pairing
+  // another one. Show each error only on the screen where it can be fixed.
+  const error = adding ? pairError : pairing ? connectionError : pairError ?? connectionError;
   const active = useRef<Pairing | null>(null);
-  const refreshing = useRef(false);
+  // Only the same pairing shares a poll. An old, unreachable computer can
+  // take many seconds to time out while the new one is already available.
+  const refreshing = useRef<Pairing | null>(null);
+  const writes = useRef(new Map<string, Promise<void>>());
+  const retryCatalogSave = useRef(false);
   const lastCatalog = useRef<string | null>(null);
   const pairingNow = useRef(false);
   const generation = useRef(0);
   /** Shows `desktop`: its saved catalog and choice at once, then fresh ones. */
-  const activate = useCallback(async (desktop: Desktop | undefined) => {
+  const activate = useCallback(async (
+    desktop: Desktop | undefined,
+    restored?: { active: string | null; pairing: string | null },
+  ) => {
     generation.current++;
     lastCatalog.current = null;
+    retryCatalogSave.current = false;
     const identity = identityRef.current;
     if (!desktop || !identity) {
       active.current = null;
@@ -120,15 +140,33 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     setPairing(value);
     setConnected(false);
     setError(null);
-    const [chosen, cached] = await Promise.all([
-      Storage.getItem(key(desktop.fingerprint, "selection")),
-      Storage.getItem(key(desktop.fingerprint, "catalog")),
-      Storage.setItem(ACTIVE, desktop.fingerprint),
-      Storage.setItem(PAIRING, JSON.stringify(desktop)),
+    setCatalog(EMPTY);
+    setSelection(undefined);
+    // A cached catalog may paint first but never after a successful poll.
+    // Do not hold restoration or connecting to a different computer on it.
+    void Storage.getItem(key(desktop.fingerprint, "catalog")).then((raw) => {
+      if (!raw || active.current !== value || lastCatalog.current !== null) return;
+      const cached = JSON.parse(raw) as Catalog;
+      if (Array.isArray(cached?.projects) && Array.isArray(cached.monos) && Array.isArray(cached.sessions))
+        setCatalog(cached);
+    }).catch(() => {});
+    // Loading the saved choice is independent of the compatibility writes.
+    // A failed write must not turn a returning user into a first-time user.
+    const loadSelection = async () => {
+      let choice: MobileSelection | null = null;
+      try {
+        const raw = await Storage.getItem(key(desktop.fingerprint, "selection"));
+        if (raw) choice = normalizeSelection(JSON.parse(raw));
+      } finally {
+        if (active.current === value) setSelection(choice);
+      }
+    };
+    const serialized = JSON.stringify(desktop);
+    await Promise.all([
+      loadSelection(),
+      restored?.active === desktop.fingerprint ? undefined : Storage.setItem(ACTIVE, desktop.fingerprint),
+      restored?.pairing === serialized ? undefined : Storage.setItem(PAIRING, serialized),
     ]);
-    if (active.current !== value) return;
-    setSelection(chosen ? normalizeSelection(JSON.parse(chosen)) : null);
-    setCatalog(cached ? JSON.parse(cached) : EMPTY);
   }, []);
   /** Saves the list with `desktop` added or updated in place. */
   const savePairing = useCallback(async (desktop: Desktop) => {
@@ -164,7 +202,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         void resumeReceipts(desktops.map((desktop) => ({ desktop, identity })));
         setPairings(desktops);
         if (disposed || !desktop) return;
-        await activate(desktop);
+        await activate(desktop, { active: chosenActive, pairing: legacy });
       } catch {
         if (!disposed)
           setError(tNow("workspace.connectionProvider.restoreFailed"));
@@ -178,9 +216,9 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   }, [activate]);
   const refresh = useCallback(async () => {
     const value = active.current;
-    if (!value || refreshing.current) return;
+    if (!value || refreshing.current === value) return;
     const version = generation.current;
-    refreshing.current = true;
+    refreshing.current = value;
     try {
       const next = await request<Catalog>(value, "workspace.list");
       if (active.current !== value || version !== generation.current) return;
@@ -213,11 +251,27 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       // and re-rendered.
       const { addresses: _, ...workspace } = next;
       const serialized = JSON.stringify(workspace);
-      if (serialized !== lastCatalog.current) {
-        await Storage.setItem(key(value.desktop.fingerprint, "catalog"), serialized);
-        if (active.current !== value) return;
+      const changed = serialized !== lastCatalog.current;
+      if (changed) {
         lastCatalog.current = serialized;
         setCatalog((previous) => withUnchanged(previous, next));
+      }
+      if (changed || retryCatalogSave.current) {
+        // Display first. Serialize writes per computer so an older one cannot
+        // finish last, and drop queued snapshots that have already changed.
+        retryCatalogSave.current = false;
+        const fingerprint = value.desktop.fingerprint;
+        const prior = writes.current.get(fingerprint) ?? Promise.resolve();
+        const write = prior.then(async () => {
+          if (active.current !== value || lastCatalog.current !== serialized) return;
+          await Storage.setItem(key(fingerprint, "catalog"), serialized);
+        }).catch(() => {
+          if (active.current === value && lastCatalog.current === serialized)
+            retryCatalogSave.current = true;
+        }).finally(() => {
+          if (writes.current.get(fingerprint) === write) writes.current.delete(fingerprint);
+        });
+        writes.current.set(fingerprint, write);
       }
       setConnected(true);
       setError(null);
@@ -227,7 +281,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         setError(explainFailure(reason, value.desktop));
       }
     } finally {
-      refreshing.current = false;
+      if (refreshing.current === value) refreshing.current = null;
     }
   }, [savePairing]);
   useEffect(() => {
@@ -252,7 +306,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     if (pairingNow.current) return;
     pairingNow.current = true;
     setWorking(true);
-    setError(null);
+    setPairError(null);
+    if (!active.current) setError(null);
     let invited: Invitation | undefined;
     try {
       const invitation = parseInvitation(text);
@@ -284,12 +339,12 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       setAdding(false);
       await refresh();
     } catch (reason) {
-      setError(invited ? explainFailure(reason, invited, true) : errorText(reason));
+      setPairError(invited ? explainFailure(reason, invited, true) : errorText(reason));
     } finally {
       pairingNow.current = false;
       setWorking(false);
     }
-  }, [activate, refresh, savePairing]);
+  }, [activate, refresh, savePairing, setAdding]);
   const select = useCallback(async (value: MobileSelection) => {
     const pairing = active.current;
     if (!pairing) return;
@@ -320,12 +375,16 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       setPairings(list);
       await Storage.setItem(PAIRINGS, JSON.stringify(list));
       if (identity) void request({ desktop, identity }, "device.leave").catch(() => {});
-      await Storage.removeItem(key(fingerprint, "catalog"));
-      if (active.current?.desktop.fingerprint === fingerprint) {
-        setError(null);
-        await activate(list[0]);
-        if (list[0]) await refresh();
-      }
+      // Detach the old watch and invalidate its in-flight catalog poll before
+      // removing cached data, even when storage is slow or cleanup fails.
+      const switching = active.current?.desktop.fingerprint === fingerprint;
+      if (switching) setError(null);
+      await Promise.all([
+        switching ? activate(list[0]) : undefined,
+        Promise.resolve(writes.current.get(fingerprint)).then(() => Storage.removeItem(key(fingerprint, "catalog"))),
+        forgetCachedTurns(fingerprint),
+      ]);
+      if (switching && list[0]) await refresh();
       // Keep this installation's identity, so a new invitation can recover cleanly.
     },
     [activate, refresh],
@@ -349,12 +408,12 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   // Every screen reads this; a new object each render would re-render them all.
   const value = useMemo(
     () => ({
-      restoring,
+      restoring: restoring || selection === undefined,
       pairing,
       pairings,
       adding,
       catalog,
-      selection,
+      selection: selection ?? null,
       connected,
       working,
       error,
@@ -383,6 +442,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       disconnect,
       switchTo,
       forget,
+      setAdding,
       command,
     ],
   );
@@ -424,9 +484,10 @@ export function useConnection() {
   if (!value) throw new Error("ConnectionProvider is missing");
   return value;
 }
-export type Conversation = {
+export type Conversation = ConversationProgress & {
   id: string;
   messages: Message[];
+  older?: boolean;
   /** Missing from desktops that predate turn-shaped transcripts. */
   turns?: Turn[];
   busy: boolean;

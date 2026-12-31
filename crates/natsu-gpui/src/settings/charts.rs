@@ -2,8 +2,8 @@
 //! metric tile, table heading, tooltip and what a chart canvas paints.
 use crate::theme::*;
 use gpui::{
-    AnyElement, App, Bounds, Div, FontWeight, Hsla, Pixels, Point, Role, SharedString, Stateful,
-    TextRun, Window, div, fill, point, prelude::*, px, size,
+    AnyElement, App, Bounds, Div, ElementId, FontWeight, Hsla, Pixels, Point, Role, SharedString,
+    Stateful, TextRun, Window, div, fill, point, prelude::*, px, size,
 };
 use natsu_core::provider::Kind;
 
@@ -47,6 +47,9 @@ pub(super) fn section(
                         .flex_basis(px(256.))
                         .child(
                             div()
+                                .id(SharedString::from(format!("{id}-heading")))
+                                .role(Role::Heading)
+                                .aria_level(2)
                                 .text_size(px(12.))
                                 .line_height(px(19.5))
                                 .font_weight(FontWeight::MEDIUM)
@@ -215,8 +218,17 @@ pub(super) fn metric_tile(
 }
 
 /// A table's column title; without a width the column takes the rest.
-pub(super) fn heading(text: &'static str, width: Option<f32>, left: bool) -> Div {
+pub(super) fn heading(
+    id: impl Into<ElementId>,
+    col: usize,
+    text: &'static str,
+    width: Option<f32>,
+    left: bool,
+) -> Stateful<Div> {
     div()
+        .id(id)
+        .role(Role::ColumnHeader)
+        .aria_column_index(col)
         .px_2()
         .whitespace_nowrap()
         .map(|d| match width {
