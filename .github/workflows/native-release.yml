@@ -381,8 +381,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '[.[][] | select(.tag_name == env.GITHUB_REF_NAME) | {draft, body}]' \
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | \
+            jq -s '[.[][] | select(.tag_name == env.GITHUB_REF_NAME) | {draft, body}]' \
             > "$RUNNER_TEMP/tag-releases.json"
           node scripts/native-release.mjs --resolve-notes "$RUNNER_TEMP/release-notes.md" --releases-json "$RUNNER_TEMP/tag-releases.json"
       - uses: ./.github/actions/setup-rust
