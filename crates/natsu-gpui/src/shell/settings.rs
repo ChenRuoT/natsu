@@ -291,6 +291,7 @@ impl Shell {
                         m.update(cx, |m, cx| m.stop_session(*id, cx));
                     }
                 }
+                SettingsEvent::ExportAllSessions(format) => this.export_all_sessions(*format, cx),
             },
         ));
         // This dialog is painted at the window root, like React's portal.
@@ -464,6 +465,143 @@ impl Shell {
                 let _ = this.update(cx, |this, cx| this.sync_keep_awake(cx));
             })
         });
+    }
+    fn export_all_sessions(
+        &mut self,
+        format: natsu_core::transcript_export::ExportFormat,
+        cx: &mut Context<Self>,
+    ) {
+        let store = self.store.clone();
+        match format {
+            natsu_core::transcript_export::ExportFormat::Markdown => {
+                let prompt = cx.prompt_for_paths(PathPromptOptions {
+                    files: false,
+                    directories: true,
+                    multiple: false,
+                    prompt: Some(tr("Export all as Markdown").into()),
+                });
+                cx.spawn(async move |this, cx| {
+                    let dir = match prompt.await {
+                        Ok(Ok(Some(paths))) => match paths.into_iter().next() {
+                            Some(path) => path,
+                            None => return,
+                        },
+                        Ok(Ok(None)) => return,
+                        Ok(Err(error)) => {
+                            let message = error.to_string();
+                            let _ = this.update_in(cx, |_, window, cx| {
+                                let dialog = window.prompt(
+                                    gpui::PromptLevel::Critical,
+                                    tr("Could not export conversations"),
+                                    Some(&message),
+                                    &[tr("OK")],
+                                    cx,
+                                );
+                                cx.spawn(async move |_, _| {
+                                    let _ = dialog.await;
+                                })
+                                .detach();
+                            });
+                            return;
+                        }
+                        Err(_) => return,
+                    };
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let guard = locked(&store)?;
+                            natsu_core::transcript_export::export_all_to_markdown_dir(&guard, &dir)
+                        })
+                        .await;
+                    let _ = this.update_in(cx, |_, window, cx| {
+                        Self::show_batch_export_result(result, window, cx);
+                    });
+                })
+                .detach();
+            }
+            natsu_core::transcript_export::ExportFormat::Json => {
+                let directory = if !self.workspace.project.is_empty()
+                    && Path::new(&self.workspace.project).is_dir()
+                {
+                    std::path::PathBuf::from(&self.workspace.project)
+                } else {
+                    crate::data_dir()
+                };
+                let prompt = cx.prompt_for_new_path(&directory, Some("natsu-conversations.json"));
+                cx.spawn(async move |this, cx| {
+                    let path = match prompt.await {
+                        Ok(Ok(Some(path))) => path,
+                        Ok(Ok(None)) => return,
+                        Ok(Err(error)) => {
+                            let message = error.to_string();
+                            let _ = this.update_in(cx, |_, window, cx| {
+                                let dialog = window.prompt(
+                                    gpui::PromptLevel::Critical,
+                                    tr("Could not export conversations"),
+                                    Some(&message),
+                                    &[tr("OK")],
+                                    cx,
+                                );
+                                cx.spawn(async move |_, _| {
+                                    let _ = dialog.await;
+                                })
+                                .detach();
+                            });
+                            return;
+                        }
+                        Err(_) => return,
+                    };
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let guard = locked(&store)?;
+                            natsu_core::transcript_export::export_all_to_json_file(&guard, &path)
+                        })
+                        .await;
+                    let _ = this.update_in(cx, |_, window, cx| {
+                        Self::show_batch_export_result(result, window, cx);
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+    fn show_batch_export_result(
+        result: Result<natsu_core::transcript_export::BatchExportReport, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (level, title, detail) = match result {
+            Ok(report) if report.failed.is_empty() => (
+                gpui::PromptLevel::Info,
+                tr("Conversations exported"),
+                tr_fmt(
+                    "Exported {count} conversations.",
+                    &[("count", &report.exported.to_string())],
+                ),
+            ),
+            Ok(report) => (
+                gpui::PromptLevel::Warning,
+                tr("Export finished with skipped conversations"),
+                tr_fmt(
+                    "Exported {exported} conversations ({failed} skipped).",
+                    &[
+                        ("exported", &report.exported.to_string()),
+                        ("failed", &report.failed.len().to_string()),
+                    ],
+                ),
+            ),
+            Err(error) => (
+                gpui::PromptLevel::Critical,
+                tr("Could not export conversations"),
+                error,
+            ),
+        };
+        let prompt = window.prompt(level, title, Some(&detail), &[tr("OK")], cx);
+        cx.spawn(async move |_, _| {
+            let _ = prompt.await;
+        })
+        .detach();
     }
     fn choose_chat_background(&mut self, cx: &mut Context<Self>) {
         let prompt = cx.prompt_for_paths(PathPromptOptions {

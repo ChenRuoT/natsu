@@ -163,6 +163,40 @@ impl SettingsView {
         if projects.is_empty() {
             projects.push(note(tr("No archived projects.")));
         }
+        let export_rows = vec![self.row(
+            Some("export-all-conversations"),
+            true,
+            tr("Export all conversations"),
+            Some(tr("Save all conversations as Markdown files or a single JSON archive.").into()),
+            vec![
+                secondary_button(
+                    "export-all-markdown",
+                    tr("Export all as Markdown…"),
+                    false,
+                    false,
+                )
+                .child(tr("Export all as Markdown…"))
+                .on_click(cx.listener(|_, _, _, cx| {
+                    cx.emit(SettingsEvent::ExportAllSessions(
+                        natsu_core::transcript_export::ExportFormat::Markdown,
+                    ))
+                }))
+                .into_any_element(),
+                secondary_button(
+                    "export-all-json",
+                    tr("Export all as JSON…"),
+                    false,
+                    false,
+                )
+                .child(tr("Export all as JSON…"))
+                .on_click(cx.listener(|_, _, _, cx| {
+                    cx.emit(SettingsEvent::ExportAllSessions(
+                        natsu_core::transcript_export::ExportFormat::Json,
+                    ))
+                }))
+                .into_any_element(),
+            ],
+        )];
         vec![
             self.group(
                 None,
@@ -173,6 +207,14 @@ impl SettingsView {
                 projects,
             ),
             self.group(None, false, SharedString::from(title), None, None, rows),
+            self.group(
+                None,
+                false,
+                tr("Export conversations"),
+                None,
+                None,
+                export_rows,
+            ),
         ]
     }
 }

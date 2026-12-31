@@ -158,6 +158,8 @@ pub(crate) enum SettingsEvent {
     DirectAccessChanged,
     /// Stop an active agent session from Settings → Diagnostics.
     StopSession(i64),
+    /// Batch export all stored conversations in the requested format.
+    ExportAllSessions(natsu_core::transcript_export::ExportFormat),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

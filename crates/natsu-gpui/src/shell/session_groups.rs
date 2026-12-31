@@ -463,6 +463,12 @@ impl Shell {
                     },
                 )
                 .into(),
+                MenuAction::new("export", tr("Export"))
+                    .submenu(vec![
+                        MenuAction::new("export-markdown", tr("Export as Markdown…")),
+                        MenuAction::new("export-json", tr("Export as JSON…")),
+                    ])
+                    .into(),
             ]);
             self.chat_window_menu(id, &mut items, cx);
         }
@@ -570,6 +576,16 @@ impl Shell {
             }
             "rename" => self.start_rename(RenameTarget::Session(id), window, cx),
             "link-work-item" => self.open_link_dialog(id, window, cx),
+            "export-markdown" => self.export_session(
+                summary,
+                natsu_core::transcript_export::ExportFormat::Markdown,
+                cx,
+            ),
+            "export-json" => self.export_session(
+                summary,
+                natsu_core::transcript_export::ExportFormat::Json,
+                cx,
+            ),
             "reminder:cancel" => {
                 let occurrences: Vec<_> = self
                     .reminders
@@ -634,6 +650,76 @@ impl Shell {
             "delete" => self.confirm_delete_sessions(ids, window, cx),
             _ => {}
         }
+    }
+    fn export_session(
+        &mut self,
+        summary: Session,
+        format: natsu_core::transcript_export::ExportFormat,
+        cx: &mut Context<Self>,
+    ) {
+        let directory = if !summary.cwd.is_empty() && std::path::Path::new(&summary.cwd).is_dir() {
+            std::path::PathBuf::from(&summary.cwd)
+        } else {
+            crate::data_dir()
+        };
+        let suggested = natsu_core::transcript_export::suggested_filename(&summary, format);
+        let prompt = cx.prompt_for_new_path(&directory, Some(&suggested));
+        let store = self.store.clone();
+        cx.spawn(async move |this, cx| {
+            let path = match prompt.await {
+                Ok(Ok(Some(path))) => path,
+                Ok(Ok(None)) => return,
+                Ok(Err(error)) => {
+                    let message = error.to_string();
+                    let _ = this.update_in(cx, |_, window, cx| {
+                        let dialog = window.prompt(
+                            gpui::PromptLevel::Critical,
+                            tr("Could not export conversation"),
+                            Some(&message),
+                            &[tr("OK")],
+                            cx,
+                        );
+                        cx.spawn(async move |_, _| {
+                            let _ = dialog.await;
+                        })
+                        .detach();
+                    });
+                    return;
+                }
+                Err(_) => return,
+            };
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let transcript = {
+                        let guard = locked(&store)?;
+                        natsu_core::transcript_export::load_full_transcript(&guard, summary.id)?
+                    };
+                    let content = natsu_core::transcript_export::export_session(
+                        &summary,
+                        &transcript,
+                        format,
+                    )?;
+                    std::fs::write(&path, content).map_err(|e| e.to_string())
+                })
+                .await;
+            if let Err(error) = result {
+                let _ = this.update_in(cx, |_, window, cx| {
+                    let dialog = window.prompt(
+                        gpui::PromptLevel::Critical,
+                        tr("Could not export conversation"),
+                        Some(&error),
+                        &[tr("OK")],
+                        cx,
+                    );
+                    cx.spawn(async move |_, _| {
+                        let _ = dialog.await;
+                    })
+                    .detach();
+                });
+            }
+        })
+        .detach();
     }
     pub(super) fn folder_menu_items(
         &self,
@@ -2128,11 +2214,21 @@ mod tests {
         window
             .update(cx, |shell, w, cx| {
                 let items = shell.session_menu_items(a, cx);
-                for item in items {
+                for item in &items {
                     if let MenuItem::Action(action) = item {
                         assert!(!action.disabled, "{} must be usable", action.label);
                     }
                 }
+                let export_sub: Vec<_> = items
+                    .iter()
+                    .find_map(|item| match item {
+                        MenuItem::Action(action) if action.id == "export" => {
+                            Some(action.submenu.iter().map(|s| s.id.as_str()).collect())
+                        }
+                        _ => None,
+                    })
+                    .expect("single-session menu should include Export submenu");
+                assert_eq!(export_sub, vec!["export-markdown", "export-json"]);
                 shell.select_sidebar_session(
                     a,
                     gpui::Modifiers {
@@ -2160,11 +2256,10 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                assert!(
-                    !actions.iter().any(|id| id == "rename"
-                        || id == "copy-session-id"
-                        || id == "link-work-item")
-                );
+                assert!(!actions.iter().any(|id| id == "rename"
+                    || id == "copy-session-id"
+                    || id == "link-work-item"
+                    || id == "export"));
                 shell.run_menu(MenuTarget::Session(a), "pin", None, w, cx);
             })
             .unwrap();
