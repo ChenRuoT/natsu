@@ -127,9 +127,9 @@ describe("transcript anchoring", () => {
   let frames: Map<number, FrameRequestCallback>;
   let frameId: number;
   let mounted = false;
-  const render = (turns: Turn[], busy = false, onTailVisible?: (turns: Turn[]) => void, older?: () => Promise<void>) => {
+  const render = (turns: Turn[], busy = false, onTailVisible?: (turns: Turn[]) => void, older?: () => Promise<void>, cached = false) => {
     const agent = native.mono ? { name: "Worker", mascot: "cat", color: "blue" } : undefined;
-    act(() => root.render(<Transcript agent={agent} hasOlder={!!older} loadOlder={older} turns={turns} busy={busy} onTailVisible={onTailVisible} />));
+    act(() => root.render(<Transcript agent={agent} hasOlder={cached ? "cached" : !!older} loadOlder={older} turns={turns} busy={busy} onTailVisible={onTailVisible} />));
     if (mounted) return;
     mounted = true;
     // The turns are drawn a frame after the list mounts.
@@ -294,6 +294,25 @@ describe("transcript anchoring", () => {
     render([userTurn("then", "Then"), latest]);
     expect(container.querySelector('[data-animate="false"]')?.textContent).toBe("then");
     expect(container.querySelector('[data-animate="true"]')?.textContent).toBe("now");
+  });
+
+  it("keeps the same Android paging row but waits for the desktop before accepting taps or drags", async () => {
+    native.OS = "android";
+    const read = vi.fn().mockResolvedValue(undefined);
+    const turns = [userTurn("one", "hello")];
+    render(turns, false, undefined, read, true);
+    flushFrames();
+    const older = container.querySelector("button")!;
+    expect(older.disabled).toBe(true);
+    act(() => { older.click(); listProps.onScrollBeginDrag(); listProps.onStartReached(); });
+    expect(read).not.toHaveBeenCalled();
+    render(turns, false, undefined, read);
+    expect(container.querySelector("button")).toBe(older);
+    expect(older.disabled).toBe(false);
+    act(() => listProps.onStartReached());
+    expect(read).not.toHaveBeenCalled();
+    await act(async () => older.click());
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("can page a short Android transcript and retry without requiring a scroll event", async () => {

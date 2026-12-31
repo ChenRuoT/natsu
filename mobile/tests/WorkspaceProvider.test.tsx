@@ -280,6 +280,65 @@ describe("starting mobile sessions", () => {
   const idle = (rev: number) => ({ id: "a", lastActiveAt: rev, lastMessage: rev === 1 ? "Before" : "After", status: "idle" });
   const snap = (turn: Turn) => ({ order: [turn.id], turns: [turn], busy: false });
 
+  it("restores the height of the paging control from disk, without paging from an unconfirmed anchor", async () => {
+    await act(async () => { render("mono:a"); });
+    await frame([{ ...snap(beforeTurn), older: true, busy: true }]);
+    await frame([{ busy: false }]);
+    await act(async () => { root.render(null); });
+    await act(async () => { render("mono:a"); });
+    expect(conversation.turns).toEqual([beforeTurn]);
+    expect(conversation.sync).toBe("checking");
+    expect(conversation.hasOlder).toBe("cached");
+    await frame([{ older: true, busy: false }]);
+    expect(conversation.hasOlder).toBe("cached");
+    await act(async () => { await conversation.loadOlder(); });
+    expect(link.command).not.toHaveBeenCalled();
+    await frame([{ ...snap(beforeTurn), older: true }]);
+    expect(conversation.hasOlder).toBe(true);
+    link.command.mockResolvedValue({ turns: [], older: false });
+    await act(async () => { await conversation.loadOlder(); });
+    expect(link.command).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, undefined])("drops a disk paging hint on a new snapshot with older=%s", async (older) => {
+    link.storage.set(cacheKey, JSON.stringify({ turns: [beforeTurn], older: true }));
+    await act(async () => { render("mono:a"); });
+    expect(conversation.hasOlder).toBe("cached");
+    await frame([{ ...snap(afterTurn), older }]);
+    expect(conversation.hasOlder).toBe(false);
+    expect(conversation.turns).toEqual([afterTurn]);
+    expect(JSON.parse(link.storage.get(cacheKey)!)).toEqual([afterTurn]);
+  });
+
+  it("saves only the accepted streaming window when an older patch baseline precedes the idle frame", async () => {
+    await act(async () => { render("mono:a"); });
+    await frame([{ ...snap(afterTurn), older: true, busy: true, revision: 12 }]);
+    await frame([{ ...snap(beforeTurn), older: false, busy: true, revision: 11 }]);
+    await frame([{ busy: false }]);
+    expect(conversation.turns).toEqual([afterTurn]);
+    expect(JSON.parse(link.storage.get(cacheKey)!)).toEqual({ turns: [afterTurn], older: true });
+  });
+
+  it("persists a trimmed streaming tail with the paging hint when the last reader leaves", async () => {
+    const turns = [1, 2, 3, 4].map((i) => ({ ...beforeTurn, id: "t" + i }));
+    await act(async () => { render("mono:a"); });
+    await frame([{ order: turns.map((turn) => turn.id), turns, busy: true, older: false }]);
+    await act(async () => { render(null); });
+    expect(JSON.parse(link.storage.get(cacheKey)!)).toEqual({ turns: turns.slice(-3), older: true });
+  });
+
+  it("never flushes a streaming page over a later repair after switching away", async () => {
+    vi.useFakeTimers();
+    await act(async () => { render("mono:a"); });
+    await frame([{ ...snap(beforeTurn), older: true, busy: true, revision: 1 }]);
+    link.command.mockResolvedValueOnce({ messages: [], turns: [afterTurn], older: false, busy: false, revision: 2 });
+    await act(async () => { conversation.retry(); });
+    await advance(5);
+    expect(conversation.turns).toEqual([afterTurn]);
+    await act(async () => { render(null); });
+    expect(JSON.parse(link.storage.get(cacheKey)!)).toEqual([afterTurn]);
+  });
+
   it("recovers a cached open even while native next() is still waiting and ignores that stream later", async () => {
     vi.useFakeTimers();
     link.storage.set(cacheKey, JSON.stringify([beforeTurn]));
