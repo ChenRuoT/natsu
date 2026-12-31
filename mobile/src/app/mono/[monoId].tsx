@@ -7,7 +7,7 @@ import {
   useLocalSearchParams,
 } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { Alert, Text } from "react-native";
 import { ConnectionNotice } from "@/features/connection/ConnectionNotice";
 import { hasNativeTranscript } from "@/features/connection/nativeLink";
@@ -21,6 +21,7 @@ import { useConnection, useMonoTools } from "@/features/connection/ConnectionPro
 import { rememberPlace } from "@/features/workspace/lastPlace";
 import { markMonoSeen, markMonoUnread } from "@/features/workspace/monoSeen";
 import { Composer } from "@/features/sessions/Composer";
+import { useDraftReply } from "@/features/sessions/composerDrafts";
 import { MonoChoose, MonoMessageActions } from "@/features/sessions/MonoCards";
 import { MonoMenu } from "@/features/sessions/MonoMenu";
 import { useMonoAccent } from "@/features/workspace/monoAccent";
@@ -101,7 +102,7 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
     if (mono.lastMessage && latestText(turns) === mono.lastMessage.trim()) markMonoSeen(desktop, mono);
   }, [mono, connected, conversation.sync, focused, drawerOpen, desktop]);
   // A Mono's message being replied to, quoted over the next one sent.
-  const [reply, setReply] = useState<string | null>(null);
+  const [reply, setReply] = useDraftReply(conversationId);
   const drawer = useDrawerActions();
   const messageActions = useMemo(
     () => ({
@@ -116,7 +117,7 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
         else drawer.open();
       },
     }),
-    [desktop, mono, drawer, monoOnly],
+    [desktop, mono, drawer, monoOnly, setReply],
   );
   // Stable, so the memoized turns keep their rows across polls.
   const name = mono?.name ?? "";
@@ -229,6 +230,7 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
           ) : null}
           <Composer
             key={mono.id}
+            draftId={conversationId}
             // One line: the header names the Mono, and its model lives in settings.
             active={focused}
             compact

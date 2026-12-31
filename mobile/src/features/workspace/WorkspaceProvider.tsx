@@ -16,6 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import { AppState } from "react-native";
+import { ComposerDraftContext, ComposerDrafts } from "@/features/sessions/composerDrafts";
 import { TAIL, turnCache } from "./turnCache";
 import { conversationHint, watchRecovery, type RepairResult, type SyncState } from "./watchRecovery";
 import {
@@ -179,6 +180,8 @@ const LiveContext = createContext<Live | null>(null);
 const StatusContext = createContext<Status | null>(null);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
+  const [drafts] = useState(() => new ComposerDrafts());
+  useLayoutEffect(() => () => drafts.dispose(), [drafts]);
   const connection = useConnection();
   const current = useRef(connection);
   useLayoutEffect(() => {
@@ -292,6 +295,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const clearConversation = useCallback((id: string) => {
     const version = (versions.current.get(id) ?? 0) + 1;
     versions.current.set(id, version);
+    drafts.clear(id);
     setReset((previous) => withValue(previous, id, version));
     runIds.current.delete(id);
     starting.current.delete(id);
@@ -307,7 +311,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     turnsRef.current = withoutKey(turnsRef.current, id);
     setTurns((previous) => withoutKey(previous, id));
     void cache?.save(id, []);
-  }, [cache, showApprovals, showQuestion, showUsageLimit]);
+  }, [cache, drafts, showApprovals, showQuestion, showUsageLimit]);
   // Backgrounding can start and finish during the same native next() wait.
   // End the old stream explicitly so returning always gets a fresh snapshot.
   const [foreground, setForeground] = useState(() => AppState.currentState === "active");
@@ -1035,7 +1039,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   return (
     <WorkspaceContext value={workspace}>
       <StatusContext value={status}>
-        <LiveContext value={live}>{children}</LiveContext>
+        <ComposerDraftContext value={drafts}>
+          <LiveContext value={live}>{children}</LiveContext>
+        </ComposerDraftContext>
       </StatusContext>
     </WorkspaceContext>
   );

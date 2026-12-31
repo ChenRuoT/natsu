@@ -6,6 +6,7 @@ import { Transcript } from "@/features/sessions/Transcript";
 import type { Turn } from "@/features/workspace/types";
 
 const scrollToEnd = vi.hoisted(() => vi.fn());
+const jump = vi.hoisted(() => ({ visible: { set: vi.fn() }, setTarget: vi.fn() }));
 const native = vi.hoisted(() => ({
   scrollTo: vi.fn(), dismissKeyboard: vi.fn(), top: 156, bottom: 106,
   focused: true, pushedIn: true, OS: "ios", growth: 0, mono: false,
@@ -86,7 +87,7 @@ vi.mock("react-native-reanimated", async () => {
 });
 vi.mock("@/features/sessions/SessionScreen", () => ({
   useSessionLayout: () => ({ top: native.top, bottom: native.bottom, composerGrowth: native.growth }),
-  useJumpToEnd: () => null,
+  useJumpToEnd: () => jump,
 }));
 vi.mock("expo-router", () => ({ useIsFocused: () => native.focused }));
 vi.mock("expo-sqlite/kv-store", () => ({ default: { getItemSync: () => null } }));
@@ -229,6 +230,42 @@ describe("transcript anchoring", () => {
       expect(scrollToEnd).toHaveBeenCalledTimes(follows);
     },
   );
+
+  it("offers a jump when a streaming Android answer grows without a scroll event", () => {
+    native.OS = "android";
+    render([userTurn("question", "Read this")], true);
+    flushFrames();
+    jump.visible.set.mockClear();
+    scrollToEnd.mockClear();
+    act(() => listProps.onContentSizeChange(400, 1_600));
+    expect(jump.visible.set).toHaveBeenLastCalledWith(1);
+    expect(scrollToEnd).not.toHaveBeenCalled();
+    // Back to the measured one-row height, with the prompt's blank inset.
+    commitNativeLayout();
+    expect(jump.visible.set).toHaveBeenLastCalledWith(0);
+  });
+
+  it("keeps following after a deliberate Android jump until the reader drags", () => {
+    native.OS = "android";
+    render([userTurn("question", "Read this")], true);
+    flushFrames();
+    const jumpNow = jump.setTarget.mock.calls.at(-1)![0];
+    scrollToEnd.mockClear();
+    act(() => jumpNow());
+    expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: true });
+    act(() => listProps.onContentSizeChange(400, 1_800));
+    act(() => listProps.onContentSizeChange(400, 1_850));
+    expect(scrollToEnd).toHaveBeenCalledTimes(1);
+    flushQueuedFrames();
+    expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
+    act(() => listProps.onContentSizeChange(400, 1_900));
+    act(() => listProps.onScrollBeginDrag());
+    flushQueuedFrames();
+    act(() => listProps.onContentSizeChange(400, 2_000));
+    flushQueuedFrames();
+    expect(scrollToEnd).toHaveBeenCalledTimes(2);
+    expect(jump.visible.set).toHaveBeenLastCalledWith(1);
+  });
 
   it("does not fade in prepended Android history as a new reply", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

@@ -161,6 +161,12 @@ export function Transcript({
   // animated when a new message arrives.
   const pendingScroll = useRef<"instant" | "animated" | null>("instant");
   const scrollFrame = useRef<number | null>(null);
+  const followFrame = useRef<number | null>(null);
+  const cancelFollow = useCallback(() => {
+    if (followFrame.current !== null) cancelAnimationFrame(followFrame.current);
+    followFrame.current = null;
+  }, []);
+  useEffect(() => cancelFollow, [cancelFollow, focused]);
   useEffect(() => () => {
     if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
   }, []);
@@ -205,6 +211,7 @@ export function Transcript({
   const anchorUser = anchorTurn?.items.findLast((item) => item.type === "user");
   const anchorId = agent ? anchorTurn?.id : anchorUser?.id;
   const atEnd = useRef(true);
+  const followRequested = useRef(false);
   const previousAnchor = useRef({ id: anchorId, user: anchorUser, top, bottom });
   const onContentInsetChange = useCallback((insets: { bottom: number }) => {
     contentInsetBottom.current = insets.bottom;
@@ -306,6 +313,8 @@ export function Transcript({
       previous.user?.text === anchorUser?.text;
     // The first load opens in place; only later messages animate in.
     if (anchorId && previous.id && anchorId !== previous.id && !confirmedPending) {
+      cancelFollow();
+      followRequested.current = false;
       pendingScroll.current = "animated";
       anchoring.current = true;
     } else if (measureComposer && settled && atEnd.current && bottom > previous.bottom &&
@@ -368,6 +377,9 @@ export function Transcript({
   useEffect(() => {
     if (!jump) return;
     jump.setTarget(() => {
+      // Explicitly jumping into a live Android reply follows its next
+      // chunks until another drag or a new prompt takes over.
+      followRequested.current = Platform.OS === "android";
       const scroll = list.current?.getNativeScrollRef() as
         ScrollView | null | undefined;
       scroll?.scrollToEnd({ animated: true });
@@ -387,8 +399,12 @@ export function Transcript({
   const [tailVisible, setTailVisible] = useState(false);
   const offset = useRef(0);
   const reportedHeight = useRef(0);
-  const reportPosition = (end: number, height: number) => {
+  const reportPosition = (end: number, height: number, scrollInset?: number) => {
     reportedHeight.current = height;
+    // A growing answer can leave the screen without a native scroll event.
+    // Keep the prompt in place and offer the same jump as a manual scroll.
+    if (scrollInset !== undefined || (Platform.OS === "android" && settled && focused && !pendingScroll.current))
+      showJump(!followRequested.current && height + (scrollInset ?? contentInsetBottom.current) - end > JUMP_DISTANCE);
     if (onTailVisible) setTailVisible(height > 0 && end >= height - 48);
   };
   useEffect(() => {
@@ -403,10 +419,22 @@ export function Transcript({
     return () => clearTimeout(timer);
   }, [turns, focused, settled, tailVisible, onTailVisible]);
   const follow = () => {
-    if (!agent || !atEnd.current || pendingScroll.current) return;
-    const scroll = list.current?.getNativeScrollRef() as
-      ScrollView | null | undefined;
-    scroll?.scrollToEnd({ animated: true });
+    if (pendingScroll.current || (!followRequested.current && (!agent || !atEnd.current))) return;
+    const toEnd = (animated: boolean) => {
+      const scroll = list.current?.getNativeScrollRef() as ScrollView | null | undefined;
+      scroll?.scrollToEnd({ animated });
+    };
+    if (Platform.OS !== "android") return toEnd(true);
+    if (!focused || followFrame.current !== null) return;
+    // Android can report content size before the native scroll range expands.
+    // Coalesce bursts and let the new range land, including the final footer.
+    followFrame.current = requestAnimationFrame(() => {
+      followFrame.current = requestAnimationFrame(() => {
+        followFrame.current = null;
+        if (!pendingScroll.current && (followRequested.current || (agent && atEnd.current)))
+          toEnd(false);
+      });
+    });
   };
 
   return (
@@ -439,7 +467,11 @@ export function Transcript({
           showsVerticalScrollIndicator={false}
           // The whole window the desktop sends, in one pass.
           initialNumToRender={25}
-          onScrollBeginDrag={() => { dragged.current = true; }}
+          onScrollBeginDrag={() => {
+            cancelFollow();
+            followRequested.current = false;
+            dragged.current = true;
+          }}
           onStartReached={() => {
             // One automatic page per gesture. A layout change or a retry
             // must not fetch the rest of the transcript by itself.
@@ -463,12 +495,7 @@ export function Transcript({
             const visibleEnd = contentOffset.y + layoutMeasurement.height;
             offset.current = contentOffset.y;
             atEnd.current = visibleEnd >= contentSize.height - 48;
-            reportPosition(visibleEnd, contentSize.height);
-            // The bottom inset holds the blank space under an anchored message.
-            showJump(
-              contentSize.height + (contentInset?.bottom ?? 0) - visibleEnd >
-                JUMP_DISTANCE,
-            );
+            reportPosition(visibleEnd, contentSize.height, contentInset?.bottom ?? 0);
           }}
           scrollEventThrottle={100}
           onContentSizeChange={(_, height) => {

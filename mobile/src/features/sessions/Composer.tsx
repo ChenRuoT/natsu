@@ -34,6 +34,7 @@ import {
   type Attachment,
 } from "./attachments";
 import { DictationBar } from "./DictationBar";
+import { useComposerDraft } from "./composerDrafts";
 import { canDictate, insertDictation } from "./dictation";
 import { TypingPostureFocus } from "./TypingPostureFocus";
 import { ProviderLogo } from "./ProviderLogo";
@@ -82,6 +83,7 @@ const DICTATION_FADE = { duration: 180, easing: Easing.out(Easing.cubic) };
  */
 export function Composer({
   context,
+  draftId,
   branch,
   model,
   effort,
@@ -101,6 +103,8 @@ export function Composer({
   active?: boolean;
   /** Where this runs: the project, or the mono. */
   context: string;
+  /** Existing conversation, scoped to the active paired workspace. */
+  draftId?: string;
   branch: string;
   model: string;
   /** The model's effort, shown dimmer after its name as on desktop. */
@@ -134,17 +138,8 @@ export function Composer({
   // person can keep writing. An error waits until it's back.
   const blocked = !offline && !!notice;
   const input = useRef<TextInput>(null);
-  const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
-  // What's held as of now, not as of the last render: picks can overlap (a
-  // paste waiting on iOS's prompt, then another), and each must add to the
-  // other's result rather than to the list its menu was opened with.
-  const held = useRef<Attachment[]>([]);
-  const hold = (next: (current: Attachment[]) => Attachment[]) => {
-    held.current = next(held.current);
-    setAttachments(held.current);
-  };
+  const { draft: { text, sending, attachments }, channel } = useComposerDraft(draftId);
+  const setText = (value: string) => channel.update({ text: value });
   const [inputHeight, setInputHeight] = useState(INPUT_MIN);
   const [dictating, setDictating] = useState(false);
   // A copied screenshot or photo: the add menu offers to paste it, as
@@ -274,11 +269,9 @@ export function Composer({
   const endDictation = (words: string | null) => {
     setDictating(false);
     if (!words) return;
-    setText((current) => {
-      const next = insertDictation(current, words, selection.current);
-      selection.current = { start: next.cursor, end: next.cursor };
-      return next.text;
-    });
+    const next = insertDictation(channel.read().text, words, selection.current);
+    selection.current = { start: next.cursor, end: next.cursor };
+    setText(next.text);
   };
 
   const attach = async (pick: (room: number) => Promise<Attachment[]>) => {
@@ -287,21 +280,25 @@ export function Composer({
         tNow("sessions.composer.attachmentLimitTitle"),
         tNow("sessions.composer.attachmentLimitMessage", { max: MAX_ATTACHMENTS }),
       );
-    const room = MAX_ATTACHMENTS - held.current.length;
+    const room = MAX_ATTACHMENTS - channel.read().attachments.length;
     if (room <= 0) return limit();
+    const operation = channel.begin();
     try {
       const picked = await pick(room);
-      if (!picked.length) return;
+      if (!operation.current() || !picked.length) return;
       // Into what's held now, which another pick may have added to meanwhile;
       // merged outside the update so its size error lands in the catch.
-      const current = held.current;
+      const current = channel.read().attachments;
       const next = merge(current, picked);
-      hold(() => next);
+      channel.update({ attachments: next });
       if (next.length < current.length + picked.length) limit();
       // Ready to say what they're for.
       input.current?.focus();
     } catch (reason) {
-      Alert.alert(tNow("sessions.composer.couldNotAttach"), reason instanceof Error ? reason.message : String(reason));
+      if (operation.current())
+        Alert.alert(tNow("sessions.composer.couldNotAttach"), reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      operation.finish();
     }
   };
 
@@ -310,12 +307,12 @@ export function Composer({
   // message, as a messaging app; a session's card lets go of it.
   const send = async () => {
     // The draft stays put until the desktop can take it.
-    if (!canSend || blocked || offline) return;
-    const message = text.trim();
-    const files = held.current;
-    setSending(true);
-    setText("");
-    hold(() => []);
+    const original = channel.read();
+    const message = original.text.trim();
+    const files = original.attachments;
+    if (blocked || offline || original.sending || (!message && !files.length)) return;
+    const operation = channel.begin();
+    channel.update({ sending: true, text: "", attachments: [] });
     morph(false);
     if (!compact) {
       focused.set(false);
@@ -324,13 +321,14 @@ export function Composer({
     try {
       await onSend(message, files);
     } catch (reason) {
-      setText((current) => current || message);
-      // Back with anything pasted or picked while it was sending, not instead of it.
-      let dropped: Attachment[] = [];
-      hold((current) => {
-        const restored = restore(files, current);
-        dropped = restored.dropped;
-        return restored.kept;
+      if (!operation.current()) return;
+      // A new draft may already exist, even in a reopened conversation.
+      const current = channel.read();
+      const { dropped, kept } = restore(files, current.attachments);
+      channel.update({
+        text: current.text || message,
+        attachments: kept,
+        reply: current.reply ?? (current.text ? null : original.reply),
       });
       const why = reason instanceof Error ? reason.message : String(reason);
       const names = dropped.map((attachment) => attachment.name).join(", ");
@@ -343,7 +341,8 @@ export function Composer({
           : why,
       );
     } finally {
-      setSending(false);
+      if (operation.current()) channel.update({ sending: false });
+      operation.finish();
     }
   };
 
@@ -405,7 +404,7 @@ export function Composer({
                 key={attachment.id}
                 attachment={attachment}
                 onRemove={() =>
-                  hold((current) => current.filter((item) => item.id !== attachment.id))
+                  channel.update({ attachments: channel.read().attachments.filter((item) => item.id !== attachment.id) })
                 }
               />
             ))}
