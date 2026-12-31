@@ -630,6 +630,7 @@ function AttachmentChip({
           source={{ uri: attachment.uri }}
           style={styles.thumbImage}
           resizeMode="cover"
+          accessible
           accessibilityRole="image"
           accessibilityLabel={t("sessions.composer.imageAttachment", { name: attachment.name })}
         />

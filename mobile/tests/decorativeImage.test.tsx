@@ -354,6 +354,7 @@ describe("decorative image primitive and brand mark accessibility", () => {
       root.render(<WorkspaceDrawer />);
     });
     const img = container.querySelector("img")!;
+    expect(img.getAttribute("data-accessible")).toBe("true");
     expect(img.getAttribute("data-role")).toBe("image");
     expect(img.getAttribute("data-label")).toBe("Natsu");
   });

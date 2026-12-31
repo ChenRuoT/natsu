@@ -49,12 +49,14 @@ vi.mock("react-native", () => {
     ),
     Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
     Image: ({
+      accessible,
       accessibilityRole,
       accessibilityLabel,
     }: {
+      accessible?: boolean;
       accessibilityRole?: string;
       accessibilityLabel?: string;
-    }) => <img role={accessibilityRole} aria-label={accessibilityLabel} />,
+    }) => <img data-accessible={accessible} role={accessibilityRole} aria-label={accessibilityLabel} />,
     Alert: { alert: vi.fn() },
     StyleSheet: { absoluteFill: {} },
     Modal: ({
@@ -568,7 +570,7 @@ it("announces held photo thumbnails with image role and attachment name", async 
   render();
   act(() => runtime.clipboard!(true));
   await choose("Paste Image");
-  const thumb = container.querySelector('img[role="image"]');
+  const thumb = container.querySelector('img[role="image"][data-accessible="true"]');
   expect(thumb).not.toBeNull();
   expect(thumb!.getAttribute("aria-label")).toBe("Attached image diagram.png");
 });
