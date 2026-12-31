@@ -130,8 +130,8 @@ type Live = {
   pending: Record<string, PendingSend>;
   /** Turns paged in before the ones the watch carries. */
   history: Record<string, History>;
-  /** Whether the watch's window starts after the conversation's first turn. */
-  windowOlder: Record<string, boolean>;
+  /** A cache hint reserves the paging row but cannot supply a live anchor. */
+  windowOlder: Record<string, boolean | "cached">;
 };
 /** Whether each conversation works, and why one could not be read. Changes
  *  far less often than the turns, so the screen around a transcript reads
@@ -265,7 +265,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     historyRef.current = history;
   }, [history]);
-  const [windowOlder, setWindowOlder] = useState<Record<string, boolean>>({});
+  const [windowOlder, setWindowOlder] = useState<Live["windowOlder"]>({});
   const [remembered, setRemembered] = useState<Record<string, SessionSummary>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   // Renames and deletes made here, until the desktop's catalog catches up. A
@@ -418,7 +418,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const next = keepUnchanged(turnsRef.current[id], received);
       turnsRef.current = { ...turnsRef.current, [id]: next };
       setTurns((previous) => ({ ...previous, [id]: next }));
-      if (!result.busy || !next.length) void cache?.save(id, next);
+      if (!result.busy || !next.length) void cache?.save(id, next, older);
       setPending((previous) => withoutConfirmedPending(previous, id, received));
       if (countUserItems(received) > 0) starting.current.delete(id);
       setBusy((previous) => withValue(previous, id, result.busy));
@@ -451,7 +451,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     let known: Turn[] = [];
     const valid = () => !disposed && versions.current.get(id) === generation;
     let firstSnapshot = true;
-    let unsaved = false;
+    let knownOlder: boolean | undefined;
+    // "known" may be a rejected patch baseline, while the displayed
+    // window can already have been trimmed by its last reader. Flush the
+    // last accepted stream page unless an independent read replaced it.
+    let unsaved: { turns: Turn[]; snapshot: number } | undefined;
+    const accepted = snapshots.current;
+    const flush = () => {
+      if (unsaved && accepted.get(id) === unsaved.snapshot)
+        void cache.save(id, unsaved.turns, knownOlder);
+      unsaved = undefined;
+    };
     let streaming = false;
     const opened = Date.now();
     let confirmed = false;
@@ -466,7 +476,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           known = applied.turns;
           return true;
         }
-        snapshots.current.set(id, (snapshots.current.get(id) ?? 0) + 1);
+        const snapshot = (accepted.get(id) ?? 0) + 1;
+        accepted.set(id, snapshot);
+        // Omitted on patches. A new stream from an older peer may not
+        // support paging at all, so its first snapshot replaces any hint.
+        if (firstSnapshot || applied.older !== undefined || !applied.turns.length) {
+          knownOlder = applied.turns.length ? applied.older : false;
+          const older = !!knownOlder;
+          setWindowOlder((previous) => withValue(previous, id, older));
+        }
         if (firstSnapshot || !applied.turns.length) {
           reconcileHistory(id, applied.turns, applied.older);
           firstSnapshot = false;
@@ -476,15 +494,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           turnsRef.current = { ...turnsRef.current, [id]: applied.turns };
           setTurns((previous) => ({ ...previous, [id]: applied.turns }));
         }
-        unsaved = streaming && applied.turns.length > 0;
-        if (!unsaved) void cache.save(id, applied.turns);
+        unsaved = streaming && applied.turns.length ? { turns: applied.turns, snapshot } : undefined;
+        if (!unsaved) void cache.save(id, applied.turns, knownOlder);
         known = applied.turns;
         failures = 0;
-      } else if (applied.busy !== undefined) {
-        streaming = applied.busy;
-        if (unsaved && !streaming) {
-          void cache.save(id, known);
-          unsaved = false;
+      } else {
+        // A control-only frame has no anchor to validate a disk preview.
+        if (!firstSnapshot && applied.older !== undefined) {
+          const older = applied.older;
+          knownOlder = older;
+          setWindowOlder((previous) => withValue(previous, id, older));
+        }
+        if (applied.busy !== undefined) {
+          streaming = applied.busy;
+          if (!streaming) flush();
         }
       }
       setPending((previous) => withoutConfirmedPending(previous, id, applied.turns));
@@ -494,8 +517,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       for (const question of applied.questions) showQuestion(id, question);
       if (applied.approvals) showApprovals(id, applied.approvals);
       if (applied.runId !== undefined) runIds.current.set(id, applied.runId);
-      if (applied.older !== undefined)
-        setWindowOlder((previous) => withValue(previous, id, applied.older!));
       const error = applied.error && !startupCatalogError(starting.current, id, applied.error)
         ? applied.error
         : undefined;
@@ -510,8 +531,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // A slow cold cache must neither hold up the watch nor overwrite it.
       void cache.read(id).then((cached) => {
         if (!cached || !valid() || turnsRef.current[id]) return;
-        turnsRef.current = { ...turnsRef.current, [id]: cached };
-        setTurns((previous) => previous[id] ? previous : { ...previous, [id]: cached });
+        turnsRef.current = { ...turnsRef.current, [id]: cached.turns };
+        setTurns((previous) => previous[id] ? previous : { ...previous, [id]: cached.turns });
+        if (cached.older)
+          setWindowOlder((previous) => withValue(previous, id, "cached" as const));
       });
     }
     const close = () => {
@@ -575,7 +598,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     recovery.current = monitor;
     void start();
     return () => {
-      if (valid() && unsaved) void cache.save(id, turnsRef.current[id] ?? known);
+      if (valid()) flush();
       disposed = true;
       monitor.dispose();
       recovery.current = null;
@@ -1152,12 +1175,15 @@ export function useConversationTurns(id: string | null) {
     () => withPending(withHistory(earlier?.turns, current ?? []), sent),
     [earlier, current, sent],
   );
-  const hasOlder = id ? (earlier ? earlier.older : !!windowOlder[id]) : false;
+  const hasOlder = id ? (earlier ? earlier.older : windowOlder[id] ?? false) : false;
   return {
     messages: id ? (messages[id] ?? []) : [],
     turns: id ? merged : [],
     hasOlder,
-    loadOlder: useCallback(() => (id ? loadOlder(id) : Promise.resolve()), [id, loadOlder]),
+    loadOlder: useCallback(
+      () => (id && hasOlder !== "cached" ? loadOlder(id) : Promise.resolve()),
+      [id, hasOlder, loadOlder],
+    ),
   };
 }
 /** Local sends only. Streamed turns are owned by the native view. */

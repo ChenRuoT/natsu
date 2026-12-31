@@ -90,6 +90,8 @@ export const COMPOSER_FADE = FADE;
 type SessionLayout = {
   /** Space taken by the floating header and its blur; content pads its top by this. */
   top: number;
+  /** Android places the status line just beyond its shorter header fade. */
+  notice?: { top: number; fade: number; setHeight: (height: number) => void };
   /** The tighter top for list pages (Changes, Files), whose first row has room above its text. */
   pageTop: number;
   /** Space taken by the composer at its resting height, the safe area and the blur. */
@@ -304,7 +306,27 @@ export function SessionScreen({
       dockStyle,
     ],
   );
-  return children;
+  return Platform.OS === "android"
+    ? <AndroidSessionInsets>{children}</AndroidSessionInsets>
+    : children;
+}
+
+// A route can stay mounted beneath another. Measure its notice locally so
+// a retry in a covered chat cannot move the visible one's first row.
+function AndroidSessionInsets({ children }: { children: ReactNode }) {
+  const layout = useSessionLayout();
+  const [height, setHeight] = useState(0);
+  const value = useMemo(() => {
+    // The Android fade stops 20 points before the usual transcript inset.
+    // One checking line fits there without moving text on confirmation.
+    const top = Math.max(0, layout.top - TOP_FADE);
+    return {
+      ...layout,
+      notice: { top, fade: FADE, setHeight },
+      top: Math.max(layout.top, top + Math.ceil(height)),
+    };
+  }, [layout, height]);
+  return <SessionLayoutContext value={value}>{children}</SessionLayoutContext>;
 }
 
 // Persistent frame around every main-pane screen, mounted once in the root

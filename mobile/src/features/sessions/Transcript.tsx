@@ -95,8 +95,8 @@ export function Transcript({
   agent?: TranscriptAgent;
   /** Report the displayed tail only after the list has been positioned. */
   onTailVisible?: (turns: Turn[]) => void;
-  /** Whether there are turns before the first one here to page in. */
-  hasOlder?: boolean;
+  /** A disk preview can reserve the paging row before it is safe to page. */
+  hasOlder?: boolean | "cached";
   loadOlder?: () => Promise<void>;
 }) {
   const colors = useColors();
@@ -334,7 +334,7 @@ export function Transcript({
   });
 
   const pageOlder = () => {
-    if (!settled || !focused || !hasOlder || !loadOlder || paging.current) return;
+    if (!settled || !focused || hasOlder !== true || !loadOlder || paging.current) return;
     paging.current = true;
     dragged.current = false;
     setLoadingOlder(true);
@@ -351,19 +351,20 @@ export function Transcript({
   // onStartReached only during layout, before the initial scroll settles.
   // Include the control in the measured first row so anchoring still works.
   const earlierLabel = t(olderFailed ? "sessions.transcript.retryEarlier" : "sessions.transcript.earlier");
+  const pagingDisabled = !settled || loadingOlder || hasOlder !== true;
   const earlier = Platform.OS === "android" && hasOlder && loadOlder ? (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={earlierLabel}
-      accessibilityState={{ busy: loadingOlder, disabled: !settled || loadingOlder }}
-      disabled={!settled || loadingOlder}
+      accessibilityState={{ busy: loadingOlder, disabled: pagingDisabled }}
+      disabled={pagingDisabled}
       onPress={pageOlder}
       style={({ pressed }) => [styles.earlier, pressed && styles.pressed]}
     >
       {loadingOlder ? (
         <ActivityIndicator color={colors.muted} />
       ) : (
-        <Text style={{ color: colors.accent }}>{earlierLabel}</Text>
+        <Text style={{ color: hasOlder === "cached" ? colors.muted : colors.accent }}>{earlierLabel}</Text>
       )}
     </Pressable>
   ) : null;
@@ -476,7 +477,7 @@ export function Transcript({
             if (Platform.OS === "android" && settled) pendingScroll.current = null;
             cancelFollow();
             followRequested.current = false;
-            dragged.current = true;
+            dragged.current = hasOlder !== "cached";
           }}
           onStartReached={() => {
             // One automatic page per gesture. A layout change or a retry
