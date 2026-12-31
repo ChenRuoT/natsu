@@ -1748,3 +1748,204 @@ fn workspace_move_preserves_pending_reviews_and_isolates_undo() {
     assert!(reopened.status("chat", cwd).is_err());
     reopened.forget("chat").unwrap();
 }
+
+#[test]
+fn forget_batch_deletes_loose_refs_in_constant_git_spawns_and_skips_turns_scan() {
+    let f = Fixture::new();
+    for i in 0..8 {
+        let turn = format!("t{i}");
+        f.store.begin_turn("target", f.cwd(), &turn).unwrap();
+        f.write("a.txt", &format!("turn {i}\n"));
+        f.store.finish_turn("target", f.cwd(), &turn).unwrap();
+    }
+    // Another session (including one whose id shares a prefix) must stay untouched.
+    f.store.begin_turn("target_other", f.cwd(), "t0").unwrap();
+    f.write("a.txt", "other session\n");
+    f.store.finish_turn("target_other", f.cwd(), "t0").unwrap();
+
+    // Corrupt a file in turns/ to prove the normal path uses turn-review.json
+    // and never scans turns/*.json when review.repo is non-empty.
+    std::fs::write(
+        f.store
+            .session_dir("target")
+            .join("turns")
+            .join("corrupt.json"),
+        b"not valid json",
+    )
+    .unwrap();
+
+    let (result, spawns) = count_git_spawns(|| f.store.forget("target"));
+    result.unwrap();
+    // Exactly 1 `for-each-ref` + 1 batched `update-ref -z --stdin` regardless of turn count.
+    assert_eq!(spawns, 2, "expected constant 2 git spawns, got {spawns}");
+    assert!(!f.store.session_dir("target").exists());
+    assert!(
+        run_git(&f.repo, &["for-each-ref", "refs/natsu/checkpoints/target/"])
+            .unwrap()
+            .is_empty()
+    );
+    assert!(!run_git(
+        &f.repo,
+        &["for-each-ref", "refs/natsu/checkpoints/target_other/"]
+    )
+    .unwrap()
+    .is_empty());
+}
+
+#[test]
+fn forget_batch_deletes_packed_refs_and_preserves_other_sessions() {
+    let f = Fixture::new();
+    for i in 0..6 {
+        let turn = format!("t{i}");
+        f.store.begin_turn("packed", f.cwd(), &turn).unwrap();
+        f.write("a.txt", &format!("packed {i}\n"));
+        f.store.finish_turn("packed", f.cwd(), &turn).unwrap();
+    }
+    f.store.begin_turn("survivor", f.cwd(), "t0").unwrap();
+    f.write("a.txt", "survivor\n");
+    f.store.finish_turn("survivor", f.cwd(), "t0").unwrap();
+
+    run_git(&f.repo, &["pack-refs", "--all"]).unwrap();
+    let survivor_before = run_git(
+        &f.repo,
+        &["for-each-ref", "refs/natsu/checkpoints/survivor/"],
+    )
+    .unwrap();
+    assert!(!survivor_before.is_empty());
+
+    let (result, spawns) = count_git_spawns(|| f.store.forget("packed"));
+    result.unwrap();
+    assert_eq!(spawns, 2, "expected constant 2 git spawns, got {spawns}");
+    assert!(
+        run_git(&f.repo, &["for-each-ref", "refs/natsu/checkpoints/packed/"])
+            .unwrap()
+            .is_empty()
+    );
+    let survivor_after = run_git(
+        &f.repo,
+        &["for-each-ref", "refs/natsu/checkpoints/survivor/"],
+    )
+    .unwrap();
+    assert_eq!(survivor_after, survivor_before);
+}
+
+#[test]
+fn forget_skips_update_ref_when_no_matching_refs_exist() {
+    let f = Fixture::new();
+    f.store.begin_turn("empty", f.cwd(), "t0").unwrap();
+    f.store.finish_turn("empty", f.cwd(), "t0").unwrap();
+    // Delete refs beforehand so forget finds zero matching refs.
+    let refs = run_git(
+        &f.repo,
+        &[
+            "for-each-ref",
+            "--format=%(refname)",
+            "refs/natsu/checkpoints/empty/",
+        ],
+    )
+    .unwrap();
+    for reference in String::from_utf8_lossy(&refs).lines() {
+        run_git(&f.repo, &["update-ref", "-d", reference]).unwrap();
+    }
+
+    let (result, spawns) = count_git_spawns(|| f.store.forget("empty"));
+    result.unwrap();
+    // Only `for-each-ref` runs; `update-ref` is skipped when there are no refs to delete.
+    assert_eq!(spawns, 1, "expected 1 git spawn, got {spawns}");
+    assert!(!f.store.session_dir("empty").exists());
+}
+
+#[test]
+fn forget_cleans_up_multiple_checkout_directories_and_repos() {
+    let f = Fixture::new();
+    let repo2 = f.dir.join("repo2");
+    std::fs::create_dir_all(&repo2).unwrap();
+    run_git(&repo2, &["init"]).unwrap();
+    run_git(&repo2, &["config", "user.name", "Test"]).unwrap();
+    run_git(&repo2, &["config", "user.email", "test@example.invalid"]).unwrap();
+    std::fs::write(repo2.join("b.txt"), "initial\n").unwrap();
+    run_git(&repo2, &["add", "."]).unwrap();
+    run_git(&repo2, &["commit", "-m", "initial"]).unwrap();
+    let cwd2 = repo2.to_str().unwrap();
+
+    // Record turns in two distinct repos under the same session (primary dir + checkouts/<hash>).
+    f.store.begin_turn("multi", f.cwd(), "t1").unwrap();
+    f.write("a.txt", "repo1 edit\n");
+    f.store.finish_turn("multi", f.cwd(), "t1").unwrap();
+
+    f.store.begin_turn("multi", cwd2, "t2").unwrap();
+    std::fs::write(repo2.join("b.txt"), "repo2 edit\n").unwrap();
+    f.store.finish_turn("multi", cwd2, "t2").unwrap();
+
+    // Concurrent session in both repos must remain intact.
+    f.store.begin_turn("other", f.cwd(), "o1").unwrap();
+    f.store.finish_turn("other", f.cwd(), "o1").unwrap();
+    f.store.begin_turn("other", cwd2, "o2").unwrap();
+    f.store.finish_turn("other", cwd2, "o2").unwrap();
+
+    let (result, spawns) = count_git_spawns(|| f.store.forget("multi"));
+    result.unwrap();
+    // 2 repos * (1 for-each-ref + 1 batched update-ref) = 4 spawns.
+    assert_eq!(
+        spawns, 4,
+        "expected 4 git spawns across 2 repos, got {spawns}"
+    );
+    assert!(!f.store.session_dir("multi").exists());
+    for repo in [&f.repo, &repo2] {
+        assert!(
+            run_git(repo, &["for-each-ref", "refs/natsu/checkpoints/multi/"])
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !run_git(repo, &["for-each-ref", "refs/natsu/checkpoints/other/"])
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn forget_falls_back_to_turns_scan_when_turn_review_is_missing_or_repo_empty() {
+    for mode in ["missing", "empty_repo"] {
+        let f = Fixture::new();
+        f.store.begin_turn("legacy", f.cwd(), "t1").unwrap();
+        f.write("a.txt", "turn1\n");
+        f.store.finish_turn("legacy", f.cwd(), "t1").unwrap();
+        f.store.begin_turn("legacy", f.cwd(), "t2").unwrap();
+        f.write("a.txt", "turn2\n");
+        f.store.finish_turn("legacy", f.cwd(), "t2").unwrap();
+
+        f.store.begin_turn("keep", f.cwd(), "k1").unwrap();
+        f.store.finish_turn("keep", f.cwd(), "k1").unwrap();
+
+        let review_path = f.store.session_dir("legacy").join("turn-review.json");
+        if mode == "missing" {
+            std::fs::remove_file(&review_path).unwrap();
+        } else {
+            let mut review = read_review(&f.store.session_dir("legacy"))
+                .unwrap()
+                .unwrap();
+            review.repo.clear();
+            write_review(&f.store.session_dir("legacy"), &review).unwrap();
+        }
+
+        let (result, spawns) = count_git_spawns(|| f.store.forget("legacy"));
+        result.unwrap();
+        assert_eq!(
+            spawns, 2,
+            "mode={mode}: expected 2 git spawns, got {spawns}"
+        );
+        assert!(!f.store.session_dir("legacy").exists());
+        assert!(
+            run_git(&f.repo, &["for-each-ref", "refs/natsu/checkpoints/legacy/"])
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            !run_git(&f.repo, &["for-each-ref", "refs/natsu/checkpoints/keep/"])
+                .unwrap()
+                .is_empty()
+        );
+    }
+}

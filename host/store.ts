@@ -328,6 +328,31 @@ export class HostStore {
     return this.cache.get(id) ?? this.readSnapshot(id);
   }
 
+  /** Pending approval blocks for `value`, using the incremental `blockMeta`
+   * index when `value` is the cached snapshot to avoid scanning all blocks. */
+  pendingApprovalBlocks(value: HostSession): Block[] {
+    const id = value.session.id;
+    const meta =
+      this.cache.get(id) === value ? this.blockMeta.get(id) : undefined;
+    if (!meta)
+      return value.session.blocks.filter((block) =>
+        Boolean(block.approval && !block.approval.decided),
+      );
+    const pendingIds = meta.pendingApprovalIds;
+    if (pendingIds.size === 0) return [];
+    const blocks = value.session.blocks;
+    const pending: Block[] = [];
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const block = blocks[i];
+      if (pendingIds.has(block.id)) {
+        pending.push(block);
+        if (pending.length === pendingIds.size) break;
+      }
+    }
+    pending.reverse();
+    return pending;
+  }
+
   private hydrateSummary(row: Record<string, unknown>): HostSessionSummary[] {
     const id = String(row.id);
     const liveSummary = this.deltaSummaries.get(id);

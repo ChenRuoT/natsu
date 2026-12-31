@@ -221,6 +221,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Show source", "显示源代码"),
     ("Diagram", "图表"),
     ("Copy code", "复制代码"),
+    ("Right-click to copy TeX source", "右键复制 TeX 源码"),
     ("Diagram style command exceeds the parser budget.", "图表样式命令超出解析预算。"),
     ("Diagram exceeds the parser expansion budget.", "图表超出解析展开预算。"),
     ("Diagram contains an unsupported or unsafe style value.", "图表包含不受支持或不安全的样式值。"),

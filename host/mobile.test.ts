@@ -29,6 +29,7 @@ import { lanCandidates, readTailscale } from "./mobile-network";
 import { MobilePush, type PushMessage } from "./mobile-push";
 import type { HostProvider } from "./providers";
 import { createHostServer } from "./server";
+import type { Block } from "./shared/features/sessions/model/session";
 import { approvalRequest } from "./shared/integrations/harness/core/approvalRequest";
 import type { SendTurnInput } from "./shared/integrations/harness/core/types";
 import { HostStore } from "./store";
@@ -1640,5 +1641,337 @@ describe("mobile addresses", () => {
     });
     expect(() => parseAddress("http://box")).toThrow();
     expect(() => parseAddress("box:0")).toThrow("Invalid address");
+  });
+});
+
+describe("shared session view cache for mobile watches", () => {
+  it("shares view computation across concurrent watches and reclaims cache on close, revoke, and expire", async () => {
+    const { store, mobile, session, directory } = await setup();
+    const { enrolled, peer } = await pair(mobile);
+
+    const history: Block[] = [];
+    const baseAt = Date.UTC(2026, 9, 13, 9);
+    for (let i = 0; i < 50; i++) {
+      history.push(
+        {
+          id: `u-${i}`,
+          role: "user",
+          text: `Prompt ${i}`,
+          startedAt: baseAt + i * 60_000,
+          durationMs: 5_000,
+        } as Block,
+        {
+          id: `t-${i}`,
+          role: "tool",
+          text: `Read src/f${i}.ts`,
+          tool: {
+            kind: "read",
+            title: `Read src/f${i}.ts`,
+            status: "completed",
+          },
+        } as Block,
+        {
+          id: `a-${i}`,
+          role: "assistant",
+          text: `Answer ${i}`,
+        } as Block,
+      );
+    }
+
+    const activeUser = {
+      id: "u-live",
+      role: "user",
+      text: "Stream live output",
+      startedAt: baseAt + 51 * 60_000,
+    } as Block;
+    const liveReply = {
+      id: "a-live",
+      role: "assistant",
+      text: "Initial stable content ".repeat(100),
+      streaming: true,
+    } as Block;
+
+    let current = store.session(session);
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        runId: "run-1",
+        status: "running",
+        updatedAt: Date.now(),
+        session: {
+          ...current.session,
+          cwd: directory,
+          busy: true,
+          blocks: [...history, activeUser, liveReply],
+        },
+      },
+      { type: "seed" },
+    );
+
+    const w1 = mobile.watch(peer, {
+      version: 1,
+      method: "conversation.watch",
+      params: {
+        conversationId: session,
+        from: "u-0",
+        tail: 60,
+        incremental: true,
+      },
+    });
+    const w2 = mobile.watch(peer, {
+      version: 1,
+      method: "conversation.watch",
+      params: {
+        conversationId: session,
+        from: "u-0",
+        tail: 60,
+        incremental: true,
+      },
+    });
+    const w3 = mobile.watch(peer, {
+      version: 1,
+      method: "conversation.watch",
+      params: {
+        conversationId: session,
+        from: "u-0",
+        tail: 60,
+        incremental: false,
+      },
+    });
+    const w4 = mobile.watch(peer, {
+      version: 1,
+      method: "conversation.watch",
+      params: { conversationId: session, tail: 5, incremental: true },
+    });
+
+    // Initial frames
+    for (const id of [w1, w2, w3, w4]) {
+      const initial = await mobile.next(id, 0);
+      expect(initial.frames).toHaveLength(1);
+    }
+
+    const sessionViews = (
+      mobile as unknown as {
+        sessionViews: Map<
+          string,
+          {
+            transcript: {
+              turnCache: { turnItems: (...args: unknown[]) => unknown };
+            };
+          }
+        >;
+      }
+    ).sessionViews;
+    expect(sessionViews.has(session)).toBe(true);
+
+    const pendingSpy = vi.spyOn(store, "pendingApprovalBlocks");
+    const turnItemsSpy = vi.spyOn(
+      sessionViews.get(session)!.transcript.turnCache,
+      "turnItems",
+    );
+
+    // Streaming delta: all 4 watches wake on the same revision
+    const nextBlocks = current.session.blocks.slice();
+    nextBlocks[nextBlocks.length - 1] = {
+      ...liveReply,
+      text: `${liveReply.text} +delta`,
+    };
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: Date.now(),
+        session: { ...current.session, blocks: nextBlocks },
+      },
+      { type: "delta" },
+      { incremental: true },
+    );
+
+    const [f1, f2, f3, f4] = await Promise.all([
+      mobile.next(w1, 0),
+      mobile.next(w2, 0),
+      mobile.next(w3, 0),
+      mobile.next(w4, 0),
+    ]);
+
+    // Same revision computed approvals and active turn items only once across all 4 watches
+    expect(pendingSpy).toHaveBeenCalledTimes(1);
+    expect(turnItemsSpy).toHaveBeenCalledTimes(1);
+
+    // Incremental watches with same window get identical patch frames
+    expect(f1.frames[0]).toEqual(f2.frames[0]);
+    expect(f1.frames[0]).toMatchObject({
+      turns: [],
+      patches: [
+        {
+          id: "u-live",
+          edits: [
+            expect.objectContaining({
+              append: " +delta",
+            }),
+          ],
+        },
+      ],
+    });
+    // Non-incremental watch receives full active turn snapshot
+    expect(f3.frames[0]).toMatchObject({
+      turns: [expect.objectContaining({ id: "u-live" })],
+    });
+    expect(f3.frames[0]).not.toHaveProperty("patches");
+    // Smaller tail watch also receives the active patch
+    expect(f4.frames[0]).toMatchObject({
+      turns: [],
+      patches: [expect.objectContaining({ id: "u-live" })],
+    });
+
+    // Approval added -> pendingApprovalBlocks reflects it without full scan
+    const approvalBlock = {
+      id: "tool-approve",
+      role: "tool",
+      text: "Run rm",
+      tool: { kind: "bash", title: "Run rm", status: "running" },
+      approval: {
+        requestId: 7,
+        request: approvalRequest("Run rm", { detail: "rm -rf /tmp/x" }),
+      },
+    } as Block;
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: Date.now(),
+        session: {
+          ...current.session,
+          blocks: [...current.session.blocks, approvalBlock],
+        },
+      },
+      { type: "approval" },
+      { incremental: true },
+    );
+    const approvalFrame = (await mobile.next(w1, 0)).frames[0] as {
+      approvals?: unknown[];
+    };
+    expect(approvalFrame.approvals).toHaveLength(1);
+
+    // Question asked -> cleared -> turn settled
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        updatedAt: Date.now(),
+        session: {
+          ...current.session,
+          pendingQuestion: {
+            requestId: 9,
+            questions: [
+              {
+                id: "q1",
+                prompt: "Proceed?",
+                multiSelect: false,
+                allowCustom: false,
+                options: [{ id: "yes", label: "Yes" }],
+              },
+            ],
+          },
+          blocks: current.session.blocks.map((b) =>
+            b.id === "tool-approve"
+              ? { ...b, approval: { ...b.approval!, decided: "allow" } }
+              : b,
+          ),
+        },
+      },
+      { type: "question" },
+      { incremental: true },
+    );
+    const questionFrame = (await mobile.next(w1, 0)).frames[0] as {
+      approvals?: unknown[];
+      question?: { requestId: number } | null;
+    };
+    expect(questionFrame.approvals).toEqual([]);
+    expect(questionFrame.question?.requestId).toBe(9);
+
+    // Turn settles (busy -> false, pendingQuestion -> undefined)
+    current = store.save(
+      {
+        ...current,
+        revision: current.revision + 1,
+        status: "idle",
+        runId: null,
+        updatedAt: Date.now(),
+        session: {
+          ...current.session,
+          busy: false,
+          pendingQuestion: undefined,
+          blocks: current.session.blocks.map((b) =>
+            b.id === "u-live"
+              ? { ...b, durationMs: 9_000 }
+              : b.id === "a-live"
+                ? { ...b, streaming: false }
+                : b,
+          ),
+        },
+      },
+      { type: "settled" },
+      { incremental: true },
+    );
+    const settledFrame = (await mobile.next(w1, 0)).frames[0] as {
+      busy?: boolean;
+      question?: null;
+    };
+    expect(settledFrame.busy).toBe(false);
+    expect(settledFrame.question).toBeNull();
+
+    // Paging older turns works seamlessly with active session view cache
+    const olderPage = (await mobile.request(
+      peer,
+      call("conversation.older", {
+        conversationId: session,
+        before: "u-10",
+        limit: 5,
+      }),
+    )) as { turns: { id: string }[]; older: boolean };
+    expect(olderPage.turns.map((t) => t.id)).toEqual([
+      "u-5",
+      "u-6",
+      "u-7",
+      "u-8",
+      "u-9",
+    ]);
+    expect(olderPage.older).toBe(true);
+
+    // Closing 3 of 4 watches retains cache; closing the last reclaims it
+    mobile.closeWatch(w1);
+    mobile.closeWatch(w2);
+    mobile.closeWatch(w3);
+    expect(sessionViews.has(session)).toBe(true);
+    mobile.closeWatch(w4);
+    expect(sessionViews.has(session)).toBe(false);
+
+    // Expire reclaims cache for idle watches
+    const wIdle = mobile.watch(peer, {
+      version: 1,
+      method: "conversation.watch",
+      params: { conversationId: session, tail: 3, incremental: true },
+    });
+    await mobile.next(wIdle, 0);
+    expect(sessionViews.has(session)).toBe(true);
+    const watches = (
+      mobile as unknown as { watches: Map<string, { polled: number }> }
+    ).watches;
+    watches.get(wIdle)!.polled = Date.now() - 120_000;
+    (mobile as unknown as { expire: () => void }).expire();
+    expect(sessionViews.has(session)).toBe(false);
+
+    // Revoke (endWatches) reclaims cache
+    const wRevoke = mobile.watch(peer, {
+      version: 1,
+      method: "conversation.watch",
+      params: { conversationId: session, tail: 3, incremental: true },
+    });
+    await mobile.next(wRevoke, 0);
+    expect(sessionViews.has(session)).toBe(true);
+    mobile.revoke(enrolled.deviceId);
+    expect(sessionViews.has(session)).toBe(false);
   });
 });
