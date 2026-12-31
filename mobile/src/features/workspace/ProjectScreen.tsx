@@ -124,7 +124,8 @@ export function ProjectScreen({
   // The session's watch opens as its push starts: its first turns, landing
   // before, would hold the slide back.
   const pushStarted = usePushStarted(!!sessionId);
-  const conversation = useConversation(sessionId ?? null, pushStarted);
+  const focused = useIsFocused();
+  const conversation = useConversation(sessionId ?? null, pushStarted && (focused || hasNativeTranscript));
 
   // Where a new session works, shared by the header and expanded composer.
   const [workspace, setWorkspace] = useState<Workspace>({ mode: "current" });
@@ -173,7 +174,6 @@ export function ProjectScreen({
     : workspace.mode === "existing"
       ? workspace.worktree.path
       : undefined;
-  const focused = useIsFocused();
   // Read while the screen is up so the switch can mark that there are some,
   // as the desktop's Changes tab does. Guessing from its branch, a session's
   // wait for the worktree list rather than read the checkout's and throw them away.
