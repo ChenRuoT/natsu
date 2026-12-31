@@ -145,6 +145,7 @@ export const sessions = {
   "sessions.dictationBar.cancelLabel": "Cancel dictation",
   "sessions.dictationBar.transcribing": "Transcribing…",
   "sessions.dictationBar.starting": "Starting…",
+  "sessions.dictationBar.recording": "Recording",
   "sessions.dictationBar.finishLabel": "Finish dictation",
 
   "sessions.sessionsPage.noMatching": "No matching sessions.",

@@ -11,6 +11,7 @@ import Animated, {
 import { useSessionLayout } from "@/features/sessions/SessionScreen";
 import { useT } from "@/i18n/i18n";
 import { LiquidView } from "@/ui/LiquidView";
+import { StatusBanner, useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
 import type { SyncState } from "@/features/workspace/watchRecovery";
@@ -42,6 +43,7 @@ export function ConnectionNotice({
   const stale = sync === "stale";
   const message = error || (stale ? t("workspace.connectionNotice.stale") : null);
   const checking = sync === "checking" && !error;
+  useAnnounceStatus(offline ? null : message, { hasLiveRegion: true });
   // Keep the Android measurement view mounted. It reports zero height when
   // the notice goes away, including when the composer takes over offline.
   const visible = !offline && (!!message || checking);
@@ -65,6 +67,7 @@ export function ConnectionNotice({
           style={[styles.inline, notice && styles.androidRetry]}
           disabled={!actionable}
           accessibilityRole={actionable ? "button" : "text"}
+          accessibilityLiveRegion={error ? "assertive" : "polite"}
           onPress={retry}
         >
           <Text style={styles.inlineText} numberOfLines={2}>{message}</Text>
@@ -80,15 +83,21 @@ function Checking({ compact }: { compact: boolean }) {
   const [delayed, setDelayed] = useState(false);
   const styles = useStyles();
   const t = useT();
+  const checkingLabel = t("workspace.connectionNotice.checking");
   useEffect(() => {
     if (compact) return;
     const timer = setTimeout(() => setDelayed(true), 300);
     return () => clearTimeout(timer);
   }, [compact]);
   return compact || delayed ? (
-    <View pointerEvents="none" style={[styles.inline, compact && styles.compact]}>
-      <Text style={styles.inlineText}>{t("workspace.connectionNotice.checking")}</Text>
-    </View>
+    <StatusBanner
+      message={checkingLabel}
+      politeness="polite"
+      pointerEvents="none"
+      style={[styles.inline, compact && styles.compact]}
+    >
+      <Text style={styles.inlineText}>{checkingLabel}</Text>
+    </StatusBanner>
   ) : null;
 }
 
@@ -106,11 +115,14 @@ export function ReconnectingStatus() {
   const offline = useOffline();
   const connection = useConnection();
   const t = useT();
+  const reconnectingLabel = t("workspace.connectionNotice.reconnectingLabel");
+  useAnnounceStatus(offline ? reconnectingLabel : null, { hasLiveRegion: true });
   if (!offline) return null;
   return (
     // Glass, as the header's buttons are, faintly red.
     <LiquidView
-      accessibilityLabel={t("workspace.connectionNotice.reconnectingLabel")}
+      accessibilityLabel={reconnectingLabel}
+      accessibilityLiveRegion="polite"
       // A failed try shows as staying offline.
       onPress={() => void connection.refresh().catch(() => {})}
       pressedScale={1.04}

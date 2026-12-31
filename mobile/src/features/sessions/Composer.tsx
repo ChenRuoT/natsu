@@ -20,6 +20,7 @@ import { FileTypeIcon } from "@/features/files/FileTypeIcon";
 import { t as tNow, useT, type MessageKey } from "@/i18n/i18n";
 import { Icon, type IconName } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
+import { useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors, useScheme } from "@/ui/theme";
 
 import {
@@ -208,6 +209,9 @@ export function Composer({
   useEffect(() => {
     if (blocked) input.current?.blur();
   }, [blocked]);
+  useAnnounceStatus(blocked && notice ? notice.text : null, {
+    hasLiveRegion: true,
+  });
 
   const strip = attachments.length > 0 ? STRIP : 0;
   const replyRow = reply ? REPLY_ROW : 0;
@@ -477,6 +481,7 @@ export function Composer({
               accessibilityRole="button"
               accessibilityLabel={t("sessions.composer.errorLabel", { text: notice.text })}
               accessibilityHint={t("sessions.composer.errorHint")}
+              accessibilityLiveRegion="assertive"
               onPress={notice.dismiss}
               style={({ pressed }) => [styles.status, pressed && styles.pressed]}
             >
