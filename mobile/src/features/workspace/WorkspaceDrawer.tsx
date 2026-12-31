@@ -135,14 +135,13 @@ export function WorkspaceDrawer() {
       router.replace({ pathname: "/mono/[monoId]", params: { monoId: id } }),
     );
   };
-  // Settings rises over the open drawer, which is still there once it's shut.
-  const openSettings = () => {
-    if (!isModalRoute(pathname)) router.push("/settings");
-  };
-  // A new Mono from its own sheet, which rises over the open drawer as
-  // settings does; once made, the drawer shuts onto its chat.
-  const createMono = () => {
-    if (!isModalRoute(pathname)) router.push("/mono-new");
+  const openSheet = (href: "/settings" | "/mono-new") => {
+    if (isModalRoute(pathname)) return;
+    const push = () => router.push(href);
+    // Android presents the modal inside the translated scene. iOS presents
+    // above it and returns to the open drawer after dismissal.
+    if (Platform.OS === "android") drawer.closeThen(push);
+    else push();
   };
   const openCreated = useRef(openMono);
   useEffect(() => {
@@ -221,13 +220,13 @@ export function WorkspaceDrawer() {
           <View style={styles.headerActions}>
             <FilterMenu filter={filter} onFilter={setFilter} show={show} onShow={setShow} />
             {/* The older desktop app can't make a Mono from the phone. */}
-            {tools ? <CircleButton icon="add" label={t("workspace.workspaceDrawer.newMonoLabel")} onPress={createMono} /> : null}
+            {tools ? <CircleButton icon="add" label={t("workspace.workspaceDrawer.newMonoLabel")} onPress={() => openSheet("/mono-new")} /> : null}
           </View>
         </View>
 
         <Animated.View style={[styles.foot, { bottom: footerBottom }, lift]}>
           <View style={styles.footer}>
-          <CircleButton icon="settings" label={t("workspace.workspaceDrawer.settingsLabel")} onPress={openSettings} size={FOOTER_HEIGHT} />
+          <CircleButton icon="settings" label={t("workspace.workspaceDrawer.settingsLabel")} onPress={() => openSheet("/settings")} size={FOOTER_HEIGHT} />
           <LiquidView borderRadius={FOOTER_HEIGHT / 2} style={styles.searchFrame} innerStyle={styles.search}>
             <Icon name="search" size={18} color={colors.muted} />
             <TextInput

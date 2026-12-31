@@ -19,6 +19,7 @@ import { AnimationsPaused } from "@/ui/AnimationsPaused";
 import { GradualBlur } from "@/ui/GradualBlur";
 import { themedStyles, useColors } from "@/ui/theme";
 
+import { SessionRenameDialog } from "./SessionRenameDialog";
 import { SessionCard } from "./SessionCard";
 import {
   filterSessions,
@@ -156,6 +157,13 @@ export function SessionsPage({
           scrollIndicatorInsets={{ top: pageTop, bottom }}
           showsVerticalScrollIndicator={false}
         />
+        {actions.renaming && active ? (
+          <SessionRenameDialog
+            key={actions.renaming.id}
+            title={actions.renaming.title}
+            onFinish={actions.finishRename}
+          />
+        ) : null}
         <GradualBlur edge="bottom" height={bottom} color={colors.background} />
         <FileSearchBar
           value={query}

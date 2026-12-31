@@ -6,6 +6,8 @@ export const sessions = {
     "Tap the model in the composer, open Account, and choose another account to start a new conversation.",
   "sessions.sessionError.couldntContinueTitle": "Couldn’t continue",
 
+  "sessions.transcript.earlier": "Load earlier messages",
+  "sessions.transcript.retryEarlier": "Retry loading earlier messages",
   "sessions.transcriptFormat.workedNamed": "{who} worked",
   "sessions.transcriptFormat.worked": "Worked",
   "sessions.transcriptFormat.workingNamed": "{who} working…",

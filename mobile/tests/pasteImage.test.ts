@@ -13,6 +13,7 @@ const runtime = vi.hoisted(() => ({
   manipulated: [] as { uri: string; resize: unknown }[],
 }));
 
+vi.mock("@/features/connection/nativeLink", () => ({ readPickedDocument: vi.fn() }));
 vi.mock("expo-clipboard", () => ({
   ContentType: { IMAGE: "image", PLAIN_TEXT: "plain-text" },
   getImageAsync: vi.fn(async () => runtime.image),

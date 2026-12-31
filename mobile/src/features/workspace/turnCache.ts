@@ -2,8 +2,11 @@ import Storage from "expo-sqlite/kv-store";
 import type { Turn } from "./types";
 
 export const TAIL = 3;
-const MAX_CONVERSATIONS = 12;
+export const MAX_CONVERSATIONS = 12;
 const MAX_CHARS = 256 * 1024;
+
+/** The cached flag reserves a row. Only a fresh peer response enables paging. */
+type CachedWindow = { turns: Turn[]; older: boolean };
 
 function ids(raw: string | null): string[] {
   if (!raw) return [];
@@ -30,13 +33,17 @@ class TurnCache {
     return `${this.index}.${id}`;
   }
 
-  async read(id: string): Promise<Turn[] | null> {
+  async read(id: string): Promise<CachedWindow | null> {
     try {
       await this.pending;
       if (this.closed) return null;
       const raw = await Storage.getItem(this.key(id));
       if (this.closed || !raw || raw.length > MAX_CHARS) return null;
-      const turns: Turn[] = JSON.parse(raw);
+      // Keep reading existing array-only entries. There is no paging hint
+      // in those entries, even when they contain exactly TAIL turns.
+      const page: Turn[] | CachedWindow = JSON.parse(raw);
+      if (!Array.isArray(page) && page?.older !== true) return null;
+      const turns = Array.isArray(page) ? page : page.turns;
       if (!Array.isArray(turns) || !turns.length || turns.length > TAIL) return null;
       for (const turn of turns) {
         if (typeof turn?.id !== "string" || turn.id.startsWith("pending:") || !Array.isArray(turn.items))
@@ -58,7 +65,7 @@ class TurnCache {
           }
         }
       }
-      return turns;
+      return { turns, older: !Array.isArray(page) };
     } catch {
       return null;
     }
@@ -66,16 +73,24 @@ class TurnCache {
 
   // An empty snapshot invalidates the old page. Never store an optimistic
   // echo, or truncate a single turn (a patch could then target the wrong text).
-  save(id: string, turns: Turn[]) {
+  save(id: string, turns: Turn[], older?: boolean) {
     if (this.closed) return;
-    const page = turns.filter((turn) => !turn.id.startsWith("pending:")).slice(-TAIL);
+    const confirmed = turns.filter((turn) => !turn.id.startsWith("pending:"));
+    const page = confirmed.slice(-TAIL);
+    const total = confirmed.length;
     if (turns.length && !page.length) return;
     this.pending = this.pending.then(async () => {
       if (this.closed) return;
-      let encoded = page.length ? JSON.stringify(page) : null;
-      while (encoded && encoded.length > MAX_CHARS) {
+      let encoded: string | null = null;
+      while (page.length) {
+        // A peer that doesn't supply "older" may not implement paging.
+        const more = older === true || (older === false && page.length < total);
+        const raw = JSON.stringify(more ? { turns: page, older: true } : page);
+        if (raw.length <= MAX_CHARS) {
+          encoded = raw;
+          break;
+        }
         page.shift();
-        encoded = page.length ? JSON.stringify(page) : null;
       }
       const previous = ids(await Storage.getItem(this.index)).filter((other) => other !== id);
       if (encoded) previous.unshift(id);

@@ -38,47 +38,63 @@ export function ConnectionNotice({
 }) {
   const styles = useStyles();
   const offline = useOffline();
-  const { top } = useSessionLayout();
+  const { top, notice } = useSessionLayout();
   const t = useT();
   const stale = sync === "stale";
-  const message = offline
-    ? null
-    : error || (stale ? t("workspace.connectionNotice.stale") : null);
-  useAnnounceStatus(message, { hasLiveRegion: true });
-  if (offline) return null;
-  if (sync === "checking" && !error) return <Checking top={top} />;
-  if (!message) return null;
+  const message = error || (stale ? t("workspace.connectionNotice.stale") : null);
+  const checking = sync === "checking" && !error;
+  useAnnounceStatus(offline ? null : message, { hasLiveRegion: true });
+  // Keep the Android measurement view mounted. It reports zero height when
+  // the notice goes away, including when the composer takes over offline.
+  const visible = !offline && (!!message || checking);
+  if (!notice && !visible) return null;
   const actionable = retry && (stale || !!error);
   return (
-    <Pressable
-      style={[styles.inline, { top }]}
-      disabled={!actionable}
-      accessibilityRole={actionable ? "button" : "text"}
-      accessibilityLiveRegion={error ? "assertive" : "polite"}
-      onPress={retry}
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.region,
+        { top: notice?.top ?? top },
+        notice && visible && styles.androidRegion,
+        notice && visible && { paddingTop: notice.fade },
+      ]}
+      onLayout={notice ? (event) => notice.setHeight(event.nativeEvent.layout.height) : undefined}
     >
-      <Text style={styles.inlineText} numberOfLines={2}>{message}</Text>
-      {actionable ? <Text style={styles.retry}>{t("workspace.connectionNotice.retry")}</Text> : null}
-    </Pressable>
+      {offline ? null : checking ? (
+        <Checking compact={!!notice} />
+      ) : message ? (
+        <Pressable
+          style={[styles.inline, notice && styles.androidRetry]}
+          disabled={!actionable}
+          accessibilityRole={actionable ? "button" : "text"}
+          accessibilityLiveRegion={error ? "assertive" : "polite"}
+          onPress={retry}
+        >
+          <Text style={styles.inlineText} numberOfLines={2}>{message}</Text>
+          {actionable ? <Text style={styles.retry}>{t("workspace.connectionNotice.retry")}</Text> : null}
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
-// Avoid flashing a notice when the first frame arrives immediately.
-function Checking({ top }: { top: number }) {
+// Android may reveal a cached page before a delayed notice could mark it.
+function Checking({ compact }: { compact: boolean }) {
   const [delayed, setDelayed] = useState(false);
   const styles = useStyles();
   const t = useT();
   const checkingLabel = t("workspace.connectionNotice.checking");
   useEffect(() => {
+    if (compact) return;
     const timer = setTimeout(() => setDelayed(true), 300);
     return () => clearTimeout(timer);
-  }, []);
-  return delayed ? (
+  }, [compact]);
+  return compact || delayed ? (
     <StatusBanner
       message={checkingLabel}
       politeness="polite"
       pointerEvents="none"
-      style={[styles.inline, { top }]}
+      style={[styles.inline, compact && styles.compact]}
     >
       <Text style={styles.inlineText}>{checkingLabel}</Text>
     </StatusBanner>
@@ -177,11 +193,21 @@ const useStyles = themedStyles((colors) => ({
     borderRadius: DOT / 2,
     backgroundColor: colors.deletions,
   },
-  inline: {
+  region: {
     position: "absolute",
     zIndex: 5,
     left: 20,
     right: 20,
+  },
+  // Scrolled text continues behind the header. Cover it all the way to
+  // the sides of the notice, including when larger type wraps to two lines.
+  androidRegion: {
+    left: 0,
+    right: 0,
+    paddingHorizontal: 20,
+    backgroundColor: colors.background,
+  },
+  inline: {
     paddingHorizontal: 12,
     paddingVertical: 8,
     flexDirection: "row",
@@ -190,6 +216,12 @@ const useStyles = themedStyles((colors) => ({
     borderRadius: 12,
     backgroundColor: colors.sheet,
   },
+  compact: {
+    alignSelf: "center",
+    paddingVertical: 0,
+    minHeight: 20,
+  },
+  androidRetry: { minHeight: 48 },
   retry: { color: colors.accent, fontWeight: "600", fontSize: 13 },
   inlineText: {
     flexShrink: 1,
