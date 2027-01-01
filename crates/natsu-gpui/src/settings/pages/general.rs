@@ -30,6 +30,20 @@ impl SettingsView {
                 )],
             ),
             self.row(
+                Some("reminder-sound"),
+                false,
+                tr("Reminder sound"),
+                Some(tr("Play a sound when a reminder is due. Requires Sounds.").into()),
+                vec![self.toggle(
+                    "reminder-sound",
+                    tr("Reminder sound"),
+                    p.sounds && p.reminder_sound,
+                    !p.sounds,
+                    cx,
+                    |this, on, cx| this.update(cx, |p| p.reminder_sound = on),
+                )],
+            ),
+            self.row(
                 Some("notifications"),
                 false,
                 tr("Notifications"),

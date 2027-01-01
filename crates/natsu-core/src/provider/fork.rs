@@ -71,7 +71,8 @@ fn codex(rpc: &mut Rpc<'_>, parent: &str, at: &str) -> Result<String, String> {
         .map_err(|e| e.message)?;
     let thread = &reply["thread"];
     let id = thread["id"].as_str().ok_or("Missing Codex child ID")?;
-    if thread["forkedFromId"] != parent
+    if id == parent
+        || thread["forkedFromId"] != parent
         || !turns(rpc, id)?
             .iter()
             .map(|v| &v["id"])

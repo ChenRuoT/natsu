@@ -182,6 +182,12 @@ impl Store {
         // The journal and the detach commit together: a journal without the
         // detach, or a detach without its journal, is never left behind.
         self.atomically(|| {
+            // Acquire the SQLite writer before taking the candidate/lease
+            // snapshot. A concurrent index write can otherwise invalidate the
+            // deferred read transaction before it journals the detach.
+            sql(self
+                .conn
+                .execute("DELETE FROM worktree_removals WHERE 0", []))?;
             let candidates = self.worktree_removal_candidates(path)?;
             let before = self.removal_snapshot_for_candidates(&candidates, path, main)?;
             sql(self.conn.execute(

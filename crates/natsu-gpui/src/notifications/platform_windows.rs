@@ -88,7 +88,10 @@ enum Setting {
 }
 
 fn notifier(app_id: &str) -> Option<(ToastNotifier, Setting)> {
-    REGISTER.call_once(register_app_id);
+    // Permission probes also run in GPUI tests. Never write HKCU there.
+    if !cfg!(test) {
+        REGISTER.call_once(register_app_id);
+    }
     let notifier =
         ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id)).ok()?;
     let setting = match notifier.Setting() {

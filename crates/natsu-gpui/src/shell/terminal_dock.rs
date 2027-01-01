@@ -364,7 +364,6 @@ impl Shell {
             _ => {}
         }
     }
-
     pub(crate) fn reorder_dock_terminal(
         &mut self,
         from: usize,
@@ -400,6 +399,223 @@ impl Shell {
             return false;
         };
         self.reorder_dock_terminal(ix, to, cx)
+    }
+
+    /// Claim the session before spawning. Only explicit return releases it.
+    pub(super) fn continue_session_in_terminal(
+        &mut self,
+        id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(view) = self.ensure_session(id, cx) else {
+            return;
+        };
+        let (summary, account, cwd, busy) = {
+            let v = view.read(cx);
+            let cwd = v
+                .settings
+                .worktree_cwd
+                .clone()
+                .unwrap_or_else(|| v.summary.cwd.clone());
+            (v.summary.clone(), v.settings.account.clone(), cwd, v.busy)
+        };
+        #[cfg(test)]
+        let resolved = match self.test_terminal_handoff_resolver {
+            Some(resolver) => {
+                natsu_core::provider::resolve_terminal_handoff_with(&summary, &account, resolver)
+            }
+            None => natsu_core::provider::resolve_terminal_handoff(&summary, &account),
+        };
+        #[cfg(not(test))]
+        let resolved = natsu_core::provider::resolve_terminal_handoff(&summary, &account);
+        let launch = match resolved {
+            Ok(launch) => launch,
+            Err(reason) => {
+                self.error = Some(crate::terminal::terminal_handoff_unavailable_reason(
+                    &reason,
+                ));
+                cx.notify();
+                return;
+            }
+        };
+        if self.focus_existing_linked_terminal(id, &launch.provider_id, &summary.cwd, window, cx) {
+            return;
+        }
+        let reservation = (|| -> Result<_, String> {
+            let guard = crate::runtime::ForkLock::acquire(&self.store, id)?;
+            if view.read(cx).terminal_permission_blocked() {
+                return Err(tr("The CLI cannot preserve plan or read-only restrictions.").into());
+            }
+            if busy || view.read(cx).terminal_busy() || self.forking.contains(&id) {
+                return Err(tr("Wait for the session to become idle and try again.").into());
+            }
+            if view.read(cx).terminal_owned() {
+                return Err(tr("Exit the CLI and choose Return to Natsu before sending.").into());
+            }
+            let path = std::path::Path::new(&cwd);
+            #[cfg(not(test))]
+            if !path.is_absolute()
+                || !path.is_dir()
+                || !launch.program.is_absolute()
+                || !launch.program.is_file()
+                || launch.program.to_str().is_none()
+                || (cfg!(windows)
+                    && !launch
+                        .program
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("exe")))
+            {
+                return Err(
+                    "A local working directory and a native CLI executable are required".into(),
+                );
+            }
+            natsu_core::provider::forget_session(
+                launch.kind,
+                &launch.provider_id,
+                &account.id,
+                path,
+            );
+            if natsu_core::process::session_child_present(id) {
+                return Err(tr("Wait for the session to become idle and try again.").into());
+            }
+            let binding = natsu_core::store::terminal_control::binding(&summary, &account, &cwd)?
+                .checkpoint()?;
+
+            super::locked(&self.store)?.claim_terminal(&summary, &binding)?;
+            Ok(guard)
+        })();
+        let _guard = match reservation {
+            Ok(guard) => guard,
+            Err(error) => {
+                self.error = Some(error);
+                cx.notify();
+                return;
+            }
+        };
+        let session_title = summary.title.trim();
+        let label = format!(
+            "{} · {}",
+            launch.kind.label(),
+            if session_title.is_empty() {
+                project_name(&cwd)
+            } else {
+                session_title.to_owned()
+            }
+        );
+        let options = crate::terminal::TerminalLaunchOptions {
+            command: Some(crate::terminal::TerminalCommand {
+                program: launch.program.to_string_lossy().into_owned(),
+                args: launch.args,
+            }),
+            env: launch.env,
+            session_link: Some(crate::terminal::TerminalSessionLink {
+                session_id: id,
+                provider: launch.kind.id().to_owned(),
+                provider_id: launch.provider_id,
+                label,
+            }),
+        };
+        if self.terminal_in_title() {
+            let terminal = self.spawn_terminal_with_options(cwd.clone(), None, options, cx);
+            let pane = self.workspace.next_pane_id();
+            self.workspace
+                .terminal_panes
+                .insert(pane, crate::workspace::TerminalPane { owner: id, cwd });
+            self.terminal_pane_views.insert(pane, terminal);
+            self.workspace.open(pane);
+            self.pane_motion = None;
+            self.fit_sidebar(cx);
+            self.open_terminal_pane(pane, window, cx);
+            return;
+        }
+        let project = summary.cwd.clone();
+        let was_open = self
+            .workspace
+            .docks
+            .get(&project)
+            .is_some_and(|d| d.open && !d.terminals.is_empty());
+        self.ensure_terminals(&project, cx);
+        let viewport = self.viewport();
+        let dock = self.workspace.docks.entry(project.clone()).or_default();
+        dock.size = dock.side.clamp(dock.size, viewport);
+        // Only the working directory is persisted in TerminalDock; reopened
+        // workspaces always restore plain login shells.
+        let added = dock.add(cwd.clone(), None);
+        self.dock_tab_scroll.scroll_to_item(added);
+        let terminal = self.spawn_terminal_with_options(cwd, None, options, cx);
+        self.terminals
+            .entry(project.clone())
+            .or_default()
+            .push(terminal);
+        if self.terminal_in_panel(cx) {
+            if let Some(dock) = self.workspace.docks.get_mut(&project) {
+                dock.open = false;
+            }
+            self.show_panel_terminal(window, cx);
+            self.persist(cx);
+            return;
+        }
+        if !was_open {
+            self.slide_dock(true, cx);
+        }
+        self.focus_terminal(window, cx);
+        self.fit_sidebar(cx);
+        self.persist(cx);
+        cx.notify();
+    }
+    fn focus_existing_linked_terminal(
+        &mut self,
+        session_id: i64,
+        provider_id: &str,
+        project: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // Check title tabs and split terminal panes first.
+        let existing_pane = self.terminal_pane_views.iter().find_map(|(&pane, view)| {
+            (self.workspace.tab_of(pane).is_some()
+                && view.read(cx).linked_to(session_id, provider_id))
+            .then_some(pane)
+        });
+        if let Some(pane) = existing_pane {
+            self.open_terminal_pane(pane, window, cx);
+            return true;
+        }
+        // Check dock/panel terminals for this project.
+        let existing_dock = self.terminals.get(project).and_then(|list| {
+            list.iter()
+                .position(|terminal| terminal.read(cx).linked_to(session_id, provider_id))
+        });
+        let Some(ix) = existing_dock else {
+            return false;
+        };
+        let was_open = self
+            .workspace
+            .docks
+            .get(project)
+            .is_some_and(|d| d.open && !d.terminals.is_empty());
+        let in_panel = self.terminal_in_panel(cx);
+        if let Some(dock) = self.workspace.docks.get_mut(project) {
+            dock.active = ix.min(dock.terminals.len().saturating_sub(1));
+            self.dock_tab_scroll.scroll_to_item(dock.active);
+            if !in_panel {
+                dock.open = true;
+            }
+        }
+        if in_panel {
+            self.show_panel_terminal(window, cx);
+            self.persist(cx);
+            return true;
+        }
+        if !was_open {
+            self.slide_dock(true, cx);
+        }
+        self.focus_terminal(window, cx);
+        self.fit_sidebar(cx);
+        self.persist(cx);
+        cx.notify();
+        true
     }
     /// confirmCloseTerminals: the terminals still running something ask first.
     fn close_other_terminals(&mut self, keep: usize, window: &mut Window, cx: &mut Context<Self>) {

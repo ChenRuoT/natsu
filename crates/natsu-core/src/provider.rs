@@ -64,9 +64,15 @@ mod fork;
 mod questions;
 mod rewind;
 mod tasks;
+mod terminal_handoff;
 mod timing;
 pub use fork::{fork_session, pending_fork, supports_native_fork, ForkTarget};
 pub use rewind::{rewind_turn, supports_rewind, RewindError, RewindTarget, UserPosition};
+pub use terminal_handoff::{
+    check_terminal_handoff_eligibility, resolve_terminal_handoff, resolve_terminal_handoff_with,
+    supports_terminal_handoff, validate_provider_session_id, TerminalHandoffUnavailable,
+    TerminalLaunch,
+};
 #[cfg(all(test, unix))]
 mod text_tests;
 pub use install::{found_after_install, Install};
@@ -159,19 +165,56 @@ fn codex_error(error: &Value, fallback: &str) -> String {
     }
 }
 
+fn disconnect_error(kind: Kind, probe: bool, command_probe: bool, stderr: &str) -> String {
+    let detail = stderr.trim();
+    let detail = if kind == Kind::Dsh && !detail.is_empty() {
+        dsh::error_text(detail)
+    } else {
+        detail.to_owned()
+    };
+    let prefix = if probe {
+        format!("Could not start {} to list models.", kind.label())
+    } else if command_probe {
+        format!("Could not start {} to list commands.", kind.label())
+    } else {
+        "Provider exited before completing the turn.".to_owned()
+    };
+    if detail.is_empty() {
+        prefix
+    } else {
+        format!("{prefix}\n{detail}")
+    }
+}
+
 /// GUI apps may not inherit the login shell PATH. Try the same common user and
 /// system install locations as harness.rs, plus Claude's versioned native install.
 /// An explicit override wins and errors at launch rather than silently falling back.
 pub fn resolve(kind: Kind) -> Option<PathBuf> {
-    if let Some(path) = crate::cli::configured(kind) {
-        return Some(path);
-    }
-    resolve_auto(kind)
+    resolve_for_launch(kind).ok()
 }
+
+fn explicit_binary(kind: Kind, path: PathBuf) -> Result<PathBuf, String> {
+    if kind == Kind::Dsh {
+        dsh::require_version(&path)?;
+    }
+    Ok(path)
+}
+
+pub fn resolve_for_launch(kind: Kind) -> Result<PathBuf, String> {
+    if let Some(path) = crate::cli::configured(kind) {
+        return explicit_binary(kind, path);
+    }
+    resolve_auto_detailed(kind).map_err(|error| error.unwrap_or_else(|| kind.unavailable_hint()))
+}
+
 pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
+    resolve_auto_detailed(kind).ok()
+}
+
+pub(crate) fn resolve_auto_detailed(kind: Kind) -> Result<PathBuf, Option<String>> {
     let key = format!("NATSU_{}_BINARY", kind.id().to_uppercase());
     if let Some(path) = std::env::var_os(key).filter(|s| !s.is_empty()) {
-        return Some(path.into());
+        return explicit_binary(kind, path.into()).map_err(Some);
     }
     let mut candidates: Vec<PathBuf> = Some(std::ffi::OsString::from(
         crate::scm::shell::gui_search_path(),
@@ -253,21 +296,48 @@ pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
     // Windows); never stat or identity-check the same file twice.
     let mut seen = std::collections::HashSet::new();
     candidates.retain(|p| seen.insert(candidate_key(p)));
-    candidates.into_iter().find_map(|p| {
+    select_candidate(kind, candidates)
+}
+fn select_candidate(kind: Kind, candidates: Vec<PathBuf>) -> Result<PathBuf, Option<String>> {
+    let mut first_error = None;
+    let mut matches = |path: &Path| {
+        if !executable(path) {
+            return false;
+        }
+        if kind != Kind::Dsh {
+            return discovery::matches(kind, path);
+        }
+        match dsh::require_version(path) {
+            Ok(_) => true,
+            Err(error) => {
+                first_error.get_or_insert(error);
+                false
+            }
+        }
+    };
+    for p in candidates {
         #[cfg(windows)]
         if kind == Kind::Antigravity {
             let path = p.with_extension("exe");
-            return executable(&path).then_some(path);
+            if executable(&path) {
+                return Ok(path);
+            }
+            continue;
         }
         #[cfg(windows)]
         for ext in ["exe", "cmd", "bat", "com"] {
             let candidate = p.with_extension(ext);
-            if executable(&candidate) && discovery::matches(kind, &candidate) {
-                return Some(candidate);
+            if matches(&candidate) {
+                return Ok(candidate);
             }
         }
-        (executable(&p) && discovery::matches(kind, &p)).then_some(p)
-    })
+        if matches(&p) {
+            return Ok(p);
+        }
+    }
+    Err(first_error.or_else(|| {
+        (kind == Kind::Dsh).then(|| format!("{}\n{}", kind.unavailable_hint(), dsh::guidance()))
+    }))
 }
 /// Windows paths compare case-insensitively and with either separator.
 fn candidate_key(path: &Path) -> std::ffi::OsString {
@@ -445,6 +515,18 @@ impl Protocol {
         Ok(events)
     }
     fn handle(&mut self, v: Value, stdin: &mut impl Write) -> Result<Vec<Event>, String> {
+        if self.request.kind == Kind::Claude
+            && self.request.settings.strict_resume
+            && v["parent_tool_use_id"].is_null()
+            && self
+                .request
+                .provider_id
+                .as_deref()
+                .zip(v["session_id"].as_str())
+                .is_some_and(|(saved, id)| saved != id)
+        {
+            return Err("Claude resumed a different session".into());
+        }
         if self.request.kind == Kind::Codex {
             // Codex requests its clock before thread/start may have replied.
             if v["method"] == "currentTime/read" && v.get("id").is_some() {
@@ -535,6 +617,15 @@ impl Protocol {
         if self.request.kind == Kind::Codex {
             if v["id"] == 2 {
                 if let Some(id) = v["result"]["thread"]["id"].as_str() {
+                    if self.request.settings.strict_resume
+                        && self
+                            .request
+                            .provider_id
+                            .as_deref()
+                            .is_some_and(|saved| saved != id)
+                    {
+                        return Err("Codex resumed a different thread".into());
+                    }
                     self.request.provider_id = Some(id.into());
                 }
             }
@@ -605,6 +696,7 @@ impl Protocol {
                     let message = codex_error(error, "RPC request failed");
                     if v["id"] == 2
                         && self.request.provider_id.is_some()
+                        && !self.request.settings.strict_resume
                         && self.request.settings.fork_origin.is_none()
                         && lifecycle::recoverable_codex_resume(&message)
                     {
@@ -1602,7 +1694,7 @@ fn text_cwd(kind: Kind, cwd: PathBuf) -> Result<PathBuf, String> {
 }
 
 pub(crate) fn catalog_for(kind: Kind, account: crate::accounts::Profile) -> Result<Value, String> {
-    let binary = resolve(kind).ok_or_else(|| kind.unavailable_hint())?;
+    let binary = resolve_for_launch(kind)?;
     let cwd = if kind == Kind::Dsh {
         harness_scratch_dir()?
     } else {
@@ -1881,6 +1973,9 @@ fn run_operation(
     if cancel.load(Ordering::Relaxed) {
         return Err("Stopped".into());
     }
+    if request.kind == Kind::Dsh {
+        dsh::require_version(&request.binary)?;
+    }
     let eligible = !probe && !command_probe && !request.settings.text_only;
     let cached = eligible
         .then(|| parked::take(&parked::key(&request)))
@@ -2119,9 +2214,11 @@ fn run_operation(
                     if interrupted {
                         return Err("Stopped".into());
                     }
-                    return Err(format!(
-                        "Provider exited before completing the turn. {}",
-                        String::from_utf8_lossy(&tail.lock().unwrap())
+                    return Err(disconnect_error(
+                        protocol.request.kind,
+                        probe,
+                        command_probe,
+                        &String::from_utf8_lossy(&tail.lock().unwrap()),
                     ));
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -2509,6 +2606,34 @@ mod tests {
         claude::token_login_for_test(false);
     }
     #[test]
+    fn terminal_return_rejects_replacement_threads() {
+        for kind in [Kind::Claude, Kind::Codex] {
+            let mut p = protocol(kind);
+            p.request.settings.strict_resume = true;
+            p.request.provider_id = Some("saved".into());
+            let mut out = Vec::new();
+            if kind == Kind::Codex {
+                assert!(p
+                    .frame(
+                        json!({"id":2,"error":{"message":"thread not found"}}),
+                        &mut out
+                    )
+                    .is_err());
+                assert!(p
+                    .frame(json!({"id":2,"result":{"thread":{"id":"wrong"}}}), &mut out)
+                    .is_err());
+            } else {
+                assert!(p
+                    .frame(
+                        json!({"type":"system","subtype":"init","session_id":"wrong"}),
+                        &mut out
+                    )
+                    .is_err());
+            }
+            assert!(out.is_empty());
+        }
+    }
+    #[test]
     fn codex_handshake_stream_snapshot_and_resume() {
         let mut p = protocol(Kind::Codex);
         p.request.provider_id = Some("saved".into());
@@ -2851,15 +2976,28 @@ mod process_tests {
     #[test]
     fn cancellation_reaps_child_and_descendant_promptly() {
         for kind in Kind::ALL {
-            // Antigravity is probed with `acp --help` before it is launched.
-            let (_tmp, mut request) = fixture(concat!(
-                "#!/bin/sh\n",
-                "if [ \"$1\" = acp ] && [ \"$2\" = --help ]; then\n",
-                "  echo 'agy acp [flags]: serve the agent protocol over stdio'\n",
-                "  exit 0\n",
-                "fi\n",
-                "sleep 30 &\nprintf ready > ready\nwait\n"
-            ));
+            // Antigravity is probed with `acp --help` and DeepSeek Harness with
+            // `--version` before they are launched.
+            let script = if kind == Kind::Dsh {
+                concat!(
+                    "#!/bin/sh\n",
+                    "if [ \"$1\" = --version ]; then\n",
+                    "  echo '0.2.1'\n",
+                    "  exit 0\n",
+                    "fi\n",
+                    "sleep 30 &\nprintf ready > ready\nwait\n"
+                )
+            } else {
+                concat!(
+                    "#!/bin/sh\n",
+                    "if [ \"$1\" = acp ] && [ \"$2\" = --help ]; then\n",
+                    "  echo 'agy acp [flags]: serve the agent protocol over stdio'\n",
+                    "  exit 0\n",
+                    "fi\n",
+                    "sleep 30 &\nprintf ready > ready\nwait\n"
+                )
+            };
+            let (_tmp, mut request) = fixture(script);
             request.kind = kind;
             request.settings.access = AccessMode::ReadOnly;
             let ready = request.cwd.join("ready");
@@ -3011,5 +3149,104 @@ for line in sys.stdin:
         let (_tmp, request) = fixture("#!/bin/sh\nIFS= read -r init\nprintf '{invalid json\\n'\n");
         let error = run(request, Arc::new(AtomicBool::new(false)), |_| Ok(())).unwrap_err();
         assert!(error.starts_with("Invalid provider JSON:"), "{error}");
+    }
+
+    #[test]
+    fn disconnect_error_distinguishes_probe_stages_and_maps_dsh_errors() {
+        let raw_acp = "Error: dsh: profile \"acp\" does not exist; create it with 'dsh plugin --profile acp add <package>'\n    at boot (index.js:323:11)";
+        let probe_err = disconnect_error(Kind::Dsh, true, false, raw_acp);
+        assert!(
+            probe_err.starts_with("Could not start DeepSeek Harness to list models."),
+            "{probe_err}"
+        );
+        assert!(
+            !probe_err.contains("Provider exited before completing the turn."),
+            "{probe_err}"
+        );
+        assert!(probe_err.contains(dsh::ACP_PROFILE_HELP), "{probe_err}");
+
+        let cmd_err = disconnect_error(Kind::Codex, false, true, "boom");
+        assert!(
+            cmd_err.starts_with("Could not start Codex to list commands."),
+            "{cmd_err}"
+        );
+        assert!(
+            !cmd_err.contains("Provider exited before completing the turn."),
+            "{cmd_err}"
+        );
+
+        let turn_err = disconnect_error(Kind::Codex, false, false, "fatal crash");
+        assert!(
+            turn_err.starts_with("Provider exited before completing the turn."),
+            "{turn_err}"
+        );
+        assert!(turn_err.contains("fatal crash"), "{turn_err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dsh_retry_refreshes_unchanged_shims_and_recovers_from_timeout() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("dsh");
+        let payload = dir.path().join("version");
+        std::fs::write(&shim, "#!/bin/sh\ncat \"${0%/*}/version\"\n").unwrap();
+        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(&payload, "0.2.1").unwrap();
+        assert!(dsh::require_version(&shim).is_ok());
+        std::fs::write(&payload, "0.1.0").unwrap();
+        invalidate_availability(Some(Kind::Dsh));
+        assert!(dsh::require_version(&shim).unwrap_err().contains("0.1.0"));
+        std::fs::write(&shim, "#!/bin/sh\nexec sleep 15\n").unwrap();
+        let error = dsh::require_version(&shim).unwrap_err();
+        assert!(
+            error.contains("timed out") && error.contains("0.2.1"),
+            "{error}"
+        );
+        std::fs::write(&shim, "#!/bin/sh\necho 0.4.0-rc.2\n").unwrap();
+        assert!(dsh::require_version(&shim).is_ok());
+    }
+
+    #[test]
+    fn dsh_candidate_selection_skips_outdated_path_and_caches_verdicts() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let old_dsh = dir.path().join("old-dsh");
+        let new_dsh = dir.path().join("desktop-dsh");
+        std::fs::write(&old_dsh, "#!/bin/sh\nprintf '0.1.0-rc.6\\n'\n").unwrap();
+        std::fs::write(&new_dsh, "#!/bin/sh\nprintf '0.2.1\\n'\n").unwrap();
+        std::fs::set_permissions(&old_dsh, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&new_dsh, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let before = discovery::identity_subprocesses();
+        let chosen = select_candidate(Kind::Dsh, vec![old_dsh.clone(), new_dsh.clone()]).unwrap();
+        assert_eq!(chosen, new_dsh);
+        let after_first = discovery::identity_subprocesses();
+        assert!(after_first >= before + 2, "probed both candidates once");
+
+        // Second lookup hits the mtime cache with zero additional subprocesses.
+        let chosen_again =
+            select_candidate(Kind::Dsh, vec![old_dsh.clone(), new_dsh.clone()]).unwrap();
+        assert_eq!(chosen_again, new_dsh);
+        assert_eq!(
+            discovery::identity_subprocesses(),
+            after_first,
+            "cached verdicts must not respawn dsh"
+        );
+
+        // When only the outdated candidate is present, diagnostic carries its path & version.
+        let err = select_candidate(Kind::Dsh, vec![old_dsh.clone()]).unwrap_err();
+        let error = err.unwrap();
+        assert!(error.contains("0.1.0-rc.6"));
+        assert!(error.contains(old_dsh.to_str().unwrap()));
+        assert!(explicit_binary(Kind::Dsh, old_dsh.clone()).is_err());
+
+        std::fs::write(&old_dsh, "#!/bin/sh\necho 1.0.0\n").unwrap();
+        assert_eq!(
+            select_candidate(Kind::Dsh, vec![old_dsh.clone(), new_dsh]).unwrap(),
+            old_dsh
+        );
+        std::fs::write(&old_dsh, "#!/bin/sh\necho 0.1.0-rc.2\n").unwrap();
+        assert!(explicit_binary(Kind::Dsh, old_dsh).is_err());
     }
 }

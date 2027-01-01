@@ -13,8 +13,104 @@ use serde_json::{json, Value};
 /// `dsh` serves ACP from its `acp` profile.
 pub(super) const ARGS: [&str; 2] = ["--profile", "acp"];
 
+/// Minimum `dsh` version that ships the `acp` profile (`docs/providers.md`).
+const MIN_VERSION: semver::Version = semver::Version::new(0, 2, 1);
+
 pub(crate) const API_KEY_HELP: &str =
     "Set DEEPSEEK_API_KEY and restart Natsu, or run `dsh web` and add a key on its Models page.";
+
+pub(crate) const ACP_PROFILE_HELP: &str =
+    "DeepSeek Harness (dsh) 0.2.1 or newer is required for `--profile acp`. Upgrade with `npm install -g @deepseek-ai/dsh@latest`, install DeepSeek Harness Desktop (0.2.1+), or set a compatible dsh path in Settings.";
+
+fn parse_version(text: &str) -> Option<semver::Version> {
+    let line = text.trim();
+    let token = ["@deepseek-ai/dsh/", "dsh/", "dsh ", "DeepSeek Harness "]
+        .into_iter()
+        .find_map(|prefix| line.strip_prefix(prefix))
+        .unwrap_or(line)
+        .trim();
+    token.strip_prefix(['v', 'V']).unwrap_or(token).parse().ok()
+}
+
+struct CachedVersion {
+    modified: std::time::SystemTime,
+    size: u64,
+    checked: std::time::Instant,
+    version: semver::Version,
+}
+
+static VERSIONS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<PathBuf, CachedVersion>>,
+> = std::sync::LazyLock::new(Default::default);
+
+pub(crate) fn clear_versions() {
+    VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+pub(super) fn guidance() -> &'static str {
+    crate::i18n::tr("Upgrade dsh to 0.2.1 or newer, or select a compatible executable in Settings.")
+}
+
+pub(crate) fn require_version(path: &Path) -> Result<String, String> {
+    let failure = |reason: &str| {
+        format!(
+            "{}\n{}\n{reason}\n{ACP_PROFILE_HELP}",
+            guidance(),
+            path.display()
+        )
+    };
+    if !path.is_absolute() {
+        return Err(failure("Enter an absolute path to the CLI executable."));
+    }
+    let meta = path.metadata().map_err(|e| failure(&e.to_string()))?;
+    if !meta.is_file() {
+        return Err(failure("CLI executable does not exist."));
+    }
+    let modified = meta.modified().ok();
+    let cached = VERSIONS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(path)
+        .filter(|v| {
+            Some(v.modified) == modified
+                && v.size == meta.len()
+                && v.checked.elapsed() < std::time::Duration::from_secs(30)
+        })
+        .map(|v| v.version.clone());
+    let version = if let Some(version) = cached {
+        version
+    } else {
+        let cwd = super::harness_scratch_dir().map_err(|e| failure(&e))?;
+        super::discovery::count_probe();
+        let (stdout, stderr) = crate::cli::capture_output(
+            path,
+            &["--version".into()],
+            &cwd,
+            std::time::Duration::from_secs(5),
+        )
+        .map_err(|e| failure(&format!("dsh --version failed. {e}")))?;
+        let output = if stdout.is_empty() { &stderr } else { &stdout };
+        let version = parse_version(output)
+            .ok_or_else(|| failure(&format!("Invalid dsh --version output. {stdout}\n{stderr}")))?;
+        // Cache only definitive versions. A launcher may outlive the package it wraps.
+        if let Some(modified) = modified {
+            VERSIONS.lock().unwrap_or_else(|e| e.into_inner()).insert(
+                path.to_owned(),
+                CachedVersion {
+                    modified,
+                    size: meta.len(),
+                    checked: std::time::Instant::now(),
+                    version: version.clone(),
+                },
+            );
+        }
+        version
+    };
+    if version < MIN_VERSION {
+        return Err(failure(&format!("Detected dsh {version}.")));
+    }
+    Ok(version.to_string())
+}
 
 /// Natsu-side key for a dsh model value: `["route","model"]` becomes
 /// `route/model`; anything else is kept verbatim.
@@ -149,9 +245,19 @@ pub(super) fn is_missing_key(detail: &str) -> bool {
     lower.contains("no api key") || detail.contains("DEEPSEEK_API_KEY")
 }
 
-/// The failure text, with the key hint when that is what went wrong.
+/// Older `dsh` (< 0.2.1) does not define the `acp` profile.
+pub(crate) fn is_missing_acp_profile(detail: &str) -> bool {
+    let lower = detail.to_lowercase();
+    lower.contains("profile \"acp\" does not exist")
+        || lower.contains("profile 'acp' does not exist")
+        || (lower.contains("unknown profile") && lower.contains("acp"))
+}
+
+/// The failure text, with actionable upgrade or key guidance when recognised.
 pub(super) fn error_text(detail: &str) -> String {
-    if is_missing_key(detail) && !detail.contains(API_KEY_HELP) {
+    if is_missing_acp_profile(detail) && !detail.contains(ACP_PROFILE_HELP) {
+        format!("{ACP_PROFILE_HELP}\n\n{detail}")
+    } else if is_missing_key(detail) && !detail.contains(API_KEY_HELP) {
         format!("{detail}\n\n{API_KEY_HELP}")
     } else {
         detail.to_owned()
@@ -422,6 +528,37 @@ mod tests {
         assert_eq!(error_text(&error), error);
         assert_eq!(error_text("rate limited"), "rate limited");
         assert!(missing_session("Session is not resumable"));
+    }
+
+    #[test]
+    fn missing_acp_profile_maps_to_upgrade_guidance_once() {
+        let raw = "Error: dsh: profile \"acp\" does not exist; create it with 'dsh plugin --profile acp add <package>'\n    at boot (index.js:323:11)";
+        assert!(is_missing_acp_profile(raw));
+        let mapped = error_text(raw);
+        assert!(mapped.starts_with(ACP_PROFILE_HELP), "{mapped}");
+        assert!(mapped.contains(raw), "{mapped}");
+        assert_eq!(error_text(&mapped), mapped, "mapping must be idempotent");
+        assert!(is_missing_acp_profile("dsh: profile 'acp' does not exist"));
+        assert!(is_missing_acp_profile("Unknown profile: acp"));
+        assert!(!is_missing_acp_profile("rate limited"));
+    }
+
+    #[test]
+    fn version_parsing_handles_prereleases_and_rejects_unrelated_dsh() {
+        for text in ["0.1.0-rc.6", "0.2.0", "0.2.1-rc.1"] {
+            assert!(parse_version(text).unwrap() < MIN_VERSION);
+        }
+        for text in [
+            "0.2.1",
+            "dsh 0.2.2-rc.2",
+            "@deepseek-ai/dsh/v0.3.0",
+            "0.2.1+build",
+        ] {
+            assert!(parse_version(text).unwrap() >= MIN_VERSION);
+        }
+        for text in ["", "0.2.1-", "Node.js v22.1.0", "Distributed Shell 0.25.10"] {
+            assert_eq!(parse_version(text), None);
+        }
     }
 
     #[test]

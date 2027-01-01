@@ -305,7 +305,7 @@ pub fn snippet(text: &str, query: &str) -> String {
         if end < compact.len() { "…" } else { "" }
     )
 }
-fn searchable_text<'a>(role: &str, text: &'a str) -> Option<std::borrow::Cow<'a, str>> {
+pub(crate) fn searchable_text<'a>(role: &str, text: &'a str) -> Option<std::borrow::Cow<'a, str>> {
     use std::borrow::Cow;
     match role {
         "tool" => Some(

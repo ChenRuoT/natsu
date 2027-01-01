@@ -159,7 +159,7 @@ pub(crate) fn run_turn_with_stop_reason(
         cancel,
         stop_reason,
         tx,
-        provider::resolve,
+        provider::resolve_for_launch,
     );
 }
 
@@ -179,7 +179,7 @@ fn run_turn_using(
         cancel,
         Arc::new(Mutex::new(None)),
         tx,
-        resolve_binary,
+        |kind| resolve_binary(kind).ok_or_else(|| kind.unavailable_hint()),
     );
 }
 
@@ -215,7 +215,7 @@ fn run_turn_using_with_stop_reason(
     cancel: Arc<AtomicBool>,
     stop_reason: StopReasonSlot,
     tx: async_channel::Sender<Update>,
-    resolve_binary: impl FnOnce(Kind) -> Option<std::path::PathBuf>,
+    resolve_binary: impl FnOnce(Kind) -> Result<std::path::PathBuf, String>,
 ) {
     let TurnInput {
         summary,
@@ -285,6 +285,10 @@ fn run_turn_using_with_stop_reason(
     let reservation = ForkLock::acquire(&store, summary.id);
     let result = (|| {
         reservation.as_ref().map_err(Clone::clone)?;
+        if summary.provider_id.is_some() && locked(&store)?.terminal_owned(&summary)? {
+            return Err("Session is controlled by the terminal".into());
+        }
+        settings.strict_resume = locked(&store)?.terminal_returned(&summary)?;
         if settings.fork_origin.is_some()
             && provider_id.is_none()
             && settings.pending_provider_switch.is_none()
@@ -323,9 +327,7 @@ fn run_turn_using_with_stop_reason(
         }
         if grant.is_some() {
             let kind = Kind::parse(&summary.provider).ok_or("Unknown provider")?;
-            checked_binary = Some(
-                resolve.take().unwrap()(kind).ok_or_else(|| kind.unavailable_hint().to_string())?,
-            );
+            checked_binary = Some(resolve.take().unwrap()(kind)?);
         }
         transcript = locked(&store)?.load(summary.id)?;
         if let Some(g) = &grant {
@@ -654,13 +656,17 @@ fn run_turn_using_with_stop_reason(
             )
         })?;
         let binary = checked_binary
-            .or_else(|| resolve.take().and_then(|f| f(kind)))
-            .ok_or_else(|| {
-                format!(
-                    "{} Set NATSU_{}_BINARY to choose a different path.",
-                    kind.unavailable_hint(),
-                    kind.id().to_uppercase()
-                )
+            .map(Ok)
+            .unwrap_or_else(|| resolve.take().unwrap()(kind))
+            .map_err(|error| {
+                if kind == Kind::Dsh {
+                    error
+                } else {
+                    format!(
+                        "{error} Set NATSU_{}_BINARY to choose a different path.",
+                        kind.id().to_uppercase()
+                    )
+                }
             })?;
         // These providers parse slash arguments themselves. App context before
         // the command would turn it into an ordinary message instead.
