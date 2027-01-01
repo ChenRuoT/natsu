@@ -193,6 +193,10 @@ pub(crate) fn dialog_shell_base(
         .aria_label(aria_label.into())
         .track_focus(focus)
         .tab_group()
+        // Workspace region shortcuts must not move focus behind an overlay.
+        .on_action(|_: &crate::shell::FocusNextRegion, _, cx| cx.stop_propagation())
+        .on_action(|_: &crate::shell::FocusPreviousRegion, _, cx| cx.stop_propagation())
+        .on_action(|_: &crate::shell::FocusMainContent, _, cx| cx.stop_propagation())
 }
 
 /// Shared accessible dialog shell: sets `Role::Dialog`, a required localized

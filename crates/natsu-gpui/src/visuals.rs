@@ -481,9 +481,7 @@ impl VisualView {
                 value,
                 handler,
             } => {
-                let next = !*value;
                 let handler = handler.clone();
-                let keyboard = handler.clone();
                 let entity = cx.weak_entity();
                 crate::a11y::a11y_switch(
                     SharedString::from(format!("visual-toggle-{key}")),
@@ -525,12 +523,6 @@ impl VisualView {
                         ),
                 )
                 .child(label.clone())
-                .on_key_down(cx.listener(move |this, event, _, cx| {
-                    if activated(event) {
-                        this.dispatch(&keyboard, json!(next), cx);
-                        cx.stop_propagation();
-                    }
-                }))
                 .into_any_element()
             }
             Node::Slider {
