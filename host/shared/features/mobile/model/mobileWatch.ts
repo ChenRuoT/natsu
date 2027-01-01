@@ -16,8 +16,48 @@ export type WatchBaseline = {
   /** The running turn as last sent; missing where a node does not name it. */
   runId?: string | null;
   order: string[];
-  turns: Map<string, string>;
+  turns: Map<string, MobileTurn>;
 };
+
+const turnJsonLengths = new WeakMap<MobileTurn, number>();
+
+function turnJsonLength(turn: MobileTurn): number {
+  let length = turnJsonLengths.get(turn);
+  if (length === undefined) {
+    length = JSON.stringify(turn).length;
+    turnJsonLengths.set(turn, length);
+  }
+  return length;
+}
+
+/** Structural equality matching JSON serialization semantics (ignoring undefined object properties). */
+function jsonEqual(before: unknown, after: unknown): boolean {
+  if (before === after) return true;
+  if (
+    !before ||
+    !after ||
+    typeof before !== "object" ||
+    typeof after !== "object"
+  )
+    return false;
+  if (Array.isArray(before) || Array.isArray(after)) {
+    if (!Array.isArray(before) || !Array.isArray(after)) return false;
+    if (before.length !== after.length) return false;
+    for (let i = 0; i < before.length; i++)
+      if (!jsonEqual(before[i], after[i])) return false;
+    return true;
+  }
+  const old = before as Record<string, unknown>;
+  const next = after as Record<string, unknown>;
+  for (const key of Object.keys(old)) {
+    const value = old[key];
+    if (value !== undefined && !jsonEqual(value, next[key])) return false;
+  }
+  for (const key of Object.keys(next)) {
+    if (next[key] !== undefined && old[key] === undefined) return false;
+  }
+  return true;
+}
 
 /** Paths use JSON array indexes; append offsets count UTF-16 code units. */
 export type WatchEdit = {
@@ -61,10 +101,12 @@ function editsBetween(
     const next = after as Record<string, unknown>;
     return [
       ...Object.keys(old)
-        .filter((key) => !(key in next))
+        .filter((key) => old[key] !== undefined && next[key] === undefined)
         .map((key): WatchEdit => ({ path: [...path, key], remove: true })),
       ...Object.entries(next).flatMap(([key, value]) =>
-        editsBetween(old[key], value, [...path, key]),
+        value === undefined
+          ? []
+          : editsBetween(old[key], value, [...path, key]),
       ),
     ];
   }
@@ -98,13 +140,31 @@ export function watchUpdate(
   const question = JSON.stringify(conversation.question ?? null);
   const approvals =
     conversation.approvals && JSON.stringify(conversation.approvals);
-  const turns = new Map(
-    conversation.turns.map((turn) => [turn.id, JSON.stringify(turn)]),
-  );
   const order = conversation.turns.map((turn) => turn.id);
-  const changed = conversation.turns.filter(
-    (turn) => baseline?.turns.get(turn.id) !== turns.get(turn.id),
-  );
+  const changed: MobileTurn[] = [];
+  const changedIds = new Set<string>();
+  const patchCandidates = incremental
+    ? new Map<string, WatchEdit[]>()
+    : undefined;
+  for (const turn of conversation.turns) {
+    const previous = baseline?.turns.get(turn.id);
+    if (previous === turn) continue;
+    if (!previous) {
+      changed.push(turn);
+      changedIds.add(turn.id);
+      continue;
+    }
+    if (incremental) {
+      const edits = editsBetween(previous, turn);
+      if (edits.length === 0) continue;
+      changed.push(turn);
+      changedIds.add(turn.id);
+      patchCandidates!.set(turn.id, edits);
+    } else if (!jsonEqual(previous, turn)) {
+      changed.push(turn);
+      changedIds.add(turn.id);
+    }
+  }
   if (
     baseline &&
     baseline.busy === conversation.busy &&
@@ -122,22 +182,20 @@ export function watchUpdate(
   const patches: WatchPatch[] = [];
   const replaced = incremental
     ? changed.filter((turn) => {
-        const previous = baseline?.turns.get(turn.id);
-        if (!previous) return true;
-        const patch = {
-          id: turn.id,
-          edits: editsBetween(
-            JSON.parse(previous),
-            JSON.parse(turns.get(turn.id)!),
-          ),
-        };
+        const edits = patchCandidates!.get(turn.id);
+        if (!edits) return true;
+        const patch = { id: turn.id, edits };
         // Small items/replacements are cheaper as a snapshot; long text sends its suffix.
-        if (JSON.stringify(patch).length >= turns.get(turn.id)!.length)
-          return true;
+        if (JSON.stringify(patch).length >= turnJsonLength(turn)) return true;
         patches.push(patch);
         return false;
       })
     : changed;
+  const turns = new Map<string, MobileTurn>();
+  for (const turn of conversation.turns) {
+    const previous = baseline?.turns.get(turn.id);
+    turns.set(turn.id, previous && !changedIds.has(turn.id) ? previous : turn);
+  }
   return {
     update: {
       busy,

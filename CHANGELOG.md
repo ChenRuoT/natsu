@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0-beta.10] - 2026-12-31
+
+### Added
+
+- **LaTeX math typesetting** in GPUI chat: inline `$...$` and display `$$...$$` render as math, with raw-source fallback for unsupported constructs and a currency guard so `$20 and $30` stays text (#453, #481).
+- **Image annotation** in the lightbox: region notes on images, sent back into the chat without losing untouched notes (#378).
+- **Reopen closed tabs** (Cmd/Ctrl+Shift+T) with a closed-tab history stack (#477).
+- **Configurable composer send shortcut** across all chat composers (#476).
+- **Diff view find bar** with virtualized match navigation (#424).
+- **Settings → Diagnostics** page for logs, resources and subprocesses, with a frozen allowlisted summary (#426).
+- **Workspace identity (#403)**, all five phases: file provenance, worktree ownership, scoped workspace-intent tools and approvals, idle session handoff preserving checkout reviews, read-only workspace history with checkout-reuse verification (#422, #425, #428, #430, #440).
+- **CLI path hot-reload**: custom CLI path changes refresh availability without restart (#423).
+- Accessibility: shell landmarks, F6 region cycling, FocusMainContent, accessible canvas chart summaries (#461, #462).
+- Headless performance benchmarks and a bench CI workflow (#456).
+
+### Changed
+
+- `project.changes` split into a lightweight summary plus on-demand `project.fileDiff`; mobile omits inline diff lines only when the client declares fileDiff support (#466).
+- Native release workflow: dry-run / draft-only / publish modes, release notes resolved and validated instead of silently reusing a stale document (#455).
+- Actions cache cleanup also triggers on main workflow completion; superseded generations pruned before LRU eviction (#454).
+
+### Fixed
+
+- Transcript selection autoscrolls when dragging past the edge (#388, #459).
+- Mono: startup queue counts as busy, completion reports gated on turn outcome, failure diagnostics separated from prose, retry guarded by delivery state (#431, #438).
+- Persisted usage-limit resumes validate the original turn and consume consent atomically at dispatch (#435).
+- Mono file links bind to historical turns and checkouts; uncertain candidates confirm instead of guessing (#436).
+- Background-task stop decoupled from turn end, StopReason recorded end to end (#439).
+- Swarm activity card statuses split, empty states clarified, finished swarm timer frozen (#433).
+- zh-CN i18n gaps, truncated labels, templates and error strings (#458).
+- Send button no longer animates when its width is unchanged (#457).
+- Mobile pairing addresses survive interrupted polls; unreadable repositories are reported from git history/range context instead of failing silently.
+
+### Performance
+
+- Editor: incremental dirty-row layout, exact Tab/UTF-8 width bounds, zero-clone paint — no more full-document re-shaping per keystroke.
+- Host: `sessions.list` branch TTL cache with in-flight dedup and bounded concurrency, batched git path validation, incremental delta persistence with compaction, per-provider model-catalog cache (#463, #464, #465, #429).
+- Startup session snapshot merged with async deferred-metadata hydration; inbox details fetched concurrently; transcript zero-copy prose checks; onboarding import batched; diagnostics logs cached and virtualized (#467, #470, #472).
+- CI: vendored gpui-pre mtimes normalized on exact rust-cache hits (~1 min/job saved) (#409).
+
+### Security
+
+- Both D-Bus dependency paths updated for RUSTSEC-2026-0740/0741; daily audit of main added (#484).
+- node-forge bumped to 1.6.0 for npm audit advisories.
+
 ## [0.1.0-alpha.4] - 2026-12-08
 
 ### Added

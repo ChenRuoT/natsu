@@ -11,6 +11,7 @@ import type { MonoSubsessions } from "@/features/workspace/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
+import { SectionHeading } from "@/ui/SectionHeading";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 // The model and effort for sessions a Mono starts without naming one, kept on
@@ -80,7 +81,7 @@ export default function MonoSubsessionsScreen() {
 
         {effort && !needle ? (
           <>
-            <Text style={styles.heading}>{effort.label}</Text>
+            <SectionHeading style={styles.heading}>{effort.label}</SectionHeading>
             <View style={styles.card}>
               {[{ value: undefined, label: unsetEffort }, ...effort.options].map((option, index) => (
                 <Fragment key={option.value ?? ""}>
@@ -115,7 +116,7 @@ export default function MonoSubsessionsScreen() {
           <View key={section.id}>
             <View style={styles.sectionHeading}>
               <ProviderLogo harness={section.id} size={16} />
-              <Text style={styles.sectionLabel}>{section.label}</Text>
+              <SectionHeading style={styles.sectionLabel}>{section.label}</SectionHeading>
             </View>
             <View style={styles.card}>
               {section.models.map((entry, index) => (

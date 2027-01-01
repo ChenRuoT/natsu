@@ -17,8 +17,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 pub use review::{
-    commit_file_diff, commit_files, diff_files, editor_staged_only, file_diff, file_diff_versions,
-    review_index, stage_contents, FileDiff, FileDiffVersion, MAX_TEXT_FILE_BYTES,
+    commit_file_diff, commit_file_diffs_batch, commit_files, diff_files, editor_staged_only,
+    file_diff, file_diff_versions, file_diffs_batch, review_index, stage_contents, FileDiff,
+    FileDiffRequest, FileDiffVersion, MAX_TEXT_FILE_BYTES,
 };
 pub(crate) use shell::{expand_home, path_to_js};
 
@@ -763,7 +764,35 @@ fn parse_porcelain_v2(root: &Path, text: &str, prefix: &str) -> PorcelainStatus 
 }
 
 fn diff_index_with(root: &Path, include_sync: bool) -> DiffIndex {
-    let Some(status_text) = git_run(
+    checked_index(root, include_sync).unwrap_or_default()
+}
+
+/// A phone must distinguish a clean checkout from an ordinary folder and a
+/// failed read. Preserve the desktop's existing best-effort index elsewhere.
+pub fn checkout_changes(cwd: &Path) -> Result<Option<DiffIndex>, String> {
+    if remote_workspace::is_remote(cwd) {
+        // git_diff_files includes the commit on detached HEAD and the branch
+        // for an unborn one. A plain folder has neither.
+        let index = diff_files(cwd)?;
+        return Ok(
+            (index.head.is_some() || index.branch.is_some() || !index.files.is_empty())
+                .then_some(index),
+        );
+    }
+    match checked_index(&expand_home(cwd), false) {
+        Ok(index) => Ok(Some(index)),
+        Err(error)
+            if error.contains("not a git repository (or any")
+                || error.contains("this operation must be run in a work tree") =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn checked_index(root: &Path, include_sync: bool) -> Result<DiffIndex, String> {
+    let status_text = git_read(
         root,
         &[
             "status",
@@ -775,9 +804,7 @@ fn diff_index_with(root: &Path, include_sync: bool) -> DiffIndex {
             "--",
             ".",
         ],
-    ) else {
-        return DiffIndex::default();
-    };
+    )?;
     let prefix = if root.join(".git").exists() {
         String::new()
     } else {
@@ -880,7 +907,7 @@ fn diff_index_with(root: &Path, include_sync: bool) -> DiffIndex {
             .as_deref()
             .and_then(|_| git_stdout(root, &["rev-parse", "--short", "HEAD"]))
     });
-    DiffIndex {
+    Ok(DiffIndex {
         branch,
         head: status_branch.head,
         files: out,
@@ -893,7 +920,7 @@ fn diff_index_with(root: &Path, include_sync: bool) -> DiffIndex {
         behind: sync.behind,
         ahead_of_default: sync.ahead_of_default,
         head_pushed: sync.head_pushed,
-    }
+    })
 }
 
 fn add_numstat_map(text: &str, files: &mut HashMap<String, FileAcc>) {

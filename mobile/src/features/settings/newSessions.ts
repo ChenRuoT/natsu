@@ -1,4 +1,5 @@
 import Storage from "expo-sqlite/kv-store";
+import { persistPreference } from "./preferenceWrites";
 import { useSyncExternalStore } from "react";
 
 const STORAGE_KEY = "newSessions.openAfterStarting";
@@ -28,7 +29,7 @@ export function useOpenSessionAfterStarting() {
   );
   const set = (next: boolean) => {
     openAfterStarting = next;
-    void Storage.setItem(STORAGE_KEY, String(next));
+    persistPreference(STORAGE_KEY, String(next), { label: "app.settingsIndex.openAfterStartingLabel" });
     listeners.forEach((listener) => listener());
   };
   return [value, set] as const;

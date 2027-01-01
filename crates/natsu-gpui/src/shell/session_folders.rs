@@ -21,6 +21,7 @@ struct Picker {
     folders: Vec<Folder>,
     active: usize,
     scroll: ScrollHandle,
+    dialog_focus: FocusHandle,
     _changed: Subscription,
 }
 impl gpui::EventEmitter<Target> for Picker {}
@@ -43,6 +44,7 @@ impl Picker {
             folders,
             active: 0,
             scroll: ScrollHandle::new(),
+            dialog_focus: cx.focus_handle(),
             _changed: changed,
         }
     }
@@ -87,109 +89,110 @@ impl Picker {
 impl Render for Picker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.rows(cx);
-        div()
-            .id("session-folder-picker")
-            .debug_selector(|| "session-folder-picker".into())
-            .role(Role::Dialog)
-            .aria_label(tr("Choose a session folder"))
-            .key_context("SessionFolderPicker")
-            .capture_action(cx.listener(|_, _: &Dismiss, _, cx| {
-                cx.emit(Target::Dismiss);
+        crate::modal::dialog_shell(
+            "session-folder-picker",
+            tr("Choose a session folder"),
+            &self.dialog_focus,
+        )
+        .debug_selector(|| "session-folder-picker".into())
+        .key_context("SessionFolderPicker")
+        .capture_action(cx.listener(|_, _: &Dismiss, _, cx| {
+            cx.emit(Target::Dismiss);
+            cx.stop_propagation();
+        }))
+        .capture_action(cx.listener(|this, _: &input::Up, _, cx| {
+            if !this.input.read(cx).is_composing() {
+                this.step(-1, cx);
                 cx.stop_propagation();
-            }))
-            .capture_action(cx.listener(|this, _: &input::Up, _, cx| {
-                if !this.input.read(cx).is_composing() {
-                    this.step(-1, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .capture_action(cx.listener(|this, _: &input::Down, _, cx| {
-                if !this.input.read(cx).is_composing() {
-                    this.step(1, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .capture_action(cx.listener(|this, _: &input::Submit, _, cx| {
-                if !this.input.read(cx).is_composing() {
-                    this.pick(cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .child(
-                div()
-                    .px_2p5()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(content(0.1))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(icon("folder", 14.).text_color(content(0.5)))
-                    .child(div().min_w_0().flex_1().child(self.input.clone()))
-                    .child(
-                        icon_button("cancel-session-folder", tr("Cancel"), "x")
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(Target::Dismiss))),
-                    ),
-            )
-            .child(
-                div()
-                    .id("session-folders")
-                    .role(Role::ListBox)
-                    .aria_label(tr("Session folders"))
-                    .max_h(px(240.))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .p_1()
-                    .when(rows.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .px_2()
-                                .py_2()
-                                .text_size(px(12.))
-                                .text_color(content(0.5))
-                                .child(tr("Type a name to create the first folder")),
-                        )
-                    })
-                    .children(rows.into_iter().enumerate().map(|(ix, (_, label, count))| {
+            }
+        }))
+        .capture_action(cx.listener(|this, _: &input::Down, _, cx| {
+            if !this.input.read(cx).is_composing() {
+                this.step(1, cx);
+                cx.stop_propagation();
+            }
+        }))
+        .capture_action(cx.listener(|this, _: &input::Submit, _, cx| {
+            if !this.input.read(cx).is_composing() {
+                this.pick(cx);
+                cx.stop_propagation();
+            }
+        }))
+        .child(
+            div()
+                .px_2p5()
+                .py_2()
+                .border_b_1()
+                .border_color(content(0.1))
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(icon("folder", 14.).text_color(content(0.5)))
+                .child(div().min_w_0().flex_1().child(self.input.clone()))
+                .child(
+                    icon_button("cancel-session-folder", tr("Cancel"), "x")
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(Target::Dismiss))),
+                ),
+        )
+        .child(
+            div()
+                .id("session-folders")
+                .role(Role::ListBox)
+                .aria_label(tr("Session folders"))
+                .max_h(px(240.))
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .p_1()
+                .when(rows.is_empty(), |d| {
+                    d.child(
                         div()
-                            .id(("session-folder-option", ix))
-                            .debug_selector(move || format!("session-folder-option-{ix}"))
-                            .role(Role::ListBoxOption)
-                            .aria_label(label.clone())
-                            .aria_selected(ix == self.active)
-                            .flex()
-                            .items_center()
-                            .gap_2()
                             .px_2()
                             .py_2()
-                            .rounded_md()
-                            .text_size(px(13.))
-                            .when(ix == self.active, |d| d.bg(content(0.1)))
-                            .child(
-                                icon(if count.is_some() { "folder" } else { "plus" }, 14.)
-                                    .text_color(content(0.5)),
+                            .text_size(px(12.))
+                            .text_color(content(0.5))
+                            .child(tr("Type a name to create the first folder")),
+                    )
+                })
+                .children(rows.into_iter().enumerate().map(|(ix, (_, label, count))| {
+                    div()
+                        .id(("session-folder-option", ix))
+                        .debug_selector(move || format!("session-folder-option-{ix}"))
+                        .role(Role::ListBoxOption)
+                        .aria_label(label.clone())
+                        .aria_selected(ix == self.active)
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_2()
+                        .py_2()
+                        .rounded_md()
+                        .text_size(px(13.))
+                        .when(ix == self.active, |d| d.bg(content(0.1)))
+                        .child(
+                            icon(if count.is_some() { "folder" } else { "plus" }, 14.)
+                                .text_color(content(0.5)),
+                        )
+                        .child(div().min_w_0().flex_1().truncate().child(label))
+                        .when_some(count, |d, n| {
+                            d.child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(content(0.4))
+                                    .child(n.to_string()),
                             )
-                            .child(div().min_w_0().flex_1().truncate().child(label))
-                            .when_some(count, |d, n| {
-                                d.child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(content(0.4))
-                                        .child(n.to_string()),
-                                )
-                            })
-                            .on_hover(cx.listener(move |this, hovered, _, cx| {
-                                if *hovered {
-                                    this.active = ix;
-                                    cx.notify();
-                                }
-                            }))
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                        })
+                        .on_hover(cx.listener(move |this, hovered, _, cx| {
+                            if *hovered {
                                 this.active = ix;
-                                this.pick(cx);
-                            }))
-                    })),
-            )
+                                cx.notify();
+                            }
+                        }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.active = ix;
+                            this.pick(cx);
+                        }))
+                })),
+        )
     }
 }
 

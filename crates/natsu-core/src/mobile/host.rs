@@ -21,12 +21,14 @@ use tokio::sync::oneshot;
 /// Methods the app answers. Pairing, leaving and the catalog are the host's.
 pub const APP_METHODS: &[&str] = &[
     "conversation.read",
+    "conversation.markRead",
     "conversation.visualTab",
     "conversation.older",
     "models.list",
     "accounts.usage",
     "session.configure",
     "project.changes",
+    "project.fileDiff",
     "project.worktrees",
     "project.files",
     "project.file",
@@ -664,21 +666,7 @@ impl MobileHost {
         };
         let entry = keyring::Entry::new("com.chenruot.natsu.mobile", &keyring_account(&self.path))
             .map_err(|e| e.to_string())?;
-        let identity = match entry.get_password() {
-            Ok(value) => serde_json::from_str(&value)
-                .map_err(|_| "Saved desktop mobile identity is invalid")?,
-            Err(keyring::Error::NoEntry) => {
-                if paired {
-                    return Err("Desktop mobile identity is missing. Remove paired devices before creating a new identity.".into());
-                }
-                let identity = Identity::generate()?;
-                entry
-                    .set_password(&serde_json::to_string(&identity).map_err(|e| e.to_string())?)
-                    .map_err(|e| e.to_string())?;
-                identity
-            }
-            Err(error) => return Err(format!("Cannot read desktop mobile identity: {error}")),
-        };
+        let identity = load_or_create_identity(&entry, paired)?;
         self.inner.lock().map_err(unavailable)?.identity = Some(identity.clone());
         Ok(identity)
     }
@@ -939,6 +927,26 @@ impl MobileHost {
     }
 }
 
+fn load_or_create_identity(entry: &keyring::Entry, paired: bool) -> Result<Identity, String> {
+    let identity = match entry.get_password() {
+        Ok(value) => {
+            serde_json::from_str(&value).map_err(|_| "Saved desktop mobile identity is invalid")?
+        }
+        Err(keyring::Error::NoEntry) => {
+            if paired {
+                return Err("Desktop mobile identity is missing. Remove paired devices before creating a new identity.".into());
+            }
+            let identity = Identity::generate()?;
+            entry
+                .set_password(&serde_json::to_string(&identity).map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+            identity
+        }
+        Err(error) => return Err(format!("Cannot read desktop mobile identity: {error}")),
+    };
+    Ok(identity)
+}
+
 fn keyring_account(path: &Path) -> String {
     format!("desktop:{}", path.display())
 }
@@ -983,6 +991,27 @@ fn name() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paired_identity_survives_reload_and_is_never_silently_replaced() {
+        let entry =
+            keyring::Entry::new_with_credential(Box::new(keyring::mock::MockCredential::default()));
+        assert!(load_or_create_identity(&entry, true).is_err());
+        assert!(matches!(entry.get_password(), Err(keyring::Error::NoEntry)));
+        let original = load_or_create_identity(&entry, false).unwrap();
+        let stored = entry.get_password().unwrap();
+        let legacy: Identity = serde_json::from_str(&stored).unwrap();
+        let loaded = load_or_create_identity(&entry, true).unwrap();
+        assert_eq!(
+            original.fingerprint().unwrap(),
+            legacy.fingerprint().unwrap()
+        );
+        assert_eq!(loaded.fingerprint().unwrap(), legacy.fingerprint().unwrap());
+        assert_eq!(entry.get_password().unwrap(), stored);
+        entry.set_password("invalid").unwrap();
+        assert!(load_or_create_identity(&entry, true).is_err());
+        assert_eq!(entry.get_password().unwrap(), "invalid");
+    }
 
     fn fixture() -> (
         MobileHost,

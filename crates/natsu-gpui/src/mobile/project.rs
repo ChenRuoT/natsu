@@ -11,7 +11,7 @@
 
 use std::{
     collections::{HashMap, VecDeque},
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     sync::{Arc, LazyLock, Mutex, atomic::AtomicBool},
 };
 
@@ -74,9 +74,25 @@ fn project_name(path: &str) -> String {
 // ---------------------------------------------------------------------------
 // Files
 
+fn raw_path_has_git_component(relative: &str) -> bool {
+    relative
+        .split(['/', '\\'])
+        .any(|part| part.eq_ignore_ascii_case(".git"))
+}
+
+fn has_git_component(path: &Path) -> bool {
+    path.components().any(|component| {
+        matches!(component, Component::Normal(part) if part.eq_ignore_ascii_case(".git"))
+    })
+}
+
 /// A path a phone named under a working copy, refused when it resolves outside
-/// it, through `..`, an absolute path or a symlink alike.
+/// it or into a `.git` component, through `..`, an absolute path or a symlink
+/// alike.
 pub(crate) fn inside_root(root: &Path, relative: &str) -> Result<PathBuf, String> {
+    if raw_path_has_git_component(relative) {
+        return Err("That is outside the project".into());
+    }
     let root = root
         .canonicalize()
         .map_err(|_| "Project folder is unavailable".to_string())?;
@@ -84,7 +100,10 @@ pub(crate) fn inside_root(root: &Path, relative: &str) -> Result<PathBuf, String
         .join(relative)
         .canonicalize()
         .map_err(|_| "No such file or folder".to_string())?;
-    if !path.starts_with(&root) {
+    let Ok(resolved_relative) = path.strip_prefix(&root) else {
+        return Err("That is outside the project".into());
+    };
+    if has_git_component(resolved_relative) {
         return Err("That is outside the project".into());
     }
     Ok(path)
@@ -96,7 +115,7 @@ pub(crate) fn files(root: &Path, relative: &str) -> Result<Value, String> {
     let dir = inside_root(root, relative)?;
     let entries: Vec<Value> = files::list_dir(&dir)?
         .into_iter()
-        .filter(|entry| entry.name != ".git")
+        .filter(|entry| !entry.name.eq_ignore_ascii_case(".git"))
         .map(|entry| json!({ "name": entry.name, "isDir": entry.is_dir, "ignored": entry.ignored }))
         .collect();
     Ok(json!({ "entries": entries }))
@@ -254,71 +273,192 @@ fn pick_openable(files: &[ProjectFile], hint: &str) -> Option<String> {
 // ---------------------------------------------------------------------------
 // Changes and Git
 
-/// The uncommitted changes in a working copy, each with its unified diff and
-/// syntax colours while a budget lasts. Echoes the worktree, so the phone can
-/// tell these are the changes it asked for.
-pub(crate) fn changes(root: &Path, worktree_echo: Option<&str>) -> Result<Value, String> {
-    let index = scm::diff_files(root)?;
-    let mut budget: usize = 1_000_000;
-    let mut files = Vec::new();
-    for file in &index.files {
-        let mut lines: Vec<Value> = Vec::new();
-        let mut palette = None;
-        if budget > 0 && files.len() < 30 {
-            let diff = scm::file_diff(root, &file.relative, !file.unstaged).ok();
-            if let Some(diff) = diff.filter(|diff| {
-                !diff.binary
-                    && !diff.too_large
-                    && diff.original.len() + diff.current.len() <= budget
-            }) {
-                budget -= diff.original.len() + diff.current.len();
-                let unified =
-                    diff::build_unified_file(&diff.original, &diff.current, diff::CONTEXT_DEFAULT);
-                // Its syntax colours too; the diff is still worth sending without them.
-                let highlighted = highlight_diff(
-                    &file.relative,
-                    &diff.original,
-                    &diff.current,
-                    &unified.lines,
-                );
-                let runs = match highlighted {
-                    Some((colors, runs)) => {
-                        palette = Some(colors);
-                        runs
+/// Maximum combined bytes for a single on-demand file diff reply.
+const DIFF_BYTES: usize = 1_000_000;
+
+fn changes_revision(branch: &str, worktree_echo: Option<&str>, files: &[Value]) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let mix = |hash: &mut u64, bytes: &[u8]| {
+        for &byte in bytes {
+            *hash ^= u64::from(byte);
+            *hash = hash.wrapping_mul(0x100000001b3);
+        }
+    };
+    mix(&mut hash, branch.as_bytes());
+    mix(&mut hash, b"\0");
+    mix(&mut hash, worktree_echo.unwrap_or_default().as_bytes());
+    for entry in files {
+        mix(&mut hash, b"\0");
+        mix(
+            &mut hash,
+            entry["relative"].as_str().unwrap_or_default().as_bytes(),
+        );
+        mix(&mut hash, b"\x1f");
+        mix(
+            &mut hash,
+            entry["status"].as_str().unwrap_or_default().as_bytes(),
+        );
+        mix(&mut hash, b"\x1f");
+        let meta = format!(
+            "{}:{}:{}:{}:{}",
+            entry["additions"].as_u64().unwrap_or(0),
+            entry["deletions"].as_u64().unwrap_or(0),
+            u8::from(entry["staged"].as_bool().unwrap_or(false)),
+            u8::from(entry["unstaged"].as_bool().unwrap_or(false)),
+            u8::from(entry["hasDiff"].as_bool().unwrap_or(false)),
+        );
+        mix(&mut hash, meta.as_bytes());
+    }
+    format!("{hash:016x}")
+}
+
+/// Only phones supporting project.fileDiff can omit inline lines.
+/// Echoes the worktree, so the phone can tell these are the changes it asked for.
+pub(crate) fn changes(
+    root: &Path,
+    worktree_echo: Option<&str>,
+    on_demand: bool,
+) -> Result<Value, String> {
+    let checkout = scm::checkout_changes(root)?;
+    let repository = checkout.is_some();
+    let index = checkout.unwrap_or_default();
+    let branch = index.branch.unwrap_or_default();
+    let mut files: Vec<Value> = index
+        .files
+        .iter()
+        .map(|file| {
+            let status = match file.status.as_str() {
+                "added" | "deleted" | "untracked" => file.status.as_str(),
+                _ => "modified",
+            };
+            let mut entry = json!({
+                "relative": file.relative,
+                "status": status,
+                "additions": file.additions,
+                "deletions": file.deletions,
+                "staged": file.staged,
+                "unstaged": file.unstaged,
+            });
+            if on_demand {
+                entry["hasDiff"] = json!(status != "deleted");
+            }
+            entry
+        })
+        .collect();
+    let mut reply = json!({ "branch": branch, "repository": repository });
+    if on_demand {
+        reply["revision"] = json!(changes_revision(&branch, worktree_echo, &files));
+    } else {
+        // Old phones always inspect lines.length, including for skipped files.
+        for entry in &mut files {
+            entry["lines"] = json!([]);
+        }
+        let batch_len = index.files.len().min(30);
+        let requests: Vec<scm::FileDiffRequest<'_>> = index.files[..batch_len]
+            .iter()
+            .map(|file| scm::FileDiffRequest {
+                relative: file.relative.as_str(),
+                staged: !file.unstaged,
+                untracked: file.status == "untracked",
+            })
+            .collect();
+        let mut budget = DIFF_BYTES;
+        if let Ok(diffs) = scm::file_diffs_batch(root, &requests) {
+            for (entry, diff) in files.iter_mut().zip(diffs) {
+                if budget == 0 {
+                    break;
+                }
+                if let Ok(diff) = diff {
+                    let size = diff.original.len() + diff.current.len();
+                    if !diff.binary && !diff.too_large && size <= budget {
+                        budget -= size;
+                        add_diff_lines(entry, &diff);
                     }
-                    None => vec![None; unified.lines.len()],
-                };
-                lines = unified
-                    .lines
-                    .iter()
-                    .zip(runs)
-                    .map(|(line, runs)| diff_line_json(line, runs))
-                    .collect();
+                }
             }
         }
-        let status = match file.status.as_str() {
-            "added" | "deleted" | "untracked" => file.status.as_str(),
-            _ => "modified",
-        };
-        let mut entry = json!({
-            "relative": file.relative,
-            "status": status,
-            "additions": file.additions,
-            "deletions": file.deletions,
-            "staged": file.staged,
-            "unstaged": file.unstaged,
-            "lines": lines,
-        });
-        if let Some(palette) = palette {
-            entry["palette"] = json!(palette);
-        }
-        files.push(entry);
     }
-    let mut reply = json!({ "branch": index.branch.unwrap_or_default(), "files": files });
+    reply["files"] = Value::Array(files);
     if let Some(worktree) = worktree_echo {
         reply["worktreePath"] = json!(worktree);
     }
     Ok(reply)
+}
+
+/// One changed file's unified diff and syntax colours, computed on demand.
+pub(crate) fn file_diff(
+    root: &Path,
+    relative: &str,
+    staged: Option<bool>,
+) -> Result<Value, String> {
+    let relative = relative.trim();
+    if relative.is_empty() || raw_path_has_git_component(relative) {
+        return Err("Invalid path".into());
+    }
+    if std::fs::symlink_metadata(root.join(relative)).is_ok() {
+        inside_root(root, relative)?;
+    }
+    let use_staged =
+        staged.unwrap_or_else(|| scm::editor_staged_only(root, relative).unwrap_or(false));
+    let diff = scm::file_diff(root, relative, use_staged)?;
+    let status = match diff.status.as_str() {
+        "added" | "deleted" | "untracked" => diff.status.as_str(),
+        _ => "modified",
+    };
+    if diff.binary {
+        return Ok(json!({
+            "relative": diff.relative,
+            "status": status,
+            "binary": true,
+            "tooLarge": false,
+            "lines": [],
+        }));
+    }
+    if diff.too_large || diff.original.len() + diff.current.len() > DIFF_BYTES {
+        return Ok(json!({
+            "relative": diff.relative,
+            "status": status,
+            "binary": false,
+            "tooLarge": true,
+            "lines": [],
+        }));
+    }
+    let mut reply = json!({
+        "relative": diff.relative,
+        "status": status,
+        "binary": false,
+        "tooLarge": false,
+    });
+    add_diff_lines(&mut reply, &diff);
+    Ok(reply)
+}
+
+fn add_diff_lines(reply: &mut Value, diff: &scm::FileDiff) {
+    let unified = diff::build_unified_file(&diff.original, &diff.current, diff::CONTEXT_DEFAULT);
+    let mut palette = None;
+    let highlighted = highlight_diff(
+        &diff.relative,
+        &diff.original,
+        &diff.current,
+        &unified.lines,
+    );
+    let runs = match highlighted {
+        Some((colors, runs)) => {
+            palette = Some(colors);
+            runs
+        }
+        None => vec![None; unified.lines.len()],
+    };
+    let lines: Vec<Value> = unified
+        .lines
+        .iter()
+        .zip(runs)
+        .map(|(line, runs)| diff_line_json(line, runs))
+        .collect();
+    reply["lines"] = Value::Array(lines);
+    if let Some(palette) = palette {
+        reply["palette"] = json!(palette);
+    }
 }
 
 fn diff_line_json(line: &Line, runs: Option<Runs>) -> Value {
@@ -854,19 +994,70 @@ mod tests {
         let dir = Temp::new("inside-root");
         let project = dir.0.join("project");
         std::fs::create_dir_all(project.join("src")).unwrap();
+        std::fs::create_dir_all(project.join(".git")).unwrap();
+        std::fs::create_dir_all(project.join("sub/.git")).unwrap();
+        std::fs::create_dir_all(project.join("worktree")).unwrap();
+        std::fs::create_dir_all(project.join(".github/workflows")).unwrap();
         std::fs::write(project.join("src/main.rs"), "fn main() {}").unwrap();
+        std::fs::write(project.join(".git/config"), "[core]\n").unwrap();
+        std::fs::write(project.join("sub/.git/config"), "[core]\n").unwrap();
+        std::fs::write(
+            project.join("worktree/.git"),
+            "gitdir: ../.git/worktrees/w\n",
+        )
+        .unwrap();
+        std::fs::write(project.join(".gitignore"), "target/\n").unwrap();
+        std::fs::write(project.join(".github/workflows/ci.yml"), "name: CI\n").unwrap();
         std::fs::write(dir.0.join("secret"), "").unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(dir.0.join("secret"), project.join("link")).unwrap();
+        {
+            std::os::unix::fs::symlink(dir.0.join("secret"), project.join("link")).unwrap();
+            std::os::unix::fs::symlink(
+                project.join(".git/config"),
+                project.join("git-config-link"),
+            )
+            .unwrap();
+            std::os::unix::fs::symlink(project.join(".git"), project.join("git-dir-link")).unwrap();
+        }
 
         assert!(inside_root(&project, "src/main.rs").is_ok());
         assert!(inside_root(&project, "").is_ok());
+        assert!(inside_root(&project, ".gitignore").is_ok());
+        assert!(inside_root(&project, ".github").is_ok());
+        assert!(inside_root(&project, ".github/workflows/ci.yml").is_ok());
         assert!(inside_root(&project, "../secret").is_err());
         assert!(inside_root(&project, "src/../../secret").is_err());
         assert!(inside_root(&project, &dir.0.join("secret").to_string_lossy()).is_err());
+        assert!(inside_root(&project, ".git").is_err());
+        assert!(inside_root(&project, ".git/config").is_err());
+        assert!(inside_root(&project, ".GIT/config").is_err());
+        assert!(inside_root(&project, r".git\config").is_err());
+        assert!(inside_root(&project, "./.git/config").is_err());
+        assert!(inside_root(&project, "sub/.git").is_err());
+        assert!(inside_root(&project, "sub/.git/config").is_err());
+        assert!(inside_root(&project, "worktree/.git").is_err());
         #[cfg(unix)]
-        assert!(inside_root(&project, "link").is_err());
+        {
+            assert!(inside_root(&project, "link").is_err());
+            assert!(inside_root(&project, "git-config-link").is_err());
+            assert!(inside_root(&project, "git-dir-link").is_err());
+        }
+        assert!(files(&project, ".git").is_err());
+        assert!(files(&project, ".GIT").is_err());
+        assert!(files(&project, "sub/.git").is_err());
+        assert!(files(&project, ".github/workflows").is_ok());
         assert!(file(&project, "../secret").is_err());
+        assert!(file(&project, ".git/config").is_err());
+        assert!(file(&project, ".GIT/config").is_err());
+        assert!(file(&project, "sub/.git/config").is_err());
+        assert!(file(&project, "worktree/.git").is_err());
+        assert!(file(&project, ".gitignore").is_ok());
+        assert!(file(&project, ".github/workflows/ci.yml").is_ok());
+        #[cfg(unix)]
+        {
+            assert!(files(&project, "git-dir-link").is_err());
+            assert!(file(&project, "git-config-link").is_err());
+        }
     }
 
     #[test]
@@ -906,6 +1097,22 @@ mod tests {
     }
 
     #[test]
+    fn phone_checkout_changes_distinguish_clean_plain_and_unavailable() {
+        let dir = Temp::new("checkout-changes");
+        let root = &dir.0;
+        let plain = changes(root, None, true).unwrap();
+        assert_eq!(plain["repository"], false);
+        assert_eq!(plain["files"], json!([]));
+        assert!(changes(&root.join("missing"), None, true).is_err());
+        run_git(root, &["init", "-q"]);
+        let clean = changes(root, None, true).unwrap();
+        assert_eq!(clean["repository"], true);
+        assert_eq!(clean["files"], json!([]));
+        std::fs::write(root.join(".git/index"), "invalid index").unwrap();
+        assert!(changes(root, None, true).is_err());
+    }
+
+    #[test]
     fn a_repository_lists_its_files_changes_and_shortened_paths() {
         let dir = Temp::new("repo");
         let root = &dir.0;
@@ -934,13 +1141,32 @@ mod tests {
             "fn main() {\n    let a = 2;\n    println!(\"{a}\");\n}\n",
         )
         .unwrap();
-        let reply = changes(root, Some("/wt")).unwrap();
+        let reply = changes(root, Some("/wt"), true).unwrap();
+        assert_eq!(reply["repository"], true);
         assert_eq!(reply["worktreePath"], "/wt");
+        assert!(
+            reply["revision"]
+                .as_str()
+                .is_some_and(|rev| !rev.is_empty())
+        );
         let changed = &reply["files"][0];
         assert_eq!(changed["relative"], "src/app.rs");
         assert_eq!(changed["status"], "modified");
         assert_eq!(changed["unstaged"], true);
-        let lines = changed["lines"].as_array().unwrap();
+        assert_eq!(changed["hasDiff"], true);
+        assert!(changed.get("lines").is_none());
+        assert!(changed.get("palette").is_none());
+
+        let diff_reply = file_diff(root, "src/app.rs", None).unwrap();
+        assert_eq!(diff_reply["relative"], "src/app.rs");
+        assert_eq!(diff_reply["binary"], false);
+        assert_eq!(diff_reply["tooLarge"], false);
+        let legacy = changes(root, Some("/wt"), false).unwrap();
+        assert_eq!(legacy["worktreePath"], "/wt");
+        assert!(legacy.get("revision").is_none());
+        assert_eq!(legacy["files"][0]["lines"], diff_reply["lines"]);
+        assert_eq!(legacy["files"][0]["palette"], diff_reply["palette"]);
+        let lines = diff_reply["lines"].as_array().unwrap();
         let kinds: Vec<&str> = lines
             .iter()
             .map(|line| line["kind"].as_str().unwrap())
@@ -950,7 +1176,11 @@ mod tests {
         assert_eq!(del["text"], "    let a = 1;");
         assert_eq!(del["oldNumber"], 2);
         assert_eq!(del["newNumber"], Value::Null);
-        assert!(changed["palette"].as_array().is_some_and(|p| !p.is_empty()));
+        assert!(
+            diff_reply["palette"]
+                .as_array()
+                .is_some_and(|p| !p.is_empty())
+        );
         for line in lines.iter().filter(|line| line.get("runs").is_some()) {
             let spelled: String = line["runs"]
                 .as_array()
@@ -960,6 +1190,13 @@ mod tests {
                 .collect();
             assert_eq!(spelled, line["text"].as_str().unwrap());
         }
+        assert!(file_diff(root, "../secret", None).is_err());
+        assert!(file_diff(root, ".git/config", None).is_err());
+        assert!(file_diff(root, ".GIT/config", None).is_err());
+        assert!(file_diff(root, "sub/.git/config", None).is_err());
+        assert!(files(root, ".git").is_err());
+        assert!(file(root, ".git/config").is_err());
+        assert!(file(root, ".GIT/config").is_err());
 
         let read = file(root, "app.rs:2").unwrap();
         assert_eq!(read["path"], "src/app.rs");
@@ -979,10 +1216,28 @@ mod tests {
         assert_eq!(status["canGenerate"], true);
 
         git_action(root, &json!({ "action": "stageAll" }), None).unwrap();
-        assert_eq!(changes(root, None).unwrap()["files"][0]["staged"], true);
+        assert_eq!(
+            changes(root, None, true).unwrap()["files"][0]["staged"],
+            true
+        );
         assert!(git_action(root, &json!({ "action": "nope" }), None).is_err());
         assert!(resolve_root(root, Some("/not/a/worktree")).is_err());
         assert_eq!(worktrees(root).unwrap()["worktrees"], json!([]));
+
+        std::fs::create_dir_all(root.join(".github/workflows")).unwrap();
+        std::fs::write(root.join(".gitignore"), "target/\n").unwrap();
+        std::fs::write(root.join(".github/workflows/ci.yml"), "name: CI\n").unwrap();
+        assert!(files(root, ".github/workflows").is_ok());
+        assert!(file(root, ".gitignore").is_ok());
+        assert!(file(root, ".github/workflows/ci.yml").is_ok());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join(".git/config"), root.join("git-link")).unwrap();
+            std::os::unix::fs::symlink(root.join(".git"), root.join("git-dir-link")).unwrap();
+            assert!(files(root, "git-dir-link").is_err());
+            assert!(file(root, "git-link").is_err());
+            assert!(file_diff(root, "git-link", None).is_err());
+        }
     }
 
     #[test]

@@ -8,6 +8,7 @@ import {
 import { homedir, hostname } from "node:os";
 import { promisify } from "node:util";
 import { readAttachmentChunk, writeAttachmentChunk } from "./attachments";
+import { BranchCache, branchCacheKey, probeGitBranch } from "./branch-cache";
 import { browseHostDirectories } from "./browse";
 import type { HostEngine } from "./engine";
 import {
@@ -79,6 +80,23 @@ import { WorkspaceCommands } from "./workspace-commands";
 const exec = promisify(execFile);
 // Providers also add models server-side, without a CLI update.
 const CATALOG_MAX_AGE_MS = 5 * 60_000;
+// Keep failed probes cached briefly so one broken/unauthenticated CLI does not
+// get re-probed on every request, while recovering soon after the user logs in.
+const CATALOG_ERROR_MAX_AGE_MS = 20_000;
+// Throttle per-provider realpath/stat checks across rapid consecutive requests.
+const BINARY_CHECK_TTL_MS = 5_000;
+
+type ProviderProbeResult =
+  { ok: true; models: AgentModel[] } | { ok: false; error: string };
+
+type ProviderCacheEntry = {
+  binary: string;
+  probed: number;
+  expiresAt: number;
+  result?: ProviderProbeResult;
+  pending?: Promise<ProviderProbeResult>;
+};
+
 const resolveBinary: Record<RemoteProvider, () => Promise<{ path: string }>> = {
   codex: () => resolveCodexBinary(),
   claude: () => resolveClaudeBinary(),
@@ -131,19 +149,21 @@ async function body(
 }
 
 /** Identifies each installed provider CLI. An update changes its real path or
- * modification time, which invalidates the catalog the old version reported. */
-async function providerBinaries(providers: RemoteProvider[]): Promise<string> {
-  const binaries = await Promise.all(
+ * modification time, which invalidates the catalog entry for that provider. */
+async function providerBinaries(
+  providers: RemoteProvider[],
+): Promise<Partial<Record<RemoteProvider, string>>> {
+  const entries = await Promise.all(
     providers.map(async (provider) => {
       try {
         const file = await realpath((await resolveBinary[provider]()).path);
-        return `${file}:${(await stat(file)).mtimeMs}`;
+        return [provider, `${file}:${(await stat(file)).mtimeMs}`] as const;
       } catch {
-        return "";
+        return [provider, ""] as const;
       }
     }),
   );
-  return binaries.join("\n");
+  return Object.fromEntries(entries) as Partial<Record<RemoteProvider, string>>;
 }
 
 export function createHostServer(
@@ -153,59 +173,125 @@ export function createHostServer(
   /** Direct phone access: the relay's loopback route and its per-launch secret. */
   mobile?: { host: HostMobile; secret: string; admin?: HostMobileAdmin },
 ) {
-  const catalogs = new Map<
-    string,
-    { binaries: string; probed: number; catalog: Promise<HostModelCatalog> }
-  >();
+  const catalogs = new Map<string, Map<RemoteProvider, ProviderCacheEntry>>();
+  let binaryCache:
+    | {
+        checkedAt: number;
+        fingerprints: Partial<Record<RemoteProvider, string>>;
+      }
+    | undefined;
+  let binaryPending:
+    | Promise<Partial<Record<RemoteProvider, string>>>
+    | undefined;
+  const resolveProviderBinaries = (): Promise<
+    Partial<Record<RemoteProvider, string>>
+  > => {
+    const now = Date.now();
+    if (binaryCache && now - binaryCache.checkedAt < BINARY_CHECK_TTL_MS) {
+      return Promise.resolve(binaryCache.fingerprints);
+    }
+    if (!binaryPending) {
+      binaryPending = providerBinaries(providers)
+        .then((fingerprints) => {
+          binaryCache = { checkedAt: Date.now(), fingerprints };
+          return fingerprints;
+        })
+        .finally(() => {
+          binaryPending = undefined;
+        });
+    }
+    return binaryPending;
+  };
+  const probeProvider = (
+    cwd: string,
+    cwdCache: Map<RemoteProvider, ProviderCacheEntry>,
+    provider: RemoteProvider,
+    binary: string,
+  ): Promise<ProviderProbeResult> => {
+    const now = Date.now();
+    const cached = cwdCache.get(provider);
+    if (cached && cached.binary === binary) {
+      if (cached.pending) return cached.pending;
+      if (cached.result && now < cached.expiresAt) {
+        return Promise.resolve(cached.result);
+      }
+    }
+    const entry: ProviderCacheEntry = {
+      binary,
+      probed: now,
+      expiresAt: 0,
+    };
+    const pending = (async (): Promise<ProviderProbeResult> => {
+      try {
+        const discovered = await discoverModels[provider](cwd);
+        if (discovered.length) setHarnessModels(provider, discovered);
+        const probeResult: ProviderProbeResult = {
+          ok: true,
+          models: discovered,
+        };
+        if (cwdCache.get(provider) === entry) {
+          const finishedAt = Date.now();
+          entry.probed = finishedAt;
+          entry.expiresAt = finishedAt + CATALOG_MAX_AGE_MS;
+          entry.result = probeResult;
+          entry.pending = undefined;
+        }
+        return probeResult;
+      } catch (error) {
+        const probeResult: ProviderProbeResult = {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+        if (cwdCache.get(provider) === entry) {
+          const finishedAt = Date.now();
+          entry.probed = finishedAt;
+          entry.expiresAt = finishedAt + CATALOG_ERROR_MAX_AGE_MS;
+          entry.result = probeResult;
+          entry.pending = undefined;
+        }
+        return probeResult;
+      }
+    })();
+    entry.pending = pending;
+    cwdCache.set(provider, entry);
+    return pending;
+  };
   const transfers = new SyncTransfers();
+  const branchCache = new BranchCache({ probe: probeGitBranch });
   const workspace = new WorkspaceCommands(engine.store, (projectId, action) =>
     engine.withIdleProject(projectId, action),
   );
-  const models = async (projectId?: unknown) => {
+  const models = async (projectId?: unknown): Promise<HostModelCatalog> => {
     const cwd =
       typeof projectId === "string"
         ? engine.store.project(projectId).cwd
         : homedir();
-    const binaries = await providerBinaries(providers);
-    const cached = catalogs.get(cwd);
-    let catalog =
-      cached?.binaries === binaries &&
-      Date.now() - cached.probed < CATALOG_MAX_AGE_MS
-        ? cached.catalog
-        : undefined;
-    if (!catalog) {
-      catalog = (async () => {
-        const result: HostModelCatalog = { models: {}, errors: {} };
-        await Promise.all(
-          providers.map(async (provider) => {
-            try {
-              const discovered = await discoverModels[provider](cwd);
-              result.models[provider] = discovered;
-              if (discovered.length) setHarnessModels(provider, discovered);
-            } catch (error) {
-              result.errors[provider] =
-                error instanceof Error ? error.message : String(error);
-            }
-          }),
-        );
-        return result;
-      })().then(
-        (result) => {
-          if (
-            Object.keys(result.errors).length &&
-            catalogs.get(cwd)?.catalog === catalog
-          )
-            catalogs.delete(cwd);
-          return result;
-        },
-        (error) => {
-          if (catalogs.get(cwd)?.catalog === catalog) catalogs.delete(cwd);
-          throw error;
-        },
-      );
-      catalogs.set(cwd, { binaries, probed: Date.now(), catalog });
+    const binaries = await resolveProviderBinaries();
+    let cwdCache = catalogs.get(cwd);
+    if (!cwdCache) {
+      cwdCache = new Map();
+      catalogs.set(cwd, cwdCache);
     }
-    return catalog;
+    const settled = await Promise.all(
+      providers.map(async (provider) => {
+        const outcome = await probeProvider(
+          cwd,
+          cwdCache,
+          provider,
+          binaries[provider] ?? "",
+        );
+        return [provider, outcome] as const;
+      }),
+    );
+    const result: HostModelCatalog = { models: {}, errors: {} };
+    for (const [provider, outcome] of settled) {
+      if (outcome.ok) {
+        result.models[provider] = outcome.models;
+      } else {
+        result.errors[provider] = outcome.error;
+      }
+    }
+    return result;
   };
   mobile?.host.bind({ engine, providers, models });
   return createServer(
@@ -315,6 +401,7 @@ export function createHostServer(
                 "attachments.upload",
                 "attachments.read",
                 "sessions.draft",
+                "sessions.multiDraft",
                 "sessions.plan",
                 ...(mobile?.admin ? ["mobile.access"] : []),
               ],
@@ -339,37 +426,36 @@ export function createHostServer(
             const projectId = String(params.projectId ?? "");
             const project = engine.store.project(projectId);
             const summaries = engine.store.summaries(projectId);
-            const paths = [
+            const activePaths = [
               ...new Set(
-                summaries.map((session) => session.cwd ?? project.cwd),
+                summaries
+                  .filter((session) => !session.archived)
+                  .map((session) => session.cwd ?? project.cwd),
               ),
             ];
-            const branches = new Map(
-              await Promise.all(
-                paths.map(async (cwd) => {
-                  const branch = await exec(
-                    "git",
-                    ["symbolic-ref", "--quiet", "--short", "HEAD"],
-                    {
-                      cwd,
-                      timeout: 2_000,
-                    },
-                  )
-                    .then(({ stdout }) => stdout.trim())
-                    .catch(() => "");
-                  return [cwd, branch] as const;
-                }),
-              ),
-            );
+            const branches = await branchCache.resolveMany(activePaths);
             result = summaries.map((session) => ({
               ...session,
               repo: project.name,
-              branch: branches.get(session.cwd ?? project.cwd) || undefined,
+              branch:
+                branches.get(branchCacheKey(session.cwd ?? project.cwd)) ||
+                undefined,
               worktreeCwd:
                 session.cwd && session.cwd !== project.cwd
                   ? session.cwd
                   : undefined,
             }));
+            break;
+          }
+          case "sessions.markRead": {
+            const sessionId = String(params.sessionId ?? "");
+            const current = engine.store.session(sessionId);
+            if (current.projectId !== params.projectId)
+              throw new Error("Session belongs to another project");
+            const replyId = params.replyId;
+            if (typeof replyId !== "string" || !replyId || replyId.length > 256)
+              throw new Error("Missing reply identity");
+            result = { changed: engine.markReplyRead(sessionId, replyId) };
             break;
           }
           case "sessions.update": {
@@ -524,6 +610,7 @@ export function createHostServer(
             result = await engine.withIdleProject(project.id, () =>
               switchHostBranch(cwd, params.branch, params.remote),
             );
+            branchCache.invalidate(cwd);
             break;
           }
           case "git.createBranch": {
@@ -534,6 +621,7 @@ export function createHostServer(
             result = await engine.withIdleProject(project.id, () =>
               createHostBranch(cwd, params.branch),
             );
+            branchCache.invalidate(cwd);
             break;
           }
           case "git.worktrees": {
@@ -548,7 +636,7 @@ export function createHostServer(
               String(params.projectId ?? ""),
             );
             const cwd = await resolveHostWorktreeAsync(project.cwd, params.cwd);
-            result = await engine.withIdleProject(project.id, () =>
+            const created = await engine.withIdleProject(project.id, () =>
               createHostWorktree(
                 project.cwd,
                 params.branch,
@@ -557,7 +645,9 @@ export function createHostServer(
                 cwd,
               ),
             );
+            result = created;
             workspace.invalidateRoots();
+            branchCache.invalidate(created.path);
             break;
           }
           case "files.read": {
@@ -591,6 +681,18 @@ export function createHostServer(
           }
           case "workspace.run":
             result = (await workspace.run(params.command, params.args)) ?? null;
+            if (
+              (params.command === "git_checkout" ||
+                params.command === "git_create_branch") &&
+              params.args &&
+              typeof params.args === "object" &&
+              !Array.isArray(params.args) &&
+              typeof (params.args as Record<string, unknown>).cwd === "string"
+            ) {
+              branchCache.invalidate(
+                (params.args as Record<string, unknown>).cwd as string,
+              );
+            }
             break;
           case "files.search": {
             const project = engine.store.project(

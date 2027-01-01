@@ -500,11 +500,20 @@ fn bench_git_status_diff_load() -> Result<BenchmarkStats, String> {
             ));
         }
         let status_map = git_status::status_maps(&index, &repo_str);
+        let requests: Vec<scm::FileDiffRequest<'_>> = index
+            .files
+            .iter()
+            .map(|file| scm::FileDiffRequest {
+                relative: file.relative.as_str(),
+                staged: file.staged && !file.unstaged,
+                untracked: file.status == "untracked",
+            })
+            .collect();
+        let loaded_diffs = scm::file_diffs_batch(repo, &requests)?;
         let mut total_blocks = 0usize;
         let mut total_lines = 0usize;
-        for file in &index.files {
-            let staged_only = file.staged && !file.unstaged;
-            let loaded = scm::file_diff(repo, &file.relative, staged_only)?;
+        for loaded in loaded_diffs {
+            let loaded = loaded?;
             let unified =
                 diff::build_unified_file(&loaded.original, &loaded.current, diff::CONTEXT_DEFAULT);
             total_blocks += unified.blocks.len();

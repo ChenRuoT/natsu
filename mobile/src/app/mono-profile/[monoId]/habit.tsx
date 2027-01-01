@@ -6,6 +6,7 @@ import { Markdown } from "@/features/sessions/Markdown";
 import { SettingsPage } from "@/features/settings/SettingsUI";
 import { useMonoProfile } from "@/features/workspace/monoProfile";
 import { useT, type TFunction } from "@/i18n/i18n";
+import { SectionHeading } from "@/ui/SectionHeading";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 // A habit, pushed inside a Mono's profile as the desktop opens it beside the
@@ -47,12 +48,12 @@ export default function HabitScreen() {
           </View>
           {habit.lastError ? <Text style={styles.error}>{habit.lastError}</Text> : null}
 
-          <Text style={styles.heading}>{t("app.monoProfileHabit.instructions")}</Text>
+          <SectionHeading style={styles.heading}>{t("app.monoProfileHabit.instructions")}</SectionHeading>
           <View style={[styles.card, styles.padded]}>
             <Markdown text={habit.instructions} />
           </View>
 
-          <Text style={styles.heading}>{t("app.monoProfileHabit.recentRuns")}</Text>
+          <SectionHeading style={styles.heading}>{t("app.monoProfileHabit.recentRuns")}</SectionHeading>
           <View style={styles.card}>
             {habit.runs.length ? (
               habit.runs.map((run, index) => (

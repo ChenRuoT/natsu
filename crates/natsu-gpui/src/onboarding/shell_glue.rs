@@ -10,6 +10,7 @@ use crate::onboarding::{Onboarding, OnboardingEvent};
 pub(super) struct State {
     pub(super) view: Entity<Onboarding>,
     _events: Subscription,
+    _step_watch: Subscription,
 }
 
 impl Shell {
@@ -59,10 +60,19 @@ impl Shell {
             }
             OnboardingEvent::Done(paths) => this.finish_onboarding(paths.clone(), window, cx),
         });
+        let mut step_was = view.read(cx).step;
+        let step_watch = cx.observe(&view, move |_, view, cx| {
+            let step = view.read(cx).step;
+            if step != step_was {
+                step_was = step;
+                cx.notify();
+            }
+        });
         window.focus(&view.focus_handle(cx), cx);
         self.onboarding = Some(State {
             view,
             _events: events,
+            _step_watch: step_watch,
         });
         cx.notify();
     }
@@ -137,8 +147,6 @@ impl Shell {
         let root = div()
             .id("natsu-first-launch")
             .relative()
-            .role(Role::Application)
-            .aria_label("Natsu")
             .size_full()
             .bg(shell_fill())
             .text_color(content(1.))

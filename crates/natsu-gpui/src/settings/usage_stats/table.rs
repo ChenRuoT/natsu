@@ -60,7 +60,13 @@ impl UsageStats {
         }
         let emphasis = self.emphasis().map(str::to_owned);
         let tokens = total.tokens();
+        let col_count = if narrow { 6 } else { 7 };
+        let cost_col = col_count;
+        let row_count = ranked.len() + 1;
         let header = div()
+            .id("usage-model-header")
+            .role(Role::Row)
+            .aria_row_index(1)
             .flex()
             .items_center()
             .pl_2()
@@ -69,15 +75,47 @@ impl UsageStats {
             .pb_2()
             .text_size(px(11.))
             .text_color(content(0.45))
-            .child(heading(tr("Model"), None, true))
-            .child(heading(tr("Turns"), Some(NUMBER), false))
-            .child(heading(tr("Input"), Some(NUMBER), false))
-            .child(heading(tr("Output"), Some(NUMBER), false))
-            .child(heading(tr("Token share"), Some(SHARE), true))
+            .child(heading("usage-col-model", 1, tr("Model"), None, true))
+            .child(heading(
+                "usage-col-turns",
+                2,
+                tr("Turns"),
+                Some(NUMBER),
+                false,
+            ))
+            .child(heading(
+                "usage-col-input",
+                3,
+                tr("Input"),
+                Some(NUMBER),
+                false,
+            ))
+            .child(heading(
+                "usage-col-output",
+                4,
+                tr("Output"),
+                Some(NUMBER),
+                false,
+            ))
+            .child(heading(
+                "usage-col-share",
+                5,
+                tr("Token share"),
+                Some(SHARE),
+                true,
+            ))
             .when(!narrow, |d| {
-                d.child(heading(tr("tokens/s"), Some(SPEED), false))
+                d.child(heading(
+                    "usage-col-speed",
+                    6,
+                    tr("tokens/s"),
+                    Some(SPEED),
+                    false,
+                ))
             })
             .child(heading(
+                "usage-col-cost",
+                cost_col,
                 if actual {
                     tr("Actual cost")
                 } else {
@@ -91,6 +129,7 @@ impl UsageStats {
             .enumerate()
             .map(|(index, usage)| {
                 let key = usage.key.clone();
+                let button_key = key.clone();
                 let m = usage.totals;
                 let share = if tokens > 0. {
                     100. * m.tokens() / tokens
@@ -99,9 +138,11 @@ impl UsageStats {
                 };
                 let pace = self.figures.efficiency.iter().find(|e| e.key == usage.key);
                 let selected = emphasis.as_deref() == Some(usage.key.as_str());
-                let number = |column: &str, text: String, tip: Option<String>| {
+                let number = |column: &str, col: usize, text: String, tip: Option<String>| {
                     div()
                         .id(SharedString::from(format!("usage-cell-{index}-{column}")))
+                        .role(Role::Cell)
+                        .aria_column_index(col)
                         .w(px(NUMBER))
                         .flex_shrink_0()
                         .px_2()
@@ -122,13 +163,8 @@ impl UsageStats {
                 div()
                     .id(SharedString::from(format!("usage-model-{index}")))
                     .debug_selector(move || format!("usage-model-{index}"))
-                    .role(Role::Button)
-                    .aria_label(model_name.clone())
-                    .aria_toggled(if selected {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
+                    .role(Role::Row)
+                    .aria_row_index(index + 2)
                     .tip(format!(
                         "{} · {}",
                         model_name,
@@ -152,62 +188,86 @@ impl UsageStats {
                     })
                     .child(
                         div()
+                            .id(SharedString::from(format!("usage-cell-{index}-model")))
+                            .role(Role::Cell)
+                            .aria_column_index(1)
                             .flex_1()
                             .min_w_0()
                             .px_2()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .when(self.chart == ChartMode::ByModel, |d| {
-                                d.child(
-                                    div()
-                                        .w(px(10.))
-                                        .h(px(3.))
-                                        .flex_shrink_0()
-                                        .rounded_full()
-                                        .bg(self.model_color(&usage.key)),
-                                )
-                            })
-                            .child(provider_icon(&usage.provider, 16.))
                             .child(
                                 div()
+                                    .id(SharedString::from(format!("usage-model-toggle-{index}")))
+                                    .role(Role::Button)
+                                    .aria_label(model_name.clone())
+                                    .aria_toggled(if selected {
+                                        gpui::Toggled::True
+                                    } else {
+                                        gpui::Toggled::False
+                                    })
                                     .min_w_0()
                                     .flex()
-                                    .flex_col()
+                                    .items_center()
+                                    .gap_2()
+                                    .when(self.chart == ChartMode::ByModel, |d| {
+                                        d.child(
+                                            div()
+                                                .w(px(10.))
+                                                .h(px(3.))
+                                                .flex_shrink_0()
+                                                .rounded_full()
+                                                .bg(self.model_color(&usage.key)),
+                                        )
+                                    })
+                                    .child(provider_icon(&usage.provider, 16.))
                                     .child(
                                         div()
-                                            .truncate()
-                                            .text_size(px(12.))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(content(1.))
-                                            .child(model_name),
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .child(
+                                                div()
+                                                    .truncate()
+                                                    .text_size(px(12.))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .text_color(content(1.))
+                                                    .child(model_name),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.))
+                                                    .text_color(content(0.5))
+                                                    .child(provider_title(&usage.provider)),
+                                            ),
                                     )
-                                    .child(
-                                        div()
-                                            .text_size(px(11.))
-                                            .text_color(content(0.5))
-                                            .child(provider_title(&usage.provider)),
-                                    ),
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.toggle_model(&button_key, cx);
+                                    })),
                             ),
                     )
                     .child(if m.turns > 0 {
-                        number("turns", m.turns.to_string(), None)
+                        number("turns", 2, m.turns.to_string(), None)
                     } else {
                         let tip = tr("Used only by subagents").to_owned();
-                        number("turns", "—".into(), Some(tip))
+                        number("turns", 2, "—".into(), Some(tip))
                     })
                     .child(number(
                         "input",
+                        3,
                         format.compact(m.input),
                         Some(format.number(m.input.round())),
                     ))
                     .child(number(
                         "output",
+                        4,
                         format.compact(m.output),
                         Some(format.number(m.output.round())),
                     ))
                     .child(
                         div()
+                            .id(SharedString::from(format!("usage-cell-{index}-share")))
+                            .role(Role::Cell)
+                            .aria_column_index(5)
                             .w(px(SHARE))
                             .flex_shrink_0()
                             .px_2()
@@ -245,6 +305,9 @@ impl UsageStats {
                     .when(!narrow, |d| {
                         d.child(
                             div()
+                                .id(SharedString::from(format!("usage-cell-{index}-speed")))
+                                .role(Role::Cell)
+                                .aria_column_index(6)
                                 .w(px(SPEED))
                                 .flex_shrink_0()
                                 .px_2()
@@ -260,6 +323,9 @@ impl UsageStats {
                     })
                     .child(
                         div()
+                            .id(SharedString::from(format!("usage-cell-{index}-cost")))
+                            .role(Role::Cell)
+                            .aria_column_index(cost_col)
                             .w(px(COST))
                             .flex_shrink_0()
                             .px_2()
@@ -278,10 +344,17 @@ impl UsageStats {
                     .into_any_element()
             })
             .collect();
-        let table = div()
-            .id("usage-model-table")
-            .overflow_x_scroll()
-            .child(div().min_w(px(540.)).child(header).children(rows));
+        let table = div().id("usage-model-table").overflow_x_scroll().child(
+            div()
+                .id("usage-model-table-grid")
+                .role(Role::Table)
+                .aria_label(tr("Model usage"))
+                .aria_row_count(row_count)
+                .aria_column_count(col_count)
+                .min_w(px(540.))
+                .child(header)
+                .children(rows),
+        );
         let rates = self.rate_editor(cx);
         section(
             "usage-model-usage",

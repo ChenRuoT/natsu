@@ -96,4 +96,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("{model} is faster and leaner: {speed}× the speed at {expense}× the expense.", "{model} 更快也更省：速度是此模型的 {speed} 倍，开销是 {expense} 倍。"),
     ("Models left out for lack of timed turns: {count}", "因缺少耗时记录未纳入的模型：{count} 个"),
     ("Models left out for lack of a cost or timed turns: {count}", "因缺少费用或耗时记录未纳入的模型：{count} 个"),
+    ("Total {value}", "总计 {value}"),
+    ("Peak {value} ({time})", "峰值 {value}（{time}）"),
+    ("Latest {value}", "最新 {value}"),
 ];

@@ -3,14 +3,17 @@ import { useLocalSearchParams } from "expo-router";
 import { Fragment } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { ACCESS_MODES, accessMode } from "@/features/models/access";
+import { useConnection } from "@/features/connection/ConnectionProvider";
+import { ACCESS_MODES } from "@/features/models/access";
 import type { RuntimeMode } from "@/features/models/types";
 import { useDefaultModels } from "@/features/settings/defaultModel";
 import { SettingsPage } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
+import { SectionHeading } from "@/ui/SectionHeading";
 import { themedStyles, useColors } from "@/ui/theme";
 
 // Permissions, after the desktop's access picker: the mode new sessions from
@@ -21,12 +24,12 @@ export default function PermissionsScreen() {
   const t = useT();
   const { projectId } = useLocalSearchParams<{ projectId?: string }>();
   const { projects } = useWorkspace();
-  const project = projectForRoute(projects, projectId) ?? projects[0];
+  const { connected, pairing } = useConnection();
+  const project = connected && projectId ? projectForRoute(projects, projectId) : undefined;
   const { defaults, setRuntimeMode } = useDefaultModels();
   const chosen = defaults.runtimeMode;
-  const desktopMode = project?.defaultRuntimeMode
-    ? t(accessMode(project.defaultRuntimeMode).labelKey)
-    : undefined;
+  // A missing or newer mode is not evidence that the project is supervised.
+  const desktopMode = ACCESS_MODES.find(mode => mode.id === project?.defaultRuntimeMode);
   const pick = (mode: RuntimeMode | null) => {
     if (mode === chosen) return;
     void Haptics.selectionAsync();
@@ -35,7 +38,11 @@ export default function PermissionsScreen() {
 
   return (
     <SettingsPage>
-      <Text style={styles.heading}>{t("app.settingsPermissions.heading")}</Text>
+      <PreferenceStatus />
+      {pairing ? <Text style={styles.note}>
+        {t("app.settingsIndex.defaultsScope", { computer: pairing.desktop.name })}
+      </Text> : null}
+      <SectionHeading style={styles.heading}>{t("app.settingsPermissions.heading")}</SectionHeading>
       <View style={styles.list}>
         {ACCESS_MODES.map((mode, index) => {
           const selected = mode.id === chosen;
@@ -71,13 +78,14 @@ export default function PermissionsScreen() {
         })}
       </View>
 
-      <Text style={styles.note}>
-        {chosen
-          ? t("app.settingsPermissions.chosenNote")
-          : desktopMode
-            ? t("app.settingsPermissions.desktopNoteWithMode", { mode: desktopMode })
+      {!chosen ? (
+        <Text style={styles.note} accessibilityLiveRegion="polite">
+          {project && desktopMode
+            ? t("app.settingsPermissions.desktopNoteWithMode", { project: project.name, mode: t(desktopMode.labelKey) })
             : t("app.settingsPermissions.desktopNote")}
-      </Text>
+        </Text>
+      ) : null}
+      <Text style={styles.note}>{t("app.settingsPermissions.chosenNote")}</Text>
 
       {/* Only once a mode is picked: until then the desktop's is in use. */}
       {chosen ? (

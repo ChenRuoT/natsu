@@ -19,6 +19,14 @@ name: Natsu release (GPUI)
 on:
   workflow_dispatch:
     inputs:
+      release_mode:
+        description: Release mode — dry_run builds artifacts on any branch without external writes; draft_only uploads to a GitHub draft without publishing or updating R2; publish publishes the release and R2 feed.
+        type: choice
+        default: draft_only
+        options:
+          - draft_only
+          - dry_run
+          - publish
       mark_latest:
         description: Mark a final (non-prerelease) version as the repository's latest release. Leave off until the cutover.
         type: boolean
@@ -28,7 +36,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: natsu-native-release
+  group: ${{ inputs.release_mode == 'dry_run' && format('natsu-native-release-dry-run-{0}', github.ref) || 'natsu-native-release' }}
   cancel-in-progress: false
 
 env:
@@ -46,6 +54,7 @@ jobs:
     outputs:
       version: ${{ steps.check.outputs.version }}
       feed_enabled: ${{ steps.check.outputs.feed_enabled }}
+      release_mode: ${{ steps.check.outputs.release_mode }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -57,6 +66,7 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NATSU_RELEASE_MODE: ${{ inputs.release_mode }}
           # Only whether each secret is set, never its value.
           HAS_NATSU_UPDATER_PRIVATE_KEY: ${{ secrets.NATSU_UPDATER_PRIVATE_KEY != '' }}
           HAS_NATSU_UPDATER_PUBKEY: ${{ secrets.NATSU_UPDATER_PUBKEY != '' }}
@@ -327,6 +337,7 @@ jobs:
   publish:
     name: Publish Natsu and its update feed
     needs: [preflight, build, rpm, host-packages]
+    if: needs.preflight.outputs.release_mode != 'dry_run'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -365,6 +376,15 @@ jobs:
             echo "FEED=false" >> "$GITHUB_ENV"
             node --input-type=module -e 'import { readFileSync, readdirSync, writeFileSync } from "node:fs"; const files = []; for (const name of readdirSync("native-dist").filter((n) => /^artifacts-.*\.json$/.test(n))) for (const r of JSON.parse(readFileSync("native-dist/" + name, "utf8"))) if (!r.filename.endsWith(".app.tar.gz")) files.push(r.filename); writeFileSync("native-dist/release-files.json", JSON.stringify(files));'
           fi
+      - name: Resolve and validate release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | \
+            jq -s '[.[][] | select(.tag_name == env.GITHUB_REF_NAME) | {draft, body}]' \
+            > "$RUNNER_TEMP/tag-releases.json"
+          node scripts/native-release.mjs --resolve-notes "$RUNNER_TEMP/release-notes.md" --releases-json "$RUNNER_TEMP/tag-releases.json"
       - uses: ./.github/actions/setup-rust
         if: env.FEED == 'true'
       - uses: Swatinem/rust-cache@v2
@@ -430,6 +450,7 @@ jobs:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
           R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
           MARK_LATEST: ${{ inputs.mark_latest }}
+          RELEASE_MODE: ${{ needs.preflight.outputs.release_mode }}
         run: |
           set -euo pipefail
           ENDPOINT="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
@@ -446,16 +467,20 @@ jobs:
               echo "::error::A release for $GITHUB_REF_NAME exists but could not be read. Re-run this job."
               exit 1
             fi
-            gh release create "$GITHUB_REF_NAME" --draft --prerelease="$PRERELEASE" --latest=false --target "$GITHUB_SHA" --title "Natsu ${NATSU_NATIVE_VERSION}" --notes-file docs/native/preview-release-notes.md
+            gh release create "$GITHUB_REF_NAME" --draft --prerelease="$PRERELEASE" --latest=false --target "$GITHUB_SHA" --title "Natsu ${NATSU_NATIVE_VERSION}" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
           IS_DRAFT=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)
           if [ "$IS_DRAFT" != true ]; then
             echo 'Published releases are immutable. Use a new tag.' >&2
             exit 1
           fi
+          CURRENT_BODY=$(gh release view "$GITHUB_REF_NAME" --json body --jq .body)
+          if [ -z "$(printf '%s' "$CURRENT_BODY" | tr -d '[:space:]')" ]; then
+            gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
           FILES=()
           while IFS= read -r file; do
-            if [ "$FEED" = true ]; then
+            if [ "$RELEASE_MODE" = publish ] && [ "$FEED" = true ]; then
               aws s3 cp "native-dist/$file" "s3://${R2_BUCKET_NAME}/stable/${NATSU_NATIVE_VERSION}/$file" --cache-control 'public,max-age=31536000,immutable' --endpoint-url "$ENDPOINT"
             fi
             FILES+=("native-dist/$file")
@@ -464,7 +489,11 @@ jobs:
           # Host archives go only to the GitHub release, where SSH setup downloads them.
           for file in host-packages/*; do FILES+=("$file"); done
           gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber
-          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease="$PRERELEASE" --latest="$LATEST"
-          # This is the only mutable feed written by the release job.
-          # Publish after every platform asset and the GitHub release exist.
-          if [ "$FEED" = true ]; then aws s3 cp native-dist/latest.json "s3://${R2_BUCKET_NAME}/stable/latest.json" --content-type application/json --cache-control 'no-store,max-age=0,must-revalidate' --endpoint-url "$ENDPOINT"; fi
+          if [ "$RELEASE_MODE" = publish ]; then
+            gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease="$PRERELEASE" --latest="$LATEST"
+            # This is the only mutable feed written by the release job.
+            # Publish after every platform asset and the GitHub release exist.
+            if [ "$FEED" = true ]; then aws s3 cp native-dist/latest.json "s3://${R2_BUCKET_NAME}/stable/latest.json" --content-type application/json --cache-control 'no-store,max-age=0,must-revalidate' --endpoint-url "$ENDPOINT"; fi
+          else
+            echo "::notice::Draft-only mode; leaving release $GITHUB_REF_NAME as a draft and skipping R2 feed updates."
+          fi

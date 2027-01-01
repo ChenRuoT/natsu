@@ -129,6 +129,12 @@ pub(crate) const BINDINGS: &[Binding] = &[
         fixed: false,
     },
     Binding {
+        command: "Tab: Reopen Closed",
+        keys: "⌘⇧T",
+        when: "Always",
+        fixed: false,
+    },
+    Binding {
         command: "Tab: Close Others",
         keys: "⌘⌥T",
         when: "Always",
@@ -306,6 +312,22 @@ pub(crate) const BINDINGS: &[Binding] = &[
         command: "Terminal: Toggle Dock",
         keys: "⌘J",
         when: "Always",
+        fixed: false,
+    },
+    Binding {
+        command: "Terminal: Move Focus Out",
+        keys: "⌃⇧F6",
+        when: "Terminal focused",
+        fixed: false,
+    },
+    Binding {
+        command: "Editor: Toggle Tab Moves Focus",
+        keys: if cfg!(target_os = "macos") {
+            "⌃⇧M"
+        } else {
+            "⌃M"
+        },
+        when: "Code editor focused",
         fixed: false,
     },
     Binding {

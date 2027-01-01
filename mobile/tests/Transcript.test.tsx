@@ -6,13 +6,19 @@ import { Transcript } from "@/features/sessions/Transcript";
 import type { Turn } from "@/features/workspace/types";
 
 const scrollToEnd = vi.hoisted(() => vi.fn());
+const jump = vi.hoisted(() => ({ visible: { set: vi.fn() }, setTarget: vi.fn() }));
 const native = vi.hoisted(() => ({
+  replyY:300,
+  cover: { lift: 0, measuring: false },
   scrollTo: vi.fn(), dismissKeyboard: vi.fn(), top: 156, bottom: 106,
-  focused: true, pushedIn: true,
+  focused: true, pushedIn: true, pushStarted: true, OS: "ios", growth: 0, mono: false,
 }));
 type ListProps = {
   data: Turn[];
-  renderItem: (row: { item: Turn }) => ReactNode;
+  renderItem: (row: { item: Turn; index: number }) => ReactNode;
+  onStartReached: () => void;
+  onScrollBeginDrag: () => void;
+  onScroll: (event: { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }) => void;
   onLayout: (event: { nativeEvent: { layout: { height: number } } }) => void;
   onContentSizeChange: (width: number, height: number) => void;
   contentContainerStyle: { paddingTop?: number; paddingBottom?: number }[];
@@ -33,7 +39,7 @@ vi.mock("react-native", async () => {
   }) => {
     useLayoutEffect(() => {
       // The row's turn, under whatever providers wrap it.
-      let node = children as ReactElement<{ turn?: Turn; children?: ReactNode }> | undefined;
+      let node = (Array.isArray(children) ? children.at(-1) : children) as ReactElement<{ turn?: Turn; children?: ReactNode }> | undefined;
       while (node?.props && !node.props.turn)
         node = node.props.children as typeof node;
       const turn = node?.props?.turn;
@@ -47,11 +53,16 @@ vi.mock("react-native", async () => {
     useLayoutEffect(() => {
       props.onLayout({ nativeEvent: { layout: { height: 800 } } });
     }, [props.onLayout]);
-    return <div>{props.data.map((item) => <div key={item.id}>{props.renderItem({ item })}</div>)}</div>;
+    return <div>{props.data.map((item, index) => <div key={item.id}>{props.renderItem({ item, index })}</div>)}</div>;
   });
   return {
     View,
     FlatList,
+    Text: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+    Pressable: ({ children, onPress, disabled, accessibilityLabel }: {
+      children: ReactNode; onPress: () => void; disabled: boolean; accessibilityLabel: string;
+    }) => <button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>,
+    Platform: native,
     ActivityIndicator: () => null,
     Keyboard: { dismiss: native.dismissKeyboard },
     StyleSheet: { create: (styles: unknown) => styles },
@@ -62,9 +73,14 @@ vi.mock("react-native-worklets", () => ({
   scheduleOnRN: (fn: (...args: unknown[]) => void, ...args: unknown[]) => fn(...args),
 }));
 vi.mock("react-native-reanimated", async () => {
-  const { useState } = await import("react");
+  const { useState, useImperativeHandle } = await import("react");
   return {
-    default: { View: ({ children }: { children?: ReactNode }) => <div>{children}</div> },
+    default: { View: ({ children, ref }: { children?: ReactNode; ref?: React.Ref<unknown> }) => {
+      useImperativeHandle(ref, () => ({
+        measureInWindow: (cb:(x:number,y:number,width:number,height:number)=>void) => cb(0,0,400,800),
+      }));
+      return <div>{children}</div>;
+    } },
     Easing: { out: () => {}, cubic: () => {}, bezier: () => () => 0 },
     useAnimatedReaction: () => {},
   useAnimatedStyle: () => ({}),
@@ -77,13 +93,13 @@ vi.mock("react-native-reanimated", async () => {
   };
 });
 vi.mock("@/features/sessions/SessionScreen", () => ({
-  useSessionLayout: () => ({ top: native.top, bottom: native.bottom }),
-  useJumpToEnd: () => null,
+  useSessionLayout: () => ({ top: native.top, bottom: native.bottom, composerGrowth: native.growth, keyboardCover: native.cover }),
+  useJumpToEnd: () => jump,
 }));
 vi.mock("expo-router", () => ({ useIsFocused: () => native.focused }));
 vi.mock("expo-sqlite/kv-store", () => ({ default: { getItemSync: () => null } }));
 vi.mock("@/ui/usePushedIn", () => ({
-  usePushStarted: () => true,
+  usePushStarted: (pushed: boolean) => !pushed || native.pushStarted,
   usePushedIn: () => native.pushedIn,
 }));
 vi.mock("@/features/sessions/ChatScrollView", () => ({ ChatScrollView: () => null }));
@@ -93,10 +109,16 @@ vi.mock("@/features/sessions/SessionErrorSheet", () => ({
   }) => isPresented ? <button data-sheet onClick={onDismiss}>{message}</button> : null,
 }));
 vi.mock("@/features/sessions/TranscriptTurn", () => ({
-  TranscriptOpened: ({ children }: { children?: ReactNode }) => children,
-  TranscriptTurn: ({ turn, onError }: {
+  TranscriptOpened: ({ children, value }: { children?: ReactNode; value: boolean }) =>
+    <div data-animate={value}>{children}</div>,
+  TranscriptTurn: ({ turn, onError, readTarget }: {
+    readTarget?: { ref: { current: unknown } };
     turn: Turn; onError: (item: Turn["items"][number]) => void;
-  }) => <span>{turn.id}{turn.items.map((item) =>
+  }) => <span ref={node => {
+    if (readTarget) readTarget.ref.current = node && {
+      measureInWindow:(cb:(x:number,y:number,width:number,height:number)=>void) => cb(0,native.replyY,400,70),
+    };
+  }}>{turn.id}{turn.items.map((item) =>
     item.type === "notice" && item.error
       ? <button key={item.id} data-notice={item.id} onClick={() => onError(item)}>View details</button>
       : null,
@@ -117,8 +139,10 @@ describe("transcript anchoring", () => {
   let frames: Map<number, FrameRequestCallback>;
   let frameId: number;
   let mounted = false;
-  const render = (turns: Turn[], busy = false) => {
-    act(() => root.render(<Transcript turns={turns} busy={busy} />));
+  const render = (turns: Turn[], busy = false, onTailVisible?: (turns: Turn[]) => void, older?: () => Promise<void>, cached = false,
+    read?: {id:string; confirm:()=>void}) => {
+    const agent = native.mono ? { name: "Worker", mascot: "cat", color: "blue" } : undefined;
+    act(() => root.render(<Transcript agent={agent} read={read} hasOlder={cached ? "cached" : !!older} loadOlder={older} turns={turns} busy={busy} onTailVisible={onTailVisible} />));
     if (mounted) return;
     mounted = true;
     // The turns are drawn a frame after the list mounts.
@@ -156,10 +180,15 @@ describe("transcript anchoring", () => {
     scrollToEnd.mockClear();
     native.scrollTo.mockClear();
     native.dismissKeyboard.mockClear();
+    native.OS = "ios";
+    native.growth = 0;
+    native.cover = { lift: 0, measuring: false };
+    native.mono = false;
     native.top = 156;
     native.bottom = 106;
     native.focused = true;
     native.pushedIn = true;
+    native.pushStarted = true;
     vi.stubGlobal("__DEV__", false);
     vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
       frames.set(++frameId, callback);
@@ -172,6 +201,321 @@ describe("transcript anchoring", () => {
   afterEach(() => {
     act(() => root.unmount());
     vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it.each(["gpui","host"])("requires the actual %s reply to finish layout above the composer", source => {
+    native.OS = "android";
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const read = { id:"confirmed", confirm:vi.fn() };
+    const show = (token:string, y:number, streaming=false) => {
+      native.replyY = y;
+      const item = {type:"text" as const, id:source === "host" ? token : "r1", text:"Same", streaming,
+        replyId:source === "host" ? undefined : token };
+      render([{id:"t1",items:[{type:"user",id:"u",text:"Q"},item]}],false,undefined,undefined,false,read);
+      flushFrames();
+      act(() => vi.advanceTimersByTime(350));
+    };
+    show("old",300);
+    show("confirmed",300,true);
+    show("confirmed",50);
+    show("confirmed",740);
+    native.cover = { lift: 0, measuring: true };
+    show("confirmed",300);
+    native.cover = { lift: 320, measuring: false };
+    show("confirmed",450);
+    expect(read.confirm).not.toHaveBeenCalled();
+    native.cover = { lift: 0, measuring: false };
+    show("confirmed",300);
+    expect(read.confirm).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["android", true, 80], ["android", false, 80], ["ios", true, 0], ["ios", false, 0],
+  ] as const)("reserves composer growth once on %s with Mono=%s", (os, mono, growth) => {
+    native.OS = os;
+    native.mono = mono;
+    const turns = [userTurn("question", "Read this")];
+    render(turns);
+    flushFrames();
+    native.growth = 80;
+    render(turns);
+    flushFrames();
+    expect(listProps.contentContainerStyle.at(-1)?.paddingBottom).toBe(native.bottom + growth);
+    expect(Object.hasOwn(listProps.renderScrollComponent(listProps).props, "extraContentPadding"))
+      .toBe(growth > 0);
+    native.growth = 0;
+    render(turns);
+    flushFrames();
+    expect(listProps.contentContainerStyle.at(-1)?.paddingBottom).toBe(native.bottom);
+  });
+
+  it.each([[400, 1], [120, 0]] as const)(
+    "follows Android composer growth only for a reader at the tail (offset %i)",
+    (y, follows) => {
+      native.OS = "android";
+      const turns = [userTurn("first", "First"), userTurn("latest", "Latest")];
+      render(turns);
+      flushFrames();
+      act(() => listProps.onScroll({ nativeEvent: {
+        contentOffset: { y }, contentSize: { height: 1_200 }, layoutMeasurement: { height: 800 },
+      } }));
+      scrollToEnd.mockClear();
+      native.growth = 100;
+      render(turns);
+      flushFrames();
+      expect(scrollToEnd).toHaveBeenCalledTimes(follows);
+      native.growth = 0;
+      render(turns);
+      flushFrames();
+      expect(scrollToEnd).toHaveBeenCalledTimes(follows);
+    },
+  );
+
+  it.each(["tail", "history", "drag"])("reconciles an interrupted IME only for the Android tail (%s)", mode => {
+    native.OS = "android";
+    const turns = [userTurn("first", "First"), userTurn("latest", "Latest")];
+    render(turns);
+    flushFrames();
+    act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y: mode === "history" ? 120 : 400 }, contentSize: { height: 1200 }, layoutMeasurement: { height: 800 },
+    } }));
+    scrollToEnd.mockClear();
+    native.cover = { lift: 0, measuring: true };
+    render(turns);
+    flushFrames();
+    expect(scrollToEnd).not.toHaveBeenCalled();
+    if (mode === "drag") act(() => listProps.onScrollBeginDrag());
+    native.cover = { lift: 292, measuring: false };
+    render(turns);
+    flushFrames();
+    // The controller owns keyboard padding. No second inset is added.
+    expect(listProps.contentContainerStyle.at(-1)?.paddingBottom).toBe(native.bottom);
+    expect(scrollToEnd).toHaveBeenCalledTimes(mode === "tail" ? 1 : 0);
+  });
+
+  it("retains the end on dismissal even if Android briefly scrolls above it", () => {
+    native.OS = "android";
+    const turns = [userTurn("first", "First"), userTurn("latest", "Latest")];
+    native.cover = { lift: 292, measuring: false };
+    render(turns);
+    flushFrames();
+    const moved = (y: number) => act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y }, contentSize: { height: 1_200 }, layoutMeasurement: { height: 800 },
+    } }));
+    moved(692);
+    scrollToEnd.mockClear();
+    native.cover = { lift: 292, measuring: true };
+    render(turns);
+    moved(301);
+    native.cover = { lift: 0, measuring: false };
+    render(turns);
+    flushFrames();
+    expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: false });
+    // Android can coalesce the last movement and not report another scroll
+    // before focus returns to this field. A second show must still follow.
+    native.cover = { lift: 0, measuring: true };
+    render(turns);
+    native.cover = { lift: 292, measuring: false };
+    render(turns);
+    flushFrames();
+    expect(scrollToEnd).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["android", "ios"])("handles a late navigation event for a pushed %s chat", (os) => {
+    native.OS = os;
+    native.pushStarted = false;
+    const turns = [userTurn("cached", "Cached")];
+    const show = () => act(() => root.render(<Transcript turns={turns} pushed />));
+    show();
+    expect(listProps.data).toHaveLength(0);
+    flushQueuedFrames();
+    if (os === "android") expect(listProps.data).toBe(turns);
+    else expect(listProps.data).toHaveLength(0);
+    native.pushStarted = true;
+    show();
+    flushQueuedFrames();
+    expect(listProps.data).toBe(turns);
+  });
+
+  it("offers a jump when a streaming Android answer grows without a scroll event", () => {
+    native.OS = "android";
+    render([userTurn("question", "Read this")], true);
+    flushFrames();
+    jump.visible.set.mockClear();
+    scrollToEnd.mockClear();
+    act(() => listProps.onContentSizeChange(400, 1_600));
+    expect(jump.visible.set).toHaveBeenLastCalledWith(1);
+    expect(scrollToEnd).not.toHaveBeenCalled();
+    // Back to the measured one-row height, with the prompt's blank inset.
+    commitNativeLayout();
+    expect(jump.visible.set).toHaveBeenLastCalledWith(0);
+  });
+
+  it("keeps following after a deliberate Android jump until the reader drags", () => {
+    native.OS = "android";
+    render([userTurn("question", "Read this")], true);
+    flushFrames();
+    const jumpNow = jump.setTarget.mock.calls.at(-1)![0];
+    scrollToEnd.mockClear();
+    act(() => jumpNow());
+    expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: true });
+    act(() => listProps.onContentSizeChange(400, 1_800));
+    act(() => listProps.onContentSizeChange(400, 1_850));
+    expect(scrollToEnd).toHaveBeenCalledTimes(1);
+    flushQueuedFrames();
+    expect(scrollToEnd).toHaveBeenLastCalledWith({ animated: false });
+    act(() => listProps.onContentSizeChange(400, 1_900));
+    act(() => listProps.onScrollBeginDrag());
+    flushQueuedFrames();
+    act(() => listProps.onContentSizeChange(400, 2_000));
+    flushQueuedFrames();
+    expect(scrollToEnd).toHaveBeenCalledTimes(2);
+    expect(jump.visible.set).toHaveBeenLastCalledWith(1);
+  });
+
+  it("does not fade in prepended Android history as a new reply", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    native.OS = "android";
+    const latest = userTurn("now", "Now");
+    render([latest]);
+    flushFrames();
+    act(() => vi.advanceTimersByTime(1));
+    render([userTurn("then", "Then"), latest]);
+    expect(container.querySelector('[data-animate="false"]')?.textContent).toBe("then");
+    expect(container.querySelector('[data-animate="true"]')?.textContent).toBe("now");
+  });
+
+  it("keeps the same Android paging row but waits for the desktop before accepting taps or drags", async () => {
+    native.OS = "android";
+    const read = vi.fn().mockResolvedValue(undefined);
+    const turns = [userTurn("one", "hello")];
+    render(turns, false, undefined, read, true);
+    flushFrames();
+    const older = container.querySelector("button")!;
+    expect(older.disabled).toBe(true);
+    act(() => { older.click(); listProps.onScrollBeginDrag(); listProps.onStartReached(); });
+    expect(read).not.toHaveBeenCalled();
+    render(turns, false, undefined, read);
+    expect(container.querySelector("button")).toBe(older);
+    expect(older.disabled).toBe(false);
+    act(() => listProps.onStartReached());
+    expect(read).not.toHaveBeenCalled();
+    await act(async () => older.click());
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("can page a short Android transcript and retry without requiring a scroll event", async () => {
+    native.OS = "android";
+    const read = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
+    const turns = [userTurn("one", "hello")];
+    render(turns, true, undefined, read);
+    flushFrames();
+    const older = () => container.querySelector("button")!;
+    expect(older().textContent).toBe("Load earlier messages");
+    expect(older().disabled).toBe(false);
+    act(() => listProps.onStartReached());
+    expect(read).not.toHaveBeenCalled();
+    await act(async () => { older().click(); older().click(); });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(older().textContent).toBe("Retry loading earlier messages");
+    await act(async () => { older().click(); });
+    expect(read).toHaveBeenCalledTimes(2);
+    render([userTurn("zero", "earlier"), ...turns]);
+    flushFrames();
+    expect(older()).toBeNull();
+  });
+
+  it("requests at most one automatic older page per Android drag and none while covered", async () => {
+    native.OS = "android";
+    const read = vi.fn().mockResolvedValue(undefined);
+    const turns = [userTurn("latest", "hello")];
+    render(turns, false, undefined, read);
+    flushFrames();
+    act(() => listProps.onScrollBeginDrag());
+    await act(async () => listProps.onStartReached());
+    await act(async () => listProps.onStartReached());
+    expect(read).toHaveBeenCalledTimes(1);
+    native.focused = false;
+    render(turns, false, undefined, read);
+    act(() => listProps.onScrollBeginDrag());
+    await act(async () => listProps.onStartReached());
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the tail only when focused, positioned and still visible after a reply", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const seen = vi.fn();
+    const turns = [userTurn("previous", "Earlier message")];
+    render(turns, false, seen);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(seen).not.toHaveBeenCalled();
+    flushFrames();
+    const scroll = (y: number) => act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y }, contentSize: { height: 1_200 }, layoutMeasurement: { height: 800 },
+    } }));
+    scroll(0);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(seen).not.toHaveBeenCalled();
+    scroll(400);
+    native.focused = false;
+    render(turns, false, seen);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(seen).not.toHaveBeenCalled();
+    native.focused = true;
+    render(turns, false, seen);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(seen).toHaveBeenCalledExactlyOnceWith(turns);
+  });
+
+  it.each([false, true])("leaves Android scrollback alone for a remote turn, then follows a local send (Mono=%s)", (mono) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    native.OS = "android";
+    native.mono = mono;
+    const seen = vi.fn();
+    const initial = Array.from({ length: 10 }, (_, index) => userTurn(String(index), "Older"));
+    render(initial, false, seen);
+    flushFrames();
+    act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y: 498 }, contentSize: { height: 1298 }, layoutMeasurement: { height: 800 },
+    } }));
+    scrollToEnd.mockClear();
+    jump.visible.set.mockClear();
+    act(() => listProps.onScrollBeginDrag());
+    act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y: 50 }, contentSize: { height: 1298 }, layoutMeasurement: { height: 800 },
+    } }));
+    const next = [...initial, userTurn("desktop", "From another device")];
+    render(next, true, seen);
+    flushFrames();
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(scrollToEnd).not.toHaveBeenCalled();
+    expect(native.scrollTo).not.toHaveBeenCalled();
+    expect(jump.visible.set).toHaveBeenLastCalledWith(1);
+    expect(seen).not.toHaveBeenCalled();
+    render([...next, userTurn("pending:1", "Mine")], true, seen);
+    flushFrames();
+    expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: true });
+  });
+
+  it("respects an Android drag before a queued follow runs, and follows again at the end", () => {
+    native.OS = "android";
+    const initial = Array.from({ length: 10 }, (_, index) => userTurn(String(index), "Older"));
+    render(initial);
+    flushFrames();
+    scrollToEnd.mockClear();
+    const next = [...initial, userTurn("desktop", "First")];
+    render(next);
+    commitNativeLayout();
+    act(() => listProps.onScrollBeginDrag());
+    flushQueuedFrames();
+    expect(scrollToEnd).not.toHaveBeenCalled();
+    act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y: 602 }, contentSize: { height: 1402 }, layoutMeasurement: { height: 800 },
+    } }));
+    render([...next, userTurn("second", "Second")]);
+    flushFrames();
+    expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: true });
   });
 
   it("anchors a sent message once, including its desktop confirmation", () => {

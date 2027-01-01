@@ -1,10 +1,9 @@
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import { router, Stack } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Alert,
-  Modal,
   Platform,
   Pressable,
   Text,
@@ -14,9 +13,11 @@ import {
 import Svg, { Circle, Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { checkoutSummary } from "@/features/workspace/checkoutSummary";
 import type { SessionSummary } from "@/features/workspace/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
+import { AccessibleModal } from "@/ui/AccessibleModal";
 import { LiquidView } from "@/ui/LiquidView";
 import { ChoiceMenu } from "@/ui/ChoiceMenu";
 import { useContentWidth } from "@/ui/ContentPane";
@@ -110,6 +111,8 @@ export function SessionToolbar({
   worktreePath,
   harness,
   changed,
+  changeStatus,
+  unresolved = false,
   onSettings,
 }: {
   projectId: string;
@@ -121,6 +124,8 @@ export function SessionToolbar({
   harness?: string;
   /** Files changed in the session's working copy. */
   changed: number;
+  changeStatus?: import("@/features/connection/useProjectChanges").ChangeStatus;
+  unresolved?: boolean;
   onSettings: () => void;
 }) {
   const { archiveSession, deleteSession, renameSession } = useWorkspace();
@@ -128,6 +133,7 @@ export function SessionToolbar({
   const styles = useStyles();
   const colors = useColors();
   const t = useT();
+  const menuTrigger = useRef<View>(null);
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState("");
   const changesLabel =
@@ -202,7 +208,9 @@ export function SessionToolbar({
         <LiquidView borderRadius={24} innerStyle={styles.androidActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={changesLabel}
+            accessibilityLabel={changeStatus ? checkoutSummary(t, changeStatus, changed, !worktreePath && !unresolved) : changesLabel}
+            accessibilityState={{ disabled: unresolved }}
+            disabled={unresolved}
             onPress={openChanges}
             style={styles.androidButton}
           >
@@ -216,6 +224,7 @@ export function SessionToolbar({
             </Svg>
           </Pressable>
           <ChoiceMenu
+            triggerRef={menuTrigger}
             label={t("sessions.sessionToolbar.sessionActions")}
             title={t("sessions.sessionToolbar.sessionTitle")}
             sections={[
@@ -273,51 +282,50 @@ export function SessionToolbar({
           </View>
         ) : null}
         {/* Alert.prompt is iOS-only; keep Android's restored Rename action usable. */}
-        <Modal
+        <AccessibleModal
           visible={renaming}
+          returnFocusRef={menuTrigger}
           transparent
           animationType="fade"
           onRequestClose={() => setRenaming(false)}
+          overlayStyle={styles.renameBackdrop}
+          contentStyle={styles.renameDialog}
         >
-          <View style={styles.renameBackdrop}>
-            <View style={styles.renameDialog}>
-              <Text accessibilityRole="header" style={styles.name}>
-                {t("sessions.sessionToolbar.renameDialogTitle")}
-              </Text>
-              <TextInput
-                accessibilityLabel={t("sessions.sessionToolbar.sessionName")}
-                value={name}
-                onChangeText={setName}
-                autoFocus
-                selectTextOnFocus
-                style={styles.renameInput}
-              />
-              <View style={styles.renameActions}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setRenaming(false)}
-                  style={styles.dialogButton}
-                >
-                  <Text style={styles.name}>{t("sessions.sessionToolbar.cancel")}</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!name.trim()}
-                  style={styles.dialogButton}
-                  onPress={() => {
-                    setRenaming(false);
-                    if (session && name.trim() && name.trim() !== session.title)
-                      void renameSession(session, name.trim()).catch(
-                        failed(t("sessions.sessionToolbar.renameFailed")),
-                      );
-                  }}
-                >
-                  <Text style={styles.name}>{t("sessions.sessionToolbar.rename")}</Text>
-                </Pressable>
-              </View>
-            </View>
+          <Text accessibilityRole="header" style={styles.name}>
+            {t("sessions.sessionToolbar.renameDialogTitle")}
+          </Text>
+          <TextInput
+            accessibilityLabel={t("sessions.sessionToolbar.sessionName")}
+            value={name}
+            onChangeText={setName}
+            autoFocus
+            selectTextOnFocus
+            style={styles.renameInput}
+          />
+          <View style={styles.renameActions}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setRenaming(false)}
+              style={styles.dialogButton}
+            >
+              <Text style={styles.name}>{t("sessions.sessionToolbar.cancel")}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={!name.trim()}
+              style={styles.dialogButton}
+              onPress={() => {
+                setRenaming(false);
+                if (session && name.trim() && name.trim() !== session.title)
+                  void renameSession(session, name.trim()).catch(
+                    failed(t("sessions.sessionToolbar.renameFailed")),
+                  );
+              }}
+            >
+              <Text style={styles.name}>{t("sessions.sessionToolbar.rename")}</Text>
+            </Pressable>
           </View>
-        </Modal>
+        </AccessibleModal>
       </View>
     );
 

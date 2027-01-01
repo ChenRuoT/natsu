@@ -4,19 +4,47 @@ import { Platform } from "react-native";
 import { t as tNow } from "@/i18n/i18n";
 import { errorText, LinkError } from "./linkErrors";
 
+type PickedDocument = { name: string | null; mimeType: string | null; data: string | null };
+export type KeyboardWindow = {
+  visible: boolean; bottom: number; width: number; height: number;
+  target: number; composer: boolean;
+};
 type NativeLink = {
+  hasTextSelection?(timestamp: number): boolean;
+  keyboardWindow?(composerId: string): Promise<KeyboardWindow | null>;
+  shouldExplainNotificationPermission?(): Promise<boolean>;
+  readPickedDocument?(uri: string, limit: number): Promise<PickedDocument>;
   execute(input: string): Promise<string>;
   hideScrollEdgeEffects?(testID: string): Promise<boolean>;
   nativeTranscriptVersion?: number;
   typingPostureVersion?: number;
 };
 const module = requireOptionalNativeModule<NativeLink>("NatsuLink");
+export const hasTextSelection = Platform.OS === "android" && module?.hasTextSelection
+  ? (timestamp: number) => module.hasTextSelection!(timestamp)
+  : undefined;
+// Retain controller-only behavior with an older development client.
+export const keyboardWindow = Platform.OS === "android" && module?.keyboardWindow
+  ? (composerId: string) => module.keyboardWindow!(composerId)
+  : undefined;
 // Older development builds and Android retain the existing transcript.
 export const hasNativeTranscript =
   Platform.OS === "ios" && module?.nativeTranscriptVersion === 1;
 
 export const hasTypingPosture =
   Platform.OS === "ios" && module?.typingPostureVersion === 1;
+
+/** Older native builds only have Expo's permission status. */
+export async function shouldExplainNotificationPermission() {
+  return (await module?.shouldExplainNotificationPermission?.()) === true;
+}
+
+/** Only Android picker grants need the document provider. Older clients
+ * and local file URLs can still use the Expo File implementation. */
+export function readPickedDocument(uri: string, limit: number) {
+  if (Platform.OS === "android" && uri.startsWith("content://"))
+    return module?.readPickedDocument?.(uri, limit);
+}
 
 export type Identity = { certificate: string; privateKey: string };
 export type Address = { host: string; port: number };

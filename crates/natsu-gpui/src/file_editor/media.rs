@@ -40,12 +40,17 @@ pub(super) fn prepare_document(doc: Document) -> Result<Document, String> {
     Ok(doc)
 }
 
+mod preview;
+mod word;
+
 pub(super) enum MediaEvent {
     Retry,
+    Annotate(crate::image_lightbox::ImageFile),
 }
 pub(super) struct MediaPreview {
     path: String,
     image: Option<Arc<Image>>,
+    preview: Option<preview::Preview>,
     /// Decoded here rather than by `img(Image)`: GPUI keeps those decodes and
     /// sprites for the life of the app, and closing a tab must give them back.
     decoded: Option<Arc<RenderImage>>,
@@ -109,6 +114,13 @@ impl MediaPreview {
             });
         })
         .detach();
+        let mut this = Self::canvas(path, format, bytes, cx);
+        this.image = Some(image);
+        this.width = width;
+        this.height = height;
+        this
+    }
+    fn canvas(path: String, format: &str, bytes: usize, cx: &mut Context<Self>) -> Self {
         cx.on_release(|this, cx| {
             if let Some(decoded) = this.decoded.take() {
                 cx.drop_image(decoded, None);
@@ -117,10 +129,11 @@ impl MediaPreview {
         .detach();
         Self {
             path,
-            image: Some(image),
+            preview: None,
+            image: None,
             decoded: None,
-            width,
-            height,
+            width: 0,
+            height: 0,
             size: bytes as u64,
             format: format.into(),
             zoom: None,
@@ -158,6 +171,7 @@ impl MediaPreview {
             width: 0,
             height: 0,
             size: bytes,
+            preview: None,
             zoom: None,
             bounds: Default::default(),
             scroll: Default::default(),
@@ -212,7 +226,10 @@ impl MediaPreview {
         this
     }
     pub(super) fn same_video(&self, size: u64, modified: Option<std::time::SystemTime>) -> bool {
-        self.image.is_none() && self.size == size && self.modified == modified
+        self.preview.is_none()
+            && self.image.is_none()
+            && self.size == size
+            && self.modified == modified
     }
     pub(super) fn set_visible(&mut self, visible: bool) {
         self.visible = visible;
@@ -289,18 +306,34 @@ impl MediaPreview {
         .detach();
         cx.notify();
     }
+    fn annotate(&mut self, cx: &mut Context<Self>) {
+        if let Some(image) = self.decoded.clone() {
+            cx.emit(MediaEvent::Annotate(crate::image_lightbox::ImageFile {
+                image,
+                name: self.page_title().into(),
+                pdf_page: self.preview.as_ref().map(|p| p.page),
+                photo: self.format == "jpeg",
+            }));
+        }
+    }
     fn image_menu(&mut self, at: Point<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let menu = cx.new(|cx| {
             Menu::new(
                 tr("Image actions"),
-                vec![MenuAction::new("copy", tr("Copy Original File")).into()],
+                vec![
+                    MenuAction::new("annotate", tr("Annotate")).into(),
+                    MenuAction::new("copy", tr("Copy Original File")).into(),
+                ],
                 window,
                 cx,
             )
         });
         let sub = cx.subscribe(&menu, |this, _, event: &MenuEvent, cx| {
-            if matches!(event, MenuEvent::Picked(..)) {
-                this.copy_original(cx);
+            if let MenuEvent::Picked(action, _) = event {
+                match action.as_ref() {
+                    "annotate" => this.annotate(cx),
+                    _ => this.copy_original(cx),
+                }
             }
             this.menu = None;
             cx.notify();
@@ -308,8 +341,7 @@ impl MediaPreview {
         self.menu = Some((at, menu, sub));
     }
     pub(super) fn zoom_key(&mut self, e: &gpui::KeyDownEvent, cx: &mut Context<Self>) {
-        if self.image.is_none()
-            || (!e.keystroke.modifiers.platform && !e.keystroke.modifiers.control)
+        if !self.is_canvas() || (!e.keystroke.modifiers.platform && !e.keystroke.modifiers.control)
         {
             return;
         }
@@ -339,7 +371,8 @@ impl gpui::Render for MediaPreview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(not(target_os = "macos"))]
         let _ = window;
-        let is_image = self.image.is_some();
+        let is_image = self.is_canvas();
+        let pdf = self.format == "pdf";
         #[cfg(target_os = "macos")]
         if self.failed
             && let Some(video) = &self.video
@@ -352,7 +385,9 @@ impl gpui::Render for MediaPreview {
         {
             video.pause();
         }
-        let body = if self.image.is_some() {
+        let body = if self.preview.is_some() && self.decoded.is_none() {
+            self.document_body(cx)
+        } else if is_image {
             let source = match &self.decoded {
                 Some(decoded) => ImageSource::Render(decoded.clone()),
                 None => ImageSource::Custom(Arc::new(|_, _| None)),
@@ -360,6 +395,9 @@ impl gpui::Render for MediaPreview {
             let bounds = self.bounds.clone();
             let viewport_scroll = self.scroll.clone();
             let entity = cx.entity().downgrade();
+            // The first paint has no measured bounds yet. Let layout fit
+            // the page immediately, even if there is no subsequent input.
+            let fit_page = pdf && self.zoom.is_none();
             let scale = self.scale();
             let view_size = self
                 .bounds
@@ -403,6 +441,9 @@ impl gpui::Render for MediaPreview {
                                 bounds.set(Some(b));
                                 let _ = entity.update(cx, |_, cx| cx.notify());
                             }
+                            if pdf {
+                                return;
+                            }
                             let tile = 8.;
                             for row in 0..(b.size.height.as_f32() / tile).ceil() as usize {
                                 for col in 0..(b.size.width.as_f32() / tile).ceil() as usize {
@@ -435,6 +476,7 @@ impl gpui::Render for MediaPreview {
                         .h(px(
                             (self.height as f32 * scale + 32.).max(view_size.height.as_f32())
                         ))
+                        .when(fit_page, |d| d.size_full())
                         .flex()
                         .items_center()
                         .justify_center()
@@ -442,6 +484,11 @@ impl gpui::Render for MediaPreview {
                             img(source)
                                 .w(px(self.width.max(1) as f32 * scale))
                                 .h(px(self.height.max(1) as f32 * scale))
+                                .when(fit_page, |d| {
+                                    d.size_full()
+                                        .max_w(px(self.width as f32))
+                                        .max_h(px(self.height as f32))
+                                })
                                 .object_fit(ObjectFit::Contain)
                                 .on_mouse_down(
                                     MouseButton::Left,
@@ -574,31 +621,36 @@ impl gpui::Render for MediaPreview {
             .flex_shrink_0()
             .flex()
             .items_center()
-            .gap_3()
+            .gap(px(if pdf { 6. } else { 12. }))
             .border_t_1()
             .border_color(stroke())
             .text_size(px(11.))
             .text_color(content(0.5))
-            .child(if self.width > 0 {
-                format!("{} × {}", self.width, self.height)
-            } else {
-                "—".into()
+            .when(self.preview.is_some(), |d| {
+                d.child(self.document_footer(cx))
             })
-            .when_some(
-                self.duration.filter(|d| d.is_finite() && *d >= 0.),
-                |d, duration| {
-                    d.child(format!(
-                        "{}:{:02}",
-                        duration as u64 / 60,
-                        duration as u64 % 60
-                    ))
-                },
-            )
-            .child(file_size(self.size))
-            .child(self.format.to_uppercase())
+            .when(self.preview.is_none(), |d| {
+                d.child(if self.width > 0 {
+                    format!("{} × {}", self.width, self.height)
+                } else {
+                    "—".into()
+                })
+                .when_some(
+                    self.duration.filter(|d| d.is_finite() && *d >= 0.),
+                    |d, duration| {
+                        d.child(format!(
+                            "{}:{:02}",
+                            duration as u64 / 60,
+                            duration as u64 % 60
+                        ))
+                    },
+                )
+                .child(file_size(self.size))
+                .child(self.format.to_uppercase())
+            })
             .child(div().flex_1())
             .when(is_image, |d| {
-                d.when(cfg!(target_os = "macos"), |d| {
+                d.when(!pdf && cfg!(target_os = "macos"), |d| {
                     d.child(
                         icon_action(
                             "copy-original-image",
@@ -648,6 +700,12 @@ impl gpui::Render for MediaPreview {
             .flex()
             .flex_col()
             .child(body)
+            .when(self.decoded.is_some(), |d| {
+                d.child(
+                    crate::image_lightbox::annotate_button()
+                        .on_click(cx.listener(|this, _, _, cx| this.annotate(cx))),
+                )
+            })
             .child(footer)
             .children(
                 self.menu

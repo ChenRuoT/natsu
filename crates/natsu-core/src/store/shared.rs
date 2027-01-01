@@ -487,6 +487,7 @@ pub(super) fn project_turns(
                 || block["providerTurnId"].is_string()
                 || block["executionCwd"].is_string()
                 || block["checkpointTurnId"].is_string()
+                || block["nativeReplyId"].is_string()
                 || joined_turn.is_some()
             {
                 turns.insert(
@@ -499,6 +500,7 @@ pub(super) fn project_turns(
                         provider_turn_id: block["providerTurnId"].as_str().map(str::to_owned),
                         request_id: block["appRequestId"].as_str().map(str::to_owned),
                         checkpoint_turn_id: block["checkpointTurnId"].as_str().map(str::to_owned),
+                        reply_id: block["nativeReplyId"].as_str().map(str::to_owned),
                         provider: model["harness"].as_str().unwrap_or("").into(),
                         model: model["name"].as_str().unwrap_or("").into(),
                         model_id: model["id"].as_str().map(str::to_owned),
@@ -1286,6 +1288,9 @@ impl Store {
             if source.provider_turn_id.is_some() {
                 info.provider_turn_id = source.provider_turn_id;
             }
+            if source.reply_id.is_some() {
+                info.reply_id = source.reply_id;
+            }
             if source.joined_turn.is_some() {
                 info.joined_turn = source.joined_turn;
             }
@@ -1317,9 +1322,20 @@ impl Store {
     /// Preference-only updates for validated operations which already preserve
     /// their source transcript inside a surrounding transaction (rewind and
     /// worktree cleanup). These must not re-save or re-index turn receipts.
-    fn shared_save_agent_preferences(&self, id: i64, settings: &Settings) -> Result<(), String> {
+    pub(super) fn shared_save_agent_preferences(
+        &self,
+        id: i64,
+        settings: &Settings,
+    ) -> Result<(), String> {
         let current = self.shared_agent(id)?.unwrap_or_default();
-        let mut controls = current.model_settings;
+        self.shared_save_agent_preferences_with_controls(id, settings, current.model_settings)
+    }
+    fn shared_save_agent_preferences_with_controls(
+        &self,
+        id: i64,
+        settings: &Settings,
+        mut controls: HashMap<String, String>,
+    ) -> Result<(), String> {
         controls.extend(settings.model_settings.clone());
         let effort_key = [
             "effort",
@@ -1464,6 +1480,9 @@ impl Store {
             }
             if let Some(id) = &info.checkpoint_turn_id {
                 fields.push(("checkpointTurnId", json!(id)));
+            }
+            if let Some(id) = &info.reply_id {
+                fields.push(("nativeReplyId", json!(id)));
             }
             // Native stops leave no transcript block, unlike Tauri's "Stopped"
             // notice, so the receipt carries them for completion reports.
@@ -1826,6 +1845,15 @@ impl Store {
             .borrow_mut()
             .insert(id, HistoryRevision::of(&blocks));
         Ok(Transcript { rows })
+    }
+    pub(super) fn shared_record_snapshot(&self, id: i64, blocks: &[Value]) {
+        if let Some(shared) = &self.shared {
+            shared
+                .snapshots
+                .borrow_mut()
+                .insert(id, HistoryRevision::of(blocks));
+            shared.indexed_windows.borrow_mut().remove(&id);
+        }
     }
     /// Runs inside the caller's transaction. The caller refreshes what this
     /// store remembers about the chat, once that transaction commits.
@@ -2588,6 +2616,7 @@ impl Store {
             "orchestration",
             "inbox-ask",
             "automation",
+            "unread-reply",
         ]
         .map(|name| format!("{name}:{id}"));
         let delivered = format!("mono-delivered:{id}:");
@@ -2608,8 +2637,208 @@ impl Store {
             .retain(|key, _| !keys.contains(key) && !key.starts_with(&delivered));
         Ok(())
     }
-    pub(super) fn shared_detach_worktree(
+    pub(super) fn shared_worktree_removal_candidates(
         &self,
+        path: &str,
+    ) -> Result<Vec<super::WorktreeRemovalCandidate>, String> {
+        let shared = self.shared.as_ref().unwrap();
+        let worktree_removed_filter = if shared.has_column("worktree_removed") {
+            "COALESCE(worktree_removed, 0) = 0"
+        } else {
+            "1 = 1"
+        };
+        let inbox_filter = if shared.has_column("inbox_ask") {
+            " AND id NOT IN (SELECT id FROM sessions WHERE inbox_ask IS NOT NULL)"
+        } else {
+            ""
+        };
+        let has_cover = [
+            "has_user_message",
+            "archived",
+            "pinned",
+            "linked_work_item_json",
+            "worktree_cwd",
+            "worktree_removed",
+        ]
+        .into_iter()
+        .all(|col| shared.has_column(col))
+            && sql(self.conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='index' AND name='sessions_cwd_cover_idx')",
+                [],
+                |r| r.get::<_, bool>(0),
+            ))?;
+
+        let mut candidates = Vec::new();
+        if has_cover {
+            let mut stmt = sql(self.conn.prepare(&format!(
+                "SELECT cwd, worktree_cwd, id, title, harness, provider_session_id,
+                    updated_at, has_user_message, archived, pinned, linked_work_item_json
+                 FROM sessions INDEXED BY sessions_cwd_cover_idx
+                 WHERE {worktree_removed_filter}{inbox_filter}
+                 ORDER BY updated_at DESC, id"
+            )))?;
+            let mut rows = sql(stmt.query([]))?;
+            while let Some(row) = sql(rows.next())? {
+                let cwd: String = sql(row.get(0))?;
+                let worktree_cwd: Option<String> = sql(row.get(1))?;
+                let execution = super::removal_execution_path(worktree_cwd.as_deref(), &cwd);
+                if !crate::files::is_equal_or_inside(execution, path) {
+                    continue;
+                }
+                let original: String = sql(row.get(2))?;
+                let id = self.shared_register(&original)?;
+                candidates.push(super::WorktreeRemovalCandidate {
+                    session: Session {
+                        id,
+                        title: sql(row.get(3))?,
+                        provider: sql(row.get(4))?,
+                        cwd,
+                        provider_id: sql(row.get(5))?,
+                        updated_at: sql(row.get::<_, i64>(6))?.max(0) as u64,
+                        has_messages: sql(row.get(7))?,
+                        archived: sql(row.get(8))?,
+                        pinned: sql(row.get(9))?,
+                        work_item: sql(row.get::<_, Option<String>>(10))?
+                            .and_then(|raw| parse(&raw).ok()),
+                    },
+                    persisted_id: Some(original),
+                    in_memory_new_chat: false,
+                    native_settings_raw: None,
+                });
+            }
+        } else {
+            let worktree_cwd_field = self.shared_field("worktree_cwd", "NULL");
+            let mut stmt = sql(self.conn.prepare(&format!(
+                "SELECT id, cwd, {worktree_cwd_field}
+                 FROM sessions
+                 WHERE {worktree_removed_filter}{inbox_filter}
+                 ORDER BY updated_at DESC, id"
+            )))?;
+            let mut matched_ids = Vec::new();
+            let mut rows = sql(stmt.query([]))?;
+            while let Some(row) = sql(rows.next())? {
+                let cwd: String = sql(row.get(1))?;
+                let worktree_cwd: Option<String> = sql(row.get(2))?;
+                let execution = super::removal_execution_path(worktree_cwd.as_deref(), &cwd);
+                if !crate::files::is_equal_or_inside(execution, path) {
+                    continue;
+                }
+                matched_ids.push(sql(row.get::<_, String>(0))?);
+            }
+            drop(rows);
+            drop(stmt);
+
+            if !matched_ids.is_empty() {
+                let columns = [
+                    "title",
+                    "harness",
+                    "cwd",
+                    "provider_session_id",
+                    "updated_at",
+                ]
+                .into_iter()
+                .map(str::to_string)
+                .chain(
+                    [
+                        (
+                            "has_user_message",
+                            "CASE WHEN blocks_json!='[]' THEN 1 ELSE 0 END",
+                        ),
+                        ("archived", "0"),
+                        ("pinned", "0"),
+                        ("linked_work_item_json", "NULL"),
+                    ]
+                    .into_iter()
+                    .map(|(name, default)| self.shared_field(name, default)),
+                )
+                .collect::<Vec<_>>()
+                .join(",");
+                let mut detail_stmt = sql(self
+                    .conn
+                    .prepare(&format!("SELECT {columns} FROM sessions WHERE id=?1")))?;
+                for original in matched_ids {
+                    let row = sql(detail_stmt
+                        .query_row([&original], |r| {
+                            Ok((
+                                r.get::<_, String>(0)?,
+                                r.get::<_, String>(1)?,
+                                r.get::<_, String>(2)?,
+                                r.get::<_, Option<String>>(3)?,
+                                r.get::<_, i64>(4)?,
+                                r.get::<_, bool>(5)?,
+                                r.get::<_, bool>(6)?,
+                                r.get::<_, bool>(7)?,
+                                r.get::<_, Option<String>>(8)?,
+                            ))
+                        })
+                        .optional())?;
+                    if let Some((
+                        title,
+                        provider,
+                        cwd,
+                        provider_id,
+                        updated_at,
+                        has_messages,
+                        archived,
+                        pinned,
+                        work_item_raw,
+                    )) = row
+                    {
+                        let id = self.shared_register(&original)?;
+                        candidates.push(super::WorktreeRemovalCandidate {
+                            session: Session {
+                                id,
+                                title,
+                                provider,
+                                cwd,
+                                provider_id,
+                                updated_at: updated_at.max(0) as u64,
+                                has_messages,
+                                archived,
+                                pinned,
+                                work_item: work_item_raw.and_then(|raw| parse(&raw).ok()),
+                            },
+                            persisted_id: Some(original),
+                            in_memory_new_chat: false,
+                            native_settings_raw: None,
+                        });
+                    }
+                }
+            }
+        }
+
+        // Unpersisted blank chats live only in memory until their first message or draft.
+        let mut memory_candidates = Vec::new();
+        for chat in self.new_chats().borrow().values() {
+            if chat
+                .settings
+                .as_ref()
+                .is_some_and(|settings| settings.worktree_removed)
+            {
+                continue;
+            }
+            let worktree_cwd = chat
+                .settings
+                .as_ref()
+                .and_then(|settings| settings.worktree_cwd.as_deref());
+            let execution = super::removal_execution_path(worktree_cwd, &chat.summary.cwd);
+            if crate::files::is_equal_or_inside(execution, path) {
+                memory_candidates.push(super::WorktreeRemovalCandidate {
+                    session: chat.summary.clone(),
+                    persisted_id: None,
+                    in_memory_new_chat: true,
+                    native_settings_raw: None,
+                });
+            }
+        }
+        memory_candidates.sort_by_key(|c| (std::cmp::Reverse(c.session.updated_at), c.session.id));
+        candidates.extend(memory_candidates);
+        Ok(candidates)
+    }
+
+    pub(super) fn shared_detach_worktree_candidates(
+        &self,
+        candidates: Vec<super::WorktreeRemovalCandidate>,
         path: &str,
         main: &str,
     ) -> Result<Vec<(Session, Settings)>, String> {
@@ -2618,7 +2847,13 @@ impl Store {
         self.atomically(|| {
             let in_flight = has_table(&self.conn, "in_flight_sessions")?;
             let mut out = Vec::new();
-            for mut session in self.shared_sessions()? {
+            let mut new_chat_ids = Vec::new();
+            for candidate in candidates {
+                if candidate.in_memory_new_chat {
+                    new_chat_ids.push(candidate.session.id);
+                    continue;
+                }
+                let mut session = candidate.session;
                 let mut settings = self.shared_agent(session.id)?.unwrap_or_default();
                 // Already detached by an earlier removal at this path (the
                 // desktop app's `WHERE worktree_removed = 0`).
@@ -2629,6 +2864,7 @@ impl Store {
                 if !crate::files::is_equal_or_inside(execution, path) {
                     continue;
                 }
+                let current_controls = settings.model_settings.clone();
                 settings.worktree_cwd = Some(execution.into());
                 settings.worktree_removed = true;
                 settings.revision += 1;
@@ -2649,14 +2885,49 @@ impl Store {
                         ("context_window", Value::Null),
                     ],
                 )?;
-                self.shared_save_agent_preferences(session.id, &settings)?;
+                self.shared_save_agent_preferences_with_controls(
+                    session.id,
+                    &settings,
+                    current_controls,
+                )?;
                 if in_flight {
+                    let persisted_id = match candidate.persisted_id {
+                        Some(id) => id,
+                        None => self.persisted_session_id(session.id)?,
+                    };
                     sql(self.conn.execute(
                         "DELETE FROM in_flight_sessions WHERE session_id = ?1",
-                        [self.persisted_session_id(session.id)?],
+                        [persisted_id],
                     ))?;
                 }
                 out.push((session, settings));
+            }
+            if !new_chat_ids.is_empty() {
+                let mut chats = self.new_chats().borrow_mut();
+                for id in new_chat_ids {
+                    let Some(chat) = chats.get_mut(&id) else {
+                        continue;
+                    };
+                    let mut settings = chat.settings.clone().unwrap_or_default();
+                    if settings.worktree_removed {
+                        continue;
+                    }
+                    let execution = super::removal_execution(&settings, &chat.summary);
+                    if !crate::files::is_equal_or_inside(execution, path) {
+                        continue;
+                    }
+                    settings.worktree_cwd = Some(execution.into());
+                    settings.worktree_removed = true;
+                    settings.revision += 1;
+                    settings.new_worktree = false;
+                    settings.worktree_base = None;
+                    if crate::files::is_equal_or_inside(&chat.summary.cwd, path) {
+                        chat.summary.cwd = main.into();
+                    }
+                    chat.summary.provider_id = None;
+                    chat.settings = Some(settings.clone());
+                    out.push((chat.summary.clone(), settings));
+                }
             }
             Ok(out)
         })
@@ -2873,10 +3144,18 @@ impl Store {
             }
         };
         state.draft = None;
-        if let Some((at, block)) = blocks.iter().enumerate().find(|(_, b)| b["draft"] == true) {
+        state.older_drafts.clear();
+        let (mut start, mut rows) = (0, 0);
+        for (at, block) in blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b["draft"] == true)
+        {
+            rows += blocks::project(&blocks[start..at])?.len();
+            start = at + 1;
             let mut draft = follow_up(block);
-            draft.at = blocks::project(&blocks[..at])?.len();
-            state.draft = Some(draft);
+            draft.at = rows;
+            state.push_draft(draft);
         }
         state.paused = status.as_deref() == Some("paused") || !state.messages.is_empty();
         Ok(state)
@@ -2945,23 +3224,27 @@ impl Store {
             return Err("This conversation changed in another window. Reopen it before saving; its data was preserved.".into());
         }
 
-        let old_draft = blocks.iter().find(|b| b["draft"] == true).cloned();
-        blocks.retain(|b| b["draft"] != true);
-        if let Some(draft) = &state.draft {
-            let mut value = old_draft
-                .filter(|v| v["id"].as_str() == Some(&draft.id))
-                .unwrap_or(json!({"id":draft.id,"role":"user","draft":true}));
-            update_follow_up(&mut value, draft);
-            let mut at = blocks.len();
-            let mut row = 0;
-            for (ix, block) in blocks.iter().enumerate() {
-                if row >= draft.at {
-                    at = ix;
-                    break;
-                }
-                row += blocks::project(std::slice::from_ref(block))?.len();
+        let mut old_drafts = HashMap::new();
+        blocks.retain(|b| {
+            if b["draft"] == true {
+                old_drafts.insert(b["id"].as_str().unwrap_or_default().to_owned(), b.clone());
+                false
+            } else {
+                true
             }
+        });
+        let (mut at, mut row) = (0, 0);
+        for draft in state.drafts() {
+            while at < blocks.len() && row < draft.at {
+                row += blocks::project(std::slice::from_ref(&blocks[at]))?.len();
+                at += 1;
+            }
+            let mut value = old_drafts
+                .remove(&draft.id)
+                .unwrap_or_else(|| json!({"id":draft.id,"role":"user","draft":true}));
+            update_follow_up(&mut value, draft);
             blocks.insert(at, value);
+            at += 1;
         }
         self.shared_store_blocks(id, &blocks)?;
         self.commit_chat_write(id, tx)?;

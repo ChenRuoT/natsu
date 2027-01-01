@@ -22,7 +22,7 @@ mod worktree_test_access;
 
 pub(crate) use keymap::apply as apply_keybindings;
 pub(crate) use model::Section;
-pub(crate) use pages::{ACCENTS, command_shortcut, swatch};
+pub(crate) use pages::{ACCENTS, command_shortcut, shortcut_label, swatch};
 pub(crate) use preferences::{ModelChoice, Preferences, UI_SCALE_PERCENTS};
 
 use crate::{
@@ -36,7 +36,11 @@ use gpui::{
     px,
 };
 use natsu_core::i18n::tr;
-use std::{cell::RefCell, collections::HashMap, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    time::Duration,
+};
 
 /// A session the Archive page lists.
 #[derive(Clone, Debug, PartialEq)]
@@ -233,6 +237,7 @@ pub(crate) struct SettingsView {
     pending_scroll: bool,
     _reveal: Option<Task<()>>,
     targets: RefCell<HashMap<&'static str, AnchorSlot>>,
+    group_heading_seq: Cell<usize>,
     slider_tracks: RefCell<HashMap<SliderKind, AnchorSlot>>,
     slider_drag: Option<SliderKind>,
     select_open: Option<&'static str>,
@@ -242,7 +247,7 @@ pub(crate) struct SettingsView {
     select_filter: Entity<Input>,
     select_query: String,
     select_scroll: ScrollHandle,
-    select_anchors: RefCell<HashMap<&'static str, AnchorSlot>>,
+    select_anchors: RefCell<HashMap<&'static str, (AnchorSlot, FocusHandle)>>,
     search: Entity<Input>,
     search_query: String,
     search_active: usize,
@@ -401,6 +406,7 @@ impl SettingsView {
             pending_scroll: false,
             _reveal: None,
             targets: Default::default(),
+            group_heading_seq: Cell::new(0),
             slider_tracks: Default::default(),
             slider_drag: None,
             select_open: None,
@@ -559,9 +565,8 @@ impl SettingsView {
             cx.notify();
             return true;
         }
-        if self.select_open.take().is_some() {
-            window.focus(&self.focus, cx);
-            cx.notify();
+        if self.select_open.is_some() {
+            self.close_select(window, cx);
             return true;
         }
         if !self.search_query.is_empty() {
@@ -1103,6 +1108,7 @@ pub(crate) fn nav(
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.group_heading_seq.set(0);
         if self.pending_scroll {
             let weak = cx.weak_entity();
             window.on_next_frame(move |_, cx| {

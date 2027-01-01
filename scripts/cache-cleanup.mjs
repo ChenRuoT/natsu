@@ -17,6 +17,7 @@ export const TAG_REF_RE = /^refs\/(?:heads\/refs\/)?tags\/.+$/;
 // Leaked caches from retired tooling that should be pruned on any non-main ref.
 export const RETIRED_NON_MAIN_KEY_PATTERNS = [/^setup-zig-tarball-.+$/];
 export const MIN_AGE_MS = 30 * 60 * 1000;
+export const SUPERSEDED_MIN_AGE_MS = 5 * 60 * 1000;
 export const DEFAULT_MAX_IDLE_DAYS = 5;
 export const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const MAX_BUFFER = 10 * 1024 * 1024;
@@ -88,6 +89,28 @@ export function parseMaxIdleDays(raw) {
   return value;
 }
 
+export function parseSupersededMinAgeMs(raw) {
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return SUPERSEDED_MIN_AGE_MS;
+  }
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new Error(`Invalid SUPERSEDED_MIN_AGE_MS value: ${raw}`);
+  }
+  return value;
+}
+
+function formatDuration(ms) {
+  if (ms % 60_000 === 0) {
+    const minutes = ms / 60_000;
+    return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  }
+  if (ms % 1000 === 0) {
+    return `${ms / 1000}s`;
+  }
+  return `${ms}ms`;
+}
+
 function sortCachesNewestFirst(a, b) {
   const timeDiff = Date.parse(b.created_at) - Date.parse(a.created_at);
   if (!Number.isNaN(timeDiff) && timeDiff !== 0) return timeDiff;
@@ -109,6 +132,7 @@ export function planCacheCleanup(
     now = Date.now(),
     maxIdleDays = DEFAULT_MAX_IDLE_DAYS,
     minAgeMs = MIN_AGE_MS,
+    supersededMinAgeMs = SUPERSEDED_MIN_AGE_MS,
   } = {},
 ) {
   const maxIdleMs = maxIdleDays * MS_PER_DAY;
@@ -222,12 +246,12 @@ export function planCacheCleanup(
 
     for (const entry of older) {
       const createdMs = Date.parse(entry.created_at);
-      if (Number.isNaN(createdMs) || now - createdMs < minAgeMs) {
+      if (Number.isNaN(createdMs) || now - createdMs < supersededMinAgeMs) {
         skippedRecent += 1;
         events.push({
           action: "skip",
           scope,
-          reason: "created within last 30 minutes",
+          reason: `superseded, created within last ${formatDuration(supersededMinAgeMs)} or invalid created_at`,
           entry,
         });
         continue;
@@ -489,6 +513,7 @@ export function runCli(env = process.env) {
   }
   const dryRun = String(env.DRY_RUN).toLowerCase() === "true";
   const maxIdleDays = parseMaxIdleDays(env.MAX_IDLE_DAYS);
+  const supersededMinAgeMs = parseSupersededMinAgeMs(env.SUPERSEDED_MIN_AGE_MS);
 
   const allCaches = listAllCaches(repo);
   // Fetch open PRs before any deletion so API failures fail closed and never
@@ -497,6 +522,7 @@ export function runCli(env = process.env) {
   const plan = planCacheCleanup(allCaches, openPrNumbers, {
     now: Date.now(),
     maxIdleDays,
+    supersededMinAgeMs,
   });
 
   return executeCleanup(plan, {

@@ -239,12 +239,16 @@ impl QuickComposer {
         choice: Launch,
         cx: &mut Context<Self>,
     ) -> Self {
+        let secondary_submit = cx
+            .try_global::<crate::settings::Preferences>()
+            .is_some_and(crate::settings::Preferences::composer_uses_secondary_submit);
         let input = cx.new(|cx| {
             let mut input = Input::new(cx);
             input.set_font_size(16.);
             input.set_line_height(24.);
             input.set_min_height(48.);
             input.set_max_height(PROMPT_MAX_HEIGHT);
+            input.set_secondary_submit(secondary_submit);
             input.enable_inline_commands(cx);
             input
         });
@@ -325,12 +329,31 @@ impl QuickComposer {
             self.set_project(cwd, cx);
         }
         self.close_picker_state(cx);
+        let secondary_submit = cx
+            .try_global::<crate::settings::Preferences>()
+            .is_some_and(crate::settings::Preferences::composer_uses_secondary_submit);
+        self.input.update(cx, |input, _| {
+            input.set_secondary_submit(secondary_submit);
+        });
         self.error = None;
         self.shown = true;
         cx.notify();
     }
+    pub(crate) fn apply_preferences(
+        &mut self,
+        prefs: &crate::settings::Preferences,
+        cx: &mut Context<Self>,
+    ) {
+        self.input.update(cx, |input, _| {
+            input.set_secondary_submit(prefs.composer_uses_secondary_submit());
+        });
+        cx.notify();
+    }
     pub fn shown(&self) -> bool {
         self.shown
+    }
+    pub(crate) fn window_title(&self, cx: &App) -> String {
+        crate::window_title::Mode::current(cx).quick(&self.cwd)
     }
     fn apply_choice(&mut self, choice: Launch, cx: &mut Context<Self>) {
         self.kind = choice.kind;
@@ -1340,12 +1363,23 @@ impl QuickComposer {
                                     .child(error),
                             )
                         } else {
+                            let (start_key, open_key) = if self.input.read(cx).secondary_submit() {
+                                if cfg!(target_os = "macos") {
+                                    ("⌘↵", "⇧⌘↵")
+                                } else {
+                                    ("Ctrl+↵", "Ctrl+Shift+↵")
+                                }
+                            } else if cfg!(target_os = "macos") {
+                                ("↵", "⌘↵")
+                            } else {
+                                ("↵", "Ctrl+↵")
+                            };
                             d.child(
                                 div()
                                     .flex()
                                     .items_center()
                                     .gap_1()
-                                    .child(kbd("↵"))
+                                    .child(kbd(start_key))
                                     .child(tr("start")),
                             )
                             .child(
@@ -1353,11 +1387,7 @@ impl QuickComposer {
                                     .flex()
                                     .items_center()
                                     .gap_1()
-                                    .child(kbd(if cfg!(target_os = "macos") {
-                                        "⌘↵"
-                                    } else {
-                                        "Ctrl+↵"
-                                    }))
+                                    .child(kbd(open_key))
                                     .child(tr("start and open")),
                             )
                         }
@@ -1821,89 +1851,108 @@ impl QuickComposer {
                         ),
                 )
                 .child(
-                    div()
-                        .id("quick-effort")
-                        .role(Role::Slider)
-                        .aria_label(if self.kind == Kind::Codex {
-                            tr("Reasoning")
-                        } else {
-                            tr("Effort")
-                        })
-                        .aria_value(effort_label)
-                        .relative()
-                        .h(px(24.))
-                        .cursor_pointer()
-                        .child(self.effort_track.probe())
-                        .child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .right_0()
-                                .top(px(6.))
-                                .h(px(12.))
-                                .rounded_full()
-                                .overflow_hidden()
-                                .bg(content(0.15))
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .w(gpui::relative(fraction))
-                                        .bg(accent_color()),
-                                ),
+                    {
+                        let efforts_a11y = model.efforts.clone();
+                        let entity = cx.weak_entity();
+                        crate::a11y::linear_slider(
+                            "quick-effort",
+                            if self.kind == Kind::Codex {
+                                tr("Reasoning")
+                            } else {
+                                tr("Effort")
+                            },
+                            crate::a11y::SliderSpec {
+                                value: index as f64,
+                                min: 0.0,
+                                max: count.saturating_sub(1) as f64,
+                                step: 1.0,
+                            },
+                            move |next, _, cx| {
+                                let ix = next.round() as usize;
+                                if let Some(effort) = efforts_a11y.get(ix).cloned() {
+                                    let _ = entity.update(cx, |this, cx| {
+                                        this.effort = Some(effort);
+                                        cx.notify();
+                                    });
+                                }
+                            },
                         )
-                        .child(
-                            div()
-                                .absolute()
-                                .left(px(10.))
-                                .right(px(10.))
-                                .top(px(12.))
-                                .children((0..count).map(|ix| {
-                                    div()
-                                        .absolute()
-                                        .left(gpui::relative(ix as f32 / (count.max(2) - 1) as f32))
-                                        .ml(px(-2.))
-                                        .top(px(-2.))
-                                        .size(px(4.))
-                                        .rounded_full()
-                                        .bg(if ix <= index {
-                                            white(0.45)
-                                        } else {
-                                            content(0.25)
-                                        })
-                                })),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .left(px(10.))
-                                .right(px(10.))
-                                .top(px(2.))
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .left(gpui::relative(fraction))
-                                        .ml(px(-10.))
-                                        .size(px(20.))
-                                        .rounded_full()
-                                        .border_1()
-                                        .border_color(black(0.05))
-                                        .bg(white(1.))
-                                        .shadow(vec![gpui::BoxShadow {
-                                            color: black(0.2),
-                                            offset: gpui::point(px(0.), px(1.)),
-                                            blur_radius: px(4.),
-                                            spread_radius: px(0.),
-                                            inset: false,
-                                        }]),
-                                ),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
-                                this.effort_drag = true;
-                                pick_down(this, event.position.x, cx);
-                            }),
-                        ),
+                    }
+                    .aria_value(effort_label)
+                    .relative()
+                    .h(px(24.))
+                    .cursor_pointer()
+                    .child(self.effort_track.probe())
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .top(px(6.))
+                            .h(px(12.))
+                            .rounded_full()
+                            .overflow_hidden()
+                            .bg(content(0.15))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(gpui::relative(fraction))
+                                    .bg(accent_color()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(10.))
+                            .right(px(10.))
+                            .top(px(12.))
+                            .children((0..count).map(|ix| {
+                                div()
+                                    .absolute()
+                                    .left(gpui::relative(ix as f32 / (count.max(2) - 1) as f32))
+                                    .ml(px(-2.))
+                                    .top(px(-2.))
+                                    .size(px(4.))
+                                    .rounded_full()
+                                    .bg(if ix <= index {
+                                        white(0.45)
+                                    } else {
+                                        content(0.25)
+                                    })
+                            })),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(10.))
+                            .right(px(10.))
+                            .top(px(2.))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(gpui::relative(fraction))
+                                    .ml(px(-10.))
+                                    .size(px(20.))
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(black(0.05))
+                                    .bg(white(1.))
+                                    .shadow(vec![gpui::BoxShadow {
+                                        color: black(0.2),
+                                        offset: gpui::point(px(0.), px(1.)),
+                                        blur_radius: px(4.),
+                                        spread_radius: px(0.),
+                                        inset: false,
+                                    }]),
+                            ),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                            this.effort_drag = true;
+                            pick_down(this, event.position.x, cx);
+                        }),
+                    ),
                 )
                 .on_mouse_move(
                     cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
@@ -1926,6 +1975,8 @@ impl QuickComposer {
 }
 impl Render for QuickComposer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = self.window_title(cx);
+        crate::window_title::sync_window_title(window, &title);
         let (height, fade, held) = self.picker_motion(window, cx);
         self.fit(height, window, cx);
         if !cx.has_active_drag() {
@@ -1954,7 +2005,11 @@ impl Render for QuickComposer {
                         this.dismiss(window, cx);
                     }
                     cx.stop_propagation();
-                } else if key == "enter" && m.secondary() {
+                } else if key == "enter"
+                    && m.secondary()
+                    && (!this.input.read(cx).secondary_submit() || m.shift)
+                    && !this.input.read(cx).is_composing()
+                {
                     // Control off macOS: Windows keeps Win+P and Win+. for itself.
                     this.launch(true, cx);
                     cx.stop_propagation();
@@ -2326,5 +2381,115 @@ mod tests {
         assert_eq!(launch.worktree_cwd, None);
         assert!(launch.foreground);
         assert_eq!(launch.access, AccessMode::FullAccess);
+    }
+
+    #[gpui::test]
+    fn cmd_enter_preference_updates_quick_composer_shortcuts_and_respects_ime(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(crate::input::bind);
+        let window = open(cx);
+        let launched = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Launch>::new()));
+        let prefs = crate::settings::Preferences {
+            composer_send_shortcut: "cmd_enter".into(),
+            ..Default::default()
+        };
+        cx.update(|cx| cx.set_global(prefs.clone()));
+
+        window
+            .update(cx, |view, window, cx| {
+                let sink = launched.clone();
+                cx.subscribe_in(&cx.entity(), window, move |_, _, launch: &Launch, _, _| {
+                    sink.borrow_mut().push(launch.clone());
+                })
+                .detach();
+                assert!(!view.input.read(cx).secondary_submit());
+                view.apply_preferences(&prefs, cx);
+                assert!(view.input.read(cx).secondary_submit());
+                view.input
+                    .update(cx, |i, cx| i.set_text("hello".into(), cx));
+                view.focus(window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        // Enter inserts a newline instead of launching.
+        cx.simulate_keystrokes(window.into(), "enter");
+        cx.run_until_parked();
+        window
+            .update(cx, |view, _, cx| {
+                assert_eq!(view.input.read(cx).content.as_ref(), "hello\n");
+            })
+            .unwrap();
+        assert!(launched.borrow().is_empty());
+
+        let modifier = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+
+        // Cmd/Ctrl+Enter starts in background (foreground == false).
+        cx.simulate_keystrokes(window.into(), &format!("{modifier}-enter"));
+        cx.run_until_parked();
+        {
+            let items = launched.borrow();
+            assert_eq!(items.len(), 1);
+            assert!(!items[0].foreground);
+            assert_eq!(items[0].prompt, "hello");
+        }
+
+        // Shift+Cmd/Ctrl+Enter starts and opens (foreground == true).
+        window
+            .update(cx, |view, window, cx| {
+                view.input
+                    .update(cx, |i, cx| i.set_text("open me".into(), cx));
+                view.focus(window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.simulate_keystrokes(window.into(), &format!("{modifier}-shift-enter"));
+        cx.run_until_parked();
+        {
+            let items = launched.borrow();
+            assert_eq!(items.len(), 2);
+            assert!(items[1].foreground);
+            assert_eq!(items[1].prompt, "open me");
+        }
+
+        // IME composition blocks Shift+Cmd/Ctrl+Enter and Cmd/Ctrl+Enter from launching.
+        window
+            .update(cx, |view, window, cx| {
+                view.input.update(cx, |i, cx| {
+                    use gpui::EntityInputHandler;
+                    i.replace_and_mark_text_in_range(None, "に", Some(1..1), window, cx);
+                });
+                view.focus(window, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.simulate_keystrokes(window.into(), &format!("{modifier}-enter"));
+        cx.simulate_keystrokes(window.into(), &format!("{modifier}-shift-enter"));
+        cx.run_until_parked();
+        assert_eq!(launched.borrow().len(), 2);
+
+        // Reopening after switching back to enter mode refreshes secondary_submit.
+        cx.update(|cx| cx.set_global(crate::settings::Preferences::default()));
+        window
+            .update(cx, |view, _, cx| {
+                view.reopen(
+                    vec!["/work/app".into()],
+                    HashMap::new(),
+                    Launch::choice(
+                        "/work/app".into(),
+                        Kind::Codex,
+                        None,
+                        AccessMode::Supervised,
+                    ),
+                    cx,
+                );
+                assert!(!view.input.read(cx).secondary_submit());
+            })
+            .unwrap();
     }
 }

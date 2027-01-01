@@ -88,3 +88,13 @@ it("passes on the latest approvals, and none from a computer that never sends th
   expect(applyFrames([], [{ approvals: [approval] }, { approvals: [] }])?.approvals).toEqual([]);
   expect(applyFrames([], [{ busy: true }])).not.toHaveProperty("approvals");
 });
+
+it("updates the follow-up mode without resending the transcript or carrying it to a replacement run", () => {
+  const start = [turn("a", "Reply")];
+  const first = { runId: "one", busy: true, followUp: "queue" as const };
+  const change = applyFrames(start, [first, { followUp: "steer" }]);
+  expect(change?.turns).toBe(start);
+  expect(change?.followUp).toBe("steer");
+  expect(applyFrames(start, [first, { runId: "two" }])).not.toHaveProperty("followUp");
+  expect(applyFrames(start, [first, { runId: null, followUp: null }])?.followUp).toBeNull();
+});

@@ -139,6 +139,13 @@ impl Shell {
     /// Close to tray's icon and the close request. Runs once, when the
     /// shell first renders into its window.
     pub(super) fn install_window_lifecycle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.observations
+            .push(cx.observe_global_in::<crate::settings::Preferences>(
+                window,
+                |this, window, cx| {
+                    crate::window_title::sync_window_title(window, &this.current_window_title(cx));
+                },
+            ));
         // Close to tray's icon follows the preference and the language.
         #[cfg(all(windows, not(test)))]
         {

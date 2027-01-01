@@ -22,15 +22,18 @@ pub use session_metadata::{MobileSessionMetadata, SessionSidebarMetadata, Startu
 mod session_preview;
 pub use session_preview::SessionPreviewData;
 mod edit;
+mod fork;
 mod shared;
 mod side_threads;
 mod teams;
+pub(crate) use teams::HARNESS_PROVIDER_SESSION_INDEX;
 pub use teams::{validate_id as validate_team_id, MAX_SWARM_STATE};
 mod thread_files;
 mod usage_turns;
 mod worktree_removals;
 use crate::transcript::{Row, Transcript};
 pub use edit::{turn_info, EditSnapshot};
+pub use fork::{default_fork_title, ForkContext, ForkSessionSpec, ForkedSession};
 pub use monocode_import::native_model;
 pub use monocode_import::{monocode_database, natsu_database, ImportReport};
 use rusqlite::{params, Connection};
@@ -726,6 +729,31 @@ impl Store {
         }
         Ok(out)
     }
+    /// One owner per local database. Only replies completed after the upgrade
+    /// acquire a marker. No history scan or clock comparison on first use.
+    pub fn unread_replies(&self) -> Result<std::collections::HashMap<i64, String>, String> {
+        Ok(self
+            .settings_with_prefix("unread-reply:")?
+            .into_iter()
+            .filter(|(_, reply)| !reply.is_empty())
+            .collect())
+    }
+
+    pub fn record_unread_reply(&self, id: i64, reply: &str) -> Result<(), String> {
+        self.save_setting(&format!("unread-reply:{id}"), reply)
+    }
+
+    /// Called under the same database lock that settles a new reply. An old
+    /// phone, tab or retried acknowledgement cannot consume the next reply.
+    pub fn mark_reply_read(&self, id: i64, reply: &str) -> Result<bool, String> {
+        let key = format!("unread-reply:{id}");
+        if reply.is_empty() || self.setting(&key)?.as_deref() != Some(reply) {
+            return Ok(false);
+        }
+        self.save_setting(&key, "")?;
+        Ok(true)
+    }
+
     /// Sessions whose latest message is saved as a draft and not yet sent.
     pub fn draft_sessions(&self) -> Result<std::collections::HashSet<i64>, String> {
         if self.shared.is_some() {
@@ -1287,7 +1315,7 @@ impl Store {
         tx.execute("DELETE FROM native_reminders WHERE session_id=?1", [id])
             .map_err(|e| e.to_string())?;
         tx.execute(
-            "DELETE FROM native_settings WHERE key IN (?1,?2,?3,?5,?6,?7,?8) OR key LIKE ?4",
+            "DELETE FROM native_settings WHERE key IN (?1,?2,?3,?5,?6,?7,?8,?9,?10) OR key LIKE ?4",
             params![
                 format!("agent:{id}"),
                 format!("context:{id}"),
@@ -1296,7 +1324,9 @@ impl Store {
                 format!("started-by:{id}"),
                 format!("orchestration:{id}"),
                 format!("inbox-ask:{id}"),
-                format!("automation:{id}")
+                format!("automation:{id}"),
+                format!("fork-origin:{id}"),
+                format!("unread-reply:{id}")
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -1327,14 +1357,124 @@ impl Store {
         path: &str,
         main: &str,
     ) -> Result<Vec<(Session, crate::agent::Settings)>, String> {
+        let candidates = self.worktree_removal_candidates(path)?;
+        self.detach_worktree_candidates(candidates, path, main)
+    }
+
+    pub(super) fn worktree_removal_candidates(
+        &self,
+        path: &str,
+    ) -> Result<Vec<WorktreeRemovalCandidate>, String> {
         if self.shared.is_some() {
-            return self.shared_detach_worktree(path, main);
+            return self.shared_worktree_removal_candidates(path);
         }
 
-        let sessions = self.sessions()?;
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT s.id, s.cwd,
+                    CASE WHEN json_valid(a.value) AND json_type(a.value, '$.worktree_cwd')='text'
+                         THEN json_extract(a.value, '$.worktree_cwd') END
+                 FROM native_sessions s
+                 LEFT JOIN native_settings a ON a.key = 'agent:' || s.id
+                 WHERE NOT EXISTS(SELECT 1 FROM native_settings WHERE key = 'inbox-ask:' || s.id)
+                   AND NOT (json_valid(a.value) AND COALESCE(json_extract(a.value, '$.worktree_removed'), 0) != 0)
+                 ORDER BY s.updated_at DESC, s.id DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut matched_ids = Vec::new();
+        let rows = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?;
+        for row in rows {
+            let (id, cwd, worktree_cwd) = row.map_err(|e| e.to_string())?;
+            let execution = removal_execution_path(worktree_cwd.as_deref(), &cwd);
+            if crate::files::is_equal_or_inside(execution, path) {
+                matched_ids.push(id);
+            }
+        }
+        drop(stmt);
+        if matched_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let mut detail_stmt = self
+            .conn
+            .prepare(
+                "SELECT s.id, s.title, s.provider, s.cwd, s.provider_id,
+                    (EXISTS(SELECT 1 FROM native_rows WHERE session_id=s.id)
+                     OR EXISTS(SELECT 1 FROM native_settings WHERE key='follow-up:'||s.id AND json_valid(value) AND (json_type(value,'$.draft')='object' OR json_array_length(value,'$.messages')>0))),
+                    s.updated_at, s.archived, s.pinned, s.work_item, a.value
+                 FROM native_sessions s
+                 LEFT JOIN native_settings a ON a.key = 'agent:' || s.id
+                 WHERE s.id = ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut candidates = Vec::with_capacity(matched_ids.len());
+        for id in matched_ids {
+            use rusqlite::OptionalExtension;
+            let row = detail_stmt
+                .query_row([id], |r| {
+                    Ok((
+                        Session {
+                            id: r.get(0)?,
+                            title: r.get(1)?,
+                            provider: r.get(2)?,
+                            cwd: r.get(3)?,
+                            provider_id: r.get(4)?,
+                            has_messages: r.get(5)?,
+                            updated_at: r.get::<_, i64>(6)?.max(0) as u64,
+                            archived: r.get(7)?,
+                            pinned: r.get(8)?,
+                            work_item: r
+                                .get::<_, Option<String>>(9)?
+                                .and_then(|text| serde_json::from_str(&text).ok()),
+                        },
+                        r.get::<_, Option<String>>(10)?,
+                    ))
+                })
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some((session, native_settings_raw)) = row {
+                candidates.push(WorktreeRemovalCandidate {
+                    session,
+                    persisted_id: None,
+                    in_memory_new_chat: false,
+                    native_settings_raw,
+                });
+            }
+        }
+        Ok(candidates)
+    }
+
+    pub(super) fn detach_worktree_candidates(
+        &self,
+        candidates: Vec<WorktreeRemovalCandidate>,
+        path: &str,
+        main: &str,
+    ) -> Result<Vec<(Session, crate::agent::Settings)>, String> {
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        if self.shared.is_some() {
+            return self.shared_detach_worktree_candidates(candidates, path, main);
+        }
+
         let mut changed = Vec::new();
-        for mut session in sessions {
-            let mut settings = self.agent_settings(session.id)?.unwrap_or_default();
+        for candidate in candidates {
+            let mut session = candidate.session;
+            let mut settings: crate::agent::Settings = candidate
+                .native_settings_raw
+                .as_deref()
+                .map(|raw| serde_json::from_str(raw).map_err(|e| e.to_string()))
+                .transpose()?
+                .unwrap_or_default();
             // Detached by an earlier removal of a worktree at the same path:
             // it lives on the main copy now (Tauri's `worktree_removed = 0`).
             if settings.worktree_removed {
@@ -1354,6 +1494,9 @@ impl Store {
             }
             session.provider_id = None;
             changed.push((session, settings));
+        }
+        if changed.is_empty() {
+            return Ok(changed);
         }
         // A savepoint, so a removal journal can hold the detach in its own
         // transaction (`begin_worktree_removal`).
@@ -1454,15 +1597,22 @@ impl Store {
     }
 }
 
+pub(super) struct WorktreeRemovalCandidate {
+    pub(super) session: Session,
+    pub(super) persisted_id: Option<String>,
+    pub(super) in_memory_new_chat: bool,
+    pub(super) native_settings_raw: Option<String>,
+}
+
 /// The folder a session runs in, as a worktree removal matches it: its
 /// worktree, or its cwd when it has none (Tauri's
 /// `COALESCE(NULLIF(worktree_cwd, ''), cwd)`).
+pub(super) fn removal_execution_path<'a>(worktree_cwd: Option<&'a str>, cwd: &'a str) -> &'a str {
+    worktree_cwd.filter(|cwd| !cwd.is_empty()).unwrap_or(cwd)
+}
+
 fn removal_execution<'a>(settings: &'a crate::agent::Settings, session: &'a Session) -> &'a str {
-    settings
-        .worktree_cwd
-        .as_deref()
-        .filter(|cwd| !cwd.is_empty())
-        .unwrap_or(&session.cwd)
+    removal_execution_path(settings.worktree_cwd.as_deref(), &session.cwd)
 }
 
 #[cfg(test)]
@@ -1510,6 +1660,38 @@ mod tests {
                 .unwrap()
                 .worktree_removed
         );
+    }
+
+    #[test]
+    fn reply_receipts_start_empty_and_compare_the_exact_reply_in_both_stores() {
+        for mut store in [
+            super::Store::open(std::path::Path::new(":memory:")).unwrap(),
+            super::Store::open_natsu(std::path::Path::new(":memory:")).unwrap(),
+        ] {
+            let a = store.create("codex", "/repo").unwrap().id;
+            let b = store.create("codex", "/repo").unwrap().id;
+            let mut transcript = crate::transcript::Transcript::default();
+            transcript.begin("user");
+            transcript.append("Question");
+            transcript.begin("assistant");
+            transcript.append("Existing history");
+            for id in [a, b] {
+                store.write_rows(id, 0, &transcript.rows).unwrap();
+            }
+            assert!(store.unread_replies().unwrap().is_empty());
+            store.record_unread_reply(a, "first").unwrap();
+            store.record_unread_reply(a, "second").unwrap();
+            store.record_unread_reply(b, "third").unwrap();
+            assert!(!store.mark_reply_read(a, "first").unwrap());
+            assert!(!store.mark_reply_read(b, "second").unwrap());
+            assert_eq!(store.unread_replies().unwrap()[&a], "second");
+            assert!(store.mark_reply_read(a, "second").unwrap());
+            assert!(!store.mark_reply_read(a, "second").unwrap());
+            assert_eq!(store.unread_replies().unwrap().len(), 1);
+            assert_eq!(store.load(a).unwrap().rows, transcript.rows);
+            store.delete(b).unwrap();
+            assert!(store.unread_replies().unwrap().is_empty());
+        }
     }
 
     #[test]
