@@ -57,6 +57,7 @@ pub mod skills;
 
 pub mod search;
 
+pub mod claude_plugins;
 pub mod cli;
 pub mod mcp;
 
