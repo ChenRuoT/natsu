@@ -109,7 +109,7 @@ export const TranscriptTurn = memo(function TranscriptTurn({
           case "sessions":
             return <LaunchedSessions key={item.id} sessions={item.sessions} />;
           case "choices":
-            return <MonoChoices key={item.id} options={item.options} chosen={item.chosen} />;
+            return <MonoChoices key={item.id} prompt={JSON.stringify([turn.id, item.id])} options={item.options} chosen={item.chosen} />;
           case "document":
             return <DocumentCard key={item.id} document={item} />;
           case "notice":

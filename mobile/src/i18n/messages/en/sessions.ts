@@ -83,6 +83,11 @@ export const sessions = {
   "sessions.launchedSessionCard.openSessionLabel": "Open session {title}, {status}",
 
   "sessions.monoCards.couldntSendTitle": "Couldn’t send",
+  "sessions.monoCards.sending": "Sending reply…",
+  "sessions.monoCards.checking": "Checking delivery with the computer…",
+  "sessions.monoCards.unconfirmed": "Delivery is uncertain. Check the conversation on your computer before replying again.",
+  "sessions.monoCards.failed": "Reply not sent. {reason} Choose an option to retry.",
+  "sessions.monoCards.stale": "Replies will be available when this conversation is up to date.",
   "sessions.monoCards.openVisualLabel": "Open visual {title}",
   "sessions.monoCards.openDocumentLabel": "Open document {title}",
 
