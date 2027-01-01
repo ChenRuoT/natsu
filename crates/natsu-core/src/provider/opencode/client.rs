@@ -56,6 +56,19 @@ impl Client {
         body: Option<Value>,
         timeout: Duration,
     ) -> Result<Value, String> {
+        let mut value = self.envelope(method, path, body, timeout)?;
+        if value.get("data").is_some() {
+            value = value["data"].take();
+        }
+        Ok(value)
+    }
+    pub(super) fn envelope(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        timeout: Duration,
+    ) -> Result<Value, String> {
         let wire = self.wire(method, path).timeout(timeout);
         let response = if let Some(body) = body {
             wire.set("Content-Type", "application/json")
@@ -75,12 +88,7 @@ impl Client {
         if text.trim().is_empty() {
             return Ok(Value::Null);
         }
-        let mut value: Value = serde_json::from_str(&text)
-            .map_err(|e| format!("OpenCode returned invalid JSON: {e}"))?;
-        if value.get("data").is_some() {
-            value = value["data"].take();
-        }
-        Ok(value)
+        serde_json::from_str(&text).map_err(|e| format!("OpenCode returned invalid JSON: {e}"))
     }
     pub fn events(
         &self,
@@ -267,6 +275,9 @@ impl Client {
                     if directory.is_some_and(|directory| {
                         normalize_directory(directory) != normalize_directory(&self.directory)
                     }) {
+                        if request.settings.fork_origin.is_some() {
+                            return Err("Fork working directory changed".into());
+                        }
                         let fork = match self.request(
                             "POST",
                             &self.path(&format!("/session/{}/fork", encode(id))),
@@ -330,7 +341,9 @@ impl Client {
                     );
                     return Ok(resolved);
                 }
-                Err(error) if error.contains("HTTP 404") || error.contains("empty_session") => {}
+                Err(error)
+                    if request.settings.fork_origin.is_none()
+                        && (error.contains("HTTP 404") || error.contains("empty_session")) => {}
                 Err(error) => return Err(error),
             }
         }

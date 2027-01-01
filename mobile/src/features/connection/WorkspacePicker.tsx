@@ -2,6 +2,7 @@ import * as Haptics from "expo-haptics";
 import {
   Children,
   Fragment,
+  useRef,
   useState,
   type ReactElement,
   type ReactNode,
@@ -57,11 +58,13 @@ export function WorkspacePicker({
     () => connection.selection ?? { projectIds: [], monoIds: [] },
   );
   const [saving, setSaving] = useState(false);
+  const writing = useRef(false);
   const [error, setError] = useState("");
   const [footer, setFooter] = useState(120);
   const background = editing ? colors.sheet : colors.background;
   const monos = MONOS_ENABLED ? connection.catalog.monos : [];
   const toggle = (field: keyof MobileSelection, id: string) => {
+    if (writing.current) return;
     void Haptics.selectionAsync();
     setDraft((previous) => ({
       ...previous,
@@ -71,6 +74,8 @@ export function WorkspacePicker({
     }));
   };
   const save = async () => {
+    if (writing.current || (!editing && !connection.connected)) return;
+    writing.current = true;
     setSaving(true);
     setError("");
     try {
@@ -79,6 +84,7 @@ export function WorkspacePicker({
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
+      writing.current = false;
       setSaving(false);
     }
   };
@@ -88,6 +94,13 @@ export function WorkspacePicker({
     ).length +
     draft.monoIds.filter((id) => monos.some((mono) => mono.id === id)).length;
   const disabled = saving || (!editing && !connection.connected);
+  const action = editing
+    ? t("workspace.workspacePicker.save")
+    : count
+      ? count === 1
+        ? t("workspace.workspacePicker.continueWith.one", { count })
+        : t("workspace.workspacePicker.continueWith.other", { count })
+      : t("workspace.workspacePicker.chooseLater");
   const empty = !connection.catalog.projects.length && !monos.length;
   const content = (
     <>
@@ -131,6 +144,7 @@ export function WorkspacePicker({
                     status: statusLabel,
                   })}
                   selected={draft.monoIds.includes(mono.id)}
+                  disabled={saving}
                   onPress={() => toggle("monoIds", mono.id)}
                   icon={
                     <MonoMascot
@@ -153,6 +167,7 @@ export function WorkspacePicker({
                 editing={editing}
                 label={project.name}
                 selected={draft.projectIds.includes(project.id)}
+                disabled={saving}
                 onPress={() => toggle("projectIds", project.id)}
                 icon={
                   <ProjectMascot
@@ -187,12 +202,12 @@ export function WorkspacePicker({
         onLayout={(event) => setFooter(event.nativeEvent.layout.height + FADE)}
       >
         {error || connection.error ? (
-          <Text style={styles.error}>{error || connection.error}</Text>
+          <Text style={styles.error} accessibilityLiveRegion="polite">{error || connection.error}</Text>
         ) : null}
         <LiquidView
           onPress={() => void save()}
           disabled={disabled}
-          accessibilityLabel={t("workspace.workspacePicker.save")}
+          accessibilityLabel={action}
           tintColor={colors.inverseSurface}
           style={{ opacity: disabled ? 0.5 : 1 }}
           innerStyle={styles.save}
@@ -200,15 +215,7 @@ export function WorkspacePicker({
           {saving ? (
             <ActivityIndicator color={colors.inverse} />
           ) : (
-            <Text style={styles.saveLabel}>
-              {editing
-                ? t("workspace.workspacePicker.save")
-                : count
-                  ? count === 1
-                    ? t("workspace.workspacePicker.continueWith.one", { count })
-                    : t("workspace.workspacePicker.continueWith.other", { count })
-                  : t("workspace.workspacePicker.chooseLater")}
-            </Text>
+            <Text style={styles.saveLabel}>{action}</Text>
           )}
         </LiquidView>
         {!connection.connected || !count ? (
@@ -217,7 +224,7 @@ export function WorkspacePicker({
           </Pressable>
         ) : null}
         {editing ? null : (
-          <Pressable hitSlop={8} onPress={() => void connection.disconnect()}>
+          <Pressable disabled={saving} accessibilityState={{ disabled: saving }} hitSlop={8} onPress={() => void connection.disconnect()}>
             <Text style={styles.link}>{t("workspace.workspacePicker.connectAnother")}</Text>
           </Pressable>
         )}
@@ -273,6 +280,7 @@ function PickCard({
   accessibilityLabel,
   icon,
   selected,
+  disabled,
   editing,
   onPress,
 }: {
@@ -281,6 +289,7 @@ function PickCard({
   accessibilityLabel?: string;
   icon: ReactElement;
   selected: boolean;
+  disabled: boolean;
   editing: boolean;
   onPress: () => void;
 }) {
@@ -295,21 +304,22 @@ function PickCard({
         value={detail}
         accessibilityRole="checkbox"
         accessibilityLabel={accessibleLabel}
-        accessibilityState={{ checked: selected }}
+        accessibilityState={{ checked: selected, disabled }}
         showChevron={false}
         accessory={
           selected ? (
             <Icon name="check" size={18} color={colors.accent} />
           ) : null
         }
-        onPress={onPress}
+        onPress={disabled ? undefined : onPress}
       />
     );
   return (
     <Pressable
       accessibilityRole="checkbox"
       accessibilityLabel={accessibleLabel}
-      accessibilityState={{ checked: selected }}
+      accessibilityState={{ checked: selected, disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.card,

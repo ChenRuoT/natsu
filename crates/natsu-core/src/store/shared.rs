@@ -487,6 +487,7 @@ pub(super) fn project_turns(
                 || block["providerTurnId"].is_string()
                 || block["executionCwd"].is_string()
                 || block["checkpointTurnId"].is_string()
+                || block["nativeReplyId"].is_string()
                 || joined_turn.is_some()
             {
                 turns.insert(
@@ -499,6 +500,7 @@ pub(super) fn project_turns(
                         provider_turn_id: block["providerTurnId"].as_str().map(str::to_owned),
                         request_id: block["appRequestId"].as_str().map(str::to_owned),
                         checkpoint_turn_id: block["checkpointTurnId"].as_str().map(str::to_owned),
+                        reply_id: block["nativeReplyId"].as_str().map(str::to_owned),
                         provider: model["harness"].as_str().unwrap_or("").into(),
                         model: model["name"].as_str().unwrap_or("").into(),
                         model_id: model["id"].as_str().map(str::to_owned),
@@ -1286,6 +1288,9 @@ impl Store {
             if source.provider_turn_id.is_some() {
                 info.provider_turn_id = source.provider_turn_id;
             }
+            if source.reply_id.is_some() {
+                info.reply_id = source.reply_id;
+            }
             if source.joined_turn.is_some() {
                 info.joined_turn = source.joined_turn;
             }
@@ -1317,7 +1322,11 @@ impl Store {
     /// Preference-only updates for validated operations which already preserve
     /// their source transcript inside a surrounding transaction (rewind and
     /// worktree cleanup). These must not re-save or re-index turn receipts.
-    fn shared_save_agent_preferences(&self, id: i64, settings: &Settings) -> Result<(), String> {
+    pub(super) fn shared_save_agent_preferences(
+        &self,
+        id: i64,
+        settings: &Settings,
+    ) -> Result<(), String> {
         let current = self.shared_agent(id)?.unwrap_or_default();
         self.shared_save_agent_preferences_with_controls(id, settings, current.model_settings)
     }
@@ -1471,6 +1480,9 @@ impl Store {
             }
             if let Some(id) = &info.checkpoint_turn_id {
                 fields.push(("checkpointTurnId", json!(id)));
+            }
+            if let Some(id) = &info.reply_id {
+                fields.push(("nativeReplyId", json!(id)));
             }
             // Native stops leave no transcript block, unlike Tauri's "Stopped"
             // notice, so the receipt carries them for completion reports.
@@ -1833,6 +1845,15 @@ impl Store {
             .borrow_mut()
             .insert(id, HistoryRevision::of(&blocks));
         Ok(Transcript { rows })
+    }
+    pub(super) fn shared_record_snapshot(&self, id: i64, blocks: &[Value]) {
+        if let Some(shared) = &self.shared {
+            shared
+                .snapshots
+                .borrow_mut()
+                .insert(id, HistoryRevision::of(blocks));
+            shared.indexed_windows.borrow_mut().remove(&id);
+        }
     }
     /// Runs inside the caller's transaction. The caller refreshes what this
     /// store remembers about the chat, once that transaction commits.
@@ -2595,6 +2616,7 @@ impl Store {
             "orchestration",
             "inbox-ask",
             "automation",
+            "unread-reply",
         ]
         .map(|name| format!("{name}:{id}"));
         let delivered = format!("mono-delivered:{id}:");

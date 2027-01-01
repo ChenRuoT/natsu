@@ -17,6 +17,10 @@ export type NoticeData = {
   category?: NotificationCategory;
 };
 
+export function expectedRequest(category: NotificationCategory | undefined) {
+  return category === "agentApproval" ? "approval" : category === "agentQuestion" ? "question" : undefined;
+}
+
 /**
  * Whether a session's notification still in the tray has nothing left to say,
  * now that its session is known: it was read, what it asked was settled, or

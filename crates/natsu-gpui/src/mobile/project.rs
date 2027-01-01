@@ -319,7 +319,9 @@ pub(crate) fn changes(
     worktree_echo: Option<&str>,
     on_demand: bool,
 ) -> Result<Value, String> {
-    let index = scm::diff_files(root)?;
+    let checkout = scm::checkout_changes(root)?;
+    let repository = checkout.is_some();
+    let index = checkout.unwrap_or_default();
     let branch = index.branch.unwrap_or_default();
     let mut files: Vec<Value> = index
         .files
@@ -343,7 +345,7 @@ pub(crate) fn changes(
             entry
         })
         .collect();
-    let mut reply = json!({ "branch": branch });
+    let mut reply = json!({ "branch": branch, "repository": repository });
     if on_demand {
         reply["revision"] = json!(changes_revision(&branch, worktree_echo, &files));
     } else {
@@ -1095,6 +1097,22 @@ mod tests {
     }
 
     #[test]
+    fn phone_checkout_changes_distinguish_clean_plain_and_unavailable() {
+        let dir = Temp::new("checkout-changes");
+        let root = &dir.0;
+        let plain = changes(root, None, true).unwrap();
+        assert_eq!(plain["repository"], false);
+        assert_eq!(plain["files"], json!([]));
+        assert!(changes(&root.join("missing"), None, true).is_err());
+        run_git(root, &["init", "-q"]);
+        let clean = changes(root, None, true).unwrap();
+        assert_eq!(clean["repository"], true);
+        assert_eq!(clean["files"], json!([]));
+        std::fs::write(root.join(".git/index"), "invalid index").unwrap();
+        assert!(changes(root, None, true).is_err());
+    }
+
+    #[test]
     fn a_repository_lists_its_files_changes_and_shortened_paths() {
         let dir = Temp::new("repo");
         let root = &dir.0;
@@ -1124,6 +1142,7 @@ mod tests {
         )
         .unwrap();
         let reply = changes(root, Some("/wt"), true).unwrap();
+        assert_eq!(reply["repository"], true);
         assert_eq!(reply["worktreePath"], "/wt");
         assert!(
             reply["revision"]

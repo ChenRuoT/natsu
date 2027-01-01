@@ -4,6 +4,11 @@ plugins {
 }
 group = 'expo.modules.natsulink'
 version = '0.1.0'
+dependencies {
+  // The app already provides React Native. Use its nativeID resource to
+  // identify the focused composer without returning field contents to JS.
+  compileOnly('com.facebook.react:react-android') { transitive = false }
+}
 android {
   namespace 'expo.modules.natsulink'
   defaultConfig { versionCode 1; versionName '0.1.0' }
