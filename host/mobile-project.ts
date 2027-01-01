@@ -258,7 +258,7 @@ export async function readProject(
   params: Record<string, unknown>,
 ): Promise<unknown> {
   if (method === "project.worktrees") {
-    const { worktrees } = await hostWorktrees(cwd);
+    const { worktrees } = await hostWorktrees(cwd, { fresh: true });
     return {
       worktrees: worktrees
         .filter((tree) => !tree.isMain && !tree.missing)

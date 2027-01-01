@@ -27,7 +27,7 @@ import {
   hostBranches,
   switchHostBranch,
 } from "./git-branches";
-import { hostWorktrees } from "./git-worktrees";
+import { hostWorktrees, invalidateHostWorktrees } from "./git-worktrees";
 import type {
   FileMtime,
   FsEntry,
@@ -111,8 +111,6 @@ export type WorkspaceCommand = (typeof WORKSPACE_COMMANDS)[number];
 const MAX_TEXT_FILE = 1024 * 1024;
 const MAX_PREVIEW_FILE = 10 * 1024 * 1024;
 const MAX_STAT_FILES = 64;
-const ROOTS_TTL_MS = 5_000;
-const MAX_ROOT_REFRESH_CONCURRENCY = 4;
 const MAX_GIT_LOCATE_CONCURRENCY = 8;
 const MAX_FS_CONCURRENCY = 8;
 const MAX_GIT_PATHSPEC_ARGS = 256;
@@ -178,41 +176,8 @@ function chunkGitPathspecs(paths: readonly string[]): string[][] {
 type Located = { root: string; relative: string };
 
 export class WorkspaceCommands {
-  private roots = new Map<string, { at: number; roots: string[] }>();
-  private rootsInFlight = new Map<
-    string,
-    { generation: number; promise: Promise<string[]> }
-  >();
-  private rootsGeneration = 0;
-  private activeRootRefreshes = 0;
-  private pendingRootRefreshes: Array<() => void> = [];
-
   invalidateRoots(): void {
-    this.rootsGeneration++;
-    this.roots.clear();
-    this.rootsInFlight.clear();
-  }
-
-  private runRootRefresh<T>(task: () => Promise<T>): Promise<T> {
-    const start = () => {
-      this.activeRootRefreshes++;
-      let result: Promise<T>;
-      try {
-        result = task();
-      } catch (error) {
-        result = Promise.reject(error);
-      }
-      return result.finally(() => {
-        this.activeRootRefreshes--;
-        this.pendingRootRefreshes.shift()?.();
-      });
-    };
-    if (this.activeRootRefreshes < MAX_ROOT_REFRESH_CONCURRENCY) return start();
-    return new Promise<T>((resolve, reject) => {
-      this.pendingRootRefreshes.push(() => {
-        start().then(resolve, reject);
-      });
-    });
+    invalidateHostWorktrees();
   }
 
   constructor(
@@ -350,40 +315,18 @@ export class WorkspaceCommands {
 
   /** The project folders and worktrees files may be read and written in. */
   private async allowedRoots(): Promise<string[]> {
-    const generation = this.rootsGeneration;
     const projects = this.store.projects();
     const groups = await Promise.all(
-      projects.map((project) => {
-        const cached = this.roots.get(project.cwd);
-        if (cached && Date.now() - cached.at < ROOTS_TTL_MS) {
-          return cached.roots;
-        }
-        const inFlight = this.rootsInFlight.get(project.cwd);
-        if (inFlight && inFlight.generation === generation) {
-          return inFlight.promise;
-        }
-        const promise = this.runRootRefresh(() =>
-          hostWorktrees(project.cwd)
-            .then((listed) => [
-              project.cwd,
-              ...listed.worktrees
-                .filter((tree) => !tree.missing && tree.path !== project.cwd)
-                .map((tree) => tree.path),
-            ])
-            .catch(() => [project.cwd]),
-        )
-          .then((roots) => {
-            if (generation === this.rootsGeneration)
-              this.roots.set(project.cwd, { at: Date.now(), roots });
-            return roots;
-          })
-          .finally(() => {
-            if (this.rootsInFlight.get(project.cwd)?.promise === promise)
-              this.rootsInFlight.delete(project.cwd);
-          });
-        this.rootsInFlight.set(project.cwd, { generation, promise });
-        return promise;
-      }),
+      projects.map((project) =>
+        hostWorktrees(project.cwd)
+          .then((listed) => [
+            project.cwd,
+            ...listed.worktrees
+              .filter((tree) => !tree.missing && tree.path !== project.cwd)
+              .map((tree) => tree.path),
+          ])
+          .catch(() => [project.cwd]),
+      ),
     );
     const out: string[] = [];
     for (const roots of groups) out.push(...roots);
@@ -1450,13 +1393,19 @@ export class WorkspaceCommands {
     action: () => Promise<T>,
   ): Promise<T> {
     const { root } = await this.locate(cwd);
-    const project = this.store
-      .projects()
-      .find(
-        (candidate) =>
-          candidate.cwd === root ||
-          this.roots.get(candidate.cwd)?.roots.includes(root),
-      );
+    const projects = this.store.projects();
+    let project = projects.find((candidate) => candidate.cwd === root);
+    if (!project) {
+      for (const candidate of projects) {
+        const listed = await hostWorktrees(candidate.cwd).catch(() => null);
+        if (
+          listed?.worktrees.some((tree) => !tree.missing && tree.path === root)
+        ) {
+          project = candidate;
+          break;
+        }
+      }
+    }
     if (!project) throw new Error("Project is unavailable");
     return this.withIdleProject(project.id, action);
   }
@@ -1476,7 +1425,9 @@ export class WorkspaceCommands {
   }
 
   private async gitWorktrees(cwd: unknown) {
-    const listed = await hostWorktrees(await this.gitRoot(cwd));
+    const listed = await hostWorktrees(await this.gitRoot(cwd), {
+      fresh: true,
+    });
     return {
       defaultRoot: listed.defaultRoot,
       worktrees: listed.worktrees.map((tree) => ({

@@ -361,12 +361,12 @@ it("deduplicates concurrent allowedRoots refreshes and bounds concurrency to 4",
     join(repos[i % repos.length].cwd, "chosen.txt"),
   );
 
-  const actual = gitWorktrees.hostWorktrees;
+  const actual = gitWorktrees.hostWorktreeProbe.list;
   let active = 0;
   let maxActive = 0;
   const counts = new Map<string, number>();
   const spy = vi
-    .spyOn(gitWorktrees, "hostWorktrees")
+    .spyOn(gitWorktrees.hostWorktreeProbe, "list")
     .mockImplementation(async (cwd) => {
       active++;
       maxActive = Math.max(maxActive, active);
@@ -430,11 +430,13 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
   const firstProbe = deferred();
   const secondProbe = deferred();
   let callIndex = 0;
-  const spy = vi.spyOn(gitWorktrees, "hostWorktrees").mockImplementation(() => {
-    callIndex++;
-    if (callIndex === 1) return firstProbe.promise;
-    return secondProbe.promise;
-  });
+  const spy = vi
+    .spyOn(gitWorktrees.hostWorktreeProbe, "list")
+    .mockImplementation(() => {
+      callIndex++;
+      if (callIndex === 1) return firstProbe.promise;
+      return secondProbe.promise;
+    });
 
   // Generation 1 starts probing project a.
   const staleCall = commands.run("stat_files", {
@@ -530,7 +532,7 @@ it("falls back to project.cwd for non-Git projects and cleans up in-flight state
     action(),
   );
 
-  const spy = vi.spyOn(gitWorktrees, "hostWorktrees");
+  const spy = vi.spyOn(gitWorktrees.hostWorktreeProbe, "list");
   const paths = [
     ...Array.from({ length: 63 }, () => join(nonGitDir, "note.txt")),
     join(home, "outside.txt"),
