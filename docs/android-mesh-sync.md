@@ -48,6 +48,8 @@ Existing conversations start without a marker. The first new settled assistant t
 
 ## Local state and limits
 
+Android transcript links keep the literal address for copying. Only validated HTTP(S) destinations leave the app. Project paths use the existing file reader and the conversation's checkout. For the native selection guard, rebuild the Android app. The optional `NatsuLink.hasTextSelection` checks the pointer-down timestamp against the latest contact that began in selectable text with a selection. It reads no text and ignores the composer. Older clients retain the long-press and movement guards.
+
 Model and access defaults are local to the phone and scoped by the paired computer's fingerprint plus the device ID it issued. On upgrade, only an unambiguous existing pairing inherits the older device-ID-only record. Phone-wide layout, language, appearance and alert choices remain independent of pairing. Preference changes take effect in memory immediately. The client serializes writes per key and retains the most recent failure for retry in Settings. A choice which failed to persist can revert after restart.
 
 - [WorkspaceProvider](../mobile/src/features/workspace/WorkspaceProvider.tsx) distinguishes a mounted reader from a focused watch. The last reader leaving releases paged history and retains at most three turns for each of 12 inactive chats in memory. Keeping every old page can put the required last row outside the initial render window and leave an otherwise confirmed transcript invisible. A covered parent keeps its pages.

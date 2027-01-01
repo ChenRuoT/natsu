@@ -2,8 +2,17 @@ package expo.modules.natsulink
 
 import android.Manifest
 import android.os.Build
+import android.os.Looper
+import android.widget.EditText
+import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.facebook.react.bridge.ReactContext
+import com.facebook.react.uimanager.UIManagerHelper
+import com.facebook.react.uimanager.events.EventDispatcher
+import com.facebook.react.uimanager.events.EventDispatcherListener
+import com.facebook.react.uimanager.events.TouchEvent
+import com.facebook.react.uimanager.events.TouchEventType
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -13,8 +22,31 @@ import kotlinx.coroutines.withContext
 class NatsuLinkModule : Module() {
   companion object { init { System.loadLibrary("natsu_mobile_link") } }
   private external fun nativeCall(input: String): String
+  // TextView can clear the selection on release before JS gets onPressIn.
+  // Record only the start timestamp of a touch that dismisses a selection.
+  // No event interception, text, coordinates or composer selections.
+  @Volatile private var selectedAt = Long.MIN_VALUE
+  private var dispatcher: EventDispatcher? = null
+  private val selection = EventDispatcherListener { event ->
+    if (event is TouchEvent && event.getTouchEventType() == TouchEventType.START &&
+      Looper.myLooper() == Looper.getMainLooper()) {
+      val focus = appContext.currentActivity?.window?.currentFocus
+      if (focus is TextView && focus !is EditText && focus.hasSelection()) {
+        selectedAt = event.timestampMs
+      }
+    }
+  }
   override fun definition() = ModuleDefinition {
     Name("NatsuLink")
+    OnCreate {
+      dispatcher = (appContext.reactContext as? ReactContext)?.let { UIManagerHelper.getEventDispatcher(it) }
+      dispatcher?.addListener(selection)
+    }
+    OnDestroy {
+      dispatcher?.removeListener(selection)
+      dispatcher = null
+    }
+    Function("hasTextSelection") { timestamp: Double -> selectedAt == timestamp.toLong() }
     // One settled sample after an interrupted keyboard transition. Keep the
     // keyboard controller's animation/listeners and avoid reading field text.
     AsyncFunction("keyboardWindow") Coroutine { composerId: String ->
