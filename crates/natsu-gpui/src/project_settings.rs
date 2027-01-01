@@ -557,7 +557,7 @@ impl BackgroundDialog {
             effect_focus: cx.focus_handle(),
             effect_trigger_focus: cx.focus_handle(),
             focus: cx.focus_handle(),
-            sliders: [cx.focus_handle(), cx.focus_handle()],
+            sliders: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             dragging: None,
             busy: false,
             error: None,
@@ -793,94 +793,103 @@ impl BackgroundDialog {
                     .items_center()
                     .gap_3()
                     .child(
-                        div()
-                            .id(if empty {
-                                "empty-background-opacity"
-                            } else {
-                                "session-background-opacity"
-                            })
-                            .debug_selector(move || {
+                        {
+                            let entity = cx.weak_entity();
+                            crate::a11y::a11y_slider(
                                 if empty {
-                                    "empty-background-opacity".into()
+                                    "empty-background-opacity"
                                 } else {
-                                    "session-background-opacity".into()
+                                    "session-background-opacity"
+                                },
+                                label,
+                                crate::a11y::SliderSpec {
+                                    value: value as f64,
+                                    min: 0.05,
+                                    max: 0.65,
+                                    step: 0.05,
+                                },
+                                move |next, _, cx| {
+                                    let _ = entity.update(cx, |this, cx| {
+                                        this.set_opacity(empty, next as f32, cx);
+                                    });
+                                },
+                            )
+                        }
+                        .debug_selector(move || {
+                            if empty {
+                                "empty-background-opacity".into()
+                            } else {
+                                "session-background-opacity".into()
+                            }
+                        })
+                        .aria_value(format!("{}%", (value * 100.).round()))
+                        .track_focus(&focus)
+                        .relative()
+                        .w(px(172.))
+                        .h(px(12.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .child(probe.probe())
+                        .child(div().w_full().h(px(4.)).rounded_full().bg(content(0.15)))
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(fraction * 160.))
+                                .size(px(12.))
+                                .rounded_full()
+                                .bg(content(1.)),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                window.focus(&this.sliders[usize::from(!empty)], cx);
+                                this.dragging = Some(empty);
+                                if let Some(bounds) = bounds.get() {
+                                    this.set_opacity(
+                                        empty,
+                                        0.05 + ((event.position.x - bounds.left()).as_f32() - 6.)
+                                            / (bounds.size.width.as_f32() - 12.)
+                                            * 0.60,
+                                        cx,
+                                    );
                                 }
-                            })
-                            .role(Role::Slider)
-                            .aria_label(label)
-                            .aria_value(format!("{}%", (value * 100.).round()))
-                            .track_focus(&focus)
-                            .tab_index(0)
-                            .relative()
-                            .w(px(172.))
-                            .h(px(12.))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .child(probe.probe())
-                            .child(div().w_full().h(px(4.)).rounded_full().bg(content(0.15)))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .left(px(fraction * 160.))
-                                    .size(px(12.))
-                                    .rounded_full()
-                                    .bg(content(1.)),
-                            )
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                    window.focus(&this.sliders[usize::from(!empty)], cx);
-                                    this.dragging = Some(empty);
-                                    if let Some(bounds) = bounds.get() {
-                                        this.set_opacity(
-                                            empty,
-                                            0.05 + ((event.position.x - bounds.left()).as_f32()
-                                                - 6.)
-                                                / (bounds.size.width.as_f32() - 12.)
-                                                * 0.60,
-                                            cx,
-                                        );
-                                    }
-                                    cx.stop_propagation();
-                                }),
-                            )
-                            .on_mouse_move(cx.listener(
-                                move |this, event: &MouseMoveEvent, _, cx| {
-                                    if this.dragging == Some(empty)
-                                        && event.pressed_button == Some(MouseButton::Left)
-                                        && let Some(bounds) = movement.get()
-                                    {
-                                        this.set_opacity(
-                                            empty,
-                                            0.05 + ((event.position.x - bounds.left()).as_f32()
-                                                - 6.)
-                                                / (bounds.size.width.as_f32() - 12.)
-                                                * 0.60,
-                                            cx,
-                                        );
-                                    }
-                                },
-                            ))
-                            .on_key_down(cx.listener(
-                                move |this, event: &gpui::KeyDownEvent, _, cx| {
-                                    let old = if empty {
-                                        this.background.empty_opacity
-                                    } else {
-                                        this.background.session_opacity
-                                    };
-                                    let next = match event.keystroke.key.as_str() {
-                                        "left" | "down" => old - 0.01,
-                                        "right" | "up" => old + 0.01,
-                                        "home" => 0.05,
-                                        "end" => 0.65,
-                                        _ => return,
-                                    };
-                                    this.set_opacity(empty, next, cx);
-                                    cx.stop_propagation();
-                                },
-                            )),
+                                cx.stop_propagation();
+                            }),
+                        )
+                        .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
+                            if this.dragging == Some(empty)
+                                && event.pressed_button == Some(MouseButton::Left)
+                                && let Some(bounds) = movement.get()
+                            {
+                                this.set_opacity(
+                                    empty,
+                                    0.05 + ((event.position.x - bounds.left()).as_f32() - 6.)
+                                        / (bounds.size.width.as_f32() - 12.)
+                                        * 0.60,
+                                    cx,
+                                );
+                            }
+                        }))
+                        .on_key_down(cx.listener(
+                            move |this, event: &gpui::KeyDownEvent, _, cx| {
+                                let old = if empty {
+                                    this.background.empty_opacity
+                                } else {
+                                    this.background.session_opacity
+                                };
+                                let next = match event.keystroke.key.as_str() {
+                                    "left" | "down" => old - 0.01,
+                                    "right" | "up" => old + 0.01,
+                                    "home" => 0.05,
+                                    "end" => 0.65,
+                                    _ => return,
+                                };
+                                this.set_opacity(empty, next, cx);
+                                cx.stop_propagation();
+                            },
+                        )),
                     )
                     .child(
                         div()
@@ -1063,11 +1072,15 @@ impl Render for BackgroundDialog {
             .error
             .clone()
             .or_else(|| self.preview.read(cx).error.clone());
-        div().id("project-background-dialog").debug_selector(||"project-background-dialog".into())
-            .role(Role::Dialog).aria_label(tr("Background Image")).track_focus(&self.focus)
+        crate::modal::dialog_shell("project-background-dialog", tr("Background Image"), &self.focus)
+            .debug_selector(|| "project-background-dialog".into())
             .relative().min_h_0().max_h(px(window.viewport_size().height.as_f32()-34.))
             .flex().flex_col().text_color(content(1.))
             .child(self.bounds.layout_probe())
+            .on_action(cx.listener(|this, _: &crate::shell::DismissMenu, window, cx| {
+                cx.stop_propagation();
+                if this.effect_open { this.close_effect(window, cx); } else { cx.emit(Event::Close); }
+            }))
             .on_key_down(cx.listener(|this,event:&gpui::KeyDownEvent,window,cx| {
                 if event.keystroke.key=="escape" {
                     if this.effect_open {this.close_effect(window,cx);} else {cx.emit(Event::Close);}

@@ -146,6 +146,7 @@ pub(crate) struct WorktreeSwitcher {
     load_error: Option<String>,
     error: Option<String>,
     tabs: HashMap<String, Tabs>,
+    dialog_focus: FocusHandle,
     _changed: Subscription,
 }
 impl EventEmitter<Event> for WorktreeSwitcher {}
@@ -234,6 +235,7 @@ impl WorktreeSwitcher {
             error: None,
             tabs,
             counts: HashMap::new(),
+            dialog_focus: cx.focus_handle(),
             _changed: changed,
         }
     }
@@ -308,289 +310,287 @@ impl Render for WorktreeSwitcher {
         let rows = rows(&self.cwd, self.state.as_ref(), &self.query(cx));
         let empty = rows.is_empty();
         let can_create = self.can_create(cx);
-        div()
-            .id("worktree-switcher")
-            .debug_selector(|| "worktree-switcher".into())
-            .role(Role::Dialog)
-            .aria_label(tr("Working copies"))
-            .key_context("WorktreeSwitcher")
-            .min_h_0()
-            .w_full()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .capture_action(cx.listener(|this, _: &input::Down, _, cx| {
-                this.step(1, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action(cx.listener(|this, _: &input::Up, _, cx| {
-                this.step(-1, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action(cx.listener(|this, _: &input::Submit, _, cx| {
-                this.pick(this.active, cx);
-                cx.stop_propagation();
-            }))
-            .on_action(cx.listener(|this, _: &popover::Cancel, _, cx| {
+        crate::modal::dialog_shell(
+            "worktree-switcher",
+            tr("Working copies"),
+            &self.dialog_focus,
+        )
+        .debug_selector(|| "worktree-switcher".into())
+        .key_context("WorktreeSwitcher")
+        .min_h_0()
+        .w_full()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .capture_action(cx.listener(|this, _: &input::Down, _, cx| {
+            this.step(1, cx);
+            cx.stop_propagation();
+        }))
+        .capture_action(cx.listener(|this, _: &input::Up, _, cx| {
+            this.step(-1, cx);
+            cx.stop_propagation();
+        }))
+        .capture_action(cx.listener(|this, _: &input::Submit, _, cx| {
+            this.pick(this.active, cx);
+            cx.stop_propagation();
+        }))
+        .on_action(cx.listener(|this, _: &popover::Cancel, _, cx| {
+            if !this.creating {
+                cx.emit(Event::Dismissed);
+            }
+            cx.stop_propagation();
+        }))
+        .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+            if event.keystroke.key == "escape" {
                 if !this.creating {
                     cx.emit(Event::Dismissed);
                 }
                 cx.stop_propagation();
-            }))
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" {
-                    if !this.creating {
-                        cx.emit(Event::Dismissed);
-                    }
-                    cx.stop_propagation();
-                }
-            }))
-            .child(
-                div()
-                    .debug_selector(|| "worktree-switcher-search".into())
-                    .h(px(44.))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .border_b_1()
-                    .border_color(content(0.07))
-                    .px_3()
-                    .child(icon("search-01", 16.).text_color(content(0.45)))
-                    .child(
+            }
+        }))
+        .child(
+            div()
+                .debug_selector(|| "worktree-switcher-search".into())
+                .h(px(44.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .border_b_1()
+                .border_color(content(0.07))
+                .px_3()
+                .child(icon("search-01", 16.).text_color(content(0.45)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .when(self.creating, |d| d.opacity(0.6))
+                        .child(self.search.clone()),
+                ),
+        )
+        .child(
+            div()
+                .id("worktree-switcher-list")
+                .role(Role::ListBox)
+                .aria_label(tr("Working copies"))
+                .min_h_0()
+                .max_h(px(314.))
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .p(px(6.))
+                .flex()
+                .flex_col()
+                .when(self.state.is_none() && self.load_error.is_none(), |d| {
+                    d.child(
                         div()
-                            .flex_1()
-                            .min_w_0()
-                            .when(self.creating, |d| d.opacity(0.6))
-                            .child(self.search.clone()),
-                    ),
-            )
-            .child(
-                div()
-                    .id("worktree-switcher-list")
-                    .role(Role::ListBox)
-                    .aria_label(tr("Working copies"))
-                    .min_h_0()
-                    .max_h(px(314.))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .p(px(6.))
-                    .flex()
-                    .flex_col()
-                    .when(self.state.is_none() && self.load_error.is_none(), |d| {
-                        d.child(
-                            div()
-                                .debug_selector(|| "worktree-switcher-loading".into())
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .p_2()
-                                .text_size(px(12.))
-                                .text_color(content(0.5))
-                                .child(icon("loader", 14.))
-                                .child(tr("Loading working copies…")),
-                        )
-                    })
-                    .children(rows.into_iter().enumerate().map(|(index, row)| {
-                        let selected = if row.all {
-                            self.focused.is_none()
-                        } else {
-                            self.focused
-                                .as_ref()
-                                .is_some_and(|focus| path_key(&focus.path) == path_key(&row.path))
-                        };
-                        let is_project = row.path == self.cwd;
-                        let count = if row.all {
-                            self.counts.values().sum()
-                        } else {
-                            self.counts.get(&path_key(&row.path)).copied().unwrap_or(0)
-                        };
-                        let detail = if count > 0 {
-                            format!(
-                                "{} · {}",
-                                tr_fmt("{count} primary sessions", &[("count", &count)]),
-                                row.detail
-                            )
-                        } else {
-                            row.detail
-                        };
-                        let all_stats = row.all.then(|| {
-                            self.tabs.values().fold(Tabs::default(), |mut all, t| {
-                                all.tabs.extend(&t.tabs);
-                                all.busy |= t.busy;
-                                all
-                            })
-                        });
-                        let stats = if row.all {
-                            all_stats.as_ref()
-                        } else {
-                            self.tabs.get(&path_key(&row.path))
-                        };
-                        div()
-                            .id(("working-copy", index))
-                            .debug_selector(|| format!("working-copy-{index}"))
-                            .role(Role::ListBoxOption)
-                            .aria_label(tr_fmt(
-                                "{label} · {detail}",
-                                &[("label", &row.label), ("detail", &detail)],
-                            ))
-                            .aria_description(row.path)
-                            .aria_selected(selected)
-                            .flex_shrink_0()
-                            .w_full()
+                            .debug_selector(|| "worktree-switcher-loading".into())
                             .flex()
                             .items_center()
                             .gap_2()
-                            .rounded_md()
-                            .px_2()
-                            .py(px(6.))
-                            .text_color(content(1.))
-                            .when(self.creating, |d| d.opacity(0.4))
-                            .when(!self.creating, |d| d.cursor_pointer())
-                            .map(|d| {
-                                if self.active == index {
-                                    d.bg(content(0.1))
-                                } else {
-                                    d.hover(|s| s.bg(content(0.05)))
-                                }
-                            })
-                            .child(
-                                icon(
-                                    if row.all {
-                                        "dashboard"
-                                    } else if is_project {
-                                        "git-branch"
-                                    } else {
-                                        "folder-tree"
-                                    },
-                                    14.,
-                                )
-                                .text_color(content(0.5)),
-                            )
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .text_size(px(12.))
-                                            .line_height(px(18.))
-                                            .child(row.label),
-                                    )
-                                    .child(
-                                        div()
-                                            .truncate()
-                                            .text_size(px(10.))
-                                            .line_height(px(15.))
-                                            .text_color(content(0.4))
-                                            .child(detail),
-                                    ),
-                            )
-                            .when_some(stats.filter(|s| !s.tabs.is_empty()), |d, stats| {
-                                d.child(
-                                    div()
-                                        .id(("working-copy-stats", index))
-                                        .role(Role::Label)
-                                        .aria_label(open_tabs_label(stats.tabs.len(), stats.busy))
-                                        .flex_shrink_0()
-                                        .flex()
-                                        .items_center()
-                                        .gap_1()
-                                        .text_size(px(11.))
-                                        .text_color(content(0.4))
-                                        .when(stats.busy, |d| {
-                                            d.child(
-                                                div()
-                                                    .size(px(6.))
-                                                    .rounded_full()
-                                                    .bg(accent_color()),
-                                            )
-                                        })
-                                        .child(stats.tabs.len().to_string()),
-                                )
-                            })
-                            .when(selected, |d| {
-                                d.child(icon("check", 14.).text_color(content(1.)))
-                            })
-                            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                                if *hovered && !this.creating {
-                                    this.active = index;
-                                    cx.notify();
-                                }
-                            }))
-                            .tab_index(0)
-                            .focus_visible(crate::theme::focus_ring)
-                            .on_click(cx.listener(move |this, _, _, cx| this.pick(index, cx)))
-                    }))
-                    .when(self.state.is_some() && empty, |d| {
-                        d.child(
-                            div()
-                                .px(px(10.))
-                                .py_5()
-                                .text_center()
-                                .text_size(px(12.))
-                                .text_color(content(0.45))
-                                .child(tr("No matching working copies")),
-                        )
-                    }),
-            )
-            .when_some(
-                self.error.clone().or_else(|| self.load_error.clone()),
-                |d, error| {
-                    d.child(
-                        div()
-                            .id("worktree-switcher-error")
-                            .role(Role::Alert)
-                            .px_2()
-                            .py_2()
-                            .text_size(px(11.))
-                            .text_color(gpui::rgb(0xf87171))
-                            .child(error),
+                            .p_2()
+                            .text_size(px(12.))
+                            .text_color(content(0.5))
+                            .child(icon("loader", 14.))
+                            .child(tr("Loading working copies…")),
                     )
-                },
-            )
-            .when(can_create, |d| {
-                d.child(
+                })
+                .children(rows.into_iter().enumerate().map(|(index, row)| {
+                    let selected = if row.all {
+                        self.focused.is_none()
+                    } else {
+                        self.focused
+                            .as_ref()
+                            .is_some_and(|focus| path_key(&focus.path) == path_key(&row.path))
+                    };
+                    let is_project = row.path == self.cwd;
+                    let count = if row.all {
+                        self.counts.values().sum()
+                    } else {
+                        self.counts.get(&path_key(&row.path)).copied().unwrap_or(0)
+                    };
+                    let detail = if count > 0 {
+                        format!(
+                            "{} · {}",
+                            tr_fmt("{count} primary sessions", &[("count", &count)]),
+                            row.detail
+                        )
+                    } else {
+                        row.detail
+                    };
+                    let all_stats = row.all.then(|| {
+                        self.tabs.values().fold(Tabs::default(), |mut all, t| {
+                            all.tabs.extend(&t.tabs);
+                            all.busy |= t.busy;
+                            all
+                        })
+                    });
+                    let stats = if row.all {
+                        all_stats.as_ref()
+                    } else {
+                        self.tabs.get(&path_key(&row.path))
+                    };
                     div()
+                        .id(("working-copy", index))
+                        .debug_selector(|| format!("working-copy-{index}"))
+                        .role(Role::ListBoxOption)
+                        .aria_label(tr_fmt(
+                            "{label} · {detail}",
+                            &[("label", &row.label), ("detail", &detail)],
+                        ))
+                        .aria_description(row.path)
+                        .aria_selected(selected)
                         .flex_shrink_0()
-                        .border_t_1()
-                        .border_color(content(0.07))
-                        .p(px(6.))
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .rounded_md()
+                        .px_2()
+                        .py(px(6.))
+                        .text_color(content(1.))
+                        .when(self.creating, |d| d.opacity(0.4))
+                        .when(!self.creating, |d| d.cursor_pointer())
+                        .map(|d| {
+                            if self.active == index {
+                                d.bg(content(0.1))
+                            } else {
+                                d.hover(|s| s.bg(content(0.05)))
+                            }
+                        })
+                        .child(
+                            icon(
+                                if row.all {
+                                    "dashboard"
+                                } else if is_project {
+                                    "git-branch"
+                                } else {
+                                    "folder-tree"
+                                },
+                                14.,
+                            )
+                            .text_color(content(0.5)),
+                        )
                         .child(
                             div()
-                                .id("create-sidebar-worktree")
-                                .debug_selector(|| "create-sidebar-worktree".into())
-                                .role(Role::Button)
-                                .aria_label(tr_fmt(
-                                    "Create worktree {query}",
-                                    &[("query", &self.query(cx))],
-                                ))
-                                .h(px(36.))
-                                .w_full()
-                                .flex()
-                                .items_center()
-                                .gap(px(10.))
-                                .rounded_lg()
-                                .px(px(10.))
-                                .text_size(px(13.))
-                                .text_color(content(0.75))
-                                .when(self.creating, |d| d.opacity(0.6))
-                                .when(!self.creating, |d| {
-                                    d.cursor_pointer()
-                                        .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
-                                })
-                                .child(icon(if self.creating { "loader" } else { "plus" }, 16.))
-                                .child(tr_fmt(
-                                    "Create worktree {query}",
-                                    &[("query", &self.query(cx))],
-                                ))
-                                .tab_index(0)
-                                .focus_visible(crate::theme::focus_ring)
-                                .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
-                        ),
+                                .min_w_0()
+                                .flex_1()
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(12.))
+                                        .line_height(px(18.))
+                                        .child(row.label),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(10.))
+                                        .line_height(px(15.))
+                                        .text_color(content(0.4))
+                                        .child(detail),
+                                ),
+                        )
+                        .when_some(stats.filter(|s| !s.tabs.is_empty()), |d, stats| {
+                            d.child(
+                                div()
+                                    .id(("working-copy-stats", index))
+                                    .role(Role::Label)
+                                    .aria_label(open_tabs_label(stats.tabs.len(), stats.busy))
+                                    .flex_shrink_0()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .text_size(px(11.))
+                                    .text_color(content(0.4))
+                                    .when(stats.busy, |d| {
+                                        d.child(
+                                            div().size(px(6.)).rounded_full().bg(accent_color()),
+                                        )
+                                    })
+                                    .child(stats.tabs.len().to_string()),
+                            )
+                        })
+                        .when(selected, |d| {
+                            d.child(icon("check", 14.).text_color(content(1.)))
+                        })
+                        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                            if *hovered && !this.creating {
+                                this.active = index;
+                                cx.notify();
+                            }
+                        }))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(move |this, _, _, cx| this.pick(index, cx)))
+                }))
+                .when(self.state.is_some() && empty, |d| {
+                    d.child(
+                        div()
+                            .px(px(10.))
+                            .py_5()
+                            .text_center()
+                            .text_size(px(12.))
+                            .text_color(content(0.45))
+                            .child(tr("No matching working copies")),
+                    )
+                }),
+        )
+        .when_some(
+            self.error.clone().or_else(|| self.load_error.clone()),
+            |d, error| {
+                d.child(
+                    div()
+                        .id("worktree-switcher-error")
+                        .role(Role::Alert)
+                        .px_2()
+                        .py_2()
+                        .text_size(px(11.))
+                        .text_color(gpui::rgb(0xf87171))
+                        .child(error),
                 )
-            })
+            },
+        )
+        .when(can_create, |d| {
+            d.child(
+                div()
+                    .flex_shrink_0()
+                    .border_t_1()
+                    .border_color(content(0.07))
+                    .p(px(6.))
+                    .child(
+                        div()
+                            .id("create-sidebar-worktree")
+                            .debug_selector(|| "create-sidebar-worktree".into())
+                            .role(Role::Button)
+                            .aria_label(tr_fmt(
+                                "Create worktree {query}",
+                                &[("query", &self.query(cx))],
+                            ))
+                            .h(px(36.))
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .rounded_lg()
+                            .px(px(10.))
+                            .text_size(px(13.))
+                            .text_color(content(0.75))
+                            .when(self.creating, |d| d.opacity(0.6))
+                            .when(!self.creating, |d| {
+                                d.cursor_pointer()
+                                    .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
+                            })
+                            .child(icon(if self.creating { "loader" } else { "plus" }, 16.))
+                            .child(tr_fmt(
+                                "Create worktree {query}",
+                                &[("query", &self.query(cx))],
+                            ))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
+                            .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
+                    ),
+            )
+        })
     }
 }
 

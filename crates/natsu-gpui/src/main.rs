@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod a11y;
 mod accounts;
 mod activity;
 mod agent_install;
@@ -112,6 +113,7 @@ mod visuals;
 #[cfg(test)]
 mod wheel_glide_tests;
 mod window_state;
+mod window_title;
 mod workspace;
 mod worktree_switcher;
 

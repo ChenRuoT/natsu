@@ -109,21 +109,27 @@ impl Detached {
         });
     }
 }
+impl Detached {
+    fn sync_title(&self, window: &mut Window, cx: &App) {
+        let mode = crate::window_title::Mode::current(cx);
+        let title = match self.tabs.iter().find(|(id, _)| *id == self.active) {
+            Some((_, chat)) => {
+                let chat = chat.read(cx);
+                mode.session(&chat.summary.cwd, || chat.display_title())
+            }
+            None => crate::window_title::format_title(&[tr("Session")]),
+        };
+        crate::window_title::sync_window_title(window, &title);
+    }
+}
 impl Render for Detached {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let main = self.main;
         let active = self.active;
+        self.sync_title(window, cx);
         let Some((_, chat)) = self.tabs.iter().find(|(id, _)| *id == active) else {
             return div().into_any_element();
         };
-        let title = format!(
-            "{} — {} — Natsu",
-            chat.read(cx).display_title(),
-            project_name(&chat.read(cx).summary.cwd)
-        );
-        if window.window_title() != title {
-            window.set_window_title(&title);
-        }
         let controls = client_controls_width(window);
         let lead = if window.is_fullscreen() {
             NO_TRAFFIC_LIGHTS
@@ -488,10 +494,13 @@ impl Shell {
                 route(main, cx, move |s, w, cx| s.dock_window(handle, w, cx));
                 false
             });
-            cx.new(|cx| {
+            cx.new(|cx: &mut Context<Detached>| {
                 cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
-                cx.observe_global::<crate::settings::Preferences>(|_, cx| cx.notify())
-                    .detach();
+                cx.observe_global_in::<crate::settings::Preferences>(window, |this, window, cx| {
+                    this.sync_title(window, cx);
+                    cx.notify();
+                })
+                .detach();
                 #[cfg(target_os = "macos")]
                 {
                     window.set_traffic_light_position(crate::traffic_lights::position(
@@ -941,6 +950,56 @@ mod tests {
     }
 
     #[gpui::test]
+    fn window_title_updates_main_detached_and_quick_together(cx: &mut TestAppContext) {
+        use crate::window_title::synced_title;
+        let (main, a, _) = super::super::tests::window(cx);
+        let (child, quick) = main
+            .update(cx, |shell, window, cx| {
+                shell.detach_chat(a, window, cx);
+                shell.workspace.project = "/work/natsu".into();
+                shell.show_quick_composer(window, cx);
+                (shell.detached[0], shell.quick.window.unwrap())
+            })
+            .unwrap();
+        cx.run_until_parked();
+        for (mode, main_title, child_title, quick_title) in [
+            (
+                "project",
+                "natsu — Natsu",
+                "another-project — Natsu",
+                "natsu — Natsu",
+            ),
+            (
+                "type",
+                "Session — Natsu",
+                "Session — Natsu",
+                "Quick Composer — Natsu",
+            ),
+        ] {
+            if mode == "type" {
+                main.update(cx, |shell, _, cx| {
+                    shell.workspace.preferences.window_title = mode.into();
+                    shell.apply_preferences(cx);
+                    cx.notify();
+                })
+                .unwrap();
+                cx.run_until_parked();
+            }
+            for (handle, expected) in [
+                (gpui::AnyWindowHandle::from(main), main_title),
+                (child.into(), child_title),
+                (quick.into(), quick_title),
+            ] {
+                handle
+                    .update(cx, |_, window, _| {
+                        assert_eq!(synced_title(window).as_deref(), Some(expected));
+                    })
+                    .unwrap();
+            }
+        }
+    }
+
+    #[gpui::test]
     fn restore_skips_missing_and_already_open_chats(cx: &mut TestAppContext) {
         let (main, a, b) = super::super::tests::window(cx);
         main.update(cx, |s, w, cx| {
@@ -951,11 +1010,21 @@ mod tests {
                 rect: Some([90000., 0., 640., 520.]),
                 maximized: false,
             }];
+            s.workspace.preferences.window_title = "type".into();
+            s.apply_preferences(cx);
             s.restore_chat_windows(w, cx);
         })
         .unwrap();
         cx.run_until_parked();
         main.update(cx, |s, w, cx| {
+            s.detached[0]
+                .update(cx, |_, window, _| {
+                    assert_eq!(
+                        crate::window_title::synced_title(window).as_deref(),
+                        Some("Session — Natsu")
+                    );
+                })
+                .unwrap();
             assert_eq!(s.workspace.chat_windows.len(), 1);
             assert_eq!(s.workspace.chat_windows[0].tabs, vec![a]);
             assert_eq!(s.workspace.chat_windows[0].active, a);

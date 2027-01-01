@@ -75,6 +75,7 @@ pub(in crate::settings) struct MobileState {
     remote: Option<Entity<Input>>,
     qr: Option<(String, Arc<Qr>)>,
     poll: Option<Task<()>>,
+    pair_focus: Option<gpui::FocusHandle>,
     _remote_events: Vec<Subscription>,
 }
 
@@ -1223,6 +1224,11 @@ impl SettingsView {
                     .text_color(content(0.45))
                     .child(tr("Can’t scan? Copy the link and open it on your phone. Each code works once.")),
             );
+        let pair_focus = self
+            .mobile
+            .pair_focus
+            .get_or_insert_with(|| cx.focus_handle())
+            .clone();
         Some(
             div()
                 .id("mobile-pair-overlay")
@@ -1242,35 +1248,36 @@ impl SettingsView {
                     }),
                 )
                 .child(
-                    div()
-                        .id("mobile-pair-dialog")
-                        .debug_selector(|| "mobile-pair-dialog".into())
-                        .role(Role::Dialog)
-                        .aria_label(tr("Pair a phone"))
-                        .relative()
-                        .w(px(width))
-                        .max_h(px(max_height))
-                        .flex()
-                        .flex_col()
-                        .overflow_hidden()
-                        .rounded(px(DIALOG_RADIUS))
-                        .shadow_2xl()
-                        .border_1()
-                        .border_color(content(0.07))
-                        .child(pairing_backdrop(
-                            self.ctx.classic || self.ctx.new_layout_boxy,
-                        ))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(
-                            div()
-                                .id("mobile-pair-scroll")
-                                .debug_selector(|| "mobile-pair-scroll".into())
-                                .relative()
-                                .min_h_0()
-                                .overflow_y_scroll()
-                                .child(mascot_lineup())
-                                .child(body),
-                        ),
+                    crate::modal::dialog_shell(
+                        "mobile-pair-dialog",
+                        tr("Pair a phone"),
+                        &pair_focus,
+                    )
+                    .debug_selector(|| "mobile-pair-dialog".into())
+                    .relative()
+                    .w(px(width))
+                    .max_h(px(max_height))
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .rounded(px(DIALOG_RADIUS))
+                    .shadow_2xl()
+                    .border_1()
+                    .border_color(content(0.07))
+                    .child(pairing_backdrop(
+                        self.ctx.classic || self.ctx.new_layout_boxy,
+                    ))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .id("mobile-pair-scroll")
+                            .debug_selector(|| "mobile-pair-scroll".into())
+                            .relative()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .child(mascot_lineup())
+                            .child(body),
+                    ),
                 )
                 .into_any_element(),
         )

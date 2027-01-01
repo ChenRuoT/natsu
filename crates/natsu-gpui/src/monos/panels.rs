@@ -750,178 +750,174 @@ impl LookEditor {
         const COLOR_NAMES: [&str; 9] = [
             "Blue", "Coral", "Yellow", "Green", "Pink", "Purple", "Teal", "Orange", "Indigo",
         ];
-        div()
-            .id("mono-settings-look-picker")
-            .debug_selector(|| "mono-settings-look-picker".into())
-            .role(Role::Dialog)
-            .aria_label(tr("Mascot and color"))
-            .track_focus(&self.focus)
-            .p_3()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .id("mono-mascot-options")
-                    .role(Role::RadioGroup)
-                    .aria_label(tr("Mascot"))
-                    .px_1()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .children(MASCOTS.chunks(5).enumerate().map(|(row, names)| {
-                        div().flex().gap_1().children(names.iter().enumerate().map(
-                            |(col, name)| {
-                                let selected = self.mono.mascot == *name;
-                                div()
-                                    .id(("settings-mascot", row * 5 + col))
-                                    .role(Role::RadioButton)
-                                    .aria_label(*name)
-                                    .aria_selected(selected)
-                                    .h(px(48.))
-                                    .flex_1()
-                                    .min_w_0()
-                                    .rounded_lg()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .when(selected, |d| {
-                                        d.bg(content(0.1)).border_1().border_color(content(0.2))
-                                    })
-                                    .hover(|d| d.bg(content(0.06)))
-                                    .child(avatar::avatar(
-                                        name,
-                                        self.mono.color,
-                                        "idle",
-                                        32.,
-                                        !selected,
-                                    ))
-                                    .focus_visible(crate::theme::focus_ring)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.mono.mascot = (*name).into();
-                                        cx.emit(LookChanged {
-                                            mono: this.mono.clone(),
-                                        });
-                                        cx.notify();
-                                    }))
-                            },
-                        ))
-                    })),
-            )
-            .child(div().h(px(1.)).bg(content(0.1)))
-            .child(
-                div()
-                    .id("mono-color-options")
-                    .role(Role::Group)
-                    .aria_label(tr("Color"))
-                    .px_1()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .children((0..2).map(|row| {
-                        div().flex().justify_between().children((0..5).map(|col| {
-                            let index = row * 5 + col;
-                            if index < 9 {
-                                let color = mono::COLORS_MONO[index];
-                                let selected = self.mono.color == color;
-                                div()
-                                    .id(("settings-color", index))
-                                    .role(Role::Button)
-                                    .aria_label(tr(COLOR_NAMES[index]))
-                                    .aria_selected(selected)
-                                    .size(px(36.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded_full()
-                                    .child(
-                                        div()
-                                            .size(px(32.))
-                                            .rounded_full()
-                                            .border_2()
-                                            .border_color(if selected {
-                                                content(0.8)
-                                            } else {
-                                                content(0.)
-                                            })
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .child(
-                                                div().size(px(28.)).rounded_full().bg(rgb(color)),
-                                            ),
-                                    )
-                                    .tab_index(0)
-                                    .focus_visible(crate::theme::focus_ring)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.mono.color = color;
-                                        this.custom_open = false;
-                                        this.custom
-                                            .update(cx, |picker, cx| picker.set_color(color, cx));
-                                        this.color.update(cx, |f, cx| {
-                                            f.set_text(format!("#{color:06x}"), cx)
-                                        });
-                                        cx.emit(LookChanged {
-                                            mono: this.mono.clone(),
-                                        });
-                                        cx.notify();
-                                    }))
-                                    .into_any_element()
-                            } else {
-                                div()
-                                    .id("settings-custom-color")
-                                    .role(Role::Button)
-                                    .aria_label(tr("Custom color"))
-                                    .size(px(36.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .rounded_full()
-                                    .child(
-                                        div()
-                                            .size(px(28.))
-                                            .rounded_full()
-                                            .when(
-                                                !mono::COLORS_MONO.contains(&self.mono.color),
-                                                |d| d.bg(rgb(self.mono.color)),
-                                            )
-                                            .when(
-                                                mono::COLORS_MONO.contains(&self.mono.color),
-                                                |d| {
-                                                    d.child(
-                                                        div()
-                                                            .absolute()
-                                                            .inset_0()
-                                                            .child(super::color_picker::spectrum()),
-                                                    )
-                                                },
-                                            )
-                                            .relative()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .child(
-                                                icon("pipette", 14.)
-                                                    .relative()
-                                                    .text_color(gpui::white()),
-                                            ),
-                                    )
-                                    .tab_index(0)
-                                    .focus_visible(crate::theme::focus_ring)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.custom_open = !this.custom_open;
-                                        cx.notify();
-                                    }))
-                                    .into_any_element()
-                            }
+        crate::modal::dialog_shell(
+            "mono-settings-look-picker",
+            tr("Mascot and color"),
+            &self.focus,
+        )
+        .debug_selector(|| "mono-settings-look-picker".into())
+        .p_3()
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(
+            div()
+                .id("mono-mascot-options")
+                .role(Role::RadioGroup)
+                .aria_label(tr("Mascot"))
+                .px_1()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(MASCOTS.chunks(5).enumerate().map(|(row, names)| {
+                    div()
+                        .flex()
+                        .gap_1()
+                        .children(names.iter().enumerate().map(|(col, name)| {
+                            let selected = self.mono.mascot == *name;
+                            div()
+                                .id(("settings-mascot", row * 5 + col))
+                                .role(Role::RadioButton)
+                                .aria_label(*name)
+                                .aria_selected(selected)
+                                .h(px(48.))
+                                .flex_1()
+                                .min_w_0()
+                                .rounded_lg()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .when(selected, |d| {
+                                    d.bg(content(0.1)).border_1().border_color(content(0.2))
+                                })
+                                .hover(|d| d.bg(content(0.06)))
+                                .child(avatar::avatar(
+                                    name,
+                                    self.mono.color,
+                                    "idle",
+                                    32.,
+                                    !selected,
+                                ))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.mono.mascot = (*name).into();
+                                    cx.emit(LookChanged {
+                                        mono: this.mono.clone(),
+                                    });
+                                    cx.notify();
+                                }))
                         }))
-                    })),
-            )
-            .when(self.custom_open, |d| {
-                d.child(div().px_1().pt_2().child(self.custom.clone()))
-            })
-            .into_any_element()
+                })),
+        )
+        .child(div().h(px(1.)).bg(content(0.1)))
+        .child(
+            div()
+                .id("mono-color-options")
+                .role(Role::Group)
+                .aria_label(tr("Color"))
+                .px_1()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .children((0..2).map(|row| {
+                    div().flex().justify_between().children((0..5).map(|col| {
+                        let index = row * 5 + col;
+                        if index < 9 {
+                            let color = mono::COLORS_MONO[index];
+                            let selected = self.mono.color == color;
+                            div()
+                                .id(("settings-color", index))
+                                .role(Role::Button)
+                                .aria_label(tr(COLOR_NAMES[index]))
+                                .aria_selected(selected)
+                                .size(px(36.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .child(
+                                    div()
+                                        .size(px(32.))
+                                        .rounded_full()
+                                        .border_2()
+                                        .border_color(if selected {
+                                            content(0.8)
+                                        } else {
+                                            content(0.)
+                                        })
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(div().size(px(28.)).rounded_full().bg(rgb(color))),
+                                )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.mono.color = color;
+                                    this.custom_open = false;
+                                    this.custom
+                                        .update(cx, |picker, cx| picker.set_color(color, cx));
+                                    this.color.update(cx, |f, cx| {
+                                        f.set_text(format!("#{color:06x}"), cx)
+                                    });
+                                    cx.emit(LookChanged {
+                                        mono: this.mono.clone(),
+                                    });
+                                    cx.notify();
+                                }))
+                                .into_any_element()
+                        } else {
+                            div()
+                                .id("settings-custom-color")
+                                .role(Role::Button)
+                                .aria_label(tr("Custom color"))
+                                .size(px(36.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .child(
+                                    div()
+                                        .size(px(28.))
+                                        .rounded_full()
+                                        .when(!mono::COLORS_MONO.contains(&self.mono.color), |d| {
+                                            d.bg(rgb(self.mono.color))
+                                        })
+                                        .when(mono::COLORS_MONO.contains(&self.mono.color), |d| {
+                                            d.child(
+                                                div()
+                                                    .absolute()
+                                                    .inset_0()
+                                                    .child(super::color_picker::spectrum()),
+                                            )
+                                        })
+                                        .relative()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .child(
+                                            icon("pipette", 14.)
+                                                .relative()
+                                                .text_color(gpui::white()),
+                                        ),
+                                )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.custom_open = !this.custom_open;
+                                    cx.notify();
+                                }))
+                                .into_any_element()
+                        }
+                    }))
+                })),
+        )
+        .when(self.custom_open, |d| {
+            d.child(div().px_1().pt_2().child(self.custom.clone()))
+        })
+        .into_any_element()
     }
 }
 impl Monos {
@@ -1806,153 +1802,148 @@ impl Monos {
                         });
                     })
                     .child(
-                        div()
-                            .id("mono-settings-dialog")
-                            .debug_selector(|| "mono-settings-dialog".into())
-                            .role(Role::Dialog)
-                            .track_focus(&self.settings_focus)
-                            .aria_label(tr_fmt("{mono} settings", &[("mono", &mono.label())]))
-                            .h_full()
-                            .w_full()
-                            .flex()
-                            .relative()
-                            .child(
-                                div()
-                                    .id("mono-settings-navigation")
-                                    .debug_selector(|| "mono-settings-navigation".into())
-                                    .role(Role::Navigation)
-                                    .aria_label(tr("Settings sections"))
-                                    .w(px(192.))
-                                    .flex_shrink_0()
-                                    .h_full()
-                                    .border_r_1()
-                                    .border_color(content(0.04))
-                                    .p_2()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_px()
-                                    .child(
-                                        div()
-                                            .px_2p5()
-                                            .pt_1p5()
-                                            .pb_2()
-                                            .text_size(px(11.))
-                                            .text_color(content(0.45))
-                                            .child(tr("Settings")),
-                                    )
-                                    .children(
-                                        [
-                                            (SettingsSection::General, "General", "settings"),
-                                            (SettingsSection::Soul, "Soul", "sparkles"),
-                                            (SettingsSection::Memory, "Memory", "sticky-note"),
-                                        ]
-                                        .into_iter()
-                                        .map(
-                                            |(tab, label, glyph)| {
-                                                let row_id = format!("mono-settings-{label}");
-                                                div()
-                                                    .id(SharedString::from(row_id.clone()))
-                                                    .debug_selector(move || row_id.clone())
-                                                    .role(Role::Button)
-                                                    .aria_label(tr(label))
-                                                    .w_full()
-                                                    .h(px(32.))
-                                                    .flex_shrink_0()
-                                                    .flex()
-                                                    .flex_row()
-                                                    .items_center()
-                                                    .justify_start()
-                                                    .text_align(gpui::TextAlign::Left)
-                                                    .gap(px(10.))
-                                                    .px(px(10.))
-                                                    .py(px(6.))
-                                                    .rounded_lg()
-                                                    .text_size(px(13.))
-                                                    .line_height(px(20.))
-                                                    .text_color(content(if section == tab {
-                                                        1.
-                                                    } else {
-                                                        0.65
-                                                    }))
-                                                    .when(section == tab, |d| d.bg(content(0.08)))
-                                                    .when(section != tab, |d| {
-                                                        d.hover(|d| {
-                                                            d.bg(content(0.05))
-                                                                .text_color(content(1.))
-                                                        })
+                        crate::modal::dialog_shell(
+                            "mono-settings-dialog",
+                            tr_fmt("{mono} settings", &[("mono", &mono.label())]),
+                            &self.settings_focus,
+                        )
+                        .debug_selector(|| "mono-settings-dialog".into())
+                        .h_full()
+                        .w_full()
+                        .flex()
+                        .relative()
+                        .child(
+                            div()
+                                .id("mono-settings-navigation")
+                                .debug_selector(|| "mono-settings-navigation".into())
+                                .role(Role::Navigation)
+                                .aria_label(tr("Settings sections"))
+                                .w(px(192.))
+                                .flex_shrink_0()
+                                .h_full()
+                                .border_r_1()
+                                .border_color(content(0.04))
+                                .p_2()
+                                .flex()
+                                .flex_col()
+                                .gap_px()
+                                .child(
+                                    div()
+                                        .px_2p5()
+                                        .pt_1p5()
+                                        .pb_2()
+                                        .text_size(px(11.))
+                                        .text_color(content(0.45))
+                                        .child(tr("Settings")),
+                                )
+                                .children(
+                                    [
+                                        (SettingsSection::General, "General", "settings"),
+                                        (SettingsSection::Soul, "Soul", "sparkles"),
+                                        (SettingsSection::Memory, "Memory", "sticky-note"),
+                                    ]
+                                    .into_iter()
+                                    .map(
+                                        |(tab, label, glyph)| {
+                                            let row_id = format!("mono-settings-{label}");
+                                            div()
+                                                .id(SharedString::from(row_id.clone()))
+                                                .debug_selector(move || row_id.clone())
+                                                .role(Role::Button)
+                                                .aria_label(tr(label))
+                                                .w_full()
+                                                .h(px(32.))
+                                                .flex_shrink_0()
+                                                .flex()
+                                                .flex_row()
+                                                .items_center()
+                                                .justify_start()
+                                                .text_align(gpui::TextAlign::Left)
+                                                .gap(px(10.))
+                                                .px(px(10.))
+                                                .py(px(6.))
+                                                .rounded_lg()
+                                                .text_size(px(13.))
+                                                .line_height(px(20.))
+                                                .text_color(content(if section == tab {
+                                                    1.
+                                                } else {
+                                                    0.65
+                                                }))
+                                                .when(section == tab, |d| d.bg(content(0.08)))
+                                                .when(section != tab, |d| {
+                                                    d.hover(|d| {
+                                                        d.bg(content(0.05)).text_color(content(1.))
                                                     })
-                                                    .child(
-                                                        div()
-                                                            .id(SharedString::from(format!(
-                                                                "mono-settings-icon-{label}"
-                                                            )))
-                                                            .debug_selector(move || {
-                                                                format!(
-                                                                    "mono-settings-icon-{label}"
-                                                                )
-                                                            })
-                                                            .size(px(14.))
-                                                            .flex_shrink_0()
-                                                            .child(icon(glyph, 14.).text_color(
-                                                                content(if section == tab {
-                                                                    1.
-                                                                } else {
-                                                                    0.65
-                                                                }),
-                                                            )),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .id(SharedString::from(format!(
-                                                                "mono-settings-label-{label}"
-                                                            )))
-                                                            .debug_selector(move || {
-                                                                format!(
-                                                                    "mono-settings-label-{label}"
-                                                                )
-                                                            })
-                                                            .child(tr(label)),
-                                                    )
-                                                    .tab_index(0)
-                                                    .focus_visible(crate::theme::focus_ring)
-                                                    .on_click(cx.listener(
-                                                        move |this, _, window, cx| {
-                                                            this.save_open_file(cx);
-                                                            this.settings = Some(tab);
-                                                            window.focus(&this.settings_focus, cx);
-                                                            cx.notify();
-                                                        },
-                                                    ))
-                                            },
-                                        ),
-                                    ),
-                            )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .h_full()
-                                    .flex()
-                                    .flex_col()
-                                    .child(body),
-                            )
-                            .child(
-                                div().absolute().right_3().top_1p5().child(
-                                    icon_button(
-                                        "mono-settings-close",
-                                        tr("Close Mono settings"),
-                                        "close",
-                                    )
-                                    .size(px(28.))
-                                    .on_click(cx.listener(
-                                        |this, _, _, cx| {
-                                            this.save_open_file(cx);
-                                            this.settings = None;
-                                            cx.notify();
+                                                })
+                                                .child(
+                                                    div()
+                                                        .id(SharedString::from(format!(
+                                                            "mono-settings-icon-{label}"
+                                                        )))
+                                                        .debug_selector(move || {
+                                                            format!("mono-settings-icon-{label}")
+                                                        })
+                                                        .size(px(14.))
+                                                        .flex_shrink_0()
+                                                        .child(icon(glyph, 14.).text_color(
+                                                            content(if section == tab {
+                                                                1.
+                                                            } else {
+                                                                0.65
+                                                            }),
+                                                        )),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .id(SharedString::from(format!(
+                                                            "mono-settings-label-{label}"
+                                                        )))
+                                                        .debug_selector(move || {
+                                                            format!("mono-settings-label-{label}")
+                                                        })
+                                                        .child(tr(label)),
+                                                )
+                                                .tab_index(0)
+                                                .focus_visible(crate::theme::focus_ring)
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.save_open_file(cx);
+                                                        this.settings = Some(tab);
+                                                        window.focus(&this.settings_focus, cx);
+                                                        cx.notify();
+                                                    },
+                                                ))
                                         },
-                                    )),
+                                    ),
                                 ),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .h_full()
+                                .flex()
+                                .flex_col()
+                                .child(body),
+                        )
+                        .child(
+                            div().absolute().right_3().top_1p5().child(
+                                icon_button(
+                                    "mono-settings-close",
+                                    tr("Close Mono settings"),
+                                    "close",
+                                )
+                                .size(px(28.))
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.save_open_file(cx);
+                                        this.settings = None;
+                                        cx.notify();
+                                    },
+                                )),
                             ),
+                        ),
                     ),
                 )
                 .into_any_element(),
@@ -2088,9 +2079,9 @@ impl Monos {
             .child(heading(tr("Sessions it starts"),None))
             .child(card()
                 .child(switch_setting(tr("Show sessions in sidebar"),tr("Sessions it starts appear in your project sidebar. Hidden ones stay saved and open from its overview."),false,
-                    self.switch("mono-show-started",mono.show_started_sessions_in_sidebar,false,|m,on|m.show_started_sessions_in_sidebar=on,cx)))
+                    self.switch("mono-show-started",tr("Show sessions in sidebar"),mono.show_started_sessions_in_sidebar,false,|m,on|m.show_started_sessions_in_sidebar=on,cx)))
                 .child(switch_setting(tr("Group in a folder"),&tr_fmt("Sessions it starts go in a “{mono}” folder in your project sidebar.",&[("mono",&mono.label())]),!mono.show_started_sessions_in_sidebar,
-                    self.switch("mono-group-started",mono.show_started_sessions_in_sidebar&&mono.use_sidebar_folders,!mono.show_started_sessions_in_sidebar,|m,on|m.use_sidebar_folders=on,cx))
+                    self.switch("mono-group-started",tr("Group in a folder"),mono.show_started_sessions_in_sidebar&&mono.use_sidebar_folders,!mono.show_started_sessions_in_sidebar,|m,on|m.use_sidebar_folders=on,cx))
                     .border_t_1().border_color(content(0.04)))
                 .child(setting(tr("Model"),Some(tr("For sessions it starts without naming one.")),
                     div().id("mono-subsession-model").role(Role::Button).aria_label(tr_fmt("Model for sessions it starts, {model}",&[("model",&sub.model_label)]))
@@ -2107,7 +2098,7 @@ impl Monos {
             .child(heading(tr("Heartbeat"),Some(tr("When it has been quiet for a while, it looks over its recent work, sessions you left, your notes and inbox, and suggests what to do next. It never acts without asking."))))
             .child(card()
                 .child(switch_setting(tr("Check in on its own"),tr("Quiet check-ins leave nothing behind; you only hear from it when it has an idea."),false,
-                    self.switch("mono-heartbeat",mono.heartbeat_minutes>0,false,|m,on|m.heartbeat_minutes=if on {heartbeat::DEFAULT_MINUTES} else {0},cx)))
+                    self.switch("mono-heartbeat",tr("Check in on its own"),mono.heartbeat_minutes>0,false,|m,on|m.heartbeat_minutes=if on {heartbeat::DEFAULT_MINUTES} else {0},cx)))
                 .child(setting(tr("After it has been quiet for"),None,self.heartbeat_intervals(mono,cx))
                     .when(mono.heartbeat_minutes==0,|d|d.opacity(0.4)).border_t_1().border_color(content(0.04))))
             .child(heading(tr("Conversation"),None))
@@ -2161,44 +2152,41 @@ impl Monos {
     fn switch(
         &self,
         id: &'static str,
+        label: impl Into<SharedString>,
         on: bool,
         disabled: bool,
         change: fn(&mut Mono, bool),
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        div()
-            .id(id)
-            .role(Role::Switch)
-            .aria_label(id)
-            .aria_selected(on)
-            .w(px(36.))
-            .h(px(20.))
-            .flex_shrink_0()
-            .rounded_full()
-            .bg(if on { accent_color() } else { content(0.2) })
-            .child(
-                div()
-                    .size(px(16.))
-                    .mt(px(2.))
-                    .ml(px(if on { 18. } else { 2. }))
-                    .rounded_full()
-                    .bg(gpui::white()),
-            )
-            .tab_index(0)
-            .focus_visible(crate::theme::focus_ring)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if disabled {
-                    return;
-                }
+        let entity = cx.weak_entity();
+        crate::a11y::a11y_switch(id, label, on, move |next, _, cx| {
+            if disabled {
+                return;
+            }
+            let _ = entity.update(cx, |this, cx| {
                 if let Some(id) = this.active.clone() {
                     if let Some(m) = this.roster.get_mut(&id) {
-                        change(m, !on);
+                        change(m, next);
                     }
                     this.configure_chat(&id, cx);
                     this.save(cx);
                 }
-            }))
-            .into_any_element()
+            });
+        })
+        .w(px(36.))
+        .h(px(20.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(if on { accent_color() } else { content(0.2) })
+        .child(
+            div()
+                .size(px(16.))
+                .mt(px(2.))
+                .ml(px(if on { 18. } else { 2. }))
+                .rounded_full()
+                .bg(gpui::white()),
+        )
+        .into_any_element()
     }
     /// MonoMenu, beside the row's options button or at a right-click.
     pub(super) fn open_options(

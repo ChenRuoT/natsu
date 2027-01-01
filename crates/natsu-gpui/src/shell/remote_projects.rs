@@ -265,6 +265,7 @@ impl RemoteProjectPicker {
             .child(icon("folder", 14.).text_color(content(0.45)))
             .child(div().min_w_0().flex_1().truncate().child(name))
             .child(icon("chevron-right", 12.).text_color(content(0.3)))
+            .tab_index(0)
             .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, _, cx| this.browse(Some(path.clone()), cx)))
             .into_any_element()
@@ -273,9 +274,13 @@ impl RemoteProjectPicker {
 impl Render for RemoteProjectPicker {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let machine = self.machine().cloned();
-        let mut view = div().id("remote-project-picker").debug_selector(|| "remote-project-picker".into()).role(Role::Dialog).aria_label("Open folder on a machine")
-            .track_focus(&self.focus)
-            .p_4().flex().flex_col().gap_3().min_h_0().text_color(content(1.))
+        let mut view = crate::modal::dialog_shell(
+            "remote-project-picker",
+            tr("Open folder on a machine"),
+            &self.focus,
+        )
+        .debug_selector(|| "remote-project-picker".into())
+        .p_4().flex().flex_col().gap_3().min_h_0().text_color(content(1.))
             .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, _, cx| {
                 if event.keystroke.key == "escape" { cx.stop_propagation(); cx.emit(Picked::Cancel); }
             }))

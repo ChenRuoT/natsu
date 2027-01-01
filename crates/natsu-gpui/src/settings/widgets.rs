@@ -391,39 +391,40 @@ impl SettingsView {
         cx: &mut Context<Self>,
         change: impl Fn(&mut Self, bool, &mut Context<Self>) + 'static,
     ) -> AnyElement {
-        div()
-            .id(SharedString::from(format!("toggle-{id}")))
-            .debug_selector(move || format!("settings-toggle-{id}"))
-            .role(Role::Switch)
-            .aria_label(label.into())
-            .aria_toggled(if on {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
-            })
-            .relative()
-            .h(px(20.))
-            .w(px(36.))
-            .flex_shrink_0()
-            .rounded_full()
-            .bg(if on { accent_color() } else { content(0.2) })
-            .when(disabled, |d| d.opacity(0.4))
-            .child(
-                div()
-                    .absolute()
-                    .top(px(2.))
-                    .left(px(if on { 18. } else { 2. }))
-                    .size(px(16.))
-                    .rounded_full()
-                    .bg(rgb(0xffffff)),
-            )
-            .when(!disabled, |d| {
-                d.tab_index(0)
-                    .focus_visible(focus_ring)
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| change(this, !on, cx)))
-            })
-            .into_any_element()
+        let entity = cx.weak_entity();
+        let change = std::rc::Rc::new(change);
+        crate::a11y::a11y_switch(
+            SharedString::from(format!("toggle-{id}")),
+            label.into(),
+            on,
+            move |next, _, cx| {
+                if disabled {
+                    return;
+                }
+                let change = change.clone();
+                let _ = entity.update(cx, |this, cx| change(this, next, cx));
+            },
+        )
+        .when(disabled, |d| d.disabled_control())
+        .debug_selector(move || format!("settings-toggle-{id}"))
+        .relative()
+        .h(px(20.))
+        .w(px(36.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(if on { accent_color() } else { content(0.2) })
+        .when(disabled, |d| d.opacity(0.4))
+        .child(
+            div()
+                .absolute()
+                .top(px(2.))
+                .left(px(if on { 18. } else { 2. }))
+                .size(px(16.))
+                .rounded_full()
+                .bg(rgb(0xffffff)),
+        )
+        .when(!disabled, |d| d.cursor_pointer())
+        .into_any_element()
     }
 
     /// Segmented: equal-width options in a hairline frame.
@@ -554,65 +555,60 @@ impl SettingsView {
             .gap_3()
             .when(disabled, |d| d.opacity(0.4))
             .child(
-                div()
-                    .id(SharedString::from(format!("slider-{}", kind.id())))
-                    .debug_selector(move || format!("settings-slider-{}", kind.id()))
-                    .role(Role::Slider)
-                    .aria_label(kind.label())
-                    .aria_numeric_value(value as f64)
-                    .aria_min_numeric_value(min as f64)
-                    .aria_max_numeric_value(max as f64)
-                    .aria_numeric_value_step(1.)
-                    .min_w_0()
-                    .flex_1()
-                    .h(px(12.))
-                    .relative()
-                    .flex()
-                    .items_center()
-                    .child(slot.layout_probe())
-                    .child(div().w_full().h(px(4.)).rounded_full().bg(content(0.15)))
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left(relative(fraction))
-                            .ml(px(-6. + 12. * (0.5 - fraction)))
-                            .size(px(12.))
-                            .rounded_full()
-                            .bg(content(1.)),
-                    )
-                    .when(!disabled, |d| {
-                        d.tab_index(0)
-                            .focus_visible(focus_ring)
-                            .cursor_pointer()
-                            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                                if event.keystroke.modifiers.modified() {
-                                    return;
-                                }
-                                let current = kind.get(&this.prefs);
-                                let next = match event.keystroke.key.as_str() {
-                                    "left" | "down" => current.saturating_sub(1).max(min),
-                                    "right" | "up" => current.saturating_add(1).min(max),
-                                    "pagedown" => current.saturating_sub(10).max(min),
-                                    "pageup" => current.saturating_add(10).min(max),
-                                    "home" => min,
-                                    "end" => max,
-                                    _ => return,
-                                };
-                                cx.stop_propagation();
-                                if next != current {
+                {
+                    let entity = cx.weak_entity();
+                    crate::a11y::linear_slider(
+                        SharedString::from(format!("slider-{}", kind.id())),
+                        kind.label(),
+                        crate::a11y::SliderSpec {
+                            value: value as f64,
+                            min: min as f64,
+                            max: max as f64,
+                            step: 1.0,
+                        },
+                        move |next, _, cx| {
+                            if disabled {
+                                return;
+                            }
+                            let next = (next.round() as u32).clamp(min, max);
+                            let _ = entity.update(cx, |this, cx| {
+                                if kind.get(&this.prefs) != next {
                                     this.update(cx, |p| kind.set(p, next));
                                 }
-                            }))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                                    this.slider_drag = Some(kind);
-                                    this.slide(kind, event.position.x, cx);
-                                    cx.stop_propagation();
-                                }),
-                            )
-                    }),
+                            });
+                        },
+                    )
+                }
+                .debug_selector(move || format!("settings-slider-{}", kind.id()))
+                .when(disabled, |d| d.disabled_control())
+                .min_w_0()
+                .flex_1()
+                .h(px(12.))
+                .relative()
+                .flex()
+                .items_center()
+                .child(slot.layout_probe())
+                .child(div().w_full().h(px(4.)).rounded_full().bg(content(0.15)))
+                .child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(relative(fraction))
+                        .ml(px(-6. + 12. * (0.5 - fraction)))
+                        .size(px(12.))
+                        .rounded_full()
+                        .bg(content(1.)),
+                )
+                .when(!disabled, |d| {
+                    d.cursor_pointer().on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            this.slider_drag = Some(kind);
+                            this.slide(kind, event.position.x, cx);
+                            cx.stop_propagation();
+                        }),
+                    )
+                }),
             )
             .child(
                 div()
@@ -640,6 +636,17 @@ impl SettingsView {
         }
     }
 
+    pub(super) fn close_select(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let Some(id) = self.select_open.take() else {
+            return;
+        };
+        let anchors = self.select_anchors.borrow();
+        if let Some((_, trigger)) = anchors.get(id) {
+            window.focus(trigger, cx);
+        }
+        cx.notify();
+    }
+
     /// Select: a bordered trigger opening a listbox popover below it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn select(
@@ -653,11 +660,11 @@ impl SettingsView {
         change: impl Fn(&mut Self, String, &mut Context<Self>) + Clone + 'static,
     ) -> AnyElement {
         let open = self.select_open == Some(id);
-        let slot: AnchorSlot = self
+        let (slot, trigger) = self
             .select_anchors
             .borrow_mut()
             .entry(id)
-            .or_default()
+            .or_insert_with(|| (AnchorSlot::default(), cx.focus_handle().tab_stop(true)))
             .clone();
         let selected = options.iter().position(|(v, _, _)| v == value);
         let mut options = options;
@@ -691,6 +698,7 @@ impl SettingsView {
                     .id(SharedString::from(format!("select-{id}")))
                     .debug_selector(move || format!("settings-select-{id}"))
                     .role(Role::ComboBox)
+                    .track_focus(&trigger)
                     .aria_label(tr_fmt(
                         "{label}: {value}",
                         &[("label", &tr(label)), ("value", &trigger_label)],
@@ -747,7 +755,7 @@ impl SettingsView {
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if this.select_open == Some(id) {
-                            this.select_open = None;
+                            this.close_select(window, cx);
                         } else {
                             this.select_open = Some(id);
                             this.select_active = selected.unwrap_or(0);
@@ -827,10 +835,8 @@ impl SettingsView {
                                 }
                             }))
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.select_open = None;
+                                this.close_select(window, cx);
                                 change(this, option.clone(), cx);
-                                window.focus(&this.focus, cx);
-                                cx.notify();
                             }))
                     })
                     .collect::<Vec<_>>();
@@ -863,9 +869,9 @@ impl SettingsView {
                     .padding(4.)
                     .on_dismiss(move |window, cx| {
                         let _ = weak.update(cx, |this, cx| {
-                            this.select_open = None;
-                            window.focus(&this.focus, cx);
-                            cx.notify();
+                            if this.select_open == Some(id) {
+                                this.close_select(window, cx);
+                            }
                         });
                     })
                     .child(
@@ -874,11 +880,32 @@ impl SettingsView {
                             .min_h_0()
                             .flex()
                             .flex_col()
+                            // The deferred list is outside the dialog's dispatch subtree.
+                            // Consume bound Tab before the workspace can focus a background pane.
+                            .on_action(cx.listener(
+                                |this, _: &crate::shell::FocusNext, window, cx| {
+                                    cx.stop_propagation();
+                                    this.close_select(window, cx);
+                                },
+                            ))
+                            .on_action(cx.listener(
+                                |this, _: &crate::shell::FocusPrevious, window, cx| {
+                                    cx.stop_propagation();
+                                    this.close_select(window, cx);
+                                },
+                            ))
+                            .on_action(cx.listener(
+                                |this, _: &crate::shell::DismissMenu, window, cx| {
+                                    cx.stop_propagation();
+                                    this.close_select(window, cx);
+                                },
+                            ))
                             .children(filter)
                             .child(
                                 div()
                                     .id(SharedString::from(format!("select-list-{id}")))
                                     .role(Role::ListBox)
+                                    .debug_selector(move || format!("settings-list-{id}"))
                                     .aria_label(label)
                                     .track_focus(&self.select_focus)
                                     .track_scroll(&self.select_scroll)
@@ -914,17 +941,13 @@ impl SettingsView {
                                         }
                                         "home" => this.select_active = 0,
                                         "end" => this.select_active = last,
-                                        "enter" | "tab" => {
+                                        "enter" => {
                                             if let Some(v) = values.get(this.select_active) {
                                                 keys_change(this, v.clone(), cx);
                                             }
-                                            this.select_open = None;
-                                            window.focus(&this.focus, cx);
+                                            this.close_select(window, cx);
                                         }
-                                        "escape" => {
-                                            this.select_open = None;
-                                            window.focus(&this.focus, cx);
-                                        }
+                                        "escape" | "tab" => this.close_select(window, cx),
                                         _ => return,
                                     }
                                     this.select_scroll.scroll_to_item(this.select_active);

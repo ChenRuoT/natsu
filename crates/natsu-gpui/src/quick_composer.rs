@@ -352,6 +352,9 @@ impl QuickComposer {
     pub fn shown(&self) -> bool {
         self.shown
     }
+    pub(crate) fn window_title(&self, cx: &App) -> String {
+        crate::window_title::Mode::current(cx).quick(&self.cwd)
+    }
     fn apply_choice(&mut self, choice: Launch, cx: &mut Context<Self>) {
         self.kind = choice.kind;
         self.model = choice.model;
@@ -1862,89 +1865,108 @@ impl QuickComposer {
                         ),
                 )
                 .child(
-                    div()
-                        .id("quick-effort")
-                        .role(Role::Slider)
-                        .aria_label(if self.kind == Kind::Codex {
-                            tr("Reasoning")
-                        } else {
-                            tr("Effort")
-                        })
-                        .aria_value(effort_label)
-                        .relative()
-                        .h(px(24.))
-                        .cursor_pointer()
-                        .child(self.effort_track.probe())
-                        .child(
-                            div()
-                                .absolute()
-                                .left_0()
-                                .right_0()
-                                .top(px(6.))
-                                .h(px(12.))
-                                .rounded_full()
-                                .overflow_hidden()
-                                .bg(content(0.15))
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .w(gpui::relative(fraction))
-                                        .bg(accent_color()),
-                                ),
+                    {
+                        let efforts_a11y = model.efforts.clone();
+                        let entity = cx.weak_entity();
+                        crate::a11y::linear_slider(
+                            "quick-effort",
+                            if self.kind == Kind::Codex {
+                                tr("Reasoning")
+                            } else {
+                                tr("Effort")
+                            },
+                            crate::a11y::SliderSpec {
+                                value: index as f64,
+                                min: 0.0,
+                                max: count.saturating_sub(1) as f64,
+                                step: 1.0,
+                            },
+                            move |next, _, cx| {
+                                let ix = next.round() as usize;
+                                if let Some(effort) = efforts_a11y.get(ix).cloned() {
+                                    let _ = entity.update(cx, |this, cx| {
+                                        this.effort = Some(effort);
+                                        cx.notify();
+                                    });
+                                }
+                            },
                         )
-                        .child(
-                            div()
-                                .absolute()
-                                .left(px(10.))
-                                .right(px(10.))
-                                .top(px(12.))
-                                .children((0..count).map(|ix| {
-                                    div()
-                                        .absolute()
-                                        .left(gpui::relative(ix as f32 / (count.max(2) - 1) as f32))
-                                        .ml(px(-2.))
-                                        .top(px(-2.))
-                                        .size(px(4.))
-                                        .rounded_full()
-                                        .bg(if ix <= index {
-                                            white(0.45)
-                                        } else {
-                                            content(0.25)
-                                        })
-                                })),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .left(px(10.))
-                                .right(px(10.))
-                                .top(px(2.))
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .left(gpui::relative(fraction))
-                                        .ml(px(-10.))
-                                        .size(px(20.))
-                                        .rounded_full()
-                                        .border_1()
-                                        .border_color(black(0.05))
-                                        .bg(white(1.))
-                                        .shadow(vec![gpui::BoxShadow {
-                                            color: black(0.2),
-                                            offset: gpui::point(px(0.), px(1.)),
-                                            blur_radius: px(4.),
-                                            spread_radius: px(0.),
-                                            inset: false,
-                                        }]),
-                                ),
-                        )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
-                                this.effort_drag = true;
-                                pick_down(this, event.position.x, cx);
-                            }),
-                        ),
+                    }
+                    .aria_value(effort_label)
+                    .relative()
+                    .h(px(24.))
+                    .cursor_pointer()
+                    .child(self.effort_track.probe())
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .top(px(6.))
+                            .h(px(12.))
+                            .rounded_full()
+                            .overflow_hidden()
+                            .bg(content(0.15))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(gpui::relative(fraction))
+                                    .bg(accent_color()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(10.))
+                            .right(px(10.))
+                            .top(px(12.))
+                            .children((0..count).map(|ix| {
+                                div()
+                                    .absolute()
+                                    .left(gpui::relative(ix as f32 / (count.max(2) - 1) as f32))
+                                    .ml(px(-2.))
+                                    .top(px(-2.))
+                                    .size(px(4.))
+                                    .rounded_full()
+                                    .bg(if ix <= index {
+                                        white(0.45)
+                                    } else {
+                                        content(0.25)
+                                    })
+                            })),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(10.))
+                            .right(px(10.))
+                            .top(px(2.))
+                            .child(
+                                div()
+                                    .absolute()
+                                    .left(gpui::relative(fraction))
+                                    .ml(px(-10.))
+                                    .size(px(20.))
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(black(0.05))
+                                    .bg(white(1.))
+                                    .shadow(vec![gpui::BoxShadow {
+                                        color: black(0.2),
+                                        offset: gpui::point(px(0.), px(1.)),
+                                        blur_radius: px(4.),
+                                        spread_radius: px(0.),
+                                        inset: false,
+                                    }]),
+                            ),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                            this.effort_drag = true;
+                            pick_down(this, event.position.x, cx);
+                        }),
+                    ),
                 )
                 .on_mouse_move(
                     cx.listener(move |this, event: &gpui::MouseMoveEvent, _, cx| {
@@ -1967,6 +1989,8 @@ impl QuickComposer {
 }
 impl Render for QuickComposer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = self.window_title(cx);
+        crate::window_title::sync_window_title(window, &title);
         let (height, fade, held) = self.picker_motion(window, cx);
         self.fit(height, window, cx);
         if !cx.has_active_drag() {

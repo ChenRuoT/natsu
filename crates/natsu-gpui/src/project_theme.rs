@@ -96,7 +96,7 @@ impl ThemeDialog {
             app,
             light,
             focus: cx.focus_handle(),
-            sliders: [cx.focus_handle(), cx.focus_handle(), cx.focus_handle()],
+            sliders: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             dragging: None,
             tracks: Default::default(),
             bounds: AnchorSlot::default(),
@@ -308,67 +308,85 @@ impl ThemeDialog {
                     .gap_3()
                     .when(disabled, |d| d.opacity(0.4))
                     .child(
-                        div()
-                            .id(slider.id())
-                            .debug_selector(move || slider.id().into())
-                            .role(Role::Slider)
-                            .aria_label(slider.label())
-                            .aria_value(slider.display(value))
-                            .track_focus(&self.sliders[ix])
-                            .tab_index(0)
-                            .relative()
-                            .w(px(172.))
-                            .h(px(12.))
-                            .flex_shrink_0()
-                            .flex()
-                            .items_center()
-                            .child(track.probe())
-                            .child(div().w_full().h(px(4.)).rounded_full().bg(content(0.15)))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top_0()
-                                    .left(px(fraction * 160.))
-                                    .size(px(12.))
-                                    .rounded_full()
-                                    .bg(content(1.)),
+                        {
+                            let entity = cx.weak_entity();
+                            crate::a11y::a11y_slider(
+                                slider.id(),
+                                slider.label(),
+                                crate::a11y::SliderSpec {
+                                    value: value as f64,
+                                    min: 0.0,
+                                    max: slider.max() as f64,
+                                    step: 1.0,
+                                },
+                                move |next, _, cx| {
+                                    if disabled {
+                                        return;
+                                    }
+                                    let next = (next.round() as u32).min(slider.max());
+                                    let _ = entity.update(cx, |this, cx| {
+                                        this.change(cx, |theme| slider.set(theme, next));
+                                    });
+                                },
                             )
-                            .when(!disabled, |d| {
-                                d.on_mouse_down(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                        window.focus(&this.sliders[ix], cx);
-                                        this.dragging = Some(slider);
+                        }
+                        .debug_selector(move || slider.id().into())
+                        .aria_value(slider.display(value))
+                        .track_focus(&self.sliders[ix])
+                        .when(disabled, |d| d.disabled_control())
+                        .relative()
+                        .w(px(172.))
+                        .h(px(12.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .child(track.probe())
+                        .child(div().w_full().h(px(4.)).rounded_full().bg(content(0.15)))
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(fraction * 160.))
+                                .size(px(12.))
+                                .rounded_full()
+                                .bg(content(1.)),
+                        )
+                        .when(!disabled, |d| {
+                            d.on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                    window.focus(&this.sliders[ix], cx);
+                                    this.dragging = Some(slider);
+                                    this.slide(slider, event.position.x, cx);
+                                    cx.stop_propagation();
+                                }),
+                            )
+                            .on_mouse_move(cx.listener(
+                                move |this, event: &MouseMoveEvent, _, cx| {
+                                    if this.dragging == Some(slider)
+                                        && event.pressed_button == Some(MouseButton::Left)
+                                    {
                                         this.slide(slider, event.position.x, cx);
-                                        cx.stop_propagation();
-                                    }),
-                                )
-                                .on_mouse_move(cx.listener(
-                                    move |this, event: &MouseMoveEvent, _, cx| {
-                                        if this.dragging == Some(slider)
-                                            && event.pressed_button == Some(MouseButton::Left)
-                                        {
-                                            this.slide(slider, event.position.x, cx);
-                                        }
-                                    },
-                                ))
-                                .on_key_down(cx.listener(
-                                    move |this, event: &gpui::KeyDownEvent, _, cx| {
-                                        let old = slider.get(&this.shown());
-                                        let next = match event.keystroke.key.as_str() {
-                                            "left" | "down" => old.saturating_sub(1),
-                                            "right" | "up" => old + 1,
-                                            "home" => 0,
-                                            "end" => slider.max(),
-                                            _ => return,
-                                        };
-                                        this.change(cx, |theme| {
-                                            slider.set(theme, next.min(slider.max()))
-                                        });
-                                        cx.stop_propagation();
-                                    },
-                                ))
-                            }),
+                                    }
+                                },
+                            ))
+                            .on_key_down(cx.listener(
+                                move |this, event: &gpui::KeyDownEvent, _, cx| {
+                                    let old = slider.get(&this.shown());
+                                    let next = match event.keystroke.key.as_str() {
+                                        "left" | "down" => old.saturating_sub(1),
+                                        "right" | "up" => old + 1,
+                                        "home" => 0,
+                                        "end" => slider.max(),
+                                        _ => return,
+                                    };
+                                    this.change(cx, |theme| {
+                                        slider.set(theme, next.min(slider.max()))
+                                    });
+                                    cx.stop_propagation();
+                                },
+                            ))
+                        }),
                     )
                     .child(
                         div()
@@ -388,12 +406,8 @@ impl Render for ThemeDialog {
         let theme = self.shown();
         let custom = self.appearance.theme.is_some();
         let label = self.appearance.label(&self.project);
-        div()
-            .id("project-theme-dialog")
+        crate::modal::dialog_shell("project-theme-dialog", tr("Theme Colors"), &self.focus)
             .debug_selector(|| "project-theme-dialog".into())
-            .role(Role::Dialog)
-            .aria_label(tr("Theme Colors"))
-            .track_focus(&self.focus)
             .relative()
             .min_h_0()
             .max_h(px(window.viewport_size().height.as_f32() - 34.))
@@ -401,6 +415,10 @@ impl Render for ThemeDialog {
             .flex_col()
             .text_color(content(1.))
             .child(self.bounds.layout_probe())
+            .on_action(cx.listener(|_, _: &crate::shell::DismissMenu, _, cx| {
+                cx.stop_propagation();
+                cx.emit(Event::Close);
+            }))
             .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     cx.emit(Event::Close);
