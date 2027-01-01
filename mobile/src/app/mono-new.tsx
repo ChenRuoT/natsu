@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions, useConnectionState } from "@/features/connection/ConnectionProvider";
 import { PixelMascot } from "@/features/mascots/PixelMascot";
 import { PIXEL_MASCOT_NAMES } from "@/features/mascots/pixelMascots";
 import { SWATCHES, SWATCH_NAMES } from "@/features/workspace/monoLook";
@@ -36,13 +36,14 @@ const pick = <T,>(items: readonly T[]) => items[Math.floor(Math.random() * items
 // picked here, a name given, then Create makes it on the desktop with that
 // look and opens its chat. Opened from + on the Mono list and in the drawer.
 export default function NewMonoScreen() {
-  const connection = useConnection();
-  const owner = connection.pairing?.desktop.fingerprint ?? "";
+  const { pairing } = useConnectionState();
+  const owner = pairing?.desktop.fingerprint ?? "";
   return <MonoForm key={owner} owner={owner} />;
 }
 
 function MonoForm({ owner }: { owner: string }) {
-  const connection = useConnection();
+  const { pairing, selection } = useConnectionState();
+  const { isCurrent, command, select, confirmMono } = useConnectionActions();
   const job = pendingMonoCreation(owner);
   const insets = useSafeAreaInsets();
   const styles = useStyles();
@@ -68,6 +69,8 @@ function MonoForm({ owner }: { owner: string }) {
   }, [completed, creating]);
   // Five square tiles to a row, sized to the grid's width.
   const [gridWidth, setGridWidth] = useState(0);
+  const [footHeight, setFootHeight] = useState(0);
+  const footerSpace = Math.max(footHeight, BUTTON_HEIGHT + Math.max(insets.bottom, 16) + 12);
   const tile = gridWidth > 0 ? Math.floor((gridWidth - TILE_GAP * (COLUMNS - 1)) / COLUMNS) : 0;
   const ready = !!owner && name.trim().length > 0 && !creating && !completed;
   const action = job?.stage === "verify" ? t("app.monoNew.verify")
@@ -85,7 +88,10 @@ function MonoForm({ owner }: { owner: string }) {
     setError("");
     let id: string | undefined;
     try {
-      id = await finishMonoCreation(connection, { name: name.trim(), mascot, color });
+      id = await finishMonoCreation(
+        { pairing, selection, isCurrent, command, select, confirmMono },
+        { name: name.trim(), mascot, color },
+      );
       if (id) setCompleted(id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -102,7 +108,7 @@ function MonoForm({ owner }: { owner: string }) {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: BUTTON_HEIGHT + Math.max(insets.bottom, 16) + 32 },
+          { paddingBottom: footerSpace + 20 },
         ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -204,11 +210,17 @@ function MonoForm({ owner }: { owner: string }) {
       <HeaderBlur color={colors.sheet} />
       <GradualBlur
         edge="bottom"
-        height={BUTTON_HEIGHT + Math.max(insets.bottom, 16) + 12 + FOOT_FADE}
+        height={footerSpace + FOOT_FADE}
         color={colors.sheet}
       />
 
-      <View style={[styles.foot, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+      <View
+        style={[styles.foot, { paddingBottom: Math.max(insets.bottom, 16) }]}
+        onLayout={(event) => {
+          const next = Math.ceil(event.nativeEvent.layout.height);
+          setFootHeight((prev) => (prev === next ? prev : next));
+        }}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={action}
@@ -249,7 +261,9 @@ const useStyles = themedStyles((colors) => ({
     paddingTop: 20,
   },
   input: {
-    height: 56,
+    minHeight: 56,
+    paddingVertical: 12,
+    textAlignVertical: "center",
     borderRadius: radii.card,
     borderCurve: "continuous",
     backgroundColor: colors.surface,
@@ -300,7 +314,7 @@ const useStyles = themedStyles((colors) => ({
     paddingTop: 12,
   },
   button: {
-    height: BUTTON_HEIGHT,
+    minHeight: BUTTON_HEIGHT,
     borderRadius: BUTTON_HEIGHT / 2,
     borderCurve: "continuous",
     alignItems: "center",

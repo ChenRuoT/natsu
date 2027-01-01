@@ -81,7 +81,8 @@ export function FilesView({
   const colors = useColors();
   const { pageTop: top, dockBottom } = useSessionLayout();
   // Room for the search bar where the composer rests, and the blur under it.
-  const bottom = dockBottom + SEARCH_BAR + 16;
+  const [searchHeight, setSearchHeight] = useState(SEARCH_BAR);
+  const bottom = dockBottom + Math.max(SEARCH_BAR, searchHeight) + 16;
   const tree = useFileTree(projectId, active, worktreePath);
   const [query, setQuery] = useState("");
   const search = useFileSearch(projectId, query, worktreePath);
@@ -194,7 +195,7 @@ export function FilesView({
         </ScrollView>
       </Host>
       <GradualBlur edge="bottom" height={bottom} color={colors.background} />
-      <FileSearchBar value={query} onChange={setQuery} />
+      <FileSearchBar onHeightChange={setSearchHeight} value={query} onChange={setQuery} />
     </>
   );
 }

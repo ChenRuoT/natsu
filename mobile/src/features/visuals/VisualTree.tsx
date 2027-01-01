@@ -305,7 +305,7 @@ const useStyles = themedStyles((colors) => ({
   },
   control: {
     alignSelf: "flex-start",
-    height: 30,
+    minHeight: 30,
     paddingHorizontal: 12,
     justifyContent: "center",
     borderRadius: 8,

@@ -17,7 +17,7 @@ import { useMonoModel } from "@/features/models/useMonoModel";
 import { useT } from "@/i18n/i18n";
 import { useDrawerActions, useDrawerOpen, useDrawerSwipe } from "@/ui/ScenePager";
 import { Timed } from "@/ui/Timed";
-import { useConnection, useMonoTools } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions, useConnectionState, useMonoTools } from "@/features/connection/ConnectionProvider";
 import { rememberPlace } from "@/features/workspace/lastPlace";
 import { markMonoSeen, markMonoUnread } from "@/features/workspace/monoSeen";
 import { Composer } from "@/features/sessions/Composer";
@@ -50,7 +50,8 @@ import {
   monoConversationId,
   useConversation,
   useConversationTurns,
-  useWorkspace,
+  useWorkspaceActions,
+  useWorkspaceMonos,
 } from "@/features/workspace/WorkspaceProvider";
 
 // A mono has one long-lived conversation, so its screen is that conversation.
@@ -74,16 +75,18 @@ function PushedMono() {
 
 function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
   const { monoId, expected, owner } = useLocalSearchParams<{ monoId: string; expected?: string; owner?: string }>();
-  const { monos, sendMessage, stop, clearMono } = useWorkspace();
+  const { monos } = useWorkspaceMonos();
+  const { sendMessage, stop, clearMono } = useWorkspaceActions();
   useDrawerSwipe(!monoOnly);
   const t = useT();
-  const desktop = useConnection().pairing?.desktop.fingerprint;
+  // Where the app opens next time.
+  const { refresh } = useConnectionActions();
+  const { connected, pairing } = useConnectionState();
+  const desktop = pairing?.desktop.fingerprint;
   const mono = !owner || owner === desktop ? monos.find((m) => m.id === monoId) : undefined;
   const conversationId = mono ? monoConversationId(mono.id) : null;
   const focused = useIsFocused();
   const conversation = useConversation(conversationId, focused || hasNativeTranscript);
-  // Where the app opens next time.
-  const { refresh, connected } = useConnection();
   // The older desktop app has no profile, reset or delete for a Mono.
   const tools = useMonoTools();
   const placeId = mono?.id;
@@ -353,7 +356,7 @@ const useTitleStyles = themedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    height: HEADER_HEIGHT,
+    minHeight: HEADER_HEIGHT,
     paddingLeft: 12,
     paddingRight: 18,
   },

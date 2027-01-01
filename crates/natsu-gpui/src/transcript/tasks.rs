@@ -1023,7 +1023,7 @@ fn markdown_text(
         .flat_map(|block| markdown::rows(&block.block))
         .enumerate()
     {
-        markdown::bind_file_links(&mut row, &context);
+        view.bind_file_links_nonblocking(&mut row, &context);
         let rendered = if let markdown::Part::Code { fence, lines } = &row.part {
             view.code(
                 &context,

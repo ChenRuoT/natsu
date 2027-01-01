@@ -662,7 +662,7 @@ const useStyles = themedStyles((colors) => ({
     position: "absolute",
     top: -10,
     left: -10,
-    height: 22,
+    minHeight: 22,
     paddingHorizontal: 7,
     borderRadius: 8,
     borderCurve: "continuous",

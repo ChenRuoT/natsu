@@ -28,7 +28,7 @@ import { AsciiField } from "@/features/background/AsciiField";
 import { MascotRain } from "@/features/mascots/MascotRain";
 import type { Collider } from "@/features/mascots/mascotPhysics";
 import { useT } from "@/i18n/i18n";
-import { useConnection } from "./ConnectionProvider";
+import { useConnectionActions, useConnectionState } from "./ConnectionProvider";
 import { PairingLinkSheet } from "./PairingLinkSheet";
 
 const EASE = Easing.out(Easing.cubic);
@@ -43,7 +43,8 @@ export function ConnectScreen() {
   const connectionStyles = useConnectionStyles();
   const styles = useStyles();
   const t = useT();
-  const connection = useConnection();
+  const connection = useConnectionState();
+  const actions = useConnectionActions();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const scanTrigger = useRef<View>(null);
@@ -152,7 +153,7 @@ export function ConnectScreen() {
           </View>
           {adding ? (
             <Pressable
-              onPress={() => connection.setAdding(false)}
+              onPress={() => actions.setAdding(false)}
               disabled={connection.working}
               accessibilityRole="button"
             >
@@ -166,7 +167,7 @@ export function ConnectScreen() {
         onDismiss={() => setPasting(false)}
         onConnect={(link) => {
           setPasting(false);
-          void connection.pair(link);
+          void actions.pair(link);
         }}
       />
       <AccessibleModal
@@ -182,7 +183,7 @@ export function ConnectScreen() {
             barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
             onBarcodeScanned={({ data }) => {
               setScanning(false);
-              void connection.pair(data);
+              void actions.pair(data);
             }}
           />
         ) : null}

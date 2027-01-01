@@ -215,6 +215,8 @@ vi.mock("@/features/sessions/SessionScreen", () => ({
 }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => runtime.connection,
+  useConnectionState: () => runtime.connection,
+  useConnectionActions: () => runtime.connection,
 }));
 vi.mock("@/features/connection/PairingLinkSheet", () => ({
   PairingLinkSheet: () => null,

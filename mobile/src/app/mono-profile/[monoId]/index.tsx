@@ -10,7 +10,7 @@ import { ProviderLogo } from "@/features/sessions/ProviderLogo";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import { MonoDocumentRows } from "@/features/workspace/MonoDocuments";
 import { useMonoProfile, type MonoProfile } from "@/features/workspace/monoProfile";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceMonos, useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
@@ -26,7 +26,8 @@ const DOCUMENTS_SHOWN = 5;
 // projects it works in.
 export default function MonoProfileScreen() {
   const { monoId } = useLocalSearchParams<{ monoId: string }>();
-  const { monos, allProjects } = useWorkspace();
+  const { monos } = useWorkspaceMonos();
+  const { allProjects } = useWorkspaceProjects();
   const mono = monos.find((m) => m.id === monoId);
   const { profile, error, refreshing, refresh } = useMonoProfile(monoId);
   const { model, harness, effort } = useMonoModel(mono);
