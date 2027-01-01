@@ -7,16 +7,17 @@ import {
   useRef,
   useState,
 } from "react";
-import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 
 import { FileSearchBar, SEARCH_BAR } from "@/features/files/FileSearchBar";
 import type { Harness, SessionSummary, Worktree } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions, useWorkspaceSessions } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { AnimationsPaused } from "@/ui/AnimationsPaused";
 import { GradualBlur } from "@/ui/GradualBlur";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors } from "@/ui/theme";
 
 import { SessionRenameDialog } from "./SessionRenameDialog";
@@ -53,10 +54,12 @@ export function SessionsPage({
 }) {
   const colors = useColors();
   const styles = useStyles();
-  const { sessions, edited, rememberSession } = useWorkspace();
+  const { sessions, edited } = useWorkspaceSessions();
+  const { rememberSession } = useWorkspaceActions();
   const { pageTop, dockBottom } = useSessionLayout();
   // Room for the search bar where the composer rests, and the blur under it.
-  const bottom = dockBottom + SEARCH_BAR + 16;
+  const [searchHeight, setSearchHeight] = useState(SEARCH_BAR);
+  const bottom = dockBottom + Math.max(SEARCH_BAR, searchHeight) + 16;
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<SessionFilter>(NO_FILTER);
   const needle = query.trim().toLowerCase();
@@ -136,15 +139,30 @@ export function SessionsPage({
           ItemSeparatorComponent={Divider}
           ListEmptyComponent={
             pages ? (
-              <Text style={styles.empty}>
-                {narrowed
-                  ? t("sessions.sessionsPage.noMatching")
-                  : t("sessions.sessionsPage.noSessions")}
-              </Text>
+              narrowed ? (
+                <StatusMessage
+                  politeness="polite"
+                  debounceMs={400}
+                  resetKey={`${query}:${filter}`}
+                  style={styles.empty}
+                >
+                  {t("sessions.sessionsPage.noMatching")}
+                </StatusMessage>
+              ) : (
+                <Text style={styles.empty}>
+                  {t("sessions.sessionsPage.noSessions")}
+                </Text>
+              )
             ) : null
           }
           ListFooterComponent={
-            pages?.loadingMore ? <ActivityIndicator style={styles.more} color={colors.muted} /> : null
+            pages?.loadingMore ? (
+              <LoadingIndicator
+                style={styles.more}
+                color={colors.muted}
+                label={t("common.loadingMoreSessions")}
+              />
+            ) : null
           }
           onScrollBeginDrag={closeOpenRow}
           onEndReached={pages?.loadMore}
@@ -166,6 +184,7 @@ export function SessionsPage({
         ) : null}
         <GradualBlur edge="bottom" height={bottom} color={colors.background} />
         <FileSearchBar
+          onHeightChange={setSearchHeight}
           value={query}
           onChange={setQuery}
           placeholder={t("sessions.sessionsPage.searchPlaceholder")}

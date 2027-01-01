@@ -13,7 +13,7 @@ import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, Vi
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useConnection, useMonoTools } from "@/features/connection/ConnectionProvider";
+import { useCatalog, useConnectionState, useMonoTools } from "@/features/connection/ConnectionProvider";
 import { PixelMascot } from "@/features/mascots/PixelMascot";
 import { ProjectMascot } from "@/features/mascots/ProjectMascot";
 import { plainText } from "@/features/sessions/markdownParser";
@@ -31,6 +31,7 @@ import { isModalRoute } from "@/ui/SceneFade";
 import { AnimationsPaused } from "@/ui/AnimationsPaused";
 import { useDrawerActions, useDrawerOpen } from "@/ui/ScenePager";
 import { Shimmer } from "@/ui/Shimmer";
+import { StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, useColors, useScheme } from "@/ui/theme";
 
 import { drawerRows, projectUnread, type Filter, type Show } from "./drawerRows";
@@ -39,7 +40,7 @@ import { onMonoCreated } from "./newMono";
 import { pickProject } from "./projectPick";
 import { projectForRoute } from "./routing";
 import type { Mono, Project } from "./types";
-import { useWorkspace } from "./WorkspaceProvider";
+import { useWorkspaceMonos, useWorkspaceProjects } from "./WorkspaceProvider";
 
 /** As the composer's pill, so the drawer's foot lines up with a chat's. */
 const FOOTER_HEIGHT = 50;
@@ -72,8 +73,10 @@ export function WorkspaceDrawer() {
   const colors = useColors();
   const styles = useStyles();
   const t = useT();
-  const { projects, monos: roster } = useWorkspace();
-  const { pairing, catalog, connected } = useConnection();
+  const { projects } = useWorkspaceProjects();
+  const { monos: roster } = useWorkspaceMonos();
+  const { pairing, connected } = useConnectionState();
+  const catalog = useCatalog();
   const owner = pairing?.desktop.fingerprint;
   const currentOwner = useRef(owner);
   useLayoutEffect(() => {
@@ -168,7 +171,8 @@ export function WorkspaceDrawer() {
   const headerTop = insets.top + HEADER_GAP;
   const headerBottom = headerTop + HEADER_HEIGHT + 12;
   const footerBottom = Math.max(insets.bottom, 12);
-  const footerTop = footerBottom + FOOTER_HEIGHT + 12;
+  const [footerHeight, setFooterHeight] = useState(FOOTER_HEIGHT);
+  const footerTop = footerBottom + footerHeight + 12;
   // The search rides the keyboard, resting just above it.
   const searchInput = useRef<TextInput>(null);
   const lift = useKeyboardLift(footerBottom - 10, Platform.OS === "android" ? searchInput : undefined);
@@ -259,13 +263,18 @@ export function WorkspaceDrawer() {
             </View>
           ) : null}
           {empty && empty !== "unsupported" ? (
-            <Text style={styles.empty}>
+            <StatusMessage
+              politeness="polite"
+              debounceMs={empty === "unavailable" || empty === "none" ? 0 : 400}
+              resetKey={`${query}:${filter}:${show}`}
+              style={styles.empty}
+            >
               {empty === "unavailable" ? t("workspace.workspaceDrawer.unavailable")
                 : empty === "none" ? t("workspace.workspaceDrawer.noneYet")
                 : empty === "read" ? t("workspace.workspaceDrawer.noUnread")
                 : empty === "idle" ? t("workspace.workspaceDrawer.noWork")
                 : t("workspace.workspaceDrawer.nothingMatches")}
-            </Text>
+            </StatusMessage>
           ) : null}
         </ScrollView>
 
@@ -288,7 +297,10 @@ export function WorkspaceDrawer() {
           </View>
         </View>
 
-        <Animated.View style={[styles.foot, { bottom: footerBottom }, lift]}>
+        <Animated.View
+          style={[styles.foot, { bottom: footerBottom }, lift]}
+          onLayout={({ nativeEvent }) => setFooterHeight(Math.max(FOOTER_HEIGHT, Math.ceil(nativeEvent.layout.height)))}
+        >
           <View style={styles.footer}>
           <CircleButton icon="settings" label={t("workspace.workspaceDrawer.settingsLabel")} onPress={() => openSheet("/settings")} size={FOOTER_HEIGHT} />
           <LiquidView borderRadius={FOOTER_HEIGHT / 2} style={styles.searchFrame} innerStyle={styles.search}>
@@ -691,7 +703,7 @@ const useStyles = themedStyles((colors) => ({
     flex: 1,
   },
   search: {
-    height: FOOTER_HEIGHT,
+    minHeight: FOOTER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -699,7 +711,9 @@ const useStyles = themedStyles((colors) => ({
   },
   searchInput: {
     flex: 1,
-    height: FOOTER_HEIGHT,
+    minHeight: FOOTER_HEIGHT,
+    paddingVertical: 6,
+    textAlignVertical: "center",
     color: colors.content,
     fontSize: 17,
   },

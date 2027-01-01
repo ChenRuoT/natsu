@@ -80,6 +80,7 @@ export function SettingsRow({
   accessibilityRole = "button",
   accessibilityLabel,
   accessibilityState,
+  accessibilityLanguage,
 }: {
   icon?: IconName | ReactElement;
   label: string;
@@ -91,6 +92,7 @@ export function SettingsRow({
   accessibilityRole?: AccessibilityRole;
   accessibilityLabel?: string;
   accessibilityState?: AccessibilityState;
+  accessibilityLanguage?: string;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -99,6 +101,7 @@ export function SettingsRow({
     <Pressable
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLanguage={accessibilityLanguage}
       accessibilityValue={value ? { text: value } : undefined}
       accessibilityState={accessibilityState}
       disabled={accessibilityState?.disabled}
@@ -116,12 +119,23 @@ export function SettingsRow({
       ) : null}
       {Platform.OS === "android" ? (
         <View style={styles.captions}>
-          <Text style={[styles.caption, { color: tint }]}>{label}</Text>
+          <Text
+            accessibilityLanguage={accessibilityLanguage}
+            style={[styles.caption, { color: tint }]}
+          >
+            {label}
+          </Text>
           {value ? <Text style={[styles.value, styles.wrap]}>{value}</Text> : null}
         </View>
       ) : (
         <>
-          <Text style={[styles.label, { color: tint }]} numberOfLines={1}>{label}</Text>
+          <Text
+            accessibilityLanguage={accessibilityLanguage}
+            style={[styles.label, { color: tint }]}
+            numberOfLines={1}
+          >
+            {label}
+          </Text>
           {value ? <Text style={styles.value}>{value}</Text> : null}
         </>
       )}

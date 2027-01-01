@@ -6,7 +6,7 @@ import { Alert, StyleSheet, Text, View } from "react-native";
 import { useOffline } from "@/features/connection/ConnectionNotice";
 import { ProjectMascot } from "@/features/mascots/ProjectMascot";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions, useWorkspaceMonos, useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { radii, themedStyles, useColors } from "@/ui/theme";
@@ -16,7 +16,9 @@ import { radii, themedStyles, useColors } from "@/ui/theme";
 // settings do; without the desktop there it can't be changed.
 export default function MonoProjectsScreen() {
   const { monoId } = useLocalSearchParams<{ monoId: string }>();
-  const { monos, allProjects, editMono } = useWorkspace();
+  const { monos } = useWorkspaceMonos();
+  const { allProjects } = useWorkspaceProjects();
+  const { editMono } = useWorkspaceActions();
   const mono = monos.find((m) => m.id === monoId);
   const offline = useOffline();
   const styles = useStyles();

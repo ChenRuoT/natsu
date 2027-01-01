@@ -8,7 +8,7 @@ use crate::markdown_model::{Block, InlineRun, TableAlign};
 use crate::syntax::HighlightedDocument;
 use crate::theme::*;
 use crate::transcript::selection::TextSelection;
-pub(crate) use cache::{PreparedRow, RenderCache};
+pub(crate) use cache::{PathExistenceCache, PreparedRow, RenderCache};
 use gpui::Window;
 use gpui::{
     AnyElement, App, ClickEvent, Div, FontStyle, FontWeight, HighlightStyle, InteractiveText,
@@ -671,12 +671,17 @@ fn rich_inline(
                         let file = style.file.clone();
                         let menu_file = file.clone();
                         let tip = path.clone();
-                        d.when(local_link(&path), |d| {
-                            d.child(crate::activity::file_icon(
-                                crate::file_editor::display_link_target(&path),
-                                14.,
-                            ))
-                        })
+                        // A bare chip can become clickable after layout. Adding an
+                        // icon then changes wrapping, hit boxes and scroll anchors.
+                        d.when(
+                            local_link(&path) && !(is_bare_file_chip(&text) && is_file_chip(&text)),
+                            |d| {
+                                d.child(crate::activity::file_icon(
+                                    crate::file_editor::display_link_target(&path),
+                                    14.,
+                                ))
+                            },
+                        )
                         .tooltip(move |_, cx| cx.new(|_| LinkTip(tip.clone())).into())
                         .cursor(gpui::CursorStyle::PointingHand)
                         .hover(|s| s.bg(content(0.13)))
@@ -847,13 +852,42 @@ fn is_file_chip(text: &str) -> bool {
 fn is_bare_file_chip(text: &str) -> bool {
     !text.contains(['/', '\\'])
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PathExistence {
+    Exists,
+    Missing,
+    Pending,
+}
+
 /// Bind preview links to their document, independent of the focused pane.
 pub(crate) fn resolve_file_links(row: &mut MarkdownRow, base: &str) {
     bind_file_links(row, &crate::file_editor::FileContext::new(base));
 }
 
 pub(crate) fn bind_file_links(row: &mut MarkdownRow, base: &crate::file_editor::FileContext) {
-    fn resolve(runs: &mut [InlineRun], base: &crate::file_editor::FileContext) {
+    let _ = bind_file_links_with(row, base, |path| {
+        if std::path::Path::new(path).is_file() {
+            PathExistence::Exists
+        } else {
+            PathExistence::Missing
+        }
+    });
+}
+
+pub(crate) fn bind_file_links_with<F>(
+    row: &mut MarkdownRow,
+    base: &crate::file_editor::FileContext,
+    mut probe: F,
+) -> bool
+where
+    F: FnMut(&str) -> PathExistence,
+{
+    fn resolve<F: FnMut(&str) -> PathExistence>(
+        runs: &mut [InlineRun],
+        base: &crate::file_editor::FileContext,
+        probe: &mut F,
+    ) -> bool {
+        let mut has_pending = false;
         for run in runs {
             let explicit = run.style.link.is_some();
             let target =
@@ -872,8 +906,17 @@ pub(crate) fn bind_file_links(row: &mut MarkdownRow, base: &crate::file_editor::
                     // Disappearance of one historical candidate cannot prove another.
                     file.confirm |= file.choices.len() > 1;
                     file.choices.retain(|choice| {
-                        natsu_core::remote::parse_remote_path(&choice.path).is_some()
-                            || std::path::Path::new(&choice.path).is_file()
+                        if natsu_core::remote::parse_remote_path(&choice.path).is_some() {
+                            return true;
+                        }
+                        match probe(&choice.path) {
+                            PathExistence::Exists => true,
+                            PathExistence::Missing => false,
+                            PathExistence::Pending => {
+                                has_pending = true;
+                                false
+                            }
+                        }
                     });
                     if file.choices.is_empty() {
                         continue;
@@ -897,15 +940,18 @@ pub(crate) fn bind_file_links(row: &mut MarkdownRow, base: &crate::file_editor::
                 });
             }
         }
+        has_pending
     }
     match &mut row.part {
-        Part::Text { runs, .. } => resolve(runs, base),
+        Part::Text { runs, .. } => resolve(runs, base, &mut probe),
         Part::Table { cells, .. } => {
+            let mut has_pending = false;
             for runs in cells.iter_mut().flatten() {
-                resolve(runs, base);
+                has_pending |= resolve(runs, base, &mut probe);
             }
+            has_pending
         }
-        _ => {}
+        _ => false,
     }
 }
 
@@ -1503,6 +1549,82 @@ mod file_link_tests {
             inner.to_string_lossy()
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn nonblocking_bind_file_links_defers_pending_bare_chips_and_keeps_explicit_and_remote_links() {
+        let mut context = crate::file_editor::FileContext::new("/proj-a");
+        context.dirs = vec![
+            "/proj-a".into(),
+            "/proj-b".into(),
+            "remote://dev/repo".into(),
+        ];
+        let runs = vec![
+            InlineRun {
+                text: "Cargo.toml".into(),
+                style: InlineStyle {
+                    code: true,
+                    ..Default::default()
+                },
+            },
+            InlineRun {
+                text: "explicit".into(),
+                style: InlineStyle {
+                    link: Some("notes.md".into()),
+                    ..Default::default()
+                },
+            },
+        ];
+        let mut row = rows(&Block::Paragraph { runs }).remove(0);
+        let mut probed = Vec::new();
+        let has_pending = bind_file_links_with(&mut row, &context, |path| {
+            probed.push(path.to_owned());
+            PathExistence::Pending
+        });
+        assert!(has_pending);
+        assert_eq!(
+            probed
+                .iter()
+                .map(std::path::PathBuf::from)
+                .collect::<Vec<_>>(),
+            vec![
+                std::path::Path::new("/proj-a").join("Cargo.toml"),
+                std::path::Path::new("/proj-b").join("Cargo.toml"),
+            ]
+        );
+        let Part::Text { runs, .. } = row.part else {
+            panic!()
+        };
+        // Remote candidate was exempt from probing and retained with confirm=true.
+        let bare = runs[0].style.file.as_ref().unwrap();
+        assert!(bare.confirm);
+        assert_eq!(bare.choices.len(), 1);
+        assert_eq!(bare.choices[0].path, "remote://dev/repo/Cargo.toml");
+        // Explicit link is immediately bound without probing.
+        assert_eq!(runs[1].style.link.as_deref(), Some("notes.md"));
+        assert_eq!(runs[1].style.file.as_ref().unwrap().choices.len(), 3);
+
+        // Local-only context with Pending leaves bare chip unlinked on current frame.
+        let mut local_only = crate::file_editor::FileContext::new("/proj-a");
+        local_only.dirs = vec!["/proj-a".into(), "/proj-b".into()];
+        let mut row2 = rows(&Block::Paragraph {
+            runs: vec![InlineRun {
+                text: "Cargo.toml".into(),
+                style: InlineStyle {
+                    code: true,
+                    ..Default::default()
+                },
+            }],
+        })
+        .remove(0);
+        assert!(bind_file_links_with(&mut row2, &local_only, |_| {
+            PathExistence::Pending
+        }));
+        let Part::Text { runs, .. } = row2.part else {
+            panic!()
+        };
+        assert_eq!(runs[0].style.link, None);
+        assert!(runs[0].style.file.is_none());
     }
 }
 

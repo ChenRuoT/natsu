@@ -17,7 +17,12 @@ const unfinished = new Map<string, Creation>();
 export const pendingMonoCreation = (fingerprint: string) => unfinished.get(fingerprint);
 export const forgetMonoCreation = (fingerprint: string) => unfinished.delete(fingerprint);
 
-export async function finishMonoCreation(connection: ReturnType<typeof useConnection>, look: Look) {
+type MonoCreationConnection = Pick<
+  ReturnType<typeof useConnection>,
+  "pairing" | "selection" | "isCurrent" | "command" | "select" | "confirmMono"
+>;
+
+export async function finishMonoCreation(connection: MonoCreationConnection, look: Look) {
   const { pairing, isCurrent, command, select, selection, confirmMono } = connection;
   if (!pairing || !isCurrent(pairing)) return;
   const owner = pairing.desktop.fingerprint;

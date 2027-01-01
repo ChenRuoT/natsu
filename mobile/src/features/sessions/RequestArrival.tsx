@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Text } from "react-native";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions } from "@/features/connection/ConnectionProvider";
 import type { useConversation } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { themedStyles } from "@/ui/theme";
@@ -12,7 +12,7 @@ export function RequestArrival({ expected, conversation }: {
   expected: string;
   conversation: ReturnType<typeof useConversation>;
 }) {
-  const { refresh } = useConnection();
+  const { refresh } = useConnectionActions();
   const [status, setStatus] = useState<"checking" | "resolved" | "done">("checking");
   const styles = useStyles();
   const t = useT();

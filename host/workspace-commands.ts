@@ -20,6 +20,7 @@ import {
   join,
   relative,
   resolve,
+  sep,
 } from "node:path";
 import { promisify } from "node:util";
 import {
@@ -27,18 +28,27 @@ import {
   hostBranches,
   switchHostBranch,
 } from "./git-branches";
-import { hostWorktrees } from "./git-worktrees";
+import {
+  discoverHostWorktrees,
+  hostWorktrees,
+  invalidateHostWorktreeCache,
+  verifyHostCheckout,
+} from "./git-worktrees";
+import { hostPrStatus, invalidateHostPrCache } from "./pr-status";
 import type {
   FileMtime,
   FsEntry,
-  GitPr,
+  GitFileDiffBatchItem,
+  GitFileDiffsBatchResult,
   ProjectFile,
 } from "./shared/platform/workspaceTypes";
 import type { HostStore } from "./store";
 import {
   createHostPath,
   existingPath,
+  gitCatFileBatch,
   hostFileDiff,
+  hostFileDiffsBatch,
   hostFileDiffVersions,
   hostGitAction,
   hostGitBranch,
@@ -46,9 +56,12 @@ import {
   hostGitIndex,
   hostGitRemoteDefaultBranch,
   indexHostFiles,
+  invalidateHostFilePaths,
   isInsideWorkTree,
   listHostFiles,
+  MAX_DIFF_BATCH_FILES,
   searchHostContent,
+  sliceBatchDiffItems,
   workspacePath,
 } from "./workspace";
 
@@ -75,6 +88,7 @@ export const WORKSPACE_COMMANDS = [
   "git_diff_files",
   "git_diff_stats",
   "git_file_diff",
+  "git_file_diffs_batch",
   "git_file_diff_versions",
   "git_stage_contents",
   "git_stage_file",
@@ -95,6 +109,7 @@ export const WORKSPACE_COMMANDS = [
   "git_history",
   "git_commit_files",
   "git_commit_file_diff",
+  "git_commit_file_diffs_batch",
   "git_staged_context",
   "git_range_context",
   "git_branches",
@@ -111,8 +126,6 @@ export type WorkspaceCommand = (typeof WORKSPACE_COMMANDS)[number];
 const MAX_TEXT_FILE = 1024 * 1024;
 const MAX_PREVIEW_FILE = 10 * 1024 * 1024;
 const MAX_STAT_FILES = 64;
-const ROOTS_TTL_MS = 5_000;
-const MAX_ROOT_REFRESH_CONCURRENCY = 4;
 const MAX_GIT_LOCATE_CONCURRENCY = 8;
 const MAX_FS_CONCURRENCY = 8;
 const MAX_GIT_PATHSPEC_ARGS = 256;
@@ -178,41 +191,8 @@ function chunkGitPathspecs(paths: readonly string[]): string[][] {
 type Located = { root: string; relative: string };
 
 export class WorkspaceCommands {
-  private roots = new Map<string, { at: number; roots: string[] }>();
-  private rootsInFlight = new Map<
-    string,
-    { generation: number; promise: Promise<string[]> }
-  >();
-  private rootsGeneration = 0;
-  private activeRootRefreshes = 0;
-  private pendingRootRefreshes: Array<() => void> = [];
-
   invalidateRoots(): void {
-    this.rootsGeneration++;
-    this.roots.clear();
-    this.rootsInFlight.clear();
-  }
-
-  private runRootRefresh<T>(task: () => Promise<T>): Promise<T> {
-    const start = () => {
-      this.activeRootRefreshes++;
-      let result: Promise<T>;
-      try {
-        result = task();
-      } catch (error) {
-        result = Promise.reject(error);
-      }
-      return result.finally(() => {
-        this.activeRootRefreshes--;
-        this.pendingRootRefreshes.shift()?.();
-      });
-    };
-    if (this.activeRootRefreshes < MAX_ROOT_REFRESH_CONCURRENCY) return start();
-    return new Promise<T>((resolve, reject) => {
-      this.pendingRootRefreshes.push(() => {
-        start().then(resolve, reject);
-      });
-    });
+    invalidateHostWorktreeCache();
   }
 
   constructor(
@@ -234,7 +214,7 @@ export class WorkspaceCommands {
       case "list_dir":
         return this.listDir(input.path);
       case "list_project_files":
-        return this.listProjectFiles(input.cwd);
+        return this.listProjectFiles(input.cwd, input.refresh === true);
       case "read_text_file":
         return this.readText(input.path);
       case "read_binary_file":
@@ -262,6 +242,8 @@ export class WorkspaceCommands {
         return this.gitDiffStats(input.cwd);
       case "git_file_diff":
         return this.gitFileDiff(input.cwd, input.relative, input.staged);
+      case "git_file_diffs_batch":
+        return this.gitFileDiffsBatch(input.cwd, input.files);
       case "git_file_diff_versions":
         return this.gitFileDiffVersions(input.cwd, input.head, input.files);
       case "git_stage_contents":
@@ -329,6 +311,12 @@ export class WorkspaceCommands {
         return this.gitCommitFiles(input.cwd, input.sha);
       case "git_commit_file_diff":
         return this.gitCommitFileDiff(input.cwd, input.sha, input.relative);
+      case "git_commit_file_diffs_batch":
+        return this.gitCommitFileDiffsBatch(
+          input.cwd,
+          input.sha,
+          input.relatives,
+        );
       case "git_staged_context":
         return this.gitStagedContext(input.cwd, input.paths);
       case "git_range_context":
@@ -348,50 +336,26 @@ export class WorkspaceCommands {
     }
   }
 
-  /** The project folders and worktrees files may be read and written in. */
-  private async allowedRoots(): Promise<string[]> {
-    const generation = this.rootsGeneration;
+  /** Share concurrent discovery only. Completed lists never authorize another request. */
+  private async linkedRoots() {
     const projects = this.store.projects();
     const groups = await Promise.all(
-      projects.map((project) => {
-        const cached = this.roots.get(project.cwd);
-        if (cached && Date.now() - cached.at < ROOTS_TTL_MS) {
-          return cached.roots;
-        }
-        const inFlight = this.rootsInFlight.get(project.cwd);
-        if (inFlight && inFlight.generation === generation) {
-          return inFlight.promise;
-        }
-        const promise = this.runRootRefresh(() =>
-          hostWorktrees(project.cwd)
-            .then((listed) => [
-              project.cwd,
-              ...listed.worktrees
-                .filter((tree) => !tree.missing && tree.path !== project.cwd)
-                .map((tree) => tree.path),
-            ])
-            .catch(() => [project.cwd]),
-        )
-          .then((roots) => {
-            if (generation === this.rootsGeneration)
-              this.roots.set(project.cwd, { at: Date.now(), roots });
-            return roots;
-          })
-          .finally(() => {
-            if (this.rootsInFlight.get(project.cwd)?.promise === promise)
-              this.rootsInFlight.delete(project.cwd);
-          });
-        this.rootsInFlight.set(project.cwd, { generation, promise });
-        return promise;
+      projects.map(async (project) => {
+        const listed = await discoverHostWorktrees(project.cwd).catch(
+          () => null,
+        );
+        return listed
+          ? listed.worktrees
+              .filter((tree) => !tree.missing && tree.path !== project.cwd)
+              .map((tree) => ({ tree, project, listed }))
+          : [];
       }),
     );
-    const out: string[] = [];
-    for (const roots of groups) out.push(...roots);
-    return out;
+    return groups.flat();
   }
 
   /** Finds the project root that contains `input`, which may not exist yet. */
-  private async locate(input: unknown): Promise<Located> {
+  private async locate(input: unknown) {
     if (
       typeof input !== "string" ||
       !isAbsolute(input) ||
@@ -414,10 +378,26 @@ export class WorkspaceCommands {
       missing = missing ? `${basename(actual)}/${missing}` : basename(actual);
       actual = parent;
     }
-    for (const root of await this.allowedRoots()) {
+    const relativeTo = (root: string) => {
       const rel = relative(root, actual);
-      if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)))
-        return { root, relative: rel };
+      return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
+        ? rel
+        : null;
+    };
+    // Explicit project directories need no Git discovery, including non-Git projects.
+    for (const project of this.store.projects()) {
+      const rel = relativeTo(project.cwd);
+      if (
+        rel !== null &&
+        (await realpath(project.cwd).catch(() => null)) === project.cwd
+      )
+        return { root: project.cwd, relative: rel, project };
+    }
+    for (const { tree, project, listed } of await this.linkedRoots()) {
+      const root = tree.path;
+      const rel = relativeTo(root);
+      if (rel !== null && (await verifyHostCheckout(project.cwd, listed, tree)))
+        return { root, relative: rel, project };
     }
     throw new Error("Path is outside this machine’s projects");
   }
@@ -436,10 +416,13 @@ export class WorkspaceCommands {
     }));
   }
 
-  private async listProjectFiles(input: unknown): Promise<ProjectFile[]> {
+  private async listProjectFiles(
+    input: unknown,
+    refresh: boolean,
+  ): Promise<ProjectFile[]> {
     const { path } = await this.existing(input, true);
     const cwd = input as string;
-    return (await indexHostFiles(path)).map((file) => ({
+    return (await indexHostFiles(path, refresh)).map((file) => ({
       name: file.split("/").pop() || file,
       path: joined(cwd, file),
       relative: file,
@@ -513,6 +496,7 @@ export class WorkspaceCommands {
       await rm(temporary, { force: true });
       throw reason;
     });
+    invalidateHostFilePaths(root);
   }
 
   private async statFiles(input: unknown): Promise<FileMtime[]> {
@@ -571,12 +555,14 @@ export class WorkspaceCommands {
       throw new Error("Cannot move a folder into itself.");
     await mkdir(dirname(to), { recursive: true });
     await rename(from, to);
+    invalidateHostFilePaths(root);
     return target;
   }
 
   private async delete(input: unknown): Promise<void> {
-    const { path } = await this.existing(input);
+    const { root, path } = await this.existing(input);
     await rm(path, { recursive: true });
+    invalidateHostFilePaths(root);
   }
 
   private async destination(from: unknown, destParent: unknown) {
@@ -589,11 +575,19 @@ export class WorkspaceCommands {
       !relative(source.path, parent.path).startsWith("..")
     )
       throw new Error("Cannot paste a folder into itself.");
-    return { source: source.path, parent: parent.path };
+    return {
+      source: source.path,
+      sourceRoot: source.root,
+      parent: parent.path,
+      parentRoot: parent.root,
+    };
   }
 
   private async copy(from: unknown, destParent: unknown): Promise<string> {
-    const { source, parent } = await this.destination(from, destParent);
+    const { source, parent, parentRoot } = await this.destination(
+      from,
+      destParent,
+    );
     const name = basename(source);
     const ext = extname(name);
     const stem = ext ? name.slice(0, -ext.length) : name;
@@ -613,12 +607,16 @@ export class WorkspaceCommands {
       )
         continue;
       await cp(source, to, { recursive: true, errorOnExist: true });
+      invalidateHostFilePaths(parentRoot);
       return joined(destParent as string, candidate);
     }
   }
 
   private async move(from: unknown, destParent: unknown): Promise<string> {
-    const { source, parent } = await this.destination(from, destParent);
+    const { source, sourceRoot, parent, parentRoot } = await this.destination(
+      from,
+      destParent,
+    );
     const name = basename(source);
     const to = resolve(parent, name);
     if (to === source) return from as string;
@@ -630,6 +628,10 @@ export class WorkspaceCommands {
     )
       throw new Error(alreadyExists(name));
     await rename(source, to);
+    invalidateHostFilePaths(sourceRoot);
+    if (parentRoot !== sourceRoot) {
+      invalidateHostFilePaths(parentRoot);
+    }
     return joined(destParent as string, name);
   }
 
@@ -657,6 +659,10 @@ export class WorkspaceCommands {
 
   private async gitFileDiff(cwd: unknown, relative: unknown, staged: unknown) {
     return hostFileDiff(await this.gitRoot(cwd), relative, staged === true);
+  }
+
+  private async gitFileDiffsBatch(cwd: unknown, files: unknown) {
+    return hostFileDiffsBatch(await this.gitRoot(cwd), files);
   }
 
   private async gitFileDiffVersions(
@@ -741,36 +747,41 @@ export class WorkspaceCommands {
       message.length > 100_000
     )
       throw new Error("Enter a commit message");
-    if (paths != null) {
-      if (amend === true)
-        throw new Error("Selected-file commits cannot amend HEAD");
-      const root = await this.gitRoot(cwd);
-      const { selected, existing } = await this.gitSelectedPaths(root, paths);
-      if (existing.length)
+    const root = await this.gitRoot(cwd);
+    try {
+      if (paths != null) {
+        if (amend === true)
+          throw new Error("Selected-file commits cannot amend HEAD");
+
+        const { selected, existing } = await this.gitSelectedPaths(root, paths);
+        if (existing.length)
+          await this.gitCommand(root, [
+            "--literal-pathspecs",
+            "add",
+            "-A",
+            "--",
+            ...existing,
+          ]);
         await this.gitCommand(root, [
           "--literal-pathspecs",
-          "add",
-          "-A",
+          "commit",
+          "--only",
+          "--cleanup=strip",
+          "-m",
+          message,
           "--",
-          ...existing,
+          ...selected,
         ]);
-      await this.gitCommand(root, [
-        "--literal-pathspecs",
-        "commit",
-        "--only",
-        "--cleanup=strip",
-        "-m",
-        message,
-        "--",
-        ...selected,
-      ]);
-    } else {
-      await this.gitCommand(cwd, [
-        "commit",
-        ...(amend === true ? ["--amend"] : []),
-        "-m",
-        message,
-      ]);
+      } else {
+        await this.gitCommand(root, [
+          "commit",
+          ...(amend === true ? ["--amend"] : []),
+          "-m",
+          message,
+        ]);
+      }
+    } finally {
+      invalidateHostPrCache(root);
     }
   }
 
@@ -1045,8 +1056,13 @@ export class WorkspaceCommands {
   }
 
   private async gitSync(cwd: unknown) {
-    await this.gitCommand(cwd, ["pull", "--ff-only"]);
-    await this.gitAction(cwd, "push");
+    const root = await this.gitRoot(cwd);
+    try {
+      await this.gitCommand(root, ["pull", "--ff-only"]);
+      await this.gitAction(root, "push");
+    } finally {
+      invalidateHostPrCache(root);
+    }
   }
 
   private async ghCommand(cwd: unknown, args: string[]): Promise<string> {
@@ -1067,15 +1083,8 @@ export class WorkspaceCommands {
   }
 
   private async gitPrStatus(cwd: unknown) {
-    const output = await this.ghCommand(cwd, [
-      "pr",
-      "view",
-      "--json",
-      "number,title,url,state",
-    ]).catch(() => "");
-    if (!output) return null;
-    const pr = JSON.parse(output) as GitPr;
-    return { ...pr, state: pr.state.toLowerCase() };
+    const root = await this.gitRoot(cwd);
+    return hostPrStatus(root);
   }
 
   private async gitPrCreate(
@@ -1107,7 +1116,12 @@ export class WorkspaceCommands {
       (head as string).trim(),
     ];
     if (draft) args.push("--draft");
-    return this.ghCommand(cwd, args);
+    const root = await this.gitRoot(cwd);
+    try {
+      return await this.ghCommand(root, args);
+    } finally {
+      invalidateHostPrCache(root);
+    }
   }
 
   private gitSha(value: unknown): string {
@@ -1312,6 +1326,104 @@ export class WorkspaceCommands {
     };
   }
 
+  private async gitCommitFileDiffsBatch(
+    cwd: unknown,
+    shaInput: unknown,
+    relativesInput: unknown,
+    maxResponseBytes?: number,
+  ): Promise<GitFileDiffsBatchResult> {
+    if (!Array.isArray(relativesInput)) throw new Error("Invalid file list");
+    if (relativesInput.length > MAX_DIFF_BATCH_FILES)
+      throw new Error(
+        `Too many files in one request (at most ${MAX_DIFF_BATCH_FILES})`,
+      );
+    const root = await this.gitRoot(cwd);
+    const sha = await this.gitCommitSha(root, shaInput);
+    if (relativesInput.length === 0) return { items: [], nextOffset: null };
+
+    const parent = (
+      await this.gitCommand(root, ["rev-parse", "--verify", `${sha}^`]).catch(
+        () => "",
+      )
+    ).trim();
+
+    type Prepared =
+      | { ok: false; error: string }
+      | {
+          ok: true;
+          path: string;
+          parentSpec: string | null;
+          currentSpec: string;
+        };
+
+    const prepared: Prepared[] = [];
+    const specs: string[] = [];
+    for (const entry of relativesInput) {
+      try {
+        const path = relative(root, workspacePath(root, entry))
+          .split(sep)
+          .join("/");
+        const parentSpec = parent ? `${parent}:${path}` : null;
+        const currentSpec = `${sha}:${path}`;
+        if (parentSpec) specs.push(parentSpec);
+        specs.push(currentSpec);
+        prepared.push({ ok: true, path, parentSpec, currentSpec });
+      } catch (error) {
+        prepared.push({
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    const blobs = await gitCatFileBatch(root, specs, MAX_TEXT_FILE);
+    const items: GitFileDiffBatchItem[] = [];
+    for (const entry of prepared) {
+      if (!entry.ok) {
+        items.push(entry);
+        continue;
+      }
+      const origBlob = entry.parentSpec
+        ? blobs.get(entry.parentSpec)
+        : undefined;
+      const currBlob = blobs.get(entry.currentSpec);
+      const origBytes =
+        origBlob && !origBlob.missing ? origBlob.bytes : Buffer.alloc(0);
+      const currBytes =
+        currBlob && !currBlob.missing ? currBlob.bytes : Buffer.alloc(0);
+      const origTooLarge = origBlob?.tooLarge ?? false;
+      const currTooLarge = currBlob?.tooLarge ?? false;
+      const binary = (origBlob?.binary ?? false) || (currBlob?.binary ?? false);
+      const tooLarge =
+        origTooLarge ||
+        currTooLarge ||
+        origBytes.length > MAX_TEXT_FILE ||
+        currBytes.length > MAX_TEXT_FILE;
+      const hasOrig = origBytes.length > 0 || origTooLarge;
+      const hasCurr = currBytes.length > 0 || currTooLarge;
+      const status =
+        !hasOrig && hasCurr
+          ? "added"
+          : hasOrig && !hasCurr
+            ? "deleted"
+            : "modified";
+      items.push({
+        ok: true,
+        diff: {
+          path: entry.path,
+          relative: entry.path,
+          status,
+          original: binary || tooLarge ? "" : origBytes.toString("utf8"),
+          current: binary || tooLarge ? "" : currBytes.toString("utf8"),
+          binary,
+          tooLarge,
+        },
+      });
+    }
+
+    return sliceBatchDiffItems(items, maxResponseBytes);
+  }
+
   private async gitBlob(root: string, spec: string) {
     try {
       const { stdout } = await exec("git", ["show", spec], {
@@ -1449,15 +1561,7 @@ export class WorkspaceCommands {
     cwd: string,
     action: () => Promise<T>,
   ): Promise<T> {
-    const { root } = await this.locate(cwd);
-    const project = this.store
-      .projects()
-      .find(
-        (candidate) =>
-          candidate.cwd === root ||
-          this.roots.get(candidate.cwd)?.roots.includes(root),
-      );
-    if (!project) throw new Error("Project is unavailable");
+    const { project } = await this.locate(cwd);
     return this.withIdleProject(project.id, action);
   }
 

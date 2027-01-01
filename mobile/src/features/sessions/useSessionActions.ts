@@ -5,7 +5,7 @@ import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSw
 
 import { t as tNow } from "@/i18n/i18n";
 import type { SessionSummary } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions } from "@/features/workspace/WorkspaceProvider";
 import { useScheme } from "@/ui/theme";
 
 /** How long a deleted row takes to leave and the rows below to close up. */
@@ -23,7 +23,7 @@ export function useSessionActions(
   onDeleted: (session: SessionSummary) => void,
 ) {
   const scheme = useScheme();
-  const { renameSession, deleteSession } = useWorkspace();
+  const { renameSession, deleteSession } = useWorkspaceActions();
 
   const [renaming, setRenaming] = useState<SessionSummary | null>(null);
   const openRow = useRef<SwipeableMethods | null>(null);

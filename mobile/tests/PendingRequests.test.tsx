@@ -32,9 +32,14 @@ vi.mock("react-native-reanimated", () => ({
     }) => renderItem({ item: data[0] }),
   },
 }));
-vi.mock("@/features/connection/ConnectionProvider", () => ({ useConnection: () => ({ refresh: state.refresh }) }));
+vi.mock("@/features/connection/ConnectionProvider", () => ({
+  useConnection: () => ({ refresh: state.refresh }),
+  useConnectionActions: () => ({ refresh: state.refresh }),
+}));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({ sessions: [state.row], rememberSession: state.remember }),
+  useWorkspaceSessions: () => ({ sessions: [state.row] }),
+  useWorkspaceActions: () => ({ rememberSession: state.remember }),
 }));
 vi.mock("@/features/workspace/relativeTime", () => ({ relativeTime: () => "Yesterday" }));
 vi.mock("@/features/sessions/TerminalSpinner", () => ({ TerminalSpinner: () => <span>spinner</span> }));

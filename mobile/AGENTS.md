@@ -15,14 +15,14 @@ Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
 ```bash
 npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
 npx expo start              # start the dev server
-npm run lint                # lint (expo lint --max-warnings 0 — fails on warnings)
+npm run lint                # lint (only natsu-a11y/no-fixed-height-text-container warnings are advisory)
 npx tsc --noEmit            # typecheck
 npx vitest run --config mobile/vitest.config.ts  # run from repository root (mobile + tests/mobile/ suite)
 npx expo-doctor             # diagnose dependency and config issues
 npx expo install --fix      # fix incompatible package versions
 ```
 
-Root Lefthook (`lefthook.yml`) automatically runs zero-warning ESLint (`mobile-lint`) on staged `mobile/src/` JS/TS files at commit time, the files `npm run lint` covers (skipped in Git worktrees without `mobile/node_modules`). Before declaring any task done, still run full `npm run lint` (zero warnings), `npx tsc --noEmit`, and `npx vitest run --config mobile/vitest.config.ts` (from the repository root).
+Root Lefthook (`lefthook.yml`) automatically runs the same ESLint gate (`mobile-lint`) on staged `mobile/src/` JS/TS files at commit time, the files `npm run lint` covers (skipped in Git worktrees without `mobile/node_modules`). Before declaring any task done, still run full `npm run lint`, `npx tsc --noEmit`, and `npx vitest run --config mobile/vitest.config.ts` (from the repository root).
 
 ## Navigation & Routing
 

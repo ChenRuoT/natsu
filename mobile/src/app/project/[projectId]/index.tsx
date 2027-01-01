@@ -1,21 +1,21 @@
 import { Redirect, useLocalSearchParams, useNavigation } from "expo-router";
 import { useEffect } from "react";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import { SessionFrame } from "@/features/sessions/SessionScreen";
 import { rememberPlace } from "@/features/workspace/lastPlace";
 import { onProjectPick } from "@/features/workspace/projectPick";
 import { ProjectScreen } from "@/features/workspace/ProjectScreen";
 import { Timed } from "@/ui/Timed";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useNativeHeaderHeight } from "@/ui/useNativeHeaderHeight";
 
 // A project: a new session, and its sessions beside it, under the stack's
 // native header (see ProjectScreen).
 export default function ProjectRoute() {
   const { projectId } = useLocalSearchParams<{ projectId: string }>();
-  const project = projectForRoute(useWorkspace().projects, projectId);
+  const project = projectForRoute(useWorkspaceProjects().projects, projectId);
   const headerHeight = useNativeHeaderHeight();
   // The project picker's pick. Its own route, so the pick lands here while
   // the picker is still over it.
@@ -27,7 +27,7 @@ export default function ProjectRoute() {
     [navigation],
   );
   // Where the app opens next time.
-  const desktop = useConnection().pairing?.desktop.fingerprint;
+  const desktop = useConnectionState().pairing?.desktop.fingerprint;
   const placeId = project?.id;
   useEffect(() => {
     if (placeId) rememberPlace(desktop, { kind: "project", id: placeId });

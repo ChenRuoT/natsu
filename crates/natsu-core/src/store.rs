@@ -971,6 +971,59 @@ impl Store {
             self.history_before(session)?,
         ))
     }
+    /// Export original roles before the UI folds tasks into assistant text or bounds tool output.
+    pub(crate) fn export_transcript(&self, session: i64) -> Result<Transcript, String> {
+        if let Some(remote) = self.remote_session(session)? {
+            let Some(id) = remote.session_id.as_deref() else {
+                return Ok(Transcript::default());
+            };
+            let client = crate::remote::default_connections()?;
+            let machine = remote.machine(&client)?;
+            let snapshot = client.load_session(&machine.id, id, None)?;
+            return Self::export_blocks(
+                snapshot["session"]["blocks"]
+                    .as_array()
+                    .ok_or("Host transcript is missing")?,
+            );
+        }
+        if self.shared.is_none() {
+            return self.load(session);
+        }
+        Self::export_blocks(&self.shared_all_blocks(session)?)
+    }
+
+    fn export_blocks(blocks: &[serde_json::Value]) -> Result<Transcript, String> {
+        let mut transcript = Transcript::default();
+        for block in blocks {
+            if block["draft"] == true
+                || block["internal"] == true
+                || block["interjection"].is_object()
+            {
+                continue;
+            }
+            let Some(role @ ("user" | "assistant" | "reasoning" | "tool")) = block["role"].as_str()
+            else {
+                continue;
+            };
+            let text = if role == "tool" {
+                serde_json::to_string(&shared::blocks::tool(block)).map_err(|e| e.to_string())?
+            } else {
+                block["text"].as_str().unwrap_or_default().to_owned()
+            };
+            if text.is_empty() {
+                continue;
+            }
+            transcript.rows.push(crate::transcript::Row {
+                role: role.into(),
+                text,
+                first: true,
+                sent_at: block["sentAt"].as_u64().or(block["startedAt"].as_u64()),
+                delivered: block["delivered"] == true,
+            });
+        }
+        Ok(transcript)
+    }
+
     pub fn load(&self, session: i64) -> Result<Transcript, String> {
         if let Some(remote) = self.remote_session(session)? {
             let Some(id) = remote.session_id.as_deref() else {

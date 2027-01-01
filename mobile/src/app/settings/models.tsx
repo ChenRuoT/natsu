@@ -1,7 +1,7 @@
 import * as Haptics from "expo-haptics";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Fragment, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import {
   effortSetting,
@@ -14,14 +14,15 @@ import { EffortControl } from "@/features/models/ModelPicker";
 import type { ModelPick } from "@/features/models/types";
 import { useModelCatalog } from "@/features/models/useModelCatalog";
 import { useDefaultModels } from "@/features/settings/defaultModel";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { SettingsPage, SettingsRow, SettingsToggle } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
 import type { Harness } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
-import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 // A provider's models, from Providers: picking one starts new sessions from
@@ -32,7 +33,7 @@ export default function ModelsScreen() {
   const styles = useStyles();
   const t = useT();
   const { projectId, harness } = useLocalSearchParams<{ projectId?: string; harness: Harness }>();
-  const { projects } = useWorkspace();
+  const { projects } = useWorkspaceProjects();
   const project = projectId ? projectForRoute(projects, projectId) : projects[0];
   const { catalog, error } = useModelCatalog(project?.id);
   const { defaults, setModel } = useDefaultModels();
@@ -151,17 +152,30 @@ export default function ModelsScreen() {
             ))}
           </View>
         ) : catalog ? (
-          <Text style={styles.empty}>
-            {needle
-              ? t("app.settingsModels.noMatch")
-              : t("app.settingsModels.noModels")}
-          </Text>
+          needle ? (
+            <StatusMessage
+              politeness="polite"
+              debounceMs={400}
+              resetKey={needle}
+              style={styles.empty}
+            >
+              {t("app.settingsModels.noMatch")}
+            </StatusMessage>
+          ) : (
+            <Text style={styles.empty}>
+              {t("app.settingsModels.noModels")}
+            </Text>
+          )
         ) : !project ? (
           <Text style={styles.empty}>{t("app.settingsProviders.noProject")}</Text>
         ) : error ? (
-          <Text style={styles.error}>{error}</Text>
+          <StatusMessage style={styles.error}>{error}</StatusMessage>
         ) : (
-          <ActivityIndicator style={styles.loading} color={colors.muted} />
+          <LoadingIndicator
+            style={styles.loading}
+            color={colors.muted}
+            label={t("common.loadingModels")}
+          />
         )}
       </SettingsPage>
     </>

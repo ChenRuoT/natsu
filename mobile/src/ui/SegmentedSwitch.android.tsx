@@ -66,9 +66,9 @@ export function SegmentedSwitch<T extends string>({
 
 const useStyles = themedStyles((colors) => ({
   compact: { alignSelf: "center" },
-  track: { height: 44, padding: 4 },
+  track: { minHeight: 44, padding: 4 },
   segment: {
-    height: 36,
+    minHeight: 36,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 12,

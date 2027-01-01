@@ -18,6 +18,14 @@ export function normalizeSelection(value: unknown): MobileSelection | null {
   ];
   return { projectIds: ids(item.projectIds), monoIds: ids(item.monoIds) };
 }
+export function includesSession(
+  projects: ReadonlySet<string>,
+  monos: ReadonlySet<string>,
+  session: { projectId: string; monoId?: string },
+) {
+  return projects.has(session.projectId) || (!!session.monoId && monos.has(session.monoId));
+}
+
 export function selectedWorkspace<
   T extends {
     projects: { id: string }[];
@@ -32,9 +40,7 @@ export function selectedWorkspace<
     projects: catalog.projects.filter((project) => projects.has(project.id)),
     monos: catalog.monos.filter((mono) => monos.has(mono.id)),
     sessions: catalog.sessions.filter(
-      (session) =>
-        projects.has(session.projectId) ||
-        (!!session.monoId && monos.has(session.monoId)),
+      (session) => includesSession(projects, monos, session),
     ),
   };
 }

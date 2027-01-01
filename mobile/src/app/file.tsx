@@ -2,7 +2,7 @@ import { useLocalSearchParams } from "expo-router";
 
 import { FileScreen } from "@/features/files/FileScreen";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 
 // A project file, presented as a native modal (see the root layout).
 export default function FileRoute() {
@@ -13,7 +13,7 @@ export default function FileRoute() {
   }>();
   // Router params arrive decoded, so the project's ID may come back as its
   // path; requests need the catalog's ID.
-  const { projects } = useWorkspace();
+  const { projects } = useWorkspaceProjects();
   const project = projectForRoute(projects, projectId);
   return (
     <FileScreen
