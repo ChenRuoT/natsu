@@ -23,6 +23,27 @@ pub(crate) struct FileLink {
 }
 
 impl FileLink {
+    pub(crate) fn payload_bytes(&self) -> usize {
+        size_of::<Self>()
+            + self.choices.capacity() * size_of::<Target>()
+            + self
+                .choices
+                .iter()
+                .map(|t| {
+                    t.path.capacity()
+                        + t.base.as_ref().map_or(0, String::capacity)
+                        + t.expected.as_ref().map_or(0, |o| {
+                            o.id.host.capacity()
+                                + o.id.repository.capacity()
+                                + o.id.checkout.capacity()
+                                + o.head.capacity()
+                                + o.path.capacity()
+                                + o.branch.as_ref().map_or(0, String::capacity)
+                        })
+                })
+                .sum::<usize>()
+    }
+
     pub fn label(&self) -> String {
         self.choices
             .iter()
