@@ -1,5 +1,7 @@
 //! Source control for the Changes and History panes, ported from
 //! src-tauri/src/fs.rs. Synchronous: callers run these on a background executor.
+pub mod clone;
+pub mod github;
 mod review;
 pub(crate) mod shell;
 pub(crate) mod text;

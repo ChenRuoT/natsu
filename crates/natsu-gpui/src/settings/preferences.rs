@@ -128,6 +128,13 @@ pub(crate) struct Preferences {
     pub keybindings: HashMap<String, Option<String>>,
     // Worktree setup the user allowed, by main checkout.
     pub worktree_hook_trust: HashMap<String, natsu_core::worktree_hooks::HookTrustRecord>,
+    // Add project & Git cloning preferences.
+    /// Root folder where cloned repositories are placed; `None` defaults to `~/Projects`.
+    pub clone_root: Option<String>,
+    /// Directory organization for cloned repositories: `"flat"` or `"host-owner-repo"`.
+    pub clone_layout: String,
+    /// Last active tab in the unified Add Project dialog: `"github"`, `"url"`, or `"local"`.
+    pub add_project_tab: String,
 }
 
 /// THEME_DARK_LIGHTNESS_DEFAULT, SIDEBAR_OPACITY_DEFAULT and
@@ -233,6 +240,9 @@ impl Default for Preferences {
             show_archived: false,
             keybindings: HashMap::new(),
             worktree_hook_trust: HashMap::new(),
+            clone_root: None,
+            clone_layout: "flat".into(),
+            add_project_tab: "github".into(),
         }
     }
 }

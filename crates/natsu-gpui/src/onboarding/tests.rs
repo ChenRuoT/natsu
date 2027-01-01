@@ -25,6 +25,7 @@ fn open(cx: &mut TestAppContext) -> (Fixture, &mut VisualTestContext) {
         cx.subscribe(&view, move |_, event: &OnboardingEvent, _| {
             sink.borrow_mut().push(match event {
                 OnboardingEvent::Preferences(prefs) => OnboardingEvent::Preferences(prefs.clone()),
+                OnboardingEvent::AddProject => OnboardingEvent::AddProject,
                 OnboardingEvent::Done(paths) => OnboardingEvent::Done(paths.clone()),
             })
         })

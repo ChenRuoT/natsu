@@ -287,7 +287,7 @@ impl Shell {
             }),
         )
         .on_action(cx.listener(|this, _: &NewClaude, _, cx| this.create(Kind::Claude, cx)))
-        .on_action(cx.listener(|this, _: &OpenProject, _, cx| this.open_project(cx)))
+        .on_action(cx.listener(|this, _: &OpenProject, window, cx| this.open_project(window, cx)))
         .on_action(cx.listener(|this, _: &CloseTab, window, cx| {
             // A pinned tab stays put: ⌘W only closes what sits inside
             // it, a dock terminal, a review file or one pane of a split.
@@ -401,6 +401,10 @@ impl Shell {
                 return;
             }
             if this.cancel_classic_sidebar_tab(cx) {
+                return;
+            }
+            if this.add_project_dialog.is_some() {
+                this.close_add_project(window, cx);
                 return;
             }
             if this.remote_project_picker.is_some() {

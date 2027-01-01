@@ -14,8 +14,7 @@ use crate::settings::widgets::{primary_button, secondary_button};
 use crate::theme::*;
 use gpui::{
     AnyElement, App, Context, Entity, EventEmitter, FocusHandle, Focusable, FontWeight,
-    IntoElement, PathPromptOptions, Render, Role, ScrollHandle, SharedString, Task, Window, div,
-    prelude::*, px, rgb,
+    IntoElement, Render, Role, ScrollHandle, SharedString, Task, Window, div, prelude::*, px, rgb,
 };
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::onboarding::{
@@ -31,6 +30,8 @@ use std::sync::Arc;
 pub(crate) enum OnboardingEvent {
     /// A preference changed; apply and save it now, as the desktop app does.
     Preferences(Box<Preferences>),
+    /// User clicked Choose folders… — open the unified Add Project modal.
+    AddProject,
     /// Setup is over. Open these folders, in order; empty for none.
     Done(Vec<String>),
 }
@@ -351,34 +352,17 @@ impl Onboarding {
 
     fn choose_folders(&mut self, cx: &mut Context<Self>) {
         self.folder_error = false;
-        self.picking = true;
-        let picker = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: true,
-            prompt: Some(tr("Choose folders…").into()),
-        });
-        cx.spawn(async move |this, cx| {
-            let picked = picker.await;
-            let _ = this.update(cx, |this, cx| {
-                this.picking = false;
-                match picked {
-                    Ok(Ok(Some(paths))) => {
-                        let paths: Vec<String> = paths
-                            .iter()
-                            .map(|path| chosen_path(path))
-                            .filter(|path| looks_like_project(path))
-                            .collect();
-                        this.add_folders(paths);
-                    }
-                    Ok(Ok(None)) => {}
-                    _ => this.folder_error = true,
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        cx.emit(OnboardingEvent::AddProject);
         cx.notify();
+    }
+
+    pub(crate) fn add_picked_folders(&mut self, paths: Vec<String>) {
+        let normalized: Vec<String> = paths
+            .iter()
+            .map(|path| chosen_path(Path::new(path)))
+            .filter(|path| looks_like_project(path))
+            .collect();
+        self.add_folders(normalized);
     }
 
     pub(crate) fn add_folders(&mut self, paths: Vec<String>) {
