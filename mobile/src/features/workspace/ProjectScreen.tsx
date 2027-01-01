@@ -149,7 +149,7 @@ export function ProjectScreen({
   const read = useProjectRead(sessionId, session?.projectId === project.id && session?.id === sessionId
     ? session?.unreadReplyId : undefined, focused && pushedIn && !drawerOpen && !conversation.busy &&
     conversation.sync === "current" && !conversation.error);
-  const { worktrees, loaded } = useProjectWorktrees(project.id, pushedIn);
+  const { worktrees, current: treesCurrent } = useProjectWorktrees(project.id, pushedIn);
   const { catalog } = useModelCatalog(
     pushedIn ? project.id : undefined,
     sessionId,
@@ -182,20 +182,24 @@ export function ProjectScreen({
     : workspace.mode === "existing"
       ? workspace.worktree.path
       : undefined;
-  // Read while the screen is up so the switch can mark that there are some,
-  // as the desktop's Changes tab does. Guessing from its branch, a session's
-  // wait for the worktree list rather than read the checkout's and throw them away.
+  // A legacy session's branch can identify a worktree only after this
+  // computer confirms the path. Never fall back to the checkout's counts.
+  const resolved = !sessionId || (!!session && (!offCheckout || (!!treesCurrent && !!worktreePath)));
   const changesState = useProjectChanges(
     project.id,
-    focused && (sessionId ? pushedIn && (loaded || !offCheckout) : !fresh),
+    focused && (sessionId ? pushedIn && resolved : !fresh),
     worktreePath,
   );
-  const changes = fresh ? [] : (changesState.result?.files ?? []);
+  const status = fresh ? "unmeasured" : !resolved
+    ? !session || treesCurrent === undefined ? "loading" : "failed"
+    : changesState.status;
+  const changes = status === "changed" ? changesState.result?.files ?? [] : [];
+  const measured = status === "changed" || status === "clean" ? changesState.result : null;
   const branch = sessionId
-    ? changesState.result?.branch || sessionBranch
+    ? measured?.branch || sessionBranch
     : fresh
       ? t("workspace.projectScreen.newWorktreeBranch")
-      : changesState.result?.branch ||
+      : measured?.branch ||
         (workspace.mode === "existing"
           ? workspace.worktree.name
           : project.branch);
@@ -329,6 +333,8 @@ export function ProjectScreen({
       worktreePath={worktreePath}
       harness={harness}
       changed={changes.length}
+      changeStatus={status}
+      unresolved={!resolved}
       onSettings={openSettings}
     />
   ) : null;
@@ -349,6 +355,7 @@ export function ProjectScreen({
             branch={branch}
             checkoutBranch={project.branch}
             files={changes}
+            status={status}
             onOpenChanges={() =>
               router.push({
                 pathname: "/changes",
@@ -411,9 +418,10 @@ export function ProjectScreen({
                   },
                   workspace: (
                     <WorkspaceLine
-                      current={!worktreePath}
+                      current={!worktreePath && !offCheckout}
                       branch={branch}
                       files={changes}
+                      status={status}
                     />
                   ),
                 }
