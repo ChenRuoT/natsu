@@ -18,7 +18,7 @@ pub(crate) fn focus_ring(style: gpui::StyleRefinement) -> gpui::StyleRefinement 
         offset: Default::default(),
         blur_radius: gpui::px(0.),
         spread_radius: gpui::px(2.),
-        inset: false,
+        inset: true,
     }])
 }
 
