@@ -337,17 +337,18 @@ function MiniPills({
   const styles = useStyles();
   const { mounted, visible, presence } = useGlassEntrance(open, PRESENCE_MS);
   const count = live.length;
+  const [rowHeight, setRowHeight] = useState(MINI);
   useEffect(() => () => height.set(0), [height]);
   useEffect(() => {
     height.set(
       visible
-        ? withSpring(count * (MINI + MINI_GAP), MINI_SPRING)
+        ? withSpring(count * (rowHeight + MINI_GAP), MINI_SPRING)
         : withTiming(0, {
             duration: PRESENCE_MS,
             easing: Easing.inOut(Easing.cubic),
           }),
     );
-  }, [visible, count, height]);
+  }, [visible, count, height, rowHeight]);
   const listStyle = useAnimatedStyle(() => ({ height: height.get() }));
 
   if (!mounted) return null;
@@ -363,6 +364,8 @@ function MiniPills({
             session={session}
             // Counted up from the now-playing pill.
             place={count - 1 - index}
+            rowHeight={rowHeight}
+            onMeasure={index === 0 ? setRowHeight : undefined}
             count={count}
             visible={visible}
             onPress={() => onOpen(session)}
@@ -375,6 +378,8 @@ function MiniPills({
 }
 
 function MiniPill({
+  rowHeight,
+  onMeasure,
   session,
   place,
   count,
@@ -385,6 +390,8 @@ function MiniPill({
   session: SessionSummary;
   /** How many pills down to the now-playing pill. */
   place: number;
+  rowHeight: number;
+  onMeasure?: (height: number) => void;
   count: number;
   visible: boolean;
   onPress: () => void;
@@ -422,8 +429,8 @@ function MiniPill({
   const style = useAnimatedStyle(() => {
     const t = rise.get();
     // Tucked behind the now-playing pill, and up into its slot.
-    const tucked = MINI + MINI_GAP;
-    const at = -slot.get() * (MINI + MINI_GAP);
+    const tucked = rowHeight + MINI_GAP;
+    const at = -slot.get() * (rowHeight + MINI_GAP);
     return {
       // Never quite clear, or its glass comes up without its effect.
       opacity: Math.max(GLASS_MIN_OPACITY, Math.min(1, t / 0.5)),
@@ -435,7 +442,11 @@ function MiniPill({
   });
 
   return (
-    <Animated.View style={[styles.miniSlot, style]} pointerEvents="box-none">
+    <Animated.View
+      style={[styles.miniSlot, style]}
+      pointerEvents="box-none"
+      onLayout={onMeasure && (({ nativeEvent }) => onMeasure(Math.max(MINI, Math.ceil(nativeEvent.layout.height))))}
+    >
       <LiquidView
         borderRadius={radii.pill}
         innerStyle={styles.mini}
@@ -682,7 +693,7 @@ const useStyles = themedStyles((colors) => ({
     bottom: MINI_GAP,
   },
   mini: {
-    height: MINI,
+    minHeight: MINI,
     gap: 10,
     paddingLeft: 10,
     paddingRight: 6,
@@ -769,7 +780,7 @@ const useStyles = themedStyles((colors) => ({
     alignItems: "center",
   },
   digit: {
-    height: 16,
+    minHeight: 16,
     overflow: "hidden",
     justifyContent: "center",
   },

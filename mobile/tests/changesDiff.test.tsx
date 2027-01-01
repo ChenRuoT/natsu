@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => {
     back: vi.fn(),
     gitRun: vi.fn(async () => ({})),
     gitReload: vi.fn(),
+    measureBar: undefined as undefined | ((event: {nativeEvent: {layout: {height: number}}}) => void),
+    padding: 0,
+    mask: 0,
     fileIconRenders: new Map<string, number>(),
     flatListProps: null as null | {
       data: unknown[];
@@ -82,7 +85,7 @@ vi.mock("@/features/changes/CommitSheet", () => ({
     <div data-commit-sheet={isPresented ? "open" : "closed"} />
   ),
 }));
-vi.mock("@/ui/GradualBlur", () => ({ GradualBlur: () => null }));
+vi.mock("@/ui/GradualBlur", () => ({ GradualBlur: ({ height }: { height: number }) => { mocks.mask = height; return null; } }));
 vi.mock("@/ui/Icon", () => ({ Icon: () => null }));
 vi.mock("@/ui/LiquidView", () => ({
   LiquidView: ({
@@ -128,16 +131,19 @@ vi.mock("react-native", () => ({
   ActivityIndicator: () => <div data-loading="true" />,
   Alert: { alert: vi.fn() },
   FlatList: ({
+    contentContainerStyle,
     data,
     renderItem,
     keyExtractor,
     initialNumToRender = 10,
   }: {
+    contentContainerStyle: {paddingBottom: number}[];
     data: unknown[];
     renderItem: (info: { item: unknown; index: number }) => ReactNode;
     keyExtractor?: (item: unknown, index: number) => string;
     initialNumToRender?: number;
   }) => {
+    mocks.padding = contentContainerStyle[1].paddingBottom;
     mocks.flatListProps = { data, initialNumToRender, keyExtractor };
     const visible = data.slice(0, initialNumToRender);
     return (
@@ -189,7 +195,10 @@ vi.mock("react-native", () => ({
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   StyleSheet: { hairlineWidth: 1, create: (styles: unknown) => styles },
   Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
-  View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  View: ({ children, onLayout }: { children?: ReactNode; onLayout?: typeof mocks.measureBar }) => {
+    if (onLayout) mocks.measureBar = onLayout;
+    return <div>{children}</div>;
+  },
   useColorScheme: () => "light",
 }));
 
@@ -393,6 +402,23 @@ describe("ChangesView", () => {
     await act(async () => {
       root.unmount();
     });
+  });
+
+  it("keeps the final file above the floating action and its fade as text scales", async () => {
+    const root = createRoot(document.createElement("div"));
+    const files: ChangedFile[] = [{
+      relative: "file.ts", status: "modified", additions: 1, deletions: 0, staged: false, unstaged: true,
+    }];
+    try {
+      await act(async () => root.render(<ChangesView projectId="p" active files={files} onChanged={vi.fn()} />));
+      expect([mocks.padding, mocks.mask]).toEqual([66, 66]);
+      act(() => mocks.measureBar!({ nativeEvent: { layout: { height: 85.5 } } }));
+      expect([mocks.padding, mocks.mask]).toEqual([102, 102]);
+      act(() => mocks.measureBar!({ nativeEvent: { layout: { height: 50 } } }));
+      expect([mocks.padding, mocks.mask]).toEqual([66, 66]);
+    } finally {
+      act(() => root.unmount());
+    }
   });
 
   it("virtualizes 500+ files via FlatList so initial mount only renders the initial viewport window", async () => {

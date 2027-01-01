@@ -83,17 +83,22 @@ export function FinishedSessions({
   const count = entries.length;
   if (open && count < 2) setOpen(false);
 
+  const [cardHeight, setCardHeight] = useState(CARD);
+  const [headerHeight, setHeaderHeight] = useState(HEADER);
   const spread = useSharedValue(0);
   useEffect(() => {
     spread.set(withSpring(open ? 1 : 0, SPRING));
   }, [open, spread]);
   // Its height eases along with the cards, so the pill stays put under it.
-  const deckHeight = useSharedValue(collapsedHeight(count));
+  const deckHeight = useSharedValue(collapsedHeight(count, cardHeight));
   useEffect(() => {
     deckHeight.set(
-      withSpring(open ? spreadHeight(count) : collapsedHeight(count), SPRING),
+      withSpring(
+        open ? spreadHeight(count, cardHeight, headerHeight) : collapsedHeight(count, cardHeight),
+        SPRING,
+      ),
     );
-  }, [open, count, deckHeight]);
+  }, [open, count, cardHeight, headerHeight, deckHeight]);
   const deckStyle = useAnimatedStyle(() => ({ height: deckHeight.get() }));
   const headerStyle = useAnimatedStyle(() => ({
     opacity: spread.get(),
@@ -137,6 +142,10 @@ export function FinishedSessions({
         <Animated.View
           style={[styles.header, headerStyle]}
           pointerEvents={open ? "box-none" : "none"}
+          onLayout={(event) => {
+            const next = Math.max(HEADER, Math.ceil(event.nativeEvent.layout.height) + GAP);
+            setHeaderHeight((prev) => (prev === next ? prev : next));
+          }}
         >
           <Text style={styles.headerLabel}>{t("sessions.finishedSessions.header")}</Text>
           <Pressable
@@ -170,6 +179,8 @@ export function FinishedSessions({
             count={count}
             spread={spread}
             open={open}
+            cardHeight={cardHeight}
+            onCardLayout={index === 0 ? setCardHeight : undefined}
             onPress={() => {
               if (!open && count > 1) {
                 void Haptics.selectionAsync();
@@ -187,12 +198,12 @@ export function FinishedSessions({
   );
 }
 
-function collapsedHeight(count: number) {
-  return count === 0 ? 0 : CARD + PEEK * Math.min(count - 1, PEEKING);
+function collapsedHeight(count: number, card = CARD) {
+  return count === 0 ? 0 : card + PEEK * Math.min(count - 1, PEEKING);
 }
 
-function spreadHeight(count: number) {
-  return HEADER + count * (CARD + GAP) - GAP;
+function spreadHeight(count: number, card = CARD, header = HEADER) {
+  return header + count * (card + GAP) - GAP;
 }
 
 /**
@@ -207,6 +218,8 @@ function Card({
   count,
   spread,
   open,
+  cardHeight,
+  onCardLayout,
   onPress,
   onLongPress,
 }: {
@@ -217,6 +230,8 @@ function Card({
   count: number;
   spread: SharedValue<number>;
   open: boolean;
+  cardHeight: number;
+  onCardLayout?: (height: number) => void;
   onPress: () => void;
   onLongPress: () => void;
 }) {
@@ -237,7 +252,7 @@ function Card({
       zIndex: count - index,
       transform: [
         {
-          translateY: interpolate(p, [0, 1], [-PEEK * behind, -at * (CARD + GAP)]),
+          translateY: interpolate(p, [0, 1], [-PEEK * behind, -at * (cardHeight + GAP)]),
         },
         { scale: interpolate(p, [0, 1], [1 - 0.05 * behind, 1]) },
       ],
@@ -269,7 +284,13 @@ function Card({
   }));
 
   return (
-    <Animated.View style={[styles.cardSlot, place]} pointerEvents="box-none">
+    <Animated.View
+      style={[styles.cardSlot, place]}
+      pointerEvents="box-none"
+      onLayout={onCardLayout && (({ nativeEvent }) =>
+        onCardLayout(Math.max(CARD, Math.ceil(nativeEvent.layout.height)))
+      )}
+    >
       <Animated.View style={liftStyle} exiting={ZoomOut.duration(200)}>
         <Pressable
           accessibilityRole="button"
@@ -322,7 +343,7 @@ const useStyles = themedStyles((colors) => ({
     top: 0,
     left: 4,
     right: 0,
-    height: HEADER - GAP,
+    minHeight: HEADER - GAP,
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
@@ -334,7 +355,7 @@ const useStyles = themedStyles((colors) => ({
     fontWeight: "600",
   },
   clear: {
-    height: 22,
+    minHeight: 22,
     minWidth: 22,
     paddingHorizontal: 8,
     alignItems: "center",
@@ -357,7 +378,7 @@ const useStyles = themedStyles((colors) => ({
     bottom: 0,
   },
   card: {
-    height: CARD,
+    minHeight: CARD,
     paddingHorizontal: 8,
   },
   cardFace: {
@@ -400,7 +421,7 @@ const useStyles = themedStyles((colors) => ({
   more: {
     marginRight: 2,
     paddingHorizontal: 8,
-    height: 22,
+    minHeight: 22,
     justifyContent: "center",
     borderRadius: 11,
     backgroundColor: colors.fill,

@@ -461,7 +461,7 @@ const useStyles = themedStyles((colors) => {
       textAlign: "center",
     },
     save: {
-      height: 52,
+      minHeight: 52,
       minWidth: 200,
       paddingHorizontal: 32,
       justifyContent: "center",

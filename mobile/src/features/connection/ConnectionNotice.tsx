@@ -168,10 +168,9 @@ export function PulsingDot() {
 const DOT = 7;
 
 const useStyles = themedStyles((colors) => ({
-  // Exactly the 22pt line under the header it stands in for, which would
-  // otherwise cut a taller pill off.
+  // Match the compact header line until larger text needs more room.
   status: {
-    height: 22,
+    minHeight: 22,
     gap: 7,
     paddingLeft: 9,
     paddingRight: 11,

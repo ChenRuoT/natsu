@@ -5,6 +5,7 @@ import NewMonoScreen from "@/app/mono-new";
 import { forgetMonoCreation } from "@/features/workspace/monoCreation";
 
 const app = vi.hoisted(() => ({
+  footer: 82, padding: 0, mask: 0, input: {} as object,
   owner: "desktop", current: true, blocked: false, back: vi.fn(), opened: vi.fn(),
   command: vi.fn(), select: vi.fn(), confirmMono: vi.fn(), haptic: vi.fn(),
 }));
@@ -36,21 +37,28 @@ vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ b
 vi.mock("@/features/mascots/PixelMascot", () => ({ PixelMascot: () => null }));
 vi.mock("@/features/mascots/pixelMascots", () => ({ PIXEL_MASCOT_NAMES: ["fox", "cat"] }));
 vi.mock("@/features/files/codeScreen", () => ({ HeaderBlur: () => null, HeaderButton: () => null }));
-vi.mock("@/ui/GradualBlur", () => ({ GradualBlur: () => null }));
+vi.mock("@/ui/GradualBlur", () => ({ GradualBlur: ({ height }: { height: number }) => { app.mask = height; return null; } }));
 vi.mock("@/ui/theme", () => ({
-  useColors: () => ({}), useScheme: () => "light", themedStyles: () => () => ({}),
+  useColors: () => ({}), useScheme: () => "light", radii: { card: 22 }, themedStyles: (build: (colors: object) => object) => () => build({}),
 }));
 type Children = { children: ReactNode };
 vi.mock("react-native", () => ({
   View: function View({children, onLayout}: Children & {onLayout?: (e: unknown) => void}) {
-    useLayoutEffect(() => { onLayout?.({nativeEvent:{layout:{width:320}}}); }, [onLayout]);
+    useLayoutEffect(() => { onLayout?.({nativeEvent:{layout:{width:320, height:app.footer}}}); }, [onLayout]);
     return <div>{children}</div>;
   },
-  ScrollView: ({children}: Children) => <main>{children}</main>,
+  ScrollView: ({children, contentContainerStyle}: Children & { contentContainerStyle: {paddingBottom: number}[] }) => {
+    app.padding = contentContainerStyle[1].paddingBottom;
+    return <main>{children}</main>;
+  },
   Text: ({children}: Children) => <span>{children}</span>,
-  TextInput: ({value, onChangeText, editable}: {
+  TextInput: ({value, onChangeText, editable, style}: {
+    style: object;
     value: string; onChangeText: (s: string) => void; editable: boolean;
-  }) => <input disabled={!editable} value={value} onInput={(e) => onChangeText(e.currentTarget.value)} />,
+  }) => {
+    app.input = style;
+    return <input disabled={!editable} value={value} onInput={(e) => onChangeText(e.currentTarget.value)} />;
+  },
   Pressable: ({children, onPress, disabled, accessibilityLabel, accessibilityState}: Children & {
     onPress: () => void; disabled: boolean; accessibilityLabel: string;
     accessibilityState: {checked?: boolean; disabled?: boolean};
@@ -68,6 +76,7 @@ const methods = () => app.command.mock.calls.map(([method]) => method);
 beforeEach(() => {
   (globalThis as {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true;
   vi.resetAllMocks();
+  app.footer = 82;
   app.current = true;
   app.command.mockResolvedValue({monoId:"m1"});
   app.confirmMono.mockResolvedValue(true);
@@ -83,6 +92,18 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   forgetMonoCreation("desktop");
+});
+
+it("keeps the name field flexible and reserves the measured Create footer at both sizes", () => {
+  expect(app.input).toMatchObject({ minHeight: 56, paddingVertical: 12, textAlignVertical: "center" });
+  expect(app.input).not.toHaveProperty("height");
+  expect([app.padding, app.mask]).toEqual([102, 106]);
+  app.footer = 110.5;
+  render();
+  expect([app.padding, app.mask]).toEqual([131, 135]);
+  app.footer = 82;
+  render();
+  expect([app.padding, app.mask]).toEqual([102, 106]);
 });
 
 it("freezes the submitted look including gestures and submits once", async () => {

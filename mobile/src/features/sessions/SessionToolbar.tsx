@@ -404,7 +404,7 @@ const useStyles = themedStyles((colors) => ({
     top: 0,
     right: 40,
     minWidth: 20,
-    height: 20,
+    minHeight: 20,
     paddingHorizontal: 4,
     borderRadius: 10,
     backgroundColor: "#ff3b30",

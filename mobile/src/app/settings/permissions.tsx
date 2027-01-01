@@ -158,7 +158,7 @@ const useStyles = themedStyles((colors) => ({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    height: 50,
+    minHeight: 50,
     marginTop: 24,
     borderRadius: 25,
     borderCurve: "continuous",

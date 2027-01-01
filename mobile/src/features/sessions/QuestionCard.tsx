@@ -467,7 +467,7 @@ const useStyles = themedStyles((colors) => ({
     fontSize: 14,
   },
   continue: {
-    height: 34,
+    minHeight: 34,
     paddingHorizontal: 16,
     borderRadius: radii.pill,
     alignItems: "center",

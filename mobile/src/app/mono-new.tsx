@@ -69,6 +69,8 @@ function MonoForm({ owner }: { owner: string }) {
   }, [completed, creating]);
   // Five square tiles to a row, sized to the grid's width.
   const [gridWidth, setGridWidth] = useState(0);
+  const [footHeight, setFootHeight] = useState(0);
+  const footerSpace = Math.max(footHeight, BUTTON_HEIGHT + Math.max(insets.bottom, 16) + 12);
   const tile = gridWidth > 0 ? Math.floor((gridWidth - TILE_GAP * (COLUMNS - 1)) / COLUMNS) : 0;
   const ready = !!owner && name.trim().length > 0 && !creating && !completed;
   const action = job?.stage === "verify" ? t("app.monoNew.verify")
@@ -106,7 +108,7 @@ function MonoForm({ owner }: { owner: string }) {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: BUTTON_HEIGHT + Math.max(insets.bottom, 16) + 32 },
+          { paddingBottom: footerSpace + 20 },
         ]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -208,11 +210,17 @@ function MonoForm({ owner }: { owner: string }) {
       <HeaderBlur color={colors.sheet} />
       <GradualBlur
         edge="bottom"
-        height={BUTTON_HEIGHT + Math.max(insets.bottom, 16) + 12 + FOOT_FADE}
+        height={footerSpace + FOOT_FADE}
         color={colors.sheet}
       />
 
-      <View style={[styles.foot, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+      <View
+        style={[styles.foot, { paddingBottom: Math.max(insets.bottom, 16) }]}
+        onLayout={(event) => {
+          const next = Math.ceil(event.nativeEvent.layout.height);
+          setFootHeight((prev) => (prev === next ? prev : next));
+        }}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={action}
@@ -253,7 +261,9 @@ const useStyles = themedStyles((colors) => ({
     paddingTop: 20,
   },
   input: {
-    height: 56,
+    minHeight: 56,
+    paddingVertical: 12,
+    textAlignVertical: "center",
     borderRadius: radii.card,
     borderCurve: "continuous",
     backgroundColor: colors.surface,
@@ -304,7 +314,7 @@ const useStyles = themedStyles((colors) => ({
     paddingTop: 12,
   },
   button: {
-    height: BUTTON_HEIGHT,
+    minHeight: BUTTON_HEIGHT,
     borderRadius: BUTTON_HEIGHT / 2,
     borderCurve: "continuous",
     alignItems: "center",

@@ -335,7 +335,7 @@ const useStyles = themedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    height: BUTTON,
+    minHeight: BUTTON,
   },
   wave: {
     flex: 1,

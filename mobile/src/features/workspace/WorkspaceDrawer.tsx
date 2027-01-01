@@ -171,7 +171,8 @@ export function WorkspaceDrawer() {
   const headerTop = insets.top + HEADER_GAP;
   const headerBottom = headerTop + HEADER_HEIGHT + 12;
   const footerBottom = Math.max(insets.bottom, 12);
-  const footerTop = footerBottom + FOOTER_HEIGHT + 12;
+  const [footerHeight, setFooterHeight] = useState(FOOTER_HEIGHT);
+  const footerTop = footerBottom + footerHeight + 12;
   // The search rides the keyboard, resting just above it.
   const searchInput = useRef<TextInput>(null);
   const lift = useKeyboardLift(footerBottom - 10, Platform.OS === "android" ? searchInput : undefined);
@@ -296,7 +297,10 @@ export function WorkspaceDrawer() {
           </View>
         </View>
 
-        <Animated.View style={[styles.foot, { bottom: footerBottom }, lift]}>
+        <Animated.View
+          style={[styles.foot, { bottom: footerBottom }, lift]}
+          onLayout={({ nativeEvent }) => setFooterHeight(Math.max(FOOTER_HEIGHT, Math.ceil(nativeEvent.layout.height)))}
+        >
           <View style={styles.footer}>
           <CircleButton icon="settings" label={t("workspace.workspaceDrawer.settingsLabel")} onPress={() => openSheet("/settings")} size={FOOTER_HEIGHT} />
           <LiquidView borderRadius={FOOTER_HEIGHT / 2} style={styles.searchFrame} innerStyle={styles.search}>
@@ -699,7 +703,7 @@ const useStyles = themedStyles((colors) => ({
     flex: 1,
   },
   search: {
-    height: FOOTER_HEIGHT,
+    minHeight: FOOTER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -707,7 +711,9 @@ const useStyles = themedStyles((colors) => ({
   },
   searchInput: {
     flex: 1,
-    height: FOOTER_HEIGHT,
+    minHeight: FOOTER_HEIGHT,
+    paddingVertical: 6,
+    textAlignVertical: "center",
     color: colors.content,
     fontSize: 17,
   },

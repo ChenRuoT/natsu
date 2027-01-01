@@ -232,7 +232,7 @@ const useStyles = themedStyles((colors) => ({
     gap: 10,
   },
   button: {
-    height: 34,
+    minHeight: 34,
     paddingHorizontal: 16,
     borderRadius: radii.pill,
     alignItems: "center",
