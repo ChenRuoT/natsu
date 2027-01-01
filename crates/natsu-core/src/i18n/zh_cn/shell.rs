@@ -2,6 +2,13 @@
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("New", "新建"),
+    ("Continue in Terminal", "在终端中继续"),
+    ("Resume this session in the integrated terminal", "在集成终端中恢复此会话"),
+    ("CLI resume is unavailable for remote sessions", "远程会话无法使用 CLI 恢复"),
+    ("Send a message first to start a resumable CLI session", "请先发送一条消息以创建可恢复的 CLI 会话"),
+    ("{provider} does not support CLI resume", "{provider} 不支持 CLI 恢复"),
+    ("CLI resume is not supported for this provider", "此提供方不支持 CLI 恢复"),
+    ("Invalid provider session ID", "无效的提供方会话 ID"),
     ("New Terminal (⌘`)", "新建终端 (⌘`)"),
     ("New Terminal (Ctrl+`)", "新建终端 (Ctrl+`)"),
     ("Hide Terminal (⌘J)", "隐藏终端 (⌘J)"),

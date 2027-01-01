@@ -805,6 +805,10 @@ pub(crate) struct Shell {
     pending_review: Option<(i64, crate::review::ReviewTab)>,
     /// Settings > Worktrees was asked for from a chat.
     pending_worktree_settings: bool,
+    /// A chat asked to resume its provider CLI in the integrated terminal.
+    pending_continue_in_terminal: Option<i64>,
+    #[cfg(test)]
+    test_terminal_handoff_resolver: Option<fn(Kind) -> Option<std::path::PathBuf>>,
     pending_composer_focus: Option<i64>,
     review_focused: bool,
     review_drag: bool,
@@ -1266,6 +1270,9 @@ impl Shell {
             review_slide: None,
             pending_review: None,
             pending_worktree_settings: false,
+            pending_continue_in_terminal: None,
+            #[cfg(test)]
+            test_terminal_handoff_resolver: None,
             pending_composer_focus: None,
             review_focused: false,
             review_drag: false,
@@ -1600,6 +1607,13 @@ impl Shell {
                 let tab = event.0.clone();
                 // The card's pane takes focus, so its review opens beside it.
                 this.pending_review = Some((id, tab));
+                cx.notify();
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
+            |this, _, event: &crate::conversation::ContinueInTerminal, cx| {
+                this.pending_continue_in_terminal = Some(event.0);
                 cx.notify();
             },
         ));
@@ -3495,7 +3509,21 @@ impl Shell {
         shell: Option<String>,
         cx: &mut Context<Self>,
     ) -> Entity<Terminal> {
-        let terminal = cx.new(|cx| Terminal::with_shell(cwd, shell, cx));
+        self.spawn_terminal_with_options(
+            cwd,
+            shell,
+            crate::terminal::TerminalLaunchOptions::default(),
+            cx,
+        )
+    }
+    pub(super) fn spawn_terminal_with_options(
+        &mut self,
+        cwd: String,
+        shell: Option<String>,
+        options: crate::terminal::TerminalLaunchOptions,
+        cx: &mut Context<Self>,
+    ) -> Entity<Terminal> {
+        let terminal = cx.new(|cx| Terminal::with_shell(cwd, shell, options, cx));
         self.observations
             .push(cx.subscribe(&terminal, |_, _, _: &TerminalEvent, cx| cx.notify()));
         terminal
@@ -6180,6 +6208,30 @@ impl Shell {
                         },
                     )
                     .into(),
+                ];
+                if let Some(id) = tab
+                    .session()
+                    .filter(|id| self.session_summaries.contains_key(id))
+                {
+                    let summary = self.session_metadata(id, cx).summary;
+                    let handoff = natsu_core::provider::check_terminal_handoff_eligibility(summary);
+                    let action = match &handoff {
+                        Ok(_) => {
+                            MenuAction::new("continue-in-terminal", tr("Continue in Terminal"))
+                                .icon("terminal")
+                        }
+                        Err(reason) => {
+                            MenuAction::new("continue-in-terminal", tr("Continue in Terminal"))
+                                .icon("terminal")
+                                .disabled(true)
+                                .description(crate::terminal::terminal_handoff_unavailable_reason(
+                                    reason,
+                                ))
+                        }
+                    };
+                    items.extend([MenuItem::Separator, action.into()]);
+                }
+                items.extend([
                     MenuItem::Separator,
                     MenuAction::new("close", tr("Close Tab"))
                         .shortcut(format!("{MOD}W"))
@@ -6203,7 +6255,7 @@ impl Shell {
                         })
                         .disabled(count < 2 && !closable)
                         .into(),
-                ];
+                ]);
                 // Closing a tab keeps its session; archive also hides it from
                 // the active history while preserving everything on disk.
                 if let Some(id) = tab.session().filter(|id| {
@@ -9586,6 +9638,10 @@ impl Render for Shell {
         if std::mem::take(&mut self.pending_worktree_settings) {
             self.open_settings(crate::settings::Section::Worktrees, window, cx);
             // The notice may have been clicked in a chat's own window.
+            window.activate_window();
+        }
+        if let Some(id) = self.pending_continue_in_terminal.take() {
+            self.continue_session_in_terminal(id, window, cx);
             window.activate_window();
         }
         // Native fullscreen transitions resize the window, which redraws it.
@@ -14174,5 +14230,223 @@ mod tests {
             before.2,
             "title frames must reuse the transcript"
         );
+    }
+
+    #[gpui::test]
+    fn continue_in_terminal_title_tab_menu_states(cx: &mut TestAppContext) {
+        let (window, a, b) = same_project_window(cx);
+        let find_action = |items: &[MenuItem]| -> MenuAction {
+            items
+                .iter()
+                .find_map(|item| match item {
+                    MenuItem::Action(action) if action.id.as_ref() == "continue-in-terminal" => {
+                        Some((**action).clone())
+                    }
+                    _ => None,
+                })
+                .expect("Continue in Terminal action should be present in session tab menu")
+        };
+
+        window
+            .update(cx, |shell, w, cx| {
+                // Eligible Claude Code session with a provider_id.
+                shell.sessions[&a].update(cx, |s, _| {
+                    s.summary.provider = "claude".into();
+                    s.summary.provider_id = Some("claude_sess_1".into());
+                    s.summary.has_messages = true;
+                });
+                shell.session_summaries.get_mut(&a).unwrap().provider = "claude".into();
+                shell.session_summaries.get_mut(&a).unwrap().provider_id =
+                    Some("claude_sess_1".into());
+
+                let mut events = Vec::new();
+                let (_, items, _, _) = shell.menu_items(&MenuTarget::Tab(a), &mut events, w, cx);
+                let action = find_action(&items);
+                assert!(!action.disabled);
+                assert_eq!(action.label.as_ref(), "Continue in Terminal");
+
+                // Empty session (no provider_id) -> disabled with clear reason.
+                shell.sessions[&b].update(cx, |s, _| {
+                    s.summary.provider = "codex".into();
+                    s.summary.provider_id = None;
+                });
+                shell.session_summaries.get_mut(&b).unwrap().provider = "codex".into();
+                shell.session_summaries.get_mut(&b).unwrap().provider_id = None;
+                let (_, items, _, _) = shell.menu_items(&MenuTarget::Tab(b), &mut events, w, cx);
+                let action = find_action(&items);
+                assert!(action.disabled);
+                assert_eq!(
+                    action.description.as_deref(),
+                    Some("Send a message first to start a resumable CLI session")
+                );
+
+                // Unsupported provider -> disabled with provider-specific reason.
+                shell.sessions[&b].update(cx, |s, _| {
+                    s.summary.provider = "opencode".into();
+                    s.summary.provider_id = Some("oc_1".into());
+                });
+                shell.session_summaries.get_mut(&b).unwrap().provider = "opencode".into();
+                shell.session_summaries.get_mut(&b).unwrap().provider_id = Some("oc_1".into());
+                let (_, items, _, _) = shell.menu_items(&MenuTarget::Tab(b), &mut events, w, cx);
+                let action = find_action(&items);
+                assert!(action.disabled);
+                assert_eq!(
+                    action.description.as_deref(),
+                    Some("OpenCode does not support CLI resume")
+                );
+
+                // Remote session -> disabled with remote reason.
+                shell.sessions[&b].update(cx, |s, _| {
+                    s.summary.provider = "claude".into();
+                    s.summary.cwd = "remote://host/work/app".into();
+                    s.summary.provider_id = Some("claude_remote_1".into());
+                });
+                let summary_b = shell.session_summaries.get_mut(&b).unwrap();
+                summary_b.provider = "claude".into();
+                summary_b.cwd = "remote://host/work/app".into();
+                summary_b.provider_id = Some("claude_remote_1".into());
+                let (_, items, _, _) = shell.menu_items(&MenuTarget::Tab(b), &mut events, w, cx);
+                let action = find_action(&items);
+                assert!(action.disabled);
+                assert_eq!(
+                    action.description.as_deref(),
+                    Some("CLI resume is unavailable for remote sessions")
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn continue_in_terminal_launches_deduplicates_and_does_not_persist_command(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, a, _) = same_project_window(cx);
+        let worktree = "/work/app-worktrees/auth-fix".to_owned();
+        let account_root = std::path::PathBuf::from("/data/natsu-test");
+        window
+            .update(cx, |shell, w, cx| {
+                shell.test_terminal_handoff_resolver = Some(|kind| match kind {
+                    Kind::Claude => Some(std::path::PathBuf::from("/fake/bin/claude")),
+                    Kind::Codex => Some(std::path::PathBuf::from("/fake/bin/codex")),
+                    _ => None,
+                });
+                shell.sessions[&a].update(cx, |s, _| {
+                    s.summary.title = "Auth fix".into();
+                    s.summary.provider = "claude".into();
+                    s.summary.provider_id = Some("sess_auth_42".into());
+                    s.summary.has_messages = true;
+                    s.settings.worktree_cwd = Some(worktree.clone());
+                    s.settings.account = natsu_core::accounts::Profile::new("work", &account_root);
+                });
+                shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+
+        window
+            .update(cx, |shell, w, cx| {
+                let project = shell.workspace.project.clone();
+                let live = shell.terminals.get(&project).unwrap();
+                assert_eq!(live.len(), 1);
+                let term = live[0].read(cx);
+                assert_eq!(term.cwd, worktree);
+                assert_eq!(term.title, "Claude Code · Auth fix");
+                assert_eq!(term.agent(), Some("claude"));
+                assert!(term.linked_to(a, "sess_auth_42"));
+                assert_eq!(
+                    term.test_launch_command,
+                    Some(crate::terminal::TerminalCommand {
+                        program: "/fake/bin/claude".into(),
+                        args: vec!["--resume".into(), "sess_auth_42".into()],
+                    })
+                );
+                let expected_config = account_root
+                    .join("provider-accounts")
+                    .join("claude")
+                    .join("work")
+                    .to_string_lossy()
+                    .into_owned();
+                assert_eq!(
+                    term.test_launch_env.get("CLAUDE_CONFIG_DIR"),
+                    Some(&expected_config)
+                );
+
+                // Persisted TerminalDock stores only cwd and no auto-resume CLI command.
+                let dock = &shell.workspace.docks[&project];
+                assert!(dock.open);
+                assert_eq!(dock.terminals, vec![worktree.clone()]);
+                assert_eq!(dock.shells, vec![None]);
+
+                // Triggering Continue in Terminal a second time focuses the existing live tab.
+                shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
+                assert_eq!(shell.terminals[&project].len(), 1);
+
+                // Once the linked terminal exits, triggering again spawns a fresh one.
+                let first = shell.terminals[&project][0].clone();
+                first.update(cx, |t, cx| t.exit_for_test(0, cx));
+                shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
+                assert_eq!(shell.terminals[&project].len(), 2);
+                assert!(
+                    shell.terminals[&project][1]
+                        .read(cx)
+                        .linked_to(a, "sess_auth_42")
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn continue_in_terminal_respects_title_tab_placement_and_stops_busy_turn(
+        cx: &mut TestAppContext,
+    ) {
+        let (window, a, _) = same_project_window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                shell.test_terminal_handoff_resolver = Some(|kind| match kind {
+                    Kind::Codex => Some(std::path::PathBuf::from("/fake/bin/codex")),
+                    _ => None,
+                });
+                shell.workspace.preferences.terminal_placement = "title".into();
+                shell.sessions[&a].update(cx, |s, cx| {
+                    s.summary.title = "Refactor parser".into();
+                    s.summary.provider = "codex".into();
+                    s.summary.provider_id = Some("thr_refactor_9".into());
+                    s.summary.has_messages = true;
+                    s.busy = true;
+                    // Route through Conversation's ContinueInTerminal event (composer menu path).
+                    cx.emit(crate::conversation::ContinueInTerminal(a));
+                });
+            })
+            .unwrap();
+        cx.refresh().unwrap();
+        cx.run_until_parked();
+
+        window
+            .update(cx, |shell, w, cx| {
+                // Active turn was stopped cleanly before launching the CLI.
+                assert!(!shell.sessions[&a].read(cx).busy);
+                assert_eq!(shell.terminal_pane_views.len(), 1);
+                let (&pane_id, term) = shell.terminal_pane_views.iter().next().unwrap();
+                assert_eq!(shell.workspace.active, Some(pane_id));
+                assert_eq!(
+                    shell.terminal_pane_title(pane_id, cx).as_deref(),
+                    Some("Codex · Refactor parser")
+                );
+                assert_eq!(
+                    term.read(cx).test_launch_command,
+                    Some(crate::terminal::TerminalCommand {
+                        program: "/fake/bin/codex".into(),
+                        args: vec!["resume".into(), "thr_refactor_9".into()],
+                    })
+                );
+
+                // Calling Continue in Terminal again focuses the existing title-tab terminal.
+                shell.open(a, w, cx);
+                assert_eq!(shell.workspace.active, Some(a));
+                shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
+                assert_eq!(shell.terminal_pane_views.len(), 1);
+                assert_eq!(shell.workspace.active, Some(pane_id));
+            })
+            .unwrap();
     }
 }

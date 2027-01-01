@@ -281,6 +281,12 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if action == "continue-in-terminal" {
+            if let Some(id) = tab.session() {
+                self.continue_session_in_terminal(id, window, cx);
+            }
+            return;
+        }
         let tabs = self.visible_tabs(cx);
         let Some(index) = tabs.iter().position(|entry| *entry == tab) else {
             return;

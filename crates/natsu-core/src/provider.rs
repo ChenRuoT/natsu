@@ -63,8 +63,14 @@ pub fn forget_session(kind: Kind, provider_id: &str, account_id: &str, cwd: &Pat
 mod questions;
 mod rewind;
 mod tasks;
+mod terminal_handoff;
 mod timing;
 pub use rewind::{rewind_turn, supports_rewind, RewindError, RewindTarget, UserPosition};
+pub use terminal_handoff::{
+    check_terminal_handoff_eligibility, resolve_terminal_handoff, resolve_terminal_handoff_with,
+    supports_terminal_handoff, validate_provider_session_id, TerminalHandoffUnavailable,
+    TerminalLaunch,
+};
 #[cfg(all(test, unix))]
 mod text_tests;
 pub use install::{found_after_install, Install};

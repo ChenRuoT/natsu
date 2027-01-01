@@ -125,14 +125,66 @@ struct Link {
     uri: String,
 }
 
+/// Optional startup command executed instead of the default login shell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TerminalCommand {
+    pub program: String,
+    pub args: Vec<String>,
+}
+
+/// Chat session metadata linked to a resumed CLI terminal tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TerminalSessionLink {
+    pub session_id: i64,
+    pub provider: String,
+    pub provider_id: String,
+    pub label: String,
+}
+
+/// Extra launch configuration for [`Terminal::with_shell`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TerminalLaunchOptions {
+    pub command: Option<TerminalCommand>,
+    pub env: HashMap<String, String>,
+    pub session_link: Option<TerminalSessionLink>,
+}
+
+pub(crate) fn terminal_handoff_unavailable_reason(
+    reason: &natsu_core::provider::TerminalHandoffUnavailable,
+) -> String {
+    use natsu_core::i18n::{tr, tr_fmt};
+    use natsu_core::provider::{Kind, TerminalHandoffUnavailable};
+    match reason {
+        TerminalHandoffUnavailable::RemoteSession => {
+            tr("CLI resume is unavailable for remote sessions").into()
+        }
+        TerminalHandoffUnavailable::MissingProviderSession => {
+            tr("Send a message first to start a resumable CLI session").into()
+        }
+        TerminalHandoffUnavailable::UnsupportedProvider(provider) => match Kind::parse(provider) {
+            Some(kind) => tr_fmt(
+                "{provider} does not support CLI resume",
+                &[("provider", &kind.label())],
+            ),
+            None => tr("CLI resume is not supported for this provider").into(),
+        },
+        TerminalHandoffUnavailable::InvalidProviderId => tr("Invalid provider session ID").into(),
+        TerminalHandoffUnavailable::BinaryNotFound(kind) => kind.unavailable_hint(),
+        TerminalHandoffUnavailable::AccountError(error) => error.clone(),
+    }
+}
+
 pub(crate) struct Terminal {
     context_menu: Option<context_menu::EditingMenu>,
     term: Arc<FairMutex<Term<Listener>>>,
     sender: Option<EventLoopSender>,
     focus: FocusHandle,
     pub cwd: String,
-    /// The tab label: the foreground command, else the directory.
+    /// The tab label: the linked session label, else the foreground command,
+    /// else the directory.
     pub title: String,
+    /// Linked chat session metadata when opened via Continue in Terminal.
+    pub(crate) session_link: Option<TerminalSessionLink>,
     /// A command other than the shell holds the terminal.
     pub foreground: Option<String>,
     pub exited: bool,
@@ -177,6 +229,10 @@ pub(crate) struct Terminal {
     showing_focus_hint: bool,
     #[cfg(test)]
     pub(crate) test_input: Vec<u8>,
+    #[cfg(test)]
+    pub(crate) test_launch_command: Option<TerminalCommand>,
+    #[cfg(test)]
+    pub(crate) test_launch_env: HashMap<String, String>,
     _events: Task<()>,
     _poll: Task<()>,
 }
@@ -203,7 +259,13 @@ enum Launch {
 }
 /// Start the login shell, or one program, on a PTY with TerminalView's
 /// environment. A failure is written into the grid, as TerminalView prints it.
-fn spawn(cwd: &str, launch: Launch, size: GridSize, id: u64) -> Spawned {
+fn spawn(
+    cwd: &str,
+    launch: Launch,
+    extra_env: HashMap<String, String>,
+    size: GridSize,
+    id: u64,
+) -> Spawned {
     let (tx, rx) = async_channel::unbounded();
     let listener = Listener(tx);
     let config = Config {
@@ -234,6 +296,7 @@ fn spawn(cwd: &str, launch: Launch, size: GridSize, id: u64) -> Spawned {
     ] {
         env.insert(key.to_owned(), value);
     }
+    env.extend(extra_env);
     // No shell starts in a worktree that is being removed. The reservation
     // lasts until the shell runs and has joined the app's job.
     let reservation = natsu_core::worktree_management::reserve_spawn(&workdir);
@@ -320,11 +383,36 @@ fn detached(size: GridSize) -> Spawned {
 impl Terminal {
     #[cfg(test)]
     pub(crate) fn new(cwd: String, cx: &mut Context<Self>) -> Self {
-        Self::with_shell(cwd, None, cx)
+        Self::with_shell(cwd, None, TerminalLaunchOptions::default(), cx)
     }
     /// `shell` is the dock `+` menu's pick (`cmd` or `pwsh`, Windows only).
-    pub(crate) fn with_shell(cwd: String, shell: Option<String>, cx: &mut Context<Self>) -> Self {
-        Self::launch(cwd, Launch::Shell(shell), cx)
+    /// `options` can override the startup command, inject extra environment
+    /// variables, and link the terminal to a chat session.
+    pub(crate) fn with_shell(
+        cwd: String,
+        shell: Option<String>,
+        options: TerminalLaunchOptions,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        #[cfg(test)]
+        let test_launch_command = options.command.clone();
+        #[cfg(test)]
+        let test_launch_env = options.env.clone();
+        let launch = match options.command {
+            Some(command) => Launch::Program(command.program, command.args),
+            None => Launch::Shell(shell),
+        };
+        Self::launch(
+            cwd,
+            launch,
+            options.env,
+            options.session_link,
+            #[cfg(test)]
+            test_launch_command,
+            #[cfg(test)]
+            test_launch_env,
+            cx,
+        )
     }
     /// Runs one program instead of a shell; `exit_code` tells how it ended.
     pub(crate) fn for_command(
@@ -333,14 +421,43 @@ impl Terminal {
         args: Vec<String>,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self::launch(cwd, Launch::Program(program, args), cx)
+        #[cfg(test)]
+        let test_launch_command = Some(TerminalCommand {
+            program: program.clone(),
+            args: args.clone(),
+        });
+        Self::launch(
+            cwd,
+            Launch::Program(program, args),
+            HashMap::new(),
+            None,
+            #[cfg(test)]
+            test_launch_command,
+            #[cfg(test)]
+            HashMap::new(),
+            cx,
+        )
+    }
+    pub(crate) fn linked_to(&self, session_id: i64, provider_id: &str) -> bool {
+        !self.exited
+            && self.session_link.as_ref().is_some_and(|link| {
+                link.session_id == session_id && link.provider_id == provider_id
+            })
     }
     #[cfg(test)]
     pub(crate) fn exit_for_test(&mut self, code: i32, cx: &mut Context<Self>) {
         self.exit_code = Some(code);
         self.finish(cx);
     }
-    fn launch(cwd: String, launch: Launch, cx: &mut Context<Self>) -> Self {
+    fn launch(
+        cwd: String,
+        launch: Launch,
+        extra_env: HashMap<String, String>,
+        session_link: Option<TerminalSessionLink>,
+        #[cfg(test)] test_launch_command: Option<TerminalCommand>,
+        #[cfg(test)] test_launch_env: HashMap<String, String>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let size = GridSize {
             columns: 80,
             lines: 24,
@@ -354,9 +471,10 @@ impl Terminal {
         } = if cfg!(test) {
             // GPUI's deterministic test scheduler rejects wakeups from the
             // PTY thread; UI tests run the dock without a shell behind it.
+            let _ = (launch, extra_env);
             detached(size)
         } else {
-            spawn(&cwd, launch, size, cx.entity_id().as_u64())
+            spawn(&cwd, launch, extra_env, size, cx.entity_id().as_u64())
         };
         let events = cx.spawn(async move |this, cx| {
             #[cfg(windows)]
@@ -419,12 +537,17 @@ impl Terminal {
                 }
             }
         });
+        let title = session_link
+            .as_ref()
+            .map(|link| link.label.clone())
+            .unwrap_or_else(|| default_title(&cwd));
         Self {
             context_menu: None,
             term,
             sender,
             focus: cx.focus_handle(),
-            title: default_title(&cwd),
+            title,
+            session_link,
             cwd,
             foreground: None,
             exited: false,
@@ -458,6 +581,10 @@ impl Terminal {
             showing_focus_hint: false,
             #[cfg(test)]
             test_input: Vec::new(),
+            #[cfg(test)]
+            test_launch_command,
+            #[cfg(test)]
+            test_launch_env,
             _events: events,
             _poll: poll,
         }
@@ -522,7 +649,11 @@ impl Terminal {
         if label == self.foreground {
             return;
         }
-        self.title = label.clone().unwrap_or_else(|| default_title(&self.cwd));
+        self.title = self
+            .session_link
+            .as_ref()
+            .map(|link| link.label.clone())
+            .unwrap_or_else(|| label.clone().unwrap_or_else(|| default_title(&self.cwd)));
         self.foreground = label;
         cx.emit(TerminalEvent::Changed);
     }
@@ -1980,7 +2111,13 @@ pub(crate) fn agent_cli(label: &str) -> Option<&'static str> {
 impl Terminal {
     /// The agent CLI holding this terminal, if any.
     pub(crate) fn agent(&self) -> Option<&'static str> {
-        agent_cli(self.foreground.as_deref()?)
+        self.foreground.as_deref().and_then(agent_cli).or_else(|| {
+            (!self.exited)
+                .then_some(self.session_link.as_ref())
+                .flatten()
+                .and_then(|link| natsu_core::provider::Kind::parse(&link.provider))
+                .map(|kind| kind.id())
+        })
     }
 }
 #[cfg_attr(not(unix), allow(dead_code))]
@@ -2658,7 +2795,13 @@ mod tests {
             ("/bin/bash", &["-o", "pipefail", "-c", script])
         };
         let args = args.iter().map(|arg| arg.to_string()).collect();
-        let spawned = spawn(&dir, Launch::Program(program.into(), args), size, 2);
+        let spawned = spawn(
+            &dir,
+            Launch::Program(program.into(), args),
+            HashMap::new(),
+            size,
+            2,
+        );
         let sender = spawned.sender.expect("the program started");
         let mut code = None;
         for _ in 0..1500 {
@@ -2696,7 +2839,7 @@ mod tests {
             columns: 60,
             lines: 10,
         };
-        let spawned = spawn(&dir, Launch::Shell(None), size, 1);
+        let spawned = spawn(&dir, Launch::Shell(None), HashMap::new(), size, 1);
         let sender = spawned.sender.expect("the shell started");
         assert!(spawned.shell_pid > 1);
         // The typed command must not contain the text it prints, or the echo

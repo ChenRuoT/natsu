@@ -142,6 +142,7 @@ pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
 /// The worktree's notice leads to Settings > Worktrees.
 pub(crate) struct OpenWorktreeSettings;
 pub(crate) struct OpenSessionChanges(pub(crate) crate::review::ReviewTab);
+pub(crate) struct ContinueInTerminal(pub(crate) i64);
 pub(crate) struct Conversation {
     find: Option<find::State>,
     editing_last_turn: edit_last_turn::State,
@@ -1933,6 +1934,7 @@ impl EventEmitter<CheckoutChanged> for Conversation {}
 impl EventEmitter<ChooseFolder> for Conversation {}
 impl EventEmitter<OpenSessionChanges> for Conversation {}
 impl EventEmitter<OpenWorktreeSettings> for Conversation {}
+impl EventEmitter<ContinueInTerminal> for Conversation {}
 impl EventEmitter<Transfer> for Conversation {}
 impl EventEmitter<composer_features::StartOrchestration> for Conversation {}
 impl EventEmitter<composer_features::StopOrchestration> for Conversation {}
@@ -2522,6 +2524,10 @@ impl Conversation {
                 }
                 "plan" | "operator" | "orchestrator" | "swarm" | "draft" => {
                     self.toggle_mode(id, cx);
+                    return;
+                }
+                "continue-in-terminal" => {
+                    cx.emit(ContinueInTerminal(self.summary.id));
                     return;
                 }
                 _ => return,
@@ -3236,6 +3242,23 @@ impl Conversation {
                         action.checked(checked).into()
                     }),
                 );
+                let handoff =
+                    natsu_core::provider::check_terminal_handoff_eligibility(&self.summary);
+                let handoff_action = match &handoff {
+                    Ok(_) => MenuAction::new("continue-in-terminal", tr("Continue in Terminal"))
+                        .icon("terminal")
+                        .description(tr("Resume this session in the integrated terminal")),
+                    Err(reason) => {
+                        MenuAction::new("continue-in-terminal", tr("Continue in Terminal"))
+                            .icon("terminal")
+                            .disabled(true)
+                            .description(crate::terminal::terminal_handoff_unavailable_reason(
+                                reason,
+                            ))
+                    }
+                };
+                items.push(MenuItem::Separator);
+                items.push(handoff_action.into());
                 (tr("Add to message"), items, 250., MenuStyle::Composer)
             }
             ComposerMenu::GitActions => (
