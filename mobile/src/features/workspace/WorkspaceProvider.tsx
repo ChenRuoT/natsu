@@ -33,7 +33,7 @@ import {
   resolveChoices,
   settleReceipt,
 } from "@/features/connection/receipts";
-import { MONOS_ENABLED } from "@/features/connection/selection";
+import { includesSession, MONOS_ENABLED } from "@/features/connection/selection";
 import type { ModelCatalog, ModelChoice } from "@/features/models/types";
 import { toWire, type Attachment } from "@/features/sessions/attachments";
 import { t as tNow } from "@/i18n/i18n";
@@ -1005,7 +1005,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const renameSession = useCallback(
     async (session: SessionSummary, title: string) => {
       await mutate("session.rename", { conversationId: session.id, title });
-      setRenamed((previous) => ({ ...previous, [session.id]: { title, from: session.title } }));
+      const listed = current.current.catalog.sessions.find((row) => row.id === session.id);
+      setRenamed((previous) => {
+        // Two quick renames can precede the next poll. Keep the original
+        // baseline until the desktop reports the intermediate title.
+        const prior = previous[session.id];
+        const from = prior?.title === session.title && (!listed || listed.title === prior.from)
+          ? prior.from : session.title;
+        return { ...previous, [session.id]: { title, from } };
+      });
       void refresh();
     },
     [mutate, refresh],
@@ -1023,10 +1031,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           ...(change.addProject && !mono.projectIds.includes(change.addProject) ? [change.addProject] : []),
         ];
       const fields = Object.keys(next) as MonoField[];
+      const listed = current.current.catalog.monos.find((row) => row.id === mono.id);
       setMonoEdits((previous) => {
         const edits = { ...previous[mono.id] };
-        for (const field of fields)
-          edits[field] = { value: next[field], from: edits[field]?.from ?? mono[field] };
+        for (const field of fields) {
+          const prior = edits[field];
+          const from = prior && listed && sameValue(listed[field], prior.from)
+            ? prior.from : mono[field];
+          edits[field] = { value: next[field], from };
+        }
         return { ...previous, [mono.id]: edits };
       });
       try {
@@ -1089,11 +1102,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { selection } = connectionState;
   const selectedProjectIds = useMemo(
     () => new Set(selection?.projectIds ?? []),
-    [selection],
+    [selection?.projectIds],
   );
   const selectedMonoIds = useMemo(
     () => new Set(MONOS_ENABLED ? (selection?.monoIds ?? []) : []),
-    [selection],
+    [selection?.monoIds],
   );
   const projects = useMemo(
     () => catalog.projects.filter((project) => selectedProjectIds.has(project.id)),
@@ -1121,9 +1134,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const selectedSessions = useMemo(
     () =>
       catalog.sessions.filter(
-        (session) =>
-          selectedProjectIds.has(session.projectId) ||
-          (!!session.monoId && selectedMonoIds.has(session.monoId)),
+        (session) => includesSession(selectedProjectIds, selectedMonoIds, session),
       ),
     [catalog.sessions, selectedProjectIds, selectedMonoIds],
   );
@@ -1138,7 +1149,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (listedRef.current.has(session.id)) return;
     setRemembered((previous) => {
       const known = previous[session.id];
-      return known && known.unreadReplyId === session.unreadReplyId ? previous : { ...previous, [session.id]: session };
+      return known && sameValue(known, session) ? previous : { ...previous, [session.id]: session };
     });
   }, []);
   const nativeTranscriptStatus = useCallback((id: string, status: NativeTranscriptStatus) => {
@@ -1175,9 +1186,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const known = new Set(selectedSessions.map((session) => session.id));
     return [
       ...selectedSessions,
-      ...Object.values(remembered).filter((session) => !known.has(session.id)),
+      ...Object.values(remembered).filter((session) =>
+        !known.has(session.id) && includesSession(selectedProjectIds, selectedMonoIds, session),
+      ),
     ].flatMap((session) => edited(session) ?? []);
-  }, [selectedSessions, remembered, edited]);
+  }, [selectedSessions, remembered, edited, selectedProjectIds, selectedMonoIds]);
   const sessionsSlice = useMemo<WorkspaceSessions>(
     () => ({ sessions, edited }),
     [sessions, edited],

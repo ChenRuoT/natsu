@@ -156,13 +156,24 @@ vi.mock("react-native", () => ({
     disabled,
     accessibilityRole,
     accessibilityLabel,
+    accessibilityState,
   }: {
     children?: ReactNode;
     onPress?: () => void;
     disabled?: boolean;
     accessibilityRole?: string;
     accessibilityLabel?: string;
-  }) => (
+    accessibilityState?: { expanded?: boolean };
+  }) => accessibilityRole === "checkbox" ? (
+    <span data-role={accessibilityRole} aria-label={accessibilityLabel}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!disabled) onPress?.();
+      }}>{children}</span>
+  ) : accessibilityState?.expanded !== undefined ? (
+    <div data-role={accessibilityRole} aria-expanded={accessibilityState.expanded}
+      onClick={disabled ? undefined : onPress}>{children}</div>
+  ) : (
     <button
       data-role={accessibilityRole}
       aria-label={accessibilityLabel}
@@ -407,7 +418,7 @@ describe("ChangesView", () => {
     // 2 section headers + 520 files = 522 flat rows total in data.
     expect(mocks.flatListProps?.data).toHaveLength(522);
     // Only initialNumToRender rows (header + first 15 files) should mount initially.
-    const mountedFileCheckboxes = host.querySelectorAll('button[data-role="checkbox"]');
+    const mountedFileCheckboxes = host.querySelectorAll('[data-role="checkbox"]');
     expect(mountedFileCheckboxes.length).toBeLessThan(25);
     expect(mountedFileCheckboxes.length).toBeGreaterThan(0);
 
@@ -462,8 +473,8 @@ describe("ChangesView", () => {
 
     // Toggle a single middle file (item-5.ts): untouched rows keep render count = 1.
     const targetCheckbox = host.querySelector(
-      'button[data-role="checkbox"][aria-label*="item-5.ts"]',
-    ) as HTMLButtonElement | null;
+      '[data-role="checkbox"][aria-label*="item-5.ts"]',
+    ) as HTMLElement | null;
     expect(targetCheckbox).not.toBeNull();
     await act(async () => {
       targetCheckbox?.click();
@@ -519,9 +530,9 @@ describe("ChangesView", () => {
     });
 
     // Collapse the Staged section -> alpha.ts is hidden while beta.ts stays visible.
-    const buttons = () => Array.from(host.querySelectorAll('button[data-role="button"]'));
+    const buttons = () => Array.from(host.querySelectorAll('[data-role="button"]'));
     const stagedHeader = buttons().find((b) => b.textContent?.includes("Staged Changes")) as
-      | HTMLButtonElement
+      | HTMLElement
       | undefined;
     expect(host.textContent).toContain("alpha.ts");
     await act(async () => {
@@ -533,7 +544,7 @@ describe("ChangesView", () => {
     // Expand Staged section again -> alpha.ts reappears.
     await act(async () => {
       const header = buttons().find((b) => b.textContent?.includes("Staged Changes")) as
-        | HTMLButtonElement
+        | HTMLElement
         | undefined;
       header?.click();
     });
@@ -580,7 +591,7 @@ describe("ChangesView", () => {
       );
     });
     expect(host.textContent).toContain("Desktop offline");
-    expect(host.querySelectorAll('button[data-role="checkbox"]')).toHaveLength(0);
+    expect(host.querySelectorAll('[data-role="checkbox"]')).toHaveLength(0);
 
     await act(async () => {
       root.unmount();

@@ -15,6 +15,16 @@ import {
 } from "@/features/connection/ConnectionProvider";
 import type { Address, Desktop, Identity } from "@/features/connection/nativeLink";
 
+import {
+  WorkspaceProvider,
+  useWorkspaceActions,
+  useWorkspaceMonos,
+  useWorkspaceProjects,
+  useWorkspaceSessions,
+} from "@/features/workspace/WorkspaceProvider";
+
+vi.mock("@/features/sessions/attachments", () => ({ toWire: vi.fn() }));
+
 const PAIRING_KEY = "natsu.mobile.pairing";
 const PAIRINGS_KEY = "natsu.mobile.pairings";
 const ACTIVE_KEY = "natsu.mobile.activePairing";
@@ -65,6 +75,7 @@ vi.mock("expo-sqlite/kv-store", () => ({
 }));
 
 vi.mock("@/features/connection/nativeLink", () => ({
+  hasNativeTranscript: false,
   nativeCall: mocks.nativeCall,
   parseInvitation: mocks.parseInvitation,
   request: mocks.request,
@@ -211,6 +222,23 @@ describe("ConnectionProvider polling address updates", () => {
     });
     await act(async () => connection.switchTo("b"));
     expect(await connection.confirmMono(pairing, "m")).toBe(false);
+  });
+
+  it("shares the follow-up poll across fresh reads queued behind the same request", async () => {
+    mocks.request.mockResolvedValue(makeCatalog());
+    await mountProvider([makeDesktop("a", [])]);
+    mocks.request.mockClear();
+    const pending = deferred<Catalog>();
+    mocks.request.mockReturnValueOnce(pending.promise);
+    const target = connection.pairing!;
+    await act(async () => {
+      const poll = connection.refresh();
+      const first = connection.freshCatalog(target);
+      const second = connection.freshCatalog(target);
+      pending.resolve(makeCatalog());
+      await Promise.all([poll, first, second]);
+    });
+    expect(mocks.request).toHaveBeenCalledTimes(2);
   });
 
   it("keeps a second pairing error separate from successful and failed active polls", async () => {
@@ -595,18 +623,48 @@ describe("ConnectionProvider polling address updates", () => {
       projectId: "p1",
       title: "Build",
       harness: "codex" as const,
+      model: "test",
+      branch: "main",
       busy: false,
       updatedAt: 100,
     };
     let session = baseSession;
+    let monoName = "Momo";
     mocks.request.mockImplementation(async () => ({
       ...makeCatalog(),
       monoTools: true,
       monoFiles: true,
       sessions: [session],
+      monos: [{ id: "m", name: monoName }],
     }));
 
-    const counts = { actions: 0, state: 0, monoTools: 0, monoFiles: 0, catalog: 0 };
+    const counts = {
+      actions: 0, state: 0, monoTools: 0, monoFiles: 0, catalog: 0,
+      workspaceActions: 0, projects: 0, monos: 0, sessions: 0,
+    };
+    let actions!: ReturnType<typeof useWorkspaceActions>;
+    let rows!: Catalog["sessions"];
+    let roster!: Catalog["monos"];
+    function WorkspaceActionsProbe() {
+      actions = useWorkspaceActions();
+      counts.workspaceActions++;
+      return null;
+    }
+    function ProjectsProbe() {
+      useWorkspaceProjects();
+      counts.projects++;
+      return null;
+    }
+    function MonosProbe() {
+      roster = useWorkspaceMonos().monos;
+      counts.monos++;
+      return null;
+    }
+    function SessionsProbe() {
+      rows = useWorkspaceSessions().sessions;
+      counts.sessions++;
+      return null;
+    }
     let latestCatalog!: Catalog;
 
     function ActionsProbe() {
@@ -643,6 +701,13 @@ describe("ConnectionProvider polling address updates", () => {
     await act(async () => {
       root.render(
         <ConnectionProvider>
+          <Consumer />
+          <WorkspaceProvider>
+            <WorkspaceActionsProbe />
+            <ProjectsProbe />
+            <MonosProbe />
+            <SessionsProbe />
+          </WorkspaceProvider>
           <ActionsProbe />
           <StateProbe />
           <MonoToolsProbe />
@@ -658,6 +723,8 @@ describe("ConnectionProvider polling address updates", () => {
       });
     }
 
+    await act(() => connection.select({ projectIds: ["p1"], monoIds: ["m"] }));
+    expect(rows[0]?.busy).toBe(false);
     expect(latestCatalog.sessions[0]?.busy).toBe(false);
     const before = { ...counts };
 
@@ -666,13 +733,32 @@ describe("ConnectionProvider polling address updates", () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
 
-    expect(counts.actions - before.actions).toBe(0);
-    expect(counts.state - before.state).toBe(0);
-    expect(counts.monoTools - before.monoTools).toBe(0);
-    expect(counts.monoFiles - before.monoFiles).toBe(0);
-    expect(counts.catalog - before.catalog).toBeGreaterThan(0);
+    expect(counts).toEqual({ ...before, catalog: before.catalog + 1, sessions: before.sessions + 1 });
+    expect(connection.catalog).toBe(latestCatalog);
+    expect(rows[0]).toBe(latestCatalog.sessions[0]);
+    expect(rows[0]?.busy).toBe(true);
     expect(latestCatalog.sessions[0]?.busy).toBe(true);
     expect(latestCatalog.sessions[0]?.updatedAt).toBe(200);
+
+    const afterSession = { ...counts };
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(counts).toEqual(afterSession);
+    monoName = "Mo";
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(roster[0]?.name).toBe("Mo");
+    expect(counts).toEqual({ ...afterSession, catalog: afterSession.catalog + 1, monos: afterSession.monos + 1 });
+
+    const older = { ...rows[0], id: "older" };
+    await act(() => actions.rememberSession(older));
+    expect(rows.map((row) => row.id)).toEqual(["s1", "older"]);
+    await act(() => actions.rememberSession({ ...older, title: "New title" }));
+    expect(rows[1]?.title).toBe("New title");
+    const previousRoster = roster;
+    await act(() => connection.select({ projectIds: [], monoIds: ["m"] }));
+    expect(rows).toEqual([]);
+    expect(roster).toBe(previousRoster);
+    await act(() => connection.select({ projectIds: ["p1"], monoIds: ["m"] }));
+    expect(rows.map((row) => row.id)).toEqual(["s1", "older"]);
   });
 
   it("throws ConnectionProvider is missing when useConnection is called outside ConnectionProvider", () => {

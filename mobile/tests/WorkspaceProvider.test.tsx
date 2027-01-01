@@ -1416,6 +1416,28 @@ describe("starting mobile sessions", () => {
     expect(conversation.usageLimit).toBeNull();
   });
 
+  it("keeps consecutive edits visible before and after the desktop catches up", async () => {
+    link.selection = { projectIds: ["project"], monoIds: ["m"] };
+    link.sessions = [{ id: "s", projectId: "project", title: "First" }];
+    link.monos = [{ id: "m", name: "First" }];
+    link.command.mockResolvedValue({});
+    await render();
+    await act(() => workspace.renameSession(workspace.sessions[0], "Second"));
+    await act(() => workspace.renameSession(workspace.sessions[0], "Third"));
+    expect(workspace.sessions[0].title).toBe("Third");
+    await act(() => workspace.editMono(workspace.monos[0], { name: "Second" }));
+    expect(workspace.monos[0].name).toBe("Second");
+    link.monos = [{ id: "m", name: "Second" }];
+    await render();
+    await act(() => workspace.editMono(workspace.monos[0], { name: "Third" }));
+    expect(workspace.monos[0].name).toBe("Third");
+    link.monos = [{ id: "m", name: "Desktop" }];
+    link.sessions = [{ id: "s", projectId: "project", title: "Desktop" }];
+    await render();
+    expect(workspace.monos[0].name).toBe("Desktop");
+    expect(workspace.sessions[0].title).toBe("Desktop");
+  });
+
   it("does not re-render non-session workspace subscribers on single-session catalog updates", async () => {
     const initialSession = {
       id: "s1",
@@ -1520,7 +1542,7 @@ describe("starting mobile sessions", () => {
     expect(counts.nativeTranscript - before.nativeTranscript).toBe(0);
     expect(latestProjects).toBe(initialProjectsRef);
     expect(latestMonos).toBe(initialMonosRef);
-    expect(counts.sessions - before.sessions).toBeGreaterThan(0);
+    expect(counts.sessions - before.sessions).toBe(1);
     expect(latestSessions[0]?.busy).toBe(true);
     expect(latestSessions[0]?.updatedAt).toBe(200);
   });

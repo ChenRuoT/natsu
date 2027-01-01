@@ -135,13 +135,24 @@ vi.mock("react-native", () => ({
     disabled,
     accessibilityRole,
     accessibilityLabel,
+    accessibilityState,
   }: {
     children?: ReactNode;
     onPress?: () => void;
     disabled?: boolean;
     accessibilityRole?: string;
     accessibilityLabel?: string;
-  }) => (
+    accessibilityState?: { expanded?: boolean };
+  }) => accessibilityRole === "checkbox" ? (
+    <span data-role={accessibilityRole} aria-label={accessibilityLabel}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!disabled) onPress?.();
+      }}>{children}</span>
+  ) : accessibilityState?.expanded !== undefined ? (
+    <div data-role={accessibilityRole} aria-expanded={accessibilityState.expanded}
+      onClick={disabled ? undefined : onPress}>{children}</div>
+  ) : (
     <button
       data-role={accessibilityRole}
       aria-label={accessibilityLabel}

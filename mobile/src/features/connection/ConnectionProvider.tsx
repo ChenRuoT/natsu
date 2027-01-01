@@ -336,7 +336,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const freshCatalog = useCallback(async (target: Pairing) => {
     if (refreshing.current?.pairing === target) await refreshing.current.result;
     if (active.current !== target) return;
-    const next = await pollCatalog(target);
+    // Other callers waiting on the same poll may already have started
+    // the next one. It is fresh for all of us.
+    const next = await (refreshing.current?.pairing === target
+      ? refreshing.current.result : pollCatalog(target));
     if (active.current === target) return next;
   }, [pollCatalog]);
   const confirmMono = useCallback(async (target: Pairing, monoId: string) => {
@@ -411,7 +414,13 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       key(pairing.desktop.fingerprint, "selection"),
       JSON.stringify(value),
     );
-    if (active.current === pairing) setSelection(value);
+    if (active.current === pairing) setSelection((previous) => {
+      if (!previous) return value;
+      const projectIds = sameIds(previous.projectIds, value.projectIds);
+      const monoIds = sameIds(previous.monoIds, value.monoIds);
+      return projectIds === previous.projectIds && monoIds === previous.monoIds
+        ? previous : { projectIds, monoIds };
+    });
   }, []);
   const switchTo = useCallback(
     async (fingerprint: string) => {
@@ -523,6 +532,10 @@ function withUnchanged(previous: Catalog, next: Catalog): Catalog {
     monos: sameItems(previous.monos, next.monos),
     sessions: sameItems(previous.sessions, next.sessions),
   };
+}
+function sameIds(previous: string[], next: string[]) {
+  return previous.length === next.length && previous.every((id, i) => id === next[i])
+    ? previous : next;
 }
 function sameAddresses(previous: Address[], next: Address[]): boolean {
   return (
