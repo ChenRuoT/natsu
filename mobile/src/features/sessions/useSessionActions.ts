@@ -1,6 +1,6 @@
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
-import { ActionSheetIOS, Alert } from "react-native";
+import { ActionSheetIOS, Alert, Platform } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 
 import { t as tNow } from "@/i18n/i18n";
@@ -25,6 +25,7 @@ export function useSessionActions(
   const scheme = useScheme();
   const { renameSession, deleteSession } = useWorkspace();
 
+  const [renaming, setRenaming] = useState<SessionSummary | null>(null);
   const openRow = useRef<SwipeableMethods | null>(null);
   const swipeOpened = (row: SwipeableMethods) => {
     if (openRow.current !== row) openRow.current?.close();
@@ -46,12 +47,22 @@ export function useSessionActions(
         () => onDeleted(removing),
         failed(tNow("sessions.useSessionActions.deleteFailedTitle")),
       )
-      .finally(() => setTimeout(() => setRemoving(null), REMOVE_MS));
+      .finally(() => setTimeout(() => setRemoving((current) => current === removing ? null : current), REMOVE_MS));
     // Runs once per delete, with the rest as it was when it was asked for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [removing]);
 
-  const rename = (session: SessionSummary) =>
+  const submitRename = (session: SessionSummary, title?: string) => {
+    const trimmed = title?.trim();
+    if (trimmed && trimmed !== session.title)
+      renameSession(session, trimmed).catch(failed(tNow("sessions.useSessionActions.renameFailedTitle")));
+  };
+  const rename = (session: SessionSummary) => {
+    if (Platform.OS === "android") {
+      closeOpenRow();
+      setRenaming(session);
+      return;
+    }
     Alert.prompt(
       tNow("sessions.useSessionActions.renameTitle"),
       undefined,
@@ -60,18 +71,13 @@ export function useSessionActions(
         {
           text: tNow("sessions.useSessionActions.renameButton"),
           isPreferred: true,
-          onPress: (title?: string) => {
-            const trimmed = title?.trim();
-            if (trimmed && trimmed !== session.title)
-              renameSession(session, trimmed).catch(
-                failed(tNow("sessions.useSessionActions.renameFailedTitle")),
-              );
-          },
+          onPress: (title?: string) => submitRename(session, title),
         },
       ],
       "plain-text",
       session.title,
     );
+  };
   const remove = (session: SessionSummary) =>
     Alert.alert(
       tNow("sessions.useSessionActions.deleteTitle", { title: session.title }),
@@ -87,6 +93,15 @@ export function useSessionActions(
     );
   const showActions = (session: SessionSummary) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (Platform.OS === "android") {
+      closeOpenRow();
+      Alert.alert(session.title, undefined, [
+        { text: tNow("sessions.useSessionActions.cancelButton"), style: "cancel" },
+        { text: tNow("sessions.useSessionActions.deleteButton"), onPress: () => remove(session) },
+        { text: tNow("sessions.useSessionActions.renameButton"), onPress: () => rename(session) },
+      ], { cancelable: true });
+      return;
+    }
     ActionSheetIOS.showActionSheetWithOptions(
       {
         title: session.title,
@@ -106,5 +121,12 @@ export function useSessionActions(
     );
   };
 
-  return { removing, rename, remove, showActions, swipeOpened, closeOpenRow };
+  return {
+    removing, rename, remove, showActions, swipeOpened, closeOpenRow,
+    renaming,
+    finishRename: (title?: string) => {
+      setRenaming(null);
+      if (renaming) submitRename(renaming, title);
+    },
+  };
 }

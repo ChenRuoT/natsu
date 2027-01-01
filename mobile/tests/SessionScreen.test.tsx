@@ -13,15 +13,20 @@ import {
 const layout = vi.hoisted(() => ({
   OS: "ios",
   windowHeight: 1000,
+  sample: undefined as undefined | ReturnType<typeof vi.fn>,
+  listeners: new Map<string, (value?: string) => void>(),
   frameHandler: undefined as undefined | ((event: { endCoordinates: { screenY: number; height: number } }) => void),
   keyboardHandler: undefined as undefined | {
     onStart: (event: { height: number; progress: number; target?: number }) => void;
+    onMove: (event: { height: number; progress: number }) => void;
     onEnd: (event: { height: number; progress: number }) => void;
   },
   onTargetLayout: undefined as undefined | (() => void),
   onBelowLayout: undefined as undefined | ((event: { nativeEvent: { layout: { height: number } } }) => void),
 }));
 vi.mock("expo-sqlite/kv-store", () => ({ default: { getItemSync: () => null } }));
+vi.mock("react-native-worklets", () => ({ scheduleOnRN: (fn: (delay: number) => void, delay: number) => fn(delay) }));
+vi.mock("@/features/connection/nativeLink", () => ({ get keyboardWindow() { return layout.sample; } }));
 vi.mock("expo-blur", () => ({
   BlurTargetView: forwardRef<HTMLDivElement, { children?: ReactNode; onLayout?: () => void }>(({ children, onLayout }, ref) => {
     layout.onTargetLayout = onLayout;
@@ -30,6 +35,10 @@ vi.mock("expo-blur", () => ({
 }));
 
 vi.mock("react-native", () => {
+  const subscribe = (name: string, fn: (event?: string) => void) => {
+    layout.listeners.set(name, fn);
+    return { remove: () => layout.listeners.delete(name) };
+  };
   const View = ({ children, onLayout, style }: {
     children?: ReactNode;
     onLayout?: typeof layout.onBelowLayout;
@@ -43,7 +52,8 @@ vi.mock("react-native", () => {
   return {
     Platform: { get OS() { return layout.OS; } },
     findNodeHandle: () => 42,
-    Dimensions: { get: () => ({ height: layout.windowHeight }) },
+    AppState: { currentState: "active", addEventListener: subscribe },
+    Dimensions: { get: () => ({ height: layout.windowHeight }), addEventListener: (name: string, fn: () => void) => subscribe("geometry", fn) },
     Keyboard: { addListener: (_name: string, handler: typeof layout.frameHandler) => {
       layout.frameHandler = handler;
       return { remove: () => { layout.frameHandler = undefined; } };
@@ -61,7 +71,7 @@ vi.mock("react-native-keyboard-controller", () => ({
 vi.mock("react-native-reanimated", () => ({
   default: { View: ({ children }: { children?: ReactNode }) => <div>{children}</div> },
   Easing: { out: () => {}, cubic: () => {} },
-  interpolate: () => 0,
+  interpolate: (progress: number, _: number[], range: number[]) => progress * range[1],
   useAnimatedStyle: (read: () => object) => read(),
   useSharedValue: (initial: number) =>
     useState(() => {
@@ -91,7 +101,7 @@ vi.mock("@/ui/ScenePager", () => ({
 vi.mock("@/ui/DitherLoading", () => ({ DitherLoading: () => null }));
 vi.mock("@/features/workspace/UnreadDot", () => ({
   UnreadDot: () => null,
-  useAnyUnreadMono: () => false,
+  useAnyUnread: () => false,
 }));
 vi.mock("@/ui/Icon", () => ({ Icon: () => null }));
 vi.mock("@/ui/LiquidView", async () => ({
@@ -189,6 +199,36 @@ describe("persistent session frame", () => {
     }
   });
 
+  it("fits an Android notice below the fade and grows only the current route for a taller retry", () => {
+    layout.OS = "android";
+    let measure: ((height: number) => void) | undefined;
+    function Probe({ name }: { name: string }) {
+      const { top, notice } = useSessionLayout();
+      if (name === "chat") measure = notice?.setHeight;
+      return <output>{name}:{notice && notice.top + notice.fade}:{top}</output>;
+    }
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      act(() => root.render(
+        <SessionFrame nativeHeaderHeight={80}>
+          <SessionScreen><Probe name="chat" /></SessionScreen>
+          <Probe name="outside" />
+        </SessionFrame>,
+      ));
+      expect(container.textContent).toBe("chat:96:116outside::116");
+      act(() => measure!(36));
+      expect(container.textContent).toBe("chat:96:116outside::116");
+      act(() => measure!(67.5));
+      expect(container.textContent).toBe("chat:96:148outside::116");
+      act(() => measure!(0));
+      expect(container.textContent).toBe("chat:96:116outside::116");
+    } finally {
+      act(() => root.unmount());
+      layout.OS = "ios";
+    }
+  });
+
   it("opens a screen reading its own insets and updates its header without a render loop", () => {
     let renders = 0;
     function Screen({ title, compose }: { title: string; compose: boolean }) {
@@ -228,6 +268,120 @@ describe("persistent session frame", () => {
       act(() => root.unmount());
     }
   });
+});
+
+describe("settled Android keyboard windows", () => {
+  const open = { visible: true, bottom: 322, width: 400, height: 830, target: 42, composer: true };
+  const closed = { ...open, visible: false, bottom: 0 };
+  const show = { height: 322, progress: 1, target: 42 };
+  const hide = { height: 0, progress: 0, target: 42 };
+  const owner = { current: null };
+  const check = async (test: (tools: {
+    sample: ReturnType<typeof vi.fn>; render: (scene?: string, offset?: number) => number;
+    tick: (ms?: number) => Promise<void>; events: NonNullable<typeof layout.keyboardHandler>;
+  }) => Promise<void>, scoped = false) => {
+    vi.useFakeTimers();
+    layout.OS = "android";
+    layout.sample = vi.fn().mockResolvedValue(open);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    function Probe({ scene, offset }: { scene: string; offset: number }) {
+      const style = useKeyboardLift(offset, scoped ? owner : undefined, scene) as unknown as { transform: { translateY: number }[] };
+      return <span data-lift={style.transform[0].translateY} />;
+    }
+    const render = (scene = "one", offset = 16) => {
+      act(() => root.render(<Probe scene={scene} offset={offset} />));
+      return Number(container.querySelector("[data-lift]")!.getAttribute("data-lift"));
+    };
+    try {
+      render();
+      await test({
+        sample: layout.sample, render, events: layout.keyboardHandler!,
+        tick: async (ms = 80) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); },
+      });
+    } finally {
+      act(() => root.unmount());
+      layout.sample = undefined;
+      layout.OS = "ios";
+      vi.useRealTimers();
+    }
+  };
+  it("repairs an interrupted dismissal and rejects a late old end, without moving a legitimately visible IME", () =>
+    check(async ({ sample, render, tick, events }) => {
+      events.onStart(show);
+      events.onMove(show);
+      events.onEnd(show);
+      expect(render()).toBe(-306);
+      await tick();
+      layout.listeners.get("change")!("background");
+      events.onStart(hide);
+      await tick(500);
+      expect(render()).toBe(-306);
+      layout.listeners.get("change")!("active");
+      await tick();
+      expect(render()).toBe(-306);
+      sample.mockResolvedValue(closed);
+      events.onStart(hide);
+      events.onMove({ height: 146, progress: 0.45 });
+      expect(render()).toBeCloseTo(-138.8);
+      await tick(520);
+      expect(render()).toBe(0);
+      events.onEnd(show);
+      expect(render()).toBe(0);
+      expect(sample).toHaveBeenCalledWith("composer-input");
+    }));
+  it("ignores stale reads from an old chat, a rotating window or a blurred app", () =>
+    check(async ({ sample, render, tick, events }) => {
+      let finish!: (state: object) => void;
+      sample.mockReturnValueOnce(new Promise(done => { finish = done; })).mockResolvedValue(closed);
+      await tick();
+      render("two");
+      await tick();
+      finish(open);
+      await tick();
+      expect(render("two")).toBe(0);
+      sample.mockResolvedValue({ ...open, height: 390, bottom: 180 });
+      layout.listeners.get("geometry")!();
+      await tick();
+      expect(render("two", 4)).toBe(-176);
+      layout.listeners.get("blur")!();
+      sample.mockResolvedValue(closed);
+      events.onStart(hide);
+      await tick(450);
+      expect(render("two", 4)).toBe(-176);
+      layout.listeners.get("focus")!();
+      await tick();
+      expect(render("two", 4)).toBe(0);
+    }));
+  it("uses the current search owner and ignores a floating keyboard with zero inset", () =>
+    check(async ({ sample, render, tick }) => {
+      sample.mockResolvedValue({ ...open, composer: false, target: 7 });
+      await tick();
+      expect(render()).toBe(0);
+      sample.mockResolvedValue({ ...open, composer: false });
+      layout.listeners.get("focus")!();
+      await tick();
+      expect(render()).toBe(-306);
+      sample.mockResolvedValue({ ...open, bottom: 0 });
+      layout.listeners.get("geometry")!();
+      await tick();
+      expect(render()).toBe(0);
+    }, true));
+  it("does not let a slow sample interrupt a new animation or re-lift a covered composer", () =>
+    check(async ({ sample, render, tick, events }) => {
+      let finish!: (state: object) => void;
+      sample.mockReturnValueOnce(new Promise(done => { finish = done; }));
+      await tick();
+      events.onStart(show);
+      events.onMove({ height: 120, progress: 0.5 });
+      finish(closed);
+      await tick();
+      expect(render()).toBe(-112);
+      sample.mockResolvedValue({ ...open, composer: false });
+      events.onEnd(show);
+      await tick();
+      expect(render()).toBe(0);
+    }));
 });
 
 it("keeps the composer above the settled iOS keyboard through rotation and stale animation completions", () => {

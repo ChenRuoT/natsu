@@ -22,7 +22,7 @@ pub(super) use appearance::parse_hex;
 pub(crate) use appearance::{ACCENTS, swatch};
 pub(super) use connections::ConnectionsState;
 pub(super) use diagnostics::DiagnosticsState;
-pub(crate) use keybindings::command_shortcut;
+pub(crate) use keybindings::{command_shortcut, shortcut_label};
 pub(super) use mobile::MobileState;
 
 use super::{Section, SettingsView};

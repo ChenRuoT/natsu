@@ -70,6 +70,16 @@ impl Store {
         } else {
             0
         };
+        // A follow-up save replaces drafts in the loaded window. Include any
+        // older unsent draft so reopening a long session cannot hide or duplicate it.
+        let from = if from > 0 {
+            sql(self.conn.query_row(
+                "SELECT coalesce(min(seq),?2) FROM mono_blocks WHERE session_id=?1 AND is_user=1 AND is_draft=1 AND seq<?2",
+                params![original,from], |row| row.get::<_,i64>(0),
+            ))?
+        } else {
+            from
+        };
         let older = self.shared_read_older(original, from)?;
         windows.borrow_mut().insert(id, Window { from, older });
         Ok(Some(from))

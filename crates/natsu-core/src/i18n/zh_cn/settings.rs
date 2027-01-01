@@ -831,6 +831,12 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Can’t scan? Copy the link and open it on your phone. Each code works once.", "无法扫描？请复制链接并在手机上打开。每个配对码仅可使用一次。"),
     ("Pair a phone", "配对手机"),
     ("Language", "语言"),
+    ("Window titles", "窗口标题"),
+    ("System window title", "系统窗口标题"),
+    ("Full title", "完整"),
+    ("Project only", "仅项目"),
+    ("Window type only", "仅窗口类型"),
+    ("Full titles can show session and Mono names in the window switcher. Window type only also hides project names.", "完整标题会在窗口切换器中显示会话和 Mono 名称。选择“仅窗口类型”还会隐藏项目名。"),
     ("Interface language", "界面语言"),
     ("Applies immediately. Screens that are not translated yet stay in English.", "切换后立即生效。尚未翻译的页面会保持英文。"),
     // Interface font (Settings > Appearance and first-launch setup)

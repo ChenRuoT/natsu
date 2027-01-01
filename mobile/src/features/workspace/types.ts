@@ -33,6 +33,8 @@ export type Project = {
   additions: number;
   deletions: number;
   busy?: boolean;
+  /** All visible project sessions with an unread reply. Absent on legacy peers. */
+  unreadSessions?: number;
   defaultHarness?: Harness;
   defaultModel?: string;
   /** The default model as the desktop names it. */
@@ -110,6 +112,7 @@ export type Mono = {
   projectIds: string[];
   unread: number;
   status: MascotStatus;
+  waiting?: "approval" | "question";
   /** Latest line in the mono's conversation, for its drawer row. */
   lastMessage: string;
   lastActiveAt: number;
@@ -129,6 +132,13 @@ export type MonoSubsessions = {
 // The desktop's RuntimeMode (src/features/sessions/model/session.ts).
 export type RuntimeMode = "supervised" | "auto-accept-edits" | "auto" | "full-access";
 
+/** Host revisions advance per session. GPUI sends a matching wall clock
+ * from its summary instead. Peers before the compact read support send neither. */
+export type ConversationProgress = { revision?: number; updatedAt?: number };
+
+/** Optional current behavior for a message submitted while this turn runs. */
+export type FollowUp = "wait" | "queue" | "steer" | "switch";
+
 export type SessionSummary = {
   id: string;
   projectId: string;
@@ -144,6 +154,9 @@ export type SessionSummary = {
   /** Its permission mode, as the desktop's access picker sets it. */
   runtimeMode?: RuntimeMode;
   updatedAt: number;
+  revision?: number;
+  /** The owning computer confirms a read of this exact settled reply. */
+  unreadReplyId?: string | null;
   busy?: boolean;
   /** What it waits on the user for; absent from an older desktop. */
   waiting?: "approval" | "question";
@@ -198,9 +211,17 @@ export type Message = {
 // transcript the desktop has already grouped and folded as AgentTranscript does.
 export type WorkKind = "research" | "edit" | "run" | "agent" | "other" | "think" | "note";
 
-export type WorkStep = { id: string; label: string; failed?: boolean };
+export type ToolIssue = "failed" | "cancelled" | "rejected";
+export type WorkStep = { id: string; label: string; failed?: boolean; issue?: ToolIssue };
 
-export type WorkPhase = { id: string; kind: WorkKind; title: string; steps: WorkStep[] };
+export type WorkPhase = {
+  id: string;
+  kind: WorkKind;
+  title: string;
+  steps: WorkStep[];
+  issues?: ToolIssue[];
+  omittedSteps?: number;
+};
 
 /** What an opened fold holds, in order: the agent's notes between its work. */
 export type FoldEntry =
@@ -218,7 +239,7 @@ export type TurnItem =
       attachments?: number;
       compact?: boolean;
     }
-  | { type: "text"; id: string; text: string; streaming?: boolean }
+  | { type: "text"; id: string; text: string; streaming?: boolean; replyId?: string }
   | {
       type: "header";
       id: string;
