@@ -51,7 +51,7 @@ pub fn output(
     capture_output(binary, args, cwd, timeout).map(|(stdout, _)| stdout)
 }
 
-fn capture_output(
+pub(crate) fn capture_output(
     binary: &Path,
     args: &[String],
     cwd: &Path,
@@ -131,6 +131,17 @@ pub(crate) fn require_antigravity_acp(binary: &Path, cwd: &Path) -> Result<(), S
 }
 
 pub fn inspect(kind: Kind, path: Option<&str>) -> Result<Inspection, String> {
+    if kind == Kind::Dsh {
+        crate::provider::dsh::clear_versions();
+        let path = match path {
+            Some(p) if !p.trim().is_empty() => PathBuf::from(p),
+            Some(_) => crate::provider::resolve_auto_detailed(kind)
+                .map_err(|e| e.unwrap_or_else(|| kind.unavailable_hint()))?,
+            None => crate::provider::resolve_for_launch(kind)?,
+        };
+        let version = crate::provider::dsh::require_version(&path)?;
+        return Ok(Inspection { path, version });
+    }
     let path = match path.filter(|s| !s.trim().is_empty()) {
         Some(p) => {
             let p = PathBuf::from(p);
@@ -230,6 +241,62 @@ mod tests {
         assert!(inspect(Kind::Codex, path.to_str())
             .unwrap_err()
             .contains("invalid version"));
+
+        std::fs::write(&path, "#!/bin/sh\nprintf '0.1.0-rc.6\\n'\n").unwrap();
+        let dsh_old = inspect(Kind::Dsh, path.to_str()).unwrap_err();
+        assert!(dsh_old.contains("0.1.0-rc.6"), "{dsh_old}");
+        assert!(dsh_old.contains("0.2.1"), "{dsh_old}");
+        assert!(
+            dsh_old.contains("npm install -g @deepseek-ai/dsh@latest"),
+            "{dsh_old}"
+        );
+        let prelaunch_err = crate::provider::dsh::require_version(&path).unwrap_err();
+        assert!(prelaunch_err.contains("0.1.0-rc.6"), "{prelaunch_err}");
+        assert!(prelaunch_err.contains("0.2.1"), "{prelaunch_err}");
+
+        std::fs::write(&path, "#!/bin/sh\nprintf '0.2.1\\n'\n").unwrap();
+        assert_eq!(inspect(Kind::Dsh, path.to_str()).unwrap().version, "0.2.1");
+        assert!(crate::provider::dsh::require_version(&path).is_ok());
+    }
+
+    #[test]
+    fn dsh_manual_path_never_falls_back() {
+        let _reset = PathReset::new();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chosen dsh.cmd");
+        let chosen = path.to_str().unwrap();
+        initialize(&HashMap::from([("dsh".into(), chosen.into())]));
+        let check = || {
+            assert!(crate::provider::resolve(Kind::Dsh).is_none());
+            for error in [
+                inspect(Kind::Dsh, Some(chosen)).unwrap_err(),
+                inspect(Kind::Dsh, None).unwrap_err(),
+                crate::provider::resolve_for_launch(Kind::Dsh).unwrap_err(),
+                crate::provider::catalog_for(Kind::Dsh, Default::default()).unwrap_err(),
+            ] {
+                assert!(error.contains(chosen) && error.contains("0.2.1"), "{error}");
+            }
+        };
+        check();
+        for (output, status) in [("0.1.0", 0), ("Node.js v22.0.0", 0), ("", 0), ("0.3.0", 1)] {
+            #[cfg(windows)]
+            std::fs::write(
+                &path,
+                format!("@echo off\r\necho({output}\r\nexit /b {status}\r\n"),
+            )
+            .unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::write(
+                    &path,
+                    format!("#!/bin/sh\necho '{output}'\nexit {status}\n"),
+                )
+                .unwrap();
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            check();
+        }
     }
 
     #[test]
