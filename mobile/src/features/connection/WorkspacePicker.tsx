@@ -24,6 +24,7 @@ import { useT } from "@/i18n/i18n";
 import { GradualBlur } from "@/ui/GradualBlur";
 import { Icon } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { monoStatusLabelKey } from "@/ui/StatusIndicator";
 import { pillLayout } from "@/ui/pills";
 import { withAlpha, radii, themedStyles, useColors } from "@/ui/theme";
@@ -188,7 +189,11 @@ export function WorkspacePicker({
               {t("workspace.workspacePicker.empty")}
             </Text>
           ) : (
-            <ActivityIndicator color={colors.content} style={styles.loading} />
+            <LoadingIndicator
+              color={colors.content}
+              style={styles.loading}
+              label={t("common.loadingWorkspace")}
+            />
           )
         ) : null}
       </ScrollView>
@@ -203,11 +208,12 @@ export function WorkspacePicker({
         onLayout={(event) => setFooter(event.nativeEvent.layout.height + FADE)}
       >
         {error || connection.error ? (
-          <Text style={styles.error} accessibilityLiveRegion="polite">{error || connection.error}</Text>
+          <StatusMessage style={styles.error}>{error || connection.error}</StatusMessage>
         ) : null}
         <LiquidView
           onPress={() => void save()}
           disabled={disabled}
+          busy={saving}
           accessibilityLabel={action}
           tintColor={colors.inverseSurface}
           style={{ opacity: disabled ? 0.5 : 1 }}

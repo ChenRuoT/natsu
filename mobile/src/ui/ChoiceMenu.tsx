@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useT } from "@/i18n/i18n";
+import { useLocale, useT } from "@/i18n/i18n";
 
 import { Icon, type IconName } from "./Icon";
 import { themedStyles, useColors } from "./theme";
@@ -53,6 +53,7 @@ export function ChoiceMenu({
   const [open, setOpen] = useState(false);
   const styles = useStyles();
   const insets = useSafeAreaInsets();
+  const locale = useLocale();
   const t = useT();
   const groups = sections.filter((group) => group.length > 0);
   return (
@@ -74,7 +75,7 @@ export function ChoiceMenu({
         statusBarTranslucent
         onRequestClose={() => setOpen(false)}
       >
-        <View style={styles.overlay}>
+        <View style={styles.overlay} accessibilityLanguage={locale}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("app.choiceMenu.closeMenu")}

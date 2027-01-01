@@ -2,7 +2,6 @@ import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
 import { Fragment } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
@@ -22,6 +21,7 @@ import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
 import { pillStyles } from "@/ui/pills";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors } from "@/ui/theme";
 
 // Providers, after the desktop's: which provider new sessions from this phone
@@ -101,7 +101,11 @@ export default function ProvidersScreen() {
         })}
         {!project ? <Text style={styles.note}>{t("app.settingsProviders.noProject")}</Text>
         : !catalog && !error ? (
-          <ActivityIndicator style={styles.loading} color={colors.muted} />
+          <LoadingIndicator
+            style={styles.loading}
+            color={colors.muted}
+            label={t("common.loadingProviders")}
+          />
         ) : null}
       </View>
 
@@ -125,7 +129,7 @@ export default function ProvidersScreen() {
         </Pressable>
       ) : null}
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <StatusMessage style={styles.error}>{error}</StatusMessage> : null}
     </SettingsPage>
   );
 }
