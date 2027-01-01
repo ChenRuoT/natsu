@@ -12,6 +12,12 @@ import {
 } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import {
+  FilePathsCache,
+  type FilePathsLoadResult,
+  resolveGitIndexPath,
+  statGitIndex,
+} from "./file-paths-cache";
 import type {
   ProjectSearchMatch,
   ProjectSearchResult,
@@ -135,6 +141,8 @@ export async function listHostFiles(
   const dir = await existingPath(root, input, true);
   if (!(await stat(dir)).isDirectory())
     throw new Error("Path is not a directory");
+  // Existing desktop and phone clients re-list the root on tree refresh.
+  if (relative(root, dir) === "") invalidateHostFilePaths(root);
   const entries = await readdir(dir, { withFileTypes: true });
   if (entries.length > 5000)
     throw new Error("Directory has too many entries to display");
@@ -182,8 +190,10 @@ export async function listHostFiles(
 /** Upper bound on paths sent for Go to File, as for a local project. */
 const MAX_INDEXED_FILES = 20_000;
 
-/** Every file in the worktree, honoring .gitignore when it is a repository. */
-async function hostFilePaths(root: string): Promise<string[]> {
+/** Enumerate every file in the worktree, honoring .gitignore when it is a repository. */
+async function enumerateHostFilePaths(
+  root: string,
+): Promise<FilePathsLoadResult> {
   let paths: string[];
   let repository = false;
   try {
@@ -199,6 +209,10 @@ async function hostFilePaths(root: string): Promise<string[]> {
       throw error;
   }
   if (repository) {
+    const gitIndexPath = await resolveGitIndexPath(root);
+    const gitIndexStamp = gitIndexPath
+      ? await statGitIndex(gitIndexPath).catch(() => null)
+      : null;
     paths = (
       await git(
         root,
@@ -208,40 +222,58 @@ async function hostFilePaths(root: string): Promise<string[]> {
     )
       .split("\0")
       .filter(Boolean);
-  } else {
-    paths = [];
-    const pending = [""];
-    while (pending.length && paths.length < 5000) {
-      const dir = pending.pop()!;
-      const entries = await readdir(resolve(root, dir), {
-        withFileTypes: true,
-      }).catch(() => []);
-      for (const entry of entries) {
-        if (entry.name === ".git" || entry.name === "node_modules") continue;
-        const path = dir ? `${dir}/${entry.name}` : entry.name;
-        if (entry.isDirectory()) pending.push(path);
-        else if (entry.isFile()) paths.push(path);
-      }
+    return { paths, gitIndexPath, gitIndexStamp };
+  }
+  paths = [];
+  const pending = [""];
+  while (pending.length && paths.length < 5000) {
+    const dir = pending.pop()!;
+    const entries = await readdir(resolve(root, dir), {
+      withFileTypes: true,
+    }).catch(() => []);
+    for (const entry of entries) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      const path = dir ? `${dir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) pending.push(path);
+      else if (entry.isFile()) paths.push(path);
     }
   }
-  return paths;
+  return { paths, gitIndexPath: null, gitIndexStamp: null };
+}
+
+const hostFilePathsCache = new FilePathsCache({
+  // Host receives tool and directory refresh signals, but no continuous
+  // recursive filesystem feed. GPUI watches only its own local checkouts.
+  load: enumerateHostFilePaths,
+});
+
+/** Invalidate the cached workspace file list for a specific root or all workspaces. */
+export function invalidateHostFilePaths(root?: string): void {
+  hostFilePathsCache.invalidate(root);
 }
 
 /** Relative paths of the worktree's files, for fuzzy Go to File on the client. */
-export async function indexHostFiles(root: string): Promise<string[]> {
-  return (await hostFilePaths(root)).slice(0, MAX_INDEXED_FILES);
+export async function indexHostFiles(
+  root: string,
+  refresh = false,
+): Promise<string[]> {
+  return (await hostFilePathsCache.get(root, refresh)).slice(
+    0,
+    MAX_INDEXED_FILES,
+  );
 }
 
 /** Bounded filename search for the remote Explorer. */
 export async function searchHostFiles(
   root: string,
   input: unknown,
+  refresh = false,
 ): Promise<HostFileEntry[]> {
   if (typeof input !== "string" || input.length > 200)
     throw new Error("Invalid search");
   const query = input.trim().toLocaleLowerCase();
   if (!query) return [];
-  return (await hostFilePaths(root))
+  return (await hostFilePathsCache.get(root, refresh))
     .filter((path) => path.toLocaleLowerCase().includes(query))
     .slice(0, 200)
     .map((path) => ({
@@ -481,6 +513,7 @@ export async function writeHostFile(
   if (current !== expected)
     throw new Error("File changed on the host; reload before saving");
   await writeFile(path, content, "utf8");
+  invalidateHostFilePaths(root);
 }
 
 /** Create a new file or folder under an existing workspace directory. */
@@ -537,6 +570,7 @@ export async function createHostPath(
     const file = await open(path, "wx");
     await file.close();
   }
+  invalidateHostFilePaths(root);
   return relative(root, path).split(sep).join("/");
 }
 
@@ -1487,6 +1521,7 @@ export async function hostGitAction(
         hash,
         path,
       ]);
+      invalidateHostFilePaths(root);
       return;
     }
     case "stage":
@@ -1503,13 +1538,16 @@ export async function hostGitAction(
           : ["--literal-pathspecs", "restore", "--staged"],
         paths,
       );
+      invalidateHostFilePaths(root);
       return;
     }
     case "stageAll":
       await git(root, ["add", "-A", "--", "."]);
+      invalidateHostFilePaths(root);
       return;
     case "unstageAll":
       await git(root, ["reset", "-q", "--", "."]);
+      invalidateHostFilePaths(root);
       return;
     case "discard": {
       const path = relative(root, workspacePath(root, input))
@@ -1519,6 +1557,7 @@ export async function hostGitAction(
       if (!file || !file.unstaged)
         throw new Error("File has no changes to discard");
       await discard(file);
+      invalidateHostFilePaths(root);
       return;
     }
     case "discardAll": {
@@ -1556,6 +1595,7 @@ export async function hostGitAction(
             )
           : Promise.resolve(),
       ]);
+      invalidateHostFilePaths(root);
       return;
     }
     case "commit": {
@@ -1566,6 +1606,7 @@ export async function hostGitAction(
       )
         throw new Error("Enter a commit message");
       await git(root, ["commit", "-m", message], 1024 * 1024, SLOW_GIT_MS);
+      invalidateHostFilePaths(root);
       return;
     }
     case "push":
@@ -1574,6 +1615,7 @@ export async function hostGitAction(
     case "sync":
       if (await hostGitUpstream(root)) {
         await git(root, ["pull", "--no-edit", "--ff"], undefined, SLOW_GIT_MS);
+        invalidateHostFilePaths(root);
         await git(root, ["push"], undefined, SLOW_GIT_MS);
       } else
         await git(
