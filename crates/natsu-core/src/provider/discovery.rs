@@ -37,13 +37,19 @@ fn identity_cache() -> &'static Mutex<IdentityCache> {
     static CACHE: OnceLock<Mutex<IdentityCache>> = OnceLock::new();
     CACHE.get_or_init(Default::default)
 }
-/// `--help` identity checks spawned by this process.
+/// CLI identity and version probes spawned by this process.
+pub(super) fn count_probe() {
+    SUBPROCESSES.fetch_add(1, Ordering::Relaxed);
+}
 pub(super) fn identity_subprocesses() -> u64 {
     SUBPROCESSES.load(Ordering::Relaxed)
 }
 /// Forgets rejected and timed-out binaries for one kind (or all), so they are
 /// checked again.
 pub(super) fn clear_negative_cache(kind: Option<Kind>) {
+    if kind.is_none() || kind == Some(Kind::Dsh) {
+        super::dsh::clear_versions();
+    }
     identity_cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -139,7 +145,7 @@ pub(super) fn matches(kind: Kind, path: &Path) -> bool {
         remember_identity(kind, path, modified, Verdict::Valid);
         return true;
     }
-    SUBPROCESSES.fetch_add(1, Ordering::Relaxed);
+    count_probe();
     let mut command = Command::new(path);
     command
         .arg("--help")

@@ -3,7 +3,10 @@
 mod accounts;
 pub(super) mod blocks;
 mod edit;
+#[cfg(test)]
+mod history_cost;
 mod index;
+mod search_index;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -64,6 +67,8 @@ pub(super) struct Shared {
     read_only: bool,
     /// The WAL size last reported while it keeps growing, in bytes.
     wal_reported: Cell<u64>,
+    /// Background non-blocking backfill for `session_search_text` / `session_search_fts`.
+    search_backfill: Option<search_index::SearchBackfillHandle>,
 }
 
 impl Shared {
@@ -607,6 +612,11 @@ impl Store {
             super::teams::ensure_shared_schema(&conn, &columns)?;
             super::terminal_control::init(&conn)?;
         }
+        let search_backfill = (!read_only
+            && !memory
+            && has_table(&conn, "session_search_text")?
+            && has_table(&conn, "session_search_fts")?)
+        .then(|| search_index::SearchBackfillHandle::spawn(path.to_path_buf()));
         let (extras, extras_db) = settings::open(path, read_only)?;
         let store = Self {
             conn,
@@ -634,6 +644,7 @@ impl Store {
                 }),
                 read_only,
                 wal_reported: Cell::new(0),
+                search_backfill,
             }),
         };
         // Register only identities here. No blocks_json is read at startup.
@@ -803,6 +814,12 @@ impl Store {
             &format!("UPDATE sessions SET {updates} WHERE id=?1"),
             rusqlite::params_from_iter(values),
         ))?;
+        if fields
+            .iter()
+            .any(|(name, value)| *name == "archived" && value == false)
+        {
+            self.schedule_search();
+        }
         Ok(())
     }
     pub(crate) fn shared_extra_setting(&self, key: &str) -> Option<String> {
@@ -1397,7 +1414,7 @@ impl Store {
         self.shared_writable()?;
         let shared = self.shared.as_ref().unwrap();
         let cache = ChatCacheRollback::new(shared);
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         let mut blocks = self.shared_blocks(id)?;
         if !self.shared_revision_matches(id, &blocks) {
             return Err("This conversation changed in another window. Reopen it before saving; its data was preserved.".into());
@@ -1881,7 +1898,9 @@ impl Store {
                 ("has_user_message", json!(has_user)),
                 ("is_draft", json!(draft)),
             ],
-        )
+        )?;
+        self.schedule_search();
+        Ok(())
     }
     fn shared_indexed_user_flags(&self, original: &str) -> Result<(bool, bool), String> {
         // Blocks before the window count too, and were never read.
@@ -2007,7 +2026,22 @@ impl Store {
             after_handoff = block["role"] == "handoff";
             seqs.push(seq);
         }
+        if self.shared.as_ref().unwrap().search_backfill.is_some() {
+            sql(self.conn.execute("UPDATE session_search_text SET updated_at=NULL WHERE session_id=?1 AND updated_at IS NOT NULL",[original]))?;
+            self.schedule_search();
+        }
         Ok(seqs)
+    }
+    fn schedule_search(&self) {
+        if let Some(worker) = &self.shared.as_ref().unwrap().search_backfill {
+            worker.request();
+        }
+    }
+    pub(super) fn shared_immediate_tx(&self) -> Result<rusqlite::Transaction<'_>, String> {
+        sql(rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        ))
     }
     pub(super) fn shared_write_rows(
         &self,
@@ -2017,7 +2051,7 @@ impl Store {
         message_id: Option<&str>,
     ) -> Result<(), String> {
         self.shared_writable()?;
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         let before_changes = self.conn.total_changes();
         self.insert_new_chat(id)?;
         let original = self.persisted_session_id(id)?;
@@ -2545,8 +2579,9 @@ impl Store {
         let original = self.persisted_session_id(id)?;
         let shared = self.shared.as_ref().unwrap();
         let cache = ChatCacheRollback::new(shared);
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         for (table, column) in [
+            ("session_search_text", "session_id"),
             ("session_reminders", "session_id"),
             ("mono_blocks", "session_id"),
             ("mono_turns", "session_id"),
@@ -2938,6 +2973,12 @@ impl Store {
         query: &str,
         has_mono_blocks: bool,
     ) -> Result<SearchCandidates, String> {
+        if has_table(&self.conn, "session_search_budget")?
+            && has_table(&self.conn, "session_search_text")?
+            && has_table(&self.conn, "session_search_fts")?
+        {
+            return self.shared_search_candidates_indexed(query, has_mono_blocks);
+        }
         let Some(token) = search_prefilter_token(query) else {
             let mut indexed = HashSet::new();
             if has_mono_blocks {
@@ -3177,7 +3218,7 @@ impl Store {
         }
         let shared = self.shared.as_ref().unwrap();
         let cache = ChatCacheRollback::new(shared);
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         self.insert_new_chat(id)?;
         let fields = self.shared_field("queued_messages_json", "'[]'");
         let raw: String = sql(self.conn.query_row(

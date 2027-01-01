@@ -377,6 +377,7 @@ pub(crate) struct DiffView {
     selection: Option<LineSelection>,
     selection_drag: bool,
     last_clicked_row: Option<(usize, usize, usize)>,
+    comments_enabled: bool,
     comment: Option<Comment>,
     find: Option<find::State>,
     /// Whose comments `queued` are, and for which diff.
@@ -397,6 +398,12 @@ impl Focusable for DiffView {
 }
 
 impl DiffView {
+    pub(crate) fn preview(cx: &mut Context<Self>) -> Self {
+        let mut view = Self::new(cx);
+        view.comments_enabled = false;
+        view
+    }
+
     pub(crate) fn new(cx: &mut Context<Self>) -> Self {
         let list = ListState::new(0, ListAlignment::Top, px(600.));
         let weak = cx.weak_entity();
@@ -441,6 +448,7 @@ impl DiffView {
             selection: None,
             selection_drag: false,
             last_clicked_row: None,
+            comments_enabled: true,
             comment: None,
             find: None,
             draft_key: None,
@@ -1749,7 +1757,7 @@ impl DiffView {
                 } else {
                     None
                 };
-                let hovered = self.hovered == Some(ix);
+                let hovered = self.comments_enabled && self.hovered == Some(ix);
                 let selected = self.selection.is_some_and(|s| s.contains(ix));
                 let row_annotations: Vec<(u64, bool)> = self
                     .queued
@@ -1838,23 +1846,24 @@ impl DiffView {
                                     .w(px(number_width * 2.))
                                     .flex_shrink_0()
                                     .flex()
-                                    .cursor(gpui::CursorStyle::PointingHand)
                                     .child(numbers(l.old_number, hovered))
                                     .child(numbers(l.new_number, false))
-                                    .on_mouse_down(
-                                        MouseButton::Left,
-                                        cx.listener(
-                                            move |this, event: &MouseDownEvent, window, cx| {
-                                                cx.stop_propagation();
-                                                this.start_line_selection(
-                                                    ix,
-                                                    event.modifiers.shift,
-                                                    window,
-                                                    cx,
-                                                );
-                                            },
-                                        ),
-                                    ),
+                                    .when(self.comments_enabled, |d| {
+                                        d.cursor_pointer().on_mouse_down(
+                                            MouseButton::Left,
+                                            cx.listener(
+                                                move |this, event: &MouseDownEvent, window, cx| {
+                                                    cx.stop_propagation();
+                                                    this.start_line_selection(
+                                                        ix,
+                                                        event.modifiers.shift,
+                                                        window,
+                                                        cx,
+                                                    );
+                                                },
+                                            ),
+                                        )
+                                    }),
                             )
                             .child(
                                 div()
