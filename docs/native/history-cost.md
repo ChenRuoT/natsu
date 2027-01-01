@@ -45,14 +45,18 @@ These are individual runs on a shared machine. Do not use them as CI thresholds.
 | Main + WAL sampled peak | 65626112 | 205475448 | 75583880 |
 | Peak WAL | 0 | 7325392 | 4865752 |
 | WAL at completion before checkpoint | 0 | 3650352 | 922912 |
-| Open and fill seconds | 0.010 | 24.50 | 23.47 |
-| Rare ASCII median ms | 173.16 | 10.71 | 9.75 |
-| 数据库迁移方案 | 479.71 | 8.85 | 8.36 |
-| 漢字 | 447.10 | 122.73 | 7.74 |
-| 桜 | 574.07 | 118.45 | 7.97 |
-| 工作区 (400 hit limit) | 67.44 | 144.46 | 57.97 |
-| 150 saves ms | 659.68 | 1945.35 | 736.12 |
+| Open and fill seconds | 0.010 | 24.50 | 24.58 |
+| Rare ASCII median ms | 173.16 | 10.71 | 9.18 |
+| 数据库迁移方案 | 479.71 | 8.85 | 8.04 |
+| 漢字 | 447.10 | 122.73 | 7.07 |
+| 桜 | 574.07 | 118.45 | 6.75 |
+| 工作区 (400 hit limit) | 67.44 | 144.46 | 56.75 |
+| 150 saves ms | 659.68 | 1945.35 | 541.72 |
 | Total burst WAL bytes | 15701416 | 58141536 | 15709656 |
+
+The final run includes a two-second startup delay and disabled incremental compilation.
+The earlier 250 ms delay run took 23.47 seconds to fill and 736.12 ms for
+150 saves, with the same file and WAL sizes. Timing varies with machine load.
 
 The revised ordinary indexes total 319488 bytes including existing indexes.
 After forced checkpoint WAL was zero. With 100 forced replacements of a

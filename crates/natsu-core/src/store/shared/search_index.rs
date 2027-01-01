@@ -24,7 +24,7 @@ const BACKFILL_TX_BYTE_BUDGET: usize = 256 * 1024;
 
 /// Initial delay before background backfill starts so startup I/O stays
 /// uncontended.
-const BACKFILL_START_DELAY: Duration = Duration::from_millis(250);
+const BACKFILL_START_DELAY: Duration = Duration::from_secs(2);
 
 /// Pause between background backfill batches.
 const BACKFILL_BATCH_PAUSE: Duration = Duration::from_millis(25);
@@ -158,7 +158,7 @@ impl SearchBackfillHandle {
     }
     pub(super) fn request(&self) {
         self.schedule(
-            Duration::from_millis(BACKFILL_ACTIVE_GRACE_MS as u64) + BACKFILL_START_DELAY,
+            Duration::from_millis(BACKFILL_ACTIVE_GRACE_MS as u64) + Duration::from_millis(250),
         );
     }
     fn schedule(&self, delay: Duration) {
@@ -352,7 +352,7 @@ fn live_bytes(conn: &Connection) -> rusqlite::Result<i64> {
 }
 fn budget_available(conn: &Connection) -> rusqlite::Result<bool> {
     let used: i64 = conn.query_row(
-        "SELECT used_bytes FROM session_search_budget WHERE id=1",
+        "SELECT coalesce(max(used_bytes),0) FROM session_search_budget",
         [],
         |r| r.get(0),
     )?;
@@ -455,6 +455,11 @@ fn run_backfill_worker(path: &Path, stop: &Gate) {
                     None,
                 ));
             }
+            // Even INSERT OR IGNORE would require a writer on every database open.
+            conn.execute(
+                "INSERT OR IGNORE INTO session_search_budget VALUES(1,0)",
+                [],
+            )?;
             let before = live_bytes(&conn)?;
             for (id, stamp, projection) in &prepared {
                 projection.save(&conn, id, *stamp)?;

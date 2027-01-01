@@ -27,7 +27,6 @@ CREATE TABLE IF NOT EXISTS checkout_ownership (
 
 const SEARCH_TABLES: &str = "CREATE TABLE IF NOT EXISTS session_search_budget (
     id INTEGER PRIMARY KEY CHECK(id=1), used_bytes INTEGER NOT NULL);
-INSERT OR IGNORE INTO session_search_budget VALUES(1,0);
 CREATE TABLE IF NOT EXISTS session_search_text (
     id INTEGER PRIMARY KEY,
     session_id TEXT UNIQUE NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
