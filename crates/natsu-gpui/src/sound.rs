@@ -5,6 +5,7 @@ pub(crate) enum Cue {
     Finished,
     Input,
     LinkedActivity,
+    Reminder,
 }
 
 #[cfg(test)]
@@ -79,6 +80,7 @@ fn cue_file(cue: Cue) -> Option<std::path::PathBuf> {
         Cue::Finished => "finished.wav",
         Cue::Input => "input.wav",
         Cue::LinkedActivity => "linked-activity.wav",
+        Cue::Reminder => "reminder.wav",
     });
     if !path.exists() {
         std::fs::write(&path, wave(cue)).ok()?;
@@ -122,6 +124,16 @@ fn wave(cue: Cue) -> Vec<u8> {
             0.16,
             0.28,
             0.18,
+        ),
+        Cue::Reminder => (
+            0.48,
+            &[
+                (783.99, 783.99, 0., 0.008, 0.22, 0.08),
+                (1046.5, 1046.5, 0.14, 0.008, 0.28, 0.075),
+            ],
+            0.14,
+            0.24,
+            0.16,
         ),
     };
     let rate = 48000;
@@ -177,7 +189,12 @@ fn wave(cue: Cue) -> Vec<u8> {
 mod tests {
     #[test]
     fn cues_are_bounded_pcm() {
-        for cue in [super::Cue::Finished, super::Cue::Input] {
+        for cue in [
+            super::Cue::Finished,
+            super::Cue::Input,
+            super::Cue::LinkedActivity,
+            super::Cue::Reminder,
+        ] {
             let wav = super::wave(cue);
             assert_eq!(&wav[..4], b"RIFF");
             assert_eq!(&wav[8..12], b"WAVE");
