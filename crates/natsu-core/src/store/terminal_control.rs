@@ -89,25 +89,34 @@ impl Binding {
         let mut rows = Vec::new();
         for line in delta.lines() {
             let v: serde_json::Value = serde_json::from_str(line).map_err(|_| unavailable)?;
-            let message = if self.kind == Kind::Codex {
+            if self.kind == Kind::Codex {
+                // The rollout also writes response_item messages for model
+                // context, including environment blocks marked as user input.
+                // Only event_msg represents what was shown in the TUI.
                 if v["type"] == "session_meta" || v["payload"]["type"] == "thread_rolled_back" {
                     return Err(unavailable.into());
                 }
-                if v["type"] != "response_item" || v["payload"]["type"] != "message" {
+                if v["type"] != "event_msg" {
                     continue;
                 }
-                &v["payload"]
-            } else {
-                if v["type"] != "user" && v["type"] != "assistant" {
-                    continue;
-                }
-                if v["sessionId"] != self.id || v["isSidechain"] == true {
-                    return Err(unavailable.into());
-                }
-                &v["message"]
-            };
-            let Some(role @ ("user" | "assistant")) = message["role"].as_str() else {
+                let role = match v["payload"]["type"].as_str() {
+                    Some("user_message") => "user",
+                    Some("agent_message") => "assistant",
+                    _ => continue,
+                };
+                let text = v["payload"]["message"].as_str().ok_or(unavailable)?;
+                rows.push(format!("{role} · {text}"));
                 continue;
+            }
+            if (v["type"] != "user" && v["type"] != "assistant") || v["isMeta"] == true {
+                continue;
+            }
+            if v["sessionId"] != self.id || v["isSidechain"] == true {
+                return Err(unavailable.into());
+            }
+            let message = &v["message"];
+            let Some(role @ ("user" | "assistant")) = message["role"].as_str() else {
+                return Err(unavailable.into());
             };
             let content = &message["content"];
             let text = if let Some(text) = content.as_str() {
@@ -130,6 +139,11 @@ impl Binding {
             if !text.is_empty() {
                 rows.push(format!("{role} · {text}"));
             }
+        }
+        if rows.is_empty() && !delta.is_empty() {
+            return Err(
+                "No displayable terminal messages found. Review the CLI transcript.".into(),
+            );
         }
         Ok(rows.join("\n\n"))
     }
@@ -443,9 +457,16 @@ mod tests {
             let record = if kind == Kind::Claude {
                 serde_json::json!({"sessionId":"test-id","type":"assistant","message":message})
             } else {
-                serde_json::json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"only new text"}]}})
+                serde_json::json!({"type":"event_msg","payload":{"type":"agent_message","message":"only new text"}})
             };
-            std::fs::write(&log, format!("{line}\n{record}\n")).unwrap();
+            let context = if kind == Kind::Codex {
+                let injected = serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"environment"}]}});
+                let duplicate = serde_json::json!({"type":"response_item","payload":message});
+                format!("{injected}\n{duplicate}\n")
+            } else {
+                String::new()
+            };
+            std::fs::write(&log, format!("{line}\n{context}{record}\n")).unwrap();
             assert_eq!(
                 link.preview(&checkpoint).unwrap(),
                 "assistant · only new text"

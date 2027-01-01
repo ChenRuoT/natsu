@@ -2826,7 +2826,7 @@ mod tests {
         db.claim_terminal(&session, &link.checkpoint().unwrap())
             .unwrap();
         let mut env = launch.env;
-        env.insert("TEST_MESSAGE".into(),serde_json::json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"mock reply"}]}}).to_string());
+        env.insert("TEST_MESSAGE".into(),serde_json::json!({"type":"event_msg","payload":{"type":"agent_message","message":"mock reply"}}).to_string());
         // Simulated CLI writes only inside the isolated account and exits
         // nonzero after persisting its response.
         let (program, args) = if cfg!(windows) {
