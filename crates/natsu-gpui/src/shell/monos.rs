@@ -119,6 +119,7 @@ impl Shell {
                     }
                     this.sidebar_hidden_sessions.insert(summary.id);
                     this.session_summaries.insert(summary.id, summary);
+                    this.mark_settings_context_dirty();
                 }
                 if let Some(monos) = &this.monos {
                     monos.update(cx, |_, cx| cx.notify());

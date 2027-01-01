@@ -75,14 +75,19 @@ impl Shell {
         let filters = &mut self.workspace.session_filters;
         match action {
             "archived" => {
-                self.workspace.preferences.show_archived = !self.workspace.preferences.show_archived
+                self.workspace.preferences.show_archived =
+                    !self.workspace.preferences.show_archived;
+                self.mark_settings_prefs_dirty();
             }
             "working" => filters.status.working = !filters.status.working,
             "approval" => filters.status.needs_approval = !filters.status.needs_approval,
             "done" => filters.status.done = !filters.status.done,
             "clear" => {
                 *filters = Default::default();
-                self.workspace.preferences.show_archived = false;
+                if self.workspace.preferences.show_archived {
+                    self.workspace.preferences.show_archived = false;
+                    self.mark_settings_prefs_dirty();
+                }
             }
             _ => {
                 if let Some(provider) = action.strip_prefix("provider:") {

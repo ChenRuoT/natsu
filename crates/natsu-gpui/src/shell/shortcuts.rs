@@ -282,6 +282,7 @@ impl Shell {
             cx.listener(|this, _: &crate::file_editor::ToggleAutosave, _, cx| {
                 this.workspace.preferences.autosave = !this.workspace.preferences.autosave;
                 this.apply_preferences(cx);
+                this.mark_settings_prefs_dirty();
                 this.persist(cx);
                 cx.notify();
             }),
