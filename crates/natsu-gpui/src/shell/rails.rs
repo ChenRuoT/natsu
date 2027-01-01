@@ -411,10 +411,10 @@ impl Shell {
             model
         };
         let fork_badge = self.fork_origins.get(&id).map(|_| {
-            if self
-                .session_summaries
-                .get(&id)
-                .and_then(|s| s.provider_id.as_deref())
+            if session
+                .summary
+                .provider_id
+                .as_deref()
                 .is_some_and(natsu_core::provider::pending_fork)
             {
                 tr("Fork · Pending")
