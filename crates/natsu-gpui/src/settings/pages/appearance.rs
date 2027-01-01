@@ -206,8 +206,18 @@ impl SettingsView {
                 |this, v, cx| this.update(cx, |p| p.language = v.into()),
             )],
         )];
+        let titles = self.row(
+            Some("window-title"), true, tr("System window title"),
+            Some(tr("Full titles can show session and Mono names in the window switcher. Window type only also hides project names.").into()),
+            vec![self.segmented(
+                "window-title", tr("System window title"), &p.window_title,
+                &[("full", tr("Full title")), ("project", tr("Project only")), ("type", tr("Window type only"))],
+                cx, |this, v, cx| this.update(cx, |p| p.window_title = v.into()),
+            )],
+        );
         let mut page = vec![
             self.group(None, true, tr("Language"), None, None, language),
+            self.group(None, false, tr("Window titles"), None, None, vec![titles]),
             self.group(None, false, tr("Theme"), None, None, theme),
         ];
         let color = vec![

@@ -64,6 +64,17 @@ function link(value: unknown) {
 describe("QR invitation", () => {
   it("accepts the one-use desktop scheme and UTF-8 names", () =>
     expect(parseInvitation(link(invitation))).toEqual(invitation));
+  it.each([
+    "malformed input",
+    "natsu://pair?i=a",
+    "natsu://pair?i=_w",
+    "natsu://pair?i=" + Buffer.from("malformed test data").toString("base64url"),
+    link(null),
+    link({ ...invitation, addresses: [null] }),
+  ])("keeps invalid URLs and decoder errors out of the pairing message", (text) => {
+    expect(() => parseInvitation(text)).toThrow(/^Invalid pairing code$/);
+  });
+
   it("rejects expired codes, foreign links and invalid endpoints before pairing", () => {
     expect(() => parseInvitation(link({ ...invitation, expires: 1 }))).toThrow(
       "expired",

@@ -113,6 +113,9 @@ impl ColorPicker {
             self.hsv.s = x;
             self.hsv.v = 1. - ((position.y - bounds.top()) / bounds.size.height).clamp(0., 1.);
         }
+        self.commit_hsv(cx);
+    }
+    fn commit_hsv(&mut self, cx: &mut Context<Self>) {
         let color = self.hsv.hex();
         self.hex
             .update(cx, |field, cx| field.set_text(format!("#{color:06x}"), cx));
@@ -176,100 +179,159 @@ impl gpui::Render for ColorPicker {
                 .size_full(),
             )
             .child(
-                div()
-                    .id("mono-color-sv")
-                    .role(Role::Slider)
-                    .aria_label(tr("Saturation and brightness"))
-                    .relative()
-                    .h(px(112.))
-                    .w_full()
-                    .rounded_md()
-                    .bg(linear_gradient(
-                        90.,
-                        linear_color_stop(gpui::white(), 0.),
-                        linear_color_stop(rgb(hue), 1.),
-                    ))
-                    .child(self.sv.probe())
-                    .child(div().absolute().inset_0().rounded_md().bg(linear_gradient(
-                        180.,
-                        linear_color_stop(gpui::transparent_black(), 0.),
-                        linear_color_stop(gpui::black(), 1.),
-                    )))
-                    .child(
-                        knob()
-                            .left(gpui::relative(self.hsv.s))
-                            .top(gpui::relative(1. - self.hsv.v))
-                            .ml(px(-7.))
-                            .mt(px(-7.))
-                            .bg(rgb(color)),
+                {
+                    let sv_entity = cx.weak_entity();
+                    crate::a11y::a11y_slider(
+                        "mono-color-sv",
+                        tr("Saturation and brightness"),
+                        crate::a11y::SliderSpec {
+                            value: (self.hsv.s * 100.).round() as f64,
+                            min: 0.0,
+                            max: 100.0,
+                            step: 5.0,
+                        },
+                        move |next, _, cx| {
+                            let _ = sv_entity.update(cx, |this, cx| {
+                                this.hsv.s = (next as f32 / 100.).clamp(0., 1.);
+                                this.commit_hsv(cx);
+                            });
+                        },
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                            this.drag = Some(false);
-                            this.pick(false, event.position, cx);
-                            cx.stop_propagation();
-                        }),
-                    ),
+                }
+                .aria_value(format!(
+                    "{}%, {}%",
+                    (self.hsv.s * 100.).round(),
+                    (self.hsv.v * 100.).round()
+                ))
+                .relative()
+                .h(px(112.))
+                .w_full()
+                .rounded_md()
+                .bg(linear_gradient(
+                    90.,
+                    linear_color_stop(gpui::white(), 0.),
+                    linear_color_stop(rgb(hue), 1.),
+                ))
+                .child(self.sv.probe())
+                .child(div().absolute().inset_0().rounded_md().bg(linear_gradient(
+                    180.,
+                    linear_color_stop(gpui::transparent_black(), 0.),
+                    linear_color_stop(gpui::black(), 1.),
+                )))
+                .child(
+                    knob()
+                        .left(gpui::relative(self.hsv.s))
+                        .top(gpui::relative(1. - self.hsv.v))
+                        .ml(px(-7.))
+                        .mt(px(-7.))
+                        .bg(rgb(color)),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                        this.drag = Some(false);
+                        this.pick(false, event.position, cx);
+                        cx.stop_propagation();
+                    }),
+                )
+                .on_key_down(cx.listener(
+                    |this, event: &gpui::KeyDownEvent, _, cx| {
+                        match event.keystroke.key.as_str() {
+                            "left" => this.hsv.s = (this.hsv.s - 0.05).clamp(0., 1.),
+                            "right" => this.hsv.s = (this.hsv.s + 0.05).clamp(0., 1.),
+                            "down" => this.hsv.v = (this.hsv.v - 0.05).clamp(0., 1.),
+                            "up" => this.hsv.v = (this.hsv.v + 0.05).clamp(0., 1.),
+                            _ => return,
+                        }
+                        this.commit_hsv(cx);
+                        cx.stop_propagation();
+                    },
+                )),
             )
             .child(
-                div()
-                    .id("mono-color-hue")
-                    .role(Role::Slider)
-                    .aria_label(tr("Hue"))
-                    .relative()
-                    .mt(px(2.))
-                    .h(px(crate::theme::MIN_TARGET_SIZE))
-                    .w_full()
-                    .flex()
-                    .items_center()
-                    .child(self.hue.probe())
-                    .child(
-                        div()
-                            .w_full()
-                            .h(px(12.))
-                            .rounded_full()
-                            .overflow_hidden()
-                            .flex()
-                            .children((0..6).map(|i| {
-                                div().flex_1().h_full().bg(linear_gradient(
-                                    90.,
-                                    linear_color_stop(
-                                        rgb(Hsv {
-                                            h: i as f32 / 6.,
-                                            s: 1.,
-                                            v: 1.,
-                                        }
-                                        .hex()),
-                                        0.,
-                                    ),
-                                    linear_color_stop(
-                                        rgb(Hsv {
-                                            h: (i + 1) as f32 / 6.,
-                                            s: 1.,
-                                            v: 1.,
-                                        }
-                                        .hex()),
-                                        1.,
-                                    ),
-                                ))
-                            })),
+                {
+                    let hue_entity = cx.weak_entity();
+                    crate::a11y::a11y_slider(
+                        "mono-color-hue",
+                        tr("Hue"),
+                        crate::a11y::SliderSpec {
+                            value: (self.hsv.h * 360.).round() as f64,
+                            min: 0.0,
+                            max: 360.0,
+                            step: 5.0,
+                        },
+                        move |next, _, cx| {
+                            let _ = hue_entity.update(cx, |this, cx| {
+                                this.hsv.h = (next as f32 / 360.).clamp(0., 0.99999);
+                                this.commit_hsv(cx);
+                            });
+                        },
                     )
-                    .child(
-                        knob()
-                            .top(px(5.))
-                            .left(gpui::relative(self.hsv.h))
-                            .ml(px(-7.))
-                            .bg(rgb(hue)),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
-                            this.drag = Some(true);
-                            this.pick(true, event.position, cx);
-                            cx.stop_propagation();
-                        }),
-                    ),
+                }
+                .relative()
+                .mt(px(2.))
+                .h(px(crate::theme::MIN_TARGET_SIZE))
+                .w_full()
+                .flex()
+                .items_center()
+                .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, cx| {
+                    match event.keystroke.key.as_str() {
+                        "left" | "down" => this.hsv.h = (this.hsv.h - 5. / 360.).clamp(0., 0.99999),
+                        "right" | "up" => this.hsv.h = (this.hsv.h + 5. / 360.).clamp(0., 0.99999),
+                        "home" => this.hsv.h = 0.,
+                        "end" => this.hsv.h = 0.99999,
+                        _ => return,
+                    }
+                    this.commit_hsv(cx);
+                    cx.stop_propagation();
+                }))
+                .child(self.hue.probe())
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(12.))
+                        .rounded_full()
+                        .overflow_hidden()
+                        .flex()
+                        .children((0..6).map(|i| {
+                            div().flex_1().h_full().bg(linear_gradient(
+                                90.,
+                                linear_color_stop(
+                                    rgb(Hsv {
+                                        h: i as f32 / 6.,
+                                        s: 1.,
+                                        v: 1.,
+                                    }
+                                    .hex()),
+                                    0.,
+                                ),
+                                linear_color_stop(
+                                    rgb(Hsv {
+                                        h: (i + 1) as f32 / 6.,
+                                        s: 1.,
+                                        v: 1.,
+                                    }
+                                    .hex()),
+                                    1.,
+                                ),
+                            ))
+                        })),
+                )
+                .child(
+                    knob()
+                        .top(px(5.))
+                        .left(gpui::relative(self.hsv.h))
+                        .ml(px(-7.))
+                        .bg(rgb(hue)),
+                )
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+                        this.drag = Some(true);
+                        this.pick(true, event.position, cx);
+                        cx.stop_propagation();
+                    }),
+                ),
             )
             .child(
                 div()

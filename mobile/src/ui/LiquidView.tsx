@@ -16,6 +16,7 @@ import {
   Platform,
   StyleSheet,
   type View,
+  type ViewProps,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -133,7 +134,9 @@ export function LiquidView({
   children,
   onPress,
   onPressIn,
+  triggerRef,
   accessibilityLabel,
+  accessibilityLiveRegion,
   pressedScale = 1.05,
   haptics = true,
   borderRadius = 999,
@@ -148,7 +151,9 @@ export function LiquidView({
   onPress?: () => void;
   /** Fires on touch down, e.g. to keep the keyboard open by refocusing an input. */
   onPressIn?: () => void;
+  triggerRef?: RefObject<View | null>;
   accessibilityLabel?: string;
+  accessibilityLiveRegion?: ViewProps["accessibilityLiveRegion"];
   /** Scale while pressed. */
   pressedScale?: number;
   haptics?: boolean;
@@ -223,13 +228,22 @@ export function LiquidView({
   );
 
   if (!onPress) {
-    return <Animated.View style={style}>{content}</Animated.View>;
+    return (
+      <Animated.View
+        accessibilityLiveRegion={accessibilityLiveRegion}
+        style={style}
+      >
+        {content}
+      </Animated.View>
+    );
   }
 
   return (
     <Pressable
+      ref={triggerRef}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      accessibilityLiveRegion={accessibilityLiveRegion}
       accessibilityState={{ disabled }}
       disabled={disabled}
       hitSlop={4}

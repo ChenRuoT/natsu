@@ -140,6 +140,7 @@ pub(super) struct Btw {
     model_anchor: AnchorSlot,
     _submit: Subscription,
     _changed: Subscription,
+    dialog_focus: gpui::FocusHandle,
     response_subscription: Option<Subscription>,
 }
 impl Drop for Btw {
@@ -293,6 +294,7 @@ impl Btw {
             model_anchor: AnchorSlot::default(),
             _submit: submit,
             _changed: changed,
+            dialog_focus: cx.focus_handle(),
             response_subscription: None,
         }
     }
@@ -1499,29 +1501,30 @@ impl Render for Btw {
             )
         });
         let shape = sheet.map(|sheet| self.shape(sheet, now));
-        let sheet_content = div()
-            .id("btw-sheet")
-            .size_full()
-            .flex()
-            .flex_col()
-            .role(Role::Dialog)
-            .aria_label(tr("By-the-way conversations"))
-            .when(open, |d| {
-                d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            })
-            .child(body_in(self.header(cx)))
-            .child(
-                body_in(div().flex_1().min_h_0()).child(
-                    self.transcript
-                        .clone()
-                        .cached(StyleRefinement::default().size_full()),
-                ),
-            )
-            .children(self.error_card(running, cx).map(body_in))
-            .child(
-                self.composer_box(running, window, cx)
-                    .opacity(shape.as_ref().map_or(1., |shape| shape.composer)),
-            );
+        let sheet_content = crate::modal::dialog_shell(
+            "btw-sheet",
+            tr("By-the-way conversations"),
+            &self.dialog_focus,
+        )
+        .size_full()
+        .flex()
+        .flex_col()
+        .when(open, |d| {
+            d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        })
+        .child(body_in(self.header(cx)))
+        .child(
+            body_in(div().flex_1().min_h_0()).child(
+                self.transcript
+                    .clone()
+                    .cached(StyleRefinement::default().size_full()),
+            ),
+        )
+        .children(self.error_card(running, cx).map(body_in))
+        .child(
+            self.composer_box(running, window, cx)
+                .opacity(shape.as_ref().map_or(1., |shape| shape.composer)),
+        );
         let models = self.models.as_ref().map(|menu| {
             menu_popover(menu, Anchor::Slot(self.model_anchor.clone()), cx).side(Side::Top)
         });

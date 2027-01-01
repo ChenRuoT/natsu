@@ -2492,6 +2492,36 @@ impl Window {
         self.focus_enabled = false;
     }
 
+    /// Cycle through tab stops below a container without focusing intermediate
+    /// siblings. A focus change outside the container can dismiss an overlay.
+    pub fn focus_within(&mut self, container: &FocusHandle, reverse: bool, cx: &mut App) {
+        if !self.focus_enabled {
+            return;
+        }
+        let stops = &self.rendered_frame.tab_stops;
+        let mut cursor = self
+            .focus
+            .filter(|_| container.contains_focused(self, cx))
+            .unwrap_or(container.id);
+        let mut first = None;
+        while let Some(next) = if reverse {
+            stops.prev(Some(&cursor))
+        } else {
+            stops.next(Some(&cursor))
+        } {
+            if first == Some(next.id) {
+                break;
+            }
+            first.get_or_insert(next.id);
+            if container.contains(&next, self) {
+                self.focus(&next, cx);
+                return;
+            }
+            cursor = next.id;
+        }
+        self.focus(container, cx);
+    }
+
     /// Move focus to next tab stop.
     pub fn focus_next(&mut self, cx: &mut App) {
         if !self.focus_enabled {

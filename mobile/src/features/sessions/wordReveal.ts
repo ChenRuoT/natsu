@@ -177,5 +177,5 @@ export function useWordFade(count: number, animate: boolean) {
     });
     return () => cancelAnimationFrame(id);
   }, [frame.active, clock]);
-  return { clock, now: frame.now, fadeMs: frame.fadeMs };
+  return { clock, now: frame.now, fadeMs: frame.fadeMs, active: frame.active };
 }

@@ -429,12 +429,8 @@ impl ResourceMonitor {
                 .text_color(rgb(RED))
                 .child(text)
         };
-        div()
-            .id("resource-dialog")
+        crate::modal::dialog_shell("resource-dialog", tr("Running work"), &self.dialog)
             .debug_selector(|| "resource-dialog".into())
-            .role(Role::Dialog)
-            .aria_label(tr("Running work"))
-            .track_focus(&self.dialog)
             .relative()
             .flex()
             .flex_col()

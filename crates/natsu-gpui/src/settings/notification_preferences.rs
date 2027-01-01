@@ -741,25 +741,37 @@ impl SettingsView {
                         .text_size(px(12.))
                         .text_color(content(0.7))
                         .child(tr(label))
-                        .child(
-                            crate::theme::interactive_target(
+                        .child({
+                            let entity = cx.weak_entity();
+                            crate::a11y::a11y_switch(
                                 gpui::SharedString::from(format!(
                                     "notification-category-{id}-{cat}"
                                 )),
-                                Role::Switch,
+                                tr_fmt(
+                                    "{category} for {project}",
+                                    &[("category", &tr(label)), ("project", &project.name)],
+                                ),
+                                enabled,
+                                move |next, _, cx| {
+                                    let _ = entity.update(cx, |this, cx| {
+                                        this.update(cx, |p| {
+                                            p.set_category(
+                                                &project_id,
+                                                &category,
+                                                next,
+                                                natsu_core::time::now_ms(),
+                                            )
+                                        })
+                                    });
+                                },
                             )
-                            .aria_label(tr_fmt(
-                                "{category} for {project}",
-                                &[("category", &tr(label)), ("project", &project.name)],
-                            ))
-                            .aria_toggled(if enabled {
-                                gpui::Toggled::True
-                            } else {
-                                gpui::Toggled::False
-                            })
                             .cursor_pointer()
                             .w(px(36.))
                             .h(px(crate::theme::MIN_TARGET_SIZE))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
                             .child(
                                 div()
                                     .w(px(36.))
@@ -781,19 +793,7 @@ impl SettingsView {
                                             .bg(gpui::rgb(0xffffff)),
                                     ),
                             )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    this.update(cx, |p| {
-                                        p.set_category(
-                                            &project_id,
-                                            &category,
-                                            !enabled,
-                                            natsu_core::time::now_ms(),
-                                        )
-                                    })
-                                },
-                            )),
-                        )
+                        })
                         .into_any_element(),
                 );
             }
@@ -945,113 +945,111 @@ impl SettingsView {
                     }
                 })
                 .child(
-                    div()
-                        .id("project-notification-accessible-4")
-                        .role(Role::Dialog)
-                        .aria_label(tr("Mute project notifications"))
-                        .w(px(280.))
-                        .p_3()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(content(0.15))
-                        .bg(pane_fill())
-                        .shadow_xl()
-                        .child(
+                    crate::modal::dialog_shell(
+                        "project-notification-accessible-4",
+                        tr("Mute project notifications"),
+                        &custom.focus,
+                    )
+                    .w(px(280.))
+                    .p_3()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(content(0.15))
+                    .bg(pane_fill())
+                    .shadow_xl()
+                    .child(
+                        div()
+                            .mb_3()
+                            .text_size(px(11.))
+                            .text_color(content(0.45))
+                            .child(tr("Mute all notifications until")),
+                    )
+                    .child(self.mute_calendar(custom, cx))
+                    .child(
+                        div()
+                            .mt_3()
+                            .text_size(px(10.))
+                            .text_color(content(0.4))
+                            .child(tr("Time · Local time, 24-hour")),
+                    )
+                    .child(
+                        div()
+                            .h(px(34.))
+                            .px_2()
+                            .border_1()
+                            .border_color(content(0.15))
+                            .rounded_md()
+                            .child(custom.input.clone()),
+                    )
+                    .when(custom.error.is_some(), |d| {
+                        d.child(
                             div()
-                                .mb_3()
-                                .text_size(px(11.))
-                                .text_color(content(0.45))
-                                .child(tr("Mute all notifications until")),
-                        )
-                        .child(self.mute_calendar(custom, cx))
-                        .child(
-                            div()
+                                .id("project-notification-accessible-5")
+                                .role(Role::Alert)
                                 .mt_3()
-                                .text_size(px(10.))
-                                .text_color(content(0.4))
-                                .child(tr("Time · Local time, 24-hour")),
+                                .text_size(px(12.))
+                                .text_color(gpui::rgb(0xff6467))
+                                .child(custom.error.clone().unwrap_or_default()),
                         )
-                        .child(
-                            div()
-                                .h(px(34.))
-                                .px_2()
-                                .border_1()
-                                .border_color(content(0.15))
-                                .rounded_md()
-                                .child(custom.input.clone()),
-                        )
-                        .when(custom.error.is_some(), |d| {
-                            d.child(
-                                div()
-                                    .id("project-notification-accessible-5")
-                                    .role(Role::Alert)
-                                    .mt_3()
-                                    .text_size(px(12.))
-                                    .text_color(gpui::rgb(0xff6467))
-                                    .child(custom.error.clone().unwrap_or_default()),
-                            )
-                        })
-                        .child(
-                            div()
-                                .mt_3()
-                                .pt(px(10.))
-                                .border_t_1()
-                                .border_color(content(0.1))
-                                .flex()
-                                .justify_between()
-                                .child(
-                                    secondary_button(
-                                        "cancel-custom-notification-mute",
-                                        tr("Cancel"),
-                                        false,
-                                        false,
-                                    )
-                                    .child(tr("Cancel"))
-                                    .on_click(cx.listener(
-                                        |this, _, _, cx| {
-                                            this.notification_state.custom = None;
-                                            cx.notify();
-                                        },
-                                    )),
+                    })
+                    .child(
+                        div()
+                            .mt_3()
+                            .pt(px(10.))
+                            .border_t_1()
+                            .border_color(content(0.1))
+                            .flex()
+                            .justify_between()
+                            .child(
+                                secondary_button(
+                                    "cancel-custom-notification-mute",
+                                    tr("Cancel"),
+                                    false,
+                                    false,
                                 )
-                                .child(
-                                    secondary_button(
-                                        "save-custom-notification-mute",
-                                        tr("Mute until then"),
-                                        false,
-                                        false,
-                                    )
-                                    .child(tr("Mute until then"))
-                                    .on_click(cx.listener(
-                                        |this, _, _, cx| {
-                                            let Some(custom) = &this.notification_state.custom
-                                            else {
-                                                return;
-                                            };
-                                            let parsed = NaiveDateTime::parse_from_str(
-                                                &format!(
-                                                    "{} {}",
-                                                    custom.date,
-                                                    custom.input.read(cx).content.trim()
-                                                ),
-                                                "%Y-%m-%d %H:%M",
-                                            )
-                                            .ok()
-                                            .and_then(|at| {
-                                                Local.from_local_datetime(&at).earliest()
-                                            })
-                                            .map(|at| at.timestamp_millis().max(0) as u64);
-                                            let now = natsu_core::time::now_ms();
-                                            match parsed {
-                                                Some(at) if at > now => {
-                                                    let ids = custom.ids.clone();
-                                                    this.update(cx, |p| {
-                                                        p.mute_projects(&ids, Some(json!(at)), now)
-                                                    });
-                                                    this.notification_state.custom = None;
-                                                }
-                                                _ => {
-                                                    this.notification_state
+                                .child(tr("Cancel"))
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.notification_state.custom = None;
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(
+                                secondary_button(
+                                    "save-custom-notification-mute",
+                                    tr("Mute until then"),
+                                    false,
+                                    false,
+                                )
+                                .child(tr("Mute until then"))
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        let Some(custom) = &this.notification_state.custom else {
+                                            return;
+                                        };
+                                        let parsed = NaiveDateTime::parse_from_str(
+                                            &format!(
+                                                "{} {}",
+                                                custom.date,
+                                                custom.input.read(cx).content.trim()
+                                            ),
+                                            "%Y-%m-%d %H:%M",
+                                        )
+                                        .ok()
+                                        .and_then(|at| Local.from_local_datetime(&at).earliest())
+                                        .map(|at| at.timestamp_millis().max(0) as u64);
+                                        let now = natsu_core::time::now_ms();
+                                        match parsed {
+                                            Some(at) if at > now => {
+                                                let ids = custom.ids.clone();
+                                                this.update(cx, |p| {
+                                                    p.mute_projects(&ids, Some(json!(at)), now)
+                                                });
+                                                this.notification_state.custom = None;
+                                            }
+                                            _ => {
+                                                this.notification_state
                                                     .custom
                                                     .as_mut()
                                                     .unwrap()
@@ -1063,13 +1061,13 @@ impl SettingsView {
                                                     }
                                                     .into(),
                                                 );
-                                                }
                                             }
-                                            cx.notify();
-                                        },
-                                    )),
-                                ),
-                        ),
+                                        }
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
+                    ),
                 )
                 .into_any_element(),
             );

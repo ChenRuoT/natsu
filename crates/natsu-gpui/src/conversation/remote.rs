@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 pub(super) struct State {
     pub(super) client: Option<Arc<natsu_core::remote::Connections>>,
     clock: Option<gpui::Task<()>>,
+    first_draft: Option<(String, natsu_core::follow_up::Message)>,
     pub(super) refreshing: bool,
     pub(super) pending: bool,
     pub(super) online: bool,
@@ -213,19 +214,41 @@ impl Conversation {
         .detach();
     }
     fn install_remote_draft(&mut self, snapshot: &Value, cx: &mut Context<Self>) {
-        let draft = snapshot["session"]["blocks"]
+        let state = &mut self.follow_ups.state;
+        state.draft = None;
+        state.older_drafts.clear();
+        for block in snapshot["session"]["blocks"]
             .as_array()
-            .and_then(|blocks| blocks.iter().find(|b| b["draft"] == true))
-            .map(|block| natsu_core::follow_up::Message {
-                id: block["id"].as_str().unwrap_or("").into(),
-                text: block["text"].as_str().unwrap_or("").into(),
+            .into_iter()
+            .flatten()
+            .filter(|b| b["draft"] == true)
+        {
+            state.push_draft(natsu_core::follow_up::Message {
+                id: block["id"].as_str().unwrap_or_default().to_owned(),
+                text: block["text"].as_str().unwrap_or_default().to_owned(),
+                mode: (block["intent"] == "plan").then(|| "plan".into()),
+                // Display names only. Restore resolves the host references again.
+                attachments: block["attachments"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|f| f["name"].as_str().map(std::path::PathBuf::from))
+                    .collect(),
                 at: self.transcript.read(cx).source_rows().len(),
                 ..Default::default()
             });
-        self.follow_ups.state.draft = draft.clone();
+        }
+        let draft = state.draft.clone();
         self.transcript
             .update(cx, |view, cx| view.set_saved_draft(draft, cx));
     }
+
+    fn multi_draft(&self) -> bool {
+        self.remote_state
+            .capabilities
+            .contains("sessions.multiDraft")
+    }
+
     pub(super) fn remote_send_guard(&mut self, cx: &mut Context<Self>) -> bool {
         let error = if !self.loaded {
             Some(tr("Wait for this remote conversation to load."))
@@ -237,7 +260,11 @@ impl Conversation {
             Some(self.remote_state.legacy_recovery_error().unwrap_or(tr(
                 "A remote command needs confirmation. Choose Retry before sending another message.",
             )))
-        } else if self.busy || self.stopping {
+        } else if !self.multi_draft() && self.follow_ups.state.draft.is_some() {
+            Some(tr(
+                "Update Natsu Host to keep multiple drafts or send another message without losing this draft.",
+            ))
+        } else if self.stopping || (self.busy && !(self.multi_draft() && self.draft_active(cx))) {
             Some(tr(
                 "Wait for this remote turn to finish before sending another message.",
             ))
@@ -302,41 +329,254 @@ impl Conversation {
         }
         false
     }
-    pub(super) fn remote_draft_action(&mut self, send: bool, cx: &mut Context<Self>) {
-        if self.busy || self.stopping || self.remote_state.pending || !self.remote_state.online {
+    pub(super) fn remote_draft_action(&mut self, id: &str, send: bool, cx: &mut Context<Self>) {
+        if self.follow_ups.saving_draft
+            || self.stopping
+            || self.remote_state.pending
+            || !self.remote_state.online
+        {
             return;
         }
-        let Some(draft) = self.follow_ups.state.draft.as_ref() else {
+        if !send {
+            self.remove_remote_draft(id.to_owned(), cx);
+            return;
+        }
+        if self.busy {
+            self.show_notice(
+                tr("Wait for this remote turn to finish before sending another message."),
+                cx,
+            );
+            return;
+        }
+        let Some(draft) = self.follow_ups.state.drafts().find(|m| m.id == id).cloned() else {
             return;
         };
-        let prompt = if send {
-            draft.text.clone()
-        } else {
-            String::new()
-        };
-        self.settings.remote_action = Some(if send {
-            json!({"type":"send","draftBlockId":draft.id,"intent":"default"})
-        } else {
-            json!({"type":"removeDraft","draftBlockId":draft.id})
-        });
-        self.launch_prompt(prompt, cx);
+        self.settings.remote_action = Some(
+            json!({"type":"send","draftBlockId":draft.id,"intent":draft.mode.as_deref().unwrap_or("default")}),
+        );
+        self.launch_prompt(draft.text, cx);
     }
+
+    fn remove_remote_draft(&mut self, id: String, cx: &mut Context<Self>) {
+        let Some(client) = self.remote_state.client.clone() else {
+            return;
+        };
+        let store = self.store.clone();
+        let session = self.summary.id;
+        self.follow_ups.saving_draft = true;
+        let work = cx.background_executor().spawn(async move {
+            let binding = locked(&store)?
+                .remote_session(session)?
+                .ok_or(tr("Remote session no longer exists"))?;
+            crate::runtime::remote::change_draft(&client, &binding, None, Some(&id))?;
+            Ok::<_, String>(id)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                this.follow_ups.saving_draft = false;
+                match result {
+                    Err(e) => this.draft_error(e, cx),
+                    Ok(id) => {
+                        this.follow_ups.state.take_draft(&id);
+                        this.sync_draft(cx);
+                    }
+                }
+                cx.emit(SessionChanged);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn remote_save_draft(&mut self, cx: &mut Context<Self>) {
-        if self.remote_send_guard(cx) {
+        if !self.remote_send_guard(cx) {
+            self.remote_exchange(None, cx);
+        }
+    }
+
+    pub(super) fn finish_first_draft(&mut self, success: bool, cx: &mut Context<Self>) {
+        if let Some((raw, m)) = self.remote_state.first_draft.take() {
+            self.follow_ups.saving_draft = false;
+            if success
+                && self.input.read(cx).content.as_ref() == raw
+                && self.attachments == m.attachments
+                && !self.input.read(cx).is_composing()
+            {
+                self.install_draft_input(None, cx);
+            }
+        }
+    }
+
+    pub(super) fn remote_exchange(&mut self, restore: Option<String>, cx: &mut Context<Self>) {
+        if self.follow_ups.saving_draft
+            || self.attaching
+            || self.input.read(cx).is_composing()
+            || self.remote_state.pending
+            || !self.remote_state.online
+            || self.stopping
+        {
             return;
         }
         let raw = self.input.read(cx).content.to_string();
-        let prompt = natsu_core::composer::consume_command(&raw, "draft")
-            .unwrap_or(&raw)
-            .to_owned();
-        if prompt.trim().is_empty() && self.attachments.is_empty() {
+        let mut message = self.composer_draft(cx);
+        message.id = natsu_core::mono::new_id();
+        let save = !message.text.trim().is_empty() || !message.attachments.is_empty();
+        if !save && restore.is_some() && !raw.is_empty() {
+            self.show_notice(
+                tr("Finish or clear the current command before restoring a draft."),
+                cx,
+            );
             return;
         }
-        self.input
-            .update(cx, |input, cx| input.set_text(String::new(), cx));
-        self.follow_ups.draft_selected = false;
-        self.settings.remote_action = Some(json!({"type":"draft"}));
-        self.launch_prompt(prompt, cx);
+        if !save && restore.is_none() {
+            return;
+        }
+        if save && !self.multi_draft() && (restore.is_some() || self.busy || message.mode.is_some())
+        {
+            self.show_notice(tr("Update Natsu Host to keep multiple drafts or send another message without losing this draft."),cx);
+            return;
+        }
+        if save && message.mode.as_deref().is_some_and(|m| m != "plan") {
+            self.show_notice(tr("This mode is not available on remote projects."), cx);
+            return;
+        }
+        let target = restore
+            .as_ref()
+            .and_then(|id| self.follow_ups.state.drafts().find(|m| &m.id == id))
+            .cloned();
+        if restore.is_some() && target.is_none() {
+            return;
+        }
+        let Some(client) = self.remote_state.client.clone() else {
+            return;
+        };
+        let binding = locked(&self.store).and_then(|s| {
+            Ok((
+                s.remote_session(self.summary.id)?
+                    .ok_or(tr("Remote session no longer exists"))?,
+                s.data_dir().map(Path::to_path_buf),
+            ))
+        });
+        let (binding, dir) = match binding {
+            Ok(v) => v,
+            Err(e) => {
+                self.draft_error(e, cx);
+                return;
+            }
+        };
+        if binding.session_id.is_none() {
+            // Only the first draft needs the regular create + upload outbox.
+            if self.busy || restore.is_some() {
+                return;
+            }
+            self.settings.remote_action =
+                Some(json!({"type":"draft","intent":message.mode.as_deref().unwrap_or("default")}));
+            let launched = self.launch_prompt(message.text.clone(), cx);
+            self.attachments = message.attachments.clone();
+            if launched {
+                self.remote_state.first_draft = Some((raw, message));
+                self.follow_ups.saving_draft = true;
+            }
+            return;
+        }
+        self.follow_ups.saving_draft = true;
+        let saved = save.then_some(message.clone());
+        let work = cx.background_executor().spawn(async move {
+            let mut target = target;
+            if let Some(m) = &mut target {
+                m.attachments.clear();
+                let machine = binding.machine(&client)?;
+                let session = binding
+                    .session_id
+                    .as_deref()
+                    .ok_or(tr("Remote session no longer exists"))?;
+                let snapshot = client.load_session(&machine.id, session, None)?;
+                let block = snapshot["session"]["blocks"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|b| b["draft"] == true && b["id"] == m.id && b["text"] == m.text)
+                    .ok_or(tr("Remote session no longer exists"))?;
+                let key = natsu_core::mono::new_id();
+                for (index, file) in block["attachments"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .enumerate()
+                {
+                    let invalid = tr("Invalid remote attachment");
+                    let name = file["name"]
+                        .as_str()
+                        .filter(|s| {
+                            !s.is_empty()
+                                && !s.contains(['/', '\\', ':'])
+                                && *s != "."
+                                && *s != ".."
+                        })
+                        .ok_or(invalid)?;
+                    let bytes = natsu_core::remote::attachments::read_session_attachment(
+                        &client,
+                        &machine.id,
+                        session,
+                        file["id"].as_str().ok_or(invalid)?,
+                        file["size"].as_u64().ok_or(invalid)? as usize,
+                    )?;
+                    let root = dir
+                        .as_ref()
+                        .ok_or(invalid)?
+                        .join("composer-messages")
+                        .join(binding.summary.id.to_string())
+                        .join(&key)
+                        .join(index.to_string());
+                    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+                    let path = root.join(name);
+                    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+                    m.attachments.push(path);
+                }
+            }
+            if let Some(m) = &saved {
+                crate::runtime::remote::change_draft(&client, &binding, Some(m), None)?;
+            }
+            Ok::<_, String>((saved, target))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                this.follow_ups.saving_draft = false;
+                cx.notify();
+                match result {
+                    Err(e) => this.draft_error(e, cx),
+                    Ok((saved, target)) => {
+                        if let Some(m) = saved
+                            && !this.follow_ups.state.drafts().any(|d| d.id == m.id)
+                        {
+                            this.follow_ups.state.push_draft(m);
+                            this.sync_draft(cx);
+                        }
+                        cx.emit(SessionChanged);
+                        if this.attaching
+                            || this.input.read(cx).is_composing()
+                            || this.input.read(cx).content.as_ref() != raw
+                            || this.attachments != message.attachments
+                            || this.composer_draft(cx).mode != message.mode
+                        {
+                            this.show_notice(
+                                tr("The composer changed. Try again to save the current input."),
+                                cx,
+                            );
+                            return;
+                        }
+                        this.install_draft_input(target, cx);
+                        if let Some(id) = restore {
+                            this.remove_remote_draft(id, cx);
+                        }
+                    }
+                }
+            });
+        })
+        .detach();
+        cx.notify();
     }
     pub(super) fn remote_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.is_remote()

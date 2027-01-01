@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod a11y;
 mod accounts;
 mod activity;
 mod agent_install;
@@ -47,6 +48,7 @@ mod image_memory;
 mod inbox;
 mod ink_field;
 mod input;
+mod keyboard_focus;
 mod markdown;
 mod markdown_model;
 mod memory_log;
@@ -110,6 +112,7 @@ mod visuals;
 #[cfg(test)]
 mod wheel_glide_tests;
 mod window_state;
+mod window_title;
 mod workspace;
 mod worktree_switcher;
 

@@ -22,6 +22,8 @@ pub(super) struct Dialog {
     error: Option<String>,
     /// One per [`Stop`], for Tab and Return.
     focus: [FocusHandle; 5],
+    /// Dialog root focus handle for `modal::dialog_shell_base`.
+    dialog_focus: FocusHandle,
     /// Take the focus on the next frame.
     opened: bool,
 }
@@ -45,6 +47,7 @@ impl Dialog {
             running: false,
             error: None,
             focus: std::array::from_fn(|_| cx.focus_handle()),
+            dialog_focus: cx.focus_handle(),
             opened: true,
         }
     }
@@ -229,14 +232,18 @@ impl Inbox {
                 .border_color(gpui::transparent_black())
                 .focus(|s| s.border_color(content(0.8)))
         };
-        let confirm = |stop: Stop, id: &'static str, label: String, on: bool| {
-            focus(
-                stop,
-                div()
-                    .id(id)
+        type ToggleFn = std::rc::Rc<dyn Fn(bool, &mut Window, &mut App)>;
+        let confirm =
+            |stop: Stop, id: &'static str, label: String, on: bool, on_toggle: ToggleFn| {
+                focus(
+                    stop,
+                    crate::a11y::a11y_checkbox(
+                        id,
+                        SharedString::from(label.clone()),
+                        on,
+                        move |next, window, cx| on_toggle(next, window, cx),
+                    )
                     .debug_selector(move || id.into())
-                    .role(Role::CheckBox)
-                    .aria_label(SharedString::from(label.clone()))
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -256,8 +263,8 @@ impl Inbox {
                             .when(on, |d| d.child(icon("check", 12.))),
                     )
                     .child(div().flex_1().min_w_0().child(label)),
-            )
-        };
+                )
+            };
         let warning = || {
             div()
                 .flex()
@@ -301,20 +308,21 @@ impl Inbox {
                     &shown.commits,
                 ))
                 .when(asks, |d| {
-                    d.child(
-                        confirm(
-                            Stop::Commits,
-                            "merged-worktree-drop-commits",
-                            tr("Delete these commits permanently").into(),
-                            dialog.confirmed.commits,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(c) = this.cleanup.as_mut().filter(|c| !c.running) {
-                                c.confirmed.commits = !c.confirmed.commits;
-                                cx.notify();
-                            }
-                        })),
-                    )
+                    let entity = cx.weak_entity();
+                    d.child(confirm(
+                        Stop::Commits,
+                        "merged-worktree-drop-commits",
+                        tr("Delete these commits permanently").into(),
+                        dialog.confirmed.commits,
+                        std::rc::Rc::new(move |next, _, cx| {
+                            let _ = entity.update(cx, |this, cx| {
+                                if let Some(c) = this.cleanup.as_mut().filter(|c| !c.running) {
+                                    c.confirmed.commits = next;
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                    ))
                 })
         });
         let changes = (!shown.changes.is_empty()).then(|| {
@@ -325,20 +333,21 @@ impl Inbox {
                     &shown.changes,
                 ))
                 .when(asks, |d| {
-                    d.child(
-                        confirm(
-                            Stop::Changes,
-                            "merged-worktree-drop-changes",
-                            tr("Discard these changes and files").into(),
-                            dialog.confirmed.changes,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(c) = this.cleanup.as_mut().filter(|c| !c.running) {
-                                c.confirmed.changes = !c.confirmed.changes;
-                                cx.notify();
-                            }
-                        })),
-                    )
+                    let entity = cx.weak_entity();
+                    d.child(confirm(
+                        Stop::Changes,
+                        "merged-worktree-drop-changes",
+                        tr("Discard these changes and files").into(),
+                        dialog.confirmed.changes,
+                        std::rc::Rc::new(move |next, _, cx| {
+                            let _ = entity.update(cx, |this, cx| {
+                                if let Some(c) = this.cleanup.as_mut().filter(|c| !c.running) {
+                                    c.confirmed.changes = next;
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                    ))
                 })
         });
         let ignored = (!shown.ignored.is_empty()).then(|| {
@@ -434,49 +443,50 @@ impl Inbox {
         );
         let weak = cx.weak_entity();
         Some(
-            div()
-                .id("merged-worktree-dialog")
-                .debug_selector(|| "merged-worktree-dialog".into())
-                .role(Role::Dialog)
-                .aria_label(tr("Delete the merged worktree?"))
-                .key_context("Prompt")
-                .size_full()
-                .on_action(
-                    cx.listener(|this, _: &crate::shell::DismissMenu, window, cx| {
-                        cx.stop_propagation();
-                        this.keep_worktree(window, cx);
-                    }),
-                )
-                // The workspace binds Tab too, and would move the focus behind
-                // the dialog.
-                .on_action(
-                    cx.listener(|this, _: &crate::shell::FocusNext, window, cx| {
-                        cx.stop_propagation();
-                        this.step_cleanup(false, window, cx);
-                    }),
-                )
-                .on_action(
-                    cx.listener(|this, _: &crate::shell::FocusPrevious, window, cx| {
-                        cx.stop_propagation();
-                        this.step_cleanup(true, window, cx);
-                    }),
-                )
-                .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                    match event.keystroke.key.as_str() {
-                        "escape" => this.keep_worktree(window, cx),
-                        "tab" => this.step_cleanup(event.keystroke.modifiers.shift, window, cx),
-                        _ => return,
-                    }
+            crate::modal::dialog_shell_base(
+                "merged-worktree-dialog",
+                tr("Delete the merged worktree?"),
+                &dialog.dialog_focus,
+            )
+            .debug_selector(|| "merged-worktree-dialog".into())
+            .key_context("Prompt")
+            .size_full()
+            .on_action(
+                cx.listener(|this, _: &crate::shell::DismissMenu, window, cx| {
                     cx.stop_propagation();
-                }))
-                .child(crate::modal::overlay(
-                    "merged-worktree",
-                    card,
-                    move |window, cx| {
-                        let _ = weak.update(cx, |this, cx| this.keep_worktree(window, cx));
-                    },
-                ))
-                .into_any_element(),
+                    this.keep_worktree(window, cx);
+                }),
+            )
+            // The workspace binds Tab too, and would move the focus behind
+            // the dialog.
+            .on_action(
+                cx.listener(|this, _: &crate::shell::FocusNext, window, cx| {
+                    cx.stop_propagation();
+                    this.step_cleanup(false, window, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::shell::FocusPrevious, window, cx| {
+                    cx.stop_propagation();
+                    this.step_cleanup(true, window, cx);
+                }),
+            )
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "escape" => this.keep_worktree(window, cx),
+                    "tab" => this.step_cleanup(event.keystroke.modifiers.shift, window, cx),
+                    _ => return,
+                }
+                cx.stop_propagation();
+            }))
+            .child(crate::modal::overlay(
+                "merged-worktree",
+                card,
+                move |window, cx| {
+                    let _ = weak.update(cx, |this, cx| this.keep_worktree(window, cx));
+                },
+            ))
+            .into_any_element(),
         )
     }
 

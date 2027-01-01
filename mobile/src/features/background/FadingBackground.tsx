@@ -1,4 +1,6 @@
-import { Image, type ImageSourcePropType, StyleSheet } from "react-native";
+import { type ImageSourcePropType, StyleSheet } from "react-native";
+
+import { DecorativeImage } from "@/ui/DecorativeImage";
 
 // The desktop's "Haze" chat background: the image darkens toward the bottom
 // and fades out into the background behind the composer. The fade is baked
@@ -13,7 +15,7 @@ export function FadingBackground({
   opacity: number;
 }) {
   return (
-    <Image
+    <DecorativeImage
       source={source}
       resizeMode="cover"
       style={[StyleSheet.absoluteFill, { opacity }]}
