@@ -1130,10 +1130,11 @@ describe("starting mobile sessions", () => {
       ));
     });
 
-    it("ties a lost suggested reply to the prompt without writing its text into the receipt", async () => {
+    it.each(["older peer", "forgotten command"])("ties a lost suggested reply to its prompt after %s", async (mode) => {
       vi.spyOn(console, "warn").mockImplementation(() => {});
       lost();
-      link.request.mockRejectedValue(new Error("Unsupported mobile operation"));
+      if (mode === "older peer") link.request.mockRejectedValue(new Error("Unsupported mobile operation"));
+      else link.request.mockResolvedValue({ state: "unknown" });
       let outcome!: ReturnType<typeof track>;
       await act(async () => { outcome = track(workspace.sendMessage("session", "Private reply", [], "card-1")); });
       expect(unsettled).toMatchObject([{ state: "checking", prompt: "card-1" }]);

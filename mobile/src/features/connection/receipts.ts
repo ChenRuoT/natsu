@@ -172,7 +172,9 @@ export async function settleReceipt<T>(
       return status.result;
     }
     if (status?.state === "running") wait = RUNNING_MS;
-    else if (status?.state === "unknown")
+    // A restarted desktop may have forgotten a successful command. A
+    // one-shot prompt must wait for its authoritative transcript in that case.
+    else if (status?.state === "unknown" && !prompt)
       return end("notReceived", tNow("workspace.receipts.notReceived", { name: desktop.name }));
     else return end("unconfirmed", tNow("workspace.receipts.unconfirmed", { name: desktop.name }));
   }
