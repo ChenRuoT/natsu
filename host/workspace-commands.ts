@@ -46,6 +46,7 @@ import {
   hostGitIndex,
   hostGitRemoteDefaultBranch,
   indexHostFiles,
+  invalidateHostFilePaths,
   isInsideWorkTree,
   listHostFiles,
   searchHostContent,
@@ -571,12 +572,14 @@ export class WorkspaceCommands {
       throw new Error("Cannot move a folder into itself.");
     await mkdir(dirname(to), { recursive: true });
     await rename(from, to);
+    invalidateHostFilePaths(root);
     return target;
   }
 
   private async delete(input: unknown): Promise<void> {
-    const { path } = await this.existing(input);
+    const { root, path } = await this.existing(input);
     await rm(path, { recursive: true });
+    invalidateHostFilePaths(root);
   }
 
   private async destination(from: unknown, destParent: unknown) {
@@ -589,11 +592,19 @@ export class WorkspaceCommands {
       !relative(source.path, parent.path).startsWith("..")
     )
       throw new Error("Cannot paste a folder into itself.");
-    return { source: source.path, parent: parent.path };
+    return {
+      source: source.path,
+      sourceRoot: source.root,
+      parent: parent.path,
+      parentRoot: parent.root,
+    };
   }
 
   private async copy(from: unknown, destParent: unknown): Promise<string> {
-    const { source, parent } = await this.destination(from, destParent);
+    const { source, parent, parentRoot } = await this.destination(
+      from,
+      destParent,
+    );
     const name = basename(source);
     const ext = extname(name);
     const stem = ext ? name.slice(0, -ext.length) : name;
@@ -613,12 +624,16 @@ export class WorkspaceCommands {
       )
         continue;
       await cp(source, to, { recursive: true, errorOnExist: true });
+      invalidateHostFilePaths(parentRoot);
       return joined(destParent as string, candidate);
     }
   }
 
   private async move(from: unknown, destParent: unknown): Promise<string> {
-    const { source, parent } = await this.destination(from, destParent);
+    const { source, sourceRoot, parent, parentRoot } = await this.destination(
+      from,
+      destParent,
+    );
     const name = basename(source);
     const to = resolve(parent, name);
     if (to === source) return from as string;
@@ -630,6 +645,10 @@ export class WorkspaceCommands {
     )
       throw new Error(alreadyExists(name));
     await rename(source, to);
+    invalidateHostFilePaths(sourceRoot);
+    if (parentRoot !== sourceRoot) {
+      invalidateHostFilePaths(parentRoot);
+    }
     return joined(destParent as string, name);
   }
 

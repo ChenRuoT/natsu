@@ -69,6 +69,7 @@ import {
   hostGitAction,
   hostGitIndex,
   indexHostFiles,
+  invalidateHostFilePaths,
   listHostFiles,
   readHostFile,
   searchHostContent,
@@ -600,6 +601,7 @@ export function createHostServer(
               switchHostBranch(cwd, params.branch, params.remote),
             );
             branchCache.invalidate(cwd);
+            invalidateHostFilePaths(cwd);
             break;
           }
           case "git.createBranch": {
@@ -611,6 +613,7 @@ export function createHostServer(
               createHostBranch(cwd, params.branch),
             );
             branchCache.invalidate(cwd);
+            invalidateHostFilePaths(cwd);
             break;
           }
           case "git.worktrees": {
@@ -637,6 +640,8 @@ export function createHostServer(
             result = created;
             workspace.invalidateRoots();
             branchCache.invalidate(created.path);
+            invalidateHostFilePaths(created.path);
+            invalidateHostFilePaths(cwd);
             break;
           }
           case "files.read": {
@@ -678,9 +683,10 @@ export function createHostServer(
               !Array.isArray(params.args) &&
               typeof (params.args as Record<string, unknown>).cwd === "string"
             ) {
-              branchCache.invalidate(
-                (params.args as Record<string, unknown>).cwd as string,
-              );
+              const targetCwd = (params.args as Record<string, unknown>)
+                .cwd as string;
+              branchCache.invalidate(targetCwd);
+              invalidateHostFilePaths(targetCwd);
             }
             break;
           case "files.search": {
