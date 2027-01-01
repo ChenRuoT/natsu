@@ -203,7 +203,8 @@ impl Conversation {
         let composer_busy = self.attaching
             || !self.input.read(cx).content.is_empty()
             || !self.attachments.is_empty();
-        if self.busy
+        if self.terminal_owned()
+            || self.busy
             || self.stopping
             || self.preparing_worktree
             || composer_busy

@@ -43,6 +43,9 @@ impl Conversation {
     }
 
     pub(crate) fn fork_blocker(&self, cx: &gpui::App) -> Option<String> {
+        if self.terminal_owned() {
+            return Some(tr("Return to Natsu").into());
+        }
         if !self.loaded || !self.history_ready() {
             return Some(tr("Conversation is still loading.").into());
         }
@@ -164,6 +167,9 @@ impl Conversation {
     }
 
     pub(super) fn compact_context(&mut self, cx: &mut Context<Self>) {
+        if self.terminal_guard(cx) {
+            return;
+        }
         if !self.history_ready() {
             self.defer_history_action(|this, cx| this.compact_context(cx), cx);
             return;

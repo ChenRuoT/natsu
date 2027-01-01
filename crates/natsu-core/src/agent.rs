@@ -116,6 +116,9 @@ pub struct Settings {
     pub turn_model: Option<TurnInfo>,
     #[serde(skip)]
     pub disable_claude_hooks: bool,
+    /// Never start a replacement thread for a session returned from a terminal.
+    #[serde(skip)]
+    pub strict_resume: bool,
     #[serde(skip)]
     pub environment: std::collections::HashMap<String, String>,
     #[serde(skip)]

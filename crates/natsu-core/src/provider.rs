@@ -64,9 +64,15 @@ mod fork;
 mod questions;
 mod rewind;
 mod tasks;
+mod terminal_handoff;
 mod timing;
 pub use fork::{fork_session, pending_fork, supports_native_fork, ForkTarget};
 pub use rewind::{rewind_turn, supports_rewind, RewindError, RewindTarget, UserPosition};
+pub use terminal_handoff::{
+    check_terminal_handoff_eligibility, resolve_terminal_handoff, resolve_terminal_handoff_with,
+    supports_terminal_handoff, validate_provider_session_id, TerminalHandoffUnavailable,
+    TerminalLaunch,
+};
 #[cfg(all(test, unix))]
 mod text_tests;
 pub use install::{found_after_install, Install};
@@ -509,6 +515,18 @@ impl Protocol {
         Ok(events)
     }
     fn handle(&mut self, v: Value, stdin: &mut impl Write) -> Result<Vec<Event>, String> {
+        if self.request.kind == Kind::Claude
+            && self.request.settings.strict_resume
+            && v["parent_tool_use_id"].is_null()
+            && self
+                .request
+                .provider_id
+                .as_deref()
+                .zip(v["session_id"].as_str())
+                .is_some_and(|(saved, id)| saved != id)
+        {
+            return Err("Claude resumed a different session".into());
+        }
         if self.request.kind == Kind::Codex {
             // Codex requests its clock before thread/start may have replied.
             if v["method"] == "currentTime/read" && v.get("id").is_some() {
@@ -599,6 +617,15 @@ impl Protocol {
         if self.request.kind == Kind::Codex {
             if v["id"] == 2 {
                 if let Some(id) = v["result"]["thread"]["id"].as_str() {
+                    if self.request.settings.strict_resume
+                        && self
+                            .request
+                            .provider_id
+                            .as_deref()
+                            .is_some_and(|saved| saved != id)
+                    {
+                        return Err("Codex resumed a different thread".into());
+                    }
                     self.request.provider_id = Some(id.into());
                 }
             }
@@ -669,6 +696,7 @@ impl Protocol {
                     let message = codex_error(error, "RPC request failed");
                     if v["id"] == 2
                         && self.request.provider_id.is_some()
+                        && !self.request.settings.strict_resume
                         && self.request.settings.fork_origin.is_none()
                         && lifecycle::recoverable_codex_resume(&message)
                     {
@@ -2576,6 +2604,34 @@ mod tests {
         assert_eq!((windows.len(), windows[0].used_percent), (1, 40.));
         assert!(default.claude_usage_limit.is_none());
         claude::token_login_for_test(false);
+    }
+    #[test]
+    fn terminal_return_rejects_replacement_threads() {
+        for kind in [Kind::Claude, Kind::Codex] {
+            let mut p = protocol(kind);
+            p.request.settings.strict_resume = true;
+            p.request.provider_id = Some("saved".into());
+            let mut out = Vec::new();
+            if kind == Kind::Codex {
+                assert!(p
+                    .frame(
+                        json!({"id":2,"error":{"message":"thread not found"}}),
+                        &mut out
+                    )
+                    .is_err());
+                assert!(p
+                    .frame(json!({"id":2,"result":{"thread":{"id":"wrong"}}}), &mut out)
+                    .is_err());
+            } else {
+                assert!(p
+                    .frame(
+                        json!({"type":"system","subtype":"init","session_id":"wrong"}),
+                        &mut out
+                    )
+                    .is_err());
+            }
+            assert!(out.is_empty());
+        }
     }
     #[test]
     fn codex_handshake_stream_snapshot_and_resume() {

@@ -285,6 +285,10 @@ fn run_turn_using_with_stop_reason(
     let reservation = ForkLock::acquire(&store, summary.id);
     let result = (|| {
         reservation.as_ref().map_err(Clone::clone)?;
+        if summary.provider_id.is_some() && locked(&store)?.terminal_owned(&summary)? {
+            return Err("Session is controlled by the terminal".into());
+        }
+        settings.strict_resume = locked(&store)?.terminal_returned(&summary)?;
         if settings.fork_origin.is_some()
             && provider_id.is_none()
             && settings.pending_provider_switch.is_none()

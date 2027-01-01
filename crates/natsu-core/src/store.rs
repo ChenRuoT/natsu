@@ -26,6 +26,7 @@ mod fork;
 mod shared;
 mod side_threads;
 mod teams;
+pub mod terminal_control;
 pub(crate) use teams::HARNESS_PROVIDER_SESSION_INDEX;
 pub use teams::{validate_id as validate_team_id, MAX_SWARM_STATE};
 mod thread_files;
@@ -1348,9 +1349,20 @@ impl Store {
     }
     /// Deletes the conversation, its settings, reminder and folder for good.
     pub fn delete(&mut self, id: i64) -> Result<(), String> {
+        let key = self.persisted_session_id(id).ok();
+        if let Some(key) = key.as_deref() {
+            self.require_terminal_release(key)?;
+        }
         // Resolve the folder first; the persisted id is gone after deletion.
         let dir = self.thread_dir(id).ok().flatten();
         self.delete_rows(id)?;
+        if let Some(key) =
+            key.filter(|_| shared::has_table(&self.conn, "terminal_returns").unwrap_or(false))
+        {
+            self.conn
+                .execute("DELETE FROM terminal_returns WHERE session=?1", [key])
+                .map_err(|e| e.to_string())?;
+        }
         thread_files::remove_dir(dir);
         Ok(())
     }
@@ -1514,6 +1526,16 @@ impl Store {
     ) -> Result<Vec<(Session, crate::agent::Settings)>, String> {
         if candidates.is_empty() {
             return Ok(Vec::new());
+        }
+        for candidate in &candidates {
+            if candidate.in_memory_new_chat {
+                continue;
+            }
+            let key = match &candidate.persisted_id {
+                Some(key) => key.clone(),
+                None => self.persisted_session_id(candidate.session.id)?,
+            };
+            self.require_terminal_release(&key)?;
         }
         if self.shared.is_some() {
             return self.shared_detach_worktree_candidates(candidates, path, main);

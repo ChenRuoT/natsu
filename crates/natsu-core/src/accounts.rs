@@ -4,6 +4,28 @@ mod identity;
 pub(crate) use desktop::DesktopOverrides;
 pub(crate) mod login;
 mod transfer;
+pub(crate) fn terminal_log(
+    home: &std::path::Path,
+    kind: Kind,
+    id: &str,
+) -> Result<PathBuf, String> {
+    let missing = "Cannot verify the local provider transcript";
+    if kind == Kind::Codex {
+        return transfer::find_thread(&home.join("sessions"), id)?.ok_or_else(|| missing.into());
+    }
+    let mut found = None;
+    for entry in std::fs::read_dir(home.join("projects")).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        if !entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+            continue;
+        }
+        let path = entry.path().join(format!("{id}.jsonl"));
+        if path.is_file() && found.replace(path).is_some() {
+            return Err("Ambiguous Claude transcript".into());
+        }
+    }
+    found.ok_or_else(|| missing.into())
+}
 pub use identity::Identity;
 pub use login::arguments as login_arguments;
 pub use login::{authenticate, AuthAction};

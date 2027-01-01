@@ -163,6 +163,10 @@ impl Conversation {
         invert: bool,
         cx: &mut Context<Self>,
     ) {
+        if self.terminal_owned() {
+            self.follow_ups.state.paused = true;
+            self.follow_ups.requested = None;
+        }
         let attachments = std::mem::take(&mut self.attachments);
         let mut message = self.message(prompt, attachments, mode, cx);
         self.follow_ups.restored = None;
@@ -632,6 +636,9 @@ impl Conversation {
         }
     }
     pub(super) fn pump_follow_ups(&mut self, cx: &mut Context<Self>) {
+        if !self.follow_ups.state.messages.is_empty() && self.terminal_owned() {
+            return;
+        }
         if self.workspace_waiting() || self.editing_last_turn.pending() || self.stopping {
             return;
         }
