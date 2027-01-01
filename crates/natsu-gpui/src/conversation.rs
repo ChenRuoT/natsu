@@ -134,6 +134,7 @@ struct OpenMenu {
 }
 use response_menu::ResponseMenu;
 pub(crate) struct SessionChanged;
+pub(crate) struct ReplyChanged(pub Option<String>);
 pub(crate) struct LinkedDraft(pub i64);
 pub(crate) struct CheckoutChanged;
 pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
@@ -1824,6 +1825,11 @@ impl Conversation {
                             this.questions.clear();
                             this.controls = None;
                             this.transcript.update(cx, |v, cx| v.streaming(false, cx));
+                            if let Some((turn, id)) = update.reply {
+                                this.transcript
+                                    .update(cx, |v, _| v.record_reply(turn, id.clone()));
+                                cx.emit(ReplyChanged(Some(id)));
+                            }
                             let model_id = turn_model_id.clone();
                             // The runtime saved the receipt's stop; settings save the
                             // view's copy next, so it must agree.
@@ -1922,6 +1928,7 @@ impl Conversation {
 
 impl EventEmitter<LinkedDraft> for Conversation {}
 impl EventEmitter<SessionChanged> for Conversation {}
+impl EventEmitter<ReplyChanged> for Conversation {}
 impl EventEmitter<CheckoutChanged> for Conversation {}
 impl EventEmitter<ChooseFolder> for Conversation {}
 impl EventEmitter<OpenSessionChanges> for Conversation {}

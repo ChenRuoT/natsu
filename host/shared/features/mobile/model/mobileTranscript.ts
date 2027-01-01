@@ -45,12 +45,21 @@ import { TranscriptTurnCache } from "../../sessions/model/transcriptTurnCache";
 // The phone renders what AgentTranscript would, from turns the desktop has
 // already grouped and folded, so both follow one set of rules.
 
-export type MobileStep = { id: string; label: string; failed?: boolean };
+type ToolIssue = "failed" | "cancelled" | "rejected";
+export type MobileStep = {
+  id: string;
+  label: string;
+  failed?: boolean;
+  issue?: ToolIssue;
+};
 export type MobilePhase = {
   id: string;
   kind: ActivityPhaseKind;
   title: string;
   steps: MobileStep[];
+  /** Exceptional outcomes across the full phase, including omitted rows. */
+  issues?: ToolIssue[];
+  omittedSteps?: number;
 };
 /** A session a Mono started, as its card in the Mono's chat. */
 export type MobileLaunchedSession = {
@@ -553,25 +562,47 @@ function blockItem(block: Block, cwd: string): MobileTurnItem | null {
   return null;
 }
 
+function toolIssue(block: Block): ToolIssue | undefined {
+  const status = block.tool?.status?.toLowerCase();
+  if (
+    block.approval?.decided === "deny" ||
+    status === "rejected" ||
+    status === "denied"
+  )
+    return "rejected";
+  if (
+    status === "cancelled" ||
+    status === "canceled" ||
+    block.approval?.decided === "cancelled"
+  )
+    return "cancelled";
+  return toolCallState(block) === "rejected" ? "failed" : undefined;
+}
+
 function phasesOf(blocks: Block[], cwd: string, live = false): MobilePhase[] {
   const phases = buildActivityPhases(blocks);
   let budget = MAX_STEPS;
   return phases.map((phase, index) => {
     const active = live && index === phases.length - 1;
-    const steps = phase.steps.slice(-Math.max(0, budget));
-    budget -= steps.length;
-    const rows = steps.map((step) => ({
-      id: step.id,
-      label: isToolBlock(step)
-        ? toolCallLabel(step, cwd)
-        : proseSummary(step.text) || tNow("mobile.transcript.thinking"),
-      ...(isToolBlock(step) && toolCallState(step) === "rejected"
-        ? { failed: true }
-        : {}),
-    }));
+    const omittedSteps = Math.max(0, phase.steps.length - budget);
+    const issues = new Set<ToolIssue>();
+    const rows: MobileStep[] = [];
+    phase.steps.forEach((step, at) => {
+      const issue = isToolBlock(step) ? toolIssue(step) : undefined;
+      if (issue) issues.add(issue);
+      if (at < omittedSteps) return;
+      rows.push({
+        id: step.id,
+        label: isToolBlock(step)
+          ? toolCallLabel(step, cwd)
+          : proseSummary(step.text) || tNow("mobile.transcript.thinking"),
+        ...(issue ? { failed: true, issue } : {}),
+      });
+    });
+    budget -= rows.length;
     // As ActivityPhaseGroup: a lone call the agent never introduced is not a
     // group, just its own row.
-    if (!phase.headline && rows.length === 1)
+    if (!phase.headline && !omittedSteps && rows.length === 1 && !issues.size)
       return {
         id: phase.id,
         kind: phase.kind,
@@ -583,6 +614,8 @@ function phasesOf(blocks: Block[], cwd: string, live = false): MobilePhase[] {
       kind: phase.kind,
       title: activityPhaseTitle(phase, active),
       steps: rows,
+      ...(issues.size ? { issues: [...issues] } : {}),
+      ...(omittedSteps ? { omittedSteps } : {}),
     };
   });
 }

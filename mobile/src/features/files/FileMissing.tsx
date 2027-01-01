@@ -1,7 +1,9 @@
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import { mascotPath } from "@/features/mascots/projectMascots";
+import { copyLinkText } from "@/features/sessions/MessageLink";
+import { useT } from "@/i18n/i18n";
 import { themedStyles, useColors, withAlpha } from "@/ui/theme";
 
 const GRID_W = 16;
@@ -47,7 +49,8 @@ const PAGE_PATH = mascotPath(PAGE);
 const GLOW_PATH = mascotPath(GLOW);
 
 /** Why a file couldn't be shown, centred under a pixel page. */
-export function FileMissing({ message }: { message: string }) {
+export function FileMissing({ message, path }: { message: string; path?: string }) {
+  const t = useT();
   const styles = useStyles();
   const colors = useColors();
   const fill = withAlpha(colors.content, 0.25);
@@ -65,6 +68,12 @@ export function FileMissing({ message }: { message: string }) {
         <Path d={PAGE_PATH} fill={fill} />
       </Svg>
       <Text style={styles.message}>{message}</Text>
+      {path ? (
+        <Pressable style={({ pressed }) => [styles.copy, pressed && { opacity: 0.65 }]}
+          accessibilityRole="button" onPress={() => void copyLinkText(path)}>
+          <Text style={styles.label}>{t("sessions.markdown.copyPath")}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -78,8 +87,10 @@ const useStyles = themedStyles((colors) => ({
     paddingHorizontal: 24,
   },
   message: {
-    color: colors.muted,
+    color: colors.content,
     fontSize: 15,
     textAlign: "center",
   },
+  copy: { minHeight: 48, paddingHorizontal: 16, justifyContent: "center" },
+  label: { fontWeight: "600", color: colors.content, fontSize: 16 },
 }));

@@ -36,6 +36,18 @@ import type {
 } from "./shared/integrations/harness/core/types";
 import type { HostStore, SaveOptions } from "./store";
 
+/** Only new visible prose in this turn counts. A later draft or a tool-only
+ * command must not bring a previously read reply back. */
+function finishedReply(session: Session): string | undefined {
+  for (let i = session.blocks.length - 1; i >= 0; i--) {
+    const block = session.blocks[i];
+    if (block.draft || block.internal) continue;
+    if (block.role === "user") break;
+    if (block.role === "assistant" && block.text.trim()) return block.id;
+  }
+  return undefined;
+}
+
 /** Why a decision came too late, naming who made the first one when known. */
 export function settledApproval(session: Session, requestId: number): string {
   const approval = session.blocks.findLast(
@@ -408,6 +420,24 @@ export class HostEngine {
     const live = this.live.get(id);
     if (live) live.value = this.store.session(id);
     return summary;
+  }
+
+  /** Idempotent across clients and retries. Do not reorder chats, advance
+   * block revisions or replace a newer reply on a late acknowledgement. */
+  markReplyRead(id: string, replyId: string): boolean {
+    if (!replyId || this.store.session(id).unreadReplyId !== replyId)
+      return false;
+    this.flush(id);
+    const value = this.store.session(id);
+    if (value.unreadReplyId !== replyId) return false;
+    const saved = this.store.save(
+      { ...value, revision: value.revision + 1, unreadReplyId: null },
+      { type: "replyRead" },
+      { incremental: true },
+    );
+    const live = this.live.get(id);
+    if (live) live.value = saved;
+    return true;
   }
 
   private flush(id: string): void {
@@ -998,14 +1028,20 @@ export class HostEngine {
               : active.cancelled
                 ? "Stopped by you."
                 : error;
-          this.save(
-            this.settled(
-              latest,
-              this.closing || active.persistenceFailed ? "interrupted" : "idle",
-              message,
-            ),
-            { type: "settled", error, cancelled: active.cancelled },
+          const settled = this.settled(
+            latest,
+            this.closing || active.persistenceFailed ? "interrupted" : "idle",
+            message,
           );
+          if (!message && prompt !== null) {
+            const reply = finishedReply(settled.session);
+            if (reply) settled.unreadReplyId = reply;
+          }
+          this.save(settled, {
+            type: "settled",
+            error,
+            cancelled: active.cancelled,
+          });
           if (!this.closing)
             for (const listener of this.settledTurns)
               listener(session.id, {

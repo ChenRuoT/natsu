@@ -11,6 +11,11 @@ const state = vi.hoisted(() => ({
   os: "android",
   appState: "active",
   paired: true,
+  restoring: false,
+  active: "desktop",
+  host: { desktop: { fingerprint: "host" } },
+  fresh: vi.fn(),
+  getChannel: vi.fn(),
   pairing: { desktop: { fingerprint: "desktop" } },
   enabled: true,
   response: null as object | null,
@@ -58,6 +63,7 @@ vi.mock("expo-notifications", () => ({
   getPermissionsAsync: state.getPermissions,
   requestPermissionsAsync: state.requestPermissions,
   setNotificationChannelAsync: state.setChannel,
+  getNotificationChannelAsync: state.getChannel,
   scheduleNotificationAsync: state.schedule,
   getExpoPushTokenAsync: state.pushToken,
   useLastNotificationResponse: () => state.response,
@@ -65,7 +71,7 @@ vi.mock("expo-notifications", () => ({
   getPresentedNotificationsAsync: async () => state.presented,
   dismissNotificationAsync: state.dismiss,
   DEFAULT_ACTION_IDENTIFIER: "default",
-  AndroidImportance: { DEFAULT: 3 },
+  AndroidImportance: { NONE: 2, DEFAULT: 3 },
   IosAuthorizationStatus: { NOT_DETERMINED: 0 },
 }));
 vi.mock("expo-router", () => ({
@@ -88,6 +94,10 @@ vi.mock("@/features/connection/ConnectionProvider", () => ({
     pairing: state.paired ? state.pairing : null,
     pairings: [{ fingerprint: "desktop" }, { fingerprint: "host" }],
     switchTo: state.switchTo,
+    restoring: state.restoring,
+    currentPairing: (owner: string) => owner !== state.active || !state.paired ? undefined
+      : owner === "host" ? state.host : state.pairing,
+    freshCatalog: state.fresh,
     connected: state.paired,
     catalog: { sessions: state.sessions, projects: [], push: state.push },
     command: state.command,
@@ -110,13 +120,17 @@ beforeEach(() => {
   state.os = "android";
   state.appState = "active";
   state.paired = true;
+  state.restoring = false;
+  state.active = "desktop";
+  state.getChannel.mockResolvedValue(null);
+  state.fresh.mockResolvedValue({ sessions: [{ id: "s", projectId: "p" }], projects: [{ id: "p" }], monos: [{ id: "m" }] });
   state.enabled = true;
   state.push = false;
   state.sessions = [];
   state.response = null;
   state.presented = [];
   state.clearResponse.mockResolvedValue(undefined);
-  state.switchTo.mockResolvedValue(undefined);
+  state.switchTo.mockImplementation(async (to: string) => { state.active = to; });
   state.dismiss.mockResolvedValue(undefined);
   state.settings = { status: "undetermined", canAskAgain: true };
   state.getPermissions.mockImplementation(async () => state.settings);
@@ -192,6 +206,21 @@ it("offers the Settings route after one Android denial and rechecks on return", 
   await act(async () => state.onAppState?.("active"));
   expect(blocked).toBe(false);
   expect(state.requestPermissions).not.toHaveBeenCalled();
+});
+
+it("reports a blocked Android session channel even with app permission and rechecks it on return", async () => {
+  let blocked = false;
+  function Probe() {
+    blocked = useNotificationsBlocked();
+    return null;
+  }
+  state.settings = { status: "granted", canAskAgain: true, granted: true };
+  state.getChannel.mockResolvedValueOnce({ importance: 2 });
+  await act(async () => root.render(<Probe />));
+  expect(blocked).toBe(true);
+  expect(state.getChannel).toHaveBeenCalledWith("sessions");
+  await act(async () => state.onAppState?.("active"));
+  expect(blocked).toBe(false);
 });
 
 it("ignores a late Android permission check after unpairing", async () => {
@@ -365,25 +394,79 @@ const session = {
   params: { projectId: "p", sessionId: "s" },
 };
 
-it("opens a desktop's notification as before", async () => {
+const scoped = (route: typeof session | { pathname: string; params: object }, owner: string) =>
+  ({ ...route, params: { ...route.params, owner } });
+
+it("refuses a legacy Android target without a computer even when its session id matches", async () => {
   await tap({ projectId: "p", sessionId: "s" });
-  expect(state.navigate.mock.calls).toEqual([["push", session]]);
+  expect(state.navigate).not.toHaveBeenCalled();
   expect(state.switchTo).not.toHaveBeenCalled();
+  expect(state.alert).toHaveBeenCalledOnce();
   // Drawn again before the tap is cleared, it opens nothing twice.
   await render();
+  expect(state.alert).toHaveBeenCalledOnce();
+});
+
+it("waits for cold restoration then rechecks a request even if no transition was observed", async () => {
+  state.restoring = true;
+  state.fresh.mockResolvedValueOnce({ sessions: [{ id: "s", projectId: "p", waiting: "approval" }] });
+  await tap({ computer: "desktop", projectId: "p", sessionId: "s", category: "agentApproval" });
+  expect(state.clearResponse).not.toHaveBeenCalled();
+  state.restoring = false;
+  await render();
+  expect(state.fresh).toHaveBeenCalledWith(state.pairing);
+  expect(state.navigate).toHaveBeenCalledExactlyOnceWith("push", {
+    ...session, params: { ...session.params, owner: "desktop", expected: "approval" },
+  });
+  expect(state.schedule).not.toHaveBeenCalled();
+});
+
+it("does not open an already handled request, a wrong project or an unavailable catalog", async () => {
+  const data = { computer: "desktop", projectId: "p", sessionId: "s", category: "agentApproval" };
+  await tap(data);
+  state.fresh.mockResolvedValueOnce({ sessions: [{ id: "s", projectId: "other", waiting: "approval" }] });
+  await tap(data);
+  state.fresh.mockResolvedValueOnce(undefined);
+  await tap(data);
+  expect(state.alert).toHaveBeenCalledTimes(3);
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it("ignores a resolution that completed after the pairing was revoked or changed", async () => {
+  let resolve!: (value: object) => void;
+  state.command.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+  await tap({ node: "desktop", ref: "opaque" });
+  state.active = "host";
+  await act(async () => resolve({ projectId: "p", sessionId: "s" }));
+  expect(state.navigate).not.toHaveBeenCalled();
+  state.switchTo.mockImplementationOnce(async () => { state.paired = false; });
+  await tap({ node: "host", ref: "opaque" });
+  expect(state.command).toHaveBeenCalledOnce();
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it("does not let an older tap override a newer one or accept conflicting owner fields", async () => {
+  let resolve!: (value: object) => void;
+  state.command.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+  await tap({ node: "desktop", ref: "opaque" });
+  await tap({ computer: "desktop", projectId: "p", sessionId: "s" });
+  await act(async () => resolve({ projectId: "p", sessionId: "older" }));
+  expect(state.navigate).toHaveBeenCalledExactlyOnceWith("push", scoped(session, "desktop"));
+  await tap({ node: "desktop", computer: "host", projectId: "p", sessionId: "s" });
   expect(state.navigate).toHaveBeenCalledOnce();
+  expect(state.alert).toHaveBeenCalledOnce();
 });
 
 it("switches to the host that sent a notification before asking what it is about", async () => {
   const order: string[] = [];
-  state.switchTo.mockImplementation(async (to: string) => { order.push(`switch ${to}`); });
+  state.switchTo.mockImplementation(async (to: string) => { state.active = to; order.push(`switch ${to}`); });
   state.command.mockImplementation(async (method: string, params: object) => {
     order.push(`${method} ${JSON.stringify(params)}`);
     return { projectId: "p", sessionId: "s" };
   });
   await tap({ node: "host", ref: "opaque" });
   expect(order).toEqual(["switch host", 'notification.resolve {"ref":"opaque"}']);
-  expect(state.navigate.mock.calls).toEqual([["replace", "/"], ["push", session]]);
+  expect(state.navigate.mock.calls).toEqual([["replace", "/"], ["push", scoped(session, "host")]]);
 });
 
 it.each([
@@ -394,12 +477,12 @@ it.each([
   // From the computer in use: straight there.
   await tap({ ...data, node: "desktop" });
   expect(state.switchTo).not.toHaveBeenCalled();
-  expect(state.navigate.mock.calls).toEqual([["push", route]]);
+  expect(state.navigate.mock.calls).toEqual([["push", scoped(route, "desktop")]]);
   state.navigate.mockClear();
   // From the other one: there first, and nothing to ask it.
   await tap({ ...data, node: "host" });
   expect(state.switchTo).toHaveBeenCalledExactlyOnceWith("host");
-  expect(state.navigate.mock.calls).toEqual([["replace", "/"], ["push", route]]);
+  expect(state.navigate.mock.calls).toEqual([["replace", "/"], ["push", scoped(route, "host")]]);
   expect(state.command).not.toHaveBeenCalled();
   expect(state.alert).not.toHaveBeenCalled();
 });
@@ -412,7 +495,7 @@ it.each([
   state.command.mockResolvedValue(target);
   await tap({ node: "desktop", ref: "opaque" });
   expect(state.command).toHaveBeenCalledWith("notification.resolve", { ref: "opaque" });
-  expect(state.navigate.mock.calls).toEqual([["push", route]]);
+  expect(state.navigate.mock.calls).toEqual([["push", scoped(route, "desktop")]]);
 });
 
 it.each([
@@ -438,7 +521,8 @@ it("clears what is settled from the tray and keeps the rest", async () => {
     return ref === "expired" ? null : { projectId: "p", sessionId: ref };
   });
   const data: Record<string, object> = {
-    "answered on the desktop": { sessionId: "working", projectId: "p" },
+    "KEEP no source": { sessionId: "working", projectId: "p" },
+    "answered on the desktop": { sessionId: "working", projectId: "p", computer: "desktop" },
     "approval, now a question": { sessionId: "asking", computer: "desktop", category: "agentApproval" },
     "question settled, turn over": { sessionId: "done", computer: "desktop", category: "agentQuestion" },
     "host's, answered": { node: "desktop", ref: "working" },

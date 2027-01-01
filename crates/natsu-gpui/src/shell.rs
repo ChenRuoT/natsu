@@ -44,6 +44,7 @@ mod quick_open;
 mod rails;
 mod remote_projects;
 mod remote_sessions;
+mod reply_reads;
 mod search;
 mod session_filters;
 mod session_folders;
@@ -673,6 +674,7 @@ pub(crate) struct Shell {
     quick: crate::quick_composer::Controller,
     /// Chats whose turn ended out of view, and how.
     unseen_finished: HashMap<i64, Outcome>,
+    unread_replies: HashMap<i64, String>,
     archiving: HashSet<i64>,
     archive: archive::State,
     archive_shortcut_held: bool,
@@ -1050,6 +1052,9 @@ impl Shell {
         let details_deferred = sidebar_metadata.details_deferred;
         let worktree_focus = workspace.worktree_focus.clone();
         let session_worktrees = sidebar_metadata.worktrees;
+        let unread_replies = locked(&store)
+            .and_then(|s| s.unread_replies())
+            .unwrap_or_default();
         let notification_state = notifications::State::new(&workspace, store.clone(), cx);
         let classic_session_search = classic_sidebar::session_search(cx);
         let classic_search_subscription =
@@ -1154,7 +1159,11 @@ impl Shell {
             notification_state,
             github_star: Default::default(),
             quick: Default::default(),
-            unseen_finished: HashMap::new(),
+            unseen_finished: unread_replies
+                .keys()
+                .map(|&id| (id, Outcome::Done))
+                .collect(),
+            unread_replies,
             archiving: HashSet::new(),
             archive: archive::State::default(),
             archive_shortcut_held: false,
@@ -1620,7 +1629,11 @@ impl Shell {
         self.observe_orchestration(&view, id, cx);
         self.observe_swarm(&view, id, cx);
         self.observe_session_folders(&view, id, cx);
+        self.observe_reply_reads(id, &view, cx);
         self.sessions.insert(id, view);
+        if self.unread_replies.contains_key(&id) {
+            self.refresh_session_mark(id, cx);
+        }
         if !self.order.contains(&id) {
             self.order.push(id);
         }
@@ -1666,7 +1679,13 @@ impl Shell {
         {
             self.unseen_finished.insert(id, outcome);
         }
-        if focused || session.summary.archived {
+        if !busy
+            && !session.busy
+            && !session.summary.archived
+            && self.unread_replies.contains_key(&id)
+        {
+            self.unseen_finished.entry(id).or_insert(Outcome::Done);
+        } else if focused || session.summary.archived {
             self.unseen_finished.remove(&id);
         }
         let state = if busy {

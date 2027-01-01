@@ -451,6 +451,12 @@ export class HostMobile {
         return this.sessionPage(params);
       case "conversation.read":
         return this.read(String(params.conversationId ?? ""), params.tail);
+      case "conversation.markRead": {
+        const id = text(params.conversationId);
+        const replyId = text(params.replyId);
+        if (!id || !replyId) throw new Error("Missing reply identity");
+        return { changed: this.engine().engine.markReplyRead(id, replyId) };
+      }
       case "conversation.older":
         return this.older(params);
       case "models.list":
@@ -510,8 +516,14 @@ export class HostMobile {
 
   private workspace() {
     const machine = this.name();
+    const sessions = this.sessions(this.store.allSummaries());
+    const unread = new Map<string, number>();
+    for (const session of sessions)
+      if (session.unreadReplyId)
+        unread.set(session.projectId, (unread.get(session.projectId) ?? 0) + 1);
     const projects = this.store.projects().map((project) => ({
       id: project.id,
+      unreadSessions: unread.get(project.id) ?? 0,
       name: project.name,
       path: project.cwd,
       machine,
@@ -520,7 +532,6 @@ export class HostMobile {
       additions: 0,
       deletions: 0,
     }));
-    const sessions = this.sessions(this.store.allSummaries());
     const perProject = new Map<string, number>();
     return {
       projects,
@@ -556,6 +567,7 @@ export class HostMobile {
           runtimeMode: summary.runtimeMode,
           updatedAt: summary.updatedAt,
           revision: summary.revision,
+          unreadReplyId: summary.unreadReplyId ?? null,
           busy: summary.status === "running",
           ...(summary.waiting ? { waiting: summary.waiting } : {}),
         };
@@ -665,6 +677,8 @@ export class HostMobile {
       question: shared.question,
       approvals: shared.approvals,
       runId: shared.runId,
+      // A direct Host rejects a second send while its turn is running.
+      followUp: shared.busy ? "wait" : null,
     };
   }
 
@@ -1320,6 +1334,7 @@ export class HostMobile {
       watch.baseline = next.baseline;
       return {
         ...next.update,
+        followUp: conversation.followUp,
         revision: value.revision,
         updatedAt: value.updatedAt,
       };
