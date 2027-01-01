@@ -277,7 +277,10 @@ fn status_icon(item: &Item) -> &'static str {
     }
 }
 fn status_label(item: &Item) -> &'static str {
-    tr(item.status())
+    match item.status() {
+        "Open" => natsu_core::i18n::tr_ctx("inbox status", "Open"),
+        status => tr(status),
+    }
 }
 fn item_kind_label(item: &Item) -> &'static str {
     if item.kind == "pr" {
@@ -290,7 +293,7 @@ fn item_kind_label(item: &Item) -> &'static str {
         tr("Issue")
     }
 }
-fn list_row_aria_label(item: &Item) -> String {
+fn item_aria_label(item: &Item) -> String {
     let kind = item_kind_label(item);
     let status = status_label(item);
     let title = item.title.trim();
@@ -304,9 +307,9 @@ fn list_row_meta(item: &Item, attention: &str) -> String {
     let kind = item_kind_label(item);
     let status = status_label(item);
     if attention.is_empty() {
-        format!("{kind} · {} · {status}", item.reference())
+        format!("{status} · {kind} · {}", item.reference())
     } else {
-        format!("{kind} · {} · {status} · {attention}", item.reference())
+        format!("{status} · {kind} · {} · {attention}", item.reference())
     }
 }
 fn attention_label(reason: &str) -> String {
@@ -714,7 +717,7 @@ impl Inbox {
                 div()
                     .id(SharedString::from(format!("inbox-item-{key}")))
                     .role(Role::Button)
-                    .aria_label(list_row_aria_label(item))
+                    .aria_label(item_aria_label(item))
                     .w_full()
                     .px(px(10.))
                     .py(px(8.))
@@ -731,7 +734,7 @@ impl Inbox {
                             .items_center()
                             .gap(px(6.))
                             .text_size(px(11.))
-                            .text_color(content(0.5))
+                            .text_color(content(0.75))
                             .child(provider_mark(&item.provider))
                             .child(icon(status_icon(item), 12.).text_color(status_color(item)))
                             .child(
@@ -874,12 +877,15 @@ impl Inbox {
                     .gap(px(10.))
                     .child(
                         div()
+                            .id("inbox-detail-metadata")
+                            .role(Role::Group)
+                            .aria_label(item_aria_label(&item))
                             .min_w_0()
                             .flex()
                             .items_center()
                             .gap(px(8.))
                             .text_size(px(12.))
-                            .text_color(content(0.5))
+                            .text_color(content(0.75))
                             .child(provider_mark(&item.provider))
                             .child(item_kind_label(&item))
                             .child(item.reference())
@@ -888,6 +894,7 @@ impl Inbox {
                                     .flex()
                                     .items_center()
                                     .gap(px(4.))
+                                    .flex_shrink_0()
                                     .text_color(status_color(&item))
                                     .child(
                                         icon(status_icon(&item), 14.)
@@ -4278,6 +4285,12 @@ mod tests {
                 false,
             );
             let bg = background_base();
+            for surface in [bg, bg.blend(content(0.05)), bg.blend(content(0.1))] {
+                assert!(contrast_over(content(0.75), surface) >= 4.5);
+                for (_, item) in &items {
+                    assert!(contrast_over(status_color(item), surface) >= 3.);
+                }
+            }
             for (name, item) in &items {
                 let fg = status_color(item);
                 let ratio = contrast_over(fg, bg);
@@ -4313,7 +4326,7 @@ mod tests {
     }
 
     #[test]
-    fn status_labels_and_list_row_aria_labels_are_localized() {
+    fn status_labels_and_item_aria_labels_are_localized() {
         use natsu_core::i18n::{Locale, locale, set_locale};
 
         struct RestoreLocale(Locale);
@@ -4337,43 +4350,31 @@ mod tests {
         assert_eq!(status_label(&merged_pr), "Merged");
         assert_eq!(status_label(&closed_pr), "Closed");
         assert_eq!(
-            list_row_aria_label(&merged_pr),
+            item_aria_label(&merged_pr),
             "Ship icons, Pull request, Merged"
         );
         assert_eq!(
-            list_row_aria_label(&gitlab_mr),
+            item_aria_label(&gitlab_mr),
             "Update CI, Merge request, Merged"
         );
-        assert_eq!(
-            list_row_aria_label(&closed_issue),
-            "Bug report, Issue, Closed"
-        );
+        assert_eq!(item_aria_label(&closed_issue), "Bug report, Issue, Closed");
         assert_eq!(
             list_row_meta(&merged_pr, ""),
-            "Pull request · #214 · Merged"
+            "Merged · Pull request · #214"
         );
         assert_eq!(
             list_row_meta(&open_pr, "Review requested"),
-            "Pull request · #214 · Open · Review requested"
+            "Open · Pull request · #214 · Review requested"
         );
 
         set_locale(Locale::ZhCn);
-        assert_eq!(status_label(&open_pr), "打开");
+        assert_eq!(status_label(&open_pr), "开放中");
         assert_eq!(status_label(&draft_pr), "草稿");
         assert_eq!(status_label(&merged_pr), "已合并");
         assert_eq!(status_label(&closed_pr), "已关闭");
-        assert_eq!(
-            list_row_aria_label(&merged_pr),
-            "Ship icons, 拉取请求, 已合并"
-        );
-        assert_eq!(
-            list_row_aria_label(&gitlab_mr),
-            "Update CI, 合并请求, 已合并"
-        );
-        assert_eq!(
-            list_row_aria_label(&closed_issue),
-            "Bug report, 议题, 已关闭"
-        );
-        assert_eq!(list_row_meta(&merged_pr, ""), "拉取请求 · #214 · 已合并");
+        assert_eq!(item_aria_label(&merged_pr), "Ship icons, 拉取请求, 已合并");
+        assert_eq!(item_aria_label(&gitlab_mr), "Update CI, 合并请求, 已合并");
+        assert_eq!(item_aria_label(&closed_issue), "Bug report, 议题, 已关闭");
+        assert_eq!(list_row_meta(&merged_pr, ""), "已合并 · 拉取请求 · #214");
     }
 }
