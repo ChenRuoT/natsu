@@ -16,6 +16,7 @@ import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
 import type { Harness } from "@/features/workspace/types";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
@@ -51,6 +52,7 @@ export default function ProvidersScreen() {
 
   return (
     <SettingsPage>
+      <PreferenceStatus />
       <SectionHeading style={styles.heading}>{t("app.settingsProviders.heading")}</SectionHeading>
       <View style={styles.list}>
         {catalog?.harnesses.map((harness, index) => {

@@ -2,6 +2,7 @@ import { router, useLocalSearchParams, useNavigationContainerRef } from "expo-ro
 import { Fragment, useState } from "react";
 import { Alert, Linking, Platform, StyleSheet, Text, View } from "react-native";
 
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { useT } from "@/i18n/i18n";
 import { richText } from "@/i18n/rich";
 import { useCatalogSyncTime, useConnection } from "@/features/connection/ConnectionProvider";
@@ -106,6 +107,7 @@ export default function SettingsScreen() {
     );
   return (
     <SettingsPage>
+      <PreferenceStatus />
       <View style={styles.desktop}>
         <Icon
           name={connection.connected ? "computer" : "computerOff"}

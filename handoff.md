@@ -1,5 +1,7 @@
 # Project Handoff: Natsu (Multi-Agent CLI Workbench)
 
+Android [settings persistence](docs/android-mesh-sync.md#local-state-and-limits) scopes new-session defaults to a pairing. Exercise both a restored pairing and a different computer when changing the migration or retry path.
+
 **GPUI is the only desktop app.** The Tauri app was removed in December 2026, ahead of M5 sign-off; its last version is at the tag `tauri-final`. M5 acceptance is still open and there is no fallback app. See the [desktop policy](AGENTS.md#desktop-policy-gpui-only). Older sections below still describe work done while both apps existed.
 
 The session draft list extends `/draft` (#502 discussion). The message bubble shows the latest draft. Expand Drafts above the composer to restore, send or discard by ID. Restoring over nonempty input saves that input first. Check a busy turn, an unavailable attachment, reopening a long session and sending one of multiple drafts. Test older hosts separately because they may clear their single draft on an ordinary send. A host with `sessions.multiDraft` keeps unselected drafts across sends and compaction. The GPUI tests use a loopback host fixture.
