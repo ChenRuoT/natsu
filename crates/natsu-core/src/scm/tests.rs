@@ -1708,6 +1708,168 @@ fn discard_all_skips_remote_sync_queries() {
 }
 
 #[test]
+fn discard_all_batches_tracked_and_untracked_in_constant_git_calls() {
+    let dir = tmp();
+    let repo = dir.path();
+    std::fs::create_dir_all(repo.join("dir")).unwrap();
+    let mut initial = vec![
+        ("a.txt", "alpha\n"),
+        ("b.txt", "beta\n"),
+        ("c.txt", "gamma\n"),
+        ("dir/nested.txt", "nested\n"),
+        ("file [1].txt", "brackets\n"),
+    ];
+    #[cfg(not(windows))]
+    initial.push(("glob*?.txt", "glob\n"));
+    assert!(init_git_commit(repo, &initial));
+
+    // Modify multiple tracked files including special characters.
+    std::fs::write(repo.join("a.txt"), "alpha-dirty\n").unwrap();
+    std::fs::write(repo.join("dir/nested.txt"), "nested-dirty\n").unwrap();
+    std::fs::write(repo.join("file [1].txt"), "brackets-dirty\n").unwrap();
+    #[cfg(not(windows))]
+    std::fs::write(repo.join("glob*?.txt"), "glob-dirty\n").unwrap();
+
+    // Mixed staged + unstaged change on b.txt; staged-only change on c.txt.
+    std::fs::write(repo.join("b.txt"), "beta-staged\n").unwrap();
+    stage_file(repo, "b.txt").unwrap();
+    std::fs::write(repo.join("b.txt"), "beta-staged-and-unstaged\n").unwrap();
+    std::fs::write(repo.join("c.txt"), "gamma-staged\n").unwrap();
+    stage_file(repo, "c.txt").unwrap();
+
+    // Multiple untracked files and untracked directory with special characters.
+    std::fs::write(repo.join("u1.txt"), "untracked-1\n").unwrap();
+    std::fs::write(repo.join("u2.txt"), "untracked-2\n").unwrap();
+    std::fs::create_dir_all(repo.join("untracked dir/sub")).unwrap();
+    std::fs::write(repo.join("untracked dir/sub/u3.txt"), "untracked-3\n").unwrap();
+    std::fs::write(repo.join("untracked [2].txt"), "untracked-brackets\n").unwrap();
+    #[cfg(not(windows))]
+    std::fs::write(repo.join("untracked*?.txt"), "untracked-glob\n").unwrap();
+
+    let (result, calls) = record_git_calls(|| discard_all(repo));
+    result.unwrap();
+
+    for forbidden in ["diff", "ls-files"] {
+        assert!(
+            !calls.iter().any(|c| first_git_subcommand(c) == forbidden),
+            "discard_all should not run `{forbidden}`, calls: {calls:?}"
+        );
+    }
+    assert!(
+        calls.len() <= 3,
+        "discard_all should use O(1) git subprocesses (<= 3), got {}: {calls:?}",
+        calls.len()
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+        "alpha\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("dir/nested.txt")).unwrap(),
+        "nested\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("file [1].txt")).unwrap(),
+        "brackets\n"
+    );
+    #[cfg(not(windows))]
+    assert_eq!(
+        std::fs::read_to_string(repo.join("glob*?.txt")).unwrap(),
+        "glob\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("b.txt")).unwrap(),
+        "beta-staged\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("c.txt")).unwrap(),
+        "gamma-staged\n"
+    );
+    assert!(!repo.join("u1.txt").exists());
+    assert!(!repo.join("u2.txt").exists());
+    assert!(!repo.join("untracked dir/sub/u3.txt").exists());
+    assert!(!repo.join("untracked [2].txt").exists());
+    #[cfg(not(windows))]
+    assert!(!repo.join("untracked*?.txt").exists());
+
+    let remaining = index(repo).files;
+    assert_eq!(remaining.len(), 2, "{remaining:?}");
+    assert!(remaining.iter().all(|f| f.staged && !f.unstaged));
+
+    // When only staged changes remain, discard_all should return after status alone.
+    let (second_result, second_calls) = record_git_calls(|| discard_all(repo));
+    second_result.unwrap();
+    assert_eq!(
+        second_calls.len(),
+        1,
+        "expected single status call when nothing is unstaged, got: {second_calls:?}"
+    );
+    assert_eq!(first_git_subcommand(&second_calls[0]), "status");
+}
+
+#[test]
+fn discard_all_in_subdirectory_only_discards_current_subtree() {
+    let dir = tmp();
+    let repo = dir.path();
+    std::fs::create_dir_all(repo.join("sub")).unwrap();
+    assert!(init_git_commit(
+        repo,
+        &[("outside.txt", "out\n"), ("sub/inside.txt", "in\n")]
+    ));
+    std::fs::write(repo.join("outside.txt"), "out-dirty\n").unwrap();
+    std::fs::write(repo.join("outside-new.txt"), "out-new\n").unwrap();
+    std::fs::write(repo.join("sub/inside.txt"), "in-dirty\n").unwrap();
+    std::fs::write(repo.join("sub/inside-new.txt"), "in-new\n").unwrap();
+
+    let (result, calls) = record_git_calls(|| discard_all(&repo.join("sub")));
+    result.unwrap();
+    assert!(
+        calls.len() <= 3,
+        "subdirectory discard_all should use O(1) git calls, got {}: {calls:?}",
+        calls.len()
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("sub/inside.txt")).unwrap(),
+        "in\n"
+    );
+    assert!(!repo.join("sub/inside-new.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(repo.join("outside.txt")).unwrap(),
+        "out-dirty\n"
+    );
+    assert!(repo.join("outside-new.txt").exists());
+}
+
+#[test]
+fn chunk_git_paths_splits_by_count_and_byte_budget() {
+    let empty: Vec<String> = Vec::new();
+    assert!(chunk_git_paths(&empty, 16_384, 200).is_empty());
+
+    let five: Vec<String> = (0..5).map(|i| format!("file_{i}.txt")).collect();
+    let by_count = chunk_git_paths(&five, 16_384, 2);
+    assert_eq!(by_count.len(), 3);
+    assert_eq!(by_count[0].len(), 2);
+    assert_eq!(by_count[1].len(), 2);
+    assert_eq!(by_count[2].len(), 1);
+
+    // Each path is 10 bytes + 3 overhead = 13 bytes; budget of 26 fits 2 paths per chunk.
+    let fixed: Vec<String> = (0..5).map(|i| format!("012345678{i}")).collect();
+    let by_bytes = chunk_git_paths(&fixed, 26, 200);
+    assert_eq!(by_bytes.len(), 3);
+    assert_eq!(by_bytes[0].len(), 2);
+    assert_eq!(by_bytes[1].len(), 2);
+    assert_eq!(by_bytes[2].len(), 1);
+
+    // A single path exceeding max_bytes is still emitted in its own chunk.
+    let huge = vec!["a".repeat(64), "b.txt".to_string()];
+    let oversized = chunk_git_paths(&huge, 16, 200);
+    assert_eq!(oversized.len(), 2);
+    assert_eq!(oversized[0], &huge[0..1]);
+    assert_eq!(oversized[1], &huge[1..2]);
+}
+
+#[test]
 fn diff_index_keeps_unusual_paths_and_intent_to_add_in_one_entry() {
     let dir = tmp();
     let root = dir.path();

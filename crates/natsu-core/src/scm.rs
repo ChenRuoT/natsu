@@ -225,14 +225,69 @@ pub fn discard_all(cwd: &Path) -> Result<(), String> {
         return remote_workspace::command("git_discard_all", json!({"cwd":cwd}));
     }
     let root = expand_home(cwd);
-    let files: Vec<String> = diff_index_with(&root, false)
-        .files
-        .into_iter()
-        .filter(|file| file.unstaged)
-        .map(|file| file.relative)
-        .collect();
-    for relative in files {
-        discard_file_for(&root, &relative)?;
+    let Some(status_text) = git_run(
+        &root,
+        &[
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+            "--",
+            ".",
+        ],
+    ) else {
+        return Ok(());
+    };
+    if status_text.is_empty() {
+        return Ok(());
+    }
+    let prefix = repo_subdir_prefix(&root);
+    let status = parse_porcelain_v2(&root, &status_text, &prefix, false);
+    let mut tracked = Vec::new();
+    let mut untracked = Vec::new();
+    for (relative, acc) in status.files {
+        if acc.unstaged {
+            tracked.push(resolve_repo_path(&root, &relative)?);
+        } else if acc.untracked {
+            let trimmed = relative.trim_end_matches('/');
+            untracked.push(resolve_repo_path(&root, trimmed)?);
+        }
+    }
+    if tracked.is_empty() && untracked.is_empty() {
+        return Ok(());
+    }
+    tracked.sort();
+    untracked.sort();
+
+    if !tracked.is_empty() {
+        git_checked_chunked_paths(
+            &root,
+            &["--literal-pathspecs", "restore", "--worktree"],
+            &tracked,
+        )?;
+    }
+
+    let mut untracked_dirs = Vec::new();
+    for relative in untracked {
+        let abs = root.join(&relative);
+        match std::fs::symlink_metadata(&abs) {
+            Ok(meta) if meta.file_type().is_file() || meta.file_type().is_symlink() => {
+                std::fs::remove_file(&abs).map_err(|e| e.to_string())?;
+            }
+            Ok(_) => {
+                untracked_dirs.push(relative);
+            }
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            Err(err) => return Err(err.to_string()),
+        }
+    }
+    if !untracked_dirs.is_empty() {
+        git_checked_chunked_paths(
+            &root,
+            &["--literal-pathspecs", "clean", "-fd"],
+            &untracked_dirs,
+        )?;
     }
     Ok(())
 }
@@ -593,7 +648,12 @@ fn porcelain_xy_status(x: u8, y: u8) -> &'static str {
     }
 }
 
-fn parse_porcelain_v2(root: &Path, text: &str, prefix: &str) -> PorcelainStatus {
+fn parse_porcelain_v2(
+    root: &Path,
+    text: &str,
+    prefix: &str,
+    count_untracked_lines: bool,
+) -> PorcelainStatus {
     let mut branch = StatusBranch::default();
     let mut files: HashMap<String, FileAcc> = HashMap::new();
     let mut statuses: HashMap<String, &'static str> = HashMap::new();
@@ -642,7 +702,7 @@ fn parse_porcelain_v2(root: &Path, text: &str, prefix: &str) -> PorcelainStatus 
             let relative = path_to_js(Path::new(rel));
             let entry = files.entry(relative).or_default();
             entry.untracked = true;
-            if entry.additions == 0 {
+            if count_untracked_lines && entry.additions == 0 {
                 entry.additions = text_line_count(&root.join(rel));
             }
             continue;
@@ -761,6 +821,16 @@ fn parse_porcelain_v2(root: &Path, text: &str, prefix: &str) -> PorcelainStatus 
     }
 }
 
+fn repo_subdir_prefix(root: &Path) -> String {
+    if root.join(".git").exists() {
+        String::new()
+    } else {
+        git_run(root, &["rev-parse", "--show-prefix"])
+            .map(|text| text.trim_end_matches(['\r', '\n']).to_string())
+            .unwrap_or_default()
+    }
+}
+
 fn diff_index_with(root: &Path, include_sync: bool) -> DiffIndex {
     let Some(status_text) = git_run(
         root,
@@ -777,19 +847,13 @@ fn diff_index_with(root: &Path, include_sync: bool) -> DiffIndex {
     ) else {
         return DiffIndex::default();
     };
-    let prefix = if root.join(".git").exists() {
-        String::new()
-    } else {
-        git_run(root, &["rev-parse", "--show-prefix"])
-            .map(|text| text.trim_end_matches(['\r', '\n']).to_string())
-            .unwrap_or_default()
-    };
+    let prefix = repo_subdir_prefix(root);
     let PorcelainStatus {
         branch: status_branch,
         mut files,
         statuses,
         has_tracked_changes,
-    } = parse_porcelain_v2(root, &status_text, &prefix);
+    } = parse_porcelain_v2(root, &status_text, &prefix, true);
 
     if has_tracked_changes {
         if status_branch.head.is_some() {
@@ -1186,6 +1250,45 @@ fn git_remote_names(root: &Path) -> Vec<String> {
         .filter(|name| !name.is_empty())
         .map(str::to_string)
         .collect()
+}
+
+const MAX_GIT_PATH_CHUNK_COUNT: usize = 200;
+const MAX_GIT_PATH_CHUNK_BYTES: usize = 16_384;
+
+fn chunk_git_paths(paths: &[String], max_bytes: usize, max_count: usize) -> Vec<&[String]> {
+    let mut chunks = Vec::new();
+    let mut start = 0;
+    let mut current_bytes = 0usize;
+    for (idx, path) in paths.iter().enumerate() {
+        // Account for quoting and separating space on Windows CreateProcess command lines.
+        let item_bytes = path.len() + 3;
+        let count = idx - start;
+        if count > 0 && (count >= max_count || current_bytes + item_bytes > max_bytes) {
+            chunks.push(&paths[start..idx]);
+            start = idx;
+            current_bytes = 0;
+        }
+        current_bytes += item_bytes;
+    }
+    if start < paths.len() {
+        chunks.push(&paths[start..]);
+    }
+    chunks
+}
+
+fn git_checked_chunked_paths(
+    root: &Path,
+    prefix_args: &[&str],
+    paths: &[String],
+) -> Result<(), String> {
+    for chunk in chunk_git_paths(paths, MAX_GIT_PATH_CHUNK_BYTES, MAX_GIT_PATH_CHUNK_COUNT) {
+        let mut args = Vec::with_capacity(prefix_args.len() + 1 + chunk.len());
+        args.extend_from_slice(prefix_args);
+        args.push("--");
+        args.extend(chunk.iter().map(String::as_str));
+        git_checked(root, &args)?;
+    }
+    Ok(())
 }
 
 fn discard_file_for(root: &Path, relative: &str) -> Result<(), String> {
