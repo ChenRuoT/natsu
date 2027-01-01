@@ -284,6 +284,11 @@ export async function resolveHostWorktreeAsync(
   const resolvedDir = await resolveDirectory(requested);
   const actual = resolvedDir ?? requested;
   if (actual === projectCwd) return projectCwd;
+  if (resolvedDir !== null) {
+    const resolvedProject = await resolveDirectory(projectCwd);
+    if (resolvedProject !== null && actual === resolvedProject)
+      return projectCwd;
+  }
 
   const hasWorktree = (listed: HostWorktrees) =>
     listed.worktrees.some((tree) => tree.path === actual && !tree.missing);

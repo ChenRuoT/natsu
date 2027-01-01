@@ -233,7 +233,7 @@ it("creates registered host worktrees and binds new sessions to the selected che
 });
 
 function createTestRepo(prefix: string) {
-  const cwd = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
   const git = (...args: string[]) => execFileSync("git", args, { cwd });
   git("init", "-q");
   git("checkout", "-q", "-b", "main");
@@ -474,7 +474,7 @@ it("recovers via a single deduplicated forced refresh when a worktree is added e
   // Prime the cache before external CLI adds a worktree.
   await hostWorktrees(cwd);
   git("worktree", "add", "-q", "-b", "external-branch", externalPath);
-  const resolvedExternal = realpathSync(externalPath);
+  const resolvedExternal = realpathSync.native(externalPath);
 
   const probeSpy = vi.spyOn(hostWorktreeProbe, "list");
 
@@ -502,14 +502,14 @@ it("recovers via a single deduplicated forced refresh when a worktree is added e
 
 it("preserves zero-subprocess fast paths and invalid path rejection in resolveHostWorktreeAsync", async () => {
   const { cwd } = createTestRepo("natsu-wt-fastpath-");
+  const aliasCwd = `${cwd}-alias`;
   const symlinkPath = `${cwd}-link`;
-  symlinkSync(
-    cwd,
-    symlinkPath,
-    process.platform === "win32" ? "junction" : "dir",
-  );
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  symlinkSync(cwd, aliasCwd, linkType);
+  symlinkSync(cwd, symlinkPath, linkType);
   cleanups.push(() => {
     rmSync(symlinkPath, { force: true });
+    rmSync(aliasCwd, { force: true });
     rmSync(cwd, { recursive: true, force: true });
   });
 
@@ -520,6 +520,8 @@ it("preserves zero-subprocess fast paths and invalid path rejection in resolveHo
   expect(await resolveHostWorktreeAsync(cwd, "")).toBe(cwd);
   expect(await resolveHostWorktreeAsync(cwd, cwd)).toBe(cwd);
   expect(await resolveHostWorktreeAsync(cwd, symlinkPath)).toBe(cwd);
+  expect(await resolveHostWorktreeAsync(aliasCwd, cwd)).toBe(aliasCwd);
+  expect(await resolveHostWorktreeAsync(aliasCwd, symlinkPath)).toBe(aliasCwd);
 
   await expect(resolveHostWorktreeAsync(cwd, 123)).rejects.toThrow(
     "Invalid working copy",
