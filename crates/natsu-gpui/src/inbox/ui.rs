@@ -254,20 +254,62 @@ fn provider_mark(provider: &str) -> gpui::Svg {
     icon(path, 14.).text_color(color)
 }
 fn status_color(item: &Item) -> Hsla {
+    let light = is_light();
     match item.status() {
-        "Merged" => rgb(0xa78bfa).into(),
-        "Closed" => rgb(0xf87171).into(),
-        "Draft" => content(0.4),
-        _ => rgb(0x4ade80).into(),
+        "Merged" => rgb(if light { 0x7c3aed } else { 0xc4b5fd }).into(),
+        "Closed" => rgb(if light { 0xb91c1c } else { 0xfca5a5 }).into(),
+        "Draft" => content(0.7),
+        _ => rgb(if light { 0x15803d } else { 0x4ade80 }).into(),
     }
 }
 fn status_icon(item: &Item) -> &'static str {
     if item.kind == "pr" {
-        "git-pull-request"
+        match item.status() {
+            "Draft" => "git-pull-request-draft",
+            "Merged" => "git-merge",
+            "Closed" => "git-pull-request-closed",
+            _ => "git-pull-request",
+        }
     } else if item.status() == "Closed" {
         "check-circle"
     } else {
         "circle-dot"
+    }
+}
+fn status_label(item: &Item) -> &'static str {
+    match item.status() {
+        "Open" => natsu_core::i18n::tr_ctx("inbox status", "Open"),
+        status => tr(status),
+    }
+}
+fn item_kind_label(item: &Item) -> &'static str {
+    if item.kind == "pr" {
+        if item.provider == "gitlab" {
+            tr("Merge request")
+        } else {
+            tr("Pull request")
+        }
+    } else {
+        tr("Issue")
+    }
+}
+fn item_aria_label(item: &Item) -> String {
+    let kind = item_kind_label(item);
+    let status = status_label(item);
+    let title = item.title.trim();
+    if title.is_empty() {
+        format!("{kind}, {status}")
+    } else {
+        format!("{title}, {kind}, {status}")
+    }
+}
+fn list_row_meta(item: &Item, attention: &str) -> String {
+    let kind = item_kind_label(item);
+    let status = status_label(item);
+    if attention.is_empty() {
+        format!("{status} · {kind} · {}", item.reference())
+    } else {
+        format!("{status} · {kind} · {} · {attention}", item.reference())
     }
 }
 fn attention_label(reason: &str) -> String {
@@ -658,15 +700,6 @@ impl Inbox {
         let unread = !entry.is_github_history() && self.state.seen.unseen(item);
         let sessions = self.related_session_count(item);
         let tracker = model::is_tracker(&item.provider);
-        let kind = if item.kind == "pr" {
-            if item.provider == "gitlab" {
-                tr("Merge request")
-            } else {
-                tr("Pull request")
-            }
-        } else {
-            tr("Issue")
-        };
         let source = if tracker && !item.team_name.is_empty() {
             item.team_name.clone()
         } else if !item.repo.is_empty() {
@@ -684,7 +717,7 @@ impl Inbox {
                 div()
                     .id(SharedString::from(format!("inbox-item-{key}")))
                     .role(Role::Button)
-                    .aria_label(item.title.clone())
+                    .aria_label(item_aria_label(item))
                     .w_full()
                     .px(px(10.))
                     .py(px(8.))
@@ -701,18 +734,16 @@ impl Inbox {
                             .items_center()
                             .gap(px(6.))
                             .text_size(px(11.))
-                            .text_color(content(0.5))
+                            .text_color(content(0.75))
                             .child(provider_mark(&item.provider))
                             .child(icon(status_icon(item), 12.).text_color(status_color(item)))
-                            .child(div().min_w_0().flex_1().truncate().child(format!(
-                                "{kind} · {}{}",
-                                item.reference(),
-                                if attention.is_empty() {
-                                    String::new()
-                                } else {
-                                    format!(" · {attention}")
-                                }
-                            )))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .truncate()
+                                    .child(list_row_meta(item, &attention)),
+                            )
                             .when(sessions > 0, |d| {
                                 d.child(
                                     div()
@@ -846,34 +877,30 @@ impl Inbox {
                     .gap(px(10.))
                     .child(
                         div()
+                            .id("inbox-detail-metadata")
+                            .role(Role::Group)
+                            .aria_label(item_aria_label(&item))
                             .min_w_0()
                             .flex()
                             .items_center()
                             .gap(px(8.))
                             .text_size(px(12.))
-                            .text_color(content(0.5))
+                            .text_color(content(0.75))
                             .child(provider_mark(&item.provider))
-                            .child(if is_pr {
-                                if item.provider == "gitlab" {
-                                    tr("Merge request")
-                                } else {
-                                    tr("Pull request")
-                                }
-                            } else {
-                                tr("Issue")
-                            })
+                            .child(item_kind_label(&item))
                             .child(item.reference())
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
                                     .gap(px(4.))
+                                    .flex_shrink_0()
                                     .text_color(status_color(&item))
                                     .child(
                                         icon(status_icon(&item), 14.)
                                             .text_color(status_color(&item)),
                                     )
-                                    .child(item.status()),
+                                    .child(status_label(&item)),
                             )
                             .when(!item.attention_reason.is_empty(), |d| {
                                 d.child(
@@ -4170,5 +4197,184 @@ mod tests {
              - SessionIndex count_for (20 vp rows):     {indexed_viewport_us:.2} us\n\
              - VisibleItemsCache hit (0 Item clones):   {cache_hit_us:.3} us"
         );
+    }
+
+    fn test_item(provider: &str, kind: &str, state: &str, draft: bool, title: &str) -> Item {
+        Item {
+            provider: provider.into(),
+            kind: kind.into(),
+            state: state.into(),
+            draft,
+            number: 214,
+            title: title.into(),
+            ..Default::default()
+        }
+    }
+
+    fn contrast_over(foreground: Hsla, background: Hsla) -> f32 {
+        let fg = foreground.to_rgb();
+        let bg = background.to_rgb();
+        let blended = [
+            fg.r * fg.a + bg.r * (1. - fg.a),
+            fg.g * fg.a + bg.g * (1. - fg.a),
+            fg.b * fg.a + bg.b * (1. - fg.a),
+        ];
+        let luminance = |rgb: [f32; 3]| {
+            let linear = |v: f32| {
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
+        };
+        let a = luminance(blended);
+        let b = luminance([bg.r, bg.g, bg.b]);
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn status_icon_distinguishes_pr_states_and_preserves_issue_icons() {
+        let open_pr = test_item("github", "pr", "open", false, "Open PR");
+        let draft_pr = test_item("github", "pr", "open", true, "Draft PR");
+        let merged_pr = test_item("github", "pr", "merged", false, "Merged PR");
+        let closed_pr = test_item("github", "pr", "closed", false, "Closed PR");
+        let gitlab_mr = test_item("gitlab", "pr", "merged", false, "GitLab MR");
+        let open_issue = test_item("github", "issue", "open", false, "Open issue");
+        let closed_issue = test_item("github", "issue", "closed", false, "Closed issue");
+
+        assert_eq!(status_icon(&open_pr), "git-pull-request");
+        assert_eq!(status_icon(&draft_pr), "git-pull-request-draft");
+        assert_eq!(status_icon(&merged_pr), "git-merge");
+        assert_eq!(status_icon(&closed_pr), "git-pull-request-closed");
+        assert_eq!(status_icon(&gitlab_mr), "git-merge");
+        assert_eq!(status_icon(&open_issue), "circle-dot");
+        assert_eq!(status_icon(&closed_issue), "check-circle");
+    }
+
+    #[test]
+    fn status_color_meets_contrast_in_light_and_dark_themes() {
+        struct RestoreTheme;
+        impl Drop for RestoreTheme {
+            fn drop(&mut self) {
+                crate::theme::configure(&crate::settings::Preferences::default(), false);
+            }
+        }
+        let _restore = RestoreTheme;
+
+        let items = [
+            ("Open", test_item("github", "pr", "open", false, "Open PR")),
+            ("Draft", test_item("github", "pr", "open", true, "Draft PR")),
+            (
+                "Merged",
+                test_item("github", "pr", "merged", false, "Merged PR"),
+            ),
+            (
+                "Closed",
+                test_item("github", "pr", "closed", false, "Closed PR"),
+            ),
+        ];
+
+        for theme in ["light", "dark"] {
+            crate::theme::configure(
+                &crate::settings::Preferences {
+                    theme: theme.into(),
+                    ..Default::default()
+                },
+                false,
+            );
+            let bg = background_base();
+            for surface in [bg, bg.blend(content(0.05)), bg.blend(content(0.1))] {
+                assert!(contrast_over(content(0.75), surface) >= 4.5);
+                for (_, item) in &items {
+                    assert!(contrast_over(status_color(item), surface) >= 3.);
+                }
+            }
+            for (name, item) in &items {
+                let fg = status_color(item);
+                let ratio = contrast_over(fg, bg);
+                assert!(
+                    ratio >= 4.5,
+                    "{theme} theme {name} status color contrast {ratio:.2}:1 is below 4.5:1 (fg={fg:?}, bg={bg:?})"
+                );
+            }
+        }
+
+        // Light and dark themes should select distinct hues for non-draft states.
+        crate::theme::configure(
+            &crate::settings::Preferences {
+                theme: "light".into(),
+                ..Default::default()
+            },
+            false,
+        );
+        let light_open = status_color(&items[0].1);
+        let light_merged = status_color(&items[2].1);
+        let light_closed = status_color(&items[3].1);
+
+        crate::theme::configure(
+            &crate::settings::Preferences {
+                theme: "dark".into(),
+                ..Default::default()
+            },
+            false,
+        );
+        assert_ne!(light_open, status_color(&items[0].1));
+        assert_ne!(light_merged, status_color(&items[2].1));
+        assert_ne!(light_closed, status_color(&items[3].1));
+    }
+
+    #[test]
+    fn status_labels_and_item_aria_labels_are_localized() {
+        use natsu_core::i18n::{Locale, locale, set_locale};
+
+        struct RestoreLocale(Locale);
+        impl Drop for RestoreLocale {
+            fn drop(&mut self) {
+                set_locale(self.0);
+            }
+        }
+        let _restore = RestoreLocale(locale());
+
+        let open_pr = test_item("github", "pr", "open", false, "Fix tide table");
+        let draft_pr = test_item("github", "pr", "open", true, "WIP refactor");
+        let merged_pr = test_item("github", "pr", "merged", false, "Ship icons");
+        let closed_pr = test_item("github", "pr", "closed", false, "Old experiment");
+        let gitlab_mr = test_item("gitlab", "pr", "merged", false, "Update CI");
+        let closed_issue = test_item("github", "issue", "closed", false, "Bug report");
+
+        set_locale(Locale::En);
+        assert_eq!(status_label(&open_pr), "Open");
+        assert_eq!(status_label(&draft_pr), "Draft");
+        assert_eq!(status_label(&merged_pr), "Merged");
+        assert_eq!(status_label(&closed_pr), "Closed");
+        assert_eq!(
+            item_aria_label(&merged_pr),
+            "Ship icons, Pull request, Merged"
+        );
+        assert_eq!(
+            item_aria_label(&gitlab_mr),
+            "Update CI, Merge request, Merged"
+        );
+        assert_eq!(item_aria_label(&closed_issue), "Bug report, Issue, Closed");
+        assert_eq!(
+            list_row_meta(&merged_pr, ""),
+            "Merged · Pull request · #214"
+        );
+        assert_eq!(
+            list_row_meta(&open_pr, "Review requested"),
+            "Open · Pull request · #214 · Review requested"
+        );
+
+        set_locale(Locale::ZhCn);
+        assert_eq!(status_label(&open_pr), "开放中");
+        assert_eq!(status_label(&draft_pr), "草稿");
+        assert_eq!(status_label(&merged_pr), "已合并");
+        assert_eq!(status_label(&closed_pr), "已关闭");
+        assert_eq!(item_aria_label(&merged_pr), "Ship icons, 拉取请求, 已合并");
+        assert_eq!(item_aria_label(&gitlab_mr), "Update CI, 合并请求, 已合并");
+        assert_eq!(item_aria_label(&closed_issue), "Bug report, 议题, 已关闭");
+        assert_eq!(list_row_meta(&merged_pr, ""), "已合并 · 拉取请求 · #214");
     }
 }

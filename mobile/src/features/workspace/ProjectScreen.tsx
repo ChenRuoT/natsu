@@ -64,7 +64,7 @@ import {
 import {
   useConversation,
   useConversationTurns,
-  useWorkspace,
+  useWorkspaceActions,
 } from "@/features/workspace/WorkspaceProvider";
 import {
   WorkspaceLine,
@@ -108,7 +108,7 @@ export function ProjectScreen({
   /** Its title until the session is in the catalog, which may leave it out. */
   title?: string;
 }) {
-  const { startSession, sendMessage, stop } = useWorkspace();
+  const { startSession, sendMessage, stop } = useWorkspaceActions();
   const [openAfterStarting] = useOpenSessionAfterStarting();
   const t = useT();
   const colors = useColors();

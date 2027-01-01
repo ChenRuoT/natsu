@@ -47,20 +47,26 @@ const mocks = vi.hoisted(() => ({
 vi.mock("expo-sqlite/kv-store", () => ({
   default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
 }));
-vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({
+vi.mock("@/features/connection/ConnectionProvider", () => {
+  const value = () => ({
     command: mocks.command,
     connected: mocks.connected,
     pairing: mocks.pairingFingerprint
       ? { desktop: { fingerprint: mocks.pairingFingerprint } }
       : null,
-  }),
-}));
+  });
+  return {
+    useConnection: value,
+    useConnectionState: value,
+    useConnectionActions: value,
+  };
+});
 vi.mock("@/features/connection/nativeLink", () => ({
   makeCommandId: () => "cmd-1",
 }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({ projects: mocks.projects }),
+  useWorkspaceProjects: () => ({ projects: mocks.projects }),
 }));
 vi.mock("@/features/sessions/SessionScreen", () => ({
   PageBottomBlur: () => null,
@@ -129,13 +135,24 @@ vi.mock("react-native", () => ({
     disabled,
     accessibilityRole,
     accessibilityLabel,
+    accessibilityState,
   }: {
     children?: ReactNode;
     onPress?: () => void;
     disabled?: boolean;
     accessibilityRole?: string;
     accessibilityLabel?: string;
-  }) => (
+    accessibilityState?: { expanded?: boolean };
+  }) => accessibilityRole === "checkbox" ? (
+    <span data-role={accessibilityRole} aria-label={accessibilityLabel}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!disabled) onPress?.();
+      }}>{children}</span>
+  ) : accessibilityState?.expanded !== undefined ? (
+    <div data-role={accessibilityRole} aria-expanded={accessibilityState.expanded}
+      onClick={disabled ? undefined : onPress}>{children}</div>
+  ) : (
     <button
       data-role={accessibilityRole}
       aria-label={accessibilityLabel}

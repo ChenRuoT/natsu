@@ -16,9 +16,18 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+// Each pairing owns a fresh Arc. Late replies can only update the detached
+// cache they started with. Automatic SSH tunnel restarts also change generation.
+#[derive(Default)]
+struct DiffSupport {
+    unsupported: Mutex<HashMap<String, u64>>,
+}
+
+const UNKNOWN_COMMAND: &str = "Host rejected request: Unsupported workspace command";
+
 pub struct Connections {
     data_dir: PathBuf,
-    store: Mutex<()>,
+    store: Mutex<HashMap<String, Arc<DiffSupport>>>,
     tunnels: Tunnels,
     jobs: Mutex<HashMap<String, Arc<Job>>>,
     direct: phones::DirectHosts,
@@ -29,7 +38,7 @@ impl Connections {
     pub fn new(data_dir: impl AsRef<Path>) -> Self {
         Self {
             data_dir: data_dir.as_ref().to_owned(),
-            store: Mutex::new(()),
+            store: Mutex::default(),
             tunnels: Tunnels::default(),
             jobs: Mutex::new(HashMap::new()),
             direct: phones::DirectHosts::open(data_dir.as_ref().join("remote-direct-access.json")),
@@ -69,6 +78,9 @@ impl Connections {
             for job in jobs.values() {
                 job.cancel();
             }
+        }
+        if let Ok(mut support) = self.store.lock() {
+            support.clear();
         }
         self.tunnels.clear();
     }
@@ -369,7 +381,7 @@ impl Connections {
         } else {
             name.trim().chars().take(100).collect()
         };
-        let _guard = self
+        let mut support = self
             .store
             .lock()
             .map_err(|_| "Connection store is locked")?;
@@ -390,11 +402,12 @@ impl Connections {
         machines.retain(|m| m.id != id);
         machines.push(machine.clone());
         write(&path, &machines)?;
+        support.remove(&id);
         Ok(machine.public())
     }
 
     pub fn disconnect(&self, machine_id: &str) -> Result<(), String> {
-        let _guard = self
+        let mut support = self
             .store
             .lock()
             .map_err(|_| "Connection store is locked")?;
@@ -402,6 +415,7 @@ impl Connections {
         let mut machines = read(&path)?;
         machines.retain(|m| m.id != machine_id);
         write(&path, &machines)?;
+        support.remove(machine_id);
         self.tunnels.remove(machine_id);
         Ok(())
     }
@@ -423,15 +437,17 @@ impl Connections {
         if !supported_remote_method(method) {
             return Err("Unsupported remote operation".into());
         }
-        let machine = {
-            let _guard = self
+        let (machine, support) = {
+            let mut cache = self
                 .store
                 .lock()
                 .map_err(|_| "Connection store is locked")?;
-            read(&self.store_path())?
+            let machine = read(&self.store_path())?
                 .into_iter()
                 .find(|m| m.id == machine_id)
-                .ok_or("Machine is no longer connected")?
+                .ok_or("Machine is no longer connected")?;
+            let support = cache.entry(machine.id.clone()).or_default().clone();
+            (machine, support)
         };
         let tunnel_lease = if let Some(target) = &machine.ssh {
             Some(self.tunnels.endpoint(&machine.id, target)?)
@@ -442,6 +458,27 @@ impl Connections {
             .as_ref()
             .map(|lease| lease.endpoint.as_str())
             .unwrap_or(&machine.endpoint);
+        let generation = tunnel_lease.as_ref().map_or(0, |lease| lease.generation);
+        let batch = params
+            .get("command")
+            .and_then(Value::as_str)
+            .filter(|command| {
+                method == "workspace.run"
+                    && matches!(
+                        *command,
+                        "git_file_diffs_batch" | "git_commit_file_diffs_batch"
+                    )
+            })
+            .map(str::to_owned);
+        if let Some(command) = &batch {
+            if support
+                .unsupported
+                .lock()
+                .is_ok_and(|known| known.get(command) == Some(&generation))
+            {
+                return Err(UNKNOWN_COMMAND.into());
+            }
+        }
         let asked = self.direct.now();
         let response = rpc(
             endpoint,
@@ -450,12 +487,32 @@ impl Connections {
             method,
             params,
         );
-        if response
-            .as_ref()
-            .err()
-            .is_some_and(|error| error.starts_with("Machine is unreachable"))
-        {
-            if let Some(lease) = &tunnel_lease {
+        if let Err(error) = &response {
+            if error == UNKNOWN_COMMAND {
+                if let Some(command) = batch {
+                    if let Ok(mut known) = support.unsupported.lock() {
+                        let current = known.entry(command).or_default();
+                        *current = (*current).max(generation);
+                    }
+                }
+            } else if tunnel_lease.is_none()
+                && (error.starts_with("Machine is unreachable")
+                    || error.starts_with("The host request did not complete"))
+            {
+                // Direct connections have no tunnel generation. Retire only the
+                // pairing that saw the transport failure, never a replacement.
+                if let Ok(mut cache) = self.store.lock() {
+                    if cache
+                        .get(machine_id)
+                        .is_some_and(|active| Arc::ptr_eq(active, &support))
+                    {
+                        cache.remove(machine_id);
+                    }
+                }
+            }
+        }
+        if let (Some(lease), Err(error)) = (&tunnel_lease, &response) {
+            if error.starts_with("Machine is unreachable") {
                 self.tunnels.invalidate(&machine.id, lease);
             }
         }
@@ -669,7 +726,7 @@ impl Connections {
             })();
             job.complete(|| {
                 let (mut machine, tunnel) = prepared?;
-                let _guard = state
+                let mut support = state
                     .store
                     .lock()
                     .map_err(|_| "Connection store is locked")?;
@@ -684,6 +741,7 @@ impl Connections {
                 machines.retain(|m| m.id != machine.id);
                 machines.push(machine.clone());
                 write(&path, &machines)?;
+                support.remove(&machine.id);
                 state.tunnels.insert(machine.id.clone(), tunnel);
                 Ok(machine.public())
             });
@@ -761,6 +819,17 @@ mod tests {
         std::sync::mpsc::Receiver<ReceivedRequest>,
         std::thread::JoinHandle<()>,
     ) {
+        host_fixture_with(responses, |_| {})
+    }
+
+    fn host_fixture_with(
+        responses: Vec<Value>,
+        before_reply: impl Fn(&Value) + Send + 'static,
+    ) -> (
+        String,
+        std::sync::mpsc::Receiver<ReceivedRequest>,
+        std::thread::JoinHandle<()>,
+    ) {
         use std::io::{BufRead, BufReader};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
@@ -793,6 +862,7 @@ mod tests {
                     headers,
                     payload: serde_json::from_slice(&body).unwrap(),
                 });
+                before_reply(&response);
                 let body = response.to_string();
                 write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
             }
@@ -874,6 +944,86 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&json!("devin")));
+    }
+
+    #[test]
+    fn old_host_batch_support_expires_on_reconnect_and_late_replies_stay_detached() {
+        let descriptor = json!({"result":{"protocolVersion":1,"environmentId":"same"}});
+        let unsupported = json!({"error":"Unsupported workspace command"});
+        let (release, gate) = std::sync::mpsc::channel();
+        let (old, received, server) = host_fixture_with(
+            vec![
+                descriptor.clone(),
+                unsupported.clone(),
+                json!({"error":"temporary: Unsupported workspace command during restart"}),
+                json!({"error":"Permission denied"}),
+                json!({"error":"Unsupported workspace command","late":true}),
+            ],
+            move |response| {
+                if response["late"] == true {
+                    gate.recv_timeout(std::time::Duration::from_secs(10))
+                        .unwrap();
+                }
+            },
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let connections = Arc::new(Connections::new(dir.path()));
+        let pair = |url| {
+            connections
+                .connect(String::new(), url, "a".repeat(43))
+                .unwrap()
+        };
+        let first = pair(old);
+        let run = |connections: &Connections, id: &str, command: &str| {
+            crate::files::remote::run_with(
+                command,
+                json!({"cwd":"remote://same/repo"}),
+                |_, params| connections.request(id, "workspace.run", params),
+            )
+        };
+        let work = "git_file_diffs_batch";
+        let commit = "git_commit_file_diffs_batch";
+        for _ in 0..2 {
+            assert!(crate::files::remote::is_outdated(
+                &run(&connections, &first.id, work).unwrap_err()
+            ));
+        }
+        for message in ["temporary", "Permission denied"] {
+            assert!(run(&connections, &first.id, commit)
+                .unwrap_err()
+                .contains(message));
+        }
+        let pending = connections.clone();
+        let id = first.id.clone();
+        let late = std::thread::spawn(move || run(&pending, &id, commit));
+        for _ in 0..5 {
+            received
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap();
+        }
+        let success = json!({"result":{"items":[],"nextOffset":null}});
+        let (new, requests, upgraded) = host_fixture(vec![
+            descriptor.clone(),
+            success.clone(),
+            success.clone(),
+            unsupported,
+            descriptor,
+            success,
+        ]);
+        let second = pair(new.clone());
+        assert_eq!(first.id, second.id);
+        release.send(()).unwrap();
+        assert!(late.join().unwrap().is_err());
+        server.join().unwrap();
+        for command in [work, commit] {
+            run(&connections, &second.id, command).unwrap();
+        }
+        assert!(run(&connections, &second.id, work).is_err());
+        connections.disconnect(&second.id).unwrap();
+        let third = pair(new);
+        run(&connections, &third.id, work).unwrap();
+        upgraded.join().unwrap();
+        assert_eq!(requests.iter().count(), 6);
     }
 
     #[test]

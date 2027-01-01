@@ -914,6 +914,22 @@ describe("remote host API", () => {
         .result,
     ).toEqual(["src/app.ts", "src/b.md"]);
 
+    const refresh = { projectId: project.id, cwd: root, refresh: true };
+    writeFileSync(join(root, "fresh.ts"), "");
+    expect((await s.call("files.index", refresh)).value.result).toContain(
+      "fresh.ts",
+    );
+    rmSync(join(root, "fresh.ts"));
+    expect(
+      (await s.call("files.search", { ...refresh, query: "fresh" })).value
+        .result,
+    ).toEqual([]);
+    writeFileSync(join(root, "fresh.ts"), "");
+    expect(
+      (await run("list_project_files", { cwd: root, refresh: true })).result,
+    ).toContainEqual(expect.objectContaining({ relative: "fresh.ts" }));
+    rmSync(join(root, "fresh.ts"));
+
     const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
     git("init", "-q");
     git("config", "user.name", "Host Test");

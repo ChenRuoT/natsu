@@ -33,13 +33,17 @@ vi.mock("expo-haptics", () => ({
   notificationAsync: vi.fn(),
   NotificationFeedbackType: { Success: "success" },
 }));
-vi.mock("@/features/workspace/WorkspaceProvider", () => ({
-  useWorkspace: () => ({
+vi.mock("@/features/workspace/WorkspaceProvider", () => {
+  const value = () => ({
     archiveSession: app.archive,
     deleteSession: app.remove,
     renameSession: app.rename,
-  }),
-}));
+  });
+  return {
+    useWorkspace: value,
+    useWorkspaceActions: value,
+  };
+});
 vi.mock("@/features/sessions/useSessionActions", () => ({
   useSessionActions: () => ({ rename: vi.fn() }),
 }));

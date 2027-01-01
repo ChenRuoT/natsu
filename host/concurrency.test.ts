@@ -1,5 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +24,7 @@ afterEach(async () => {
 });
 
 function createGitRepo(prefix: string): string {
-  const cwd = mkdtempSync(join(tmpdir(), prefix));
+  const cwd = mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
   const git = (...args: string[]) => execFileSync("git", args, { cwd });
   git("init", "-q");
   git("checkout", "-q", "-b", "main");
@@ -233,7 +239,9 @@ describe("host async I/O concurrency and event-loop responsiveness", () => {
   });
 
   it("completes projects.list while multi-megabyte attachment uploads are in flight", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "natsu-concurrent-upload-"));
+    const cwd = mkdtempSync(
+      join(realpathSync.native(tmpdir()), "natsu-concurrent-upload-"),
+    );
     const store = new HostStore(join(cwd, "host.db"));
     const engine = new HostEngine(store, {
       codex: {

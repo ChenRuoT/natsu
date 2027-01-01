@@ -10,6 +10,7 @@ import {
 
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
+import { StatusMessage } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors, withAlpha } from "@/ui/theme";
 
 import type { ModelAccount } from "./types";
@@ -77,7 +78,7 @@ export function AccountPicker({
         </Pressable>
       </View>
 
-      {usage.error ? <Text style={styles.note}>{usage.error}</Text> : null}
+      {usage.error ? <StatusMessage style={styles.note}>{usage.error}</StatusMessage> : null}
 
       {open ? (
         <View>

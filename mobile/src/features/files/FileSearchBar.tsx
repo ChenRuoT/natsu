@@ -23,6 +23,7 @@ export function FileSearchBar({
   placeholder,
   autoFocus,
   accessory,
+  onHeightChange,
 }: {
   value: string;
   onChange: (text: string) => void;
@@ -31,6 +32,7 @@ export function FileSearchBar({
   /** A round button beside the field, such as a filter; the close button
    *  takes its place while the field has focus. */
   accessory?: ReactNode;
+  onHeightChange: (height: number) => void;
 }) {
   const t = useT();
   const scheme = useScheme();
@@ -47,10 +49,13 @@ export function FileSearchBar({
   };
 
   return (
-    <Animated.View style={[styles.dock, { bottom: dockBottom }, lift]}>
+    <Animated.View
+      style={[styles.dock, { bottom: dockBottom }, lift]}
+      onLayout={({ nativeEvent }) => onHeightChange(Math.ceil(nativeEvent.layout.height))}
+    >
       {/* No onPress: it would wrap the glass in a Pressable that doesn't
           stretch across the row. The field inside takes the taps instead. */}
-      <LiquidView fill style={styles.field} innerStyle={styles.fieldInner}>
+      <LiquidView style={styles.field} innerStyle={styles.fieldInner}>
         <Icon name="search" size={20} color={colors.muted} />
         <TextInput
           ref={input}
@@ -110,14 +115,16 @@ const useStyles = themedStyles((colors) => ({
     flex: 1,
   },
   fieldInner: {
-    height: SEARCH_BAR,
+    minHeight: SEARCH_BAR,
     gap: 10,
     paddingHorizontal: 18,
     justifyContent: "flex-start",
   },
   input: {
     flex: 1,
-    height: SEARCH_BAR,
+    minHeight: SEARCH_BAR,
+    paddingVertical: 6,
+    textAlignVertical: "center",
     color: colors.content,
     fontSize: 17,
   },

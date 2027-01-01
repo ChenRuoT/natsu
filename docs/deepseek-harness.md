@@ -51,7 +51,7 @@
 - 解析：新增 `harness_resolve_dsh`，从 `PATH` 或用户在设置里配置的路径解析 `dsh`，参数固定为 `["--profile", "acp"]`。参照 `harness_resolve_antigravity` / `antigravity_args()`。
 - 可配置路径：把 `dsh` 加进 `ConfigurableBinaryProvider` 和设置页的 binary path 列表。`harness_resolve_configured` 里 `args` 当前只对 antigravity 返回，要改成按 provider 查表。
 - Windows：npm 全局安装会得到 `dsh.cmd` 垫片。需要验证 Rust 侧 spawn `.cmd` 是否正常；不行就按 `host/process.ts` 对 codex/claude 的做法，解包成 `node` + JS 入口。这一项列入 M1 的验收。
-- 版本：设置页的 Agent CLIs 一栏用 `inspectHarnessBinary` 读 `dsh --version`，低于 `MINIMUM_DSH_VERSION`（0.2.1）时提示用 npm 升级，不阻止启动。0.2.1-rc.3 和 0.2.2-rc.2 的 ACP 行为一致，均已实测。
+- GPUI 桌面端在自动发现、设置检查、模型发现和启动时要求 `dsh --version` 成功且版本至少为 0.2.1（按 SemVer，0.2.1-rc.3 低于门槛）。自动发现会跳过不兼容或探测失败的候选。设置中的手动路径优先于 `NATSU_DSH_BINARY`，两者均不回退到其他安装。文件大小或修改时间变化、强制刷新或 30 秒缓存到期后重新探测。
 
 #### 3.2.1 发现本机 dsh
 

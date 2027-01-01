@@ -16,7 +16,7 @@
 //! over theirs.
 //!
 //! "Installed" means [`super::resolve`] returned a path: a configured
-//! override counts even when the file is missing, so launching still reports
+//! override (except DSH, which requires a compatible version) counts even when the file is missing, so launching still reports
 //! the override's error instead of hiding the provider. Catalog failures
 //! (sign-in, timeout, empty catalog) never mark a provider missing.
 use super::Kind;

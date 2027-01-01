@@ -1,9 +1,11 @@
 import { useLocalSearchParams } from "expo-router";
-import { ActivityIndicator, Text, View } from "react-native";
+import { View } from "react-native";
 
 import { SettingsPage } from "@/features/settings/SettingsUI";
 import { MonoDocumentRows } from "@/features/workspace/MonoDocuments";
 import { useMonoProfile } from "@/features/workspace/monoProfile";
+import { useT } from "@/i18n/i18n";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 // Every document a Mono wrote, newest first, from "See all" under the few its
@@ -13,6 +15,7 @@ export default function MonoDocumentsScreen() {
   const { profile, error, refreshing, refresh } = useMonoProfile(monoId);
   const styles = useStyles();
   const colors = useColors();
+  const t = useT();
   return (
     <SettingsPage onRefresh={refresh} refreshing={refreshing}>
       {profile ? (
@@ -20,9 +23,13 @@ export default function MonoDocumentsScreen() {
           <MonoDocumentRows monoId={monoId} documents={profile.documents} />
         </View>
       ) : error ? (
-        <Text style={styles.note}>{error}</Text>
+        <StatusMessage style={styles.note}>{error}</StatusMessage>
       ) : (
-        <ActivityIndicator color={colors.muted} style={styles.loading} />
+        <LoadingIndicator
+          color={colors.muted}
+          style={styles.loading}
+          label={t("common.loadingDocuments")}
+        />
       )}
     </SettingsPage>
   );
