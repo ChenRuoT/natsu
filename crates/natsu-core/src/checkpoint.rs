@@ -57,6 +57,7 @@ enum FileState {
 pub struct Store {
     root: PathBuf,
     gate: Arc<Mutex<()>>,
+    active_index: Arc<Mutex<Option<ActiveIndex>>>,
     indexes: Arc<Mutex<Vec<CachedIndex>>>,
 }
 
@@ -75,6 +76,7 @@ impl Store {
     pub fn new(root: PathBuf) -> Self {
         Self {
             root,
+            active_index: Default::default(),
             gate: Arc::new(Mutex::new(())),
             indexes: Default::default(),
         }
@@ -124,6 +126,7 @@ impl Store {
 
     /// Successful structured edits by this session's running turn.
     pub fn capture(&self, session_id: &str, cwd: &str, paths: &[String]) -> Result<(), String> {
+        let _lock = self.lock_reviews()?;
         validate_id(session_id, "session")?;
         if paths.is_empty() {
             return Ok(());
@@ -132,12 +135,14 @@ impl Store {
     }
 
     pub fn status(&self, session_id: &str, cwd: &str) -> Result<CheckpointStatus, String> {
+        let _lock = self.lock_reviews()?;
         validate_id(session_id, "session")?;
         Ok(self.turn_status(session_id, cwd)?.unwrap_or_default())
     }
 
     /// A presentation-only read, without persisting newly resolved paths.
     pub fn status_readonly(&self, session_id: &str, cwd: &str) -> Result<CheckpointStatus, String> {
+        let _lock = self.lock_reviews()?;
         validate_id(session_id, "session")?;
         Ok(self
             .turn_status_inner(session_id, cwd, false, true)?
@@ -189,6 +194,7 @@ impl Store {
         cwd: &str,
         relative: Option<&str>,
     ) -> Result<CheckpointStatus, String> {
+        let _lock = self.lock_reviews()?;
         validate_id(session_id, "session")?;
         Ok(self
             .undo_turn(session_id, cwd, relative)?
@@ -205,6 +211,7 @@ impl Store {
         cwd: &str,
         turn_ids: &[String],
     ) -> Result<(), String> {
+        let _lock = self.lock_reviews()?;
         validate_id(session_id, "session")?;
         for id in turn_ids {
             validate_id(id, "turn")?;
@@ -218,6 +225,7 @@ impl Store {
         cwd: &str,
         relative: Option<&str>,
     ) -> Result<CheckpointStatus, String> {
+        let _lock = self.lock_reviews()?;
         validate_id(session_id, "session")?;
         Ok(self
             .keep_turn(session_id, cwd, relative)?
@@ -225,17 +233,22 @@ impl Store {
     }
 
     pub fn forget(&self, session_id: &str) -> Result<(), String> {
+        let _lock = self.lock_reviews()?;
         validate_id(session_id, "session")?;
         self.forget_turns(session_id)?;
-        self.remove_session_active_markers(session_id)?;
         let dir = self.session_dir(session_id);
-        if dir.exists() {
-            std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
-        }
+        self.change_membership(|markers| {
+            if dir.try_exists().map_err(|e| e.to_string())? {
+                std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            markers.retain(|_, m| m.session_id != session_id);
+            Ok(())
+        })?;
         Ok(())
     }
 
     pub fn begin_turn(&self, session_id: &str, cwd: &str, id: &str) -> Result<(), String> {
+        let _lock = self.lock_reviews()?;
         validate_id(session_id, "session")?;
         validate_id(id, "turn")?;
         let root = std::fs::canonicalize(project_root(cwd)?).map_err(|e| e.to_string())?;
@@ -258,6 +271,7 @@ impl Store {
                 active: None,
                 latest: None,
             });
+        let overlap = self.mark_peers_shared(&root, session_id);
         let pending = review
             .active
             .clone()
@@ -265,7 +279,12 @@ impl Store {
         if let Some(pending) = &pending {
             // A reload can interrupt checkpoint completion after the provider
             // already wrote files. Continue from that original boundary.
-            self.finish_turn(session_id, cwd, &pending.id)?;
+            self.finish_locked(
+                session_id,
+                cwd,
+                &pending.id,
+                Some(*overlap.as_ref().map_err(Clone::clone)?),
+            )?;
             review = read_review(&dir)?.ok_or("Missing continued turn review")?;
         }
         // Work the previous turn left pending keeps its original contents in
@@ -302,27 +321,27 @@ impl Store {
                 .map(|turn| turn.edited.clone())
                 .unwrap_or_else(|| carried.edited.clone()),
         };
-        // Publish the pending state first. A failed baseline must not leave the
-        // previous turn's card underneath the new response.
+        let marker = ActiveTurnMarker {
+            session_id: session_id.to_owned(),
+            review_dir: dir.clone(),
+            cwd: review.cwd.clone(),
+            owner: TurnOwner::current(),
+        };
+        // Publish pending state before Git capture, even on lookup failure.
+        turn.shared |= overlap.as_ref().copied().unwrap_or(true);
         review.active = Some(turn.clone());
-        write_review(&dir, &review)?;
-        if let Some(owner) = turn.owner.clone() {
-            self.write_active_marker(session_id, &dir, &review.cwd, owner)?;
-        }
+        let key = self.active_marker_path(session_id, &dir);
+        self.change_membership(|markers| {
+            write_review(&dir, &review)?;
+            markers.insert(key, marker);
+            Ok(())
+        })?;
         let capture = (|| {
+            overlap?;
             review.repo = String::from_utf8(discovered?)
                 .map_err(|e| e.to_string())?
                 .trim_end_matches(['\r', '\n'])
                 .to_string();
-            // Shared checkouts can include another session's writes. Keep the
-            // recorded diff exact, but never offer to restore those turns.
-            for (other_dir, mut other) in self.active_turns(&root, session_id)? {
-                turn.shared = true;
-                if let Some(active) = other.active.as_mut() {
-                    active.shared = true;
-                }
-                write_review(&other_dir, &other)?;
-            }
             let reference = turn_ref(session_id, id, "before");
             if let Some(before) = &turn.before {
                 run_git(&root, &["update-ref", &reference, before])?;
@@ -354,6 +373,33 @@ impl Store {
     }
 
     pub fn finish_turn(&self, session_id: &str, cwd: &str, id: &str) -> Result<(), String> {
+        let _lock = self.lock_reviews()?;
+        self.finish_locked(session_id, cwd, id, None)
+    }
+
+    // Mark peers before publishing our own review. A failed baseline or
+    // interrupted write must never leave an overlapping peer restorable.
+    fn mark_peers_shared(&self, root: &Path, session_id: &str) -> Result<bool, String> {
+        let peers = self.active_turns(root, session_id)?;
+        let shared = !peers.is_empty();
+        for (dir, mut review) in peers {
+            if let Some(active) = review.active.as_mut() {
+                if !active.shared {
+                    active.shared = true;
+                    write_review(&dir, &review)?;
+                }
+            }
+        }
+        Ok(shared)
+    }
+
+    fn finish_locked(
+        &self,
+        session_id: &str,
+        cwd: &str,
+        id: &str,
+        known_overlap: Option<bool>,
+    ) -> Result<(), String> {
         validate_id(session_id, "session")?;
         validate_id(id, "turn")?;
         let dir = self.review_dir(session_id, cwd)?;
@@ -363,6 +409,13 @@ impl Store {
         let Some(mut turn) = review.active.take().filter(|turn| turn.id == id) else {
             return Ok(());
         };
+        // Either writer can finish first after a peer update failed. A
+        // continuation already checked under the same lock in begin_turn.
+        if let Some(shared) = known_overlap {
+            turn.shared |= shared;
+        } else if !turn.shared || turn.error.is_some() {
+            turn.shared |= self.mark_peers_shared(Path::new(&review.cwd), session_id)?;
+        }
         if turn.before.is_some() {
             match self.capture_workspace(Path::new(&review.cwd), &turn_ref(session_id, id, "after"))
             {
@@ -380,8 +433,11 @@ impl Store {
             },
         )?;
         review.latest = Some(turn);
-        write_review(&dir, &review)?;
-        self.remove_active_marker(session_id, &dir)?;
+        self.change_membership(|markers| {
+            write_review(&dir, &review)?;
+            markers.remove(&self.active_marker_path(session_id, &dir));
+            Ok(())
+        })?;
         match error {
             Some(error) => Err(error),
             None => Ok(()),
@@ -452,6 +508,7 @@ impl Store {
         cwd: &str,
         paths: &[String],
     ) -> Result<(), String> {
+        let _lock = self.lock_reviews()?;
         if paths.is_empty() {
             return Ok(());
         }
@@ -565,7 +622,7 @@ impl Store {
     }
 
     fn active_initialized_path(&self) -> PathBuf {
-        self.active_dir().join(ACTIVE_INITIALIZED_NAME)
+        self.root.join(".active-generation")
     }
 
     fn active_marker_path(&self, session_id: &str, review_dir: &Path) -> PathBuf {
@@ -574,73 +631,115 @@ impl Store {
         self.active_dir().join(format!("{hash}.json"))
     }
 
-    fn write_active_marker(
+    // The app gate serializes clones. Separate Stores (including other
+    // processes) must also serialize the whole check-and-restore operation.
+    fn lock_reviews(&self) -> Result<std::fs::File, String> {
+        std::fs::create_dir_all(&self.root).map_err(|e| e.to_string())?;
+        let lock = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(self.root.join(".active.lock"))
+            .map_err(|e| e.to_string())?;
+        lock.lock().map_err(|e| e.to_string())?;
+        Ok(lock)
+    }
+
+    // Only trust a generation witnessed by this Store after a complete
+    // authoritative scan. Never use paths, owners or filters from disk alone.
+    fn witnessed(&self) -> Result<Option<ActiveIndex>, String> {
+        let index = self
+            .active_index
+            .lock()
+            .map_err(|_| "Active index lock poisoned")?;
+        Ok(index
+            .as_ref()
+            .filter(|i| {
+                std::fs::read(self.active_initialized_path()).is_ok_and(|bytes| {
+                    serde_json::from_slice::<String>(&bytes).is_ok_and(|g| g == i.generation)
+                })
+            })
+            .cloned())
+    }
+
+    // Invalidate before changing review membership. A crash or write error
+    // anywhere up to the last rename forces every reader back to the reviews.
+    fn change_membership(
         &self,
-        session_id: &str,
-        review_dir: &Path,
-        cwd: &str,
-        owner: TurnOwner,
+        change: impl FnOnce(&mut Markers) -> Result<(), String>,
     ) -> Result<(), String> {
-        let marker = ActiveTurnMarker {
-            session_id: session_id.to_owned(),
-            review_dir: review_dir.to_path_buf(),
-            cwd: cwd.to_owned(),
-            owner,
-        };
-        write_json(&self.active_marker_path(session_id, review_dir), &marker)
-    }
-
-    fn remove_active_marker(&self, session_id: &str, review_dir: &Path) -> Result<(), String> {
-        remove_file_if_exists(&self.active_marker_path(session_id, review_dir))
-    }
-
-    fn remove_session_active_markers(&self, session_id: &str) -> Result<(), String> {
-        for dir in review_dirs(self.session_dir(session_id))? {
-            self.remove_active_marker(session_id, &dir)?;
-        }
-        let active_dir = self.active_dir();
-        let entries = match std::fs::read_dir(&active_dir) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error.to_string()),
-        };
-        for entry in entries {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let path = entry.path();
-            if !is_active_marker_file(&path) {
-                continue;
-            }
-            let bytes = match std::fs::read(&path) {
-                Ok(bytes) => bytes,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error.to_string()),
-            };
-            if let Ok(marker) = serde_json::from_slice::<ActiveTurnMarker>(&bytes) {
-                if marker.session_id == session_id {
-                    remove_file_if_exists(&path)?;
-                }
-            }
+        let index = self.witnessed()?;
+        remove_file_if_exists(&self.active_initialized_path())?;
+        let mut markers = index
+            .as_ref()
+            .map(|i| i.markers.clone())
+            .unwrap_or_default();
+        change(&mut markers)?;
+        if let Some(old) = index {
+            // Cache I/O is optional. Without a published generation the next
+            // lookup will retry a full scan, even if cleanup only partly ran.
+            let _ = self.publish_index(markers, Some(&old.markers));
         }
         Ok(())
     }
 
-    fn ensure_active_index(&self) -> Result<(), String> {
-        let initialized = self.active_initialized_path();
-        if initialized.exists() {
-            return Ok(());
+    fn publish_index(&self, markers: Markers, old: Option<&Markers>) -> Result<(), String> {
+        let dir = self.active_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        if !std::fs::symlink_metadata(&dir)
+            .map_err(|e| e.to_string())?
+            .is_dir()
+        {
+            return Err("Invalid checkpoint index directory".into());
         }
+        if let Some(old) = old {
+            for path in old.keys().filter(|p| !markers.contains_key(*p)) {
+                remove_file_if_exists(path)?;
+            }
+        } else {
+            for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
+                let path = entry.map_err(|e| e.to_string())?.path();
+                if is_active_marker_file(&path) && !markers.contains_key(&path) {
+                    remove_file_if_exists(&path)?;
+                }
+            }
+        }
+        for (path, marker) in &markers {
+            if old.and_then(|m| m.get(path)) != Some(marker) {
+                write_json(path, marker)?;
+            }
+        }
+        let generation = unique_id();
+        write_json(&self.active_initialized_path(), &generation)?;
+        *self
+            .active_index
+            .lock()
+            .map_err(|_| "Active index lock poisoned")? = Some(ActiveIndex {
+            generation,
+            markers,
+        });
+        Ok(())
+    }
+
+    fn rebuild_active_index(
+        &self,
+        root: &Path,
+        except: &str,
+    ) -> Result<Vec<(PathBuf, TurnReview)>, String> {
+        let mut active = Vec::new();
+        let mut markers = Markers::new();
         for entry in std::fs::read_dir(&self.root).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
-            let file_name = entry.file_name();
-            if file_name == ACTIVE_DIR_NAME {
+            if entry.file_name() == ACTIVE_DIR_NAME
+                || !entry.file_type().map_err(|e| e.to_string())?.is_dir()
+            {
                 continue;
             }
-            if !entry.file_type().map_err(|e| e.to_string())?.is_dir() {
-                continue;
-            }
-            let Some(session_id) = file_name.to_str() else {
-                continue;
-            };
+            let session_id = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| "Invalid checkpoint directory")?;
             for dir in review_dirs(entry.path())? {
                 let Some(review) = read_review(&dir)? else {
                     continue;
@@ -648,14 +747,45 @@ impl Store {
                 if let Some(owner) = review
                     .active
                     .as_ref()
-                    .and_then(|turn| turn.owner.as_ref())
-                    .filter(|owner| owner.running())
+                    .and_then(|t| t.owner.clone())
+                    .filter(TurnOwner::running)
                 {
-                    self.write_active_marker(session_id, &dir, &review.cwd, owner.clone())?;
+                    let path = self.active_marker_path(&session_id, &dir);
+                    let marker = ActiveTurnMarker {
+                        session_id: session_id.clone(),
+                        review_dir: dir.clone(),
+                        cwd: review.cwd.clone(),
+                        owner,
+                    };
+                    if marker.overlaps(root, except) {
+                        active.push((dir, review));
+                    }
+                    if markers.insert(path, marker).is_some() {
+                        return Err("Ambiguous active checkpoint marker".into());
+                    }
                 }
             }
         }
-        write_initialized_marker(&initialized)
+        let _ = self.publish_index(markers, None);
+        Ok(active)
+    }
+
+    fn marker_set_matches(&self, markers: &Markers) -> bool {
+        let Ok(entries) = std::fs::read_dir(self.active_dir()) else {
+            return false;
+        };
+        let mut count = 0;
+        for entry in entries {
+            let Ok(entry) = entry else { return false };
+            let path = entry.path();
+            if is_active_marker_file(&path) {
+                if !markers.contains_key(&path) {
+                    return false;
+                }
+                count += 1;
+            }
+        }
+        count == markers.len()
     }
 
     fn active_turns(
@@ -667,60 +797,31 @@ impl Store {
         ACTIVE_TURNS_CALL_COUNT.with(|count| count.set(count.get() + 1));
 
         let root = review_comparison_path(root);
-        let mut active = Vec::new();
-        if !self.root.exists() {
-            return Ok(active);
-        }
-        self.ensure_active_index()?;
-        let entries = match std::fs::read_dir(self.active_dir()) {
-            Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(active),
-            Err(error) => return Err(error.to_string()),
+        let Some(index) = self.witnessed()? else {
+            return self.rebuild_active_index(&root, except);
         };
-        for entry in entries {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let marker_path = entry.path();
-            if !is_active_marker_file(&marker_path) {
+        let mut active = Vec::new();
+        if !self.marker_set_matches(&index.markers) {
+            return self.rebuild_active_index(&root, except);
+        }
+        for (path, marker) in index.markers {
+            let disk = std::fs::read(path)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<ActiveTurnMarker>(&b).ok());
+            if disk.as_ref() != Some(&marker) || !marker.owner.running() {
+                return self.rebuild_active_index(&root, except);
+            }
+            if !marker.overlaps(&root, except) {
                 continue;
             }
-            let bytes = match std::fs::read(&marker_path) {
-                Ok(bytes) => bytes,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error.to_string()),
-            };
-            let Ok(marker) = serde_json::from_slice::<ActiveTurnMarker>(&bytes) else {
-                let _ = remove_file_if_exists(&marker_path);
-                continue;
-            };
-            if marker.session_id == except {
-                continue;
+            let review =
+                read_review(&marker.review_dir)?.ok_or("Missing active checkpoint review")?;
+            if review.cwd != marker.cwd
+                || review.active.as_ref().and_then(|t| t.owner.as_ref()) != Some(&marker.owner)
+            {
+                return self.rebuild_active_index(&root, except);
             }
-            let other = review_comparison_path(Path::new(&marker.cwd));
-            if !(root.starts_with(&other) || other.starts_with(&root)) {
-                continue;
-            }
-            // A turn whose process exited never finishes; it must not
-            // mark this checkout's later turns as shared.
-            if !marker.owner.running() {
-                let _ = remove_file_if_exists(&marker_path);
-                continue;
-            }
-            let Some(review) = read_review(&marker.review_dir)? else {
-                let _ = remove_file_if_exists(&marker_path);
-                continue;
-            };
-            let running = review
-                .active
-                .as_ref()
-                .is_some_and(|turn| turn.owner.as_ref().is_some_and(TurnOwner::running));
-            if !running {
-                let _ = remove_file_if_exists(&marker_path);
-                continue;
-            }
-            let review_path = review_comparison_path(Path::new(&review.cwd));
-            if root.starts_with(&review_path) || review_path.starts_with(&root) {
-                active.push((marker.review_dir, review));
-            }
+            active.push((marker.review_dir, review));
         }
         Ok(active)
     }
@@ -749,7 +850,9 @@ impl Store {
         let can_restore = compute_undoable
             && !turn.shared
             && head == turn.head
-            && self.active_turns(&root, session_id)?.is_empty();
+            && self
+                .active_turns(&root, session_id)
+                .is_ok_and(|peers| peers.is_empty());
         let resolved_set: HashSet<&str> = resolved.iter().map(String::as_str).collect();
         let candidates: Vec<_> = recorded
             .iter()
@@ -1116,7 +1219,7 @@ struct RecordedTurn {
     edited: BTreeSet<String>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct TurnOwner {
     pid: u32,
     /// Tells this launch apart from an earlier process that had the same pid.
@@ -1161,14 +1264,27 @@ fn process_running(_pid: u32) -> bool {
 }
 
 const ACTIVE_DIR_NAME: &str = ".active";
-const ACTIVE_INITIALIZED_NAME: &str = ".initialized";
+type Markers = BTreeMap<PathBuf, ActiveTurnMarker>;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone)]
+struct ActiveIndex {
+    generation: String,
+    markers: Markers,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct ActiveTurnMarker {
     session_id: String,
     review_dir: PathBuf,
     cwd: String,
     owner: TurnOwner,
+}
+
+impl ActiveTurnMarker {
+    fn overlaps(&self, root: &Path, except: &str) -> bool {
+        let other = review_comparison_path(Path::new(&self.cwd));
+        self.session_id != except && (root.starts_with(&other) || other.starts_with(root))
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -2158,7 +2274,7 @@ fn read_blob(root: &Path, blob: Option<&Blob>) -> Result<FileState, String> {
 fn review_dirs(dir: PathBuf) -> Result<Vec<PathBuf>, String> {
     let children = dir.join("checkouts");
     let mut dirs = vec![dir];
-    if children.is_dir() {
+    if children.try_exists().map_err(|e| e.to_string())? {
         for entry in std::fs::read_dir(children).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
             if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
@@ -2195,27 +2311,6 @@ fn remove_file_if_exists(path: &Path) -> Result<(), String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.to_string()),
     }
-}
-
-fn write_initialized_marker(path: &Path) -> Result<(), String> {
-    let parent = path.parent().ok_or("Invalid checkpoint metadata path")?;
-    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    let tmp = parent.join(format!("{ACTIVE_INITIALIZED_NAME}.{}.tmp", unique_id()));
-    let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-    file.write_all(b"1\n").map_err(|e| e.to_string())?;
-    file.sync_all().map_err(|e| e.to_string())?;
-    drop(file);
-    if let Err(error) = std::fs::rename(&tmp, path) {
-        let _ = remove_file_if_exists(&tmp);
-        if !path.exists() {
-            return Err(error.to_string());
-        }
-    }
-    #[cfg(unix)]
-    std::fs::File::open(parent)
-        .and_then(|dir| dir.sync_all())
-        .map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 fn write_review(dir: &Path, review: &TurnReview) -> Result<(), String> {

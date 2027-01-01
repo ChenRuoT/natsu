@@ -1930,15 +1930,28 @@ fn legacy_store_bootstraps_active_index_on_first_query() {
     let canonical_repo = std::fs::canonicalize(&f.repo).unwrap();
     let canonical_secondary = std::fs::canonicalize(&secondary).unwrap();
 
-    // First query bootstraps .active/ and creates .active/.initialized.
+    // First query bootstraps .active/ and publishes a generation.
     let active_primary = reopened.active_turns(&canonical_repo, "probe").unwrap();
     assert!(reopened.active_initialized_path().exists());
     assert_eq!(active_primary.len(), 1);
     assert_eq!(active_primary[0].0, reopened.session_dir("active-root"));
     assert_eq!(active_marker_files(&reopened).len(), 2);
 
-    // Subsequent queries (including after another Store::new reopen) use O(A) path only.
+    // An older app may publish a review without touching the generation.
+    // Every cold open must reconcile it, then use O(A) for subsequent queries.
+    let legacy = reopened.session_dir("added-by-legacy");
+    write_review(&legacy, &active_primary[0].1).unwrap();
     let reopened_again = Store::new(f.dir.join("checkpoints"));
+    assert_eq!(
+        reopened_again
+            .active_turns(&canonical_repo, "probe")
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(reopened_again
+        .active_marker_path("added-by-legacy", &legacy)
+        .exists());
     let (active_sec, reads) = capture_review_reads(|| {
         reopened_again
             .active_turns(&canonical_secondary, "probe")
@@ -1974,31 +1987,163 @@ fn forget_removes_active_markers_for_session() {
 }
 
 #[test]
-fn stale_active_marker_from_exited_process_is_lazily_cleaned_up() {
+fn marker_damage_cannot_hide_a_live_writer_or_enable_restore() {
+    let f = pending_with_writer();
+    let dir = f.store.session_dir("live");
+    let path = f.store.active_marker_path("live", &dir);
+    let original = std::fs::read(&path).unwrap();
+    for damage in 0..6 {
+        let mut marker: ActiveTurnMarker = serde_json::from_slice(&original).unwrap();
+        match damage {
+            0 => std::fs::remove_file(&path).unwrap(),
+            1 => std::fs::write(&path, "{").unwrap(),
+            _ => {
+                match damage {
+                    2 => marker.owner.launch = "exited".into(),
+                    3 => marker.cwd = "unrelated".into(),
+                    4 => marker.session_id = "done".into(),
+                    _ => marker.review_dir = f.store.session_dir("done"),
+                }
+                write_json(&path, &marker).unwrap();
+            }
+        }
+        assert!(f.store.undo("done", f.cwd(), None).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        std::fs::remove_file(&path).unwrap();
+        assert!(f
+            .store
+            .restore_before_turns("done", f.cwd(), &ids(&["d"]))
+            .is_err());
+        assert_eq!(
+            std::fs::read_to_string(f.repo.join("a.txt")).unwrap(),
+            "pending"
+        );
+    }
+    std::fs::remove_file(&path).unwrap();
+    f.store.begin_turn("peer", f.cwd(), "p").unwrap();
+    for id in ["peer", "live"] {
+        assert!(
+            read_review(&f.store.session_dir(id))
+                .unwrap()
+                .unwrap()
+                .active
+                .unwrap()
+                .shared
+        );
+    }
+}
+
+fn pending_with_writer() -> Fixture {
     let f = Fixture::new();
-    f.store.begin_turn("crashed", f.cwd(), "c1").unwrap();
-    let crashed_dir = f.store.session_dir("crashed");
-    let marker_path = f.store.active_marker_path("crashed", &crashed_dir);
-    assert!(marker_path.exists());
+    f.store.begin_turn("done", f.cwd(), "d").unwrap();
+    f.write("a.txt", "pending");
+    f.store.finish_turn("done", f.cwd(), "d").unwrap();
+    f.store.begin_turn("live", f.cwd(), "c").unwrap();
+    f
+}
 
-    // Simulate a marker left behind by an exited process.
-    let mut marker: ActiveTurnMarker =
-        serde_json::from_slice(&std::fs::read(&marker_path).unwrap()).unwrap();
-    marker.owner.launch = "exited-launch".into();
-    write_json(&marker_path, &marker).unwrap();
+#[test]
+fn interrupted_publication_and_unwritable_index_fall_back_to_reviews() {
+    let f = pending_with_writer();
+    // Crash after review rename but before the new generation was published.
+    std::fs::remove_file(f.store.active_initialized_path()).unwrap();
+    std::fs::remove_dir_all(f.store.active_dir()).unwrap();
+    std::fs::write(f.store.active_dir(), "blocked").unwrap();
+    assert!(!f.store.status("done", f.cwd()).unwrap().files[0].undoable);
+    assert!(f.store.undo("done", f.cwd(), None).is_err());
+    assert!(!f.store.active_initialized_path().exists());
+    f.store.begin_turn("another", f.cwd(), "a").unwrap();
+    assert!(
+        read_review(&f.store.session_dir("live"))
+            .unwrap()
+            .unwrap()
+            .active
+            .unwrap()
+            .shared
+    );
+    std::fs::remove_file(f.store.active_dir()).unwrap();
+    let peer = Store::new(f.store.root.clone());
+    assert!(!peer.status("done", f.cwd()).unwrap().files[0].undoable);
+    assert_eq!(active_marker_files(&peer).len(), 2);
+    std::fs::write(peer.session_dir("live").join("turn-review.json"), "{").unwrap();
+    std::fs::write(peer.active_initialized_path(), "broken").unwrap();
+    assert!(!f.store.status("done", f.cwd()).unwrap().files[0].undoable);
+    assert!(f.store.undo("done", f.cwd(), None).is_err());
+    assert!(f
+        .store
+        .restore_before_turns("done", f.cwd(), &ids(&["d"]))
+        .is_err());
+    assert_eq!(
+        std::fs::read_to_string(f.repo.join("a.txt")).unwrap(),
+        "pending"
+    );
+}
 
-    let canonical_repo = std::fs::canonicalize(&f.repo).unwrap();
-    let (active, reads) =
-        capture_review_reads(|| f.store.active_turns(&canonical_repo, "probe").unwrap());
-    assert!(active.is_empty());
+#[test]
+fn failed_marker_write_invalidates_other_stores_and_retries() {
+    let f = Fixture::new();
+    f.store.begin_turn("done", f.cwd(), "d").unwrap();
+    f.write("a.txt", "pending");
+    f.store.finish_turn("done", f.cwd(), "d").unwrap();
+    let peer = Store::new(f.store.root.clone());
+    assert!(peer.status("done", f.cwd()).unwrap().files[0].undoable);
+    let marker = peer.active_marker_path("live", &peer.session_dir("live"));
+    // Block the temporary file used by the atomic marker write.
+    std::fs::create_dir(marker.with_extension("json.tmp")).unwrap();
+    peer.begin_turn("live", f.cwd(), "c").unwrap();
+    assert!(!peer.active_initialized_path().exists());
+    assert!(f.store.undo("done", f.cwd(), None).is_err());
+    std::fs::remove_dir(marker.with_extension("json.tmp")).unwrap();
+    assert!(!f.store.status("done", f.cwd()).unwrap().files[0].undoable);
+    assert!(marker.is_file());
+    peer.finish_turn("live", f.cwd(), "c").unwrap();
+    assert!(f.store.status("done", f.cwd()).unwrap().files[0].undoable);
+    assert!(!marker.exists());
+}
+
+#[test]
+fn failed_review_write_keeps_previous_writer_protected() {
+    let f = pending_with_writer();
+    let peer = f.store.session_dir("peer");
+    std::fs::create_dir_all(peer.join("turn-review.json.tmp")).unwrap();
+    assert!(f.store.begin_turn("peer", f.cwd(), "p").is_err());
+    assert!(!f.store.active_initialized_path().exists());
+    assert!(f.store.undo("done", f.cwd(), None).is_err());
     assert!(
-        reads.is_empty(),
-        "stale marker should be discarded before reading turn-review.json"
+        read_review(&f.store.session_dir("live"))
+            .unwrap()
+            .unwrap()
+            .active
+            .unwrap()
+            .shared
     );
-    assert!(
-        !marker_path.exists(),
-        "stale marker should be lazily removed from .active/"
-    );
+}
+
+#[test]
+fn simultaneous_stores_mark_both_writers_shared() {
+    let f = Fixture::new();
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for id in ["first", "second"] {
+            let store = Store::new(f.store.root.clone());
+            let barrier = &barrier;
+            let cwd = f.cwd();
+            scope.spawn(move || {
+                barrier.wait();
+                store.begin_turn(id, cwd, id).unwrap();
+            });
+        }
+    });
+    for id in ["first", "second"] {
+        assert!(
+            read_review(&f.store.session_dir(id))
+                .unwrap()
+                .unwrap()
+                .active
+                .unwrap()
+                .shared
+        );
+    }
 }
 
 #[test]
@@ -2017,7 +2162,10 @@ fn benchmark_active_turns_with_1000_historical_sessions() {
     let mut full_scan_reads = 0usize;
     for entry in std::fs::read_dir(&f.store.root).unwrap() {
         let entry = entry.unwrap();
-        if entry.file_name() == ACTIVE_DIR_NAME || entry.file_name() == "session" {
+        if !entry.file_type().unwrap().is_dir()
+            || entry.file_name() == ACTIVE_DIR_NAME
+            || entry.file_name() == "session"
+        {
             continue;
         }
         for dir in review_dirs(entry.path()).unwrap() {
