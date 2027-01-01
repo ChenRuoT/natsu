@@ -677,6 +677,8 @@ export class HostMobile {
       question: shared.question,
       approvals: shared.approvals,
       runId: shared.runId,
+      // A direct Host rejects a second send while its turn is running.
+      followUp: shared.busy ? "wait" : null,
     };
   }
 
@@ -1332,6 +1334,7 @@ export class HostMobile {
       watch.baseline = next.baseline;
       return {
         ...next.update,
+        followUp: conversation.followUp,
         revision: value.revision,
         updatedAt: value.updatedAt,
       };

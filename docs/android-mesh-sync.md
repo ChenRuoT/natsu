@@ -25,6 +25,12 @@ Ignore readings overtaken by another route, a blur or fresh motion. The transcri
 
 When reproducing an interruption, use synthetic chats. Record an anonymous per-mount counter, lifecycle and geometry events, focused view tag, IME visibility and bottom inset, composer translation and last reply bounds. Compare open, Back, Home and resume, rotation and history reading. Never include typed content, pairing links or workspace paths in a trace.
 
+## Actions during a turn
+
+`conversation.read` and live watch frames can include `followUp` for the current `runId`. A direct Host reports `wait`. GPUI can report `queue`, `steer` (try steering, with a queue fallback) or `switch` (a pending Mono Agent change can interrupt the turn). A mode-only update retains the transcript baseline. Never carry a mode from one run to another. Older owners may omit this field.
+
+Bind an in-conversation Stop to the connected owner, focused conversation and displayed run ID. If the named run has changed, refuse locally. The owner checks the ID again. Keep Stop pending through command acceptance until the owner reports the end or replacement of the run. A rejection releases the pending state for retry.
+
 ## Shared project read progress
 
 Each execution owner keeps one unread reply per session for the same user across the desktop and paired phones. A GPUI database and a natsu-host environment are independent owners. The existing single-owner pairing model has no global account or cloud read log. Mono's device-specific mark-unread action stays separate.

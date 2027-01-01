@@ -136,6 +136,7 @@ struct Watch {
     from: Option<String>,
     incremental: bool,
     baseline: Option<watch::Baseline>,
+    follow_up: Option<&'static str>,
     saved: Option<Arc<Saved>>,
     loading: bool,
     observed: Option<EntityId>,
@@ -166,6 +167,7 @@ struct Snapshot<'a> {
     approvals: Value,
     /// The running turn; null for none.
     run_id: Value,
+    follow_up: Option<&'static str>,
     /// The store cursor for turns above `rows`, which the phone pages in
     /// through `conversation.older`.
     history: Option<i64>,
@@ -194,6 +196,7 @@ impl Snapshot<'_> {
             "question": self.question,
             "approvals": self.approvals,
             "runId": self.run_id,
+            "followUp": self.follow_up,
         })
     }
 
@@ -1264,6 +1267,7 @@ impl Shell {
             question: chat.mobile_question(cx),
             approvals: chat.mobile_approvals(),
             run_id: json!(chat.mobile_run_id()),
+            follow_up: chat.mobile_follow_up(cx),
             history: chat.transcript.read(cx).older_history_cursor(),
         };
         Some(f(&snapshot))
@@ -1336,6 +1340,7 @@ impl Shell {
                 from: start.from.clone(),
                 incremental: start.incremental,
                 baseline: None,
+                follow_up: None,
                 saved: None,
                 loading: false,
                 observed: None,
@@ -1430,6 +1435,7 @@ impl Shell {
                     snapshot.question.clone(),
                     snapshot.approvals.clone(),
                     snapshot.run_id.clone(),
+                    snapshot.follow_up,
                     snapshot.usage_limit.clone(),
                     snapshot.updated_at,
                 )
@@ -1447,10 +1453,20 @@ impl Shell {
             let Some(watch) = self.mobile.watches.get_mut(&id) else {
                 continue;
             };
-            let (from, older, built, busy, question, approvals, run_id, usage_limit, updated_at) =
-                built;
+            let (
+                from,
+                older,
+                built,
+                busy,
+                question,
+                approvals,
+                run_id,
+                follow_up,
+                usage_limit,
+                updated_at,
+            ) = built;
             watch.from = from;
-            let Some((mut update, baseline)) = watch::update(
+            let changes = watch::update(
                 watch.baseline.as_ref(),
                 busy,
                 older,
@@ -1460,12 +1476,23 @@ impl Shell {
                 &built,
                 incremental,
                 &usage_limit,
-            ) else {
-                continue;
+            );
+            let (mut update, baseline) = match changes {
+                Some((frame, baseline)) => (frame, Some(baseline)),
+                // A settings change alone should update the Send action,
+                // without forcing a new transcript or losing the old baseline.
+                None if follow_up != watch.follow_up => (json!({"runId": run_id}), None),
+                None => continue,
             };
             update["updatedAt"] = json!(updated_at);
+            update["followUp"] = json!(follow_up);
             match host.push(&id, update) {
-                Ok(()) => watch.baseline = Some(baseline),
+                Ok(()) => {
+                    watch.follow_up = follow_up;
+                    if baseline.is_some() {
+                        watch.baseline = baseline;
+                    }
+                }
                 // The phone is behind; the next push sends from the old baseline.
                 Err(Push::Busy) => again = true,
                 Err(Push::Gone) => {
@@ -2683,6 +2710,7 @@ fn older_page(
                 question: Value::Null,
                 approvals: json!([]),
                 run_id: Value::Null,
+                follow_up: None,
                 history: page.before,
                 usage_limit: Value::Null,
             };
@@ -2743,6 +2771,7 @@ fn saved_snapshot(saved: &Saved) -> Snapshot<'_> {
         question: Value::Null,
         approvals: json!([]),
         run_id: Value::Null,
+        follow_up: None,
         history: saved.history,
     }
 }
@@ -2993,6 +3022,7 @@ mod tests {
             from: None,
             incremental: false,
             baseline: None,
+            follow_up: None,
             saved: None,
             loading: false,
             observed: None,
@@ -3069,6 +3099,7 @@ mod tests {
         let mut snapshot = saved_snapshot(&saved);
         snapshot.busy = true;
         snapshot.run_id = json!("run-42");
+        snapshot.follow_up = Some("queue");
         snapshot.approvals = json!([{"instance":"approval"}]);
         snapshot.question = json!({"id":"waiting"});
         let legacy = snapshot.read("chat", None);
@@ -3080,7 +3111,16 @@ mod tests {
         assert_eq!(three["updatedAt"], 12345);
         assert_eq!(three["turns"].as_array().unwrap().len(), 3);
         assert_eq!(three["turns"][0], legacy["turns"][27]);
-        for key in ["id", "busy", "runId", "usageLimit", "question", "approvals"] {
+        assert_eq!(three["followUp"], "queue");
+        for key in [
+            "id",
+            "busy",
+            "runId",
+            "followUp",
+            "usageLimit",
+            "question",
+            "approvals",
+        ] {
             assert_eq!(three[key], legacy[key]);
         }
         assert_eq!(
@@ -3322,7 +3362,12 @@ mod tests {
                         .unwrap();
                 };
                 assert_eq!(view.read(cx).mobile_run_id(), None);
+                assert_eq!(view.read(cx).mobile_follow_up(cx), None);
                 view.update(cx, |v, _| v.busy = true);
+                assert!(matches!(
+                    view.read(cx).mobile_follow_up(cx),
+                    Some("queue" | "steer")
+                ));
                 let earlier = view.read(cx).mobile_run_id();
                 view.update(cx, |v, _| v.submission_generation += 1);
                 stop(&conversation, json!(earlier), cx);
