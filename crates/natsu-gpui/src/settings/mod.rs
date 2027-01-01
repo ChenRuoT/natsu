@@ -36,7 +36,11 @@ use gpui::{
     px,
 };
 use natsu_core::i18n::tr;
-use std::{cell::RefCell, collections::HashMap, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    time::Duration,
+};
 
 /// A session the Archive page lists.
 #[derive(Clone, Debug, PartialEq)]
@@ -233,6 +237,7 @@ pub(crate) struct SettingsView {
     pending_scroll: bool,
     _reveal: Option<Task<()>>,
     targets: RefCell<HashMap<&'static str, AnchorSlot>>,
+    group_heading_seq: Cell<usize>,
     slider_tracks: RefCell<HashMap<SliderKind, AnchorSlot>>,
     slider_drag: Option<SliderKind>,
     select_open: Option<&'static str>,
@@ -401,6 +406,7 @@ impl SettingsView {
             pending_scroll: false,
             _reveal: None,
             targets: Default::default(),
+            group_heading_seq: Cell::new(0),
             slider_tracks: Default::default(),
             slider_drag: None,
             select_open: None,
@@ -1103,6 +1109,7 @@ pub(crate) fn nav(
 
 impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.group_heading_seq.set(0);
         if self.pending_scroll {
             let weak = cx.weak_entity();
             window.on_next_frame(move |_, cx| {
