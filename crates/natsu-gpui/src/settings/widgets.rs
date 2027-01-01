@@ -583,6 +583,17 @@ impl SettingsView {
         }
     }
 
+    pub(super) fn close_select(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        let Some(id) = self.select_open.take() else {
+            return;
+        };
+        let anchors = self.select_anchors.borrow();
+        if let Some((_, trigger)) = anchors.get(id) {
+            window.focus(trigger, cx);
+        }
+        cx.notify();
+    }
+
     /// Select: a bordered trigger opening a listbox popover below it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn select(
@@ -596,11 +607,11 @@ impl SettingsView {
         change: impl Fn(&mut Self, String, &mut Context<Self>) + Clone + 'static,
     ) -> AnyElement {
         let open = self.select_open == Some(id);
-        let slot: AnchorSlot = self
+        let (slot, trigger) = self
             .select_anchors
             .borrow_mut()
             .entry(id)
-            .or_default()
+            .or_insert_with(|| (AnchorSlot::default(), cx.focus_handle().tab_stop(true)))
             .clone();
         let selected = options.iter().position(|(v, _, _)| v == value);
         let mut options = options;
@@ -634,6 +645,8 @@ impl SettingsView {
                     .id(SharedString::from(format!("select-{id}")))
                     .debug_selector(move || format!("settings-select-{id}"))
                     .role(Role::ComboBox)
+                    .track_focus(&trigger)
+                    .focus_visible(crate::a11y::focus_ring)
                     .aria_label(tr_fmt(
                         "{label}: {value}",
                         &[("label", &tr(label)), ("value", &trigger_label)],
@@ -688,7 +701,7 @@ impl SettingsView {
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if this.select_open == Some(id) {
-                            this.select_open = None;
+                            this.close_select(window, cx);
                         } else {
                             this.select_open = Some(id);
                             this.select_active = selected.unwrap_or(0);
@@ -764,10 +777,8 @@ impl SettingsView {
                                 }
                             }))
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                this.select_open = None;
+                                this.close_select(window, cx);
                                 change(this, option.clone(), cx);
-                                window.focus(&this.focus, cx);
-                                cx.notify();
                             }))
                     })
                     .collect::<Vec<_>>();
@@ -800,9 +811,9 @@ impl SettingsView {
                     .padding(4.)
                     .on_dismiss(move |window, cx| {
                         let _ = weak.update(cx, |this, cx| {
-                            this.select_open = None;
-                            window.focus(&this.focus, cx);
-                            cx.notify();
+                            if this.select_open == Some(id) {
+                                this.close_select(window, cx);
+                            }
                         });
                     })
                     .child(
@@ -811,11 +822,32 @@ impl SettingsView {
                             .min_h_0()
                             .flex()
                             .flex_col()
+                            // The deferred list is outside the dialog's dispatch subtree.
+                            // Consume bound Tab before the workspace can focus a background pane.
+                            .on_action(cx.listener(
+                                |this, _: &crate::shell::FocusNext, window, cx| {
+                                    cx.stop_propagation();
+                                    this.close_select(window, cx);
+                                },
+                            ))
+                            .on_action(cx.listener(
+                                |this, _: &crate::shell::FocusPrevious, window, cx| {
+                                    cx.stop_propagation();
+                                    this.close_select(window, cx);
+                                },
+                            ))
+                            .on_action(cx.listener(
+                                |this, _: &crate::shell::DismissMenu, window, cx| {
+                                    cx.stop_propagation();
+                                    this.close_select(window, cx);
+                                },
+                            ))
                             .children(filter)
                             .child(
                                 div()
                                     .id(SharedString::from(format!("select-list-{id}")))
                                     .role(Role::ListBox)
+                                    .debug_selector(move || format!("settings-list-{id}"))
                                     .aria_label(label)
                                     .track_focus(&self.select_focus)
                                     .track_scroll(&self.select_scroll)
@@ -851,17 +883,13 @@ impl SettingsView {
                                         }
                                         "home" => this.select_active = 0,
                                         "end" => this.select_active = last,
-                                        "enter" | "tab" => {
+                                        "enter" => {
                                             if let Some(v) = values.get(this.select_active) {
                                                 keys_change(this, v.clone(), cx);
                                             }
-                                            this.select_open = None;
-                                            window.focus(&this.focus, cx);
+                                            this.close_select(window, cx);
                                         }
-                                        "escape" => {
-                                            this.select_open = None;
-                                            window.focus(&this.focus, cx);
-                                        }
+                                        "escape" | "tab" => this.close_select(window, cx),
                                         _ => return,
                                     }
                                     this.select_scroll.scroll_to_item(this.select_active);
