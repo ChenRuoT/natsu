@@ -4,7 +4,7 @@
 use crate::conversation::Conversation;
 use crate::input::{AlternateSubmitted, Input, Submitted};
 use crate::swarm::Tip;
-use crate::theme::{accent_color, black, content, floating_fill, icon, white};
+use crate::theme::{accent_color, black, content, floating_fill, icon, live_alert, white};
 use gpui::{
     App, Bounds, BoxShadow, Context, CursorStyle, Entity, EventEmitter, FocusHandle, Focusable,
     FontWeight, Image, ImageFormat, ImgResourceLoader, KeyBinding, MouseButton, PathBuilder,
@@ -1727,22 +1727,25 @@ impl Render for ImageLightbox {
             )
         })
         .when(self.failed, |d| {
+            let message = tr("Couldn’t load image");
             d.child(
-                div()
+                live_alert("image-lightbox-load-error")
+                    .aria_label(message)
                     .size_full()
                     .flex()
                     .items_center()
                     .justify_center()
                     .text_color(white(0.8))
-                    .child(tr("Couldn’t load image")),
+                    .child(message),
             )
         })
         .when(self.annotating, |d| d.child(self.render_toolbar(cx)))
         .children(self.render_notes(bounds, cx))
         .when_some(self.export_error.clone(), |d, err| {
             d.child(
-                div()
+                live_alert("annotation-error")
                     .debug_selector(|| "annotation-error".into())
+                    .aria_label(err.clone())
                     .absolute()
                     .bottom(px(20.))
                     .left_0()

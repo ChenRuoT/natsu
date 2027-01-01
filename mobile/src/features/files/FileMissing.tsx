@@ -4,6 +4,7 @@ import Svg, { Path } from "react-native-svg";
 import { mascotPath } from "@/features/mascots/projectMascots";
 import { copyLinkText } from "@/features/sessions/MessageLink";
 import { useT } from "@/i18n/i18n";
+import { StatusMessage } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors, withAlpha } from "@/ui/theme";
 
 const GRID_W = 16;
@@ -67,7 +68,7 @@ export function FileMissing({ message, path }: { message: string; path?: string 
         <Path d={GLOW_PATH} fill={fill} opacity={0.4} />
         <Path d={PAGE_PATH} fill={fill} />
       </Svg>
-      <Text style={styles.message}>{message}</Text>
+      <StatusMessage style={styles.message}>{message}</StatusMessage>
       {path ? (
         <Pressable style={({ pressed }) => [styles.copy, pressed && { opacity: 0.65 }]}
           accessibilityRole="button" onPress={() => void copyLinkText(path)}>

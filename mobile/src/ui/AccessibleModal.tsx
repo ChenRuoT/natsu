@@ -10,6 +10,8 @@ import {
   type ViewStyle,
 } from "react-native";
 
+import { useLocale } from "@/i18n/i18n";
+
 const BACKDROP_FILL: ViewStyle = {
   position: "absolute",
   top: 0,
@@ -29,6 +31,8 @@ export type AccessibleModalProps = Pick<
   returnFocusRef?: RefObject<View | null>;
   /** Keeps screen-reader focus contained inside the modal content. Defaults to true. */
   accessibilityViewIsModal?: boolean;
+  /** BCP 47 language tag for screen readers inside the modal. Defaults to the active app locale. */
+  accessibilityLanguage?: string;
   /** Outer overlay container style for transparent dialogs or sheets. */
   overlayStyle?: StyleProp<ViewStyle>;
   /** Modal content container style; receives `accessibilityViewIsModal`. */
@@ -55,6 +59,7 @@ export function AccessibleModal({
   statusBarTranslucent,
   onRequestClose,
   accessibilityViewIsModal = true,
+  accessibilityLanguage,
   overlayStyle,
   contentStyle,
   backdropAccessibilityLabel,
@@ -79,9 +84,15 @@ export function AccessibleModal({
     }
   }, [visible, restoreFocus]);
 
+  const locale = useLocale();
+  const resolvedLanguage = accessibilityLanguage ?? locale;
   const hasOverlay = overlayStyle !== undefined || !!backdropAccessibilityLabel;
   const content = (
-    <View accessibilityViewIsModal={accessibilityViewIsModal} style={contentStyle}>
+    <View
+      accessibilityViewIsModal={accessibilityViewIsModal}
+      accessibilityLanguage={hasOverlay ? undefined : resolvedLanguage}
+      style={contentStyle}
+    >
       {children}
     </View>
   );
@@ -96,7 +107,7 @@ export function AccessibleModal({
       onRequestClose={onRequestClose}
     >
       {hasOverlay ? (
-        <View style={overlayStyle}>
+        <View style={overlayStyle} accessibilityLanguage={resolvedLanguage}>
           {backdropAccessibilityLabel ? (
             <Pressable
               accessibilityRole="button"

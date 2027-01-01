@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions, useConnectionState } from "@/features/connection/ConnectionProvider";
 import type { ProjectRead } from "./replyVisibility";
 
 export function useProjectRead(sessionId: string | undefined, replyId: string | null | undefined, ready: boolean) {
-  const { pairing, connected, isCurrent, command, refresh } = useConnection();
+  const { pairing, connected } = useConnectionState();
+  const { isCurrent, command, refresh } = useConnectionActions();
   const [foreground, setForeground] = useState(true);
   const [retry, setRetry] = useState(0);
   const current = useRef<ProjectRead | undefined>(undefined);

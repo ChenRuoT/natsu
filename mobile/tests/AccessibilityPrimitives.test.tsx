@@ -80,6 +80,7 @@ vi.mock("react-native", () => ({
     accessibilityRole,
     accessibilityLabel,
     accessibilityLiveRegion,
+    accessibilityState,
   }: {
     children?: ReactNode;
     onPress?: () => void;
@@ -87,12 +88,14 @@ vi.mock("react-native", () => ({
     accessibilityRole?: string;
     accessibilityLabel?: string;
     accessibilityLiveRegion?: string;
+    accessibilityState?: { disabled?: boolean; busy?: boolean };
   }) => (
     <button
       onClick={onPress}
       disabled={disabled}
       data-role={accessibilityRole}
       aria-label={accessibilityLabel}
+      aria-busy={accessibilityState?.busy}
       data-live-region={accessibilityLiveRegion}
     >
       {children}
@@ -212,6 +215,8 @@ vi.mock("@/features/sessions/SessionScreen", () => ({
 }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => runtime.connection,
+  useConnectionState: () => runtime.connection,
+  useConnectionActions: () => runtime.connection,
 }));
 vi.mock("@/features/connection/PairingLinkSheet", () => ({
   PairingLinkSheet: () => null,
@@ -291,6 +296,25 @@ describe("Accessibility primitives integration", () => {
     expect(
       container.querySelector('button[data-live-region="assertive"]'),
     ).not.toBeNull();
+  });
+
+  it("LiquidView forwards busy to Pressable accessibilityState", () => {
+    act(() =>
+      root.render(
+        <LiquidView
+          accessibilityLabel="Save"
+          disabled={true}
+          busy={true}
+          onPress={() => {}}
+        >
+          <span>Saving</span>
+        </LiquidView>,
+      ),
+    );
+    const button = container.querySelector('button[aria-label="Save"]');
+    expect(button).not.toBeNull();
+    expect(button?.getAttribute("aria-busy")).toBe("true");
+    expect(button?.hasAttribute("disabled")).toBe(true);
   });
 
   it("ConnectionNotice and ReconnectingStatus announce on iOS and use live regions without double speech on Android", () => {

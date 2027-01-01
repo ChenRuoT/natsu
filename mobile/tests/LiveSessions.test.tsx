@@ -197,13 +197,18 @@ vi.mock("@/features/sessions/activityStore", () => ({
   useSessionActivity: () => activity,
   markStoppedHere: vi.fn(),
 }));
-vi.mock("@/features/workspace/WorkspaceProvider", () => ({
-  useWorkspace: () => ({
+vi.mock("@/features/workspace/WorkspaceProvider", () => {
+  const value = () => ({
     sessions: activity.working,
     stop: vi.fn(),
     rememberSession: vi.fn(),
-  }),
-}));
+  });
+  return {
+    useWorkspace: value,
+    useWorkspaceSessions: value,
+    useWorkspaceActions: value,
+  };
+});
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }

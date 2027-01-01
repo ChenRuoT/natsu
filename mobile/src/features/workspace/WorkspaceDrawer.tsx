@@ -13,7 +13,7 @@ import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, Vi
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useConnection, useMonoTools } from "@/features/connection/ConnectionProvider";
+import { useCatalog, useConnectionState, useMonoTools } from "@/features/connection/ConnectionProvider";
 import { PixelMascot } from "@/features/mascots/PixelMascot";
 import { ProjectMascot } from "@/features/mascots/ProjectMascot";
 import { plainText } from "@/features/sessions/markdownParser";
@@ -31,6 +31,7 @@ import { isModalRoute } from "@/ui/SceneFade";
 import { AnimationsPaused } from "@/ui/AnimationsPaused";
 import { useDrawerActions, useDrawerOpen } from "@/ui/ScenePager";
 import { Shimmer } from "@/ui/Shimmer";
+import { StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, useColors, useScheme } from "@/ui/theme";
 
 import { drawerRows, projectUnread, type Filter, type Show } from "./drawerRows";
@@ -39,7 +40,7 @@ import { onMonoCreated } from "./newMono";
 import { pickProject } from "./projectPick";
 import { projectForRoute } from "./routing";
 import type { Mono, Project } from "./types";
-import { useWorkspace } from "./WorkspaceProvider";
+import { useWorkspaceMonos, useWorkspaceProjects } from "./WorkspaceProvider";
 
 /** As the composer's pill, so the drawer's foot lines up with a chat's. */
 const FOOTER_HEIGHT = 50;
@@ -72,8 +73,10 @@ export function WorkspaceDrawer() {
   const colors = useColors();
   const styles = useStyles();
   const t = useT();
-  const { projects, monos: roster } = useWorkspace();
-  const { pairing, catalog, connected } = useConnection();
+  const { projects } = useWorkspaceProjects();
+  const { monos: roster } = useWorkspaceMonos();
+  const { pairing, connected } = useConnectionState();
+  const catalog = useCatalog();
   const owner = pairing?.desktop.fingerprint;
   const currentOwner = useRef(owner);
   useLayoutEffect(() => {
@@ -259,13 +262,18 @@ export function WorkspaceDrawer() {
             </View>
           ) : null}
           {empty && empty !== "unsupported" ? (
-            <Text style={styles.empty}>
+            <StatusMessage
+              politeness="polite"
+              debounceMs={empty === "unavailable" || empty === "none" ? 0 : 400}
+              resetKey={`${query}:${filter}:${show}`}
+              style={styles.empty}
+            >
               {empty === "unavailable" ? t("workspace.workspaceDrawer.unavailable")
                 : empty === "none" ? t("workspace.workspaceDrawer.noneYet")
                 : empty === "read" ? t("workspace.workspaceDrawer.noUnread")
                 : empty === "idle" ? t("workspace.workspaceDrawer.noWork")
                 : t("workspace.workspaceDrawer.nothingMatches")}
-            </Text>
+            </StatusMessage>
           ) : null}
         </ScrollView>
 

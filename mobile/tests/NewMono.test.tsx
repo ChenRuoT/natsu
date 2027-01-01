@@ -13,14 +13,21 @@ vi.mock("expo-router/react-navigation", () => ({
   usePreventRemove: (value: boolean) => { app.blocked = value; },
 }));
 vi.mock("@/features/connection/nativeLink", () => ({ makeCommandId: () => "same-id" }));
-vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({
+vi.mock("@/features/connection/ConnectionProvider", () => {
+  const state = () => ({
     pairing: { desktop: { fingerprint: app.owner } },
-    isCurrent: () => app.current,
     selection: { monoIds: ["old"], projectIds: ["work"] },
+  });
+  const actions = () => ({
+    isCurrent: () => app.current,
     command: app.command, select: app.select, confirmMono: app.confirmMono,
-  }),
-}));
+  });
+  return {
+    useConnection: () => ({ ...state(), ...actions() }),
+    useConnectionState: state,
+    useConnectionActions: actions,
+  };
+});
 vi.mock("@/features/workspace/newMono", () => ({ monoCreated: app.opened }));
 vi.mock("expo-haptics", () => ({
   selectionAsync: app.haptic, notificationAsync: vi.fn(), NotificationFeedbackType: { Success: "ok" },

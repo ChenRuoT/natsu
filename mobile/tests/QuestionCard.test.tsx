@@ -75,17 +75,28 @@ vi.mock("@/ui/theme", () => ({
 }));
 vi.mock("@/features/workspace/WorkspaceProvider", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/features/workspace/WorkspaceProvider")>();
-  return { ...actual, useWorkspace: () => workspace.real ? actual.useWorkspace() : workspace };
+  return {
+    ...actual,
+    useWorkspace: () => workspace.real ? actual.useWorkspace() : workspace,
+    useWorkspaceActions: () => workspace.real ? actual.useWorkspaceActions() : workspace,
+  };
 });
-vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({
+vi.mock("@/features/connection/ConnectionProvider", () => {
+  const catalog = { projects: [], monos: [], sessions: [] };
+  const value = () => ({
     pairing: workspace.pairing,
-    catalog: { projects: [], monos: [], sessions: [] },
+    catalog,
     selection: { projectIds: [], monoIds: [] },
     command: workspace.command,
     refresh: async () => {},
-  }),
-}));
+  });
+  return {
+    useConnection: value,
+    useConnectionState: value,
+    useConnectionActions: value,
+    useCatalog: () => catalog,
+  };
+});
 vi.mock("@/features/connection/nativeLink", () => ({
   get hasNativeTranscript() { return workspace.nativeTranscript; },
   makeCommandId: () => "command",

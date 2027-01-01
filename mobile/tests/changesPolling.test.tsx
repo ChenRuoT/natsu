@@ -28,9 +28,12 @@ vi.mock("@/features/connection/nativeLink", () => ({
 }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => ({ command: mocks.command }),
+  useConnectionState: () => ({}),
+  useConnectionActions: () => ({ command: mocks.command }),
 }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({ projects: mocks.projects }),
+  useWorkspaceProjects: () => ({ projects: mocks.projects }),
 }));
 vi.mock("@/features/workspace/routing", () => ({
   projectForRoute: (projects: Array<{ id: string }>, id: string) =>

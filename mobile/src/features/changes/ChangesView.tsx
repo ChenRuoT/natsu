@@ -27,6 +27,7 @@ import { useT, type TFunction } from "@/i18n/i18n";
 import { GradualBlur } from "@/ui/GradualBlur";
 import { Icon, type IconName } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
+import { StatusMessage } from "@/ui/StatusAnnouncement";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
 import { CommitSheet } from "./CommitSheet";
@@ -365,7 +366,7 @@ export function ChangesView({
         );
       }
       if (item.kind === "error") {
-        return <Text style={[styles.empty, styles.sectionGap]}>{item.message}</Text>;
+        return <StatusMessage style={[styles.empty, styles.sectionGap]}>{item.message}</StatusMessage>;
       }
       return (
         <FileChange
@@ -485,6 +486,7 @@ function ChangesGitControls({
               onPress={() => (bar.stage ? void onStageAll(true) : setSheetOpen(true))}
               accessibilityLabel={bar.label}
               disabled={stagingAll}
+              busy={stagingAll}
               pressedScale={1.02}
               style={styles.barButton}
               innerStyle={styles.barInner}
@@ -558,7 +560,7 @@ const SectionHeader = memo(function SectionHeader({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ expanded: open, disabled: !toggleable }}
+        accessibilityState={{ expanded: open, disabled: !toggleable, busy: loading }}
         disabled={!toggleable}
         onPress={toggleable ? () => onToggle(section) : undefined}
         style={({ pressed }) => [styles.section, pressed && styles.fileRowPressed]}

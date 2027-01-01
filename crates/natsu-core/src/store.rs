@@ -22,6 +22,7 @@ pub use session_metadata::{MobileSessionMetadata, SessionSidebarMetadata, Startu
 mod session_preview;
 pub use session_preview::SessionPreviewData;
 mod edit;
+mod fork;
 mod shared;
 mod side_threads;
 mod teams;
@@ -32,6 +33,7 @@ mod usage_turns;
 mod worktree_removals;
 use crate::transcript::{Row, Transcript};
 pub use edit::{turn_info, EditSnapshot};
+pub use fork::{default_fork_title, ForkContext, ForkSessionSpec, ForkedSession};
 pub use monocode_import::native_model;
 pub use monocode_import::{monocode_database, natsu_database, ImportReport};
 use rusqlite::{params, Connection};
@@ -969,6 +971,59 @@ impl Store {
             self.history_before(session)?,
         ))
     }
+    /// Export original roles before the UI folds tasks into assistant text or bounds tool output.
+    pub(crate) fn export_transcript(&self, session: i64) -> Result<Transcript, String> {
+        if let Some(remote) = self.remote_session(session)? {
+            let Some(id) = remote.session_id.as_deref() else {
+                return Ok(Transcript::default());
+            };
+            let client = crate::remote::default_connections()?;
+            let machine = remote.machine(&client)?;
+            let snapshot = client.load_session(&machine.id, id, None)?;
+            return Self::export_blocks(
+                snapshot["session"]["blocks"]
+                    .as_array()
+                    .ok_or("Host transcript is missing")?,
+            );
+        }
+        if self.shared.is_none() {
+            return self.load(session);
+        }
+        Self::export_blocks(&self.shared_all_blocks(session)?)
+    }
+
+    fn export_blocks(blocks: &[serde_json::Value]) -> Result<Transcript, String> {
+        let mut transcript = Transcript::default();
+        for block in blocks {
+            if block["draft"] == true
+                || block["internal"] == true
+                || block["interjection"].is_object()
+            {
+                continue;
+            }
+            let Some(role @ ("user" | "assistant" | "reasoning" | "tool")) = block["role"].as_str()
+            else {
+                continue;
+            };
+            let text = if role == "tool" {
+                serde_json::to_string(&shared::blocks::tool(block)).map_err(|e| e.to_string())?
+            } else {
+                block["text"].as_str().unwrap_or_default().to_owned()
+            };
+            if text.is_empty() {
+                continue;
+            }
+            transcript.rows.push(crate::transcript::Row {
+                role: role.into(),
+                text,
+                first: true,
+                sent_at: block["sentAt"].as_u64().or(block["startedAt"].as_u64()),
+                delivered: block["delivered"] == true,
+            });
+        }
+        Ok(transcript)
+    }
+
     pub fn load(&self, session: i64) -> Result<Transcript, String> {
         if let Some(remote) = self.remote_session(session)? {
             let Some(id) = remote.session_id.as_deref() else {
@@ -1313,7 +1368,7 @@ impl Store {
         tx.execute("DELETE FROM native_reminders WHERE session_id=?1", [id])
             .map_err(|e| e.to_string())?;
         tx.execute(
-            "DELETE FROM native_settings WHERE key IN (?1,?2,?3,?5,?6,?7,?8,?9) OR key LIKE ?4",
+            "DELETE FROM native_settings WHERE key IN (?1,?2,?3,?5,?6,?7,?8,?9,?10) OR key LIKE ?4",
             params![
                 format!("agent:{id}"),
                 format!("context:{id}"),
@@ -1323,6 +1378,7 @@ impl Store {
                 format!("orchestration:{id}"),
                 format!("inbox-ask:{id}"),
                 format!("automation:{id}"),
+                format!("fork-origin:{id}"),
                 format!("unread-reply:{id}")
             ],
         )

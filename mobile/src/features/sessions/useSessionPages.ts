@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useCatalog } from "@/features/connection/ConnectionProvider";
 import type { SessionSummary } from "@/features/workspace/types";
-import { type SessionPage, useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { type SessionPage, useWorkspaceActions } from "@/features/workspace/WorkspaceProvider";
 
-type Source = ReturnType<typeof useWorkspace>["listSessions"];
+type Source = ReturnType<typeof useWorkspaceActions>["listSessions"];
 type Pages = SessionPage & { source: Source; key: string };
 
 // WorkspaceProvider remounts for a new pairing. Its stable listSessions
@@ -34,8 +34,8 @@ function matches(session: SessionSummary, query: string) {
 /** Show the most recent page while the visible project refreshes. Only the
  * live list holds its full scrollback. An inactive list sends no requests. */
 export function useSessionPages(projectId: string, query: string, active: boolean) {
-  const { listSessions } = useWorkspace();
-  const { catalog } = useConnection();
+  const { listSessions } = useWorkspaceActions();
+  const catalog = useCatalog();
   // The poll carries only a prefix plus active sessions. It can invalidate
   // a page, but cannot decide which older rows were archived or displaced.
   // Ignore progress ticks and changes to other projects.

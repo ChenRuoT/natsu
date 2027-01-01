@@ -33,7 +33,7 @@ import { LOCALE_NAMES, useT, type LanguagePreference } from "@/i18n/i18n";
 import { SettingsPage, SettingsRow, SettingsToggle } from "@/features/settings/SettingsUI";
 import { useCollapsedToolCalls } from "@/features/settings/toolCalls";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
 import {
@@ -60,7 +60,7 @@ export default function AppearanceScreen() {
   const styles = useStyles();
   const t = useT();
   const { projectId } = useLocalSearchParams<{ projectId?: string }>();
-  const project = projectForRoute(useWorkspace().projects, projectId);
+  const project = projectForRoute(useWorkspaceProjects().projects, projectId);
   return (
     <SettingsPage>
       <PreferenceStatus />
@@ -90,10 +90,18 @@ function LanguageList() {
   const colors = useColors();
   const styles = useStyles();
   const [preference, setPreference] = useLanguagePreference();
-  const options: { value: LanguagePreference; label: string }[] = [
+  const options: {
+    value: LanguagePreference;
+    label: string;
+    accessibilityLanguage?: string;
+  }[] = [
     { value: "system", label: t("settings.language.system") },
-    { value: "en", label: LOCALE_NAMES.en },
-    { value: "zh-CN", label: LOCALE_NAMES["zh-CN"] },
+    { value: "en", label: LOCALE_NAMES.en, accessibilityLanguage: "en" },
+    {
+      value: "zh-CN",
+      label: LOCALE_NAMES["zh-CN"],
+      accessibilityLanguage: "zh-CN",
+    },
   ];
   return (
     <>
@@ -107,6 +115,7 @@ function LanguageList() {
             <SettingsRow
               label={option.label}
               accessibilityRole="radio"
+              accessibilityLanguage={option.accessibilityLanguage}
               accessibilityState={{ checked: option.value === preference }}
               showChevron={false}
               accessory={
@@ -349,6 +358,7 @@ function BackgroundSection({ projectId }: { projectId: string }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t(settings.image ? "app.appearance.changePhoto" : "app.appearance.choosePhoto")}
+        accessibilityState={{ busy }}
         onPress={() => void controls.pickImage()}
         style={[styles.preview, { backgroundColor: colors.background }]}
       >

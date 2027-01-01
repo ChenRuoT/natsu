@@ -145,6 +145,7 @@ vi.mock("expo-sqlite/kv-store", () => ({
 }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => ({ command: mocks.command }),
+  useConnectionActions: () => ({ command: mocks.command }),
 }));
 vi.mock("@/features/sessions/Markdown", () => ({
   Markdown: ({ text }: { text: string }) => <div data-markdown>{text}</div>,

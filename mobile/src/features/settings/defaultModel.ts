@@ -1,7 +1,10 @@
 import Storage from "expo-sqlite/kv-store";
 import { useSyncExternalStore } from "react";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import {
+  useConnectionActions,
+  useConnectionState,
+} from "@/features/connection/ConnectionProvider";
 import type { ModelPick, RuntimeMode } from "@/features/models/types";
 import type { Harness } from "@/features/workspace/types";
 import { persistPreference } from "./preferenceWrites";
@@ -49,7 +52,8 @@ function load(key: string): DefaultModels {
 
 /** The paired desktop's defaults, and setters that save them. */
 export function useDefaultModels() {
-  const { pairing, isCurrent } = useConnection();
+  const { pairing } = useConnectionState();
+  const { isCurrent } = useConnectionActions();
   const owner = pairing?.desktop.fingerprint;
   const device = pairing?.desktop.deviceId;
   const key = owner && device ? modelKey(owner, device) : null;

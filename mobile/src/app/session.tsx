@@ -1,10 +1,10 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import { SessionFrame } from "@/features/sessions/SessionScreen";
 import { ProjectScreen } from "@/features/workspace/ProjectScreen";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useNativeHeaderHeight } from "@/ui/useNativeHeaderHeight";
 
 // A session a Mono started, opened from its card in the Mono's chat: the
@@ -21,8 +21,8 @@ export default function SessionSheetRoute() {
   }>();
   // A Mono can start one in any of the desktop's projects, picked for the
   // phone or not.
-  const project = projectForRoute(useWorkspace().allProjects, projectId);
-  const computer = useConnection().pairing?.desktop.fingerprint;
+  const project = projectForRoute(useWorkspaceProjects().allProjects, projectId);
+  const computer = useConnectionState().pairing?.desktop.fingerprint;
   const headerHeight = useNativeHeaderHeight();
   if (!project || !sessionId || (owner && owner !== computer)) return <Redirect href="/" />;
   return (
