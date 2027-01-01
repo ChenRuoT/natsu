@@ -94,6 +94,13 @@ export function WorkspacePicker({
     ).length +
     draft.monoIds.filter((id) => monos.some((mono) => mono.id === id)).length;
   const disabled = saving || (!editing && !connection.connected);
+  const action = editing
+    ? t("workspace.workspacePicker.save")
+    : count
+      ? count === 1
+        ? t("workspace.workspacePicker.continueWith.one", { count })
+        : t("workspace.workspacePicker.continueWith.other", { count })
+      : t("workspace.workspacePicker.chooseLater");
   const empty = !connection.catalog.projects.length && !monos.length;
   const content = (
     <>
@@ -195,12 +202,12 @@ export function WorkspacePicker({
         onLayout={(event) => setFooter(event.nativeEvent.layout.height + FADE)}
       >
         {error || connection.error ? (
-          <Text style={styles.error}>{error || connection.error}</Text>
+          <Text style={styles.error} accessibilityLiveRegion="polite">{error || connection.error}</Text>
         ) : null}
         <LiquidView
           onPress={() => void save()}
           disabled={disabled}
-          accessibilityLabel={t("workspace.workspacePicker.save")}
+          accessibilityLabel={action}
           tintColor={colors.inverseSurface}
           style={{ opacity: disabled ? 0.5 : 1 }}
           innerStyle={styles.save}
@@ -208,15 +215,7 @@ export function WorkspacePicker({
           {saving ? (
             <ActivityIndicator color={colors.inverse} />
           ) : (
-            <Text style={styles.saveLabel}>
-              {editing
-                ? t("workspace.workspacePicker.save")
-                : count
-                  ? count === 1
-                    ? t("workspace.workspacePicker.continueWith.one", { count })
-                    : t("workspace.workspacePicker.continueWith.other", { count })
-                  : t("workspace.workspacePicker.chooseLater")}
-            </Text>
+            <Text style={styles.saveLabel}>{action}</Text>
           )}
         </LiquidView>
         {!connection.connected || !count ? (
