@@ -351,8 +351,15 @@ impl PlanLimits {
         } else {
             ROWS
         };
-        let mut out = vec![
+        let col_count = if narrow { 4 } else { 6 };
+        let rest = &shares[shown..];
+        let has_more = !rest.is_empty() || (self.all_rows && shares.len() > ROWS + 1);
+        let row_count = 1 + shown + usize::from(has_more);
+        let mut table_rows = vec![
             div()
+                .id("limits-breakdown-header")
+                .role(Role::Row)
+                .aria_row_index(1)
                 .flex()
                 .items_center()
                 .pt(px(10.))
@@ -360,16 +367,48 @@ impl PlanLimits {
                 .text_size(px(11.))
                 .text_color(content(0.45))
                 .child(heading(
+                    "limits-breakdown-col-name",
+                    1,
                     if models { tr("Model") } else { tr("Project") },
                     None,
                     true,
                 ))
-                .child(heading(tr("Token share"), Some(SHARE), true))
-                .child(heading(tr("Tokens"), Some(TOKENS), false))
-                .child(heading(tr("Limit used (est.)"), Some(QUOTA), false))
+                .child(heading(
+                    "limits-breakdown-col-share",
+                    2,
+                    tr("Token share"),
+                    Some(SHARE),
+                    true,
+                ))
+                .child(heading(
+                    "limits-breakdown-col-tokens",
+                    3,
+                    tr("Tokens"),
+                    Some(TOKENS),
+                    false,
+                ))
+                .child(heading(
+                    "limits-breakdown-col-quota",
+                    4,
+                    tr("Limit used (est.)"),
+                    Some(QUOTA),
+                    false,
+                ))
                 .when(!narrow, |d| {
-                    d.child(heading(tr("Turns"), Some(TURNS), false))
-                        .child(heading(tr("Cached"), Some(CACHED), false))
+                    d.child(heading(
+                        "limits-breakdown-col-turns",
+                        5,
+                        tr("Turns"),
+                        Some(TURNS),
+                        false,
+                    ))
+                    .child(heading(
+                        "limits-breakdown-col-cached",
+                        6,
+                        tr("Cached"),
+                        Some(CACHED),
+                        false,
+                    ))
                 })
                 .into_any_element(),
         ];
@@ -395,6 +434,8 @@ impl PlanLimits {
             let label = div()
                 .id(SharedString::from(format!("limits-use-name-{index}")))
                 .debug_selector(move || format!("limits-use-name-{index}"))
+                .role(Role::Cell)
+                .aria_column_index(1)
                 .flex_1()
                 .min_w_0()
                 .px_2()
@@ -433,18 +474,17 @@ impl PlanLimits {
                             .children(share.providers.iter().map(|p| provider_icon(p, 12.))),
                     )
                 });
-            out.push(
+            table_rows.push(
                 use_row(index)
                     .child(label)
-                    .child(share_cell(&share.totals, whole))
+                    .child(share_cell(index, &share.totals, whole))
                     .child(tokens_cell(index, &share.totals))
                     .child(estimate_cell(index, &estimates, selected.is_some()))
-                    .when(!narrow, |d| d.children(counts(&share.totals)))
+                    .when(!narrow, |d| d.children(counts(index, &share.totals)))
                     .into_any_element(),
             );
         }
-        let rest = &shares[shown..];
-        if !rest.is_empty() || (self.all_rows && shares.len() > ROWS + 1) {
+        if has_more {
             let mut totals = Totals::default();
             for share in rest {
                 totals.input += share.totals.input;
@@ -463,36 +503,55 @@ impl PlanLimits {
             } else {
                 "chevron-down"
             };
-            out.push(
+            table_rows.push(
                 use_row(shown)
                     .debug_selector(|| "limits-use-more".into())
-                    .role(Role::Button)
-                    .aria_label(text.clone())
-                    .aria_expanded(rest.is_empty())
                     .cursor_pointer()
                     .text_color(content(0.6))
                     .child(
                         div()
+                            .id("limits-use-more-name")
+                            .role(Role::Cell)
+                            .aria_column_index(1)
                             .flex_1()
                             .min_w_0()
                             .px_2()
-                            .flex()
-                            .items_center()
-                            .gap_2()
                             .child(
                                 div()
-                                    .w(px(16.))
+                                    .id("limits-use-more-toggle")
+                                    .role(Role::Button)
+                                    .aria_label(text.clone())
+                                    .aria_expanded(rest.is_empty())
                                     .flex()
-                                    .justify_center()
-                                    .child(icon(mark, 12.).text_color(content(0.45))),
-                            )
-                            .child(text),
+                                    .items_center()
+                                    .gap_2()
+                                    .child(
+                                        div()
+                                            .w(px(16.))
+                                            .flex()
+                                            .justify_center()
+                                            .child(icon(mark, 12.).text_color(content(0.45))),
+                                    )
+                                    .child(text)
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.all_rows = !this.all_rows;
+                                        cx.notify();
+                                    })),
+                            ),
                     )
                     .when(!rest.is_empty(), |d| {
-                        d.child(share_cell(&totals, whole))
+                        d.child(share_cell(shown, &totals, whole))
                             .child(tokens_cell(shown, &totals))
-                            .child(cell(QUOTA))
-                            .when(!narrow, |d| d.children(counts(&totals)))
+                            .child(
+                                cell(QUOTA)
+                                    .id("limits-use-more-quota")
+                                    .role(Role::Cell)
+                                    .aria_column_index(4),
+                            )
+                            .when(!narrow, |d| d.children(counts(shown, &totals)))
                     })
                     .tab_index(0)
                     .focus_visible(crate::theme::focus_ring)
@@ -503,7 +562,15 @@ impl PlanLimits {
                     .into_any_element(),
             );
         }
-        out.push(
+        vec![
+            div()
+                .id("limits-breakdown-table")
+                .role(Role::Table)
+                .aria_label(if models { tr("Models") } else { tr("Projects") })
+                .aria_row_count(row_count)
+                .aria_column_count(col_count)
+                .children(table_rows)
+                .into_any_element(),
             block_row()
                 .id("limits-estimate-note")
                 .border_t_1()
@@ -513,8 +580,7 @@ impl PlanLimits {
                 .child(tr("~ is a rough estimate for each limit's current cycle, as if the account were used only in Natsu."))
                 .tip(tr("What the provider reports as used is split among the turns Natsu saved in that cycle: by reported cost when every turn has one, otherwise by tokens. Providers do not publish how they weigh models."))
                 .into_any_element(),
-        );
-        out
+        ]
     }
 }
 
@@ -522,6 +588,8 @@ fn use_row(index: usize) -> Stateful<Div> {
     div()
         .id(SharedString::from(format!("limits-use-{index}")))
         .debug_selector(move || format!("limits-use-{index}"))
+        .role(Role::Row)
+        .aria_row_index(index + 2)
         .min_h(px(ROW))
         .flex()
         .items_center()
@@ -534,7 +602,7 @@ fn use_row(index: usize) -> Stateful<Div> {
 }
 
 /// A bar and a percentage for a row's part of the listed tokens.
-fn share_cell(totals: &Totals, whole: f64) -> Div {
+fn share_cell(index: usize, totals: &Totals, whole: f64) -> Stateful<Div> {
     let share = if whole > 0. {
         totals.tokens() / whole
     } else {
@@ -547,6 +615,9 @@ fn share_cell(totals: &Totals, whole: f64) -> Div {
         format!("{percent:.0}%")
     };
     cell(SHARE)
+        .id(SharedString::from(format!("limits-use-share-{index}")))
+        .role(Role::Cell)
+        .aria_column_index(2)
         .flex()
         .items_center()
         .gap(px(10.))
@@ -580,6 +651,8 @@ fn tokens_cell(index: usize, totals: &Totals) -> Stateful<Div> {
     let format = stats::Format::new(locale());
     number(TOKENS, format.compact(totals.tokens()))
         .id(SharedString::from(format!("limits-use-tokens-{index}")))
+        .role(Role::Cell)
+        .aria_column_index(3)
         .tip(format!(
             "{}\n{}",
             format.number(totals.tokens().round()),
@@ -587,7 +660,7 @@ fn tokens_cell(index: usize, totals: &Totals) -> Stateful<Div> {
         ))
 }
 
-fn counts(totals: &Totals) -> [Div; 2] {
+fn counts(index: usize, totals: &Totals) -> [Stateful<Div>; 2] {
     let cached = totals.cache_rate();
     [
         number(
@@ -596,11 +669,17 @@ fn counts(totals: &Totals) -> [Div; 2] {
                 0 => "—".into(),
                 turns => turns.to_string(),
             },
-        ),
+        )
+        .id(SharedString::from(format!("limits-use-turns-{index}")))
+        .role(Role::Cell)
+        .aria_column_index(5),
         number(
             CACHED,
             cached.map_or_else(|| "—".into(), |rate| format!("{rate:.0}%")),
-        ),
+        )
+        .id(SharedString::from(format!("limits-use-cached-{index}")))
+        .role(Role::Cell)
+        .aria_column_index(6),
     ]
 }
 
@@ -620,6 +699,8 @@ fn estimate_cell(index: usize, estimates: &[(&Meter, f64)], single: bool) -> Sta
     cell(QUOTA)
         .id(SharedString::from(format!("limits-use-quota-{index}")))
         .debug_selector(move || format!("limits-use-quota-{index}"))
+        .role(Role::Cell)
+        .aria_column_index(4)
         .flex()
         .items_center()
         .justify_end()

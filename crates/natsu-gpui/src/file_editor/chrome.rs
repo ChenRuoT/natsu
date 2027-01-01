@@ -108,6 +108,8 @@ impl FileEditor {
             } else {
                 gpui::Toggled::False
             })
+            .track_focus(&self.word_wrap_focus)
+            .tab_index(0)
             .cursor_pointer()
             .flex_shrink_0()
             .h(px(CONTROL_HEIGHT))
@@ -115,6 +117,9 @@ impl FileEditor {
             .flex()
             .items_center()
             .rounded_md()
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .focus(|s| s.border_color(accent_color()).text_color(content(1.)))
             .text_size(px(11.))
             .line_height(px(14.))
             .text_color(content(if wrap { 1. } else { 0.45 }))
@@ -148,12 +153,21 @@ impl FileEditor {
                             .role(Role::Tab)
                             .aria_label(tr(label))
                             .aria_selected(self.preview == preview)
+                            .track_focus(if preview {
+                                &self.preview_tab_focus
+                            } else {
+                                &self.source_tab_focus
+                            })
+                            .tab_index(0)
                             .cursor_pointer()
                             .h_full()
                             .flex()
                             .items_center()
                             .px_2()
                             .rounded(px(4.))
+                            .border_1()
+                            .border_color(gpui::transparent_black())
+                            .focus(|s| s.border_color(accent_color()).text_color(content(1.)))
                             .text_size(px(11.))
                             .line_height(px(14.))
                             .text_color(content(if self.preview == preview { 1. } else { 0.45 }))
@@ -176,6 +190,8 @@ impl FileEditor {
         let input = self.input.read(cx);
         let (line, column) = input.cursor_location();
         let lines = input.editor_line_count();
+        let tab_moves_focus = input.tab_moves_focus();
+        let focus_hint = crate::keyboard_focus::code_editor_status_hint(tab_moves_focus, cx);
         let document = self.document.as_ref();
         use natsu_core::files::document::{LineEnding, TextEncoding};
         let ending = match document {
@@ -224,8 +240,12 @@ impl FileEditor {
             .debug_selector(|| "file-editor-status".into())
             .role(Role::Status)
             .aria_label(tr_fmt(
-                "{position} · {details}",
-                &[("position", &position), ("details", &details)],
+                "{position} · {hint} · {details}",
+                &[
+                    ("position", &position),
+                    ("hint", &focus_hint.as_ref()),
+                    ("details", &details),
+                ],
             ))
             .h(px(24.))
             .flex_shrink_0()
@@ -241,6 +261,19 @@ impl FileEditor {
             .line_height(px(16.))
             .text_color(content(0.45))
             .child(div().flex_shrink_0().child(position))
+            .child(
+                div()
+                    .id("file-editor-focus-mode")
+                    .debug_selector(|| "file-editor-focus-mode".into())
+                    .flex_shrink_0()
+                    .when(tab_moves_focus, |d| {
+                        d.px_1p5()
+                            .rounded(px(4.))
+                            .bg(accent_color().opacity(0.18))
+                            .text_color(content(1.))
+                    })
+                    .child(focus_hint),
+            )
             .child(
                 div()
                     .flex_1()

@@ -18,6 +18,9 @@ pub(crate) enum Request {
     EditLastTurn {
         turn: usize,
     },
+    EditDraft {
+        id: String,
+    },
     Draft {
         send: bool,
     },

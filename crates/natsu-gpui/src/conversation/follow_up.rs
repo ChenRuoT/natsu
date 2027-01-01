@@ -14,12 +14,22 @@ pub(super) struct FollowUps {
     pub resuming: bool,
     pub ready: bool,
     pub draft_selected: bool,
+    pub saving_draft: bool,
+    drafts_open: bool,
+    pub restored: Option<Message>,
     pub edit: Option<QueueEdit>,
 }
 pub(super) struct QueueEdit {
     id: String,
     input: Entity<input::Input>,
     _submit: Subscription,
+}
+
+fn check_files(message: &Message) -> Result<(), String> {
+    for path in &message.attachments {
+        std::fs::File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    }
+    Ok(())
 }
 
 impl Conversation {
@@ -48,6 +58,16 @@ impl Conversation {
             || natsu_core::composer::consume_command(&self.input.read(cx).content, "draft")
                 .is_some()
     }
+    pub(super) fn draft_prompt(&self, text: &str, cx: &gpui::App) -> String {
+        let prepared = self.completion.read(cx).prepare_prompt(text);
+        if let Some(mut restored) = self.follow_ups.restored.clone() {
+            restored.replace_text(text.to_owned(), prepared);
+            restored.prepared_prompt.unwrap_or(restored.text)
+        } else {
+            prepared
+        }
+    }
+
     pub(super) fn message(
         &mut self,
         text: String,
@@ -56,7 +76,7 @@ impl Conversation {
         cx: &gpui::App,
     ) -> Message {
         static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let prepared = self.completion.read(cx).prepare_prompt(&text);
+        let prepared = self.draft_prompt(&text, cx);
         Message {
             prepared_prompt: (prepared != text).then_some(prepared),
             id: format!(
@@ -145,6 +165,7 @@ impl Conversation {
     ) {
         let attachments = std::mem::take(&mut self.attachments);
         let mut message = self.message(prompt, attachments, mode, cx);
+        self.follow_ups.restored = None;
         message.steer = message.can_steer() && self.steers_follow_up(invert, cx);
         if invert && self.busy && message.steer {
             self.follow_ups.requested = Some(message.id.clone());
@@ -166,97 +187,406 @@ impl Conversation {
             self.defer_history_action(|this, cx| this.save_message_draft(cx), cx);
             return;
         }
-        if self.busy
-            || self.follow_ups.state.draft.is_some()
-            || !self.loaded
+        self.exchange_draft(None, cx);
+    }
+
+    pub(super) fn composer_draft(&mut self, cx: &gpui::App) -> Message {
+        let raw = self.input.read(cx).content.to_string();
+        let body = natsu_core::composer::consume_command(&raw, "draft").unwrap_or(&raw);
+        let inline = ["plan", "operator", "orchestrator", "swarm"]
+            .into_iter()
+            .find_map(|name| {
+                natsu_core::composer::consume_command(body, name).map(|text| (name, text))
+            });
+        let mode = inline.map(|(name, _)| name).or({
+            if self.settings.plan {
+                Some("plan")
+            } else if self.settings.operator {
+                Some("operator")
+            } else if self.settings.orchestrator {
+                Some("orchestrator")
+            } else if self.swarm_selected {
+                Some("swarm")
+            } else {
+                None
+            }
+        });
+        let text = inline.map_or(body, |(_, text)| text);
+        let mut message = self.message(
+            text.into(),
+            self.attachments.clone(),
+            mode.map(str::to_owned),
+            cx,
+        );
+        message.at = self.transcript.read(cx).source_rows().len();
+        message
+    }
+
+    pub(super) fn edit_draft(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.exchange_draft(Some(id), cx);
+        window.focus(&self.input.focus_handle(cx), cx);
+    }
+
+    fn exchange_draft(&mut self, restore: Option<String>, cx: &mut Context<Self>) {
+        if !self.loaded
             || self.attaching
+            || self.follow_ups.saving_draft
             || self.input.read(cx).is_composing()
         {
             return;
         }
-        let raw = self.input.read(cx).content.to_string();
-        let text = natsu_core::composer::consume_command(&raw, "draft")
-            .unwrap_or(&raw)
-            .to_owned();
-        if text.trim().is_empty() && self.attachments.is_empty() {
+        if self.is_remote() {
+            self.remote_exchange(restore, cx);
             return;
         }
-        self.input.update(cx, |i, cx| i.set_text(String::new(), cx));
-        let attachments = std::mem::take(&mut self.attachments);
-        let mut message = self.message(text, attachments, None, cx);
-        message.at = self.transcript.read(cx).source_rows().len();
-        if self.summary.title.starts_with("New ") {
-            self.summary.title = message
-                .label()
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(42)
-                .collect();
-            let (store, id, title) = (
-                self.store.clone(),
-                self.summary.id,
-                self.summary.title.clone(),
+        let raw = self.input.read(cx).content.to_string();
+        let message = self.composer_draft(cx);
+        let has_input = !message.text.trim().is_empty() || !message.attachments.is_empty();
+        if restore.is_none() && !has_input {
+            return;
+        }
+        if restore.is_some() && !has_input && !raw.is_empty() {
+            self.show_notice(
+                tr("Finish or clear the current command before restoring a draft."),
+                cx,
             );
-            cx.background_executor()
-                .spawn(async move {
-                    let _ = locked(&store).and_then(|s| s.title(id, &title));
-                })
-                .detach();
+            return;
         }
-        if !self.summary.has_messages {
-            self.composer_motion.capture(self.composer_anchor.get());
+        let target = restore
+            .as_ref()
+            .and_then(|id| self.follow_ups.state.drafts().find(|m| &m.id == id))
+            .cloned();
+        if restore.is_some() && target.is_none() {
+            return;
         }
-        self.summary.has_messages = true;
+        let id = self.summary.id;
+        let directory = match locked(&self.store).map(|s| s.data_dir().map(Path::to_path_buf)) {
+            Ok(dir) => dir,
+            Err(error) => {
+                self.draft_error(error, cx);
+                return;
+            }
+        };
+        let mut staged = State {
+            draft: has_input.then_some(message.clone()),
+            ..Default::default()
+        };
+        if (directory.is_none() || message.attachments.is_empty())
+            && target.as_ref().is_none_or(|m| m.attachments.is_empty())
+        {
+            self.finish_exchange(staged.draft, target, cx);
+            return;
+        }
+        // Keep the live editor and durable state intact until *all* files are available.
+        self.follow_ups.saving_draft = true;
+        cx.notify();
+        let work = cx.background_executor().spawn(async move {
+            if let Some(draft) = &target {
+                check_files(draft)?;
+            }
+            staged.retain_attachments(id, directory.as_deref())?;
+            Ok::<_, String>((staged.draft, target))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                this.follow_ups.saving_draft = false;
+                cx.notify();
+                match result {
+                    Err(error) => this.draft_error(error, cx),
+                    Ok((saved, target)) => {
+                        let current = this.composer_draft(cx);
+                        if this.summary.id != id
+                            || this.attaching
+                            || this.input.read(cx).is_composing()
+                            || this.input.read(cx).content.as_ref() != raw
+                            || current.attachments != message.attachments
+                            || current.mode != message.mode
+                        {
+                            this.show_notice(
+                                tr("The composer changed. Try again to save the current input."),
+                                cx,
+                            );
+                            return;
+                        }
+                        this.finish_exchange(saved, target, cx);
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn draft_error(&mut self, error: String, cx: &mut Context<Self>) {
+        self.show_notice(
+            tr_fmt("Could not save messages: {error}", &[("error", &error)]),
+            cx,
+        );
+    }
+
+    fn commit_drafts(&mut self, mut next: State, cx: &mut Context<Self>) -> bool {
+        next.revision += 1;
+        let result = locked(&self.store).and_then(|store| {
+            next.retain_attachments(self.summary.id, store.data_dir())?;
+            store.save_draft_change(self.summary.id, &next)
+        });
+        if let Err(error) = result {
+            self.draft_error(error, cx);
+            return false;
+        }
+        self.follow_ups.persisted = next.revision;
+        self.follow_ups.state = next;
+        cx.emit(SessionChanged);
+        cx.notify();
+        true
+    }
+
+    fn finish_exchange(
+        &mut self,
+        saved: Option<Message>,
+        target: Option<Message>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut next = self.follow_ups.state.clone();
+        if let Some(m) = &target
+            && next.take_draft(&m.id).as_ref() != Some(m)
+        {
+            return;
+        }
+        if let Some(m) = &saved {
+            next.push_draft(m.clone());
+        }
+        if !self.commit_drafts(next, cx) {
+            return;
+        }
+        if let Some(message) = saved {
+            if self.summary.title.starts_with("New ") {
+                self.summary.title = message
+                    .label()
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .chars()
+                    .take(42)
+                    .collect();
+                let (store, id, title) = (
+                    self.store.clone(),
+                    self.summary.id,
+                    self.summary.title.clone(),
+                );
+                cx.background_executor()
+                    .spawn(async move {
+                        let _ = locked(&store).and_then(|s| s.title(id, &title));
+                    })
+                    .detach();
+            }
+            if !self.summary.has_messages {
+                self.composer_motion.capture(self.composer_anchor.get());
+            }
+            self.summary.has_messages = true;
+            self.transcript
+                .update(cx, |view, cx| view.introduce_saved_draft(message, cx));
+        } else {
+            self.sync_draft(cx);
+        }
+        self.install_draft_input(target, cx);
+        self.pump_follow_ups(cx);
+    }
+    pub(super) fn install_draft_input(&mut self, target: Option<Message>, cx: &mut Context<Self>) {
         self.follow_ups.draft_selected = false;
-        self.settings.plan = false;
-        self.settings.operator = false;
-        self.settings.orchestrator = false;
-        self.save_settings(cx);
-        self.follow_ups.state.draft = Some(message.clone());
-        self.transcript
-            .update(cx, |view, cx| view.introduce_saved_draft(message, cx));
+        self.clear_submitted_mode(cx);
+        self.attachments.clear();
+        let mut text = String::new();
+        if let Some(m) = &target {
+            self.attachments = m.attachments.clone();
+            text = m
+                .mode
+                .as_ref()
+                .filter(|mode| {
+                    matches!(
+                        mode.as_str(),
+                        "plan" | "operator" | "orchestrator" | "swarm"
+                    )
+                })
+                .map_or_else(|| m.text.clone(), |mode| format!("/{mode} {}", m.text));
+        }
+        self.follow_ups.restored = target;
+        self.input.update(cx, |i, cx| i.set_text(text, cx));
         self.completion
             .update(cx, |completion, cx| completion.dismiss(cx));
-        self.save_follow_ups(cx);
-        cx.emit(SessionChanged);
     }
+
+    pub(super) fn sync_draft(&mut self, cx: &mut Context<Self>) {
+        let draft = self.follow_ups.state.draft.clone();
+        self.summary.has_messages = draft.is_some()
+            || !self.transcript.read(cx).source_rows().is_empty()
+            || !self.follow_ups.state.messages.is_empty();
+        self.transcript
+            .update(cx, |v, cx| v.set_saved_draft(draft, cx));
+    }
+
     pub(super) fn draft_action(&mut self, send: bool, cx: &mut Context<Self>) {
+        if let Some(m) = &self.follow_ups.state.draft {
+            self.act_on_draft(m.id.clone(), send, cx);
+        }
+    }
+    fn act_on_draft(&mut self, id: String, send: bool, cx: &mut Context<Self>) {
         if self.is_remote() {
-            self.remote_draft_action(send, cx);
+            self.remote_draft_action(&id, send, cx);
             return;
         }
         if self.needs_history_restore() {
-            self.defer_history_action(move |this, cx| this.draft_action(send, cx), cx);
+            self.defer_history_action(move |this, cx| this.act_on_draft(id, send, cx), cx);
             return;
         }
-        if send && (!self.loaded || self.preparing_worktree) {
+        if !self.loaded || self.follow_ups.saving_draft || (send && self.preparing_worktree) {
             return;
         }
-        let Some(mut message) = self.follow_ups.state.draft.take() else {
+        let mut next = self.follow_ups.state.clone();
+        let Some(mut message) = next.take_draft(&id) else {
             return;
         };
+        let request = send
+            && !self.busy
+            && self.follow_ups.requested.is_none()
+            && (next.messages.is_empty() || next.paused);
         if send {
-            message.steer = cx
-                .try_global::<crate::settings::Preferences>()
-                .is_none_or(|prefs| prefs.follow_up == "steer")
-                && Kind::from_id(&self.summary.provider).can_steer();
-            if !self.busy {
-                self.follow_ups.requested = Some(message.id.clone());
+            if message.mode.as_deref() == Some("swarm") {
+                self.show_notice(tr("Restore this draft to edit it before sending."), cx);
+                return;
             }
+            if let Err(error) = check_files(&message) {
+                self.draft_error(error, cx);
+                return;
+            }
+            if self.settings.mono.is_some() {
+                if self.commit_drafts(next, cx) {
+                    self.sync_draft(cx);
+                    cx.emit(mono::Submitted {
+                        text: message.text,
+                        attachments: message.attachments,
+                    });
+                }
+                return;
+            }
+            message.steer = message.can_steer() && self.steers_follow_up(false, cx);
+            next.messages.push(message);
+        }
+        if !self.commit_drafts(next, cx) {
+            return;
+        }
+        if send {
             self.follow_ups.motion.insert(
-                &message.id,
-                self.follow_ups.state.messages.is_empty(),
+                &id,
+                self.follow_ups.state.messages.len() == 1,
                 !cx.reduce_motion(),
             );
-            self.follow_ups.state.messages.push(message);
+            if request {
+                self.follow_ups.requested = Some(id);
+            }
         }
-        self.summary.has_messages = !self.transcript.read(cx).source_rows().is_empty() || send;
-        self.transcript
-            .update(cx, |view, cx| view.set_saved_draft(None, cx));
-        self.save_follow_ups(cx);
-        cx.emit(SessionChanged);
+        self.sync_draft(cx);
+        self.pump_follow_ups(cx);
+    }
+
+    pub(super) fn draft_list(&self, cx: &mut Context<Self>) -> AnyElement {
+        let state = &self.follow_ups.state;
+        if state.draft.is_none() {
+            return div().into_any_element();
+        }
+        let label = tr_fmt(
+            "Drafts ({count})",
+            &[("count", &(state.older_drafts.len() + 1).to_string())],
+        );
+        div()
+            .flex()
+            .flex_col()
+            .text_size(px(12.))
+            .text_color(content(0.75))
+            .px_2()
+            .child(
+                div()
+                    .id("draft-list-toggle")
+                    .role(Role::Button)
+                    .aria_label(label.clone())
+                    .cursor_pointer()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .py_1()
+                    .child(icon("circle-dashed-hi", 14.))
+                    .child(label)
+                    .child(icon(
+                        if self.follow_ups.drafts_open {
+                            "chevron-up"
+                        } else {
+                            "chevron-down"
+                        },
+                        12.,
+                    ))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.follow_ups.drafts_open = !this.follow_ups.drafts_open;
+                        cx.notify();
+                    })),
+            )
+            .when(self.follow_ups.drafts_open, |d| {
+                d.child(
+                    div()
+                        .id("draft-list")
+                        .max_h(px(180.))
+                        .overflow_y_scroll()
+                        .children(state.drafts().rev().map(|m| {
+                            let (restore, send, remove) =
+                                (m.id.clone(), m.id.clone(), m.id.clone());
+                            div()
+                                .id(SharedString::from(format!("draft-{}", m.id)))
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .min_h(px(30.))
+                                .border_t_1()
+                                .border_color(content(0.06))
+                                .when_some(m.mode.clone(), |d, mode| d.child(format!("/{mode}")))
+                                .child(div().flex_1().min_w_0().truncate().child(m.label()))
+                                .when(!m.attachments.is_empty(), |d| {
+                                    d.child(format!("+{}", m.attachments.len()))
+                                })
+                                .child(
+                                    queue_button(
+                                        "draft-restore",
+                                        tr("Restore draft"),
+                                        "pencil-edit",
+                                    )
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(
+                                        move |this, _, window, cx| {
+                                            this.edit_draft(restore.clone(), window, cx);
+                                        },
+                                    )),
+                                )
+                                .child(
+                                    queue_button("draft-send", tr("Send draft"), "send")
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.act_on_draft(send.clone(), true, cx)
+                                        })),
+                                )
+                                .child(
+                                    queue_button("draft-remove", tr("Remove draft"), "trash")
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.act_on_draft(remove.clone(), false, cx)
+                                        })),
+                                )
+                        })),
+                )
+            })
+            .into_any_element()
     }
     pub(super) fn follow_up_delivered(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.follow_ups.sending.as_deref() == Some(id) {
@@ -1187,6 +1517,136 @@ mod tests {
                 })
                 .unwrap();
         }
+    }
+
+    #[gpui::test]
+    fn stale_draft_exchange_keeps_both_versions(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        window
+            .update(cx, |v, _, cx| {
+                let newer = State {
+                    revision: 2,
+                    draft: Some(Message {
+                        id: "external".into(),
+                        text: "elsewhere".into(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                };
+                locked(&v.store)
+                    .unwrap()
+                    .save_follow_ups(v.summary.id, &newer)
+                    .unwrap();
+                v.input
+                    .update(cx, |i, cx| i.set_text("/draft still here".into(), cx));
+                v.send(cx);
+                assert_eq!(v.input.read(cx).content, "/draft still here");
+                assert!(v.follow_ups.state.draft.is_none());
+                assert_eq!(
+                    locked(&v.store)
+                        .unwrap()
+                        .follow_ups(v.summary.id)
+                        .unwrap()
+                        .draft
+                        .unwrap()
+                        .text,
+                    "elsewhere"
+                );
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn failed_draft_restore_keeps_input_files_and_saved_message(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        window
+            .update(cx, |v, _, cx| {
+                v.follow_ups.state.push_draft(Message {
+                    id: "missing".into(),
+                    text: "saved".into(),
+                    attachments: vec![std::env::temp_dir().join(natsu_core::mono::new_id())],
+                    ..Default::default()
+                });
+                v.input
+                    .update(cx, |i, cx| i.set_text("/plan current".into(), cx));
+                v.attachments.push("mine.txt".into());
+                v.exchange_draft(Some("missing".into()), cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |v, _, cx| {
+                assert!(v.turn_notice.is_some());
+                assert!(!v.follow_ups.saving_draft);
+                assert_eq!(v.input.read(cx).content, "/plan current");
+                assert_eq!(v.attachments, [std::path::PathBuf::from("mine.txt")]);
+                assert_eq!(v.follow_ups.state.draft.as_ref().unwrap().text, "saved");
+                assert!(v.follow_ups.state.messages.is_empty());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn bubble_edit_restores_the_draft_and_parks_unsent_input(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        window
+            .update(cx, |view, window, cx| {
+                view.input
+                    .update(cx, |i, cx| i.set_text("/draft /plan saved".into(), cx));
+                view.send(cx);
+                let id = view.follow_ups.state.draft.as_ref().unwrap().id.clone();
+                view.input
+                    .update(cx, |i, cx| i.set_text("typing".into(), cx));
+                view.response_request(&ResponseRequest::EditDraft { id }, window, cx);
+                assert_eq!(view.input.read(cx).content, "/plan saved");
+                assert_eq!(view.follow_ups.state.draft.as_ref().unwrap().text, "typing");
+                assert!(view.follow_ups.state.messages.is_empty());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn busy_drafts_swap_without_dispatch_and_send_in_selected_order(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        window
+            .update(cx, |view, _, cx| {
+                view.busy = true;
+                for text in ["/draft /plan first", "/draft second"] {
+                    view.input.update(cx, |i, cx| i.set_text(text.into(), cx));
+                    view.send(cx);
+                }
+                assert!(view.follow_ups.state.messages.is_empty());
+                assert_eq!(view.follow_ups.state.drafts().count(), 2);
+                let first = view.follow_ups.state.older_drafts[0].id.clone();
+                view.input
+                    .update(cx, |i, cx| i.set_text("/operator third".into(), cx));
+                view.exchange_draft(Some(first), cx);
+                assert_eq!(view.input.read(cx).content, "/plan first");
+                assert_eq!(
+                    view.follow_ups
+                        .state
+                        .draft
+                        .as_ref()
+                        .unwrap()
+                        .mode
+                        .as_deref(),
+                    Some("operator")
+                );
+                view.follow_ups.drafts_open = true;
+                view.draft_action(true, cx);
+                view.draft_action(true, cx);
+                assert_eq!(
+                    view.follow_ups
+                        .state
+                        .messages
+                        .iter()
+                        .map(|m| m.text.as_str())
+                        .collect::<Vec<_>>(),
+                    ["third", "second"]
+                );
+                assert_eq!(view.input.read(cx).content, "/plan first");
+            })
+            .unwrap();
     }
 
     #[gpui::test]

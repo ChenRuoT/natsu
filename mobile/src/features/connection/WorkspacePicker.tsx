@@ -178,9 +178,9 @@ export function WorkspacePicker({
       </ScrollView>
 
       {editing ? null : (
-        <GradualBlur edge="top" height={insets.top + FADE} color={background} />
+        <GradualBlur edge="top" height={insets.top + FADE} fadeHeight={FADE} color={background} />
       )}
-      <GradualBlur edge="bottom" height={footer} color={background} />
+      <GradualBlur edge="bottom" height={footer} fadeHeight={FADE} color={background} />
 
       <View
         style={[styles.footer, { paddingBottom: insets.bottom + 12 }]}

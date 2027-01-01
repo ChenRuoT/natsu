@@ -243,6 +243,9 @@ pub(crate) struct FileEditor {
     /// The Tree-sitter parser and last tree, reused by each incremental pass.
     syntax: Arc<std::sync::Mutex<Option<crate::editor_syntax::Session>>>,
     focus: FocusHandle,
+    word_wrap_focus: FocusHandle,
+    preview_tab_focus: FocusHandle,
+    source_tab_focus: FocusHandle,
     pub input: Entity<Input>,
     selection: selection::Selection,
     search: Entity<Input>,
@@ -291,6 +294,25 @@ impl Focusable for FileEditor {
     }
 }
 impl FileEditor {
+    pub(crate) fn has_focusable_header_controls(&self) -> bool {
+        self.document.is_some() && (!self.preview || self.is_markdown() || self.is_svg())
+    }
+    pub(crate) fn header_controls_focused(&self, window: &Window, cx: &App) -> bool {
+        self.word_wrap_focus.contains_focused(window, cx)
+            || self.preview_tab_focus.contains_focused(window, cx)
+            || self.source_tab_focus.contains_focused(window, cx)
+    }
+    pub(crate) fn focus_header_controls(&self, window: &mut Window, cx: &mut App) -> bool {
+        if !self.has_focusable_header_controls() {
+            return false;
+        }
+        if !self.preview {
+            window.focus(&self.word_wrap_focus, cx);
+        } else {
+            window.focus(&self.preview_tab_focus, cx);
+        }
+        true
+    }
     #[cfg(test)]
     pub(crate) fn test_git_source(&self) -> (&str, Option<&str>) {
         (&self.cwd, self.git_original.as_deref())
@@ -410,6 +432,9 @@ impl FileEditor {
             analysis: None,
             syntax: Default::default(),
             focus: cx.focus_handle(),
+            word_wrap_focus: cx.focus_handle().tab_stop(true),
+            preview_tab_focus: cx.focus_handle().tab_stop(true),
+            source_tab_focus: cx.focus_handle().tab_stop(true),
             input,
             selection: selection::Selection::default(),
             search,

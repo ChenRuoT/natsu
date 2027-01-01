@@ -1735,6 +1735,7 @@ impl Render for Onboarding {
                                                 div()
                                                     .id("first-launch-heading")
                                                     .role(Role::Heading)
+                                                    .aria_level(1)
                                                     .text_size(px(21.))
                                                     .line_height(px(27.))
                                                     .font_weight(FontWeight::SEMIBOLD)

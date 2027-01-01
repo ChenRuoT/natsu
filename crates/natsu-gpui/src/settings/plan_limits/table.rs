@@ -298,7 +298,9 @@ impl PlanLimits {
         }
 
         let nothing = metered.is_empty();
+        let stacked = self.stacked();
         let mut out = Vec::new();
+        let mut row_index = 2usize;
         if nothing {
             let text = if at_risk {
                 tr("No accounts are currently at risk.")
@@ -306,32 +308,91 @@ impl PlanLimits {
                 tr("No quota data yet. Refresh to check every provider.")
             };
             out.push(empty(text).into_any_element());
-        } else if !self.stacked() {
+        } else if stacked {
+            for (kind, accounts) in metered {
+                out.push(self.provider_block(kind, accounts, now, &mut row_index, cx));
+            }
+        } else {
             let used = if self.show_remaining {
                 tr("Remaining")
             } else {
                 tr("Used")
             };
+            let meter_rows: usize = metered
+                .iter()
+                .flat_map(|(_, accounts)| accounts.iter())
+                .map(|entry| entry.meters.len())
+                .sum();
+            let header = div()
+                .id("limits-windows-header")
+                .role(Role::Row)
+                .aria_row_index(1)
+                .flex()
+                .items_center()
+                .pt(px(10.))
+                .pb_2()
+                .text_size(px(11.))
+                .text_color(content(0.45))
+                .child(heading(
+                    "limits-col-provider",
+                    1,
+                    tr("Provider"),
+                    Some(PROVIDER),
+                    true,
+                ))
+                .child(heading(
+                    "limits-col-window",
+                    2,
+                    tr("Window"),
+                    Some(WINDOW),
+                    true,
+                ))
+                .child(heading("limits-col-used", 3, used, None, true))
+                .child(heading(
+                    "limits-col-status",
+                    4,
+                    tr("Status"),
+                    Some(STATUS),
+                    true,
+                ))
+                .child(heading(
+                    "limits-col-reset",
+                    5,
+                    tr("Resets in"),
+                    Some(RESET),
+                    true,
+                ))
+                .child(heading(
+                    "limits-col-limit",
+                    6,
+                    tr("Reaches limit in"),
+                    Some(LIMIT),
+                    true,
+                ))
+                .child(heading(
+                    "limits-col-tokens",
+                    7,
+                    tr("Tokens"),
+                    Some(TOKENS),
+                    false,
+                ));
+            let blocks: Vec<AnyElement> = metered
+                .into_iter()
+                .map(|(kind, accounts)| {
+                    self.provider_block(kind, accounts, now, &mut row_index, cx)
+                })
+                .collect();
             out.push(
                 div()
-                    .flex()
-                    .items_center()
-                    .pt(px(10.))
-                    .pb_2()
-                    .text_size(px(11.))
-                    .text_color(content(0.45))
-                    .child(heading(tr("Provider"), Some(PROVIDER), true))
-                    .child(heading(tr("Window"), Some(WINDOW), true))
-                    .child(heading(used, None, true))
-                    .child(heading(tr("Status"), Some(STATUS), true))
-                    .child(heading(tr("Resets in"), Some(RESET), true))
-                    .child(heading(tr("Reaches limit in"), Some(LIMIT), true))
-                    .child(heading(tr("Tokens"), Some(TOKENS), false))
+                    .id("limits-windows-table")
+                    .role(Role::Table)
+                    .aria_label(tr("Quota windows"))
+                    .aria_row_count(1 + meter_rows)
+                    .aria_column_count(7)
+                    .child(header)
+                    .children(blocks)
                     .into_any_element(),
             );
-        }
-        for (kind, accounts) in metered {
-            out.push(self.provider_block(kind, accounts, now, cx));
         }
         if !at_risk {
             out.extend(self.quiet_providers(idle, nothing, cx));
@@ -345,6 +406,7 @@ impl PlanLimits {
         kind: Kind,
         accounts: Vec<AccountEntry>,
         now: i64,
+        row_index: &mut usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let fetching = accounts.iter().any(|a| a.state.fetching);
@@ -374,7 +436,7 @@ impl PlanLimits {
                         div()
                             .min_w_0()
                             .map(|d| if stacked { d.w_full() } else { d.flex_1() })
-                            .children(self.account_rows(entry, now, cx)),
+                            .children(self.account_rows(entry, now, row_index, cx)),
                     )
             }))
             .into_any_element()
@@ -530,11 +592,17 @@ impl PlanLimits {
         &mut self,
         entry: AccountEntry,
         now: i64,
+        row_index: &mut usize,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let mut rows: Vec<AnyElement> = Vec::new();
         for meter in &entry.meters {
-            rows.push(self.window_row(meter, now, cx).into_any_element());
+            let current_row = *row_index;
+            *row_index += 1;
+            rows.push(
+                self.window_row(meter, current_row, now, cx)
+                    .into_any_element(),
+            );
         }
         let snapshot = entry.state.snapshot.as_ref();
         let has_quota = !entry.meters.is_empty();
@@ -614,7 +682,13 @@ impl PlanLimits {
             .collect()
     }
 
-    fn window_row(&mut self, meter: &Meter, now: i64, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn window_row(
+        &mut self,
+        meter: &Meter,
+        row_index: usize,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let (key, w, f) = (&meter.key, &meter.window, &meter.forecast);
         let title = meter.title.clone();
         let selected = self.selected.as_ref() == Some(key);
@@ -684,6 +758,11 @@ impl PlanLimits {
             },
             &[("window", &title)],
         );
+        let toggled = if selected {
+            gpui::Toggled::True
+        } else {
+            gpui::Toggled::False
+        };
         let toggle = key.clone();
         let row = div()
             .id(SharedString::from(format!(
@@ -691,13 +770,6 @@ impl PlanLimits {
                 key.provider, key.account_id, key.window_id
             )))
             .debug_selector(move || selector.clone())
-            .role(Role::Button)
-            .aria_label(label)
-            .aria_toggled(if selected {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
-            })
             .py(px(4.))
             .font_features(crate::right_panel::tabular())
             .text_size(px(12.))
@@ -735,7 +807,10 @@ impl PlanLimits {
                 None if limit == "—" => limit_note,
                 None => Some(limit),
             };
-            row.px_2()
+            row.role(Role::Button)
+                .aria_label(label)
+                .aria_toggled(toggled)
+                .px_2()
                 .flex()
                 .flex_col()
                 .gap(px(4.))
@@ -792,12 +867,42 @@ impl PlanLimits {
                 None if f.reset_due => ("—".into(), tr("Reset due").into()),
                 None => ("—".into(), tr("No reset time").into()),
             };
-            row.min_h(px(41.))
+            let cell_key = format!("{}-{}-{}", key.provider, key.account_id, key.window_id);
+            let button_toggle = key.clone();
+            row.role(Role::Row)
+                .aria_row_index(row_index)
+                .min_h(px(41.))
                 .flex()
                 .items_center()
-                .child(cell(WINDOW).child(two_lines(title.to_string(), content(1.), note)))
+                .child(
+                    cell(WINDOW)
+                        .id(SharedString::from(format!("limits-cell-window-{cell_key}")))
+                        .role(Role::Cell)
+                        .aria_column_index(2)
+                        .child(
+                            div()
+                                .id(SharedString::from(format!(
+                                    "limits-window-toggle-{cell_key}"
+                                )))
+                                .role(Role::Button)
+                                .aria_label(label)
+                                .aria_toggled(toggled)
+                                .min_w_0()
+                                .child(two_lines(title.to_string(), content(1.), note))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    let same = this.selected.as_ref() == Some(&button_toggle);
+                                    this.select((!same).then(|| button_toggle.clone()), cx);
+                                })),
+                        ),
+                )
                 .child(
                     div()
+                        .id(SharedString::from(format!("limits-cell-used-{cell_key}")))
+                        .role(Role::Cell)
+                        .aria_column_index(3)
                         .flex_1()
                         .min_w_0()
                         .px_2()
@@ -807,14 +912,32 @@ impl PlanLimits {
                         .child(bar)
                         .child(div().w(px(48.)).flex().justify_end().child(figure)),
                 )
-                .child(cell(STATUS).child(status_mark(f)))
-                .child(cell(RESET).child(two_lines(reset, content(0.9), Some(reset_note))))
-                .child(cell(LIMIT).child(two_lines(
-                    limit,
-                    if hits { ink } else { content(0.7) },
-                    limit_note,
-                )))
-                .child(tokens)
+                .child(
+                    cell(STATUS)
+                        .id(SharedString::from(format!("limits-cell-status-{cell_key}")))
+                        .role(Role::Cell)
+                        .aria_column_index(4)
+                        .child(status_mark(f)),
+                )
+                .child(
+                    cell(RESET)
+                        .id(SharedString::from(format!("limits-cell-reset-{cell_key}")))
+                        .role(Role::Cell)
+                        .aria_column_index(5)
+                        .child(two_lines(reset, content(0.9), Some(reset_note))),
+                )
+                .child(
+                    cell(LIMIT)
+                        .id(SharedString::from(format!("limits-cell-limit-{cell_key}")))
+                        .role(Role::Cell)
+                        .aria_column_index(6)
+                        .child(two_lines(
+                            limit,
+                            if hits { ink } else { content(0.7) },
+                            limit_note,
+                        )),
+                )
+                .child(tokens.role(Role::Cell).aria_column_index(7))
         }
     }
 

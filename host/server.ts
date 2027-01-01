@@ -401,6 +401,7 @@ export function createHostServer(
                 "attachments.upload",
                 "attachments.read",
                 "sessions.draft",
+                "sessions.multiDraft",
                 "sessions.plan",
                 ...(mobile?.admin ? ["mobile.access"] : []),
               ],

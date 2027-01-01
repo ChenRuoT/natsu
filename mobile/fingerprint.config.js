@@ -22,6 +22,11 @@ module.exports = {
     },
     {
       type: "file",
+      filePath: "scripts/android-link.mjs",
+      reasons: ["natsuRust"],
+    },
+    {
+      type: "file",
       filePath: "scripts/build-native-link.mjs",
       reasons: ["natsuRust"],
     },

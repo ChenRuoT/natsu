@@ -160,12 +160,28 @@ export function parseCommand(input: unknown): HostCommand {
       (v.type !== "send" || v.intent !== "build")
     )
       throw new Error("Invalid plan build");
-    return {
-      type: v.type,
+    const prompt = {
       commandId,
       sessionId,
       text: v.text,
       ...(attachments.length ? { attachments } : {}),
+    };
+    if (v.type === "draft") {
+      if (
+        v.intent !== undefined &&
+        v.intent !== "plan" &&
+        v.intent !== "default"
+      )
+        throw new Error("Invalid draft intent");
+      return {
+        ...prompt,
+        type: "draft",
+        ...(v.intent === "plan" ? { intent: "plan" } : {}),
+      };
+    }
+    return {
+      ...prompt,
+      type: "send",
       ...(v.type === "send" && v.intent
         ? { intent: v.intent as "default" | "plan" | "build" }
         : {}),
@@ -499,11 +515,6 @@ export class HostEngine {
     } else if (command.type === "draft" && command.attachments?.length) {
       const current = this.store.session(command.sessionId);
       this.provider(current.session.harness);
-      if (
-        current.status === "running" ||
-        current.session.blocks.some((block) => block.draft)
-      )
-        throw new Error("This session cannot save another draft right now");
       resolvedAttachments = await resolveAttachments(
         this.store,
         command.attachments,
@@ -598,23 +609,13 @@ export class HostEngine {
             },
           };
         } else if (command.type === "draft") {
-          if (
-            value.status === "running" ||
-            value.session.blocks.some((block) => block.draft)
-          )
-            throw new Error("This session cannot save another draft right now");
           const attachments = resolvedAttachments ?? [];
           value = {
             ...value,
             session: {
               ...value.session,
-              title: value.session.blocks.length
-                ? value.session.title
-                : titleFromPrompt(
-                    command.text,
-                    value.session.harness,
-                    attachments,
-                  ),
+              // A draft may stay beside later turns. Only sent text can
+              // become a title shared with the phone.
               blocks: [
                 ...value.session.blocks,
                 {
@@ -623,6 +624,7 @@ export class HostEngine {
                   text: command.text,
                   ...(attachments.length ? { attachments } : {}),
                   draft: true,
+                  ...(command.intent ? { intent: command.intent } : {}),
                 },
               ],
             },
@@ -710,7 +712,7 @@ export class HostEngine {
                   : value.session.title,
               blocks: [
                 ...value.session.blocks
-                  .filter((block) => !block.draft)
+                  .filter((block) => block !== draft)
                   .map((block) =>
                     block === plan
                       ? {
