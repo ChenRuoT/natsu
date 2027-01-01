@@ -110,6 +110,7 @@ export type Mono = {
   projectIds: string[];
   unread: number;
   status: MascotStatus;
+  waiting?: "approval" | "question";
   /** Latest line in the mono's conversation, for its drawer row. */
   lastMessage: string;
   lastActiveAt: number;

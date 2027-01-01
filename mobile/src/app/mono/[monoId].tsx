@@ -33,6 +33,7 @@ import type { Mono, Turn } from "@/features/workspace/types";
 import { ApprovalCard } from "@/features/sessions/ApprovalCard";
 import { QuestionCard } from "@/features/sessions/QuestionCard";
 import { UnsettledNotice } from "@/features/connection/UnsettledNotice";
+import { RequestArrival } from "@/features/sessions/RequestArrival";
 import { receiptScope, useUnsettled } from "@/features/connection/receipts";
 import { EmptySession } from "@/features/sessions/EmptySession";
 import {
@@ -72,11 +73,12 @@ function PushedMono() {
 }
 
 function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
-  const { monoId } = useLocalSearchParams<{ monoId: string }>();
+  const { monoId, expected, owner } = useLocalSearchParams<{ monoId: string; expected?: string; owner?: string }>();
   const { monos, sendMessage, stop, clearMono } = useWorkspace();
   useDrawerSwipe(!monoOnly);
   const t = useT();
-  const mono = monos.find((m) => m.id === monoId);
+  const desktop = useConnection().pairing?.desktop.fingerprint;
+  const mono = !owner || owner === desktop ? monos.find((m) => m.id === monoId) : undefined;
   const conversationId = mono ? monoConversationId(mono.id) : null;
   const focused = useIsFocused();
   const conversation = useConversation(conversationId, focused || hasNativeTranscript);
@@ -84,7 +86,6 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
   const { refresh, connected } = useConnection();
   // The older desktop app has no profile, reset or delete for a Mono.
   const tools = useMonoTools();
-  const desktop = useConnection().pairing?.desktop.fingerprint;
   const placeId = mono?.id;
   useEffect(() => {
     if (placeId) rememberPlace(desktop, { kind: "mono", id: placeId });
@@ -224,6 +225,9 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
       composer={
         <AccentOverride value={chatAccent}>
           <UnsettledNotice item={conversationId} />
+          {expected && !hasNativeTranscript ? (
+            <RequestArrival key={conversationId + expected} expected={expected} conversation={conversation} />
+          ) : null}
           {conversation.sync === "current" && conversation.approvals.length ? (
             <ApprovalCard conversationId={conversationId} approvals={conversation.approvals} />
           ) : null}
