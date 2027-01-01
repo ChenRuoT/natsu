@@ -203,9 +203,17 @@ export type Message = {
 // transcript the desktop has already grouped and folded as AgentTranscript does.
 export type WorkKind = "research" | "edit" | "run" | "agent" | "other" | "think" | "note";
 
-export type WorkStep = { id: string; label: string; failed?: boolean };
+export type ToolIssue = "failed" | "cancelled" | "rejected";
+export type WorkStep = { id: string; label: string; failed?: boolean; issue?: ToolIssue };
 
-export type WorkPhase = { id: string; kind: WorkKind; title: string; steps: WorkStep[] };
+export type WorkPhase = {
+  id: string;
+  kind: WorkKind;
+  title: string;
+  steps: WorkStep[];
+  issues?: ToolIssue[];
+  omittedSteps?: number;
+};
 
 /** What an opened fold holds, in order: the agent's notes between its work. */
 export type FoldEntry =

@@ -218,6 +218,10 @@ export const sessions = {
   "sessions.transcriptTurn.hideWork": "Hide the work",
   "sessions.transcriptTurn.showWork": "Show the work",
   "sessions.transcriptTurn.thinking": "Thinking…",
+  "sessions.transcriptTurn.failed": "Tool failed",
+  "sessions.transcriptTurn.cancelled": "Tool cancelled",
+  "sessions.transcriptTurn.rejected": "Tool rejected",
+  "sessions.transcriptTurn.omitted": "Some step details are unavailable",
 
   "sessions.composer.placeholder": "Plan, ask, build…",
   "sessions.composer.busyPlaceholder": "Send a follow-up…",
