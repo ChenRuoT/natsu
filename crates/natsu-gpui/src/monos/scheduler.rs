@@ -811,22 +811,54 @@ impl Monos {
                 .line_height(px(20.));
             if let Some(report) = &run.report {
                 let context = report_context(run, &mono.projects);
+                let now = std::time::Instant::now();
                 for (ix, mut row) in crate::markdown_model::parse_full(report)
                     .blocks
                     .iter()
                     .flat_map(|b| crate::markdown::rows(&b.block))
                     .enumerate()
                 {
-                    crate::markdown::bind_file_links(&mut row, &context);
+                    let _ = crate::markdown::bind_file_links_with(&mut row, &context, |path| {
+                        self.path_cache.borrow_mut().lookup_or_queue(path, now)
+                    });
                     body = body.child(div().w_full().min_w_0().flex_shrink_0().child(
                         crate::markdown::body(
                             &row,
                             format!("habit-report-{}-{}-{ix}", h.id, run.at).into(),
                             crate::markdown::Tone::Normal,
                             None,
-                            std::time::Instant::now(),
+                            now,
                         ),
                     ));
+                }
+                let batch = {
+                    let mut cache = self.path_cache.borrow_mut();
+                    if cache.has_queued() {
+                        cache.take_pending_batch()
+                    } else {
+                        Vec::new()
+                    }
+                };
+                if !batch.is_empty() {
+                    let task = cx.background_executor().spawn(async move {
+                        batch
+                            .into_iter()
+                            .map(|(key, raw)| (key, std::path::Path::new(&raw).is_file()))
+                            .collect::<Vec<_>>()
+                    });
+                    cx.spawn(async move |this, cx| {
+                        let results = task.await;
+                        let _ = this.update(cx, |this, cx| {
+                            let (existed, _) = this
+                                .path_cache
+                                .borrow_mut()
+                                .apply_results(results, std::time::Instant::now());
+                            if !existed.is_empty() {
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .detach();
                 }
             } else if let Some(error) = &run.error {
                 body = body.child(div().text_color(rgb(0xf87171)).child(error.clone()));
