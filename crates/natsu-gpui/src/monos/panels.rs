@@ -2151,34 +2151,48 @@ impl Monos {
             this.menu = None;
             cx.notify();
         });
+        let mut items = vec![
+            MenuItem::Custom(AnyView::from(editor), focus.clone()),
+            MenuItem::Separator,
+        ];
+        if let Some(index) = self.rail_ids.iter().position(|s| s == id) {
+            items.extend(crate::reorderable::reorder_menu_items(
+                index,
+                self.rail_ids.len(),
+            ));
+            items.push(MenuItem::Separator);
+        }
+        items.extend([
+            MenuAction::new("background", tr("Background image"))
+                .icon("image-add")
+                .into(),
+            MenuAction::new("delete", tr("Delete mono…"))
+                .icon("trash")
+                .danger()
+                .into(),
+        ]);
         let menu = cx.new(|cx| {
-            Menu::new(
-                tr("Mono options"),
-                vec![
-                    MenuItem::Custom(AnyView::from(editor), focus.clone()),
-                    MenuItem::Separator,
-                    MenuAction::new("background", tr("Background image"))
-                        .icon("image-add")
-                        .into(),
-                    MenuAction::new("delete", tr("Delete mono…"))
-                        .icon("trash")
-                        .danger()
-                        .into(),
-                ],
-                window,
-                cx,
-            )
-            .width(280.)
-            .style(MenuStyle::Group)
+            Menu::new(tr("Mono options"), items, window, cx)
+                .width(280.)
+                .style(MenuStyle::Group)
         });
         let target = id.to_string();
+        let rail_focus = self.rail_focus.get(id).cloned();
         let picked = cx.subscribe_in(&menu, window, move |this, _, event: &MenuEvent, w, cx| {
             this.menu = None;
             if let MenuEvent::Picked(action, _) = event {
-                match action.as_ref() {
-                    "background" => this.open_background(&target, w, cx),
-                    "delete" => this.delete_mono(&target, w, cx),
-                    _ => {}
+                if let Some(reorder) = crate::reorderable::reorder_action_from_menu_id(action) {
+                    if this.reorder_mono_action(&target, reorder, cx)
+                        && let Some(focus) = &rail_focus
+                    {
+                        w.focus(focus, cx);
+                    }
+                } else {
+                    match action.as_ref() {
+                        "background" => this.open_background(&target, w, cx),
+                        "delete" => this.delete_mono(&target, w, cx),
+                        _ => {}
+                    }
                 }
             }
             cx.notify();
@@ -2648,6 +2662,33 @@ impl Monos {
                 .into_any_element(),
         )
     }
+    pub(crate) fn reorder_mono_action(
+        &mut self,
+        id: &str,
+        action: crate::reorderable::ReorderAction,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut ids = if self.rail_ids.is_empty() {
+            self.roster.monos.iter().map(|m| m.id.clone()).collect()
+        } else {
+            self.rail_ids.clone()
+        };
+        let Some(from) = ids.iter().position(|s| s == id) else {
+            return false;
+        };
+        let Some(to) = crate::reorderable::reorder_target_index(from, ids.len(), action) else {
+            return false;
+        };
+        if !crate::reorderable::apply_reorder(&mut ids, from, to) {
+            return false;
+        }
+        self.rail_ids = ids.clone();
+        self.roster.reorder(&ids);
+        self.save(cx);
+        cx.notify();
+        true
+    }
+
     pub(crate) fn finish_reorder(&mut self, cx: &mut Context<Self>) {
         if let Some((id, _, Some(over))) = self.drag.take()
             && self.skip_click

@@ -107,6 +107,28 @@ impl Shell {
         }
     }
 
+    pub(crate) fn reorder_pin_action(
+        &mut self,
+        id: i64,
+        action: crate::reorderable::ReorderAction,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mut ids = self.global_pin_ids(cx);
+        let Some(from) = ids.iter().position(|pin| *pin == id) else {
+            return false;
+        };
+        let Some(to) = crate::reorderable::reorder_target_index(from, ids.len(), action) else {
+            return false;
+        };
+        if !crate::reorderable::apply_reorder(&mut ids, from, to) {
+            return false;
+        }
+        self.workspace.global_pin_order = ids;
+        self.notify_sidebar(cx);
+        self.save_state(cx);
+        true
+    }
+
     pub(super) fn global_pins(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let count = self.sidebar_list.global_pins.len();
         if count == 0 {
@@ -164,10 +186,14 @@ impl Shell {
                             entity.update(cx, |this, cx| {
                                 range
                                     .filter_map(|index| {
-                                        this.sidebar_list.global_pins.get(index).copied()
+                                        this.sidebar_list
+                                            .global_pins
+                                            .get(index)
+                                            .copied()
+                                            .map(|id| (index, id))
                                     })
-                                    .filter(|id| this.session_summaries.contains_key(id))
-                                    .map(|id| this.global_pin_row(id, cx))
+                                    .filter(|(_, id)| this.session_summaries.contains_key(id))
+                                    .map(|(index, id)| this.global_pin_row(id, index, count, cx))
                                     .collect::<Vec<_>>()
                             })
                         })
@@ -179,7 +205,13 @@ impl Shell {
         )
     }
 
-    fn global_pin_row(&self, id: i64, cx: &mut Context<Self>) -> AnyElement {
+    fn global_pin_row(
+        &self,
+        id: i64,
+        index: usize,
+        count: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let session = self.session_metadata(id, cx);
         let project = self.project_label(&session.summary.cwd);
         let title = session.display_title();
@@ -198,125 +230,174 @@ impl Shell {
         if let Some(row) = self.rename_row(&session_groups::RenameTarget::Session(id), cx) {
             return div().h(px(ROW_HEIGHT)).child(row).into_any();
         }
-        div()
-            .id(("global-pin", id as usize))
-            .debug_selector(move || format!("global-pin-{id}"))
-            .role(Role::Button)
-            .aria_label(format!("{title} · {project} {status}"))
-            .group("global-pin")
-            .cursor_pointer()
-            .w_full()
-            .h(px(ROW_HEIGHT))
-            .flex()
-            .items_center()
-            .gap_2()
-            .px_2()
-            .rounded_md()
-            .when(active, |d| d.bg(accent_color().opacity(0.14)))
-            .when(!active, |d| d.hover(|s| s.bg(content(0.06))))
-            .drag_over::<DragPin>(|s, _, _, _| s.bg(accent_color().opacity(0.2)))
-            .child(project_mark)
-            .child(
-                div()
-                    .min_w_0()
-                    .flex_1()
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(13.))
-                            .line_height(px(18.))
-                            .text_color(content(0.92))
-                            .child(title.clone()),
-                    )
-                    .child(
-                        div()
-                            .truncate()
-                            .text_size(px(11.))
-                            .line_height(px(15.))
-                            .text_color(content(0.55))
-                            .child(project),
-                    ),
-            )
-            .when(self.is_detached(id), |d| {
-                d.child(icon("external-link", 13.).text_color(content(0.65)))
-            })
-            .when(approval || busy, |d| {
-                d.child(
+        let focus = self.global_pin_focus_handle(id, cx);
+        let entity = cx.entity();
+        crate::reorderable::configure_reorderable_item(
+            div()
+                .id(("global-pin", id as usize))
+                .debug_selector(move || format!("global-pin-{id}"))
+                .role(Role::Button)
+                .aria_label(format!("{title} · {project} {status}"))
+                .group("global-pin"),
+            crate::reorderable::ReorderAxis::Vertical,
+            index,
+            count,
+            &focus,
+            move |action, _, cx| {
+                entity.update(cx, |this, cx| {
+                    this.reorder_pin_action(id, action, cx);
+                });
+            },
+        )
+        .cursor_pointer()
+        .w_full()
+        .h(px(ROW_HEIGHT))
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .rounded_md()
+        .when(active, |d| d.bg(accent_color().opacity(0.14)))
+        .when(!active, |d| d.hover(|s| s.bg(content(0.06))))
+        .drag_over::<DragPin>(|s, _, _, _| s.bg(accent_color().opacity(0.2)))
+        .child(project_mark)
+        .child(
+            div()
+                .min_w_0()
+                .flex_1()
+                .child(
                     div()
-                        .debug_selector(move || format!("global-pin-status-{id}"))
-                        .flex_shrink_0()
-                        .text_size(px(11.))
-                        .text_color(if approval {
-                            warning_ink()
-                        } else {
-                            accent_color()
-                        })
-                        .child(status),
+                        .truncate()
+                        .text_size(px(13.))
+                        .line_height(px(18.))
+                        .text_color(content(0.92))
+                        .child(title.clone()),
                 )
-            })
-            .child(
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(11.))
+                        .line_height(px(15.))
+                        .text_color(content(0.55))
+                        .child(project),
+                ),
+        )
+        .when(self.is_detached(id), |d| {
+            d.child(icon("external-link", 13.).text_color(content(0.65)))
+        })
+        .when(approval || busy, |d| {
+            d.child(
                 div()
-                    .id(("unpin", id as usize))
-                    .debug_selector(move || format!("global-unpin-{id}"))
-                    .role(Role::Button)
-                    .aria_label(tr("Unpin"))
-                    .size(px(20.))
+                    .debug_selector(move || format!("global-pin-status-{id}"))
                     .flex_shrink_0()
-                    .rounded_md()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .hover(|s| s.bg(content(0.1)))
-                    .child(
-                        icon("pin-off", 13.)
-                            .opacity(0.35)
-                            .group_hover("global-pin", |s| s.opacity(1.)),
-                    )
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.selected_sessions.clear();
-                        this.run_session_menu(id, "pin", window, cx);
-                    })),
-            )
-            .on_drag(DragPin { id, title }, |pin, _, _, cx| {
-                cx.new(|_| pin.clone())
-            })
-            .on_drop(
-                cx.listener(move |this, pin: &DragPin, _, cx| this.reorder_pin(pin.id, id, cx)),
-            )
-            .on_click(
-                cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                    if local {
-                        this.click_sidebar_session(id, event, window, cx)
+                    .text_size(px(11.))
+                    .text_color(if approval {
+                        warning_ink()
                     } else {
-                        this.close_menu(cx);
-                        this.selected_sessions.clear();
-                        this.selection_anchor = Some(id);
-                        this.open(id, window, cx);
-                    }
-                }),
+                        accent_color()
+                    })
+                    .child(status),
             )
-            .when(local, |d| {
-                d.on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                        this.close_menu(cx);
-                        if !this.selected_sessions.contains(&id)
-                            || !this.sidebar_session_ids(cx).contains(&id)
-                        {
-                            this.selected_sessions.clear();
-                        }
+        })
+        .child(
+            div()
+                .id(("global-pin-menu", id as usize))
+                .debug_selector(move || format!("global-pin-menu-{id}"))
+                .role(Role::Button)
+                .aria_label(tr("More pin actions"))
+                .size(px(20.))
+                .flex_shrink_0()
+                .rounded_md()
+                .flex()
+                .items_center()
+                .justify_center()
+                .hover(|s| s.bg(content(0.1)))
+                .child(
+                    icon("more-horizontal", 13.)
+                        .opacity(0.35)
+                        .group_hover("global-pin", |s| s.opacity(1.)),
+                )
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(
+                    cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                        cx.stop_propagation();
                         this.open_menu(
-                            MenuTarget::Session(id),
-                            Anchor::Point(event.position),
+                            MenuTarget::GlobalPin(id),
+                            Anchor::Point(event.position()),
                             window,
                             cx,
                         );
                     }),
+                ),
+        )
+        .child(
+            div()
+                .id(("unpin", id as usize))
+                .debug_selector(move || format!("global-unpin-{id}"))
+                .role(Role::Button)
+                .aria_label(tr("Unpin"))
+                .size(px(20.))
+                .flex_shrink_0()
+                .rounded_md()
+                .flex()
+                .items_center()
+                .justify_center()
+                .hover(|s| s.bg(content(0.1)))
+                .child(
+                    icon("pin-off", 13.)
+                        .opacity(0.35)
+                        .group_hover("global-pin", |s| s.opacity(1.)),
                 )
-            })
-            .into_any()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.selected_sessions.clear();
+                    this.run_session_menu(id, "pin", window, cx);
+                })),
+        )
+        .on_drag(DragPin { id, title }, |pin, _, _, cx| {
+            cx.new(|_| pin.clone())
+        })
+        .on_drop(cx.listener(move |this, pin: &DragPin, _, cx| this.reorder_pin(pin.id, id, cx)))
+        .on_click(
+            cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                if local {
+                    this.click_sidebar_session(id, event, window, cx)
+                } else {
+                    this.close_menu(cx);
+                    this.selected_sessions.clear();
+                    this.selection_anchor = Some(id);
+                    this.open(id, window, cx);
+                }
+            }),
+        )
+        .on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                this.close_menu(cx);
+                if local {
+                    if !this.selected_sessions.contains(&id)
+                        || !this.sidebar_session_ids(cx).contains(&id)
+                    {
+                        this.selected_sessions.clear();
+                    }
+                    this.open_menu(
+                        MenuTarget::Session(id),
+                        Anchor::Point(event.position),
+                        window,
+                        cx,
+                    );
+                } else {
+                    this.open_menu(
+                        MenuTarget::GlobalPin(id),
+                        Anchor::Point(event.position),
+                        window,
+                        cx,
+                    );
+                }
+            }),
+        )
+        .into_any()
     }
 }
 

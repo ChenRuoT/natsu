@@ -6,7 +6,12 @@ use crate::{
     explorer::Explorer,
     git_status::{GitChanged, ProjectGit},
     history::History,
+    popover::{Anchor, Menu, MenuEvent, menu_popover},
     project_tabs::{TabLabel, TabReveal, tab_button},
+    reorderable::{
+        ReorderAction, ReorderAxis, apply_reorder, configure_reorderable_item,
+        reorder_action_from_menu_id, reorder_menu_items, reorder_target_index,
+    },
     theme::*,
 };
 use gpui::{
@@ -16,7 +21,7 @@ use gpui::{
 };
 use natsu_core::i18n::{tr, tr_fmt};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 pub(crate) const WIDTH_MIN: f32 = 220.;
 pub(crate) const WIDTH_MAX: f32 = 640.;
@@ -269,6 +274,8 @@ pub(crate) struct RightPanel {
     reveal: Option<TabReveal>,
     skip_click: bool,
     tab_bounds: Vec<crate::popover::AnchorSlot>,
+    tab_focus: HashMap<RightTab, FocusHandle>,
+    menu: Option<(RightTab, Anchor, Entity<Menu>, Subscription)>,
     _subscriptions: Vec<Subscription>,
 }
 impl EventEmitter<PanelEvent> for RightPanel {}
@@ -316,6 +323,8 @@ impl RightPanel {
             reveal: None,
             skip_click: false,
             tab_bounds: (0..4).map(|_| Default::default()).collect(),
+            tab_focus: HashMap::new(),
+            menu: None,
             _subscriptions: subscriptions,
         }
     }
@@ -504,6 +513,64 @@ impl RightPanel {
         }
     }
 
+    pub(crate) fn reorder_tab(
+        &mut self,
+        tab: RightTab,
+        action: ReorderAction,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(from) = self.order.iter().position(|t| *t == tab) else {
+            return false;
+        };
+        let Some(to) = reorder_target_index(from, self.order.len(), action) else {
+            return false;
+        };
+        if !apply_reorder(&mut self.order, from, to) {
+            return false;
+        }
+        cx.emit(PanelEvent::Reordered(self.order.clone()));
+        cx.notify();
+        true
+    }
+
+    fn open_tab_menu(
+        &mut self,
+        tab: RightTab,
+        anchor: Anchor,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(index) = self.order.iter().position(|t| *t == tab) else {
+            return;
+        };
+        let items = reorder_menu_items(index, self.order.len());
+        let menu = cx.new(|cx| Menu::new(tr("Right panel tab actions"), items, window, cx));
+        let focus = self.tab_focus_handle(tab, cx);
+        let sub = cx.subscribe_in(
+            &menu,
+            window,
+            move |this, _, event: &MenuEvent, window, cx| {
+                this.menu = None;
+                if let MenuEvent::Picked(id, _) = event
+                    && let Some(action) = reorder_action_from_menu_id(id)
+                    && this.reorder_tab(tab, action, cx)
+                {
+                    window.focus(&focus, cx);
+                }
+                cx.notify();
+            },
+        );
+        self.menu = Some((tab, anchor, menu, sub));
+        cx.notify();
+    }
+
+    fn tab_focus_handle(&mut self, tab: RightTab, cx: &App) -> FocusHandle {
+        self.tab_focus
+            .entry(tab)
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+
     fn tab_strip(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let progress = self
             .reveal
@@ -514,9 +581,11 @@ impl RightPanel {
             .as_ref()
             .filter(|d| d.active)
             .map(|d| (d.tab, d.offset));
-        let count = self.tabs().len();
-        let tabs: Vec<AnyElement> = self
-            .tabs()
+        let visible_tabs = self.tabs();
+        let count = visible_tabs.len();
+        let reorder_count = self.order.len();
+        let entity = cx.entity();
+        let tabs: Vec<AnyElement> = visible_tabs
             .into_iter()
             .enumerate()
             .map(|(ix, tab)| {
@@ -534,6 +603,62 @@ impl RightPanel {
                     _ => 0.,
                 };
                 let shift = dragging.filter(|(t, _)| *t == tab).map(|(_, o)| o);
+                let focus = self.tab_focus_handle(tab, cx);
+                let button = tab_button(
+                    id,
+                    TabLabel::from(tab.label()).max_width(tab_label_width(self.tab_width, count)),
+                    path,
+                    active,
+                    false,
+                    unfolded,
+                    window,
+                )
+                .relative()
+                .when_some(shift, |d, o| d.left(o))
+                .when(!active && shift.is_some(), |d| {
+                    d.opacity(1.).text_color(content(1.))
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, _| {
+                        this.start_drag(tab, event)
+                    }),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if std::mem::take(&mut this.skip_click) {
+                        return;
+                    }
+                    this.select(tab, cx);
+                    this.focus_pane(window, cx);
+                }));
+                let button = if let Some(reorder_ix) = self.order.iter().position(|t| *t == tab) {
+                    let entity = entity.clone();
+                    configure_reorderable_item(
+                        button,
+                        ReorderAxis::Horizontal,
+                        reorder_ix,
+                        reorder_count,
+                        &focus,
+                        move |action, _, cx| {
+                            entity.update(cx, |this, cx| {
+                                this.reorder_tab(tab, action, cx);
+                            });
+                        },
+                    )
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.open_tab_menu(tab, Anchor::Point(event.position), window, cx);
+                        }),
+                    )
+                } else {
+                    button
+                        .track_focus(&focus)
+                        .tab_index(0)
+                        .aria_position_in_set(ix + 1)
+                        .aria_size_of_set(count)
+                };
                 div()
                     .relative()
                     .flex_shrink_0()
@@ -542,38 +667,7 @@ impl RightPanel {
                     // Keep the measured slot still while its button follows
                     // the pointer; drag offsets are relative to the slot.
                     .child(self.tab_bounds[ix].probe())
-                    .child(
-                        tab_button(
-                            id,
-                            TabLabel::from(tab.label())
-                                .max_width(tab_label_width(self.tab_width, count)),
-                            path,
-                            active,
-                            false,
-                            unfolded,
-                            window,
-                        )
-                        .relative()
-                        .when_some(shift, |d, o| d.left(o))
-                        .when(!active && shift.is_some(), |d| {
-                            d.opacity(1.).text_color(content(1.))
-                        })
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &MouseDownEvent, _, _| {
-                                this.start_drag(tab, event)
-                            }),
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                if std::mem::take(&mut this.skip_click) {
-                                    return;
-                                }
-                                this.select(tab, cx);
-                                this.focus_pane(window, cx);
-                            },
-                        )),
-                    )
+                    .child(button)
                     .into_any_element()
             })
             .collect();
@@ -600,6 +694,11 @@ impl RightPanel {
                 cx.listener(|this, _, _, cx| this.finish_drag(cx)),
             )
             .children(tabs)
+            .children(
+                self.menu
+                    .as_ref()
+                    .map(|(_, anchor, menu, _)| menu_popover(menu, anchor.clone(), cx).gap(0.)),
+            )
             .into_any_element()
     }
 }
@@ -662,5 +761,39 @@ mod tests {
         );
         assert_eq!(format_integer(1234567), "1,234,567");
         assert_eq!(format_integer(12), "12");
+    }
+
+    #[gpui::test]
+    fn accessible_reorder_tabs_respects_bounds_and_updates_order(cx: &mut gpui::TestAppContext) {
+        use crate::reorderable::ReorderAction;
+        let window = cx.update(|cx| {
+            cx.open_window(Default::default(), |window, cx| {
+                let git = cx.new(|cx| ProjectGit::new("/tmp".into(), cx));
+                cx.new(|cx| {
+                    RightPanel::new(
+                        git,
+                        RightTab::Files,
+                        vec![RightTab::Files, RightTab::Graph],
+                        window,
+                        cx,
+                    )
+                })
+            })
+            .unwrap()
+        });
+        window
+            .update(cx, |panel, _, cx| {
+                assert_eq!(panel.order, vec![RightTab::Files, RightTab::Graph]);
+                assert!(!panel.reorder_tab(RightTab::Files, ReorderAction::MoveEarlier, cx));
+                assert!(!panel.reorder_tab(RightTab::Terminal, ReorderAction::MoveLater, cx));
+                assert!(panel.reorder_tab(RightTab::Files, ReorderAction::MoveLater, cx));
+                assert_eq!(panel.order, vec![RightTab::Graph, RightTab::Files]);
+                assert!(!panel.reorder_tab(RightTab::Files, ReorderAction::MoveLater, cx));
+                assert!(panel.reorder_tab(RightTab::Files, ReorderAction::MoveToStart, cx));
+                assert_eq!(panel.order, vec![RightTab::Files, RightTab::Graph]);
+                assert!(panel.reorder_tab(RightTab::Files, ReorderAction::MoveToEnd, cx));
+                assert_eq!(panel.order, vec![RightTab::Graph, RightTab::Files]);
+            })
+            .unwrap();
     }
 }

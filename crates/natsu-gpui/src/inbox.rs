@@ -141,6 +141,11 @@ pub(crate) struct Inbox {
     confirm_focus: FocusHandle,
     cleanup: Option<cleanup::Dialog>,
     resize_start: Option<(f32, f32)>,
+    resize_focus: FocusHandle,
+    resize_anchor: AnchorSlot,
+    resize_popover_open: bool,
+    resize_dragged: bool,
+    viewport_width: f32,
     active: bool,
     refresh_queued: bool,
     notifications: model::NotificationTracker,
@@ -367,12 +372,71 @@ impl Inbox {
             confirm_focus: cx.focus_handle(),
             cleanup: None,
             resize_start: None,
+            resize_focus: cx.focus_handle().tab_stop(true),
+            resize_anchor: AnchorSlot::default(),
+            resize_popover_open: false,
+            resize_dragged: false,
+            viewport_width: 1280.,
             active: false,
             refresh_queued: false,
             notifications: model::NotificationTracker::default(),
             last_refresh: Instant::now(),
             _subscriptions: subscriptions,
         }
+    }
+
+    const LIST_WIDTH_MIN: f32 = 240.;
+    const LIST_WIDTH_MAX: f32 = 420.;
+    const LIST_WIDTH_DEFAULT: f32 = 280.;
+
+    pub(crate) fn list_width_limits(viewport_width: f32) -> (f32, f32) {
+        let max = (viewport_width * 0.5).clamp(Self::LIST_WIDTH_MIN, Self::LIST_WIDTH_MAX);
+        (Self::LIST_WIDTH_MIN, max)
+    }
+
+    pub(super) fn list_width_metrics(
+        &self,
+        viewport_width: f32,
+    ) -> crate::accessible_splitter::SplitterMetrics {
+        let (min, max) = Self::list_width_limits(viewport_width);
+        crate::accessible_splitter::SplitterMetrics::pixels(
+            self.state.list_width.clamp(min, max),
+            min,
+            max,
+            Self::LIST_WIDTH_DEFAULT,
+            false,
+        )
+    }
+
+    pub(crate) fn set_list_width(
+        &mut self,
+        width: f32,
+        viewport_width: f32,
+        persist: bool,
+        cx: &mut Context<Self>,
+    ) -> f32 {
+        let (min, max) = Self::list_width_limits(viewport_width);
+        let next = width.clamp(min, max).round();
+        self.state.list_width = next;
+        if persist {
+            self.save();
+        }
+        cx.notify();
+        next
+    }
+
+    pub(crate) fn step_list_width(
+        &mut self,
+        action: crate::accessible_splitter::SplitterAction,
+        viewport_width: f32,
+        cx: &mut Context<Self>,
+    ) -> f32 {
+        let metrics = self.list_width_metrics(viewport_width);
+        let next = crate::accessible_splitter::apply_splitter_action(metrics, action, true);
+        self.state.list_width = next;
+        self.save();
+        cx.notify();
+        next
     }
 
     pub(crate) fn set_context(

@@ -1,7 +1,10 @@
 // Navigation and frame style are independent. The original layout adds a
 // project rail beside the sessions sidebar. The new layout keeps one sidebar
 // and offers either an inset rounded card or the existing full-height boxy frame.
-use super::{CORNER_BUTTONS_WIDTH, CORNER_CONTROL_GAP, Shell, titlebar_drag_area};
+use super::{
+    ActiveSplitterPopover, CORNER_BUTTONS_WIDTH, CORNER_CONTROL_GAP, ResizeTarget, Shell,
+    ShellSplitterTarget, resize_border, titlebar_drag_area,
+};
 use crate::{
     popover::{Anchor, popover},
     project_tabs::{TabReveal, tab_button},
@@ -11,8 +14,8 @@ use crate::{
     workspace::TitleTab,
 };
 use gpui::{
-    AnyElement, Context, CursorStyle, Entity, MouseButton, MouseDownEvent, Role, StyleRefinement,
-    Window, div, prelude::*, px,
+    AnyElement, Context, Entity, MouseButton, MouseDownEvent, Role, StyleRefinement, Window, div,
+    prelude::*, px,
 };
 use natsu_core::i18n::tr;
 use std::collections::HashMap;
@@ -731,21 +734,76 @@ impl Shell {
                 } else {
                     0.5
                 };
-            div()
-                .id("sidebar-resize")
-                .absolute()
-                .left(px(border - 2.))
-                .w(px(4.))
-                .h_full()
-                .cursor(CursorStyle::ResizeLeftRight)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, event: &MouseDownEvent, _, cx| {
+            let target = ResizeTarget::Sidebar;
+            let metrics = self
+                .splitter_metrics(&ShellSplitterTarget::Resize(target), cx)
+                .unwrap_or_else(|| {
+                    crate::accessible_splitter::SplitterMetrics::pixels(
+                        self.workspace.sidebar_width,
+                        200.,
+                        560.,
+                        260.,
+                        false,
+                    )
+                });
+            let entity = cx.entity();
+            crate::accessible_splitter::AccessibleSplitter::new(
+                "sidebar-resize",
+                tr("Resize sidebar"),
+                crate::accessible_splitter::SplitterOrientation::Vertical,
+                metrics,
+                &self.sidebar_resize_focus,
+                &self.sidebar_resize_anchor,
+                move |action, _, cx| {
+                    entity.update(cx, |this, cx| {
+                        this.step_resize(ResizeTarget::Sidebar, action, cx);
+                    });
+                },
+            )
+            .into_div()
+            .debug_selector(|| "sidebar-resize".into())
+            .absolute()
+            .left(px(border - 2.))
+            .w(px(4.))
+            .h_full()
+            .child(resize_border(true, self.resize.is_some()))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    this.splitter_dragged = false;
+                    if event.click_count == 2 {
+                        this.active_splitter_popover = None;
+                        this.step_resize(
+                            ResizeTarget::Sidebar,
+                            crate::accessible_splitter::SplitterAction::Reset,
+                            cx,
+                        );
+                    } else {
                         this.resize = Some((event.position.x, this.workspace.sidebar_width));
-                        cx.stop_propagation();
-                    }),
-                )
-                .into_any_element()
+                    }
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
+                if event.click_count() == 1 && !std::mem::take(&mut this.splitter_dragged) {
+                    let focus = this.sidebar_resize_focus.clone();
+                    let anchor = this.sidebar_resize_anchor.clone();
+                    this.toggle_splitter_popover(
+                        ActiveSplitterPopover {
+                            id: "sidebar-resize-popover",
+                            label: tr("Resize sidebar").into(),
+                            orientation: crate::accessible_splitter::SplitterOrientation::Vertical,
+                            target: ShellSplitterTarget::Resize(ResizeTarget::Sidebar),
+                            anchor,
+                            focus,
+                        },
+                        window,
+                        cx,
+                    );
+                }
+            }))
+            .into_any_element()
         })
     }
     /// The workspace body, its error banner and the right panel beside them.

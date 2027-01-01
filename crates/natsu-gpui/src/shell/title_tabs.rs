@@ -33,8 +33,13 @@ impl Shell {
         let shift = self.tab_shifts.remove(&previous);
         self.tab_shifts.remove(&next);
         if let Some(shift) = shift {
-            self.tab_shifts.insert(next, shift);
+            self.tab_shifts.insert(next.clone(), shift);
         }
+        let mut tab_focus = self.title_tab_focus.borrow_mut();
+        if let Some(handle) = tab_focus.remove(&previous) {
+            tab_focus.insert(next, handle);
+        }
+        drop(tab_focus);
         self.pane_ticks.remove(&from);
         self.pane_ticks.remove(&to);
         if self.tab_hover == Some(from) {
@@ -306,6 +311,13 @@ impl Shell {
         let Some(index) = tabs.iter().position(|entry| *entry == tab) else {
             return;
         };
+        if let Some(reorder) = crate::reorderable::reorder_action_from_menu_id(action) {
+            if self.reorder_title_tab_action(&tab, reorder, cx) {
+                let focus = self.title_tab_focus_handle(&tab, cx);
+                window.focus(&focus, cx);
+            }
+            return;
+        }
         if matches!(action, "pin" | "unpin") {
             self.toggle_pin_tab(tab, cx);
             return;
@@ -594,6 +606,26 @@ impl Shell {
             .iter()
             .filter_map(TitleTab::session)
             .collect();
+    }
+
+    pub(crate) fn reorder_title_tab_action(
+        &mut self,
+        tab: &TitleTab,
+        action: crate::reorderable::ReorderAction,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let visible = self.strip_tabs(cx);
+        let Some(from) = visible.iter().position(|entry| entry == tab) else {
+            return false;
+        };
+        let Some(to) = crate::reorderable::reorder_target_index(from, visible.len(), action) else {
+            return false;
+        };
+        self.reorder_title_tab(tab, to, cx);
+        self.persist(cx);
+        self.tabs_frame.update(cx, |_, cx| cx.notify());
+        cx.notify();
+        true
     }
 }
 

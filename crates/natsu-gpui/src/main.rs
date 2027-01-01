@@ -4,6 +4,7 @@
 )]
 
 mod a11y;
+mod accessible_splitter;
 mod accounts;
 mod activity;
 mod agent_install;
@@ -78,6 +79,7 @@ mod questions;
 mod quick_composer;
 mod quick_open;
 mod reflow_motion;
+mod reorderable;
 mod resource_pressure;
 mod response_actions;
 mod reveal;

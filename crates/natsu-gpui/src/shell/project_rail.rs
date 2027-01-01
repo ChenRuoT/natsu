@@ -197,38 +197,81 @@ impl Shell {
             .when(
                 self.workspace.project_rail_open && self.settings.is_none(),
                 |d| {
-                    d.child(
-                        div()
-                            .id("project-rail-resize")
-                            .debug_selector(|| "project-rail-resize".into())
-                            .group("resize-handle")
-                            .role(Role::Splitter)
-                            .aria_label(tr("Resize project sidebar"))
-                            .absolute()
-                            .right(px(-3.5))
-                            .top_0()
-                            .bottom_0()
-                            .w(px(6.))
-                            .cursor(CursorStyle::ResizeLeftRight)
-                            .child(resize_border(true, self.project_resize.is_some()))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                                    this.project_resize =
-                                        Some((e.position.x, this.workspace.project_rail_width));
-                                    cx.stop_propagation();
-                                    cx.notify();
-                                }),
+                    let metrics = self
+                        .splitter_metrics(
+                            &ShellSplitterTarget::Resize(ResizeTarget::Projects),
+                            cx,
+                        )
+                        .unwrap_or_else(|| {
+                            crate::accessible_splitter::SplitterMetrics::pixels(
+                                self.workspace.project_rail_width,
+                                176.,
+                                360.,
+                                220.,
+                                false,
                             )
-                            .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
-                                if event.click_count() == 2 {
-                                    this.workspace.project_rail_width = 220.;
-                                    this.fit_sidebar(cx);
-                                    this.persist(cx);
-                                    this.invalidate_chrome(cx);
-                                    cx.notify();
-                                }
-                            })),
+                        });
+                    let entity = cx.entity();
+                    d.child(
+                        crate::accessible_splitter::AccessibleSplitter::new(
+                            "project-rail-resize",
+                            tr("Resize project sidebar"),
+                            crate::accessible_splitter::SplitterOrientation::Vertical,
+                            metrics,
+                            &self.project_rail_resize_focus,
+                            &self.project_rail_resize_anchor,
+                            move |action, _, cx| {
+                                entity.update(cx, |this, cx| {
+                                    this.step_resize(ResizeTarget::Projects, action, cx);
+                                });
+                            },
+                        )
+                        .into_div()
+                        .debug_selector(|| "project-rail-resize".into())
+                        .absolute()
+                        .right(px(-3.5))
+                        .top_0()
+                        .bottom_0()
+                        .w(px(6.))
+                        .child(resize_border(true, self.project_resize.is_some()))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                                this.splitter_dragged = false;
+                                this.project_resize =
+                                    Some((e.position.x, this.workspace.project_rail_width));
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        )
+                        .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
+                            if event.click_count() == 2 {
+                                this.active_splitter_popover = None;
+                                this.step_resize(
+                                    ResizeTarget::Projects,
+                                    crate::accessible_splitter::SplitterAction::Reset,
+                                    cx,
+                                );
+                            } else if event.click_count() == 1
+                                && !std::mem::take(&mut this.splitter_dragged)
+                            {
+                                let focus = this.project_rail_resize_focus.clone();
+                                let anchor = this.project_rail_resize_anchor.clone();
+                                this.toggle_splitter_popover(
+                                    ActiveSplitterPopover {
+                                        id: "project-rail-resize-popover",
+                                        label: tr("Resize project sidebar").into(),
+                                        orientation:
+                                            crate::accessible_splitter::SplitterOrientation::Vertical,
+                                        target: ShellSplitterTarget::Resize(ResizeTarget::Projects),
+                                        anchor,
+                                        focus,
+                                    },
+                                    window,
+                                    cx,
+                                );
+                            }
+                        })),
                     )
                 },
             )

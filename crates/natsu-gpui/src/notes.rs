@@ -9,9 +9,8 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    AnyElement, App, ClipboardItem, Context, CursorStyle, Entity, EventEmitter, ExternalPaths,
-    FocusHandle, Focusable, FontWeight, MouseButton, Role, Subscription, Task, Window, div,
-    prelude::*, px,
+    AnyElement, App, ClipboardItem, Context, Entity, EventEmitter, ExternalPaths, FocusHandle,
+    Focusable, FontWeight, MouseButton, Role, Subscription, Task, Window, div, prelude::*, px,
 };
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::notes::{self, Note};
@@ -49,6 +48,11 @@ pub(crate) struct Notes {
     image_drag: bool,
     list_width: f32,
     resize: Option<(f32, f32)>,
+    resize_focus: FocusHandle,
+    resize_anchor: AnchorSlot,
+    resize_popover_open: bool,
+    resize_dragged: bool,
+    viewport_width: f32,
     blurs_bound: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -130,13 +134,69 @@ impl Notes {
             debounce: None,
             image_busy: false,
             image_drag: false,
-            list_width: 280.,
+            list_width: Self::LIST_WIDTH_DEFAULT,
             resize: None,
+            resize_focus: cx.focus_handle().tab_stop(true),
+            resize_anchor: AnchorSlot::default(),
+            resize_popover_open: false,
+            resize_dragged: false,
+            viewport_width: 1280.,
             blurs_bound: false,
             _subscriptions: subscriptions,
         };
         this.refresh(cx);
         this
+    }
+
+    const LIST_WIDTH_MIN: f32 = 240.;
+    const LIST_WIDTH_MAX: f32 = 420.;
+    const LIST_WIDTH_DEFAULT: f32 = 280.;
+
+    pub(crate) fn list_width_limits(viewport_width: f32) -> (f32, f32) {
+        let max = Self::LIST_WIDTH_MAX
+            .min(viewport_width * 0.5)
+            .max(Self::LIST_WIDTH_MIN);
+        (Self::LIST_WIDTH_MIN, max)
+    }
+
+    fn list_width_metrics(
+        &self,
+        viewport_width: f32,
+    ) -> crate::accessible_splitter::SplitterMetrics {
+        let (min, max) = Self::list_width_limits(viewport_width);
+        crate::accessible_splitter::SplitterMetrics::pixels(
+            self.list_width.clamp(min, max),
+            min,
+            max,
+            Self::LIST_WIDTH_DEFAULT,
+            false,
+        )
+    }
+
+    pub(crate) fn set_list_width(
+        &mut self,
+        width: f32,
+        viewport_width: f32,
+        cx: &mut Context<Self>,
+    ) -> f32 {
+        let (min, max) = Self::list_width_limits(viewport_width);
+        let next = width.clamp(min, max).round();
+        self.list_width = next;
+        cx.notify();
+        next
+    }
+
+    pub(crate) fn step_list_width(
+        &mut self,
+        action: crate::accessible_splitter::SplitterAction,
+        viewport_width: f32,
+        cx: &mut Context<Self>,
+    ) -> f32 {
+        let metrics = self.list_width_metrics(viewport_width);
+        let next = crate::accessible_splitter::apply_splitter_action(metrics, action, true);
+        self.list_width = next;
+        cx.notify();
+        next
     }
 
     pub(crate) fn set_appearances(
@@ -1084,8 +1144,60 @@ impl gpui::Render for Notes {
                             .when(note.tags.len() > 3, |d| d.child(div().text_size(px(10.)).text_color(content(0.4)).child(format!("+{}", note.tags.len() - 3))))))
                         .on_click(cx.listener(move |this, _, _, cx| this.select(id.clone(), cx)))
                 })))
-            .child(div().id("resize-notes-list").role(Role::Splitter).aria_label(tr("Resize notes list")).absolute().top_0().bottom_0().right(px(-3.)).w(px(6.)).cursor(CursorStyle::ResizeLeftRight).hover(|style| style.bg(content(0.1)))
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| { if event.click_count == 2 { this.list_width = 280.; } else { this.resize = Some((event.position.x.as_f32(), this.list_width)); } cx.notify(); })));
+            .child({
+                let viewport_width = window.viewport_size().width.as_f32();
+                self.viewport_width = viewport_width;
+                let metrics = self.list_width_metrics(viewport_width);
+                let entity = cx.entity();
+                crate::accessible_splitter::AccessibleSplitter::new(
+                    "resize-notes-list",
+                    tr("Resize notes list"),
+                    crate::accessible_splitter::SplitterOrientation::Vertical,
+                    metrics,
+                    &self.resize_focus,
+                    &self.resize_anchor,
+                    move |action, window, cx| {
+                        entity.update(cx, |this, cx| {
+                            this.step_list_width(action, window.viewport_size().width.as_f32(), cx);
+                        });
+                    },
+                )
+                .into_div()
+                .debug_selector(|| "resize-notes-list".into())
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right(px(-3.))
+                .w(px(6.))
+                .child(crate::accessible_splitter::resize_border(
+                    true,
+                    self.resize.is_some() || self.resize_focus.is_focused(window),
+                ))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                        this.resize_dragged = false;
+                        if event.click_count == 2 {
+                            this.resize_popover_open = false;
+                            this.step_list_width(
+                                crate::accessible_splitter::SplitterAction::Reset,
+                                window.viewport_size().width.as_f32(),
+                                cx,
+                            );
+                        } else {
+                            this.resize = Some((event.position.x.as_f32(), this.list_width));
+                            cx.notify();
+                        }
+                    }),
+                )
+                .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
+                    if event.click_count() == 1 && !std::mem::take(&mut this.resize_dragged) {
+                        this.resize_popover_open = !this.resize_popover_open;
+                        window.focus(&this.resize_focus, cx);
+                        cx.notify();
+                    }
+                }))
+            });
         let detail = if let Some(note) = self.draft(cx) {
             self.detail(note, cx)
         } else {
@@ -1120,7 +1232,9 @@ impl gpui::Render for Notes {
                     window.focus(&this.query.focus_handle(cx), cx);
                     cx.stop_propagation();
                 } else if key == "escape" {
-                    if this.project_open {
+                    if this.resize_popover_open {
+                        this.resize_popover_open = false;
+                    } else if this.project_open {
                         this.project_open = false;
                     } else {
                         this.flush(cx);
@@ -1151,13 +1265,16 @@ impl gpui::Render for Notes {
             .on_mouse_move(
                 cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
                     if let Some((start, width)) = this.resize {
-                        this.list_width = (width + event.position.x.as_f32() - start).clamp(
-                            240.,
-                            420_f32
-                                .min(window.viewport_size().width.as_f32() * 0.5)
-                                .max(240.),
+                        let delta = event.position.x.as_f32() - start;
+                        if delta.abs() > 3. {
+                            this.resize_dragged = true;
+                            this.resize_popover_open = false;
+                        }
+                        this.set_list_width(
+                            width + delta,
+                            window.viewport_size().width.as_f32(),
+                            cx,
                         );
-                        cx.notify();
                     }
                 }),
             )
@@ -1170,6 +1287,30 @@ impl gpui::Render for Notes {
                 cx.listener(|this, _, _, _| this.resize = None),
             )
             .child(div().flex_1().min_h_0().flex().child(list).child(detail))
+            .when(self.resize_popover_open, |d| {
+                let metrics = self.list_width_metrics(self.viewport_width);
+                let step_entity = cx.entity();
+                let dismiss_entity = cx.entity();
+                d.child(crate::accessible_splitter::splitter_step_popover(
+                    "notes-list-resize-popover",
+                    tr("Resize notes list").into(),
+                    crate::accessible_splitter::SplitterOrientation::Vertical,
+                    metrics,
+                    self.resize_anchor.clone(),
+                    self.resize_focus.clone(),
+                    move |action, window, cx| {
+                        step_entity.update(cx, |this, cx| {
+                            this.step_list_width(action, window.viewport_size().width.as_f32(), cx);
+                        });
+                    },
+                    move |_, cx| {
+                        dismiss_entity.update(cx, |this, cx| {
+                            this.resize_popover_open = false;
+                            cx.notify();
+                        });
+                    },
+                ))
+            })
             .when_some(self.error.clone(), |d, error| {
                 d.child(
                     div()
@@ -1329,5 +1470,33 @@ mod tests {
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0].id, second);
         assert_eq!(saved[0].body, "second edit");
+    }
+
+    #[gpui::test]
+    fn accessible_splitter_steps_clamp_and_reset_notes_list_width(cx: &mut gpui::TestAppContext) {
+        use crate::accessible_splitter::SplitterAction;
+        let db = Store::open(Path::new(":memory:")).unwrap();
+        let store = Arc::new(Mutex::new(db));
+        let window = cx.add_window(|_, cx| Notes::new(store, cx));
+        cx.run_until_parked();
+        window
+            .update(cx, |notes, _, cx| {
+                let viewport = 1200.;
+                let (min, max) = Notes::list_width_limits(viewport);
+                assert_eq!(notes.list_width, 280.);
+                notes.step_list_width(SplitterAction::Step(24.), viewport, cx);
+                assert_eq!(notes.list_width, 304.);
+                notes.step_list_width(SplitterAction::Max, viewport, cx);
+                assert_eq!(notes.list_width, max);
+                notes.step_list_width(SplitterAction::Step(24.), viewport, cx);
+                assert_eq!(notes.list_width, max);
+                notes.step_list_width(SplitterAction::Min, viewport, cx);
+                assert_eq!(notes.list_width, min);
+                notes.step_list_width(SplitterAction::Step(-24.), viewport, cx);
+                assert_eq!(notes.list_width, min);
+                notes.step_list_width(SplitterAction::Reset, viewport, cx);
+                assert_eq!(notes.list_width, 280.);
+            })
+            .unwrap();
     }
 }

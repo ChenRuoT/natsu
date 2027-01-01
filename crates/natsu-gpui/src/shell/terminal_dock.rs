@@ -331,12 +331,15 @@ impl Shell {
             .docks
             .get(&self.workspace.project)
             .map_or(0, |d| d.terminals.len());
-        vec![
+        let mut items = vec![
             MenuAction::new("close", tr("Close")).into(),
             MenuAction::new("close-others", tr("Close Others"))
                 .disabled(count < 2 || ix >= count)
                 .into(),
-        ]
+        ];
+        items.push(MenuItem::Separator);
+        items.extend(crate::reorderable::reorder_menu_items(ix, count));
+        items
     }
     pub(super) fn run_terminal_tab_menu(
         &mut self,
@@ -345,12 +348,59 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(reorder) = crate::reorderable::reorder_action_from_menu_id(action) {
+            let moved_id = self.live_terminals().get(ix).map(|t| t.entity_id());
+            if self.reorder_dock_terminal_action(ix, reorder, cx)
+                && let Some(entity_id) = moved_id
+            {
+                let focus = self.dock_tab_focus_handle(entity_id, cx);
+                window.focus(&focus, cx);
+            }
+            return;
+        }
         match action {
             "close" => self.close_terminal(ix, window, cx),
             "close-others" => self.close_other_terminals(ix, window, cx),
             _ => {}
         }
     }
+    pub(crate) fn reorder_dock_terminal(
+        &mut self,
+        from: usize,
+        to: usize,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let project = self.workspace.project.clone();
+        let count = self.terminals.get(&project).map_or(0, Vec::len);
+        if from == to || from >= count || to >= count {
+            return false;
+        }
+        if let Some(live) = self.terminals.get_mut(&project) {
+            let moved = live.remove(from);
+            live.insert(to, moved);
+        }
+        if let Some(dock) = self.workspace.docks.get_mut(&project) {
+            dock.reorder(from, to);
+        }
+        self.dock_shifts.clear();
+        self.persist(cx);
+        cx.notify();
+        true
+    }
+
+    pub(crate) fn reorder_dock_terminal_action(
+        &mut self,
+        ix: usize,
+        action: crate::reorderable::ReorderAction,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let count = self.live_terminals().len();
+        let Some(to) = crate::reorderable::reorder_target_index(ix, count, action) else {
+            return false;
+        };
+        self.reorder_dock_terminal(ix, to, cx)
+    }
+
     /// Claim the session before spawning. Only explicit return releases it.
     pub(super) fn continue_session_in_terminal(
         &mut self,
@@ -884,6 +934,8 @@ impl Shell {
                     // Every tab fits, sharing the strip however many there are.
                     .overflow_hidden()
                     .children({
+                        let count = live.len();
+                        let entity = cx.entity();
                         let mut tabs: Vec<Option<AnyElement>> = live
                             .iter()
                             .enumerate()
@@ -896,6 +948,9 @@ impl Shell {
                                 let active = ix == dock.active;
                                 let held = dragged == Some(ix);
                                 let hovered = self.dock_hover == Some(ix) && dragged.is_none();
+                                let terminal_id = terminal.entity_id();
+                                let focus = self.dock_tab_focus_handle(terminal_id, cx);
+                                let entity = entity.clone();
                                 div()
                                     .id(("terminal-tab", ix))
                                     .debug_selector(move || format!("terminal-tab-{ix}"))
@@ -951,46 +1006,67 @@ impl Shell {
                                         ),
                                     )
                                     .child(
-                                        div()
-                                            .id(("terminal-tab-button", ix))
-                                            .role(Role::Tab)
-                                            .aria_label(label.clone())
-                                            .aria_description(description)
-                                            .aria_selected(active)
-                                            .h(px(TAB_PLATE_HEIGHT))
-                                            .min_w_0()
-                                            .flex_1()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(crate::tab_tile::TAB_TILE_GAP))
-                                            .pl(px(crate::tab_tile::tab_tile_inset()))
-                                            .pr(px(28.))
-                                            .rounded_md()
-                                            .text_size(px(13.))
-                                            .map(|d| {
-                                                if active {
-                                                    d.bg(crate::right_panel::selection())
-                                                        .text_color(content(1.))
-                                                } else if hovered {
-                                                    d.bg(content(0.05)).text_color(content(1.))
-                                                } else {
-                                                    d.text_color(content(0.5))
-                                                }
-                                            })
-                                            .child(crate::tab_tile::terminal_tile(agent))
-                                            .child(
-                                                div()
-                                                    .flex_1()
-                                                    .min_w_0()
-                                                    .truncate()
-                                                    .child(label.clone()),
-                                            )
-                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                        crate::reorderable::configure_reorderable_item(
+                                            div()
+                                                .id(("terminal-tab-button", ix))
+                                                .role(Role::Tab)
+                                                .aria_label(label.clone())
+                                                .aria_description(description)
+                                                .aria_selected(active),
+                                            crate::reorderable::ReorderAxis::Horizontal,
+                                            ix,
+                                            count,
+                                            &focus,
+                                            move |action, _, cx| {
+                                                entity.update(cx, |this, cx| {
+                                                    if let Some(current) = this
+                                                        .live_terminals()
+                                                        .iter()
+                                                        .position(|t| t.entity_id() == terminal_id)
+                                                    {
+                                                        this.reorder_dock_terminal_action(
+                                                            current, action, cx,
+                                                        );
+                                                    }
+                                                });
+                                            },
+                                        )
+                                        .h(px(TAB_PLATE_HEIGHT))
+                                        .min_w_0()
+                                        .flex_1()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(crate::tab_tile::TAB_TILE_GAP))
+                                        .pl(px(crate::tab_tile::tab_tile_inset()))
+                                        .pr(px(28.))
+                                        .rounded_md()
+                                        .text_size(px(13.))
+                                        .map(|d| {
+                                            if active {
+                                                d.bg(crate::right_panel::selection())
+                                                    .text_color(content(1.))
+                                            } else if hovered {
+                                                d.bg(content(0.05)).text_color(content(1.))
+                                            } else {
+                                                d.text_color(content(0.5))
+                                            }
+                                        })
+                                        .child(crate::tab_tile::terminal_tile(agent))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .truncate()
+                                                .child(label.clone()),
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
                                                 if std::mem::take(&mut this.dock_skip_click) {
                                                     return;
                                                 }
                                                 this.focus_terminal(window, cx);
-                                            })),
+                                            }),
+                                        ),
                                     )
                                     .child(
                                         div()

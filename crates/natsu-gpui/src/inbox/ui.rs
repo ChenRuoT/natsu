@@ -1,9 +1,8 @@
 use super::*;
 use crate::popover::{Align, Anchor, popover};
 use gpui::{
-    Animation, AnimationExt, AnyElement, ClipboardItem, CursorStyle, Div, FontWeight, Hsla,
-    MouseButton, Pixels, Role, SharedString, Stateful, Toggled, Window, canvas, div, list,
-    prelude::*, px, rgb,
+    Animation, AnimationExt, AnyElement, ClipboardItem, Div, FontWeight, Hsla, MouseButton, Pixels,
+    Role, SharedString, Stateful, Toggled, Window, canvas, div, list, prelude::*, px, rgb,
 };
 use natsu_core::i18n::{tr, tr_fmt};
 
@@ -613,26 +612,65 @@ impl Inbox {
                         .on_click(cx.listener(|this, _, _, cx| this.load_more(cx))),
                 )
             })
-            .child(
-                div()
-                    .id("inbox-list-resize")
-                    .role(Role::Splitter)
-                    .aria_label(tr("Resize inbox list"))
-                    .absolute()
-                    .right(px(-3.))
-                    .top_0()
-                    .bottom_0()
-                    .w(px(6.))
-                    .cursor(CursorStyle::ResizeLeftRight)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &gpui::MouseDownEvent, _, cx| {
+            .child({
+                let metrics = self.list_width_metrics(self.viewport_width);
+                let step_entity = cx.entity();
+                crate::accessible_splitter::AccessibleSplitter::new(
+                    "inbox-list-resize",
+                    tr("Resize inbox list"),
+                    crate::accessible_splitter::SplitterOrientation::Vertical,
+                    metrics,
+                    &self.resize_focus,
+                    &self.resize_anchor,
+                    move |action, window, cx| {
+                        step_entity.update(cx, |this, cx| {
+                            this.step_list_width(
+                                action,
+                                f32::from(window.viewport_size().width),
+                                cx,
+                            );
+                        });
+                    },
+                )
+                .into_div()
+                .debug_selector(|| "inbox-list-resize".into())
+                .absolute()
+                .right(px(-3.))
+                .top_0()
+                .bottom_0()
+                .w(px(6.))
+                .child(crate::accessible_splitter::resize_border(
+                    true,
+                    self.resize_start.is_some(),
+                ))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                        this.resize_dragged = false;
+                        if event.click_count == 2 {
+                            this.resize_popover_open = false;
+                            this.step_list_width(
+                                crate::accessible_splitter::SplitterAction::Reset,
+                                f32::from(window.viewport_size().width),
+                                cx,
+                            );
+                        } else {
                             this.resize_start =
                                 Some((f32::from(event.position.x), this.state.list_width));
-                            cx.stop_propagation();
-                        }),
-                    ),
-            )
+                        }
+                        cx.stop_propagation();
+                    }),
+                )
+                .on_click(cx.listener(
+                    |this, event: &gpui::ClickEvent, window, cx| {
+                        if event.click_count() == 1 && !std::mem::take(&mut this.resize_dragged) {
+                            this.resize_popover_open = !this.resize_popover_open;
+                            window.focus(&this.resize_focus, cx);
+                            cx.notify();
+                        }
+                    },
+                ))
+            })
             .into_any_element()
     }
 
@@ -2981,6 +3019,7 @@ impl gpui::Render for Inbox {
             self.focus_comment = false;
             window.focus(&self.comment.focus_handle(cx), cx);
         }
+        self.viewport_width = f32::from(window.viewport_size().width);
         let list = self.list_view(cx);
         let detail = self.detail_view(window, cx);
         div()
@@ -2998,11 +3037,13 @@ impl gpui::Render for Inbox {
                         this.connect_provider = None;
                     } else if this.confirm_action.is_some() && !this.acting {
                         this.confirm_action = None;
-                    } else if this.filters_open
+                    } else if this.resize_popover_open
+                        || this.filters_open
                         || this.connections_open
                         || this.project_picker
                         || this.action_menu
                     {
+                        this.resize_popover_open = false;
                         this.filters_open = false;
                         this.connections_open = false;
                         this.project_picker = false;
@@ -3017,10 +3058,17 @@ impl gpui::Render for Inbox {
             .on_mouse_move(
                 cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
                     if let Some((start, width)) = this.resize_start {
-                        let max = (f32::from(window.viewport_size().width) * 0.5).clamp(240., 420.);
-                        this.state.list_width =
-                            (width + f32::from(event.position.x) - start).clamp(240., max);
-                        cx.notify();
+                        let delta = f32::from(event.position.x) - start;
+                        if delta.abs() > 3. {
+                            this.resize_dragged = true;
+                            this.resize_popover_open = false;
+                        }
+                        this.set_list_width(
+                            width + delta,
+                            f32::from(window.viewport_size().width),
+                            false,
+                            cx,
+                        );
                     }
                 }),
             )
@@ -3052,6 +3100,34 @@ impl gpui::Render for Inbox {
                     .child(list)
                     .child(div().flex_1().min_w_0().min_h_0().child(detail)),
             )
+            .when(self.resize_popover_open, |d| {
+                let metrics = self.list_width_metrics(self.viewport_width);
+                let step_entity = cx.entity();
+                let dismiss_entity = cx.entity();
+                d.child(crate::accessible_splitter::splitter_step_popover(
+                    "inbox-list-resize-popover",
+                    tr("Resize inbox list").into(),
+                    crate::accessible_splitter::SplitterOrientation::Vertical,
+                    metrics,
+                    self.resize_anchor.clone(),
+                    self.resize_focus.clone(),
+                    move |action, window, cx| {
+                        step_entity.update(cx, |this, cx| {
+                            this.step_list_width(
+                                action,
+                                f32::from(window.viewport_size().width),
+                                cx,
+                            );
+                        });
+                    },
+                    move |_, cx| {
+                        dismiss_entity.update(cx, |this, cx| {
+                            this.resize_popover_open = false;
+                            cx.notify();
+                        });
+                    },
+                ))
+            })
             .when_some(self.error.clone(), |d, text| d.child(error(text)))
             .when(self.filters_open, |d| d.child(self.filters_menu(cx)))
             .when(self.connections_open, |d| d.child(self.connection_menu(cx)))
@@ -4197,6 +4273,32 @@ mod tests {
              - SessionIndex count_for (20 vp rows):     {indexed_viewport_us:.2} us\n\
              - VisibleItemsCache hit (0 Item clones):   {cache_hit_us:.3} us"
         );
+    }
+
+    #[gpui::test]
+    fn accessible_splitter_steps_clamp_and_reset_inbox_list_width(cx: &mut TestAppContext) {
+        use crate::accessible_splitter::SplitterAction;
+        let window = fixture(cx);
+        window
+            .update(cx, |fixture, _, cx| {
+                fixture.inbox.update(cx, |inbox, cx| {
+                    let viewport = 1200.;
+                    let (min, max) = Inbox::list_width_limits(viewport);
+                    inbox.step_list_width(SplitterAction::Max, viewport, cx);
+                    assert_eq!(inbox.state.list_width, max);
+                    inbox.step_list_width(SplitterAction::Step(24.), viewport, cx);
+                    assert_eq!(inbox.state.list_width, max);
+                    inbox.step_list_width(SplitterAction::Min, viewport, cx);
+                    assert_eq!(inbox.state.list_width, min);
+                    inbox.step_list_width(SplitterAction::Step(-24.), viewport, cx);
+                    assert_eq!(inbox.state.list_width, min);
+                    inbox.step_list_width(SplitterAction::Reset, viewport, cx);
+                    assert_eq!(inbox.state.list_width, 280.);
+                    inbox.step_list_width(SplitterAction::Step(24.), viewport, cx);
+                    assert_eq!(inbox.state.list_width, 304.);
+                });
+            })
+            .unwrap();
     }
 
     fn test_item(provider: &str, kind: &str, state: &str, draft: bool, title: &str) -> Item {
