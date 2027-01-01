@@ -464,6 +464,9 @@ impl Conversation {
                     Ok((edit,binding,files_kept)) => {
                         this.editing_last_turn.prepared = None;
                         this.summary.provider_id = Some(binding);
+                        if this.settings.turns.iter().any(|(&row,turn)| row >= edit.start && turn.reply_id.is_some()) {
+                            cx.emit(super::ReplyChanged(None));
+                        }
                         this.settings.turns.retain(|&row,_| row < edit.start);
                         let pager = this.history_pager();
                         let older = this.transcript.update(cx,|view,cx| {

@@ -629,6 +629,7 @@ impl Shell {
             })
             .collect();
         let entries = self.mobile_catalog_sessions(&paths, cx);
+        let unread = self.unread_replies.clone();
         let monos: Vec<(natsu_core::mono::Mono, Option<Value>)> = self
             .monos
             .as_ref()
@@ -703,12 +704,13 @@ impl Shell {
                 store.mobile_session_metadata()?
             };
             let mut branches = HashMap::new();
-            let projects: Vec<_> = projects.into_iter().map(|mut project| {
+            let mut projects: Vec<_> = projects.into_iter().map(|mut project| {
                 let cwd = project["path"].as_str().unwrap_or_default().to_owned();
                 project["branch"] = json!(mobile_catalog::checkout_branch(&cwd, &mut branches));
                 project
             }).collect();
             let mut sessions = Vec::new();
+            let mut counts = HashMap::<String, usize>::new();
             for entry in entries {
                 let Some(id) = ids.get(&entry.id) else {
                     continue;
@@ -717,7 +719,23 @@ impl Shell {
                 let branch = if !metadata.worktree_removed && metadata.branch.as_ref().is_none_or(|branch| branch.is_empty()) {
                     mobile_catalog::checkout_branch(metadata.worktree_cwd.as_deref().unwrap_or(&entry.summary.cwd), &mut branches)
                 } else { String::new() };
-                sessions.push(mobile_catalog::session(&entry.summary, id, &entry.project, &metadata, entry.live.as_ref(), &branch));
+                let mut session = mobile_catalog::session(&entry.summary, id, &entry.project, &metadata, entry.live.as_ref(), &branch);
+                if !entry.summary.cwd.starts_with("remote://") {
+                    let reply = unread.get(&entry.id);
+                    session["unreadReplyId"] = json!(reply);
+                    if reply.is_some() {
+                        *counts.entry(entry.project).or_default() += 1;
+                    }
+                }
+                sessions.push(session);
+            }
+            for project in &mut projects {
+                // A legacy desktop proxy cannot promise read support on the
+                // remote machine. A directly paired host reports its own count.
+                if !project["path"].as_str().is_some_and(|path| path.starts_with("remote://")) {
+                    let total = counts.get(project["id"].as_str().unwrap_or_default()).copied().unwrap_or(0);
+                    project["unreadSessions"] = json!(total);
+                }
             }
             sessions.sort_by_key(|s| std::cmp::Reverse(s["updatedAt"].as_u64()));
             let monos: Vec<Value> = monos
@@ -889,6 +907,25 @@ impl Shell {
         let method = request.method.clone();
         match method.as_str() {
             "conversation.read" | "conversation.older" => self.mobile_read(request, cx),
+            "conversation.markRead" => {
+                let conversation = string(&request.params, "conversationId").unwrap_or_default();
+                let id = match self.mobile_target(&conversation, cx) {
+                    Ok(Target::Session(id)) => id,
+                    Ok(Target::Mono(_)) => {
+                        return request.reply(Err("Expected a project conversation".into()));
+                    }
+                    Err(error) => return request.reply(Err(error)),
+                };
+                let Some(reply) = string(&request.params, "replyId")
+                    .filter(|id| !id.is_empty() && id.len() <= 256)
+                else {
+                    return request.reply(Err("Missing reply identity".into()));
+                };
+                if self.unread_replies.get(&id) != Some(&reply) {
+                    return request.reply(Ok(json!({"changed":false})));
+                }
+                self.mark_reply_read(id, reply, Some(request), cx);
+            }
             "conversation.visualTab" => self.mobile_visual_tab(request, cx),
             "models.list" => self.mobile_models(request, cx),
             "accounts.usage" => self.mobile_usage(request, cx),
@@ -2841,6 +2878,56 @@ fn hidden_providers(prefs: &crate::settings::Preferences, cwd: &str) -> Vec<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn reply_receipts_from_phones_only_clear_the_matching_session_and_reply(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (window, saved, _) = super::super::tests::window(cx);
+        let conversation = window
+            .update(cx, |shell, _, cx| {
+                locked(&shell.store)
+                    .unwrap()
+                    .record_unread_reply(saved, "latest")
+                    .unwrap();
+                shell.set_unread_reply(saved, Some("latest".into()), cx);
+                let key = shell.mobile_session_id(saved);
+                shell.mobile.ids.insert(saved, key.clone());
+                key
+            })
+            .unwrap();
+        for (id, expected) in [("old", false), ("latest", true), ("latest", false)] {
+            let (request, mut response) = Request::fake(
+                "conversation.markRead",
+                json!({
+                    "conversationId":conversation, "replyId":id
+                }),
+            );
+            window
+                .update(cx, |shell, w, cx| {
+                    shell.handle_mobile_request(request, w, cx)
+                })
+                .unwrap();
+            cx.run_until_parked();
+            assert_eq!(
+                response.try_recv().unwrap().unwrap(),
+                json!({"changed":expected})
+            );
+            window
+                .update(cx, |shell, _, _| {
+                    assert_eq!(shell.unread_replies.contains_key(&saved), id == "old");
+                    assert_eq!(
+                        locked(&shell.store)
+                            .unwrap()
+                            .unread_replies()
+                            .unwrap()
+                            .contains_key(&saved),
+                        id == "old"
+                    );
+                })
+                .unwrap();
+        }
+    }
 
     #[gpui::test]
     fn mobile_catalog_matches_sidebar_visibility_for_saved_and_open_sessions(

@@ -487,6 +487,7 @@ pub(super) fn project_turns(
                 || block["providerTurnId"].is_string()
                 || block["executionCwd"].is_string()
                 || block["checkpointTurnId"].is_string()
+                || block["nativeReplyId"].is_string()
                 || joined_turn.is_some()
             {
                 turns.insert(
@@ -499,6 +500,7 @@ pub(super) fn project_turns(
                         provider_turn_id: block["providerTurnId"].as_str().map(str::to_owned),
                         request_id: block["appRequestId"].as_str().map(str::to_owned),
                         checkpoint_turn_id: block["checkpointTurnId"].as_str().map(str::to_owned),
+                        reply_id: block["nativeReplyId"].as_str().map(str::to_owned),
                         provider: model["harness"].as_str().unwrap_or("").into(),
                         model: model["name"].as_str().unwrap_or("").into(),
                         model_id: model["id"].as_str().map(str::to_owned),
@@ -1286,6 +1288,9 @@ impl Store {
             if source.provider_turn_id.is_some() {
                 info.provider_turn_id = source.provider_turn_id;
             }
+            if source.reply_id.is_some() {
+                info.reply_id = source.reply_id;
+            }
             if source.joined_turn.is_some() {
                 info.joined_turn = source.joined_turn;
             }
@@ -1471,6 +1476,9 @@ impl Store {
             }
             if let Some(id) = &info.checkpoint_turn_id {
                 fields.push(("checkpointTurnId", json!(id)));
+            }
+            if let Some(id) = &info.reply_id {
+                fields.push(("nativeReplyId", json!(id)));
             }
             // Native stops leave no transcript block, unlike Tauri's "Stopped"
             // notice, so the receipt carries them for completion reports.
@@ -2595,6 +2603,7 @@ impl Store {
             "orchestration",
             "inbox-ask",
             "automation",
+            "unread-reply",
         ]
         .map(|name| format!("{name}:{id}"));
         let delivered = format!("mono-delivered:{id}:");

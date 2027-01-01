@@ -481,6 +481,7 @@ fn supported_remote_method(method: &str) -> bool {
             | "projects.open"
             | "models.list"
             | "sessions.list"
+            | "sessions.markRead"
             | "sessions.update"
             | "sessions.delete"
             | "sessions.sync"
