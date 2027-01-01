@@ -2,6 +2,7 @@
 //! apps without activating Natsu, and its rail moves between Monos without
 //! touching the workspace window's selection.
 use super::*;
+use crate::window_title::Mode;
 use gpui::{Bounds, WindowBounds, WindowKind, WindowOptions, point, size};
 use natsu_core::i18n::{tr, tr_fmt};
 /// A 384pt conversation plus the 56pt Mono rail beside it.
@@ -46,6 +47,7 @@ fn header_button(
 impl Floating {
     fn select(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = id.clone();
+        self.sync_title(window, cx);
         self.focused = None;
         self.owner.update(cx, |owner, cx| {
             owner.ensure_chat(&id, cx);
@@ -305,10 +307,21 @@ impl Floating {
         }
     }
 }
-fn floating_window_title(mono_name: Option<&str>) -> String {
+fn floating_window_title(mode: Mode, mono_name: Option<&str>) -> String {
+    if mode != Mode::Full {
+        return crate::window_title::format_title(&[tr("Monos")]);
+    }
     match mono_name.map(str::trim).filter(|name| !name.is_empty()) {
         Some(name) => crate::window_title::format_title(&[name]),
         None => crate::window_title::format_title(&[tr("Monos")]),
+    }
+}
+
+impl Floating {
+    fn sync_title(&self, window: &mut Window, cx: &App) {
+        let mono = self.owner.read(cx).roster.get(&self.selected);
+        let title = floating_window_title(Mode::current(cx), mono.map(|m| m.name.as_str()));
+        crate::window_title::sync_window_title(window, &title);
     }
 }
 
@@ -330,8 +343,7 @@ impl gpui::Render for Floating {
         let chat = owner.chats.get(&self.selected).cloned();
         let roster = owner.roster.monos.clone();
         let mono = owner.roster.get(&self.selected).cloned();
-        let title = floating_window_title(mono.as_ref().map(|m| m.name.as_str()));
-        crate::window_title::sync_window_title(window, &title);
+        self.sync_title(window, cx);
         let failure = owner.error.clone();
         let (state, busy) = chat.as_ref().map_or(("idle".to_owned(), false), |c| {
             let c = c.read(cx);
@@ -587,6 +599,7 @@ impl Monos {
                 #[cfg(all(target_os = "macos", not(test)))]
                 crate::traffic_lights::floating_panel(window, true);
                 let initial_title = floating_window_title(
+                    Mode::current(cx),
                     window_owner
                         .read(cx)
                         .roster
@@ -595,6 +608,13 @@ impl Monos {
                 );
                 crate::window_title::sync_window_title(window, &initial_title);
                 cx.new(|cx| {
+                    cx.observe_global_in::<crate::settings::Preferences>(
+                        window,
+                        |this: &mut Floating, window, cx| {
+                            this.sync_title(window, cx);
+                        },
+                    )
+                    .detach();
                     let observation = cx.observe(&window_owner, |_, _, cx| cx.notify());
                     Floating {
                         owner: window_owner,
@@ -644,16 +664,25 @@ impl Monos {
 
 #[cfg(test)]
 mod window_title_tests {
-    use super::floating_window_title;
+    use super::{Mode, floating_window_title};
 
     #[test]
     fn floating_window_title_uses_mono_name_or_falls_back_to_monos() {
-        assert_eq!(floating_window_title(Some("Nova")), "Nova — Natsu");
+        for mode in [Mode::Project, Mode::Type] {
+            assert_eq!(floating_window_title(mode, Some("Secret")), "Monos — Natsu");
+        }
         assert_eq!(
-            floating_window_title(Some("  Nova\nPrime  ")),
+            floating_window_title(Mode::Full, Some("Nova")),
+            "Nova — Natsu"
+        );
+        assert_eq!(
+            floating_window_title(Mode::Full, Some("  Nova\nPrime  ")),
             "Nova Prime — Natsu"
         );
-        assert_eq!(floating_window_title(Some("   ")), "Monos — Natsu");
-        assert_eq!(floating_window_title(None), "Monos — Natsu");
+        assert_eq!(
+            floating_window_title(Mode::Full, Some("   ")),
+            "Monos — Natsu"
+        );
+        assert_eq!(floating_window_title(Mode::Full, None), "Monos — Natsu");
     }
 }

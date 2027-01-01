@@ -9415,11 +9415,19 @@ fn with_lightbox<T: 'static>(
 
 impl Shell {
     pub(crate) fn current_window_title(&self, cx: &App) -> String {
+        use crate::window_title::Mode;
+        let mode = Mode::current(cx);
         if let Some(onboarding) = &self.onboarding {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Setup")]);
+            }
             let step = onboarding.view.read(cx).step.label();
             return crate::window_title::format_title(&[step, tr("Setup")]);
         }
         if let Some(settings) = &self.settings {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Settings")]);
+            }
             let section = settings.read(cx).section.label();
             return crate::window_title::format_title(&[section, tr("Settings")]);
         }
@@ -9430,6 +9438,9 @@ impl Shell {
             return crate::window_title::format_title(&[view.label()]);
         }
         if self.mono_active(cx) {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Monos")]);
+            }
             let mono_name = self.monos.as_ref().and_then(|monos| {
                 let monos = monos.read(cx);
                 let id = monos.active.as_deref()?;
@@ -9445,33 +9456,20 @@ impl Shell {
             .active
             .map(|pane| self.workspace.session_for_pane(pane));
         if let Some(id) = active_session {
-            let (title, cwd) = if let Some(chat) = self.sessions.get(&id) {
+            if let Some(chat) = self.sessions.get(&id) {
                 let chat = chat.read(cx);
-                (chat.display_title(), chat.summary.cwd.as_str())
-            } else if let Some(summary) = self.session_summaries.get(&id) {
-                (
+                return mode.session(&chat.summary.cwd, || chat.display_title());
+            }
+            if let Some(summary) = self.session_summaries.get(&id) {
+                return mode.session(&summary.cwd, || {
                     natsu_core::session_title::display_title(&summary.title, &summary.provider)
-                        .replace('\n', " "),
-                    summary.cwd.as_str(),
-                )
-            } else {
-                (String::new(), self.workspace.project.as_str())
-            };
-            let project_path = if cwd.is_empty() {
-                self.workspace.project.as_str()
-            } else {
-                cwd
-            };
-            let project = if project_path.is_empty() {
-                String::new()
-            } else {
-                project_name(project_path)
-            };
-            return crate::window_title::format_title(&[&title, &project]);
+                        .to_string()
+                });
+            }
+            return mode.session("", String::new);
         }
-        if !self.workspace.project.is_empty() {
-            let project = project_name(&self.workspace.project);
-            return crate::window_title::format_title(&[&project]);
+        if mode != Mode::Type && !self.workspace.project.is_empty() {
+            return mode.session(&self.workspace.project, String::new);
         }
         crate::window_title::format_title(&[])
     }

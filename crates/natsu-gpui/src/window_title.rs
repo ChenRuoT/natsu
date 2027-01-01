@@ -10,6 +10,69 @@ use natsu_core::app_update::APP_NAME;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use natsu_core::i18n::tr;
+
+pub(crate) fn deserialize_mode<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let value: serde_json::Value = serde::Deserialize::deserialize(d)?;
+    Ok(match value.as_str() {
+        Some("full") => "full",
+        Some("type") => "type",
+        _ => "project",
+    }
+    .into())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Full,
+    Project,
+    Type,
+}
+
+impl Mode {
+    pub(crate) fn current(cx: &gpui::App) -> Self {
+        match cx
+            .try_global::<crate::settings::Preferences>()
+            .map(|p| p.window_title.as_str())
+        {
+            Some("full") => Self::Full,
+            Some("type") => Self::Type,
+            _ => Self::Project,
+        }
+    }
+
+    pub(crate) fn session(self, cwd: &str, name: impl FnOnce() -> String) -> String {
+        self.with_project(tr("Session"), cwd, name)
+    }
+
+    pub(crate) fn quick(self, cwd: &str) -> String {
+        self.with_project(tr("Quick Composer"), cwd, || tr("Quick Composer").into())
+    }
+
+    fn with_project(self, kind: &str, cwd: &str, name: impl FnOnce() -> String) -> String {
+        if self == Self::Type {
+            return format_title(&[kind]);
+        }
+        // Remote and restored paths can use the other platform's separators.
+        let project = cwd
+            .trim()
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or_default();
+        let project = if matches!(project, "." | "..") || project.ends_with(':') {
+            ""
+        } else {
+            project
+        };
+        match self {
+            Self::Full => format_title(&[&name(), project]),
+            _ if project.trim().is_empty() => format_title(&[kind]),
+            _ => format_title(&[project]),
+        }
+    }
+}
+
 pub(crate) const SEPARATOR: &str = " — ";
 const MAX_SEGMENT_CHARS: usize = 80;
 
@@ -93,7 +156,7 @@ pub(crate) fn synced_title(window: &Window) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use natsu_core::i18n::{Locale, locale, set_locale, tr};
+    use natsu_core::i18n::{Locale, locale, set_locale};
 
     struct LocaleGuard(Locale);
 
@@ -109,6 +172,59 @@ mod tests {
         fn drop(&mut self) {
             set_locale(self.0);
         }
+    }
+
+    #[test]
+    fn window_title_migrates_and_round_trips_preferences() {
+        use crate::settings::Preferences;
+        for json in [
+            r#"{"sounds":false}"#,
+            r#"{"sounds":false,"window_title":"unknown"}"#,
+            r#"{"sounds":false,"window_title":null}"#,
+        ] {
+            let prefs: Preferences = serde_json::from_str(json).unwrap();
+            assert_eq!(prefs.window_title, "project");
+            assert!(!prefs.sounds);
+        }
+        for mode in ["full", "project", "type"] {
+            let prefs = Preferences {
+                window_title: mode.into(),
+                ..Default::default()
+            };
+            let saved = serde_json::to_string(&prefs).unwrap();
+            assert_eq!(
+                serde_json::from_str::<Preferences>(&saved)
+                    .unwrap()
+                    .window_title,
+                mode
+            );
+        }
+    }
+
+    #[test]
+    fn window_title_redacts_before_formatting() {
+        let secret = || panic!("private name requested");
+        assert_eq!(
+            Mode::Project.session(r"C:\private\demo", secret),
+            "demo — Natsu"
+        );
+        assert_eq!(Mode::Project.session("", secret), "Session — Natsu");
+        assert_eq!(
+            Mode::Type.session("/private/demo", secret),
+            "Session — Natsu"
+        );
+        assert_eq!(
+            Mode::Full.session("/private/demo", || "Chat".into()),
+            "Chat — demo — Natsu"
+        );
+        assert_eq!(
+            Mode::Full.quick("/private/demo"),
+            "Quick Composer — demo — Natsu"
+        );
+        assert_eq!(Mode::Type.quick("/private/demo"), "Quick Composer — Natsu");
+        assert_eq!(Mode::Project.quick(""), "Quick Composer — Natsu");
+        let _guard = LocaleGuard::set(Locale::ZhCn);
+        assert_eq!(Mode::Type.session("demo", secret), "会话 — Natsu");
     }
 
     #[test]

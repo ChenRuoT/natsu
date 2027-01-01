@@ -445,8 +445,9 @@ impl Shell {
         }
         if let Some(handle) = self.quick.window {
             let prefs = self.workspace.preferences.clone();
-            let _ = handle.update(cx, |view, _, cx| {
+            let _ = handle.update(cx, |view, window, cx| {
                 view.apply_preferences(&prefs, cx);
+                crate::window_title::sync_window_title(window, &view.window_title(cx));
             });
         }
         self.usage_footer.update(cx, |footer, cx| {

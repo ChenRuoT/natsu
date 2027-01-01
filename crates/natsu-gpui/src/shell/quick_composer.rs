@@ -57,6 +57,7 @@ impl Shell {
             && handle
                 .update(cx, |view, window, cx| {
                     view.reopen(projects.clone(), appearance.clone(), choice.clone(), cx);
+                    crate::window_title::sync_window_title(window, &view.window_title(cx));
                     view.focus(window, cx);
                 })
                 .is_ok()
@@ -100,7 +101,7 @@ impl Shell {
                 let view = cx.new(|cx| {
                     crate::quick_composer::QuickComposer::new(projects, appearance, choice, cx)
                 });
-                let title = view.read(cx).window_title();
+                let title = view.read(cx).window_title(cx);
                 crate::window_title::sync_window_title(window, &title);
                 view.update(cx, |v, cx| v.focus(window, cx));
                 view
@@ -255,7 +256,7 @@ mod tests {
             .update(cx, |_, window, _| {
                 assert_eq!(
                     crate::window_title::synced_title(window).as_deref(),
-                    Some("Quick Composer — demo-project — Natsu")
+                    Some("demo-project — Natsu")
                 );
             })
             .unwrap();
@@ -278,7 +279,7 @@ mod tests {
             .update(cx, |_, window, _| {
                 assert_eq!(
                     crate::window_title::synced_title(window).as_deref(),
-                    Some("Quick Composer — other-app — Natsu")
+                    Some("other-app — Natsu")
                 );
             })
             .unwrap();
@@ -287,7 +288,13 @@ mod tests {
     #[gpui::test]
     fn shell_window_title_tracks_view_priority_and_transitions(cx: &mut TestAppContext) {
         let (window, _, _) = super::super::tests::window(cx);
-        cx.update(|cx| cx.set_global(crate::settings::Preferences::default()));
+        window
+            .update(cx, |shell, _, cx| {
+                shell.workspace.preferences.window_title = "full".into();
+                shell.apply_preferences(cx);
+                cx.notify();
+            })
+            .unwrap();
         cx.run_until_parked();
 
         // Active conversation + project
