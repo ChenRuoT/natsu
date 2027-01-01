@@ -224,18 +224,10 @@ pub fn discard_all(cwd: &Path) -> Result<(), String> {
     if remote_workspace::is_remote(cwd) {
         return remote_workspace::command("git_discard_all", json!({"cwd":cwd}));
     }
-    let root = expand_home(cwd);
-    let files: Vec<String> = diff_index_with(&root, false)
-        .files
-        .into_iter()
-        .filter(|file| file.unstaged)
-        .map(|file| file.relative)
-        .collect();
-    for relative in files {
-        discard_file_for(&root, &relative)?;
-    }
-    Ok(())
+    discard::run(&expand_home(cwd))
 }
+
+mod discard;
 
 /// Create a commit from the current index, or rewrite HEAD with it when `amend` is set.
 pub fn commit(cwd: &Path, message: &str, amend: bool) -> Result<(), String> {

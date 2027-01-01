@@ -1708,6 +1708,169 @@ fn discard_all_skips_remote_sync_queries() {
 }
 
 #[test]
+fn discard_all_batches_tracked_and_untracked_by_depth() {
+    let dir = tmp();
+    let repo = dir.path();
+    std::fs::create_dir_all(repo.join("dir")).unwrap();
+    let initial = [
+        ("a.txt", "alpha\n"),
+        ("b.txt", "beta\n"),
+        ("c.txt", "gamma\n"),
+        ("dir/nested.txt", "nested\n"),
+        ("file [1].txt", "brackets\n"),
+        #[cfg(not(windows))]
+        ("glob*?.txt", "glob\n"),
+    ];
+    assert!(init_git_commit(repo, &initial));
+
+    // Modify multiple tracked files including special characters.
+    std::fs::write(repo.join("a.txt"), "alpha-dirty\n").unwrap();
+    std::fs::write(repo.join("dir/nested.txt"), "nested-dirty\n").unwrap();
+    std::fs::write(repo.join("file [1].txt"), "brackets-dirty\n").unwrap();
+    #[cfg(not(windows))]
+    std::fs::write(repo.join("glob*?.txt"), "glob-dirty\n").unwrap();
+
+    // Mixed staged + unstaged change on b.txt; staged-only change on c.txt.
+    std::fs::write(repo.join("b.txt"), "beta-staged\n").unwrap();
+    stage_file(repo, "b.txt").unwrap();
+    std::fs::write(repo.join("b.txt"), "beta-staged-and-unstaged\n").unwrap();
+    std::fs::write(repo.join("c.txt"), "gamma-staged\n").unwrap();
+    stage_file(repo, "c.txt").unwrap();
+
+    // Multiple untracked files and untracked directory with special characters.
+    std::fs::write(repo.join("u1.txt"), "untracked-1\n").unwrap();
+    std::fs::write(repo.join("u2.txt"), "untracked-2\n").unwrap();
+    std::fs::create_dir_all(repo.join("untracked dir/sub")).unwrap();
+    std::fs::write(repo.join("untracked dir/sub/u3.txt"), "untracked-3\n").unwrap();
+    std::fs::write(repo.join("untracked [2].txt"), "untracked-brackets\n").unwrap();
+    #[cfg(not(windows))]
+    std::fs::write(repo.join("untracked*?.txt"), "untracked-glob\n").unwrap();
+
+    let (result, calls) = record_git_calls(|| discard_all(repo));
+    result.unwrap();
+
+    for forbidden in ["diff", "ls-files"] {
+        assert!(
+            !calls.iter().any(|c| first_git_subcommand(c) == forbidden),
+            "discard_all should not run `{forbidden}`, calls: {calls:?}"
+        );
+    }
+    assert!(
+        calls.len() <= 7,
+        "discard_all should use at most 7 git subprocesses, got {}: {calls:?}",
+        calls.len()
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(repo.join("a.txt")).unwrap(),
+        "alpha\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("dir/nested.txt")).unwrap(),
+        "nested\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("file [1].txt")).unwrap(),
+        "brackets\n"
+    );
+    #[cfg(not(windows))]
+    assert_eq!(
+        std::fs::read_to_string(repo.join("glob*?.txt")).unwrap(),
+        "glob\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("b.txt")).unwrap(),
+        "beta-staged\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("c.txt")).unwrap(),
+        "gamma-staged\n"
+    );
+    assert!(!repo.join("u1.txt").exists());
+    assert!(!repo.join("u2.txt").exists());
+    assert!(!repo.join("untracked dir/sub/u3.txt").exists());
+    assert!(!repo.join("untracked [2].txt").exists());
+    #[cfg(not(windows))]
+    assert!(!repo.join("untracked*?.txt").exists());
+
+    let remaining = index(repo).files;
+    assert_eq!(remaining.len(), 2, "{remaining:?}");
+    assert!(remaining.iter().all(|f| f.staged && !f.unstaged));
+
+    // When only staged changes remain, discard_all should return after status alone.
+    let (second_result, second_calls) = record_git_calls(|| discard_all(repo));
+    second_result.unwrap();
+    assert_eq!(
+        second_calls.len(),
+        1,
+        "expected single status call when nothing is unstaged, got: {second_calls:?}"
+    );
+    assert_eq!(first_git_subcommand(&second_calls[0]), "status");
+}
+
+#[test]
+fn discard_all_in_subdirectory_only_discards_current_subtree() {
+    let dir = tmp();
+    let repo = dir.path();
+    std::fs::create_dir_all(repo.join("sub")).unwrap();
+    assert!(init_git_commit(
+        repo,
+        &[("outside.txt", "out\n"), ("sub/inside.txt", "in\n")]
+    ));
+    std::fs::write(repo.join("outside.txt"), "out-dirty\n").unwrap();
+    std::fs::write(repo.join("outside-new.txt"), "out-new\n").unwrap();
+    std::fs::write(repo.join("sub/inside.txt"), "in-dirty\n").unwrap();
+    std::fs::write(repo.join("sub/inside-new.txt"), "in-new\n").unwrap();
+
+    let (result, calls) = record_git_calls(|| discard_all(&repo.join("sub")));
+    result.unwrap();
+    assert!(
+        calls.len() <= 6,
+        "subdirectory discard_all should use at most 6 git calls, got {}: {calls:?}",
+        calls.len()
+    );
+    assert_eq!(
+        std::fs::read_to_string(repo.join("sub/inside.txt")).unwrap(),
+        "in\n"
+    );
+    assert!(!repo.join("sub/inside-new.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(repo.join("outside.txt")).unwrap(),
+        "out-dirty\n"
+    );
+    assert!(repo.join("outside-new.txt").exists());
+}
+
+#[test]
+fn chunk_git_paths_splits_by_count_and_byte_budget() {
+    use super::discard::chunk_git_paths;
+    let empty: Vec<String> = Vec::new();
+    assert!(chunk_git_paths(&empty, 16_384, 200).is_empty());
+
+    let five: Vec<String> = (0..5).map(|i| format!("file_{i}.txt")).collect();
+    let by_count = chunk_git_paths(&five, 16_384, 2);
+    assert_eq!(by_count.len(), 3);
+    assert_eq!(by_count[0].len(), 2);
+    assert_eq!(by_count[1].len(), 2);
+    assert_eq!(by_count[2].len(), 1);
+
+    // Each path is 10 bytes + 3 overhead = 13 bytes; budget of 26 fits 2 paths per chunk.
+    let fixed: Vec<String> = (0..5).map(|i| format!("012345678{i}")).collect();
+    let by_bytes = chunk_git_paths(&fixed, 26, 200);
+    assert_eq!(by_bytes.len(), 3);
+    assert_eq!(by_bytes[0].len(), 2);
+    assert_eq!(by_bytes[1].len(), 2);
+    assert_eq!(by_bytes[2].len(), 1);
+
+    // A single path exceeding max_bytes is still emitted in its own chunk.
+    let huge = vec!["a".repeat(64), "b.txt".to_string()];
+    let oversized = chunk_git_paths(&huge, 16, 200);
+    assert_eq!(oversized.len(), 2);
+    assert_eq!(oversized[0], &huge[0..1]);
+    assert_eq!(oversized[1], &huge[1..2]);
+}
+
+#[test]
 fn diff_index_keeps_unusual_paths_and_intent_to_add_in_one_entry() {
     let dir = tmp();
     let root = dir.path();
@@ -2463,6 +2626,208 @@ fn file_diffs_batch_falls_back_per_file_above_output_budget() {
         assert!(diff.binary && diff.too_large);
     }
     assert_eq!(diffs[4].as_ref().unwrap().current, "still visible");
+}
+
+#[test]
+fn discard_all_exact_names_and_ignored_neighbors() {
+    let dir = tmp();
+    let repo = dir.path();
+    assert!(init_git_commit(
+        repo,
+        &[
+            ("keep", "tracked"),
+            (" leading", "old"),
+            (".gitignore", "ignored\nfile2\n")
+        ]
+    ));
+    std::fs::write(repo.join(" leading"), "edited").unwrap();
+    let names = [
+        " keep",
+        "file[2]",
+        "--help",
+        "雪",
+        #[cfg(unix)]
+        "雪 {from => to}",
+        #[cfg(unix)]
+        "keep ",
+        #[cfg(unix)]
+        "old -> keep",
+        #[cfg(unix)]
+        "x\\y\n\t",
+        #[cfg(unix)]
+        ":(glob)*",
+    ];
+    for name in names {
+        std::fs::write(repo.join(name), "new").unwrap();
+    }
+    for name in ["ignored", "file2"] {
+        std::fs::write(repo.join(name), "safe").unwrap();
+    }
+    discard_all(repo).unwrap();
+    assert_eq!(std::fs::read(repo.join("keep")).unwrap(), b"tracked");
+    assert_eq!(std::fs::read(repo.join(" leading")).unwrap(), b"old");
+    for name in names {
+        assert!(!repo.join(name).exists(), "{name}");
+    }
+    for name in ["ignored", "file2"] {
+        assert_eq!(std::fs::read(repo.join(name)).unwrap(), b"safe");
+    }
+}
+
+#[test]
+fn discard_all_rechecks_snapshot_before_clean() {
+    let dir = tmp();
+    let repo = dir.path();
+    assert!(init_git_commit(repo, &[("base", "tracked")]));
+    let target = repo.join("candidate");
+    std::fs::write(&target, "old").unwrap();
+    assert!(discard::execute(repo, || {
+        std::fs::rename(&target, repo.join("saved")).unwrap();
+        std::fs::write(&target, "new").unwrap();
+    })
+    .is_err());
+    assert_eq!(std::fs::read(&target).unwrap(), b"new");
+    assert!(discard::execute(repo, || {
+        std::fs::write(repo.join(".git/info/exclude"), "candidate\n").unwrap();
+    })
+    .is_err());
+    assert_eq!(std::fs::read(&target).unwrap(), b"new");
+    std::fs::write(repo.join(".git/info/exclude"), "").unwrap();
+    assert!(discard::execute(repo, || {
+        assert!(git(repo, &["add", "candidate"]));
+    })
+    .is_err());
+    assert_eq!(std::fs::read(&target).unwrap(), b"new");
+    assert_eq!(git_output(repo, &["show", ":candidate"]).unwrap(), b"new");
+    assert!(discard::execute(repo, || {
+        std::fs::rename(repo.join("saved"), repo.join("moved")).unwrap();
+        std::fs::create_dir(repo.join("saved")).unwrap();
+        std::fs::write(repo.join("saved/new"), "safe").unwrap();
+    })
+    .is_err());
+    assert_eq!(std::fs::read(repo.join("saved/new")).unwrap(), b"safe");
+}
+
+#[test]
+fn discard_all_does_not_expand_to_new_siblings_or_nested_repos() {
+    let dir = tmp();
+    let repo = dir.path();
+    assert!(init_git_commit(repo, &[("base", "tracked")]));
+    std::fs::create_dir_all(repo.join("a/b")).unwrap();
+    std::fs::write(repo.join("a/b/old"), "old").unwrap();
+    assert!(git(repo, &["init", "nested"]));
+    std::fs::write(repo.join("nested/new"), "safe").unwrap();
+    discard::execute(repo, || {
+        std::fs::write(repo.join("a/b/new"), "safe").unwrap()
+    })
+    .unwrap();
+    assert!(!repo.join("a/b/old").exists());
+    for name in ["a/b/new", "nested/new"] {
+        assert_eq!(std::fs::read(repo.join(name)).unwrap(), b"safe");
+    }
+}
+
+#[test]
+fn discard_all_rejects_symlink_swap() {
+    let dir = tmp();
+    let repo = dir.path();
+    assert!(init_git_commit(repo, &[("keep", "safe")]));
+    let file = repo.join("file");
+    std::fs::write(&file, "old").unwrap();
+    let result = discard::execute(repo, || {
+        std::fs::rename(&file, repo.join("saved")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(repo.join("keep"), &file).unwrap();
+        #[cfg(windows)]
+        if let Err(err) = std::os::windows::fs::symlink_file(repo.join("keep"), &file) {
+            assert_eq!(err.raw_os_error(), Some(1314));
+            eprintln!("Windows symlink privilege unavailable");
+        }
+    });
+    assert!(result.is_err());
+    assert_eq!(std::fs::read(repo.join("keep")).unwrap(), b"safe");
+    if file.exists() {
+        assert!(file.is_symlink());
+        assert!(discard_all(repo).is_err());
+    }
+}
+
+// APFS rejects the fixture itself. Exercise real non-UTF-8 names on Linux
+// and the raw Git byte stream on every platform.
+#[cfg(target_os = "linux")]
+#[test]
+fn discard_all_aborts_on_invalid_utf8() {
+    use std::os::unix::ffi::OsStrExt;
+    let dir = tmp();
+    let repo = dir.path();
+    assert!(init_git_commit(repo, &[("�", "safe")]));
+    let raw = repo.join(std::ffi::OsStr::from_bytes(b"\xff"));
+    std::fs::write(&raw, "other").unwrap();
+    assert!(discard_all(repo).is_err());
+    assert_eq!(std::fs::read(raw).unwrap(), b"other");
+    assert_eq!(std::fs::read(repo.join("�")).unwrap(), b"safe");
+}
+
+#[test]
+fn discard_all_large_batch_budget() {
+    let dir = tmp();
+    let repo = dir.path();
+    assert!(init_git_commit(repo, &[("base", "old")]));
+    for i in 0..401 {
+        std::fs::write(repo.join(format!("new-{i}")), "new").unwrap();
+    }
+    std::fs::write(repo.join("base"), "edited").unwrap();
+    let start = std::time::Instant::now();
+    let (result, calls) = record_git_calls(|| discard_all(repo));
+    eprintln!(
+        "402 paths in {:?}, {} Git calls",
+        start.elapsed(),
+        calls.len()
+    );
+    result.unwrap();
+    assert_eq!(calls.len(), 9);
+    assert_eq!(git_output(repo, &["status", "--porcelain"]).unwrap(), b"");
+}
+
+#[test]
+fn discard_all_git_guard_after_last_check() {
+    let dir = tmp();
+    let repo = dir.path();
+    assert!(init_git_commit(repo, &[("base", "tracked")]));
+    let sub = repo.join("sub");
+    std::fs::create_dir_all(sub.join("a/dir")).unwrap();
+    for name in ["a/dir/new", "a/ignored", "a/staged", "a/remove"] {
+        std::fs::write(sub.join(name), "contents").unwrap();
+    }
+    assert!(git(repo, &["add", "sub/a/staged"]));
+    std::fs::write(repo.join(".git/info/exclude"), "ignored\n").unwrap();
+    discard::apply_batch(
+        &sub,
+        3,
+        &[
+            "a/dir".into(),
+            "a/ignored".into(),
+            "a/staged".into(),
+            "a/remove".into(),
+        ],
+    )
+    .unwrap();
+    for name in ["a/dir/new", "a/ignored", "a/staged"] {
+        assert_eq!(std::fs::read(sub.join(name)).unwrap(), b"contents");
+    }
+    assert!(!sub.join("a/remove").exists());
+}
+
+#[test]
+fn discard_all_aborts_on_tracked_file_replaced_by_directory() {
+    let dir = tmp();
+    let repo = dir.path();
+    assert!(init_git_commit(repo, &[("base", "tracked")]));
+    std::fs::rename(repo.join("base"), repo.join("moved")).unwrap();
+    std::fs::create_dir(repo.join("base")).unwrap();
+    std::fs::write(repo.join("base/new"), "safe").unwrap();
+    assert!(discard_all(repo).is_err());
+    assert_eq!(std::fs::read(repo.join("base/new")).unwrap(), b"safe");
 }
 
 #[test]
