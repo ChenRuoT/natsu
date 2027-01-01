@@ -234,7 +234,7 @@ export class HostStore {
     this.stmtSelectAllSummaries = this.db.prepare(summaries);
     this.stmtSelectProjectIds = this.db.prepare("SELECT id FROM projects");
     this.stmtSelectRecentSummariesByProject = this.db.prepare(
-      `${summaries} WHERE project_id=? AND archived=0 AND draft=0 ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
+      `${summaries} WHERE project_id=? AND archived=0 AND draft=0 ORDER BY updated_at DESC, rowid LIMIT ? OFFSET ?`,
     );
     this.stmtSelectRunningSummaries = this.db.prepare(
       `${summaries} WHERE status='running' AND archived=0 AND draft=0 AND updated_at IS NOT NULL ORDER BY updated_at DESC`,
@@ -243,10 +243,10 @@ export class HostStore {
       `${summaries} WHERE unread=1 AND archived=0 AND draft=0`,
     );
     this.stmtSelectSummaryPageByProject = this.db.prepare(
-      `${summaries} WHERE project_id=? AND archived=0 AND draft=0 ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
+      `${summaries} WHERE project_id=? AND archived=0 AND draft=0 ORDER BY updated_at DESC, rowid LIMIT ? OFFSET ?`,
     );
     this.stmtSelectSummaryPageByProjectSince = this.db.prepare(
-      `${summaries} WHERE project_id=? AND archived=0 AND draft=0 AND updated_at>=? ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
+      `${summaries} WHERE project_id=? AND archived=0 AND draft=0 AND updated_at>=? ORDER BY updated_at DESC, rowid LIMIT ? OFFSET ?`,
     );
     this.stmtSelectUnindexedSummariesByProject = this.db.prepare(
       `${summaries} WHERE project_id=? AND (updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL OR unread IS NULL)`,
@@ -509,6 +509,25 @@ export class HostStore {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
+  // The legacy stable sort preserves table order for equal timestamps.
+  // Restore that order when combining separate queries and live deltas.
+  private sortMerged(entries: HostSessionSummary[]): void {
+    const positions = new Map<string, number>();
+    let lookup: StatementSync | undefined;
+    const position = (id: string) => {
+      let value = positions.get(id);
+      if (value === undefined) {
+        lookup ??= this.db.prepare("SELECT rowid FROM sessions WHERE id=?");
+        value = Number(lookup.get(id)?.rowid);
+        positions.set(id, value);
+      }
+      return value;
+    };
+    entries.sort(
+      (a, b) => b.updatedAt - a.updatedAt || position(a.id) - position(b.id),
+    );
+  }
+
   /** Bounded workspace summary query: all non-archived, non-draft-only running
    * sessions plus up to `perProjectLimit` most recently updated sessions per
    * project, merged with any uncompacted delta summaries and legacy unindexed
@@ -574,7 +593,7 @@ export class HostStore {
     for (const entry of candidates.values()) {
       if (isListedWorkspaceSummary(entry)) sorted.push(entry);
     }
-    sorted.sort((a, b) => b.updatedAt - a.updatedAt);
+    this.sortMerged(sorted);
 
     const perProject = new Map<string, number>();
     return sorted.filter((entry) => {
@@ -671,6 +690,8 @@ export class HostStore {
       !hidden &&
       !query &&
       !match &&
+      // Skipped damaged rows before the requested page shift its offset.
+      (offset === 0 || this.damaged.size === 0) &&
       projectDeltas.length === 0 &&
       unindexedRows.length === 0
     ) {
@@ -737,9 +758,8 @@ export class HostStore {
       sqlOffset += rows.length;
     }
 
-    const merged = [...dbMatches, ...matchingOverrides].sort(
-      (a, b) => b.updatedAt - a.updatedAt,
-    );
+    const merged = [...dbMatches, ...matchingOverrides];
+    this.sortMerged(merged);
     const page = merged.slice(offset, offset + limit);
     return {
       summaries: page,

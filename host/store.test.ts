@@ -846,3 +846,67 @@ describe("HostStore summary index columns and query pushdown", () => {
     expect(indexedMs).toBeLessThan(baselineMs / 5);
   });
 });
+it("keeps insertion order across equal timestamps with live deltas and after compaction", () => {
+  const dir = tempDir();
+  const store = new HostStore(join(dir, "host.db"));
+  cleanups.push(() => store.close());
+  const project = store.addProject(join(dir, "project"), "Project");
+  for (const id of ["z", "a", "b"]) {
+    store.save(
+      makeHostSession({
+        id,
+        projectId: project.id,
+        cwd: project.cwd,
+        updatedAt: 100,
+      }),
+      { type: "init" },
+    );
+  }
+  const first = store.session("z");
+  store.save(
+    { ...first, revision: 2, status: "running" },
+    { type: "delta" },
+    { incremental: true },
+  );
+  const check = () => {
+    const expected = store.summaries(project.id);
+    expect(
+      store.sessionPageSummaries(project.id, { limit: 1, offset: 1 }),
+    ).toEqual({
+      summaries: expected.slice(1, 2),
+      hasMore: true,
+    });
+    expect(store.recentWorkspaceSummaries(1)).toEqual(expected.slice(0, 1));
+  };
+  check();
+  store.save({ ...store.session("z"), revision: 3 }, { type: "compact" });
+  check();
+});
+
+it("does not count a damaged row from a previous page in the SQL offset", () => {
+  const dir = tempDir();
+  let store = new HostStore(join(dir, "host.db"));
+  cleanups.push(() => store.close());
+  const project = store.addProject(join(dir, "project"), "Project");
+  for (const updatedAt of [1, 2, 3]) {
+    store.save(
+      makeHostSession({
+        id: String(updatedAt),
+        projectId: project.id,
+        cwd: project.cwd,
+        updatedAt,
+      }),
+      { type: "init" },
+    );
+  }
+  store.db.exec("DELETE FROM events WHERE session_id='3'");
+  store.close();
+  store = new HostStore(join(dir, "host.db"));
+  store.recovery();
+  expect(
+    store.sessionPageSummaries(project.id, { limit: 1, offset: 1 }),
+  ).toEqual({
+    summaries: store.summaries(project.id).slice(1),
+    hasMore: false,
+  });
+});
