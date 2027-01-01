@@ -2988,6 +2988,7 @@ mod tests {
         let child = spawn(
             &std::env::temp_dir().to_string_lossy(),
             launch,
+            HashMap::new(),
             GridSize {
                 columns: 80,
                 lines: 12,
