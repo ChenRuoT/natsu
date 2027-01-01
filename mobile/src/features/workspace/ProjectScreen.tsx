@@ -7,6 +7,7 @@ import {
 } from "@/features/connection/ConnectionNotice";
 import { hasNativeTranscript } from "@/features/connection/nativeLink";
 import { useProjectChanges } from "@/features/connection/useProjectChanges";
+import { RequestArrival } from "@/features/sessions/RequestArrival";
 import { useProjectWorktrees } from "@/features/connection/useProjectWorktrees";
 import type { Project, SessionSummary } from "@/features/workspace/types";
 import { use, useCallback, useEffect, useState, type ReactNode } from "react";
@@ -71,11 +72,12 @@ import {
   type Workspace,
 } from "@/features/workspace/WorkspaceMenu";
 import { ComposerWorkspace } from "@/features/workspace/ComposerWorkspace";
-import { UnreadDot, useAnyUnreadMono } from "@/features/workspace/UnreadDot";
+import { UnreadDot, useAnyUnread } from "@/features/workspace/UnreadDot";
+import { useProjectRead } from "./projectRead";
 import { Icon } from "@/ui/Icon";
 import { androidBackHeader } from "@/ui/AndroidHeader";
 import { GlassBlurTarget, LiquidView } from "@/ui/LiquidView";
-import { useDrawerActions, useDrawerSwipe } from "@/ui/ScenePager";
+import { useDrawerActions, useDrawerOpen, useDrawerSwipe } from "@/ui/ScenePager";
 import { Timed } from "@/ui/Timed";
 import { useColors } from "@/ui/theme";
 import { usePushedIn, usePushStarted } from "@/ui/usePushedIn";
@@ -95,11 +97,13 @@ import { usePushedIn, usePushStarted } from "@/ui/usePushedIn";
 export function ProjectScreen({
   project,
   sessionId,
+  expected,
   sheet = false,
   title,
 }: {
   project: Project;
   sessionId: string | undefined;
+  expected?: string;
   sheet?: boolean;
   /** Its title until the session is in the catalog, which may leave it out. */
   title?: string;
@@ -110,7 +114,8 @@ export function ProjectScreen({
   const colors = useColors();
   const drawer = useDrawerActions();
   // Read here: the native header's buttons render outside this tree.
-  const unread = useAnyUnreadMono();
+  const unread = useAnyUnread();
+  const drawerOpen = useDrawerOpen();
   // A session is pushed over its project and swipes back; only the project
   // itself swipes the drawer open.
   useDrawerSwipe(!sessionId);
@@ -141,7 +146,10 @@ export function ProjectScreen({
   // A session's reads from the desktop wait for its push, so their replies
   // don't re-render it as it slides in; meanwhile it shows the last ones.
   const pushedIn = usePushedIn(!!sessionId);
-  const { worktrees, loaded } = useProjectWorktrees(project.id, pushedIn);
+  const read = useProjectRead(sessionId, session?.projectId === project.id && session?.id === sessionId
+    ? session?.unreadReplyId : undefined, focused && pushedIn && !drawerOpen && !conversation.busy &&
+    conversation.sync === "current" && !conversation.error);
+  const { worktrees, current: treesCurrent } = useProjectWorktrees(project.id, pushedIn);
   const { catalog } = useModelCatalog(
     pushedIn ? project.id : undefined,
     sessionId,
@@ -174,20 +182,24 @@ export function ProjectScreen({
     : workspace.mode === "existing"
       ? workspace.worktree.path
       : undefined;
-  // Read while the screen is up so the switch can mark that there are some,
-  // as the desktop's Changes tab does. Guessing from its branch, a session's
-  // wait for the worktree list rather than read the checkout's and throw them away.
+  // A legacy session's branch can identify a worktree only after this
+  // computer confirms the path. Never fall back to the checkout's counts.
+  const resolved = !sessionId || (!!session && (!offCheckout || (!!treesCurrent && !!worktreePath)));
   const changesState = useProjectChanges(
     project.id,
-    focused && (sessionId ? pushedIn && (loaded || !offCheckout) : !fresh),
+    focused && (sessionId ? pushedIn && resolved : !fresh),
     worktreePath,
   );
-  const changes = fresh ? [] : (changesState.result?.files ?? []);
+  const status = fresh ? "unmeasured" : !resolved
+    ? !session || treesCurrent === undefined ? "loading" : "failed"
+    : changesState.status;
+  const changes = status === "changed" ? changesState.result?.files ?? [] : [];
+  const measured = status === "changed" || status === "clean" ? changesState.result : null;
   const branch = sessionId
-    ? changesState.result?.branch || sessionBranch
+    ? measured?.branch || sessionBranch
     : fresh
       ? t("workspace.projectScreen.newWorktreeBranch")
-      : changesState.result?.branch ||
+      : measured?.branch ||
         (workspace.mode === "existing"
           ? workspace.worktree.name
           : project.branch);
@@ -269,10 +281,10 @@ export function ProjectScreen({
     }
   };
 
-  function openSession(id: string) {
+  function openSession(id: string, waiting?: SessionSummary["waiting"]) {
     router.push({
       pathname: "/project/[projectId]/session/[sessionId]",
-      params: { projectId: project.id, sessionId: id },
+      params: { projectId: project.id, sessionId: id, ...(waiting && { expected: waiting }) },
     });
   }
 
@@ -321,6 +333,8 @@ export function ProjectScreen({
       worktreePath={worktreePath}
       harness={harness}
       changed={changes.length}
+      changeStatus={status}
+      unresolved={!resolved}
       onSettings={openSettings}
     />
   ) : null;
@@ -341,6 +355,7 @@ export function ProjectScreen({
             branch={branch}
             checkoutBranch={project.branch}
             files={changes}
+            status={status}
             onOpenChanges={() =>
               router.push({
                 pathname: "/changes",
@@ -362,6 +377,9 @@ export function ProjectScreen({
       composer={
         <>
           <UnsettledNotice item={sessionId ?? project.id} />
+          {sessionId && expected && !hasNativeTranscript ? (
+            <RequestArrival key={sessionId + expected} expected={expected} conversation={conversation} />
+          ) : null}
           {sessionId && conversation.sync === "current" && conversation.approvals.length ? (
             <ApprovalCard conversationId={sessionId} approvals={conversation.approvals} />
           ) : null}
@@ -400,9 +418,10 @@ export function ProjectScreen({
                   },
                   workspace: (
                     <WorkspaceLine
-                      current={!worktreePath}
+                      current={!worktreePath && !offCheckout}
                       branch={branch}
                       files={changes}
+                      status={status}
                     />
                   ),
                 }
@@ -472,6 +491,7 @@ export function ProjectScreen({
         {sessionId ? (
           <SessionTranscript
             sessionId={sessionId}
+            read={read}
             projectId={project.id}
             worktreePath={worktreePath}
             busy={conversation.busy}
@@ -487,7 +507,7 @@ export function ProjectScreen({
                     project={project}
                     inView={focused && pages.view === "chat"}
                     swiping={swiping}
-                    onOpen={(session) => openSession(session.id)}
+                    onOpen={(session) => openSession(session.id, session.waiting)}
                   />
                 </Timed>
               </Animated.View>
@@ -500,7 +520,7 @@ export function ProjectScreen({
                   worktree={
                     workspace.mode === "existing" ? workspace.worktree : undefined
                   }
-                  onOpen={(session) => openSession(session.id)}
+                  onOpen={(session) => openSession(session.id, session.waiting)}
                 />
               </Timed>
             }
@@ -555,12 +575,14 @@ function ProjectEmptySession({
  */
 function SessionTranscript({
   sessionId,
+  read,
   projectId,
   worktreePath,
   busy,
   loading,
 }: {
   sessionId: string;
+  read?: ReturnType<typeof useProjectRead>;
   projectId: string;
   /** The working copy the session's files are read from. */
   worktreePath?: string;
@@ -590,6 +612,7 @@ function SessionTranscript({
       {hasNativeTranscript ? <NativeTranscript key={sessionId} conversationId={sessionId} pushed /> : <Transcript
         key={sessionId}
         pushed
+        read={read}
         busy={busy}
         turns={turns}
         hasOlder={hasOlder}

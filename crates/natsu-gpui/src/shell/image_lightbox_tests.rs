@@ -781,3 +781,50 @@ fn a_note_opens_with_its_region_and_closes_with_enter(cx: &mut TestAppContext) {
         std::fs::remove_file(path).unwrap();
     }
 }
+
+#[gpui::test]
+fn document_preview_pdf_page_two_zoom_undo_cancel_and_attach(cx: &mut TestAppContext) {
+    let (window, chat) = setup(cx);
+    let path = temp("图表.PDF");
+    let original = crate::pdf_preview::sample();
+    std::fs::write(&path, &original).unwrap();
+    open_file(cx, window, &path, "pane");
+    let visual = &mut VisualTestContext::from_window(window.into(), cx);
+    settle(visual);
+    click(visual, "pdf-next");
+    click(visual, "pdf-prev");
+    click(visual, "pdf-next");
+    click(visual, "annotate-image-file");
+    click(visual, "annotation-tool-ellipse");
+    draw(visual, (0.35, 0.35), (0.65, 0.65));
+    click(visual, "annotation-undo");
+    assert!(visual.debug_bounds("annotation-badge-1").is_none());
+    draw(visual, (0.35, 0.35), (0.65, 0.65));
+    click(visual, "close-image-preview");
+    visual.simulate_prompt_answer("Discard");
+    settle(visual);
+    assert!(attached(visual, &chat).is_empty());
+    assert!(draft(visual, &chat).is_empty());
+
+    click(visual, "annotate-image-file");
+    click(visual, "annotation-tool-ellipse");
+    let before = visual.debug_bounds("lightbox-image").unwrap();
+    visual.simulate_keystrokes(&format!("{MODIFIER}-="));
+    settle(visual);
+    assert!(visual.debug_bounds("lightbox-image").unwrap().size.width > before.size.width);
+    draw(visual, (0.35, 0.35), (0.65, 0.65));
+    visual.simulate_input("检查这里");
+    click(visual, "annotation-apply");
+    let files = attached(visual, &chat);
+    assert_eq!(files.len(), 1);
+    assert!(files[0].to_string_lossy().contains("pdf-page-2-"));
+    assert!(draft(visual, &chat).ends_with("[1] 检查这里"));
+    let img = image::open(&files[0]).unwrap().into_rgba8();
+    assert_eq!(img.dimensions(), (900, 600));
+    assert_eq!(img.get_pixel(450, 300).0, [0, 0, 255, 255]);
+    // The rightmost point of the ellipse remains at 65% in page coordinates.
+    assert!((581..590).any(|x| img.get_pixel(x, 300).0 != [0, 0, 255, 255]));
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_file(&files[0]).unwrap();
+}

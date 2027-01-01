@@ -48,6 +48,7 @@ impl Drop for CheckoutTurn {
 mod ownership;
 
 pub(crate) struct Update {
+    pub(crate) reply: Option<(usize, String)>,
     pub(crate) linked_drafts: Vec<i64>,
     pub(crate) checkout_visits: Option<Vec<natsu_core::git::inventory::Visit>>,
     pub(crate) worktree_cwd: Option<String>,
@@ -182,6 +183,31 @@ fn run_turn_using(
     );
 }
 
+// Covers all windows sharing this store, including an unopened sidebar parent.
+static FORK_LOCKS: std::sync::LazyLock<Mutex<std::collections::HashSet<(usize, i64)>>> =
+    std::sync::LazyLock::new(Default::default);
+pub(crate) struct ForkLock((usize, i64));
+impl ForkLock {
+    pub(crate) fn acquire(db: &Database, id: i64) -> Result<Self, String> {
+        let key = (Arc::as_ptr(db) as usize, id);
+        if !FORK_LOCKS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key)
+        {
+            return Err("Session is already running or forking".into());
+        }
+        Ok(Self(key))
+    }
+}
+impl Drop for ForkLock {
+    fn drop(&mut self) {
+        FORK_LOCKS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+    }
+}
 fn run_turn_using_with_stop_reason(
     input: TurnInput,
     controls: std::sync::mpsc::Receiver<Control>,
@@ -202,6 +228,7 @@ fn run_turn_using_with_stop_reason(
             .ok()
             .and_then(|s| s.data_dir().map(std::path::Path::to_path_buf));
     }
+    let project_turn = settings.mono.is_none();
     let source_account = settings.account.id.clone();
     let account = settings.account.clone();
     let user_request = prompt.clone();
@@ -255,7 +282,17 @@ fn run_turn_using_with_stop_reason(
     let mut activity = ownership::Activity::default();
     let mut resolve = Some(resolve_binary);
     let mut checked_binary = None;
+    let reservation = ForkLock::acquire(&store, summary.id);
     let result = (|| {
+        reservation.as_ref().map_err(Clone::clone)?;
+        if settings.fork_origin.is_some()
+            && provider_id.is_none()
+            && settings.pending_provider_switch.is_none()
+        {
+            return Err(
+                "Native fork binding is missing. Cannot continue from copied history.".into(),
+            );
+        }
         if let Some(reason) = locked(&store)?.edit_recovery_reason(summary.id)? {
             return Err(reason);
         }
@@ -386,6 +423,7 @@ fn run_turn_using_with_stop_reason(
             &tx,
             &cancel,
             Update {
+                reply: None,
                 linked_drafts: vec![],
                 checkout_visits: Some(activity.visits.clone()),
                 worktree_cwd: None,
@@ -454,6 +492,7 @@ fn run_turn_using_with_stop_reason(
                 &tx,
                 &cancel,
                 Update {
+                    reply: None,
                     linked_drafts: vec![],
                     checkout_visits: Some(activity.visits.clone()),
                     worktree_cwd: Some(cwd),
@@ -505,6 +544,7 @@ fn run_turn_using_with_stop_reason(
                 &tx,
                 &cancel,
                 Update {
+                    reply: None,
                     linked_drafts: vec![],
                     checkout_visits: None,
                     worktree_cwd: None,
@@ -573,6 +613,7 @@ fn run_turn_using_with_stop_reason(
                 &tx,
                 &cancel,
                 Update {
+                    reply: None,
                     linked_drafts: vec![],
                     checkout_visits: None,
                     worktree_cwd: None,
@@ -1200,6 +1241,7 @@ fn run_turn_using_with_stop_reason(
                         &tx,
                         &cancel,
                         Update {
+                            reply: None,
                             linked_drafts,
                             checkout_visits: refresh_checkouts.then(|| activity.visits.clone()),
                             worktree_cwd: None,
@@ -1344,6 +1386,7 @@ fn run_turn_using_with_stop_reason(
             .is_ok();
     }
     can_move &= result.is_ok() && !cancelled && outstanding.is_empty() && !background_running;
+    let can_reply = history_loaded && result.is_ok() && !cancelled && project_turn;
     let (start, rows, mut status) = if !history_loaded {
         // A rejected preflight has no row baseline. Writing an error at row 0
         // would replace a real conversation's first saved message.
@@ -1396,6 +1439,7 @@ fn run_turn_using_with_stop_reason(
     };
     // Settle provenance in storage before notifying the view, including when
     // its window has closed or the provider was cancelled.
+    let mut reply = None;
     let mut settled_metrics = None;
     if let Some((turn, mut info)) = turn_receipt {
         info.checkouts.clone_from(&activity.visits);
@@ -1422,7 +1466,14 @@ fn run_turn_using_with_stop_reason(
             natsu_core::store::time_last_antigravity_turn(session, metrics);
             settled_metrics = Some(*metrics);
         }
-        if let Err(error) = persistence::save_turn_receipt(&store, summary.id, turn, info) {
+        if can_reply && status == "Ready" {
+            reply = settled_reply_turn(&transcript.rows, turn_start)
+                .map(|key| (key, natsu_core::mono::new_id()));
+        }
+        if let Err(error) =
+            persistence::save_turn_with_reply(&store, summary.id, turn, info, reply.as_ref())
+        {
+            reply = None;
             status = tr_fmt(
                 "{status} · Saving turn metadata failed: {error}",
                 &[("status", &status), ("error", &error)],
@@ -1447,6 +1498,7 @@ fn run_turn_using_with_stop_reason(
     // Final status must still arrive after cancellation. Dropping a window closes
     // the receiver, so the worker never keeps a closed viewport alive.
     let _ = tx.send_blocking(Update {
+        reply,
         linked_drafts: vec![],
         checkout_visits: Some(activity.visits.clone()),
         // A stop can make the UI skip intermediate updates. Keep the created
@@ -1486,6 +1538,17 @@ fn run_turn_using_with_stop_reason(
         status,
         finished: true,
     });
+}
+
+/// The transcript's turn key follows all rows of the last delivered prompt.
+/// No user, tool, empty streaming placeholder or earlier reply can create a badge.
+fn settled_reply_turn(rows: &[Row], start: usize) -> Option<usize> {
+    let rows = rows.get(start..)?;
+    let key = rows.iter().rposition(Row::is_prompt)? + 1;
+    rows[key..]
+        .iter()
+        .any(|row| row.role == "assistant" && !row.text.trim().is_empty())
+        .then_some(start + key)
 }
 
 /// checkpointEdits.ts's sessionEditPaths: files named by successful edit tools.
@@ -1577,6 +1640,17 @@ mod edited_paths_tests {
     use natsu_core::tool::{ToolCall, ToolState};
     use serde_json::json;
 
+    #[test]
+    fn fork_reservation_releases_and_is_scoped_to_parent() {
+        let db = Arc::new(Mutex::new(
+            Store::open(std::path::Path::new(":memory:")).unwrap(),
+        ));
+        let guard = ForkLock::acquire(&db, 1).unwrap();
+        assert!(ForkLock::acquire(&db, 1).is_err());
+        assert!(ForkLock::acquire(&db, 2).is_ok());
+        drop(guard);
+        assert!(ForkLock::acquire(&db, 1).is_ok());
+    }
     #[test]
     fn successful_edits_keep_real_paths_across_the_whole_session() {
         let row = |name: &str, state, input: serde_json::Value| {

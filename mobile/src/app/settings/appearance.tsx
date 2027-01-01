@@ -15,7 +15,6 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Switch,
   Text,
   View,
 } from "react-native";
@@ -29,8 +28,9 @@ import {
   type AppearancePreference,
 } from "@/features/settings/appearance";
 import { useLanguagePreference } from "@/features/settings/language";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { LOCALE_NAMES, useT, type LanguagePreference } from "@/i18n/i18n";
-import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
+import { SettingsPage, SettingsRow, SettingsToggle } from "@/features/settings/SettingsUI";
 import { useCollapsedToolCalls } from "@/features/settings/toolCalls";
 import { projectForRoute } from "@/features/workspace/routing";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
@@ -63,6 +63,7 @@ export default function AppearanceScreen() {
   const project = projectForRoute(useWorkspace().projects, projectId);
   return (
     <SettingsPage>
+      <PreferenceStatus />
       <LanguageList />
       {project ? (
         <>
@@ -89,10 +90,18 @@ function LanguageList() {
   const colors = useColors();
   const styles = useStyles();
   const [preference, setPreference] = useLanguagePreference();
-  const options: { value: LanguagePreference; label: string }[] = [
+  const options: {
+    value: LanguagePreference;
+    label: string;
+    accessibilityLanguage?: string;
+  }[] = [
     { value: "system", label: t("settings.language.system") },
-    { value: "en", label: LOCALE_NAMES.en },
-    { value: "zh-CN", label: LOCALE_NAMES["zh-CN"] },
+    { value: "en", label: LOCALE_NAMES.en, accessibilityLanguage: "en" },
+    {
+      value: "zh-CN",
+      label: LOCALE_NAMES["zh-CN"],
+      accessibilityLanguage: "zh-CN",
+    },
   ];
   return (
     <>
@@ -105,6 +114,9 @@ function LanguageList() {
             {index > 0 ? <View style={styles.divider} /> : null}
             <SettingsRow
               label={option.label}
+              accessibilityRole="radio"
+              accessibilityLanguage={option.accessibilityLanguage}
+              accessibilityState={{ checked: option.value === preference }}
               showChevron={false}
               accessory={
                 option.value === preference ? (
@@ -212,6 +224,8 @@ function ThemeList() {
             <SettingsRow
               icon={<Swatch name={name} />}
               label={THEMES[name].label}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: name === shown }}
               showChevron={false}
               accessory={
                 name === shown ? (
@@ -294,7 +308,6 @@ function AccentPicker() {
 
 /** Tool calls folded to their phase's label until tapped, on by default. */
 function TranscriptSection() {
-  const colors = useColors();
   const styles = useStyles();
   const [collapsed, setCollapsed] = useCollapsedToolCalls();
   const t = useT();
@@ -302,17 +315,11 @@ function TranscriptSection() {
     <>
       <SectionHeading style={styles.heading}>{t("app.appearance.transcriptHeading")}</SectionHeading>
       <View style={styles.card}>
-        <SettingsRow
+        <SettingsToggle
           icon="wrench"
           label={t("app.appearance.collapseToolCalls")}
-          onPress={() => setCollapsed(!collapsed)}
-          accessory={
-            <Switch
-              value={collapsed}
-              onValueChange={setCollapsed}
-              trackColor={{ true: colors.accent }}
-            />
-          }
+          checked={collapsed}
+          change={setCollapsed}
         />
       </View>
       <Text style={styles.note}>
@@ -351,6 +358,7 @@ function BackgroundSection({ projectId }: { projectId: string }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t(settings.image ? "app.appearance.changePhoto" : "app.appearance.choosePhoto")}
+        accessibilityState={{ busy }}
         onPress={() => void controls.pickImage()}
         style={[styles.preview, { backgroundColor: colors.background }]}
       >

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { access, mkdir, realpath, stat } from "node:fs/promises";
+import { access, mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -10,30 +10,31 @@ const options = (cwd: string) => ({
   maxBuffer: 1024 * 1024,
 });
 
-const WORKTREES_TTL_MS = 5_000;
+export const WORKTREE_RESOLVE_TTL_MS = 20_000;
+export const MAX_WORKTREE_CACHE_ENTRIES = 256;
 const MAX_WORKTREE_REFRESH_CONCURRENCY = 4;
 
-type WorktreesCacheEntry =
-  | { at: number; seq: number; ok: true; value: HostWorktrees }
-  | { at: number; seq: number; ok: false; error: unknown };
+type WorktreeCacheEntry = {
+  items: { path: string; name: string }[];
+  expiresAt: number;
+};
 
 type InFlightEntry = {
   generation: number;
   promise: Promise<HostWorktrees>;
 };
 
-const worktreesCache = new Map<string, WorktreesCacheEntry>();
+const worktreePickerCache = new Map<string, WorktreeCacheEntry>();
 const worktreesInFlight = new Map<string, InFlightEntry>();
 const worktreesFreshInFlight = new Map<string, InFlightEntry>();
 const keyGenerations = new Map<string, number>();
 let generationSeq = 0;
 let globalGeneration = 0;
-let probeSeq = 0;
 let activeWorktreeRefreshes = 0;
 const pendingWorktreeRefreshes: Array<() => void> = [];
 
-function normalizeCacheKey(cwd: string): string {
-  const normalized = resolve(cwd);
+function worktreePathKey(path: string): string {
+  const normalized = resolve(path);
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 
@@ -64,33 +65,71 @@ function runWorktreeRefresh<T>(task: () => Promise<T>): Promise<T> {
   });
 }
 
+function pruneWorktreeCache(now: number): void {
+  for (const [key, entry] of worktreePickerCache) {
+    if (entry.expiresAt <= now) {
+      worktreePickerCache.delete(key);
+    }
+  }
+  while (worktreePickerCache.size >= MAX_WORKTREE_CACHE_ENTRIES) {
+    const oldest = worktreePickerCache.keys().next().value;
+    if (oldest === undefined) break;
+    worktreePickerCache.delete(oldest);
+  }
+}
+
+/** Display only. Never use picker data to select a working directory for an operation. */
+export async function worktreePickerItems(cwd: string) {
+  const key = worktreePathKey(cwd);
+  const now = Date.now();
+  const cached = worktreePickerCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    if (
+      (
+        await Promise.all(
+          cached.items.map(
+            async ({ path }) => (await resolveDirectory(path)) === path,
+          ),
+        )
+      ).every(Boolean)
+    )
+      return cached.items;
+  }
+  const { worktrees } = await hostWorktrees(cwd);
+  const items = worktrees
+    .filter((tree) => !tree.isMain && !tree.missing)
+    .map((tree) => ({
+      path: tree.path,
+      name: tree.branch ?? basename(tree.path),
+    }));
+  if (worktreePickerCache.size >= MAX_WORKTREE_CACHE_ENTRIES)
+    pruneWorktreeCache(now);
+  worktreePickerCache.set(key, {
+    items,
+    expiresAt: now + WORKTREE_RESOLVE_TTL_MS,
+  });
+  return items;
+}
+
 export function invalidateHostWorktrees(cwd?: string): void {
   const next = ++generationSeq;
   if (cwd === undefined) {
     globalGeneration = next;
     keyGenerations.clear();
-    worktreesCache.clear();
     worktreesInFlight.clear();
     worktreesFreshInFlight.clear();
+    worktreePickerCache.clear();
     return;
   }
-  const key = normalizeCacheKey(cwd);
+  const key = worktreePathKey(cwd);
   keyGenerations.set(key, next);
-  worktreesCache.delete(key);
   worktreesInFlight.delete(key);
   worktreesFreshInFlight.delete(key);
-  for (const [entryKey, entry] of worktreesCache) {
-    if (
-      entry.ok &&
-      entry.value.worktrees[0] &&
-      normalizeCacheKey(entry.value.worktrees[0].path) === key
-    ) {
-      keyGenerations.set(entryKey, next);
-      worktreesCache.delete(entryKey);
-      worktreesInFlight.delete(entryKey);
-      worktreesFreshInFlight.delete(entryKey);
-    }
-  }
+  worktreePickerCache.delete(key);
+}
+
+export function invalidateHostWorktreeCache(projectCwd?: string): void {
+  invalidateHostWorktrees(projectCwd);
 }
 
 async function resolveDirectory(path: string): Promise<string | null> {
@@ -144,19 +183,93 @@ function parse(text: string): HostWorktree[] {
   return trees;
 }
 
+export async function resolveHostWorktreeAsync(
+  projectCwd: string,
+  requested: unknown,
+): Promise<string> {
+  const project = await resolveDirectory(projectCwd);
+  if (!project || worktreePathKey(project) !== worktreePathKey(projectCwd))
+    throw new Error("Choose an available worktree of this project");
+  if (requested == null || requested === "" || requested === projectCwd)
+    return project;
+  if (
+    typeof requested !== "string" ||
+    requested.includes("\0") ||
+    requested.length > 4096
+  )
+    throw new Error("Invalid working copy");
+  const actual = await resolveDirectory(requested);
+  if (actual === project) return project;
+  if (
+    actual &&
+    (await hostWorktrees(project)).worktrees.some(
+      (tree) => tree.path === actual && !tree.missing,
+    )
+  )
+    return actual;
+  throw new Error("Choose an available worktree of this project");
+}
+
+// Git can retain a worktree registration after its directory has been replaced.
+// Check both directions of the link using the project's own administrative directory.
+async function ownsCheckout(
+  common: string,
+  path: string,
+  main: boolean,
+): Promise<boolean> {
+  try {
+    const marker = join(path, ".git");
+    if ((await realpath(marker)) !== marker) return false;
+    if (marker === common) return main;
+    const info = await stat(marker);
+    if (!info.isFile() || info.size > 16_384) return false;
+    const pointer = (await readFile(marker, "utf8")).replace(/[\r\n]+$/, "");
+    if (!pointer.startsWith("gitdir: ")) return false;
+    const admin = await realpath(resolve(path, pointer.slice(8)));
+    if (main) return admin === common;
+    if (dirname(admin) !== join(common, "worktrees")) return false;
+    const backlink = (await readFile(join(admin, "gitdir"), "utf8")).replace(
+      /[\r\n]+$/,
+      "",
+    );
+    return (
+      worktreePathKey(resolve(admin, backlink)) === worktreePathKey(marker) &&
+      (await realpath(
+        resolve(
+          admin,
+          (await readFile(join(admin, "commondir"), "utf8")).trimEnd(),
+        ),
+      )) === common
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function probeHostWorktrees(cwd: string): Promise<HostWorktrees> {
+  const project = await resolveDirectory(cwd);
+  if (!project || worktreePathKey(project) !== worktreePathKey(cwd))
+    throw new Error("Project is unavailable");
+  const { stdout: commonDir } = await exec(
+    "git",
+    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    options(project),
+  );
+  const common = await realpath(commonDir.trimEnd());
   const { stdout } = await exec(
     "git",
     ["worktree", "list", "--porcelain", "-z"],
-    options(cwd),
+    options(project),
   );
   const worktrees = await Promise.all(
     parse(stdout).map(async (tree) => {
       const resolved = await resolveDirectory(tree.path);
+      if (!resolved || worktreePathKey(resolved) !== worktreePathKey(tree.path))
+        return { ...tree, path: resolve(tree.path), missing: true };
       return {
         ...tree,
-        path: resolved ?? tree.path,
-        missing: resolved === null,
+        path: resolved,
+        missing: !(await ownsCheckout(common, resolved, tree.isMain)),
       };
     }),
   );
@@ -173,154 +286,44 @@ export const hostWorktreeProbe = {
   list: probeHostWorktrees,
 };
 
-type WorktreesLookupResult =
-  | { ok: true; listed: HostWorktrees; fromCache: boolean }
-  | { ok: false; error: unknown; fromCache: boolean };
-
-function loadHostWorktreesWithSource(
+/** Share concurrent discovery only. Completed lists never authorize another request. */
+export async function hostWorktrees(
   cwd: string,
-  fresh: boolean,
-): Promise<WorktreesLookupResult> {
-  const key = normalizeCacheKey(cwd);
+  opts?: HostWorktreesOptions,
+): Promise<HostWorktrees> {
+  const fresh = opts?.fresh === true;
+  const key = worktreePathKey(cwd);
   const generation = currentGeneration(key);
 
   if (!fresh) {
-    const cached = worktreesCache.get(key);
-    if (cached && Date.now() - cached.at < WORKTREES_TTL_MS) {
-      return Promise.resolve(
-        cached.ok
-          ? { ok: true, listed: cached.value, fromCache: true }
-          : { ok: false, error: cached.error, fromCache: true },
-      );
-    }
     const inFlight = worktreesInFlight.get(key);
     if (inFlight && inFlight.generation === generation) {
-      return inFlight.promise.then(
-        (listed) => ({ ok: true, listed, fromCache: false }),
-        (error) => ({ ok: false, error, fromCache: false }),
-      );
+      return inFlight.promise;
     }
   } else {
     const freshInFlight = worktreesFreshInFlight.get(key);
     if (freshInFlight && freshInFlight.generation === generation) {
-      return freshInFlight.promise.then(
-        (listed) => ({ ok: true, listed, fromCache: false }),
-        (error) => ({ ok: false, error, fromCache: false }),
-      );
+      return freshInFlight.promise;
     }
   }
 
-  const seq = ++probeSeq;
-  const promise = runWorktreeRefresh(() => hostWorktreeProbe.list(cwd))
-    .then(
-      (value) => {
-        const at = Date.now();
-        if (generation === currentGeneration(key)) {
-          const existing = worktreesCache.get(key);
-          if (!existing || existing.seq < seq) {
-            worktreesCache.set(key, { at, seq, ok: true, value });
-          }
-        }
-        const mainPath = value.worktrees[0]?.path;
-        if (mainPath) {
-          const mainKey = normalizeCacheKey(mainPath);
-          if (mainKey !== key && generation === currentGeneration(mainKey)) {
-            const existingMain = worktreesCache.get(mainKey);
-            if (!existingMain || existingMain.seq < seq) {
-              worktreesCache.set(mainKey, { at, seq, ok: true, value });
-            }
-          }
-        }
-        return value;
-      },
-      (error) => {
-        if (generation === currentGeneration(key)) {
-          const existing = worktreesCache.get(key);
-          if (!existing || existing.seq < seq) {
-            worktreesCache.set(key, {
-              at: Date.now(),
-              seq,
-              ok: false,
-              error,
-            });
-          }
-        }
-        throw error;
-      },
-    )
-    .finally(() => {
+  const promise = runWorktreeRefresh(() => hostWorktreeProbe.list(cwd)).finally(
+    () => {
       if (worktreesInFlight.get(key)?.promise === promise) {
         worktreesInFlight.delete(key);
       }
       if (worktreesFreshInFlight.get(key)?.promise === promise) {
         worktreesFreshInFlight.delete(key);
       }
-    });
+    },
+  );
 
   const entry: InFlightEntry = { generation, promise };
   worktreesInFlight.set(key, entry);
   if (fresh) {
     worktreesFreshInFlight.set(key, entry);
   }
-
-  return promise.then(
-    (listed) => ({ ok: true, listed, fromCache: false }),
-    (error) => ({ ok: false, error, fromCache: false }),
-  );
-}
-
-export async function resolveHostWorktreeAsync(
-  projectCwd: string,
-  requested: unknown,
-): Promise<string> {
-  if (requested == null || requested === "" || requested === projectCwd)
-    return projectCwd;
-  if (
-    typeof requested !== "string" ||
-    requested.includes("\0") ||
-    requested.length > 4096
-  )
-    throw new Error("Invalid working copy");
-  const resolvedDir = await resolveDirectory(requested);
-  const actual = resolvedDir ?? requested;
-  if (actual === projectCwd) return projectCwd;
-  if (resolvedDir !== null) {
-    const resolvedProject = await resolveDirectory(projectCwd);
-    if (resolvedProject !== null && actual === resolvedProject)
-      return projectCwd;
-  }
-
-  const hasWorktree = (listed: HostWorktrees) =>
-    listed.worktrees.some((tree) => tree.path === actual && !tree.missing);
-
-  const initial = await loadHostWorktreesWithSource(projectCwd, false);
-  if (initial.ok) {
-    if (hasWorktree(initial.listed)) return actual;
-    if (initial.fromCache && resolvedDir !== null) {
-      const refreshed = await hostWorktrees(projectCwd, { fresh: true });
-      if (hasWorktree(refreshed)) return actual;
-    }
-    throw new Error("Choose an available worktree of this project");
-  }
-
-  if (initial.fromCache && resolvedDir !== null) {
-    const refreshed = await hostWorktrees(projectCwd, { fresh: true });
-    if (hasWorktree(refreshed)) return actual;
-    throw new Error("Choose an available worktree of this project");
-  }
-  throw initial.error;
-}
-
-export async function hostWorktrees(
-  cwd: string,
-  options?: HostWorktreesOptions,
-): Promise<HostWorktrees> {
-  const result = await loadHostWorktreesWithSource(
-    cwd,
-    options?.fresh === true,
-  );
-  if (result.ok) return result.listed;
-  throw result.error;
+  return promise;
 }
 
 export async function createHostWorktree(
@@ -393,7 +396,7 @@ export async function createHostWorktree(
   const created = (await hostWorktrees(cwd, { fresh: true })).worktrees.find(
     (tree) => tree.path === path,
   );
-  if (!created)
+  if (!created || created.missing)
     throw new Error(
       "Worktree created, but could not be found. Refresh the picker.",
     );
@@ -434,7 +437,7 @@ export async function renameHostWorktreeBranch(
   const renamed = (await hostWorktrees(cwd, { fresh: true })).worktrees.find(
     (entry) => entry.path === path,
   );
-  if (!renamed)
+  if (!renamed || renamed.missing)
     throw new Error("Branch renamed, but its worktree could not be found");
   return renamed;
 }

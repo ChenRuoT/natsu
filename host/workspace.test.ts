@@ -55,6 +55,7 @@ import {
   hostGitDiffStats,
   hostGitIndex,
   hostGitRemoteDefaultBranch,
+  hostGitSyncStatus,
   hostGitWorkingTreeFiles,
   listHostFiles,
   readHostFile,
@@ -594,6 +595,7 @@ it("runs lightweight git queries with minimal subprocesses and matches hostGitIn
 
   const plainTree = await countGitCalls(() => hostGitWorkingTreeFiles(plain));
   expect(plainTree.result).toEqual({
+    repository: false,
     branch: null,
     files: [],
     additions: 0,
@@ -628,6 +630,7 @@ it("runs lightweight git queries with minimal subprocesses and matches hostGitIn
 
   const unbornTree = await countGitCalls(() => hostGitWorkingTreeFiles(root));
   expect(unbornTree.result).toEqual({
+    repository: true,
     branch: unbornIndex.branch,
     files: unbornIndex.files,
     additions: unbornIndex.additions,
@@ -658,6 +661,7 @@ it("runs lightweight git queries with minimal subprocesses and matches hostGitIn
 
   const tree = await countGitCalls(() => hostGitWorkingTreeFiles(root));
   expect(tree.result).toEqual({
+    repository: true,
     branch: fullIndex.branch,
     files: fullIndex.files,
     additions: fullIndex.additions,
@@ -678,6 +682,7 @@ it("runs lightweight git queries with minimal subprocesses and matches hostGitIn
   expect(detachedBranch.calls).toHaveLength(1);
   const detachedTree = await countGitCalls(() => hostGitWorkingTreeFiles(root));
   expect(detachedTree.result.branch).toBeNull();
+  expect(detachedTree.result.repository).toBe(true);
   expect(detachedTree.calls).toHaveLength(4);
 });
 
@@ -746,4 +751,158 @@ it("resolves remote and defaultBranch for origin/HEAD, origin/main, origin/maste
     defaultBranch: "main",
   });
   expect(mainFallback.calls).toHaveLength(3);
+});
+
+it("runs hostGitSyncStatus in <= 4 git subprocesses with 0 untracked file reads and matches hostGitIndex", async () => {
+  // Non-Git directory: 1 git call.
+  const plain = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-sync-plain-")),
+  );
+  roots.push(plain);
+  writeFileSync(join(plain, "note.txt"), "hello\n");
+  const plainSync = await countGitCalls(() => hostGitSyncStatus(plain));
+  expect(plainSync.result).toEqual({
+    branch: null,
+    files: 0,
+    remote: null,
+    upstream: null,
+    defaultBranch: null,
+    ahead: 0,
+    behind: 0,
+    aheadOfDefault: 0,
+  });
+  expect(plainSync.calls).toHaveLength(1);
+
+  // Git repo with bare origin remote.
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-sync-repo-")),
+  );
+  const remote = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-sync-remote-")),
+  );
+  roots.push(root, remote);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  execFileSync("git", ["init", "--bare", "-q"], { cwd: remote });
+  git("init", "-q", "-b", "main");
+  git("config", "core.autocrlf", "false");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+
+  // Unborn HEAD with untracked file.
+  writeFileSync(join(root, "unborn.ts"), "line1\nline2\n");
+  const unbornIndex = await hostGitIndex(root);
+  const unbornSync = await countGitCalls(() => hostGitSyncStatus(root));
+  expect(unbornSync.result).toEqual({
+    branch: unbornIndex.branch,
+    files: unbornIndex.files.length,
+    remote: unbornIndex.remote,
+    upstream: unbornIndex.upstream,
+    defaultBranch: unbornIndex.defaultBranch,
+    ahead: unbornIndex.ahead,
+    behind: unbornIndex.behind,
+    aheadOfDefault: unbornIndex.aheadOfDefault,
+  });
+  expect(unbornSync.calls.length).toBeLessThanOrEqual(4);
+
+  // Initial commit + push main + origin/HEAD.
+  writeFileSync(join(root, "a.ts"), "one\ntwo\n");
+  writeFileSync(join(root, "b.ts"), "keep\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+  git("remote", "add", "origin", remote);
+  git("push", "-qu", "origin", "main");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+
+  // On default branch with upstream == origin/main: 3 git calls.
+  writeFileSync(join(root, "a.ts"), "one\nchanged\n");
+  writeFileSync(join(root, "untracked.ts"), "u1\nu2\n");
+  git("mv", "b.ts", "b-renamed.ts");
+  const mainIndex = await countGitCalls(() => hostGitIndex(root));
+  const mainSync = await countGitCalls(() => hostGitSyncStatus(root));
+  expect(mainSync.result).toEqual({
+    branch: mainIndex.result.branch,
+    files: mainIndex.result.files.length,
+    remote: mainIndex.result.remote,
+    upstream: mainIndex.result.upstream,
+    defaultBranch: mainIndex.result.defaultBranch,
+    ahead: mainIndex.result.ahead,
+    behind: mainIndex.result.behind,
+    aheadOfDefault: mainIndex.result.aheadOfDefault,
+  });
+  expect(mainSync.result.files).toBe(3);
+  expect(mainIndex.calls.length).toBeGreaterThanOrEqual(10);
+  expect(mainSync.calls.length).toBeLessThanOrEqual(3);
+
+  // Feature branch without upstream, 2 commits ahead of origin/main: 4 git calls.
+  git("checkout", "-qb", "feat/light");
+  git("add", "-A");
+  git("commit", "-qm", "feat 1");
+  writeFileSync(join(root, "feat2.ts"), "f2\n");
+  git("add", "feat2.ts");
+  git("commit", "-qm", "feat 2");
+  writeFileSync(join(root, "dirty-untracked.ts"), "secret-untracked\n");
+
+  const featNoUpstreamIndex = await countGitCalls(() => hostGitIndex(root));
+  const featNoUpstreamSync = await countGitCalls(() => hostGitSyncStatus(root));
+  expect(featNoUpstreamSync.result).toEqual({
+    branch: featNoUpstreamIndex.result.branch,
+    files: featNoUpstreamIndex.result.files.length,
+    remote: featNoUpstreamIndex.result.remote,
+    upstream: featNoUpstreamIndex.result.upstream,
+    defaultBranch: featNoUpstreamIndex.result.defaultBranch,
+    ahead: featNoUpstreamIndex.result.ahead,
+    behind: featNoUpstreamIndex.result.behind,
+    aheadOfDefault: featNoUpstreamIndex.result.aheadOfDefault,
+  });
+  expect(featNoUpstreamSync.result).toMatchObject({
+    branch: "feat/light",
+    files: 1,
+    remote: "origin",
+    upstream: null,
+    defaultBranch: "main",
+    ahead: 2,
+    behind: 0,
+    aheadOfDefault: 2,
+  });
+  expect(featNoUpstreamIndex.calls.length).toBeGreaterThanOrEqual(11);
+  expect(featNoUpstreamSync.calls.length).toBeLessThanOrEqual(4);
+
+  // Push feature branch so upstream is origin/feat/light (ahead=0, aheadOfDefault=2): 4 git calls.
+  git("push", "-qu", "origin", "feat/light");
+  const featUpstreamIndex = await countGitCalls(() => hostGitIndex(root));
+  const featUpstreamSync = await countGitCalls(() => hostGitSyncStatus(root));
+  expect(featUpstreamSync.result).toEqual({
+    branch: featUpstreamIndex.result.branch,
+    files: featUpstreamIndex.result.files.length,
+    remote: featUpstreamIndex.result.remote,
+    upstream: featUpstreamIndex.result.upstream,
+    defaultBranch: featUpstreamIndex.result.defaultBranch,
+    ahead: featUpstreamIndex.result.ahead,
+    behind: featUpstreamIndex.result.behind,
+    aheadOfDefault: featUpstreamIndex.result.aheadOfDefault,
+  });
+  expect(featUpstreamSync.result).toMatchObject({
+    branch: "feat/light",
+    upstream: "origin/feat/light",
+    ahead: 0,
+    behind: 0,
+    aheadOfDefault: 2,
+  });
+  expect(featUpstreamSync.calls.length).toBeLessThanOrEqual(4);
+
+  // Detached HEAD: <= 4 git calls.
+  git("checkout", "-q", "--detach", "HEAD");
+  const detachedIndex = await hostGitIndex(root);
+  const detachedSync = await countGitCalls(() => hostGitSyncStatus(root));
+  expect(detachedSync.result).toEqual({
+    branch: detachedIndex.branch,
+    files: detachedIndex.files.length,
+    remote: detachedIndex.remote,
+    upstream: detachedIndex.upstream,
+    defaultBranch: detachedIndex.defaultBranch,
+    ahead: detachedIndex.ahead,
+    behind: detachedIndex.behind,
+    aheadOfDefault: detachedIndex.aheadOfDefault,
+  });
+  expect(detachedSync.calls.length).toBeLessThanOrEqual(4);
 });

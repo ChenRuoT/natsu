@@ -438,7 +438,8 @@ impl DiffView {
                         .bg(content(0.06))
                         .child(div().flex_1().min_w_0().child(find.input.clone()))
                         .child(
-                            div()
+                            live_status("diff-find-status")
+                                .aria_label(status.clone())
                                 .flex_shrink_0()
                                 .min_w(px(72.))
                                 .text_right()

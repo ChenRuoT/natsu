@@ -49,6 +49,7 @@ impl Shell {
                             .collect();
                         for id in removed {
                             this.remote_marks.remove(&id);
+                            this.set_unread_reply(id, None, cx);
                             this.order.retain(|existing| *existing != id);
                             if let Some(view) = this.sessions.get(&id) {
                                 view.update(cx, |view, cx| {
@@ -67,6 +68,7 @@ impl Shell {
                         }
                         for entry in synced.summaries {
                             let id = entry.summary.id;
+                            this.set_unread_reply(id, entry.unread_reply_id, cx);
                             this.remote_marks
                                 .insert(id, (entry.running, entry.needs_input));
                             if entry.draft {

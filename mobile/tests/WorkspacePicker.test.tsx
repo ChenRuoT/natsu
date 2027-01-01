@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { WorkspacePicker } from "@/features/connection/WorkspacePicker";
 
 const app = vi.hoisted(() => ({
+  select: vi.fn(),
   os: "ios",
   monos: [] as { id: string; name: string; mascot: string; color: string; status: "idle" | "working" | "needs-you" }[],
   monoIds: [] as string[],
@@ -28,12 +29,13 @@ vi.mock("react-native", () => ({
     onPress: () => void;
     accessibilityRole?: string;
     accessibilityLabel?: string;
-    accessibilityState?: { checked?: boolean };
+    accessibilityState?: { checked?: boolean; disabled?: boolean };
   }) => (
     <button
       role={accessibilityRole}
       aria-label={accessibilityLabel}
       aria-checked={accessibilityState?.checked}
+      disabled={accessibilityState?.disabled}
       onClick={onPress}
     >
       {children}
@@ -47,7 +49,7 @@ vi.mock("@/features/connection/ConnectionProvider", () => ({
     connected: true,
     selection: { projectIds: [], monoIds: app.monoIds },
     catalog: { projects: [], monos: app.monos },
-    select: vi.fn(),
+    select: app.select,
     refresh: vi.fn(),
   }),
 }));
@@ -81,7 +83,9 @@ vi.mock("@/features/settings/SettingsUI", () => ({
 }));
 vi.mock("@/ui/GradualBlur", () => ({ GradualBlur: () => null }));
 vi.mock("@/ui/Icon", () => ({ Icon: () => null }));
-vi.mock("@/ui/LiquidView", () => ({ LiquidView: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
+vi.mock("@/ui/LiquidView", () => ({ LiquidView: ({ children, onPress, disabled, accessibilityLabel }: {
+  children: ReactNode; onPress: () => void; disabled: boolean; accessibilityLabel: string;
+}) => <button data-save aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button> }));
 vi.mock("@/ui/theme", () => ({
   themedStyles: (create: (colors: object) => object) => () => create({}),
   useColors: () => ({ sheet: "black" }), withAlpha: () => "black", radii: { card: 20 },
@@ -101,6 +105,27 @@ function render(editing: boolean) {
   act(() => root.render(<WorkspacePicker editing={editing} headerHeight={80} />));
   return container;
 }
+it("prevents a selection from drifting while its save is pending", async () => {
+  app.os = "android";
+  app.monos = [{ id: "m1", name: "Mochi", mascot: "cat", color: "#34d399", status: "working" }];
+  let finish!: () => void;
+  app.select.mockReturnValueOnce(new Promise<void>((done) => { finish = done; }));
+  const container = render(false);
+  const row = container.querySelector<HTMLButtonElement>("[role=checkbox]")!;
+  const save = container.querySelector<HTMLButtonElement>("[data-save]")!;
+  expect(save.getAttribute("aria-label")).toBe("Choose later");
+  expect(save.textContent).toBe(save.getAttribute("aria-label"));
+  act(() => row.click());
+  expect(save.getAttribute("aria-label")).toBe("Continue with 1 item");
+  expect(save.textContent).toBe(save.getAttribute("aria-label"));
+  act(() => { save.click(); row.click(); save.click(); });
+  expect(row.disabled).toBe(true);
+  expect(row.getAttribute("aria-checked")).toBe("true");
+  expect(app.select).toHaveBeenCalledExactlyOnceWith({ monoIds: ["m1"], projectIds: [] });
+  await act(async () => finish());
+  expect(row.disabled).toBe(false);
+});
+
 it("puts the iOS editing scroll view at the screen root, like Settings", () => {
   const container = render(true);
   expect(container.firstElementChild?.tagName).toBe("MAIN");
@@ -110,6 +135,7 @@ it("puts the iOS editing scroll view at the screen root, like Settings", () => {
 it("reserves Android's transparent header height before project rows", () => {
   app.os = "android";
   const container = render(true);
+  expect(container.querySelector("[data-save]")!.getAttribute("aria-label")).toBe("Save");
   expect(container.querySelector("main")?.dataset.insets).toBe("never");
   expect(container.querySelector("main")?.style.paddingTop).toBe("92px");
 });

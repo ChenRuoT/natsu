@@ -28,6 +28,7 @@ pub(super) struct Editor {
     pub error: Option<String>,
     pub editing: bool,
     pub inspection: Option<natsu_core::cli::Inspection>,
+    focus: FocusHandle,
     previous: Option<FocusHandle>,
     _subscriptions: Vec<Subscription>,
 }
@@ -80,11 +81,12 @@ impl SettingsView {
             }),
         ];
         let previous = window.focused(cx);
+        let focus = cx.focus_handle();
         if matches!(
             target,
             Target::Cli(_) | Target::DeleteTree(_) | Target::ResetMono(_)
         ) {
-            window.focus(&self.focus, cx);
+            window.focus(&focus, cx);
         } else {
             window.focus(&name.read(cx).focus_handle(cx), cx);
         }
@@ -121,6 +123,7 @@ impl SettingsView {
             error: None,
             editing: false,
             inspection: None,
+            focus,
             previous,
             _subscriptions: subscriptions,
         });
@@ -934,21 +937,24 @@ impl SettingsView {
                     .into_any_element(),
             );
         }
-        let overlay = div()
-            .absolute()
-            .inset_0()
-            .occlude()
-            .child(crate::modal::scrim("settings-management-scrim"))
-            .flex()
-            .items_center()
-            .justify_center()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(
-                div()
-                    .id("settings-management-dialog")
+        let dialog_focus = self.management.as_ref()?.focus.clone();
+        let overlay =
+            div()
+                .absolute()
+                .inset_0()
+                .occlude()
+                .child(crate::modal::scrim("settings-management-scrim"))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(
+                    crate::modal::dialog_shell(
+                        "settings-management-dialog",
+                        title.clone(),
+                        &dialog_focus,
+                    )
                     .debug_selector(|| "settings-management-dialog".into())
-                    .role(Role::Dialog)
-                    .aria_label(title.clone())
                     .w(px(if matches!(target, Target::Mcp) {
                         560.
                     } else {
@@ -990,7 +996,7 @@ impl SettingsView {
                             ),
                     )
                     .child(div().p_4().child(form)),
-            );
+                );
         Some(crate::modal::window_overlay(window, overlay).into_any_element())
     }
 }

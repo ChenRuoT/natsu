@@ -1,9 +1,11 @@
 import { Text, View } from "react-native";
 import { formatCount, useDiffTheme } from "@/features/changes/diffTheme";
+import type { ChangeStatus } from "@/features/connection/useProjectChanges";
 import { useT } from "@/i18n/i18n";
 import { ChoiceMenu } from "@/ui/ChoiceMenu";
 import { Icon } from "@/ui/Icon";
 import { useColors } from "@/ui/theme";
+import { checkoutSummary } from "./checkoutSummary";
 import type { ChangedFile, Worktree } from "./types";
 import type { Workspace } from "./WorkspaceMenu";
 export type { Workspace } from "./WorkspaceMenu";
@@ -15,7 +17,7 @@ export function WorkspaceMenu({
   branch,
   checkoutBranch,
   files,
-  loading,
+  status,
   onOpenChanges,
 }: {
   value: Workspace;
@@ -24,6 +26,7 @@ export function WorkspaceMenu({
   branch: string;
   checkoutBranch?: string;
   files: ChangedFile[];
+  status: ChangeStatus;
   loading: boolean;
   onOpenChanges: () => void;
 }) {
@@ -31,7 +34,8 @@ export function WorkspaceMenu({
   return (
     <ChoiceMenu
       style={{ maxWidth: "100%", flexShrink: 1 }}
-      label={t("workspace.workspaceMenuAndroid.triggerLabel", { branch })}
+      label={[t("workspace.workspaceMenuAndroid.triggerLabel", { branch }),
+        checkoutSummary(t, status, files.length, value.mode === "current")].join(" · ")}
       actions={[
         {
           label: checkoutBranch
@@ -63,7 +67,7 @@ export function WorkspaceMenu({
           current={value.mode === "current"}
           branch={branch}
           files={files}
-          loading={loading}
+          status={status}
         />
       </View>
     </ChoiceMenu>
@@ -73,12 +77,12 @@ export function WorkspaceLine({
   current,
   branch,
   files,
-  loading = false,
+  status,
 }: {
   current: boolean;
   branch: string;
   files: ChangedFile[];
-  loading?: boolean;
+  status: ChangeStatus;
 }) {
   const t = useT();
   const colors = useColors();
@@ -112,12 +116,10 @@ export function WorkspaceLine({
       >
         {branch}
       </Text>
-      <Text numberOfLines={1} style={{ color: colors.muted, flexShrink: 0 }}>
-        {loading
-          ? `· ${t("workspace.workspaceMenuAndroid.loadingChanges")}`
-          : `· ${t("workspace.workspaceMenuAndroid.fileCount", { count: formatCount(files.length) })}`}
+      <Text numberOfLines={2} style={{ color: colors.content, flexShrink: 1 }}>
+        {checkoutSummary(t, status, files.length, current)}
       </Text>
-      {!loading ? (
+      {status === "changed" && files.length > 0 ? (
         <>
           <Text numberOfLines={1} style={{ color: diff.add.fg, flexShrink: 0 }}>
             +{formatCount(files.reduce((n, f) => n + f.additions, 0))}

@@ -4,6 +4,8 @@ import { useSyncExternalStore } from "react";
 import { useConnection } from "@/features/connection/ConnectionProvider";
 import type { ModelPick, RuntimeMode } from "@/features/models/types";
 import type { Harness } from "@/features/workspace/types";
+import { persistPreference } from "./preferenceWrites";
+import { modelKey } from "./modelStorage";
 
 /** A model picked in Providers, with the name it is shown by. */
 export type SavedModel = { pick: ModelPick; name: string };
@@ -22,9 +24,6 @@ export type DefaultModels = {
 
 const EMPTY: DefaultModels = { harness: null, models: {}, runtimeMode: null };
 
-// Per desktop, as each has its own providers and models.
-const storageKey = (desktop: string) => `defaultModel:${desktop}`;
-
 const cache = new Map<string, DefaultModels>();
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
@@ -34,51 +33,58 @@ const subscribe = (listener: () => void) => {
   };
 };
 
-function load(desktop: string): DefaultModels {
-  const cached = cache.get(desktop);
+function load(key: string): DefaultModels {
+  const cached = cache.get(key);
   if (cached) return cached;
   let loaded = EMPTY;
   try {
-    const raw = Storage.getItemSync(storageKey(desktop));
+    const raw = Storage.getItemSync(key);
     if (raw) loaded = { ...EMPTY, ...JSON.parse(raw) };
   } catch {
     // Unreadable: as if never set.
   }
-  cache.set(desktop, loaded);
+  cache.set(key, loaded);
   return loaded;
-}
-
-function save(desktop: string, next: DefaultModels) {
-  cache.set(desktop, next);
-  void Storage.setItem(storageKey(desktop), JSON.stringify(next));
-  listeners.forEach((listener) => listener());
 }
 
 /** The paired desktop's defaults, and setters that save them. */
 export function useDefaultModels() {
-  const desktop = useConnection().pairing?.desktop.deviceId ?? "";
-  const defaults = useSyncExternalStore(subscribe, () => load(desktop));
+  const { pairing, isCurrent } = useConnection();
+  const owner = pairing?.desktop.fingerprint;
+  const device = pairing?.desktop.deviceId;
+  const key = owner && device ? modelKey(owner, device) : null;
+  const defaults = useSyncExternalStore(subscribe, () => key ? load(key) : EMPTY);
+  const save = (update: (current: DefaultModels) => DefaultModels) => {
+    if (!key || !owner || !device || !pairing || !isCurrent(pairing)) return;
+    // Two events in one render can change different parts of the same record.
+    const next = update(load(key));
+    cache.set(key, next);
+    persistPreference(key, JSON.stringify(next), {
+      label: "app.settingsWrites.defaults", owner: { fingerprint: owner, deviceId: device },
+    });
+    listeners.forEach(listener => listener());
+  };
   return {
     defaults,
     /** Starts new sessions on `harness`, with `model` if given or its last. */
     setProvider: (harness: Harness | null, model?: SavedModel) =>
-      save(desktop, {
-        ...defaults,
+      save(current => ({
+        ...current,
         harness,
         models: model
-          ? { ...defaults.models, [model.pick.harness]: model }
-          : defaults.models,
-      }),
+          ? { ...current.models, [model.pick.harness]: model }
+          : current.models,
+      })),
     /** Remembers `model` for its provider, and starts new sessions on it. */
     setModel: (model: SavedModel) =>
-      save(desktop, {
-        ...defaults,
+      save(current => ({
+        ...current,
         harness: model.pick.harness,
-        models: { ...defaults.models, [model.pick.harness]: model },
-      }),
+        models: { ...current.models, [model.pick.harness]: model },
+      })),
     /** Starts new sessions with `runtimeMode`, or the desktop's with null. */
     setRuntimeMode: (runtimeMode: RuntimeMode | null) =>
-      save(desktop, { ...defaults, runtimeMode }),
+      save(current => ({ ...current, runtimeMode })),
   };
 }
 

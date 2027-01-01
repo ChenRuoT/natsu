@@ -6,15 +6,18 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { AppState, Platform } from "react-native";
 import Constants from "expo-constants";
 import Storage from "expo-sqlite/kv-store";
+import { migrateModelDefaults } from "@/features/settings/modelStorage";
 import { forgetCachedTurns } from "@/features/workspace/turnCache";
 import type {
   ApprovalPrompt,
   ConversationProgress,
+  FollowUp,
   Project,
   Mono,
   SessionSummary,
@@ -39,6 +42,7 @@ import type { Invitation } from "./invitation";
 import { errorText } from "./linkErrors";
 import { t as tNow } from "@/i18n/i18n";
 import { normalizeSelection, type MobileSelection } from "./selection";
+import { forgetMonoCreation } from "@/features/workspace/monoCreation";
 
 export type Catalog = {
   projects: Project[];
@@ -77,6 +81,10 @@ type Connection = {
   error: string | null;
   pair: (text: string) => Promise<void>;
   refresh: () => Promise<void>;
+  confirmMono: (pairing: Pairing, monoId: string) => Promise<boolean>;
+  currentPairing: (fingerprint: string) => Pairing | undefined;
+  freshCatalog: (pairing: Pairing) => Promise<Catalog | undefined>;
+  isCurrent: (pairing: Pairing) => boolean;
   select: (selection: MobileSelection) => Promise<void>;
   /** Forgets the active computer and switches to another paired one, if any. */
   disconnect: () => Promise<void>;
@@ -86,6 +94,19 @@ type Connection = {
   command: <T>(method: string, params?: object, id?: string) => Promise<T>;
 };
 const Context = createContext<Connection | null>(null);
+
+// Only the open status panel needs a new timestamp for an unchanged poll.
+// A cached snapshot says nothing about a new connection's last success.
+const synchronized = new WeakMap<Pairing, number>();
+const syncListeners = new Set<() => void>();
+function subscribeSync(listener: () => void) {
+  syncListeners.add(listener);
+  return () => { syncListeners.delete(listener); };
+}
+export function useCatalogSyncTime() {
+  const { pairing } = useConnection();
+  return useSyncExternalStore(subscribeSync, () => pairing ? synchronized.get(pairing) : undefined);
+}
 export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [restoring, setRestoring] = useState(true);
   const [pairing, setPairing] = useState<Pairing | null>(null);
@@ -111,7 +132,13 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const active = useRef<Pairing | null>(null);
   // Only the same pairing shares a poll. An old, unreachable computer can
   // take many seconds to time out while the new one is already available.
-  const refreshing = useRef<Pairing | null>(null);
+  const refreshing = useRef<{ pairing: Pairing; result: Promise<Catalog | undefined> } | null>(null);
+  const isCurrent = useCallback((target: Pairing) => active.current === target, []);
+  const currentPairing = useCallback((fingerprint: string) => {
+    const value = active.current;
+    return value?.desktop.fingerprint === fingerprint &&
+      saved.current.some((entry) => entry.fingerprint === fingerprint) ? value : undefined;
+  }, []);
   const writes = useRef(new Map<string, Promise<void>>());
   const retryCatalogSave = useRef(false);
   const lastCatalog = useRef<string | null>(null);
@@ -187,13 +214,15 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
           Storage.getItem(ACTIVE),
           storedIdentity(),
         ]);
-        if (disposed || !identity) return;
+        if (disposed) return;
         // Earlier versions kept one pairing; it becomes the first of the list.
         const desktops: Desktop[] = list
           ? JSON.parse(list)
           : legacy
             ? [JSON.parse(legacy)]
             : [];
+        migrateModelDefaults(desktops);
+        if (!identity) return;
         if (!list && legacy) await Storage.setItem(PAIRINGS, JSON.stringify(desktops));
         const desktop =
           desktops.find((entry) => entry.fingerprint === chosenActive) ?? desktops[0];
@@ -214,11 +243,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       disposed = true;
     };
   }, [activate]);
-  const refresh = useCallback(async () => {
-    const value = active.current;
-    if (!value || refreshing.current === value) return;
+  const fetchCatalog = useCallback(async (value: Pairing) => {
     const version = generation.current;
-    refreshing.current = value;
     try {
       const next = await request<Catalog>(value, "workspace.list");
       if (active.current !== value || version !== generation.current) return;
@@ -273,17 +299,40 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         });
         writes.current.set(fingerprint, write);
       }
+      synchronized.set(value, Date.now());
+      syncListeners.forEach((notify) => notify());
       setConnected(true);
       setError(null);
+      return next;
     } catch (reason) {
       if (active.current === value) {
         setConnected(false);
         setError(explainFailure(reason, value.desktop));
       }
-    } finally {
-      if (refreshing.current === value) refreshing.current = null;
     }
   }, [savePairing]);
+  const pollCatalog = useCallback((value: Pairing) => {
+    const result = fetchCatalog(value).finally(() => {
+      if (refreshing.current?.result === result) refreshing.current = null;
+    });
+    refreshing.current = { pairing: value, result };
+    return result;
+  }, [fetchCatalog]);
+  const refresh = useCallback(async () => {
+    const value = active.current;
+    if (value && refreshing.current?.pairing !== value) await pollCatalog(value);
+  }, [pollCatalog]);
+  // A poll started before creation or a notification tap cannot confirm it.
+  const freshCatalog = useCallback(async (target: Pairing) => {
+    if (refreshing.current?.pairing === target) await refreshing.current.result;
+    if (active.current !== target) return;
+    const next = await pollCatalog(target);
+    if (active.current === target) return next;
+  }, [pollCatalog]);
+  const confirmMono = useCallback(async (target: Pairing, monoId: string) => {
+    const next = await freshCatalog(target);
+    return active.current === target && !!next?.monos.some((mono) => mono.id === monoId);
+  }, [freshCatalog]);
   useEffect(() => {
     if (!pairing) return;
     let disposed = false;
@@ -370,6 +419,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       const identity = identityRef.current;
       if (!desktop) return;
       abandonReceipts(fingerprint);
+      forgetMonoCreation(fingerprint);
       const list = saved.current.filter((entry) => entry.fingerprint !== fingerprint);
       saved.current = list;
       setPairings(list);
@@ -419,6 +469,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       error,
       pair,
       refresh,
+      confirmMono,
+      currentPairing,
+      freshCatalog,
+      isCurrent,
       select,
       disconnect,
       switchTo,
@@ -438,6 +492,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       error,
       pair,
       refresh,
+      confirmMono,
+      currentPairing,
+      freshCatalog,
+      isCurrent,
       select,
       disconnect,
       switchTo,
@@ -498,6 +556,7 @@ export type Conversation = ConversationProgress & {
   approvals?: ApprovalPrompt[];
   /** The turn at work, or null for none; absent from an older computer. */
   runId?: string | null;
+  followUp?: FollowUp | null;
   usageLimit?: UsageLimitState | null;
 };
 

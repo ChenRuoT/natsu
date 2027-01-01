@@ -1,0 +1,19 @@
+# Word and PDF in the file pane
+
+Select a file in Files. The regular file tab preference determines where it opens. The tab has no text document, so Save and autosave have nothing to write.
+
+- **PDF** shows one rasterized page at a time. The arrows change pages. Use the zoom buttons or Ctrl/Cmd and the mouse wheel. Click the percentage to fit. Annotate opens the current page in the image viewer with its own zoom. Choose Ellipse and drag. Undo, redo, notes, and discard work like image annotations. Add to message creates an image in the originating chat's attachments directory and adds it to that draft. The name records the highest badge number and the one-based page, for example `annotated-1-pdf-page-2-<uuid>.png`. The chat still needs an explicit send. The existing attachment count, compression and size limits apply.
+- **DOCX** reflows the main story to the pane width. It handles headings, direct text emphasis, line breaks, list markers, simple table rows and common embedded raster images. Pictures follow their paragraph. Pagination, floating layout, style inheritance, merged cells, numbering, headers, footnotes and embedded objects are not reproduced. Unavailable or linked images get a placeholder.
+- **DOC** reads text in the main story of a Word 97–2003 compound file using its [piece table](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-doc/01d5d8c4-cf9c-4ef9-80fd-439e763cfe01). Tables and styles lose their layout. Older formats, RTF and HTML renamed to DOC, and password-protected files can fail. Save a separate DOCX or PDF copy in a trusted editor for a richer preview.
+
+## Runtime and limits
+
+No Office installation, additional executable, web service or CLI is needed. The desktop uses the existing 32 MiB local and 10 MiB remote file limits. Remote snapshots travel over the existing host connection. No preview service receives a copy. File polling preserves the view while the bytes match. Reloading changed bytes starts a new preview.
+
+Hayro runs in a fresh background process per page, receiving bytes via stdin and returning a bounded RGBA frame. The child does not open the desktop database. It has a 20 second deadline, with an output limit of 2400 pixels along the longer edge and a maximum scale of 3 pixels per PDF point. Zoom magnifies this raster. The viewer releases the old GPU image on a page change and the tab's images on close. Process separation contains renderer crashes but does not impose a hard memory quota. Embedded fonts give the best results. For unembedded Chinese text the worker tries common system fonts (YaHei or SimSun on Windows, PingFang or Heiti on macOS, Noto CJK or WenQuanYi on Linux). Substitutions, unusual encodings and complex transparency can affect fidelity.
+
+The Word reader uses bounded ZIP or compound-file streams and parses XML with DTDs disabled. It never extracts files to disk, executes macros or field instructions, or follows external relationships. DOCX limits include 8 MiB of body XML, 200,000 XML nodes per part, 32 image attempts, 8 MiB per image part and 16 million total decoded pixels. DOC body text is limited to 1,048,576 character positions. Malformed or over-limit documents can show an error instead of a partial preview.
+
+## Manual checks
+
+Use an isolated development database and synthetic files. Open a Chinese DOCX with a heading, emphasized text, a table and an embedded PNG. Check its layout after resizing the split. Open a multipage PDF with distinct pages. Go to page two, zoom, circle a known landmark, undo and discard. Check that the draft is unchanged. Repeat with a note and add to the message. Inspect the new image, page number and receiving chat, and compare the original bytes. Try a password-protected PDF, a truncated ZIP and a document over the size limit. Close the tabs and verify the worker exits.

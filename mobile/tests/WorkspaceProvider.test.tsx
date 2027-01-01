@@ -45,6 +45,7 @@ vi.mock("expo-sqlite/kv-store", () => ({
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => ({
     pairing: link.pairing,
+    isCurrent: (pairing: unknown) => pairing === link.pairing,
     catalog: { projects: [{ id: "project" }], monos: link.monos, sessions: link.sessions },
     selection: { projectIds: ["project"], monoIds: [] },
     command: link.command,
@@ -1001,6 +1002,44 @@ describe("starting mobile sessions", () => {
 
   const stopped = () => link.command.mock.calls.filter(([method]) => method === "session.cancel").map(([, params]) => params);
 
+  it("binds Stop to the displayed run, even when a correction changes how follow-ups work", async () => {
+    const cancelled = deferred<null>();
+    link.command.mockImplementation(async (method) => method === "session.cancel" ? cancelled.promise :
+      { messages: [], turns: [], busy: true, runId: "run-1", followUp: "steer" });
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], busy: true, runId: "run-1", followUp: "queue" }]);
+    expect(conversation.run).toEqual({ id: "run-1", followUp: "queue", stopping: false });
+    await frame([{ followUp: "steer" }]);
+    expect(conversation.run?.followUp).toBe("steer");
+    let pending!: Promise<void>;
+    await act(async () => { pending = workspace.stop("session", "run-1"); });
+    expect(conversation.run?.stopping).toBe(true);
+    await act(async () => { cancelled.resolve(null); await pending; });
+    // Command accepted, but the computer still has the original turn in flight.
+    expect(conversation.run?.stopping).toBe(true);
+    await frame([{ busy: true, runId: "run-2" }]);
+    expect(conversation.run).toEqual({ id: "run-2", stopping: false });
+    await expect(workspace.stop("session", "run-1")).rejects.toThrow();
+    expect(stopped()).toEqual([{ conversationId: "session", runId: "run-1" }]);
+    await frame([{ busy: false, runId: null, followUp: null }]);
+    expect(conversation.run).toBeUndefined();
+  });
+
+  it("releases a rejected Stop and never falls back to an unnamed cancel after switching chats", async () => {
+    link.command.mockRejectedValue(new Error("Stop refused"));
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], busy: true, runId: "run-1", followUp: "wait" }]);
+    await act(async () => { await expect(workspace.stop("session", "run-1")).rejects.toThrow("Stop refused"); });
+    expect(conversation.run?.stopping).toBe(false);
+    render("other");
+    await act(async () => {});
+    await expect(workspace.stop("session", "run-1")).rejects.toThrow();
+    await expect(workspace.stop("other", "")).rejects.toThrow();
+    expect(stopped()).toEqual([{ conversationId: "session", runId: "run-1" }]);
+  });
+
   it("stops the turn on screen, by the name its computer gave it", async () => {
     link.command.mockResolvedValue({ messages: [], turns: [], busy: false });
     render("session");
@@ -1130,6 +1169,24 @@ describe("starting mobile sessions", () => {
       ));
     });
 
+    it.each(["older peer", "forgotten command"])("ties a lost suggested reply to its prompt after %s", async (mode) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      lost();
+      if (mode === "older peer") link.request.mockRejectedValue(new Error("Unsupported mobile operation"));
+      else link.request.mockResolvedValue({ state: "unknown" });
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.sendMessage("session", "Private reply", [], "card-1")); });
+      expect(unsettled).toMatchObject([{ state: "checking", prompt: "card-1" }]);
+      expect(JSON.stringify(unsettled)).not.toContain("Private reply");
+      expect(link.command).toHaveBeenCalledExactlyOnceWith(
+        "conversation.send", { conversationId: "session", text: "Private reply" }, "request-id",
+      );
+      await wait(1000);
+      expect(outcome.state).toBe("failed");
+      expect(unsettled).toMatchObject([{ state: "unconfirmed", prompt: "card-1" }]);
+      act(() => dismissUnsettled("request-id"));
+    });
+
     it("says when the computer never got it, and leaves trying again to the user", async () => {
       lost();
       link.request.mockResolvedValue({ state: "unknown" });
@@ -1165,13 +1222,44 @@ describe("starting mobile sessions", () => {
       expect(unsettled).toEqual([]);
     });
 
+    it.each(["send", "start"])("cannot infer a safe retry after a lost %s and an unknown receipt", async (method) => {
+      lost();
+      link.request.mockResolvedValue({ state: "unknown" });
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => {
+        outcome = track(method === "send" ? workspace.sendMessage("session", "Private draft")
+          : workspace.startSession("session", "Private draft"));
+      });
+      await wait(1000);
+      expect(outcome.error).toMatch(/^Result unknown/);
+      expect(unsettled).toMatchObject([{ state: "unconfirmed", delivery: true }]);
+      expect(link.storage.get("natsu.mobile.receipts")).not.toContain("Private draft");
+      expect(link.command).toHaveBeenCalledOnce();
+      act(() => dismissUnsettled("request-id"));
+    });
+
+    it("does not read the replacement computer after the first one confirms a send", async () => {
+      lost();
+      link.request.mockResolvedValue({ state: "done", result: null });
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.sendMessage("session", "Hello")); });
+      link.pairing = { desktop: { fingerprint: "other", name: "Other" } };
+      await wait(1000);
+      expect(outcome.state).toBe("done");
+      expect(link.command).toHaveBeenCalledOnce();
+      await act(async () => {
+        await expect(workspace.sendMessage("session", "Late action")).rejects.toThrow();
+      });
+      expect(link.command).toHaveBeenCalledOnce();
+    });
+
     it("keeps what it still has to ask across a restart, without the message", async () => {
       lost();
       link.request.mockRejectedValue(new Error("connection lost"));
       await act(async () => { track(workspace.sendMessage("session", "a secret plan")); });
       const kept = link.storage.get("natsu.mobile.receipts")!;
       expect(JSON.parse(kept)).toEqual([
-        { id: "request-id", scope: "desktop\nsession", computer: "Tower", state: "checking" },
+        { id: "request-id", scope: "desktop\nsession", computer: "Tower", state: "checking", delivery: true },
       ]);
       // The app is gone, and with it everything but the storage.
       act(() => abandonReceipts("desktop"));
@@ -1185,7 +1273,7 @@ describe("starting mobile sessions", () => {
       await wait(1_000);
       expect(link.request).toHaveBeenCalledExactlyOnceWith(pairing, "command.status", { commandId: "request-id" });
       expect(link.command).not.toHaveBeenCalled();
-      expect(unsettled).toMatchObject([{ state: "notReceived" }]);
+      expect(unsettled).toMatchObject([{ state: "unconfirmed", delivery: true }]);
       act(() => dismissUnsettled("request-id"));
       expect(link.storage.get("natsu.mobile.receipts")).toBe("[]");
     });
