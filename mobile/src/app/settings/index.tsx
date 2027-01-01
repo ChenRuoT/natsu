@@ -81,8 +81,8 @@ export default function SettingsScreen() {
       reset: () => navigation.reset({ index: 0, routes: [{ name: "index" }] }),
     });
   };
-  // Both pages act on the project open under settings.
-  const params = project ? { projectId: project.id } : {};
+  // Preserve the route even if the project has become unavailable.
+  const params = projectId ? { projectId: project?.id ?? projectId } : {};
   const connection = useConnection();
   const selected = connection.selection;
   const disconnect = () =>
@@ -115,7 +115,7 @@ export default function SettingsScreen() {
           color={connection.connected ? colors.content : colors.muted}
         />
         <View style={styles.desktopText}>
-          <Text style={styles.desktopName} numberOfLines={1}>
+          <Text style={styles.desktopName}>
             {connection.pairing?.desktop.name}
           </Text>
           <Text style={styles.desktopStatus}>
@@ -162,6 +162,43 @@ export default function SettingsScreen() {
         />
       </View>
 
+      <SectionHeading style={styles.heading}>{t("app.settingsIndex.workspaceHeading")}</SectionHeading>
+      <View style={styles.card}>
+        <SettingsRow
+          icon="folder"
+          label={
+            MONOS_ENABLED
+              ? t("app.settingsIndex.projectsAndMonos")
+              : t("app.settingsIndex.projects")
+          }
+          value={String(
+            (selected?.projectIds.length ?? 0) +
+              (MONOS_ENABLED ? (selected?.monoIds.length ?? 0) : 0),
+          )}
+          onPress={() => router.push("/settings/workspace")}
+        />
+        <View style={styles.divider} />
+        <SettingsRow
+          icon="computer"
+          label={t("app.settingsIndex.reconnect")}
+          showChevron={false}
+          onPress={() => void connection.refresh()}
+        />
+        <View style={styles.divider} />
+        <SettingsRow
+          icon="computerOff"
+          label={t("app.settingsIndex.disconnectDesktop")}
+          showChevron={false}
+          destructive
+          onPress={disconnect}
+        />
+      </View>
+
+      {MONOS_ENABLED ? <Text style={styles.note}>{t("app.settingsIndex.visibleNote")}</Text> : null}
+      {connection.error ? (
+        <Text style={styles.error}>{connection.error}</Text>
+      ) : null}
+
       <SectionHeading style={styles.heading}>{t("app.settingsIndex.notificationsHeading")}</SectionHeading>
       <View style={styles.card}>
         {NOTIFICATION_CATEGORIES.map((category, index) => (
@@ -206,7 +243,10 @@ export default function SettingsScreen() {
             router.push({ pathname: "/settings/appearance", params })
           }
         />
-        <View style={styles.divider} />
+      </View>
+
+      <SectionHeading style={styles.heading}>{t("app.settingsIndex.newSessionsHeading")}</SectionHeading>
+      <View style={styles.card}>
         <SettingsRow
           icon="robot"
           label={t("app.settingsIndex.providersLabel")}
@@ -229,9 +269,11 @@ export default function SettingsScreen() {
           }
         />
       </View>
+      {connection.pairing ? <Text style={styles.note}>
+        {t("app.settingsIndex.defaultsScope", { computer: connection.pairing.desktop.name })}
+      </Text> : null}
 
-      <SectionHeading style={styles.heading}>{t("app.settingsIndex.newSessionsHeading")}</SectionHeading>
-      <View style={styles.card}>
+      <View style={[styles.card, styles.lastCard]}>
         <SettingsToggle
           icon="chat"
           label={t("app.settingsIndex.openAfterStartingLabel")}
@@ -259,44 +301,6 @@ export default function SettingsScreen() {
             {t("app.settingsIndex.monosOnlyNote")}
           </Text>
         </>
-      ) : null}
-
-      <SectionHeading style={styles.heading}>{t("app.settingsIndex.workspaceHeading")}</SectionHeading>
-      <View style={styles.card}>
-        <SettingsRow
-          icon="folder"
-          label={
-            MONOS_ENABLED
-              ? t("app.settingsIndex.projectsAndMonos")
-              : t("app.settingsIndex.projects")
-          }
-          value={String(
-            (selected?.projectIds.length ?? 0) +
-              (MONOS_ENABLED ? (selected?.monoIds.length ?? 0) : 0),
-          )}
-          onPress={() => router.push("/settings/workspace")}
-        />
-        <View style={styles.divider} />
-        <SettingsRow
-          icon="computer"
-          label={t("app.settingsIndex.reconnect")}
-          showChevron={false}
-          onPress={() => void connection.refresh()}
-        />
-      </View>
-
-      <View style={[styles.card, styles.lastCard]}>
-        <SettingsRow
-          icon="computerOff"
-          label={t("app.settingsIndex.disconnectDesktop")}
-          showChevron={false}
-          destructive
-          onPress={disconnect}
-        />
-      </View>
-
-      {connection.error ? (
-        <Text style={styles.error}>{connection.error}</Text>
       ) : null}
     </SettingsPage>
   );

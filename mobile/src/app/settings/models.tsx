@@ -33,7 +33,7 @@ export default function ModelsScreen() {
   const t = useT();
   const { projectId, harness } = useLocalSearchParams<{ projectId?: string; harness: Harness }>();
   const { projects } = useWorkspace();
-  const project = projectForRoute(projects, projectId) ?? projects[0];
+  const project = projectId ? projectForRoute(projects, projectId) : projects[0];
   const { catalog, error } = useModelCatalog(project?.id);
   const { defaults, setModel } = useDefaultModels();
   const [query, setQuery] = useState("");
@@ -156,6 +156,8 @@ export default function ModelsScreen() {
               ? t("app.settingsModels.noMatch")
               : t("app.settingsModels.noModels")}
           </Text>
+        ) : !project ? (
+          <Text style={styles.empty}>{t("app.settingsProviders.noProject")}</Text>
         ) : error ? (
           <Text style={styles.error}>{error}</Text>
         ) : (
