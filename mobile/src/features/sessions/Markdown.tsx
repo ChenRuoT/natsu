@@ -10,14 +10,16 @@ import {
   type ReactNode,
 } from "react";
 import * as Clipboard from "expo-clipboard";
-import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { FileTypeIcon } from "@/features/files/FileTypeIcon";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
+import { MessageLink } from "./MessageLink";
 import {
+  inlineText,
   parseMarkdownIncremental,
   splitWords,
   type IncrementalMarkdownState,
@@ -32,6 +34,7 @@ const MONO = Platform.select({ ios: "Menlo", default: "monospace" });
 
 /** Prose inside a fold: the agent talking while it works, one notch quieter. */
 const Muted = createContext(false);
+const LinkLabel = createContext(false);
 
 /**
  * Opens a file a transcript names, as the desktop's FileOpenContext does.
@@ -269,7 +272,7 @@ function Table({ rows, fade }: { rows: Inline[][][]; fade?: Fade }) {
 function Inlines({ nodes, fade }: { nodes: Inline[]; fade?: Fade }) {
   const styles = useStyles();
   const tone = use(Muted) ? 0.65 : 1;
-  const openFile = use(FileOpener);
+  const openFile = use(LinkLabel) ? null : use(FileOpener);
   return (
     <>
       {nodes.map((node, index) => (
@@ -314,7 +317,7 @@ function inline(
   fade: Fade | undefined,
   tone: number,
   styles: ReturnType<typeof useStyles>,
-  openFile: ((path: string) => void) | undefined,
+  openFile: ((path: string) => void) | undefined | null,
 ) {
   switch (node.type) {
     case "text":
@@ -324,10 +327,11 @@ function inline(
         node.text
       );
     case "code": {
-      const fileName = inlineFileName(node.text);
+      // A code sample containing a URL must not turn into a browser action.
+      const fileName = openFile === null || /^https?:/i.test(node.text.trim()) ? undefined : inlineFileName(node.text);
       if (!fileName) return <Text style={[styles.inlineCode, styles.inlineCodeTint]}>{node.text}</Text>;
       return (
-        <Text onPress={openFile ? () => openFile(node.text.trim()) : undefined}>
+        <MessageLink href={node.text.trim()} label={node.text} openFile={openFile ?? undefined}>
           {/* A zero-width space: iOS takes a paragraph's line height from its
               first character, and the icon's placeholder carries none. */}
           {"\u200B"}
@@ -337,7 +341,7 @@ function inline(
           {/* A word joiner: no line break between the icon and its name. */}
           {"\u2060"}
           <Text style={[styles.inlineCode, openFile && styles.fileRef]}>{node.text}</Text>
-        </Text>
+        </MessageLink>
       );
     }
     case "strong":
@@ -358,17 +362,16 @@ function inline(
           <Inlines nodes={node.children} fade={fade} />
         </Text>
       );
-    case "link":
+    case "link": {
+      const label = inlineText(node.children);
       return (
-        <Text
-          style={styles.link}
-          onPress={
-            /^https?:\/\//.test(node.href) ? () => void Linking.openURL(node.href) : undefined
-          }
-        >
-          <Inlines nodes={node.children} fade={fade} />
-        </Text>
+        <MessageLink href={node.href} label={label} style={styles.link} openFile={openFile ?? undefined}>
+          <LinkLabel value={true}>
+            <Inlines nodes={node.children} fade={fade} />
+          </LinkLabel>
+        </MessageLink>
       );
+    }
   }
 }
 
@@ -427,6 +430,7 @@ const useStyles = themedStyles((colors) => ({
   },
   link: {
     color: colors.accent,
+    textDecorationLine: "underline",
   },
   inlineCode: {
     fontFamily: MONO,
