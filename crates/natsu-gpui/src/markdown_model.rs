@@ -12,6 +12,7 @@ pub(crate) struct InlineStyle {
     pub file: Option<Arc<crate::file_editor::FileLink>>,
     pub task: Option<TaskMarker>,
     pub math: bool,
+    pub display_math: bool,
     pub search: Option<bool>,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -352,10 +353,21 @@ fn mend_stream(source: &str) -> String {
 fn mend_prose(source: &str) -> String {
     let mut text = source.to_owned();
     let mut stack: Vec<String> = Vec::new();
+    let (_, math) = math_spans(source, Options::ENABLE_TABLES);
+    let mut math = math.into_iter().peekable();
     let mut brackets = Vec::new();
     let mut code = None;
     let mut at = 0;
     while at < text.len() {
+        while math.peek().is_some_and(|(r, ..)| r.end <= at) {
+            math.next();
+        }
+        if let Some((r, ..)) = math.peek()
+            && r.start == at
+        {
+            at = r.end;
+            continue;
+        }
         let byte = text.as_bytes()[at];
         if byte == b'\\' {
             at += 1;
@@ -504,29 +516,98 @@ fn parse_with_breaks(text: &str, hard_breaks: bool) -> BlockTree {
     parse_at(text, 0, hard_breaks)
 }
 
-/// Pulldown can pair the opening dollars of two prices as one math
-/// span. Use the original byte offsets so we can inspect the next amount
-/// without changing source positions or the parsing of code and display math.
-fn currency_pair(source: &str, span: std::ops::Range<usize>) -> bool {
-    if !source[span.end..].starts_with(|c: char| c.is_ascii_digit()) {
-        return false;
+// Preserve byte offsets for streaming. Protect formulas before CommonMark
+// consumes their backslashes, pipes, emphasis and other TeX punctuation.
+type MathSpan = (Range<usize>, usize, bool);
+fn math_spans(source: &str, options: Options) -> (Cow<'_, str>, Vec<MathSpan>) {
+    if !source.contains('$') && !source.contains(r"\(") && !source.contains(r"\[") {
+        return (Cow::Borrowed(source), vec![]);
     }
-    let Some(body) = source[span]
-        .strip_prefix('$')
-        .and_then(|s| s.strip_suffix('$'))
-    else {
-        return false;
-    };
-    if !body.starts_with(|c: char| c.is_ascii_digit()) {
-        return false;
+    let mut protected = Parser::new_ext(source, options)
+        .into_offset_iter()
+        .filter_map(|(e, r)| {
+            matches!(
+                e,
+                Event::Code(_)
+                    | Event::Html(_)
+                    | Event::InlineHtml(_)
+                    | Event::Start(Tag::CodeBlock(_) | Tag::Link { .. } | Tag::Image { .. })
+            )
+            .then_some(r)
+        })
+        .peekable();
+    let mut spans = Vec::new();
+    let bytes = source.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        while protected.peek().is_some_and(|r| r.end <= i) {
+            protected.next();
+        }
+        let limit = protected.peek().map_or(bytes.len(), |r| r.start);
+        if i >= limit {
+            i = protected.next().unwrap().end;
+            continue;
+        }
+        let (close, display): (&[u8], _) = match &bytes[i..limit] {
+            [b'\\', b'(', ..] => (b"\\)", false),
+            [b'\\', b'[', ..] => (b"\\]", true),
+            [b'\\', b'\\' | b'$', ..] => {
+                i += 2;
+                continue;
+            }
+            [b'$', b'$', ..] => (b"$$", true),
+            [b'$', next, ..] if !next.is_ascii_whitespace() => (b"$", false),
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        let n = close.len();
+        let start = i + n;
+        let mut j = start;
+        while j < limit {
+            let rest = &bytes[j..limit];
+            if rest.starts_with(close)
+                || rest.starts_with(b"\n\n")
+                || rest.starts_with(b"\r\n\r\n")
+                || (bytes[i] == b'\\' && rest.starts_with(&bytes[i..start]))
+                || (!display && rest[0] == b'\n')
+            {
+                break;
+            }
+            j += if rest[0] == b'\\' && rest.len() > 1 && rest[1].is_ascii() {
+                2
+            } else {
+                1
+            };
+        }
+        let end = j + n;
+        if j > start
+            && end <= limit
+            && &bytes[j..end] == close
+            && !(close == b"$"
+                && (bytes[j - 1].is_ascii_whitespace()
+                    || bytes.get(end).is_some_and(u8::is_ascii_digit)
+                    || bytes.get(end) == Some(&b'$')))
+        {
+            spans.push((i..end, n, display));
+            i = end;
+        } else {
+            // Keep the opening backslash visible while streaming.
+            if bytes[i] == b'\\' {
+                spans.push((i..start, 0, false));
+            }
+            i = start;
+        }
     }
-    let rest = body.trim_start_matches(|c: char| c.is_ascii_digit() || matches!(c, ',' | '.'));
-    matches!(rest.trim(), "-" | "\u{2013}" | "\u{2014}" | "~" | "to")
-        || (rest.starts_with(char::is_whitespace)
-            && rest.ends_with('(')
-            && rest[..rest.len() - 1]
-                .chars()
-                .all(|c| c.is_alphabetic() || c.is_whitespace()))
+    if spans.is_empty() {
+        return (Cow::Borrowed(source), spans);
+    }
+    let mut masked = source.as_bytes().to_vec();
+    for (range, ..) in &spans {
+        masked[range.clone()].fill(0x1d);
+    }
+    (Cow::Owned(String::from_utf8(masked).unwrap()), spans)
 }
 
 const CODEX_CITATION_PREFIX: &str = ":codex-file-citation{";
@@ -846,13 +927,11 @@ fn push_text_with_citations(
 fn parse_at(text: &str, base: usize, hard_breaks: bool) -> BlockTree {
     let (masked, citations) = mask_codex_citations(text);
     let source = masked.as_ref();
-    let parser = Parser::new_ext(
-        source,
-        Options::ENABLE_TABLES
-            | Options::ENABLE_STRIKETHROUGH
-            | Options::ENABLE_TASKLISTS
-            | Options::ENABLE_MATH,
-    );
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let (markdown, math) = math_spans(source, options);
+    let mut math = math.into_iter().peekable();
+    let parser = Parser::new_ext(&markdown, options);
     let mut tree = BlockTree::default();
     let mut pending = Vec::new();
     let mut depth = 0usize;
@@ -866,13 +945,47 @@ fn parse_at(text: &str, base: usize, hard_breaks: bool) -> BlockTree {
             Event::End(_) => depth = depth.saturating_sub(1),
             _ => {}
         }
-        pending.push(match event {
+        let event = match event {
             Event::SoftBreak if hard_breaks => Event::HardBreak,
-            Event::InlineMath(_) if currency_pair(source, range.clone()) => {
-                Event::Text(source[range.clone()].into())
+            Event::Text(text) if text.contains('\x1d') && math.peek().is_some() => {
+                let mut cursor = 0;
+                while math.peek().is_some_and(|(r, ..)| r.end <= range.end) {
+                    let (r, n, display) = math.next().unwrap();
+                    if r.start < range.start {
+                        continue;
+                    }
+                    // Pulldown may normalize escapes before a marker.
+                    let Some(marker) = text[cursor..].find('\x1d') else {
+                        break;
+                    };
+                    let pos = cursor + marker;
+                    if !text.as_bytes()[pos..]
+                        .get(..r.len())
+                        .is_some_and(|bytes| bytes.iter().all(|b| *b == 0x1d))
+                    {
+                        break;
+                    }
+                    if pos > cursor {
+                        pending.push(Event::Text(text[cursor..pos].to_owned().into()));
+                    }
+                    let body = &source[r.start + n..r.end - n];
+                    pending.push(if n == 0 {
+                        Event::Text(body.into())
+                    } else if display {
+                        Event::DisplayMath(body.into())
+                    } else {
+                        Event::InlineMath(body.into())
+                    });
+                    cursor = pos + r.len();
+                }
+                if cursor < text.len() {
+                    pending.push(Event::Text(text[cursor..].to_owned().into()));
+                }
+                continue;
             }
             other => other,
-        });
+        };
+        pending.push(event);
         if depth == 0 {
             let mut events = std::mem::take(&mut pending).into_iter().peekable();
             tree.blocks.extend(
@@ -905,9 +1018,16 @@ fn blocks(
                         out.push(visual);
                         continue;
                     }
-                    out.push(Block::Paragraph {
-                        runs: inlines(events, TagEnd::Paragraph, citations),
-                    })
+                    // pulldown-cmark wraps even a standalone display formula in a paragraph.
+                    let starts_with_display = matches!(events.peek(), Some(Event::DisplayMath(_)));
+                    let mut runs = inlines(events, TagEnd::Paragraph, citations);
+                    if starts_with_display && runs.len() == 1 {
+                        out.push(Block::Math {
+                            tex: runs.remove(0).text,
+                        });
+                    } else {
+                        out.push(Block::Paragraph { runs });
+                    }
                 }
                 Tag::Heading { level, .. } => {
                     let number = match level {
@@ -1139,6 +1259,7 @@ fn append_run(
     mut style: InlineStyle,
     citations: &[CodexCitation],
 ) {
+    style.display_math = matches!(event, Event::DisplayMath(_));
     let text = match event {
         Event::Text(text) => {
             push_text_with_citations(out, text.as_ref(), &style, citations);
@@ -1154,7 +1275,7 @@ fn append_run(
             style.task = Some(TaskMarker { checked });
             "\u{200b}".into()
         }
-        Event::InlineMath(text) => {
+        Event::InlineMath(text) | Event::DisplayMath(text) => {
             style.math = true;
             text.into_string()
         }
@@ -1166,6 +1287,85 @@ fn append_run(
 #[cfg(test)]
 mod note_break_tests {
     use super::*;
+
+    #[test]
+    fn explicit_tex_only_and_protected_markdown() {
+        fn runs_of(text: &str) -> Vec<InlineRun> {
+            let tree = parse_full(text);
+            let Block::Paragraph { runs } = &tree.blocks[0].block else {
+                panic!("{text}: {tree:?}")
+            };
+            runs.clone()
+        }
+        for text in [
+            r"\mathcal L \vdash \forall x",
+            r"$20 and $30",
+            r"cost \$5 and \$6",
+            r"\$x\$",
+            r"\\(x\\)",
+            r"`$x$ \[y\]`",
+            r"[$x$](https://a/$y$)",
+            r"\(unfinished",
+            r"\[unfinished",
+            r"$$x$",
+            r"$x_1",
+        ] {
+            assert!(runs_of(text).iter().all(|r| !r.style.math), "{text}");
+        }
+        let text = r"甲 \(x_1\) and $y^2$ \mathcal L";
+        let runs = runs_of(text);
+        assert_eq!(
+            runs.iter()
+                .filter(|r| r.style.math)
+                .map(|r| r.text.as_str())
+                .collect::<Vec<_>>(),
+            ["x_1", "y^2"]
+        );
+        assert_eq!(
+            runs.iter().map(|r| r.text.as_str()).collect::<String>(),
+            r"甲 x_1 and y^2 \mathcal L"
+        );
+        assert!(
+            matches!(&parse_full("\\[\n\\frac{1}{2}\n\\]").blocks[0].block,Block::Math{tex} if tex.trim()==r"\frac{1}{2}")
+        );
+        assert!(
+            matches!(&parse_full("```\n$x$\n```").blocks[0].block,Block::CodeBlock{code,..} if code.trim()=="$x$")
+        );
+        for text in [r"\(x_1\)", r"\[x_1\]", r"$x_1$", r"$$x_1$$"] {
+            let mut parser = MarkdownParser::new();
+            for i in 1..text.len() {
+                parser.set_text(&text[..i]);
+                for block in parser.display_tree().blocks {
+                    assert!(
+                        matches!(&block.block,Block::Paragraph{runs} if runs.iter().all(|r|!r.style.math)),
+                        "{}",
+                        &text[..i]
+                    );
+                }
+            }
+            parser.set_text(text);
+            assert_eq!(parser.display_tree(), parse_full(text));
+        }
+    }
+
+    #[test]
+    fn display_math_survives_paragraph_and_inline_parsing() {
+        let tree = parse_full(r"$$\mathcal{L}$$");
+        assert!(matches!(&tree.blocks[0].block, Block::Math { tex } if tex == r"\mathcal{L}"));
+
+        let tree = parse_full("A $$x$$ B");
+        let Block::Paragraph { runs } = &tree.blocks[0].block else {
+            panic!("expected surrounding prose");
+        };
+        assert_eq!(
+            runs.iter().map(|r| r.text.as_str()).collect::<String>(),
+            "A x B"
+        );
+        assert!(runs[1].style.math);
+
+        let tree = parse_full("$x$");
+        assert!(matches!(&tree.blocks[0].block, Block::Paragraph { .. }));
+    }
 
     #[test]
     fn currency_pairs_preserve_dollars_alongside_math() {

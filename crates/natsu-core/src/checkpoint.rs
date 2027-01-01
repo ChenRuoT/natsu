@@ -881,34 +881,43 @@ impl Store {
         let mut repos = BTreeSet::new();
         for dir in review_dirs(dir)? {
             if let Some(review) = read_review(&dir)? {
-                repos.insert(review.repo);
+                if !review.repo.is_empty() {
+                    repos.insert(review.repo);
+                    continue;
+                }
             }
             let history = dir.join("turns");
             if history.exists() {
                 for entry in std::fs::read_dir(history).map_err(|e| e.to_string())? {
-                    let saved: SavedTurn = serde_json::from_slice(
+                    let saved: SavedTurnRepo = serde_json::from_slice(
                         &std::fs::read(entry.map_err(|e| e.to_string())?.path())
                             .map_err(|e| e.to_string())?,
                     )
                     .map_err(|e| e.to_string())?;
-                    repos.insert(saved.repo);
+                    if !saved.repo.is_empty() {
+                        repos.insert(saved.repo);
+                    }
                 }
             }
         }
         let prefix = format!("refs/natsu/checkpoints/{session_id}/");
         for repo in repos {
-            if !Path::new(&repo).is_dir() {
+            let repo_path = Path::new(&repo);
+            if repo.is_empty() || !repo_path.is_dir() {
                 continue;
             }
-            let refs = run_git(
-                Path::new(&repo),
-                &["for-each-ref", "--format=%(refname)", &prefix],
-            )?;
+            let refs = run_git(repo_path, &["for-each-ref", "--format=%(refname)", &prefix])?;
+            let mut stdin = Vec::new();
             for reference in String::from_utf8_lossy(&refs)
                 .lines()
                 .filter(|reference| reference.starts_with(&prefix))
             {
-                run_git(Path::new(&repo), &["update-ref", "-d", reference])?;
+                stdin.extend_from_slice(b"delete ");
+                stdin.extend_from_slice(reference.as_bytes());
+                stdin.extend_from_slice(b"\0\0");
+            }
+            if !stdin.is_empty() {
+                run_git_stdin(repo_path, &["update-ref", "-z", "--stdin"], &stdin)?;
             }
         }
         Ok(())
@@ -1027,6 +1036,11 @@ struct SavedTurn {
     cwd: String,
     repo: String,
     turn: RecordedTurn,
+}
+
+#[derive(Deserialize)]
+struct SavedTurnRepo {
+    repo: String,
 }
 
 #[derive(Clone, PartialEq, Eq)]

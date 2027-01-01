@@ -77,6 +77,7 @@ impl TranscriptView {
         let Some(draft) = &self.saved_draft else {
             return div().into_any_element();
         };
+        let edit_id = draft.id.clone();
         let (mut rise, mut opacity) = (0., 1.);
         if let Some((SAVED_DRAFT_START, born)) = self.prompt_rise
             && !cx.reduce_motion()
@@ -104,6 +105,18 @@ impl TranscriptView {
                     .pb(px(20.))
                     .flex()
                     .justify_end()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        draft_button("remove-message-draft", tr("Remove draft"))
+                            .w(px(28.))
+                            .flex_shrink_0()
+                            .justify_center()
+                            .child(icon("trash", 14.).text_color(gpui::rgb(0xf87171)))
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                cx.emit(ResponseRequest::Draft { send: false })
+                            })),
+                    )
                     .child(
                         div()
                             .relative()
@@ -170,15 +183,17 @@ impl TranscriptView {
                                             .gap_1()
                                             .child(
                                                 draft_button(
-                                                    "remove-message-draft",
-                                                    tr("Remove draft"),
+                                                    "edit-message-draft",
+                                                    tr("Edit draft"),
                                                 )
                                                 .px_2()
                                                 .text_color(content(0.55))
-                                                .child(icon("trash", 14.))
-                                                .child(tr("Remove"))
-                                                .on_click(cx.listener(|_, _, _, cx| {
-                                                    cx.emit(ResponseRequest::Draft { send: false })
+                                                .child(icon("pencil-edit", 14.))
+                                                .child(tr("Edit"))
+                                                .on_click(cx.listener(move |_, _, _, cx| {
+                                                    cx.emit(ResponseRequest::EditDraft {
+                                                        id: edit_id.clone(),
+                                                    })
                                                 })),
                                             )
                                             .child(

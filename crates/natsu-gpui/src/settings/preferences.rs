@@ -40,6 +40,8 @@ pub(crate) struct Preferences {
     // Appearance
     /// `system`, `en` or `zh-CN`; `system` follows the desktop app, then the OS.
     pub language: String,
+    #[serde(deserialize_with = "crate::window_title::deserialize_mode")]
+    pub window_title: String,
     pub theme: String,
     pub wayland_window_decorations: bool,
     pub workspace_theme: String,
@@ -180,6 +182,7 @@ impl Default for Preferences {
             terminal_placement: String::new(),
             terminal_shell: String::new(),
             language: "system".into(),
+            window_title: "project".into(),
             theme: "dark".into(),
             wayland_window_decorations: true,
             workspace_theme: "default".into(),

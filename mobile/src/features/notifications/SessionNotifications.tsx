@@ -6,6 +6,7 @@ import { Alert, AppState, Platform } from "react-native";
 
 import { useConnection } from "@/features/connection/ConnectionProvider";
 import { errorText } from "@/features/connection/linkErrors";
+import { shouldExplainNotificationPermission } from "@/features/connection/nativeLink";
 import { isViewing } from "@/features/sessions/activityStore";
 import {
   disabledForPush,
@@ -16,7 +17,7 @@ import {
 import type { SessionSummary } from "@/features/workspace/types";
 import { t as tNow, useLocale } from "@/i18n/i18n";
 
-import { isSettled, type NoticeData } from "./presented";
+import { expectedRequest, isSettled, type NoticeData } from "./presented";
 
 // Only for when the app is out of view; one landing as it comes back stays
 // in the list.
@@ -38,6 +39,26 @@ const RETRY_MS = [5_000, 15_000, 45_000];
 /** Where a computer's notification leads, once asked; null when nowhere any more. */
 type Target = Pick<NoticeData, "projectId" | "sessionId" | "monoId"> | null;
 const SESSION_CHANNEL = "sessions";
+// Switching computers remounts this component. Consume a launch response
+// once across that remount and let a later tap supersede a slow lookup.
+const handled = new WeakSet<Notifications.NotificationResponse>();
+let lastTap = 0;
+
+// Android can return denied + canAskAgain both before the first prompt and
+// after a refusal. In the latter case leave the decision to the Settings link.
+async function notificationPermission() {
+  const settings = await Notifications.getPermissionsAsync();
+  const declined = settings.status === "denied" && (
+    !settings.canAskAgain ||
+    (Platform.OS === "android" && await shouldExplainNotificationPermission())
+  );
+  const shouldRequest = settings.canAskAgain && !declined && (
+    Platform.OS === "ios"
+      ? settings.ios?.status === Notifications.IosAuthorizationStatus.NOT_DETERMINED
+      : settings.status !== "granted"
+  );
+  return { declined, shouldRequest };
+}
 
 /**
  * Notifications for the desktop's sessions. A desktop that can sends them
@@ -77,6 +98,7 @@ export function SessionNotifications() {
     command.current = connection.command;
   });
   const computer = connection.pairing?.desktop?.fingerprint;
+  const { pairings, switchTo, currentPairing, freshCatalog } = connection;
   // Whether the desktop holds this phone's token; until it does, the phone
   // goes on posting its own alerts.
   const registered = useRef(false);
@@ -84,6 +106,7 @@ export function SessionNotifications() {
   // Ask after pairing, only when alerts are enabled and the OS allows asking.
   useEffect(() => {
     if (!anyOn || !connection.pairing) return;
+    let cancelled = false;
     const prepare = async () => {
       // Android needs a channel before its permission prompt can appear.
       if (Platform.OS === "android") {
@@ -92,20 +115,15 @@ export function SessionNotifications() {
           importance: Notifications.AndroidImportance.DEFAULT,
         });
       }
-      const settings = await Notifications.getPermissionsAsync();
-      const shouldRequest =
-        Platform.OS === "ios"
-          ? settings.ios?.status ===
-            Notifications.IosAuthorizationStatus.NOT_DETERMINED
-          : settings.status !== "granted";
-      if (shouldRequest && settings.canAskAgain) {
-        await Notifications.requestPermissionsAsync();
-      }
-      setPermissionCheck((count) => count + 1);
+      const { shouldRequest } = await notificationPermission();
+      if (cancelled) return;
+      if (shouldRequest) await Notifications.requestPermissionsAsync();
+      if (!cancelled) setPermissionCheck((count) => count + 1);
     };
     void prepare().catch((reason) =>
       console.warn("Could not enable session notifications", reason),
     );
+    return () => { cancelled = true; };
   }, [anyOn, connection.pairing]);
 
   useEffect(() => {
@@ -213,29 +231,38 @@ export function SessionNotifications() {
   // checked on opening the app and as the list of sessions changes.
   const resolved = useRef(new Map<string, NonNullable<Target>>());
   useEffect(() => {
-    if (!connection.connected || AppState.currentState !== "active") return;
+    if (!connection.connected || !computer || AppState.currentState !== "active") return;
+    const pairing = currentPairing(computer);
+    if (!pairing) return;
+    let cancelled = false;
+    const valid = () => !cancelled && currentPairing(computer) === pairing;
     const sessions = connection.catalog.sessions;
     const clear = async () => {
       for (const { request } of await Notifications.getPresentedNotificationsAsync()) {
         const data = request.content.data as NoticeData | undefined;
         if (!data || data.monoId) continue;
         const from = data.node ?? data.computer;
-        if (from && from !== computer) continue;
+        if (!valid()) return;
+        if ((from && from !== computer) || (!from && Platform.OS === "android") ||
+            (data.node && data.computer && data.node !== data.computer)) continue;
         let sessionId = data.sessionId;
         if (data.ref) {
-          let target: Target | undefined = resolved.current.get(data.ref);
+          const key = JSON.stringify([computer, data.ref]);
+          let target: Target | undefined = resolved.current.get(key);
           if (!target) {
             try {
               target = await command.current<Target>("notification.resolve", { ref: data.ref });
             } catch {
               continue;
             }
-            if (target) resolved.current.set(data.ref, target);
+            if (!valid()) return;
+            if (target) resolved.current.set(key, target);
             else await Notifications.dismissNotificationAsync(request.identifier);
           }
           sessionId = target?.sessionId;
         }
-        const session = sessions.find(({ id }) => id === sessionId);
+        const session = sessions.find(({ id, projectId }) =>
+          id === sessionId && (!data.projectId || data.projectId === projectId));
         if (session && isSettled(data.category, session, isViewing(session.id)))
           await Notifications.dismissNotificationAsync(request.identifier);
       }
@@ -243,60 +270,80 @@ export function SessionNotifications() {
     void clear().catch((reason) =>
       console.warn("Could not clear old notifications", reason),
     );
-  }, [connection.connected, connection.catalog, computer, permissionCheck]);
+    return () => { cancelled = true; };
+  }, [connection.connected, connection.catalog, computer, currentPairing, permissionCheck]);
 
   // A tap opens the session or Mono, the app's last one too if it launched it.
   const response = Notifications.useLastNotificationResponse();
-  const { pairings, switchTo } = connection;
-  // Clearing it takes a moment, in which the pairings may change.
-  const handled = useRef<Notifications.NotificationResponse | null>(null);
   useEffect(() => {
     if (
+      connection.restoring ||
       response?.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER ||
-      handled.current === response
+      handled.has(response)
     )
       return;
-    handled.current = response;
+    handled.add(response);
+    const tap = ++lastTap;
     const data = response.notification.request.content.data as
       NoticeData | undefined;
-    void Notifications.clearLastNotificationResponseAsync();
+    void Notifications.clearLastNotificationResponseAsync().catch(() => {});
+    if (!data) return;
     const from = data?.node ?? data?.computer;
-    if (data && (data.ref || (from && from !== computer))) {
-      // Switching starts this component over, so the rest runs on its own.
-      const open = async () => {
-        if (from && from !== computer) {
-          if (!pairings.some(({ fingerprint }) => fingerprint === from))
-            throw new Error(tNow("workspace.sessionNotifications.notPaired"));
-          await switchTo(from);
-          router.replace("/");
-        }
-        const target = data.ref
-          ? await command.current<Target>("notification.resolve", { ref: data.ref })
-          : data;
-        if (!target || !openTarget(target))
+    const open = async () => {
+      if ((!from && Platform.OS === "android") ||
+          (data.node && data.computer && data.node !== data.computer))
+        throw new Error(tNow("workspace.sessionNotifications.noSource"));
+      const owner = from ?? computer;
+      if (!owner || !pairings.some(({ fingerprint }) => fingerprint === owner))
+        throw new Error(tNow("workspace.sessionNotifications.notPaired"));
+      if (owner !== computer) await switchTo(owner);
+      if (tap !== lastTap) return;
+      const pairing = currentPairing(owner);
+      if (!pairing) throw new Error(tNow("workspace.sessionNotifications.notPaired"));
+      const target = data.ref
+        ? await command.current<Target>("notification.resolve", { ref: data.ref }) : data;
+      if (!target) throw new Error(tNow("workspace.sessionNotifications.gone"));
+      // Local Android notices may have been sitting in the tray for days.
+      // Only a current owner response can identify a still-pending request.
+      const expected = expectedRequest(data.category);
+      if (Platform.OS === "android" && !data.ref) {
+        const catalog = await freshCatalog(pairing);
+        if (!catalog) throw new Error(tNow("workspace.sessionNotifications.unverified"));
+        if (target.sessionId) {
+          const item = catalog.sessions.find((s) => s.id === target.sessionId && s.projectId === target.projectId);
+          if (expected && !item) throw new Error(tNow("workspace.sessionNotifications.gone"));
+          if (expected && item?.waiting !== expected)
+            throw new Error(tNow("workspace.sessionNotifications.settled"));
+          if (!item && !catalog.projects.some((p) => p.id === target.projectId))
+            throw new Error(tNow("workspace.sessionNotifications.gone"));
+        } else if (!catalog.monos.some((m) => m.id === target.monoId)) {
           throw new Error(tNow("workspace.sessionNotifications.gone"));
-      };
-      void open().catch((reason) =>
-        Alert.alert(tNow("workspace.sessionNotifications.notOpened"), errorText(reason)),
-      );
-      return;
-    }
-    if (data) openTarget(data);
-  }, [response, computer, pairings, switchTo]);
+        }
+      }
+      if (tap !== lastTap || currentPairing(owner) !== pairing) return;
+      if (owner !== computer) router.replace("/");
+      if (!openTarget(target, owner, expected))
+        throw new Error(tNow("workspace.sessionNotifications.gone"));
+    };
+    void open().catch((reason) => {
+      if (tap === lastTap) Alert.alert(tNow("workspace.sessionNotifications.notOpened"), errorText(reason));
+    });
+  }, [response, computer, pairings, switchTo, currentPairing, freshCatalog, connection.restoring]);
 
   return null;
 }
 
 /** Opens a session or a Mono's chat; false when it names neither. */
-function openTarget({ monoId, projectId, sessionId }: NoticeData): boolean {
+function openTarget({ monoId, projectId, sessionId }: NoticeData, owner: string, expected?: string): boolean {
+  const scope = { owner, ...(expected ? { expected } : {}) };
   // A Mono's habit run names its session too: that opens as the sheet a
   // Mono's sessions do, in whichever project, picked for the phone or not.
   if (projectId && sessionId)
     router.push({
       pathname: monoId ? "/session" : "/project/[projectId]/session/[sessionId]",
-      params: { projectId, sessionId },
+      params: { projectId, sessionId, ...scope },
     });
-  else if (monoId) router.push({ pathname: "/mono/[monoId]", params: { monoId } });
+  else if (monoId) router.push({ pathname: "/mono/[monoId]", params: { monoId, ...scope } });
   else return false;
   return true;
 }
@@ -306,15 +353,23 @@ function openTarget({ monoId, projectId, sessionId }: NoticeData): boolean {
 export function useNotificationsBlocked() {
   const [blocked, setBlocked] = useState(false);
   useEffect(() => {
-    const check = () =>
-      void Notifications.getPermissionsAsync().then((settings) =>
-        setBlocked(settings.status === "denied" && !settings.canAskAgain),
-      );
+    let generation = 0;
+    const check = () => {
+      const current = ++generation;
+      void notificationPermission().then(async ({ declined }) => {
+        const channel = !declined && Platform.OS === "android"
+          ? await Notifications.getNotificationChannelAsync(SESSION_CHANNEL) : null;
+        if (generation === current) setBlocked(declined || (!!channel && channel.importance === Notifications.AndroidImportance.NONE));
+      }).catch((reason) => console.warn("Could not check notification permission", reason));
+    };
     check();
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") check();
     });
-    return () => subscription.remove();
+    return () => {
+      generation++;
+      subscription.remove();
+    };
   }, []);
   return blocked;
 }

@@ -1663,3 +1663,40 @@ fn shared_search_preserves_unicode_literals_tools_split_rows_and_exclusions() {
     let (hits, _) = reader.search_sessions("100%_literal", cancel).unwrap();
     assert_eq!(hits.len(), 2);
 }
+
+#[test]
+fn multiple_drafts_migrate_and_reopen_per_session() {
+    use crate::follow_up::Message;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("natsu.db");
+    let store = Store::open_natsu(&path).unwrap();
+    let (id, _) = saved(
+        &store,
+        json!([{"role":"user","id":"old","draft":true,"text":"Legacy"}]),
+    );
+    let other = store.create("codex", "/other").unwrap().id;
+    let mut state = store.follow_ups(id).unwrap();
+    state.push_draft(Message {
+        id: "new".into(),
+        text: "New".into(),
+        mode: Some("plan".into()),
+        ..Default::default()
+    });
+    state.revision += 1;
+    store.save_follow_ups(id, &state).unwrap();
+    assert!(store.follow_ups(other).unwrap().draft.is_none());
+    drop(store);
+    let store = Store::open_natsu(&path).unwrap();
+    let mut state = store.follow_ups(id).unwrap();
+    assert_eq!(
+        state.drafts().map(|m| m.text.as_str()).collect::<Vec<_>>(),
+        ["Legacy", "New"]
+    );
+    assert_eq!(
+        state.take_draft("new").unwrap().mode.as_deref(),
+        Some("plan")
+    );
+    state.revision += 1;
+    store.save_follow_ups(id, &state).unwrap();
+    assert_eq!(store.follow_ups(id).unwrap().draft.unwrap().id, "old");
+}

@@ -91,7 +91,7 @@ vi.mock("@/ui/ScenePager", () => ({
 vi.mock("@/ui/DitherLoading", () => ({ DitherLoading: () => null }));
 vi.mock("@/features/workspace/UnreadDot", () => ({
   UnreadDot: () => null,
-  useAnyUnreadMono: () => false,
+  useAnyUnread: () => false,
 }));
 vi.mock("@/ui/Icon", () => ({ Icon: () => null }));
 vi.mock("@/ui/LiquidView", async () => ({
@@ -186,6 +186,36 @@ describe("persistent session frame", () => {
       act(() => root.unmount());
       layout.OS = "ios";
       layout.onBelowLayout = undefined;
+    }
+  });
+
+  it("fits an Android notice below the fade and grows only the current route for a taller retry", () => {
+    layout.OS = "android";
+    let measure: ((height: number) => void) | undefined;
+    function Probe({ name }: { name: string }) {
+      const { top, notice } = useSessionLayout();
+      if (name === "chat") measure = notice?.setHeight;
+      return <output>{name}:{notice && notice.top + notice.fade}:{top}</output>;
+    }
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      act(() => root.render(
+        <SessionFrame nativeHeaderHeight={80}>
+          <SessionScreen><Probe name="chat" /></SessionScreen>
+          <Probe name="outside" />
+        </SessionFrame>,
+      ));
+      expect(container.textContent).toBe("chat:96:116outside::116");
+      act(() => measure!(36));
+      expect(container.textContent).toBe("chat:96:116outside::116");
+      act(() => measure!(67.5));
+      expect(container.textContent).toBe("chat:96:148outside::116");
+      act(() => measure!(0));
+      expect(container.textContent).toBe("chat:96:116outside::116");
+    } finally {
+      act(() => root.unmount());
+      layout.OS = "ios";
     }
   });
 

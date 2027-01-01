@@ -487,6 +487,7 @@ pub(super) fn project_turns(
                 || block["providerTurnId"].is_string()
                 || block["executionCwd"].is_string()
                 || block["checkpointTurnId"].is_string()
+                || block["nativeReplyId"].is_string()
                 || joined_turn.is_some()
             {
                 turns.insert(
@@ -499,6 +500,7 @@ pub(super) fn project_turns(
                         provider_turn_id: block["providerTurnId"].as_str().map(str::to_owned),
                         request_id: block["appRequestId"].as_str().map(str::to_owned),
                         checkpoint_turn_id: block["checkpointTurnId"].as_str().map(str::to_owned),
+                        reply_id: block["nativeReplyId"].as_str().map(str::to_owned),
                         provider: model["harness"].as_str().unwrap_or("").into(),
                         model: model["name"].as_str().unwrap_or("").into(),
                         model_id: model["id"].as_str().map(str::to_owned),
@@ -1290,6 +1292,9 @@ impl Store {
             if source.provider_turn_id.is_some() {
                 info.provider_turn_id = source.provider_turn_id;
             }
+            if source.reply_id.is_some() {
+                info.reply_id = source.reply_id;
+            }
             if source.joined_turn.is_some() {
                 info.joined_turn = source.joined_turn;
             }
@@ -1475,6 +1480,9 @@ impl Store {
             }
             if let Some(id) = &info.checkpoint_turn_id {
                 fields.push(("checkpointTurnId", json!(id)));
+            }
+            if let Some(id) = &info.reply_id {
+                fields.push(("nativeReplyId", json!(id)));
             }
             if let Some(label) = &info.account_label {
                 fields.push(("accountLabel", json!(label)));
@@ -2605,6 +2613,7 @@ impl Store {
             "orchestration",
             "inbox-ask",
             "automation",
+            "unread-reply",
         ]
         .map(|name| format!("{name}:{id}"));
         let delivered = format!("mono-delivered:{id}:");
@@ -3132,10 +3141,18 @@ impl Store {
             }
         };
         state.draft = None;
-        if let Some((at, block)) = blocks.iter().enumerate().find(|(_, b)| b["draft"] == true) {
+        state.older_drafts.clear();
+        let (mut start, mut rows) = (0, 0);
+        for (at, block) in blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| b["draft"] == true)
+        {
+            rows += blocks::project(&blocks[start..at])?.len();
+            start = at + 1;
             let mut draft = follow_up(block);
-            draft.at = blocks::project(&blocks[..at])?.len();
-            state.draft = Some(draft);
+            draft.at = rows;
+            state.push_draft(draft);
         }
         state.paused = status.as_deref() == Some("paused") || !state.messages.is_empty();
         Ok(state)
@@ -3204,23 +3221,27 @@ impl Store {
             return Err("This conversation changed in another window. Reopen it before saving; its data was preserved.".into());
         }
 
-        let old_draft = blocks.iter().find(|b| b["draft"] == true).cloned();
-        blocks.retain(|b| b["draft"] != true);
-        if let Some(draft) = &state.draft {
-            let mut value = old_draft
-                .filter(|v| v["id"].as_str() == Some(&draft.id))
-                .unwrap_or(json!({"id":draft.id,"role":"user","draft":true}));
-            update_follow_up(&mut value, draft);
-            let mut at = blocks.len();
-            let mut row = 0;
-            for (ix, block) in blocks.iter().enumerate() {
-                if row >= draft.at {
-                    at = ix;
-                    break;
-                }
-                row += blocks::project(std::slice::from_ref(block))?.len();
+        let mut old_drafts = HashMap::new();
+        blocks.retain(|b| {
+            if b["draft"] == true {
+                old_drafts.insert(b["id"].as_str().unwrap_or_default().to_owned(), b.clone());
+                false
+            } else {
+                true
             }
+        });
+        let (mut at, mut row) = (0, 0);
+        for draft in state.drafts() {
+            while at < blocks.len() && row < draft.at {
+                row += blocks::project(std::slice::from_ref(&blocks[at]))?.len();
+                at += 1;
+            }
+            let mut value = old_drafts
+                .remove(&draft.id)
+                .unwrap_or_else(|| json!({"id":draft.id,"role":"user","draft":true}));
+            update_follow_up(&mut value, draft);
             blocks.insert(at, value);
+            at += 1;
         }
         self.shared_store_blocks(id, &blocks)?;
         self.commit_chat_write(id, tx)?;

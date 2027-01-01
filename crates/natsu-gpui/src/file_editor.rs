@@ -213,12 +213,22 @@ fn parse_location(raw: &str) -> (String, Option<(usize, usize)>) {
     (normalize_tool_path(&path), location)
 }
 
+/// The last part of a path, as its tab is named.
+fn file_name(path: &str) -> String {
+    std::path::Path::new(path).file_name().map_or_else(
+        || path.to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 pub(crate) enum FileEvent {
     Dirty,
     Saved,
     SaveFailed,
     WordWrap(bool),
     AddToChat(String),
+    /// Annotate this image for the chat the file belongs to.
+    Annotate(crate::image_lightbox::ImageFile),
 }
 
 pub(crate) struct FileEditor {
@@ -233,6 +243,9 @@ pub(crate) struct FileEditor {
     /// The Tree-sitter parser and last tree, reused by each incremental pass.
     syntax: Arc<std::sync::Mutex<Option<crate::editor_syntax::Session>>>,
     focus: FocusHandle,
+    word_wrap_focus: FocusHandle,
+    preview_tab_focus: FocusHandle,
+    source_tab_focus: FocusHandle,
     pub input: Entity<Input>,
     selection: selection::Selection,
     search: Entity<Input>,
@@ -281,6 +294,25 @@ impl Focusable for FileEditor {
     }
 }
 impl FileEditor {
+    pub(crate) fn has_focusable_header_controls(&self) -> bool {
+        self.document.is_some() && (!self.preview || self.is_markdown() || self.is_svg())
+    }
+    pub(crate) fn header_controls_focused(&self, window: &Window, cx: &App) -> bool {
+        self.word_wrap_focus.contains_focused(window, cx)
+            || self.preview_tab_focus.contains_focused(window, cx)
+            || self.source_tab_focus.contains_focused(window, cx)
+    }
+    pub(crate) fn focus_header_controls(&self, window: &mut Window, cx: &mut App) -> bool {
+        if !self.has_focusable_header_controls() {
+            return false;
+        }
+        if !self.preview {
+            window.focus(&self.word_wrap_focus, cx);
+        } else {
+            window.focus(&self.preview_tab_focus, cx);
+        }
+        true
+    }
     #[cfg(test)]
     pub(crate) fn test_git_source(&self) -> (&str, Option<&str>) {
         (&self.cwd, self.git_original.as_deref())
@@ -400,6 +432,9 @@ impl FileEditor {
             analysis: None,
             syntax: Default::default(),
             focus: cx.focus_handle(),
+            word_wrap_focus: cx.focus_handle().tab_stop(true),
+            preview_tab_focus: cx.focus_handle().tab_stop(true),
+            source_tab_focus: cx.focus_handle().tab_stop(true),
             input,
             selection: selection::Selection::default(),
             search,
@@ -508,17 +543,30 @@ impl FileEditor {
         self.loading = true;
         let path = PathBuf::from(&self.path);
         let previous = self.disk_stamp;
-        let work = cx
-            .background_executor()
-            .spawn(async move { read_if_changed(&path, previous, force) });
+        let snapshot = self.media.as_ref().and_then(|m| m.read(cx).snapshot());
+        let work = cx.background_executor().spawn(async move {
+            let (stamp, result) = read_if_changed(&path, previous, force)?;
+            // A periodic content check must not reset scroll, zoom or page.
+            // Compare large snapshots on the worker along with the file read.
+            let unchanged = !force
+                && matches!(&result, Ok(Document::Preview { bytes, .. })
+                if snapshot.as_deref() == Some(bytes));
+            Some((stamp, result, unchanged))
+        });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 this.loading = false;
-                let Some((stamp, result)) = result else {
+                let Some((stamp, result, unchanged)) = result else {
                     return;
                 };
                 this.disk_stamp = if result.is_ok() { stamp } else { None };
+                if unchanged {
+                    if this.error.take().is_some() {
+                        cx.notify();
+                    }
+                    return;
+                }
                 if this.visible {
                     this.refresh_git(cx);
                 }
@@ -603,6 +651,10 @@ impl FileEditor {
                                 cx,
                             )
                         }));
+                        this.media_events = this
+                            .media
+                            .as_ref()
+                            .map(|media| cx.subscribe(media, Self::media_event));
                         this.image = Some(image);
                         this.dirty = false;
                         this.disk_changed = false;
@@ -610,6 +662,25 @@ impl FileEditor {
                         this.document = None;
                         this.unsupported = None;
                         this.error = None;
+                    }
+                    Ok(Document::Preview { format, bytes }) => {
+                        if this.dirty && !force {
+                            this.disk_changed = true;
+                            cx.notify();
+                            return;
+                        }
+                        let media = cx.new(|cx| {
+                            media::MediaPreview::document(this.path.clone(), format, bytes, cx)
+                        });
+                        this.media_events = Some(cx.subscribe(&media, Self::media_event));
+                        this.media = Some(media);
+                        this.image = None;
+                        this.document = None;
+                        this.unsupported = None;
+                        this.error = None;
+                        this.dirty = false;
+                        this.disk_changed = false;
+                        cx.emit(FileEvent::Dirty);
                     }
                     Ok(Document::Video {
                         size,
@@ -638,10 +709,7 @@ impl FileEditor {
                         }
                         if let Some(media) = &this.media {
                             media.update(cx, |m, _| m.set_visible(this.visible));
-                            this.media_events =
-                                Some(cx.subscribe(media, |this, _, _: &media::MediaEvent, cx| {
-                                    this.load(true, cx)
-                                }));
+                            this.media_events = Some(cx.subscribe(media, Self::media_event));
                         }
                         this.document = None;
                         this.image = None;
@@ -953,6 +1021,17 @@ impl FileEditor {
         })
         .detach();
     }
+    fn media_event(
+        &mut self,
+        _: Entity<media::MediaPreview>,
+        event: &media::MediaEvent,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            media::MediaEvent::Retry => self.load(true, cx),
+            media::MediaEvent::Annotate(file) => cx.emit(FileEvent::Annotate(file.clone())),
+        }
+    }
     fn is_svg(&self) -> bool {
         PathBuf::from(&self.path)
             .extension()
@@ -1185,8 +1264,23 @@ impl gpui::Render for FileEditor {
                 .size_full()
                 .p_4()
                 .flex()
+                .relative()
                 .items_center()
                 .justify_center()
+                .when_some(self.svg_preview.clone(), |d, image| {
+                    d.child(
+                        crate::image_lightbox::annotate_button().on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                cx.emit(FileEvent::Annotate(crate::image_lightbox::ImageFile {
+                                    image: image.clone(),
+                                    name: file_name(&this.path).into(),
+                                    photo: false,
+                                    pdf_page: None,
+                                }))
+                            },
+                        )),
+                    )
+                })
                 .child(
                     img(image)
                         .size_full()

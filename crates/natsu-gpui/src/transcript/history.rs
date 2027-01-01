@@ -81,6 +81,7 @@ impl TranscriptView {
         self.window_before = before;
         self.history_pager = pager;
         self.history_failed = false;
+        self.bump_history_epoch();
     }
     /// Only unread turns belong above history_rows(), which can already
     /// include older pages fetched by scrolling.
@@ -222,6 +223,7 @@ impl TranscriptView {
         cx: &mut Context<Self>,
     ) {
         self.history_before = page.before;
+        self.bump_history_epoch();
         let k = page.rows.len();
         if k == 0 {
             return;
@@ -378,6 +380,7 @@ impl TranscriptView {
 
     pub(crate) fn replace_history(&mut self, rows: Vec<Row>, cx: &mut Context<Self>) {
         self.text_revision = self.text_revision.wrapping_add(1);
+        self.bump_history_epoch();
         let len = rows.len();
         self.drop_older_history();
         self.selection.clear();
@@ -454,6 +457,7 @@ impl TranscriptView {
         let offset = self.list.logical_scroll_top();
         let base = self.base;
         self.drop_older_history();
+        self.bump_history_epoch();
         self.selection.clear();
         self.history_position = Some(HistoryPosition {
             key: self
@@ -517,6 +521,7 @@ impl TranscriptView {
     ) {
         let position = self.history_position.take();
         self.drop_older_history();
+        self.bump_history_epoch();
         // Reopening also handles a source that became empty in another window.
         self.source = Vec::new();
         self.source_bytes = 0;

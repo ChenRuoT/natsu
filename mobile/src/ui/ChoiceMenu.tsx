@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type RefObject, type ReactNode } from "react";
 import {
   Modal,
   Pressable,
@@ -32,6 +32,7 @@ export type MenuAction = {
  */
 export function ChoiceMenu({
   label,
+  triggerRef,
   title = label,
   children,
   actions,
@@ -39,6 +40,7 @@ export function ChoiceMenu({
   disabled,
   style,
 }: {
+  triggerRef?: RefObject<View | null>;
   /** The button's accessibility label, and the sheet's title unless given one. */
   label: string;
   title?: string;
@@ -56,6 +58,7 @@ export function ChoiceMenu({
   return (
     <>
       <Pressable
+        ref={triggerRef}
         accessibilityRole="button"
         accessibilityLabel={label}
         disabled={disabled}

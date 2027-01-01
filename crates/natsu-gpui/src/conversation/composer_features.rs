@@ -117,10 +117,23 @@ impl Conversation {
         match id {
             "draft" => {
                 self.follow_ups.draft_selected = !self.follow_ups.draft_selected;
-                self.settings.plan = false;
-                self.settings.operator = false;
-                self.settings.orchestrator = false;
-                self.swarm_selected = false;
+                // Draft wraps the selected mode. Keep the inline command so
+                // restoring or toggling Draft off preserves the original mode.
+                let selected = self.follow_ups.draft_selected;
+                self.input.update(cx, |input, cx| {
+                    let raw = input.content.to_string();
+                    let body = natsu_core::composer::consume_command(&raw, "draft").unwrap_or(&raw);
+                    input.set_text(
+                        if selected {
+                            format!("/draft {body}")
+                        } else {
+                            body.to_owned()
+                        },
+                        cx,
+                    );
+                });
+                cx.notify();
+                return;
             }
             "plan" => {
                 self.settings.plan = !self.settings.plan;
@@ -311,7 +324,7 @@ impl Conversation {
         cx.notify();
         true
     }
-    pub(super) fn add_attachments(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+    pub(crate) fn add_attachments(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         for path in paths {
             if !self.attachments.contains(&path) && !self.pending_attachments.contains(&path) {
                 self.pending_attachments.push(path);
@@ -378,6 +391,63 @@ impl Conversation {
         }
         let pending = std::mem::take(&mut self.pending_attachments);
         self.add_attachments(pending, cx);
+        cx.notify();
+    }
+    /// Directory where exported annotated PNGs for this conversation are stored.
+    pub(crate) fn annotation_output_dir(&self) -> PathBuf {
+        locked(&self.store)
+            .ok()
+            .and_then(|s| s.thread_attachments_dir(self.summary.id).ok().flatten())
+            .unwrap_or_else(|| std::env::temp_dir().join("natsu-attachments"))
+    }
+    pub(crate) fn attachments(&self) -> &[PathBuf] {
+        &self.attachments
+    }
+    /// Applies a flattened annotated PNG emitted by `ImageLightbox`, replacing
+    /// the originating pending attachment when present or adding a new one, and
+    /// appending any formatted region notes to the composer draft.
+    pub(crate) fn apply_annotated_image(
+        &mut self,
+        path: PathBuf,
+        replace: Option<PathBuf>,
+        notes: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.input.update(cx, |input, cx| {
+            let mut tracked = std::mem::take(&mut input.annotation_notes);
+            let mut draft = input.content.to_string();
+            tracked.append(
+                &mut draft,
+                &path,
+                replace.as_deref(),
+                notes.as_deref().unwrap_or_default(),
+            );
+            if draft != input.content.as_ref() {
+                input.set_text(draft, cx);
+            }
+            input.annotation_notes = tracked;
+        });
+        // The lightbox checked the result against the attachment limits.
+        if let Some(old_path) = replace
+            && let Some(pos) = self.attachments.iter().position(|p| p == &old_path)
+        {
+            self.attachments[pos] = path;
+            self.attachment_photos.remove(&old_path);
+            self.attachment_error = None;
+        } else {
+            self.add_attachments(vec![path], cx);
+        }
+        cx.notify();
+    }
+    fn remove_attachment(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let path = self.attachments.remove(ix);
+        self.input.update(cx, |input, cx| {
+            let mut tracked = std::mem::take(&mut input.annotation_notes);
+            if let Some(next) = tracked.remove(&input.content, &path) {
+                input.set_text(next, cx);
+            }
+            input.annotation_notes = tracked;
+        });
         cx.notify();
     }
     /// The composer's top strip: what a running swarm would refuse of this
@@ -513,14 +583,15 @@ impl Conversation {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             if ix < this.attachments.len() {
-                                this.attachments.remove(ix);
-                                cx.notify();
+                                this.remove_attachment(ix, cx);
                             }
                         }));
                     if image {
                         let preview = crate::image_lightbox::Open {
                             source: crate::image_lightbox::Source::Path(path.clone()),
                             alt: label.clone().into(),
+                            origin: crate::image_lightbox::Origin::Composer(path.clone()),
+                            target: Some(cx.entity()),
                         };
                         return div()
                             .id(("attachment", ix))
