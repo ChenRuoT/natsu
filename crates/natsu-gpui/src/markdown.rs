@@ -1,7 +1,7 @@
 //! GPUI port of AgentMarkdown.tsx and its .agent-markdown CSS.
 use natsu_core::i18n::tr;
 mod cache;
-mod math;
+pub(crate) mod math;
 pub(crate) mod mermaid;
 mod search;
 use crate::markdown_model::{Block, InlineRun, TableAlign};
@@ -221,6 +221,18 @@ pub(crate) enum Part {
         id: String,
         caption: String,
     },
+}
+impl Part {
+    pub(crate) fn has_math(&self) -> bool {
+        match self {
+            Self::Math(_) => true,
+            Self::Text { runs, .. } => runs.iter().any(|run| run.style.math),
+            Self::Table { cells, .. } => cells
+                .iter()
+                .any(|row| row.iter().any(|cell| cell.iter().any(|run| run.style.math))),
+            _ => false,
+        }
+    }
 }
 #[derive(Clone, PartialEq)]
 pub(crate) struct MarkdownRow {

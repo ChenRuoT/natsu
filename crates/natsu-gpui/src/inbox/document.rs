@@ -144,6 +144,7 @@ fn attachment(
 /// page's content mask. This keeps the original flowing document and one scroll.
 struct Measurements {
     diagram_generation: u64,
+    math_generation: u64,
     width: Pixels,
     text: TextStyle,
     rem: Pixels,
@@ -315,6 +316,7 @@ impl InboxDocument {
             .map_or(0, |layout| layout.bottoms.len());
         let images = self.image_states(count, window, cx);
         let diagram_generation = markdown::mermaid::generation(cx);
+        let math_generation = markdown::math::generation(cx);
         let text = window.text_style();
         if self.layout.as_ref().is_none_or(|layout| {
             layout.width != width
@@ -326,6 +328,7 @@ impl InboxDocument {
         }) {
             self.layout = Some(Measurements {
                 diagram_generation,
+                math_generation,
                 width,
                 text,
                 rem: window.rem_size(),
@@ -333,6 +336,40 @@ impl InboxDocument {
                 images,
                 bottoms: vec![],
             });
+        } else if self
+            .layout
+            .as_ref()
+            .is_some_and(|layout| layout.math_generation != math_generation)
+        {
+            let mut bottoms = {
+                let layout = self.layout.as_mut().unwrap();
+                layout.math_generation = math_generation;
+                std::mem::take(&mut layout.bottoms)
+            };
+            let mut delta = px(0.);
+            let mut prev_old_bottom = px(0.);
+            for (ix, bottom) in bottoms.iter_mut().enumerate() {
+                let old_bottom = *bottom;
+                let old_height = old_bottom - prev_old_bottom;
+                prev_old_bottom = old_bottom;
+                if matches!(&self.rows[ix], Row::Markdown(md, _) if md.part.has_math()) {
+                    let measured = self
+                        .row(ix, width, window, cx)
+                        .layout_as_root(
+                            size(AvailableSpace::Definite(width), AvailableSpace::MinContent),
+                            window,
+                            cx,
+                        )
+                        .height;
+                    #[cfg(test)]
+                    {
+                        self.measured += 1;
+                    }
+                    delta += measured - old_height;
+                }
+                *bottom = old_bottom + delta;
+            }
+            self.layout.as_mut().unwrap().bottoms = bottoms;
         }
         loop {
             let layout = self.layout.as_ref().unwrap();
@@ -889,5 +926,54 @@ mod tests {
             visual.opened_url().as_deref(),
             Some("HTTPS://example.com/non-allowlisted.png")
         );
+    }
+
+    #[gpui::test]
+    fn math_completion_remeasures_only_math_rows_and_matches_eager_height(cx: &mut TestAppContext) {
+        let window = fixture(
+            "Plain paragraph.\n\nInline $\\frac{x^2+1}{y}$ here.\n\n$$\\sum_{i=1}^n \\frac{1}{i^2}$$"
+                .into(),
+            None,
+            cx,
+        );
+        draw(window, cx);
+        let (rows, measured, gen_count, ready) = window
+            .update(cx, |view, _, cx| {
+                let doc = view.document.read(cx);
+                let layout = doc.layout.as_ref().unwrap();
+                assert_eq!(layout.math_generation, markdown::math::generation(cx));
+                assert!(layout.math_generation > 0);
+                (
+                    doc.rows.len(),
+                    doc.measured,
+                    layout.math_generation as usize,
+                    *layout.bottoms.last().unwrap(),
+                )
+            })
+            .unwrap();
+        assert_eq!(rows, 3);
+        // 3 initial measurements + 2 math rows remeasured per generation update
+        // (the plain paragraph row is never remeasured).
+        assert!(
+            measured <= rows + 2 * gen_count,
+            "plain row must not be remeasured: measured={measured}, gen_count={gen_count}"
+        );
+        assert!(
+            measured >= rows + 2,
+            "both math rows must be remeasured at least once: measured={measured}"
+        );
+        window
+            .update(cx, |view, _, cx| {
+                view.eager = true;
+                cx.notify();
+            })
+            .unwrap();
+        draw(window, cx);
+        window
+            .update(cx, |view, _, cx| {
+                let layout = view.document.read(cx).layout.as_ref().unwrap();
+                assert_eq!(*layout.bottoms.last().unwrap(), ready);
+            })
+            .unwrap();
     }
 }

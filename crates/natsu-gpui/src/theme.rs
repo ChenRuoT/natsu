@@ -249,6 +249,16 @@ pub(crate) fn content(alpha: f32) -> Hsla {
     color
 }
 
+/// The target theme's content ink, without mid-tween interpolation.
+pub(crate) fn target_content(alpha: f32) -> Hsla {
+    let mut color: Hsla = TARGET
+        .with(|t| t.borrow().as_ref().map(|t| t.ink))
+        .or_else(|| TOKENS.with(|t| t.borrow().as_ref().map(|t| t.ink)))
+        .unwrap_or_else(|| rgb(TEXT).into());
+    color.a = alpha;
+    color
+}
+
 /// `[data-composer-box]::before` uses content ink at 3% over its backdrop.
 /// Light mode instead gives the box the solid `background-base` surface.
 pub(crate) fn composer_fill() -> Hsla {
