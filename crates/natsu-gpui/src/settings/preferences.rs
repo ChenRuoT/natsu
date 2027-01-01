@@ -122,6 +122,7 @@ pub(crate) struct Preferences {
     pub rail_monos_pinned: bool,
     pub mono_menu_bar_icon: bool,
     // Archive
+    pub transcript_export: natsu_core::transcript_export::ExportOptions,
     pub show_archived: bool,
     // Keybindings: a changed shortcut, or `None` for a disabled one.
     pub keybindings: HashMap<String, Option<String>>,
@@ -228,6 +229,7 @@ impl Default for Preferences {
             monos: true,
             rail_monos_pinned: false,
             mono_menu_bar_icon: true,
+            transcript_export: Default::default(),
             show_archived: false,
             keybindings: HashMap::new(),
             worktree_hook_trust: HashMap::new(),
