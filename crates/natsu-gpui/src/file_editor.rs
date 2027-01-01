@@ -1,6 +1,7 @@
 //! Native FileEditor/FilePane previews. Disk work and syntax parsing stay off
 //! the UI thread; drafts, selections and scrolling belong to each live tab.
 use crate::{
+    diff_view::{DiffFile, DiffView},
     git_status::{GitChanged, ProjectGit},
     input::{self, Input},
     right_panel::{icon_action, stroke},
@@ -287,6 +288,7 @@ pub(crate) struct FileEditor {
     svg_render: Option<Task<()>>,
     unsupported: Option<String>,
     error: Option<String>,
+    disk_diff: Option<Entity<DiffView>>,
     disk_changed: bool,
     disk_change_dismissed: bool,
     disk_change_token: Option<u64>,
@@ -477,6 +479,7 @@ impl FileEditor {
             svg_render: None,
             unsupported: None,
             error: None,
+            disk_diff: None,
             disk_changed: false,
             disk_change_dismissed: false,
             disk_change_token: None,
@@ -558,12 +561,14 @@ impl FileEditor {
         let changed = !self.disk_changed || self.disk_change_token != Some(token);
         self.disk_changed = true;
         if changed {
+            self.disk_diff = None;
             self.disk_change_dismissed = false;
             self.disk_change_token = Some(token);
             cx.notify();
         }
     }
     fn clear_disk_change(&mut self) {
+        self.disk_diff = None;
         self.disk_changed = false;
         self.disk_change_dismissed = false;
         self.disk_change_token = None;
@@ -610,6 +615,10 @@ impl FileEditor {
                                 .as_ref()
                                 .is_some_and(|old| old.disk == doc.disk)
                         {
+                            if this.disk_changed {
+                                this.clear_disk_change();
+                                cx.notify();
+                            }
                             return;
                         }
                         if this.dirty && !force {
@@ -762,6 +771,7 @@ impl FileEditor {
                         cx.emit(FileEvent::Dirty);
                     }
                     Err(error) => {
+                        this.disk_diff = None;
                         this.error = Some(error);
                     }
                 }
@@ -771,6 +781,7 @@ impl FileEditor {
         .detach();
     }
     fn edited(&mut self, cx: &mut Context<Self>) {
+        self.disk_diff = None;
         self.selection.dismiss();
         let Some(doc) = &self.document else { return };
         let dirty = self.input.read(cx).content.as_ref() != doc.text;
@@ -1244,7 +1255,63 @@ impl FileEditor {
             cx.propagate();
         }
     }
+    fn toggle_disk_diff(&mut self, cx: &mut Context<Self>) {
+        if self.disk_diff.take().is_some() {
+            cx.notify();
+            return;
+        }
+        let view = cx.new(DiffView::preview);
+        self.disk_diff = Some(view.clone());
+        cx.notify();
+        let draft = self.input.read(cx).content.clone();
+        let path = self.path.clone();
+        let work = cx.background_executor().spawn(async move {
+            match document::read_document(std::path::Path::new(&path)) {
+                Ok(Document::Text(doc)) => Some(natsu_core::diff::build_unified_file(
+                    &doc.text,
+                    &draft,
+                    natsu_core::diff::CONTEXT_DEFAULT,
+                )),
+                _ => None,
+            }
+        });
+        // A late read can only populate its own snapshot, never a reopened preview.
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.disk_diff.as_ref() != Some(&view) {
+                    return;
+                }
+                let empty_message = result
+                    .is_none()
+                    .then(|| tr("Disk text unavailable").to_string());
+                let diff = result.unwrap_or_default();
+                let file = DiffFile {
+                    id: "disk-preview".into(),
+                    path: this.path.clone(),
+                    label: tr("− Disk  /  + Unsaved edits").to_string(),
+                    binary: false,
+                    too_large: false,
+                    empty_message,
+                    additions: diff.additions,
+                    deletions: diff.deletions,
+                    blocks: Arc::new(diff.blocks),
+                    can_stage: false,
+                    can_discard: false,
+                    can_stage_hunk: false,
+                };
+                view.update(cx, |view, cx| view.set_files(vec![file], cx));
+            });
+        })
+        .detach();
+    }
+
     fn disk_change_banner(&self, cx: &mut Context<Self>) -> AnyElement {
+        let compare = if self.disk_diff.is_some() {
+            tr("Close diff")
+        } else {
+            tr("View diff")
+        };
         div()
             .id("disk-change-banner")
             .debug_selector(|| "disk-change-banner".into())
@@ -1272,6 +1339,24 @@ impl FileEditor {
                     .flex()
                     .items_center()
                     .gap_1p5()
+                    .child(
+                        div()
+                            .id("disk-change-compare")
+                            .debug_selector(|| "disk-change-compare".into())
+                            .role(Role::Button)
+                            .aria_label(compare)
+                            .cursor_pointer()
+                            .h(px(22.))
+                            .px_2()
+                            .flex()
+                            .items_center()
+                            .rounded_md()
+                            .text_size(px(11.))
+                            .text_color(content(0.65))
+                            .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
+                            .child(compare)
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_disk_diff(cx))),
+                    )
                     .child(
                         div()
                             .id("disk-change-reload")
@@ -1308,6 +1393,7 @@ impl FileEditor {
                             .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
                             .child(tr("Keep"))
                             .on_click(cx.listener(|this, _, _, cx| {
+                                this.disk_diff = None;
                                 this.disk_change_dismissed = true;
                                 cx.notify();
                             })),
@@ -1592,6 +1678,18 @@ impl gpui::Render for FileEditor {
             })
             .when(self.disk_changed && !self.disk_change_dismissed, |d| {
                 d.child(self.disk_change_banner(cx))
+            })
+            .when_some(self.disk_diff.clone(), |d, view| {
+                d.child(
+                    div()
+                        .id("disk-diff")
+                        .debug_selector(|| "disk-diff".into())
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(view),
+                )
             })
             .child(div().flex_1().min_h_0().min_w_0().child(body))
             .when(ready && !self.preview, |d| d.child(self.status_footer(cx)))
@@ -1974,6 +2072,26 @@ mod tests {
         assert!(cx.debug_bounds("disk-change-banner").is_some());
         assert!(cx.debug_bounds("disk-change-reload").is_some());
         assert!(cx.debug_bounds("disk-change-dismiss").is_some());
+
+        let draft = window
+            .update(cx, |e, _, cx| e.input.read(cx).content.clone())
+            .unwrap();
+        let compare = cx.debug_bounds("disk-change-compare").unwrap();
+        cx.simulate_click(compare.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("disk-diff").is_some());
+        window
+            .update(cx, |e, _, cx| {
+                assert_eq!(e.input.read(cx).content, draft);
+                assert_eq!(e.document.as_ref().unwrap().text, "initial\n");
+                assert!(e.dirty && e.disk_changed);
+            })
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "external v1\n");
+        let close = cx.debug_bounds("disk-change-compare").unwrap();
+        cx.simulate_click(close.center(), Default::default());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("disk-diff").is_none());
 
         // A conflicting save sets self.error without hiding the disk-change banner.
         window.update(cx, |e, _, cx| e.save(cx)).unwrap();
