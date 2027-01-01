@@ -45,7 +45,7 @@ export function filterSessions(sessions: SessionSummary[], filter: SessionFilter
   if (!filter.working && !filter.harness) return sessions;
   return sessions.filter(
     (session) =>
-      (!filter.working || session.busy) &&
+      (!filter.working || session.busy || session.waiting) &&
       (!filter.harness || session.harness === filter.harness),
   );
 }

@@ -7,6 +7,7 @@ import {
 } from "@/features/connection/ConnectionNotice";
 import { hasNativeTranscript } from "@/features/connection/nativeLink";
 import { useProjectChanges } from "@/features/connection/useProjectChanges";
+import { RequestArrival } from "@/features/sessions/RequestArrival";
 import { useProjectWorktrees } from "@/features/connection/useProjectWorktrees";
 import type { Project, SessionSummary } from "@/features/workspace/types";
 import { use, useCallback, useEffect, useState, type ReactNode } from "react";
@@ -95,11 +96,13 @@ import { usePushedIn, usePushStarted } from "@/ui/usePushedIn";
 export function ProjectScreen({
   project,
   sessionId,
+  expected,
   sheet = false,
   title,
 }: {
   project: Project;
   sessionId: string | undefined;
+  expected?: string;
   sheet?: boolean;
   /** Its title until the session is in the catalog, which may leave it out. */
   title?: string;
@@ -269,10 +272,10 @@ export function ProjectScreen({
     }
   };
 
-  function openSession(id: string) {
+  function openSession(id: string, waiting?: SessionSummary["waiting"]) {
     router.push({
       pathname: "/project/[projectId]/session/[sessionId]",
-      params: { projectId: project.id, sessionId: id },
+      params: { projectId: project.id, sessionId: id, ...(waiting && { expected: waiting }) },
     });
   }
 
@@ -362,6 +365,9 @@ export function ProjectScreen({
       composer={
         <>
           <UnsettledNotice item={sessionId ?? project.id} />
+          {sessionId && expected && !hasNativeTranscript ? (
+            <RequestArrival key={sessionId + expected} expected={expected} conversation={conversation} />
+          ) : null}
           {sessionId && conversation.sync === "current" && conversation.approvals.length ? (
             <ApprovalCard conversationId={sessionId} approvals={conversation.approvals} />
           ) : null}
@@ -487,7 +493,7 @@ export function ProjectScreen({
                     project={project}
                     inView={focused && pages.view === "chat"}
                     swiping={swiping}
-                    onOpen={(session) => openSession(session.id)}
+                    onOpen={(session) => openSession(session.id, session.waiting)}
                   />
                 </Timed>
               </Animated.View>
@@ -500,7 +506,7 @@ export function ProjectScreen({
                   worktree={
                     workspace.mode === "existing" ? workspace.worktree : undefined
                   }
-                  onOpen={(session) => openSession(session.id)}
+                  onOpen={(session) => openSession(session.id, session.waiting)}
                 />
               </Timed>
             }

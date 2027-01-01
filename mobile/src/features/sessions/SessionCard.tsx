@@ -18,6 +18,7 @@ import { radii, withAlpha, themedStyles, useColors } from "@/ui/theme";
 
 import { ProviderLogo } from "./ProviderLogo";
 import { TerminalSpinner } from "./TerminalSpinner";
+import { requestLabel } from "./pendingRequests";
 
 /** The swipe actions' buttons and the gap around them. */
 const ACTION_SIZE = 40;
@@ -65,13 +66,15 @@ export function SessionCard({
   const swipeable = useRef<SwipeableMethods>(null);
   const opened = useRef(false);
   const t = useT();
+  const pending = requestLabel(session.waiting, t);
 
   const row = (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ selected: active, busy: !!session.busy }}
+      accessibilityState={{ selected: active, busy: !pending && !!session.busy }}
       accessibilityLabel={
-        session.busy
+        pending ? t("sessions.liveSessions.openSession", { title: session.title, status: pending })
+        : session.busy
           ? t("sessions.sessionCard.busyLabel", { title: session.title })
           : session.title
       }
@@ -89,19 +92,20 @@ export function SessionCard({
       ]}
     >
       {detailed ? (
-        <SessionDetails session={session} />
+        <SessionDetails session={session} pending={pending} />
       ) : (
         <>
           <View style={styles.mark}>
-            {session.busy ? (
+            {session.busy && !pending ? (
               <TerminalSpinner style={styles.working} />
             ) : (
               <ProviderLogo harness={session.harness} size={20} color={colors.content} />
             )}
           </View>
-          <Text style={styles.title} numberOfLines={1}>
-            {session.title}
-          </Text>
+          <View style={styles.summary}>
+            <Text style={styles.title} numberOfLines={1}>{session.title}</Text>
+            {pending ? <Text style={styles.pending}>{pending}</Text> : null}
+          </View>
         </>
       )}
     </Pressable>
@@ -147,7 +151,7 @@ export function SessionCard({
  * branch with the model and its provider's mark on its right. The desktop
  * reveals the model's name on hover; with no hover here it always shows.
  */
-function SessionDetails({ session }: { session: SessionSummary }) {
+function SessionDetails({ session, pending }: { session: SessionSummary; pending?: string }) {
   const colors = useColors();
   const styles = useStyles();
   const model = session.modelName || session.model;
@@ -158,7 +162,7 @@ function SessionDetails({ session }: { session: SessionSummary }) {
         <Text style={styles.cardTitle} numberOfLines={1}>
           {session.title}
         </Text>
-        {session.busy ? (
+        {pending ? <Text style={[styles.pending, styles.besideTitle]}>{pending}</Text> : session.busy ? (
           <View style={styles.status}>
             <TerminalSpinner style={styles.statusLabel} />
             <Text style={styles.statusLabel}>{t("sessions.sessionCard.working")}</Text>
@@ -288,11 +292,21 @@ const useStyles = themedStyles((colors) => ({
   pressed: {
     backgroundColor: withAlpha(colors.content, 0.05),
   },
-  title: {
+  summary: {
     flex: 1,
+    minWidth: 0,
+    paddingVertical: 6,
+  },
+  title: {
     color: colors.content,
     fontSize: 17,
   },
+  pending: {
+    color: colors.content,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  besideTitle: { maxWidth: "55%", textAlign: "right" },
   // About the logo's size, on a fixed line so the frames don't shift the row.
   working: {
     color: colors.accent,

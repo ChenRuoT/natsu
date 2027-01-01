@@ -642,8 +642,14 @@ impl Shell {
                         let live = manager.open_chat(&mono.id).map(|chat| {
                             let chat = chat.read(cx);
                             let rows = chat.transcript.read(cx).source_rows();
+                            let waiting = match chat.mobile_waiting(cx) {
+                                Some(crate::conversation::MobileWaiting::Approval) => Some("approval"),
+                                Some(crate::conversation::MobileWaiting::Question) => Some("question"),
+                                None => None,
+                            };
                             json!({
                                 "status": chat.mono_status(),
+                                "waiting": waiting,
                                 "busy": chat.busy,
                                 "harness": chat.summary.provider,
                                 "model": mobile_catalog::model_id(Kind::from_id(&chat.summary.provider), chat.mobile_model()),
