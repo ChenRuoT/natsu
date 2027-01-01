@@ -1515,6 +1515,8 @@ impl gpui::Render for FileEditor {
                             .rounded_md()
                             .hover(|s| s.bg(content(0.1)))
                             .child(tr("Open externally"))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 let path = PathBuf::from(&this.path);
                                 let work = cx.background_executor().spawn(async move {
@@ -1548,6 +1550,8 @@ impl gpui::Render for FileEditor {
                                     .rounded_md()
                                     .bg(content(0.1))
                                     .child(tr("Retry"))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, _, cx| this.load(true, cx))),
                             )
                             .child(
@@ -1560,6 +1564,8 @@ impl gpui::Render for FileEditor {
                                     .rounded_md()
                                     .bg(content(0.1))
                                     .child(tr("Reveal"))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         let path = PathBuf::from(&this.path);
                                         cx.background_executor()
@@ -1579,6 +1585,8 @@ impl gpui::Render for FileEditor {
                                     .rounded_md()
                                     .bg(content(0.1))
                                     .child(tr("Copy path"))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                                             this.path.clone(),

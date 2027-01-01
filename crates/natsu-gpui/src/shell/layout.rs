@@ -669,6 +669,8 @@ impl Shell {
                                     unfolded,
                                     window,
                                 )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(
                                     move |this, _, _, cx| {
                                         let Some(panel) = this.right_panel.clone() else {
@@ -693,9 +695,11 @@ impl Shell {
             .child(
                 // Closed, the toggle carries the changes dot itself.
                 panel_button(!panel_off, !open && changes).when(!panel_off, |d| {
-                    d.on_click(
-                        cx.listener(|this, _, window, cx| this.toggle_right_panel(window, cx)),
-                    )
+                    d.tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.toggle_right_panel(window, cx)),
+                        )
                 }),
             )
             .into_any_element()

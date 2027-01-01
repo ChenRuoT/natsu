@@ -519,6 +519,8 @@ impl Render for WorktreeSwitcher {
                                 cx.notify();
                             }
                         }))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| this.pick(index, cx)))
                 }))
                 .when(self.state.is_some() && empty, |d| {
@@ -583,6 +585,8 @@ impl Render for WorktreeSwitcher {
                                 "Create worktree {query}",
                                 &[("query", &self.query(cx))],
                             ))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
                     ),
             )

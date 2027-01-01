@@ -521,9 +521,11 @@ impl Conversation {
                     .child(tr("Choose another model"))
                     .child(icon("chevron-down", 11.).text_color(content(0.5)))
                     .when(!switching, |d| {
-                        d.on_click(cx.listener(|this, _, window, cx| {
-                            this.toggle_menu(ComposerMenu::Model, window, cx)
-                        }))
+                        d.tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.toggle_menu(ComposerMenu::Model, window, cx)
+                            }))
                     }),
                 )
             });
@@ -563,9 +565,11 @@ impl Conversation {
                 })
                 .child(icon("chevron-down", 12.).text_color(content(0.5)))
                 .when(!switching, |d| {
-                    d.on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_menu(ComposerMenu::Account, window, cx)
-                    }))
+                    d.tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.toggle_menu(ComposerMenu::Account, window, cx)
+                        }))
                 }),
             );
         }
@@ -605,16 +609,18 @@ impl Conversation {
                 )
                 .child(resume)
                 .when(!switching, |d| {
-                    d.on_click(cx.listener(move |this, _, _, cx| {
-                        if waiting {
-                            if let Some(limit) = &this.settings.usage_limit {
-                                let enabled = !limit.resume_at_reset;
-                                this.set_usage_resume_at_reset(enabled, cx);
+                    d.tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if waiting {
+                                if let Some(limit) = &this.settings.usage_limit {
+                                    let enabled = !limit.resume_at_reset;
+                                    this.set_usage_resume_at_reset(enabled, cx);
+                                }
+                            } else {
+                                this.resume_usage(cx);
                             }
-                        } else {
-                            this.resume_usage(cx);
-                        }
-                    }))
+                        }))
                 }),
             )
             .when(!mono, |controls| {
@@ -633,6 +639,8 @@ impl Conversation {
                             .text_color(content(0.55))
                             .group_hover("dismiss-usage-limit", |s| s.text_color(content(1.))),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.settings.usage_limit = None;
                         this.bump_usage_resume_generation();

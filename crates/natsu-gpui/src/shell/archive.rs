@@ -205,6 +205,8 @@ impl Shell {
                         .text_color(content(0.9))
                         .hover(|s| s.underline())
                         .child(tr("Undo"))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if this.archive.undo.as_ref().is_some_and(|undo| undo.id == id) {
                                 this.undo_archive(cx);

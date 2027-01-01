@@ -675,7 +675,7 @@ impl SettingsView {
                                     0.4,
                                     false,
                                 )
-                                .on_click({
+                                .tab_index(0).focus_visible(crate::theme::focus_ring).on_click({
                                     let id = id.clone();
                                     cx.listener(move |this, _, _, cx| {
                                         this.mobile.removing = Some(id.clone());
@@ -1107,9 +1107,12 @@ impl SettingsView {
                                     if busy {
                                         d.opacity(0.4)
                                     } else {
-                                        d.cursor_pointer().on_click(
-                                            cx.listener(|this, _, _, cx| this.pair_phone(cx)),
-                                        )
+                                        d.cursor_pointer()
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| this.pair_phone(cx)),
+                                            )
                                     }
                                 }),
                         ),
@@ -1150,7 +1153,11 @@ impl SettingsView {
                     expired,
                 )
                 .when(!expired, |d| {
-                    d.on_click(cx.listener(move |this, _, _, cx| this.copy_invite(url.clone(), cx)))
+                    d.tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.copy_invite(url.clone(), cx)),
+                        )
                 }),
             )
             .child(
@@ -1162,7 +1169,9 @@ impl SettingsView {
                     busy,
                 )
                 .when(!busy, |d| {
-                    d.on_click(cx.listener(|this, _, _, cx| this.pair_phone(cx)))
+                    d.tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(|this, _, _, cx| this.pair_phone(cx)))
                 }),
             );
         let body = div()

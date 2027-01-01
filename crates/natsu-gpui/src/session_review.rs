@@ -363,7 +363,7 @@ impl SessionReview {
                                 tr("Undo is unavailable because the workspace was shared, the branch moved, or a recorded file changed afterward")
                             })
                             .when(!disabled && can_undo, |d| {
-                                d.on_click(
+                                d.tab_index(0).focus_visible(crate::theme::focus_ring).on_click(
                                     cx.listener(|this, _, _, cx| this.run(Action::Undo, cx)),
                                 )
                             }),
@@ -372,7 +372,7 @@ impl SessionReview {
                         text_button("session-review-keep", tr("Keep"), !disabled)
                             .aria_label(tr("Keep the recorded changes and dismiss this card"))
                             .when(!disabled, |d| {
-                                d.on_click(
+                                d.tab_index(0).focus_visible(crate::theme::focus_ring).on_click(
                                     cx.listener(|this, _, _, cx| this.run(Action::Keep, cx)),
                                 )
                             }),
@@ -394,7 +394,7 @@ impl SessionReview {
                             .cursor_pointer()
                             .hover(|s| s.bg(content(0.12)).text_color(content(1.)))
                             .child(tr("Review"))
-                            .on_click(cx.listener(|_, _, _, cx| {
+                            .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|_, _, _, cx| {
                                 cx.emit(SessionReviewEvent::Open { path: None })
                             })),
                     ),
@@ -444,6 +444,8 @@ impl SessionReview {
                         .child(tr("Diff unavailable"))
                         .into_any_element()
                 })
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(SessionReviewEvent::Open {
                         path: Some(path.clone()),
@@ -501,6 +503,8 @@ impl SessionReview {
                         } else {
                             tr_fmt("Show {count} more files", &[("count", &hidden)])
                         })
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.expanded = !this.expanded;
                             cx.notify();

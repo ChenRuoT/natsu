@@ -149,6 +149,8 @@ impl Shell {
                             },
                             12.,
                         ))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.workspace.global_pins_collapsed =
                                 !this.workspace.global_pins_collapsed;
@@ -273,6 +275,8 @@ impl Shell {
                             .group_hover("global-pin", |s| s.opacity(1.)),
                     )
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.selected_sessions.clear();
@@ -285,6 +289,8 @@ impl Shell {
             .on_drop(
                 cx.listener(move |this, pin: &DragPin, _, cx| this.reorder_pin(pin.id, id, cx)),
             )
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     if local {

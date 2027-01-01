@@ -185,6 +185,7 @@ impl Accounts {
                         d.child(icon("check", 14.).text_color(button_text))
                     })
                     .child(label)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !disabled {
                             this.begin_footer_auth(kind, &click_id, cx);
@@ -215,6 +216,8 @@ impl Accounts {
                         .cursor_pointer()
                         .hover(|s| s.text_color(content(0.8)))
                         .child(tr("Cancel"))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| this.cancel_auth(cx))),
                 )
             })

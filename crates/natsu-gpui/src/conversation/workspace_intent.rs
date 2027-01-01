@@ -350,6 +350,8 @@ impl Conversation {
                 .when(self.workspace_cancel.is_some(), |d| {
                     d.child(
                         tool_pill("cancel-move", tr("Cancel move"))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .child(tr("Cancel move"))
                             .on_click(cx.listener(|this, _, _, _| {
                                 if let Some(cancel) = &this.workspace_cancel {
@@ -365,11 +367,13 @@ impl Conversation {
                         .flex_wrap()
                         .gap_1()
                         .children(actions.into_iter().map(|(id, label, choice)| {
-                            tool_pill(id, label).child(label).on_click(
-                                cx.listener(move |this, _, _, cx| {
+                            tool_pill(id, label)
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .child(label)
+                                .on_click(cx.listener(move |this, _, _, cx| {
                                     this.decide_workspace(choice, cx)
-                                }),
-                            )
+                                }))
                         })),
                 )
                 .into_any_element(),
@@ -407,6 +411,8 @@ impl Conversation {
         if self.workspace_cancel.is_some() {
             card = card.child(
                 tool_pill("cancel-return", tr("Cancel move"))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .child(tr("Cancel move"))
                     .on_click(cx.listener(|this, _, _, _| {
                         if let Some(cancel) = &this.workspace_cancel {
@@ -424,6 +430,8 @@ impl Conversation {
                     .gap_2()
                     .child(
                         tool_pill("prior-review", tr("Previous Review"))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .child(tr("Previous Review"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.emit(OpenSessionChanges(crate::review::ReviewTab::Session {
@@ -436,6 +444,8 @@ impl Conversation {
                     .when(!self.busy && !self.workspace_deciding, |d| {
                         d.child(
                             tool_pill("return-workspace", tr("Return to previous checkout"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .child(label)
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.move_workspace(true, cx)),

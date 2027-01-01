@@ -603,6 +603,8 @@ impl Shell {
                                 .id("sidebar-clear-filters")
                                 .debug_selector(|| "sidebar-clear-filters".into())
                                 .role(Role::Button)
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .cursor_pointer()
                                 .px_2()
                                 .py_0p5()
@@ -887,6 +889,8 @@ impl Shell {
                                 )
                             },
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, window, cx| match label {
                             "New" => this.new_chat(window, cx),
                             "Inbox" => this.open_inbox(window, cx),

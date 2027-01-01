@@ -891,7 +891,9 @@ impl SettingsView {
                                     if busy {
                                         d.opacity(0.4)
                                     } else {
-                                        d.cursor_pointer()
+                                        d.tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
+                                            .cursor_pointer()
                                             .hover(|s| s.bg(red(0.1)).text_color(rgb(RED)))
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.diagnostics_stop_session(id, cx)
@@ -918,6 +920,8 @@ impl SettingsView {
                     .id(("diagnostics-expand-session", id as u64))
                     .role(Role::Button)
                     .aria_expanded(expanded)
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .ml(px(34.))
                     .mt(px(4.))
                     .flex()
@@ -1050,7 +1054,9 @@ impl SettingsView {
                         if disabled {
                             d.opacity(0.4)
                         } else {
-                            d.cursor_pointer()
+                            d.tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .cursor_pointer()
                                 .hover(|s| s.bg(red(0.1)).text_color(rgb(RED)))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if agent {

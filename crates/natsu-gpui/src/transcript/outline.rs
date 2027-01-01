@@ -290,6 +290,8 @@ impl TranscriptView {
                             this.hover_prompt(prompt, cx);
                         }
                     }))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| this.jump_to_prompt(prompt, cx))),
             );
         }

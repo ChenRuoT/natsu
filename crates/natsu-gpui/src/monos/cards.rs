@@ -93,6 +93,8 @@ fn choices(
                 .when(!answered, |d| {
                     d.cursor_pointer()
                         .hover(|s| s.border_color(content(0.2)).bg(content(0.05)))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.emit(CardAction(json!({"type":"choice","text":answer})))
                         }))
@@ -142,6 +144,8 @@ fn artifact(value: &Value, cx: &mut Context<crate::transcript::TranscriptView>) 
                     .text_color(content(1.))
                     .child(title),
             )
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(CardAction(card.clone())))),
         )
         .into_any_element()
@@ -239,6 +243,8 @@ pub(crate) fn launch(
                             .child(div().min_w_0().truncate().child(project)),
                     )
                 })
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(CardAction(json!({"type":"session","sessionId":id})))
                 })),
@@ -367,6 +373,8 @@ pub(crate) fn render(
                 },
             )
             .bg(content(0.08))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(CardAction(card.clone())))),
         )
         .into_any_element()

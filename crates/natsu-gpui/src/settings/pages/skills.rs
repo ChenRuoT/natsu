@@ -73,6 +73,8 @@ impl SettingsView {
                             )
                             .when(!disabled, |d| {
                                 d.cursor_pointer()
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if let Some(e) = &mut this.management {
                                             e.scope = value.into();
@@ -122,6 +124,8 @@ impl SettingsView {
                             .when(!busy, |d| {
                                 d.cursor_pointer()
                                     .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.close_management(window, cx)
                                     }))
@@ -141,9 +145,12 @@ impl SettingsView {
                             .text_color(content(1.))
                             .when(busy || !valid, |d| d.opacity(0.4))
                             .when(!busy && valid, |d| {
-                                d.cursor_pointer().on_click(
-                                    cx.listener(|this, _, _, cx| this.submit_management(cx)),
-                                )
+                                d.cursor_pointer()
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.submit_management(cx)),
+                                    )
                             })
                             .child(if busy {
                                 tr("Creating…")
@@ -392,6 +399,8 @@ impl SettingsView {
                                         .text_size(px(12.))
                                         .cursor_pointer()
                                         .child(skill.name.clone())
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.preview_skill(preview.clone(), cx);
                                             cx.notify();
@@ -479,6 +488,8 @@ impl SettingsView {
                                         false,
                                     )
                                     .debug_selector(|| "skill-preview-action".into())
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
                                             this.preview_skill(path.clone(), cx);
@@ -497,6 +508,8 @@ impl SettingsView {
                                         false,
                                     )
                                     .debug_selector(|| "skill-copy-action".into())
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(
                                         move |_, _, cx| {
                                             cx.write_to_clipboard(ClipboardItem::new_string(
@@ -519,6 +532,8 @@ impl SettingsView {
                                         false,
                                     )
                                     .debug_selector(|| "skill-reveal-action".into())
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
                                 ),
                         )
@@ -646,6 +661,8 @@ impl SettingsView {
                                     0.45,
                                     false,
                                 )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(
                                     |this, _, window, cx| {
                                         this.skill_preview = None;
@@ -735,6 +752,8 @@ impl SettingsView {
                             .cursor_pointer()
                             .hover(|s| s.text_color(content(0.8)))
                             .child(tr(label))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(path) = &this.skill_preview {
                                     let path = path.display().to_string();

@@ -740,6 +740,7 @@ pub(crate) struct Shell {
     /// Tab animations: the selected tab before the last switch, the one now
     /// selected and when it changed, so one eases down as the other widens.
     title_tab_selection: (Option<TitleTab>, Option<TitleTab>, std::time::Instant),
+    title_tabs_nav: crate::focus_nav::CompositeFocus,
     session_hover: Option<i64>,
     session_preview: Option<SessionPreview>,
     preview_tab: Option<(i64, Subscription)>,
@@ -1220,6 +1221,7 @@ impl Shell {
             pin_card_hover: None,
             title_tab_motion: Default::default(),
             title_tab_selection: (None, None, std::time::Instant::now()),
+            title_tabs_nav: crate::focus_nav::CompositeFocus::new(),
             session_hover: None,
             session_preview: None,
             preview_tab: None,
@@ -2851,6 +2853,8 @@ impl Shell {
                         )
                         .child(icon("chevron-down", 12.).text_color(content(0.55)))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             let target = MenuTarget::SwarmMembers { lead, current: id };
@@ -2951,6 +2955,8 @@ impl Shell {
                                 .group_hover("swarm-open-tab", |s| s.text_color(content(1.))),
                         )
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.open_swarm_member_in_tab(id, window, cx);
@@ -2984,6 +2990,8 @@ impl Shell {
                                 .group_hover(glyph, |s| s.text_color(content(1.))),
                         )
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.review_focused = false;
@@ -3018,6 +3026,8 @@ impl Shell {
                             .group_hover("close-chat-pane", |s| s.text_color(content(1.))),
                     )
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         if in_split {
@@ -5756,6 +5766,7 @@ impl Shell {
                     cx.notify();
                 }),
             )
+            // focus-exempt: mouse double-click splitter width reset
             .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
                 if event.click_count() == 2 {
                     this.right_resize = None;
@@ -6097,6 +6108,8 @@ impl Shell {
                     d.cursor_pointer()
                         .hover(|s| s.bg(content(0.1)))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.ensure_right_panel(window, cx);
                             let panel = this.right_panel.clone().unwrap();
@@ -7438,6 +7451,8 @@ impl Shell {
             .on_hover(cx.listener(move |this, hovered, window, cx| {
                 this.hover_session(id, anchor.clone(), *hovered, compact, window, cx);
             }))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     if std::mem::take(&mut this.skip_session_click) {
@@ -7525,6 +7540,8 @@ impl Shell {
                 }
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -7900,6 +7917,8 @@ impl Shell {
                                             )
                                             .child(icon("chevron-down", 14.))
                                             .child(self.project_anchor.probe())
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 if this.menu_open(&MenuTarget::Header) {
                                                     this.close_menu(cx);
@@ -9003,6 +9022,8 @@ impl Shell {
                                 ),
                         )
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(on_close),
                 )
             })
@@ -9182,6 +9203,13 @@ impl Shell {
                 copies.insert(id, (copy, tick));
             }
         }
+        self.title_tabs_nav.sync(count, cx);
+        if let Some(sel_ix) = selected
+            .as_ref()
+            .and_then(|sel| tabs.iter().position(|t| t == sel))
+        {
+            self.title_tabs_nav.set_active(sel_ix);
+        }
         let mut session_elements: HashMap<i64, AnyElement> = tabs
             .iter()
             .enumerate()
@@ -9288,17 +9316,29 @@ impl Shell {
                             this.close(id, window, cx);
                         }),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(
                         cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
                             if std::mem::take(&mut this.skip_tab_click) {
                                 return;
                             }
+                            this.title_tabs_nav.set_active(ix);
                             if event.click_count() == 2 {
                                 this.keep_preview_tab(id, cx);
                             }
                             this.open_title_tab(&TitleTab::Session(id), window, cx);
                         }),
                     );
+                let tab = if let Some(handle) = self.title_tabs_nav.handle(ix) {
+                    crate::focus_nav::apply_composite_item(
+                        tab,
+                        &handle,
+                        self.title_tabs_nav.is_tab_stop(ix),
+                    )
+                } else {
+                    tab.tab_index(0).focus_visible(focus_ring)
+                };
                 let element = if dragging {
                     gpui::deferred(tab).with_priority(1).into_any()
                 } else {
@@ -9440,9 +9480,29 @@ impl Shell {
                 }
             })
             .collect();
+        let nav_tabs = tabs.clone();
         div()
             .id("title-tab-strip")
             .debug_selector(|| "title-tab-strip".into())
+            .role(Role::TabList)
+            .aria_orientation(gpui::Orientation::Horizontal)
+            .tab_group()
+            .on_key_down(
+                cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                    if let Some(next) = this.title_tabs_nav.handle_key_down(
+                        crate::focus_nav::NavOrientation::Horizontal,
+                        event,
+                        window,
+                        cx,
+                    ) {
+                        if let Some(tab) = nav_tabs.get(next) {
+                            this.open_title_tab(tab, window, cx);
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }),
+            )
             .w(px(strip_width))
             .min_w_0()
             .h(px(TITLE_BAR_HEIGHT))
@@ -9492,6 +9552,8 @@ impl Shell {
                                 icon("plus", 14.)
                                     .group_hover("new-tab", |s| s.text_color(content(1.))),
                             )
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 // Title bar terminals: pick a session or a terminal.
                                 if !this.terminal_in_title() {

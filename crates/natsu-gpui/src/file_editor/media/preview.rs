@@ -166,6 +166,8 @@ impl MediaPreview {
                         .aria_label(tr("Retry"))
                         .child(tr("Retry"))
                         .cursor_pointer()
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(MediaEvent::Retry))),
                 )
             })
@@ -191,7 +193,9 @@ impl MediaPreview {
             icon_action("pdf-prev", tr("Previous page"), "chevron-left", prev)
                 .debug_selector(|| "pdf-prev".into())
                 .when(prev, |d| {
-                    d.on_click(cx.listener(move |this, _, _, cx| this.load_page(page - 1, cx)))
+                    d.tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(move |this, _, _, cx| this.load_page(page - 1, cx)))
                 }),
         )
         .child(if p.count == 0 {
@@ -203,7 +207,9 @@ impl MediaPreview {
             icon_action("pdf-next", tr("Next page"), "chevron-right", next)
                 .debug_selector(|| "pdf-next".into())
                 .when(next, |d| {
-                    d.on_click(cx.listener(move |this, _, _, cx| this.load_page(page + 1, cx)))
+                    d.tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(move |this, _, _, cx| this.load_page(page + 1, cx)))
                 }),
         )
         .into_any_element()

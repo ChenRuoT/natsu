@@ -444,6 +444,8 @@ impl Shell {
                     .child(icon("chevrons-up-down", 14.).text_color(content(0.45)))
                     .child(self.project_anchor.probe())
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, window, cx| {
                         if this.classic_worktree_picker.is_some() {
                             this.close_classic_worktree_picker(window, cx);
@@ -574,6 +576,8 @@ impl Shell {
                                             cx.stop_propagation();
                                         }),
                                     )
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         if std::mem::take(&mut this.classic_tabs.skip_click) {
                                             return;

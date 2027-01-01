@@ -389,6 +389,8 @@ impl Conversation {
             .gap(px(6.))
             .child(icon(current.icon(), 14.).text_color(content(0.55)))
             .child(div().text_size(px(12.)).child(current.label()))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, _, cx| this.run_git_action(current, cx)));
         let chevron = segment("git-action-menu")
             .aria_label(tr("Git actions"))
@@ -398,6 +400,8 @@ impl Conversation {
             .justify_center()
             .when(menu_open, |d| d.bg(content(0.06)).text_color(content(1.)))
             .child(icon("chevron-down", 14.))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(|this, _, window, cx| {
                 this.toggle_menu(ComposerMenu::GitActions, window, cx)
             }));

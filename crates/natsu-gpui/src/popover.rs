@@ -1485,6 +1485,8 @@ impl Menu {
                 }
                 cx.notify();
             }))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, window, cx| {
                 if in_submenu {
                     this.pick_sub(ix, window, cx);

@@ -705,6 +705,8 @@ impl Monos {
                             .when(count > 0, |d| {
                                 d.child(div().text_color(content(0.4)).child(count.to_string()))
                             })
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.select_change_project(&mono_id, &path, &target, window, cx)
                             })),
@@ -724,6 +726,8 @@ impl Monos {
                                 .hover(|s| s.bg(content(0.08)))
                                 .child(anchor.probe())
                                 .child(icon("chevron-down", 12.))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.pick_change_checkout(
                                         picker_mono.clone(),

@@ -533,6 +533,8 @@ impl PlanLimits {
                                             .child(icon(mark, 12.).text_color(content(0.45))),
                                     )
                                     .child(text)
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         cx.stop_propagation();
                                         this.all_rows = !this.all_rows;
@@ -551,6 +553,8 @@ impl PlanLimits {
                             )
                             .when(!narrow, |d| d.children(counts(shown, &totals)))
                     })
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.all_rows = !this.all_rows;
                         cx.notify();

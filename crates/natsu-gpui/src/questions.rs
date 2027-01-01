@@ -322,9 +322,11 @@ impl QuestionCard {
                             .aria_label(label.clone())
                             .aria_selected(selected)
                             .when(live, |d| {
-                                d.on_click(
-                                    cx.listener(move |this, _, _, cx| this.choose(ix, oi, cx)),
-                                )
+                                d.tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(
+                                        cx.listener(move |this, _, _, cx| this.choose(ix, oi, cx)),
+                                    )
                             })
                     };
                     base.when(!live, |d| d.disabled_control())
@@ -554,6 +556,8 @@ impl QuestionCard {
                     )
                     .debug_selector(|| "question-continue".into())
                     .child(if last { tr("Submit") } else { tr("Next") })
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, _, cx| this.advance(cx))),
                 )
             })

@@ -149,6 +149,8 @@ pub(super) fn button(
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
+        .tab_index(0)
+        .focus_visible(focus_ring)
         .cursor_pointer()
         .flex()
         .items_center()
@@ -641,6 +643,8 @@ impl gpui::Render for LookEditor {
                                         20.,
                                         !selected,
                                     ))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.mono.mascot = (*name).into();
                                         cx.emit(LookChanged {
@@ -673,6 +677,8 @@ impl gpui::Render for LookEditor {
                                                     .into_any_element(),
                                             )
                                             .debug_selector(move || format!("mono-color-{ix}"))
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
                                             .on_click(
                                                 cx.listener(move |this, _, _, cx| {
                                                     this.mono.color = color;
@@ -721,6 +727,8 @@ impl gpui::Render for LookEditor {
                                         )
                                         .debug_selector(|| "mono-custom-color".into())
                                         .aria_expanded(self.custom_open)
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(
                                             cx.listener(|this, _, _, cx| {
                                                 this.custom_open = !this.custom_open;
@@ -791,6 +799,8 @@ impl LookEditor {
                                     32.,
                                     !selected,
                                 ))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.mono.mascot = (*name).into();
                                     cx.emit(LookChanged {
@@ -842,6 +852,8 @@ impl LookEditor {
                                         .justify_center()
                                         .child(div().size(px(28.)).rounded_full().bg(rgb(color))),
                                 )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.mono.color = color;
                                     this.custom_open = false;
@@ -891,6 +903,8 @@ impl LookEditor {
                                                 .text_color(gpui::white()),
                                         ),
                                 )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.custom_open = !this.custom_open;
                                     cx.notify();
@@ -1094,6 +1108,8 @@ impl Monos {
                     .hover(|s| s.bg(content(0.1)))
                     .child(icon("sidebar-right", 14.).text_color(content(1.)))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         let owner = owner.clone();
                         cx.spawn(async move |_, cx| {
@@ -1146,11 +1162,41 @@ impl Monos {
                 self.project_changes.count(&mono.id),
             ),
         ];
+        let tab_handles: Vec<_> = {
+            let mut nav = self.overview_tabs_nav.borrow_mut();
+            nav.sync(tabs.len(), cx);
+            if let Some(sel) = tabs.iter().position(|(t, _, _, _)| *t == self.overview_tab) {
+                nav.set_active(sel);
+            }
+            (0..tabs.len())
+                .map(|ix| (nav.handle(ix), nav.is_tab_stop(ix)))
+                .collect()
+        };
+        let tab_keys: Vec<OverviewTab> = tabs.iter().map(|(t, _, _, _)| *t).collect();
         div()
             .id("mono-overview-tabs")
             .debug_selector(|| "mono-overview-tabs".into())
             .role(Role::TabList)
             .aria_label(tr("Mono details"))
+            .aria_orientation(gpui::Orientation::Horizontal)
+            .tab_group()
+            .on_key_down(
+                cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                    let next = this.overview_tabs_nav.borrow_mut().handle_key_down(
+                        crate::focus_nav::NavOrientation::Horizontal,
+                        event,
+                        window,
+                        cx,
+                    );
+                    if let Some(next) = next {
+                        if let Some(&tab) = tab_keys.get(next) {
+                            this.select_overview(tab, cx);
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                }),
+            )
             .h(px(TITLE_BAR_HEIGHT))
             .flex_1()
             .min_w_0()
@@ -1159,34 +1205,47 @@ impl Monos {
             .flex()
             .items_center()
             .gap(px(2.))
-            .children(tabs.into_iter().map(|(tab, label, glyph, count)| {
-                let selected = self.overview_tab == tab;
-                let unfolded = match progress {
-                    Some((_, p)) if selected => p,
-                    Some((closing, p)) if tab == closing => 1. - p,
-                    _ if selected => 1.,
-                    _ => 0.,
-                };
-                let id = match tab {
-                    OverviewTab::Overview => "mono-overview-Overview",
-                    OverviewTab::Sessions => "mono-overview-Sessions",
-                    OverviewTab::Documents => "mono-overview-Documents",
-                    OverviewTab::Habits => "mono-overview-Habits",
-                    OverviewTab::Changes => "mono-overview-Changes",
-                    OverviewTab::Activity => unreachable!(),
-                };
-                crate::project_tabs::tab_button(
-                    id,
-                    (label, count),
-                    glyph,
-                    selected,
-                    tab == OverviewTab::Changes && count > 0 && !selected,
-                    if expand_label { unfolded } else { 0. },
-                    window,
-                )
-                .tip(label)
-                .on_click(cx.listener(move |this, _, _, cx| this.select_overview(tab, cx)))
-            }))
+            .children(
+                tabs.into_iter()
+                    .enumerate()
+                    .map(|(ix, (tab, label, glyph, count))| {
+                        let selected = self.overview_tab == tab;
+                        let unfolded = match progress {
+                            Some((_, p)) if selected => p,
+                            Some((closing, p)) if tab == closing => 1. - p,
+                            _ if selected => 1.,
+                            _ => 0.,
+                        };
+                        let id = match tab {
+                            OverviewTab::Overview => "mono-overview-Overview",
+                            OverviewTab::Sessions => "mono-overview-Sessions",
+                            OverviewTab::Documents => "mono-overview-Documents",
+                            OverviewTab::Habits => "mono-overview-Habits",
+                            OverviewTab::Changes => "mono-overview-Changes",
+                            OverviewTab::Activity => unreachable!(),
+                        };
+                        let btn = crate::project_tabs::tab_button(
+                            id,
+                            (label, count),
+                            glyph,
+                            selected,
+                            tab == OverviewTab::Changes && count > 0 && !selected,
+                            if expand_label { unfolded } else { 0. },
+                            window,
+                        )
+                        .tip(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.overview_tabs_nav.borrow_mut().set_active(ix);
+                            this.select_overview(tab, cx);
+                        }));
+                        let (handle, is_tab_stop) = tab_handles[ix].clone();
+                        if let Some(handle) = handle {
+                            crate::focus_nav::apply_composite_item(btn, &handle, is_tab_stop)
+                        } else {
+                            btn
+                        }
+                    }),
+            )
             .child(crate::shell::titlebar_drag_area().flex_1().min_w_0())
             .when(self.overview_tab == OverviewTab::Habits, |d| {
                 d.child(
@@ -1433,7 +1492,7 @@ impl Monos {
                                     }),
                             ),
                     )
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(move |this, _, _, cx| {
                         this.open_document(&id, cx);
                         this.route = Some(Route::Document(id.clone()));
                         cx.notify();
@@ -1845,6 +1904,8 @@ impl Monos {
                                                         })
                                                         .child(tr(label)),
                                                 )
+                                                .tab_index(0)
+                                                .focus_visible(crate::theme::focus_ring)
                                                 .on_click(cx.listener(
                                                     move |this, _, window, cx| {
                                                         this.save_open_file(cx);
@@ -1955,7 +2016,7 @@ impl Monos {
                     .bg(content(0.04)).hover(|s|s.bg(content(0.08)))
                     .child(self.settings_anchor.probe())
                     .child(avatar::avatar(&mono.mascot, mono.color, "idle", 48., false))
-                    .on_click(cx.listener(move |this, _, w, cx|this.open_settings_look(&look,w,cx))))
+                    .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(move |this, _, w, cx|this.open_settings_look(&look,w,cx))))
                 .child(div().id("mono-name-field").debug_selector(||"mono-name-field".into()).mt_3().h(px(32.)).w(px(256.)).max_w_full().px_2().py_1p5()
                     .rounded_md().font_weight(FontWeight::MEDIUM).hover(|s|s.bg(content(0.05))).child(name)))
             .child(heading(tr("Model"), None))
@@ -1965,7 +2026,7 @@ impl Monos {
                         .h(px(28.)).px_1p5().mx(px(-6.)).rounded_md().flex().items_center().gap_2()
                         .text_size(px(12.)).text_color(content(0.85)).hover(|s|s.bg(content(0.06)))
                         .child(self.model_anchor.probe()).child(provider_icon(&provider,14.)).child(model)
-                        .on_click(cx.listener(|this,_,w,cx|this.open_model_picker(w,cx))).into_any_element()))
+                        .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|this,_,w,cx|this.open_model_picker(w,cx))).into_any_element()))
                 .children(model_options.into_iter().filter_map(|item| {
                     let MenuItem::Action(option)=item else { return None; };
                     let label=option.label.clone();
@@ -1973,7 +2034,7 @@ impl Monos {
                     let anchor=AnchorSlot::default(); let probe=anchor.probe();
                     Some(setting(&label,None,
                         plain(SharedString::from(format!("mono-option-{}",option.id)),value).child(probe)
-                            .on_click(cx.listener(move |this,_,w,cx| {
+                            .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(move |this,_,w,cx| {
                                 if option.submenu.is_empty() {
                                     if let Some(chat)=this.chat() && let Err(e)=chat.update(cx,|v,cx|v.mono_pick_model_option(&option.id,cx)) { this.error=Some(e); }
                                     this.changed(cx);
@@ -1986,7 +2047,7 @@ impl Monos {
                         .text_size(px(12.)).text_color(content(0.85)).hover(|s|s.bg(content(0.06)))
                         .child(self.access_anchor.probe()).child(icon(access_icon,14.).when(mode==AccessMode::FullAccess,|i|i.text_color(rgb(0xffb900))))
                         .child(mode.label()).child(icon("chevron-down",12.))
-                        .on_click(cx.listener(|this,_,w,cx|this.open_access_picker(w,cx))).into_any_element())
+                        .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|this,_,w,cx|this.open_access_picker(w,cx))).into_any_element())
                     .border_t_1().border_color(content(0.04))))
             .child(heading(tr("Projects"),Some(tr("It can see every session, note and folder in these."))))
             .child(card()
@@ -2073,6 +2134,8 @@ impl Monos {
                     .when(!selected, |d| d.text_color(content(0.55)))
                     .when(enabled, |d| d.hover(|s| s.bg(content(0.05))))
                     .child(label)
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(id) = this.active.clone()
                             && let Some(m) = this.roster.get_mut(&id)

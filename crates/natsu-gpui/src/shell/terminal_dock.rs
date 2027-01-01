@@ -769,6 +769,8 @@ impl Shell {
                                                     .truncate()
                                                     .child(label.clone()),
                                             )
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 if std::mem::take(&mut this.dock_skip_click) {
                                                     return;
@@ -809,6 +811,8 @@ impl Shell {
                                             .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                                 cx.stop_propagation()
                                             })
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
                                             .on_click(cx.listener(move |this, _, window, cx| {
                                                 cx.stop_propagation();
                                                 this.close_terminal(ix, window, cx);
@@ -900,6 +904,8 @@ impl Shell {
                                     icon("plus", 14.)
                                         .group_hover("new-terminal", |s| s.text_color(content(1.))),
                                 )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(
                                     cx.listener(|this, _, window, cx| {
                                         this.new_terminal(window, cx)
@@ -1052,6 +1058,8 @@ impl Shell {
                             })
                             .child(icon("terminal", 14.))
                             .child(tr("Terminal"))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.toggle_terminal(window, cx)),
                             ),
@@ -1126,7 +1134,7 @@ impl Shell {
                                 .text_size(px(10.))
                                 .child(label),
                         )
-                        .on_click(cx.listener(move |this, _, window, cx| {
+                        .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(move |this, _, window, cx| {
                             if this.dock_open(cx) || !many {
                                 this.toggle_running_terminal(first, window, cx);
                             } else if matches!(&this.menu, Some(m) if m.target == MenuTarget::RunningTerminals) {

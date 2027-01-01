@@ -239,6 +239,8 @@ impl UsageStats {
                                                     .child(provider_title(&usage.provider)),
                                             ),
                                     )
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
                                         this.toggle_model(&button_key, cx);
@@ -338,6 +340,8 @@ impl UsageStats {
                                     .unwrap_or_else(|| "—".into()),
                             ),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.toggle_model(&key, cx);
                     }))
@@ -392,6 +396,8 @@ impl UsageStats {
                 14.,
             ))
             .child(tr("Estimate missing costs"))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.rates_open = !this.rates_open;
                 cx.notify();

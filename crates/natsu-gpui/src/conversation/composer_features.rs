@@ -505,6 +505,8 @@ impl Conversation {
                             .text_color(content(0.85))
                             .hover(|s| s.bg(content(0.09)).text_color(content(1.)))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 cx.stop_propagation();
                                 this.enable_mode("plan", cx);
@@ -580,6 +582,8 @@ impl Conversation {
                         })
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(icon("close", if image { 12. } else { 10. }))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             if ix < this.attachments.len() {
@@ -604,6 +608,7 @@ impl Conversation {
                             .aria_label(tr_fmt("Open {label} full screen", &[("label", &label)]))
                             .cursor(CursorStyle::PointingHand)
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(move |_, window, cx| {
                                 cx.stop_propagation();
                                 window.dispatch_action(Box::new(preview.clone()), cx);
@@ -838,6 +843,8 @@ impl Conversation {
                             tool_pill("start-orchestration", tr("Start agents"))
                                 .bg(content(0.1))
                                 .child(tr("Start agents"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(plan) = this.orchestration_plan.clone() {
                                         cx.emit(StartOrchestration(plan));
@@ -847,6 +854,8 @@ impl Conversation {
                         .child(
                             tool_pill("dismiss-orchestration", tr("Dismiss plan"))
                                 .child(tr("Dismiss"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.orchestration_plan = None;
                                     cx.notify();
@@ -861,6 +870,8 @@ impl Conversation {
                 .child(
                     tool_pill("dismiss-plan-error", tr("Dismiss"))
                         .child(tr("Dismiss"))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.orchestration_error = None;
                             cx.notify();
@@ -873,6 +884,8 @@ impl Conversation {
                 .child(
                     tool_pill("stop-orchestration", tr("Stop agents"))
                         .child(tr("Stop agents"))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(StopOrchestration))),
                 );
         }

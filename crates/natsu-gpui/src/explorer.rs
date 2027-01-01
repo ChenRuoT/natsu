@@ -1411,6 +1411,8 @@ impl Explorer {
                         })
                     })
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.keyboard = false;
                         window.focus(&this.focus, cx);
@@ -1647,6 +1649,8 @@ impl Render for Explorer {
                             "file-add",
                             true,
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.start_create(false, None, window, cx)
                         })),
@@ -1658,6 +1662,8 @@ impl Render for Explorer {
                             "folder-add",
                             true,
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.start_create(true, None, window, cx)
                         })),
@@ -1669,6 +1675,8 @@ impl Render for Explorer {
                             "fold-vertical",
                             true,
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| this.collapse_all(cx))),
                     )
                     .child(
@@ -1678,6 +1686,8 @@ impl Render for Explorer {
                             "search",
                             true,
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx))),
                     ),
             )
@@ -1704,6 +1714,8 @@ impl Render for Explorer {
                             .on_mouse_down(MouseButton::Left, |_, window, _| {
                                 window.prevent_default()
                             })
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 window.focus(&this.focus, cx);
                                 let cwd = this.cwd.clone();

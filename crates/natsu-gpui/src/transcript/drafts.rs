@@ -113,6 +113,8 @@ impl TranscriptView {
                             .flex_shrink_0()
                             .justify_center()
                             .child(icon("trash", 14.).text_color(gpui::rgb(0xf87171)))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|_, _, _, cx| {
                                 cx.emit(ResponseRequest::Draft { send: false })
                             })),
@@ -190,6 +192,8 @@ impl TranscriptView {
                                                 .text_color(content(0.55))
                                                 .child(icon("pencil-edit", 14.))
                                                 .child(tr("Edit"))
+                                                .tab_index(0)
+                                                .focus_visible(crate::theme::focus_ring)
                                                 .on_click(cx.listener(move |_, _, _, cx| {
                                                     cx.emit(ResponseRequest::EditDraft {
                                                         id: edit_id.clone(),
@@ -206,6 +210,8 @@ impl TranscriptView {
                                                 .text_color(black(1.))
                                                 .child(tr("Send"))
                                                 .child(icon("send", 14.).text_color(black(1.)))
+                                                .tab_index(0)
+                                                .focus_visible(crate::theme::focus_ring)
                                                 .on_click(cx.listener(|_, _, _, cx| {
                                                     cx.emit(ResponseRequest::Draft { send: true })
                                                 })),

@@ -265,6 +265,8 @@ impl RemoteProjectPicker {
             .child(icon("folder", 14.).text_color(content(0.45)))
             .child(div().min_w_0().flex_1().truncate().child(name))
             .child(icon("chevron-right", 12.).text_color(content(0.3)))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, _, cx| this.browse(Some(path.clone()), cx)))
             .into_any_element()
     }

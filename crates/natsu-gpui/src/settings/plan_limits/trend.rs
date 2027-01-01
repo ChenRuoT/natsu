@@ -777,6 +777,8 @@ impl PlanLimits {
                         .text_color(content(0.95))
                         .child(format!("{shown:.0}%")),
                 )
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.select(Some(key.clone()), cx);
                 }))

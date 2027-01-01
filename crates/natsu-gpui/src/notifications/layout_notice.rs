@@ -51,11 +51,11 @@ impl Render for LayoutNotice {
                 .child(div().id("new-layout-not-now").role(Role::Button).aria_label(tr("Not now")).cursor_pointer()
                     .rounded(px(6.)).px(px(10.)).py(px(6.)).text_size(px(12.)).text_color(content(0.6))
                     .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(LayoutNoticeEvent::Dismiss))).child(tr("Not now")))
+                    .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|_, _, _, cx| cx.emit(LayoutNoticeEvent::Dismiss))).child(tr("Not now")))
                 .child(div().id("new-layout-try").role(Role::Button).aria_label(tr("Try it")).cursor_pointer()
                     .rounded(px(6.)).px(px(10.)).py(px(6.)).text_size(px(12.)).font_weight(FontWeight::MEDIUM)
                     .bg(content(0.1)).hover(|s| s.bg(content(0.15)))
-                    .on_click(cx.listener(|_, _, _, cx| cx.emit(LayoutNoticeEvent::Try))).child(tr("Try it"))))
+                    .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|_, _, _, cx| cx.emit(LayoutNoticeEvent::Try))).child(tr("Try it"))))
             ).into_any_element()
     }
 }

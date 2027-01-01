@@ -152,6 +152,8 @@ impl Floating {
                             .when(!selected, |d| d.opacity(0.4).hover(|s| s.opacity(1.)))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .child(avatar::avatar(&mono.mascot, mono.color, &state, 28., true))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if this.selected != id {
                                     this.select(id.clone(), window, cx);
@@ -193,6 +195,8 @@ impl Floating {
                             .text_color(content(0.6))
                             .group_hover("floating-new-mono", |s| s.text_color(content(1.))),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, window, cx| {
                         // Shown here in place of the chat that asked, as in
                         // Tauri; the workspace keeps its own selection.

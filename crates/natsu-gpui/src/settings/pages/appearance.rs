@@ -462,6 +462,8 @@ impl SettingsView {
                                     .rounded_full()
                                     .cursor_pointer()
                                     .child(dot(preset == Some(ix), color))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.accent_custom_open = false;
                                         let hex = hex.clone();
@@ -498,6 +500,8 @@ impl SettingsView {
                                         )),
                                     }),
                             )
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.accent_custom_open = !this.accent_custom_open;
                                 if this.accent_custom_open {
@@ -614,6 +618,8 @@ impl SettingsView {
                                 .hover(|s| s.bg(content(0.05)).text_color(content(0.7)))
                                 .child(icon("image-add", 20.).text_color(content(0.4)))
                                 .child(div().text_size(px(12.)).child(tr("Choose an image")))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|_, _, _, cx| {
                                     cx.emit(SettingsEvent::ChooseBackground)
                                 })),

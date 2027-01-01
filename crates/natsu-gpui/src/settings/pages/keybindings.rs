@@ -550,15 +550,17 @@ impl SettingsView {
                                     }))
                                     .child(label)
                                     .when(!row.fixed, |d| {
-                                        d.cursor_pointer().hover(|s| s.bg(content(0.1))).on_click(
-                                            cx.listener(move |this, _, window, cx| {
+                                        d.cursor_pointer()
+                                            .hover(|s| s.bg(content(0.1)))
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
+                                            .on_click(cx.listener(move |this, _, window, cx| {
                                                 this.recording = Some(command.into());
                                                 this.recording_preview.clear();
                                                 this.recording_error = None;
                                                 window.focus(&this.recorder_focus, cx);
                                                 cx.notify();
-                                            }),
-                                        )
+                                            }))
                                     }),
                             )
                             .when(modified, |d| {
@@ -576,6 +578,8 @@ impl SettingsView {
                                         .cursor_pointer()
                                         .hover(|s| s.bg(content(0.1)))
                                         .child(icon("rotate-ccw", 14.))
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.update(cx, |p| {
                                                 p.keybindings.remove(command);

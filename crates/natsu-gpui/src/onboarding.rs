@@ -726,30 +726,31 @@ impl Onboarding {
             .children(options.iter().map(|&(option, text)| {
                 let selected = value == option;
                 let change = change.clone();
-                div()
-                    .id(SharedString::from(format!("first-launch-{id}-{option}")))
-                    .debug_selector(move || format!("first-launch-{id}-{option}"))
-                    .role(Role::RadioButton)
-                    .aria_label(text.to_owned())
-                    .aria_selected(selected)
-                    .whitespace_nowrap()
-                    .rounded(px(5.))
-                    .px(px(9.))
-                    .py(px(3.))
-                    .cursor_pointer()
-                    .map(|d| {
-                        if selected {
-                            d.bg(content(0.1)).text_color(content(1.))
-                        } else {
-                            d.text_color(content(0.55))
-                                .hover(|s| s.text_color(content(1.)))
-                        }
-                    })
-                    .child(text.to_owned())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let change = change.clone();
-                        this.change(cx, move |prefs| change(prefs, option));
-                    }))
+                crate::focus_nav::focusable_row(SharedString::from(format!(
+                    "first-launch-{id}-{option}"
+                )))
+                .debug_selector(move || format!("first-launch-{id}-{option}"))
+                .role(Role::RadioButton)
+                .aria_label(text.to_owned())
+                .aria_selected(selected)
+                .whitespace_nowrap()
+                .rounded(px(5.))
+                .px(px(9.))
+                .py(px(3.))
+                .cursor_pointer()
+                .map(|d| {
+                    if selected {
+                        d.bg(content(0.1)).text_color(content(1.))
+                    } else {
+                        d.text_color(content(0.55))
+                            .hover(|s| s.text_color(content(1.)))
+                    }
+                })
+                .child(text.to_owned())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let change = change.clone();
+                    this.change(cx, move |prefs| change(prefs, option));
+                }))
             }))
             .into_any_element()
     }
@@ -791,9 +792,11 @@ impl Onboarding {
                 })
                 .child(glyph)
                 .when_some(to, |d, to| {
-                    d.on_click(cx.listener(move |this, _, _, cx| {
-                        this.change(cx, |prefs| prefs.ui_scale = to)
-                    }))
+                    d.tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.change(cx, |prefs| prefs.ui_scale = to)
+                        }))
                 })
         };
         div()
@@ -872,6 +875,8 @@ impl Onboarding {
                                     .bg(color)
                                     .when(selected, |d| d.border_2().border_color(content(0.85))),
                             )
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 let hex = hex.clone();
                                 this.change(cx, |prefs| prefs.accent_color = hex);
@@ -1308,6 +1313,8 @@ impl Onboarding {
                         .underline()
                         .cursor_pointer()
                         .child(toggle_label)
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.show_import_files = !this.show_import_files;
                             cx.notify();
@@ -1495,6 +1502,8 @@ impl Onboarding {
                             .when(reachable, |d| {
                                 d.cursor_pointer()
                                     .hover(|s| s.bg(content(0.06)))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| this.go(step, cx)))
                             })
                             .child(icon(step.icon(), 16.).text_color(if current {

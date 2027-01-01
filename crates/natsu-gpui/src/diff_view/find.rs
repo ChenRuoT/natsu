@@ -463,6 +463,8 @@ impl DiffView {
                         } else {
                             Toggled::False
                         })
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .size(px(24.))
                         .flex_shrink_0()
                         .flex()
@@ -486,7 +488,9 @@ impl DiffView {
                         count > 0,
                     )
                     .when(count > 0, |d| {
-                        d.on_click(cx.listener(|this, _, _, cx| this.step_find(-1, cx)))
+                        d.tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
+                            .on_click(cx.listener(|this, _, _, cx| this.step_find(-1, cx)))
                     }),
                 )
                 .child(
@@ -497,11 +501,15 @@ impl DiffView {
                         count > 0,
                     )
                     .when(count > 0, |d| {
-                        d.on_click(cx.listener(|this, _, _, cx| this.step_find(1, cx)))
+                        d.tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
+                            .on_click(cx.listener(|this, _, _, cx| this.step_find(1, cx)))
                     }),
                 )
                 .child(
                     tool_button("diff-find-close", tr("Close Search"), "x", true)
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
                 )
                 .into_any_element(),

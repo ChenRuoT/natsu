@@ -174,6 +174,8 @@ fn file_button(d: gpui::Stateful<Div>, path: crate::file_editor::FileLink) -> gp
             );
             cx.stop_propagation();
         })
+        .tab_index(0)
+        .focus_visible(crate::theme::focus_ring)
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             window.dispatch_action(Box::new(crate::file_editor::OpenPath(path.clone())), cx);
@@ -588,6 +590,8 @@ impl TranscriptView {
                                 }),
                             ),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.toggle_agent_part(toggle_key.clone(), !error_open, start, cx);
                     }))

@@ -126,6 +126,8 @@ impl SkillDocument {
                                     14.,
                                 ))
                                 .child(tr("Skill metadata"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.metadata_open = !this.metadata_open;
                                     this.list.remeasure_items(0..1);

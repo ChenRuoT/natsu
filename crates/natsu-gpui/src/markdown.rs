@@ -516,17 +516,19 @@ fn inline_selected(
     let mut interactive = InteractiveText::new(text_id, styled);
     if !links.is_empty() {
         let tips = urls.clone();
-        interactive =
-            interactive
-                .on_click(links.clone(), |_, _, _| {})
-                .tooltip(move |byte, _, cx| {
-                    let index = links.iter().position(|range| range.contains(&byte))?;
-                    Some(cx.new(|_| LinkTip(tips[index].clone())).into())
-                });
+        interactive = interactive
+            // focus-exempt: InteractiveText link-range hover/tooltip registration (no-op click)
+            .on_click(links.clone(), |_, _, _| {})
+            .tooltip(move |byte, _, cx| {
+                let index = links.iter().position(|range| range.contains(&byte))?;
+                Some(cx.new(|_| LinkTip(tips[index].clone())).into())
+            });
     }
     let child = div()
         .id(id)
         .child(interactive)
+        .tab_index(0)
+        .focus_visible(crate::theme::focus_ring)
         .on_click(move |event, window, cx| {
             if !activate_link(event, clicked_selection.as_ref()) {
                 return;
@@ -685,6 +687,8 @@ fn rich_inline(
                         .tooltip(move |_, cx| cx.new(|_| LinkTip(tip.clone())).into())
                         .cursor(gpui::CursorStyle::PointingHand)
                         .hover(|s| s.bg(content(0.13)))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(move |event, window, cx| {
                             if activate_link(event, clicked_selection.as_ref()) {
                                 open_link(&path, file.as_deref(), window, cx)
@@ -778,6 +782,8 @@ fn rich_inline(
                             .tooltip(move |_, cx| cx.new(|_| LinkTip(url.clone())).into())
                     })
                     .child(child)
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(move |event, window, cx| {
                         if let Some(url) = &link
                             && activate_link(event, clicked_selection.as_ref())

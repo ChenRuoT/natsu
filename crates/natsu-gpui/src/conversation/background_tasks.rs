@@ -132,10 +132,13 @@ impl Conversation {
             .items_center()
             .gap(px(8.))
             .when(collapsible, |d| {
-                d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
-                    this.background.collapsed = !this.background.collapsed;
-                    cx.notify();
-                }))
+                d.cursor_pointer()
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.background.collapsed = !this.background.collapsed;
+                        cx.notify();
+                    }))
             })
             .child(
                 div()
@@ -344,7 +347,9 @@ fn stop_task_button(
         .text_size(px(11.))
         .text_color(content(if stopping { 0.3 } else { 0.55 }))
         .when(!stopping, |d| {
-            d.cursor_pointer()
+            d.tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
+                .cursor_pointer()
                 .hover(|s| s.bg(content(0.08)).text_color(content(0.9)))
                 .on_click(on_click)
         })

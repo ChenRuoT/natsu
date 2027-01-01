@@ -73,6 +73,8 @@ impl Conversation {
                 approval_button("approval-deny", tr("Deny"))
                     .text_color(content(0.5))
                     .hover(|s| s.bg(content(0.08)).text_color(content(0.9)))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.decide_notification_request(&deny_id, Decision::Deny, cx);
                     })),
@@ -82,6 +84,8 @@ impl Conversation {
                     approval_button("approval-session", tr("Allow for this session"))
                         .bg(content(0.06))
                         .hover(|s| s.bg(content(0.1)))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.decide_notification_request(&session_id, Decision::Session, cx);
                         })),
@@ -93,6 +97,8 @@ impl Conversation {
                     .text_color(ink)
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .hover(move |s| s.bg(content(0.85)).text_color(ink))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.decide_notification_request(&allow_id, Decision::Allow, cx);
                     })),

@@ -218,6 +218,8 @@ impl InboxDocument {
                     .min_w_0()
                     .cursor_pointer()
                     .child(media)
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(move |_, _, cx| cx.open_url(&url))
                     .into_any_element()
             }

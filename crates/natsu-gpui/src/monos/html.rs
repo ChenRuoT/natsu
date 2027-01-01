@@ -344,7 +344,7 @@ impl gpui::Render for Html {
                             .hover(|s| s.bg(content(0.15)))
                             .cursor_pointer()
                             .child(open)
-                            .on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx))),
+                            .tab_index(0).focus_visible(crate::theme::focus_ring).on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx))),
                     ),
                 )
                 .when_some(self.open_error.clone(), |d, error| {

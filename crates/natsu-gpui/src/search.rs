@@ -794,6 +794,8 @@ impl SearchView {
                 this.pointer = Some(event.position);
             }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, _, cx| this.pick(ix, cx)))
             .into_any_element()
     }
@@ -915,7 +917,9 @@ impl SearchView {
                         .hover(|s| s.bg(accent_color().opacity(0.16)))
                         .child(tr("Show more"))
                         .child(icon("chevron-down", 12.).text_color(accent_color()))
-                        .on_click(cx.listener(|this, _, _, cx| {
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
+                        .on_click(cx.listener(|this, _, window, cx| {
                             let active = this.hits.get(this.active).map(|h| h.id.clone());
                             this.pages += 1;
                             this.rank(cx);
@@ -924,6 +928,7 @@ impl SearchView {
                             {
                                 this.active = ix;
                             }
+                            window.focus(&this.focus_handle(cx), cx);
                         })),
                 )
             })
@@ -1018,6 +1023,8 @@ impl SearchView {
                         this.pointer = Some(event.position);
                     }))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| this.pick(ix, cx)))
                     .into_any_element()
             })
@@ -1102,8 +1109,11 @@ impl SearchView {
                                     .bg(content(if self.scope == scope { selection } else { 0. }))
                                     .text_color(content(if self.scope == scope { 1. } else { 0.5 }))
                                     .hover(|s| s.bg(content(0.05)).text_color(content(1.)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         this.select_scope(scope, cx);
+                                        window.focus(&this.focus_handle(cx), cx);
                                     }))
                             }),
                     ),
@@ -1283,8 +1293,11 @@ impl SearchView {
                                     content(0.45)
                                 }))
                                 .child(tr(label))
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
+                                .on_click(cx.listener(move |this, _, window, cx| {
                                     this.select_scope(scope, cx);
+                                    window.focus(&this.focus_handle(cx), cx);
                                 }))
                         }),
                 ),

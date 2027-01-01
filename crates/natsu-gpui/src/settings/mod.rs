@@ -242,6 +242,7 @@ pub(crate) struct SettingsView {
     group_heading_seq: Cell<usize>,
     slider_tracks: RefCell<HashMap<SliderKind, AnchorSlot>>,
     slider_drag: Option<SliderKind>,
+    segmented_focus: RefCell<HashMap<&'static str, crate::focus_nav::CompositeFocus>>,
     select_open: Option<&'static str>,
     select_active: usize,
     select_focus: FocusHandle,
@@ -411,6 +412,7 @@ impl SettingsView {
             group_heading_seq: Cell::new(0),
             slider_tracks: Default::default(),
             slider_drag: None,
+            segmented_focus: Default::default(),
             select_open: None,
             select_active: 0,
             select_focus: cx.focus_handle(),
@@ -724,6 +726,8 @@ impl SettingsView {
                                         .map(|i| i.text_color(content(0.5))),
                                 )
                                 .child(tr("Restore defaults"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| this.restore_defaults(cx))),
                         )
                     })
@@ -807,6 +811,8 @@ impl SettingsView {
                                 .rounded_sm()
                                 .cursor_pointer()
                                 .child(icon("x", 12.).text_color(content(0.45)))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.search
                                         .update(cx, |i, cx| i.set_text(String::new(), cx));
@@ -933,6 +939,8 @@ impl SettingsView {
                                             cx.notify();
                                         }
                                     }))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.go(result.clone(), cx)
                                     }))
@@ -1047,6 +1055,8 @@ pub(crate) fn nav(
                                 item.icon(),
                                 item == section,
                             )
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(move |_, window, cx| select(item, window, cx))
                         }))
                 }))
@@ -1102,6 +1112,8 @@ pub(crate) fn nav(
                                 .font_weight(gpui::FontWeight::MEDIUM)
                                 .child(tr("Back to app")),
                         )
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(move |_, window, cx| back(window, cx)),
                 ),
         )

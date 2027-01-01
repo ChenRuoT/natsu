@@ -454,6 +454,8 @@ impl ProjectSearch {
                             .text_color(content(0.8))
                             .child(text),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
                         this.pick(ix, event.click_count() >= 2, cx);
                     }))
@@ -600,6 +602,8 @@ impl Render for ProjectSearch {
                             .text_color(content(0.5))
                             .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
                             .child(icon("chevron-left", 16.))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(SearchEvent::Close))),
                     )
                     .child(
@@ -648,6 +652,8 @@ impl Render for ProjectSearch {
                                     "case-sensitive",
                                     self.case_sensitive,
                                 )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(
                                     |this, _, _, cx| {
                                         this.case_sensitive = !this.case_sensitive;
@@ -662,6 +668,8 @@ impl Render for ProjectSearch {
                                     "whole-word",
                                     self.whole_word,
                                 )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(
                                     |this, _, _, cx| {
                                         this.whole_word = !this.whole_word;
@@ -676,6 +684,8 @@ impl Render for ProjectSearch {
                                     "regex",
                                     self.regex,
                                 )
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(
                                     |this, _, _, cx| {
                                         this.regex = !this.regex;

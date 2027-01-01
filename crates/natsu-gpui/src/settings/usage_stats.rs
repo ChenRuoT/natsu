@@ -592,6 +592,8 @@ impl UsageStats {
             )
             .child(
                 toolbar_action("usage-refresh", tr("Refresh"), "refresh-cw", spinning)
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, _, cx| this.load(false, cx))),
             )
             .into_any_element()
@@ -637,6 +639,8 @@ impl Render for UsageStats {
                         .cursor_pointer()
                         .hover(|s| s.bg(content(0.14)))
                         .child(tr("Retry"))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.load(retry_missing_rates, cx);
                         })),
@@ -819,6 +823,8 @@ impl UsageStats {
                             });
                         let mark = selected.then(|| metric_accent(metric, 1.));
                         metric_tile(tile, metric_label(metric), value, note, mark, selected)
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.metric = metric;
                                 this.hover.trend = None;

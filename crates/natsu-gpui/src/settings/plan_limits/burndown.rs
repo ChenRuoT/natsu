@@ -557,6 +557,8 @@ impl PlanLimits {
             .cursor_pointer()
             .hover(|s| s.bg(content(0.1)))
             .child(icon("x", 12.).text_color(content(0.5)))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(|this, _, _, cx| this.select(None, cx)));
         div()
             .id("limits-burndown")

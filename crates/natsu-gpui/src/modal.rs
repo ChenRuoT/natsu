@@ -235,7 +235,7 @@ fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<
         .aria_label(label.clone())
         .focusable()
         .tab_index(0)
-        .focus_visible(crate::a11y::focus_ring)
+        .focus_visible(focus_ring)
         .flex()
         .flex_shrink_0()
         .items_center()
@@ -442,6 +442,7 @@ impl Prompt {
             }
             _ => return,
         };
+        window.prevent_default();
         cx.stop_propagation();
         if let Some(ix) = choice {
             cx.emit(PromptResponse(ix));
@@ -465,9 +466,7 @@ impl Render for Prompt {
             button
                 .track_focus(&self.buttons[ix])
                 .tab_index(0)
-                .border_2()
-                .border_color(gpui::transparent_black())
-                .focus(|s| s.border_color(content(0.8)))
+                .focus(focus_ring)
                 // A label can carry a branch name.
                 .max_w_full()
                 .overflow_hidden()

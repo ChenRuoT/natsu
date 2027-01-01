@@ -4,7 +4,9 @@
 use crate::conversation::Conversation;
 use crate::input::{AlternateSubmitted, Input, Submitted};
 use crate::swarm::Tip;
-use crate::theme::{accent_color, black, content, floating_fill, icon, live_alert, white};
+use crate::theme::{
+    accent_color, black, content, floating_fill, focus_ring, icon, live_alert, white,
+};
 use gpui::{
     App, Bounds, BoxShadow, Context, CursorStyle, Entity, EventEmitter, FocusHandle, Focusable,
     FontWeight, Image, ImageFormat, ImgResourceLoader, KeyBinding, MouseButton, PathBuilder,
@@ -975,6 +977,8 @@ impl ImageLightbox {
                         .hover(|s| s.bg(white(0.12)).text_color(white(1.)))
                 })
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .tab_index(0)
+                .focus_visible(focus_ring)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.active_tool = tool;
                     cx.notify();
@@ -1068,6 +1072,8 @@ impl ImageLightbox {
                             .justify_center()
                             .when(can_undo, |d| {
                                 d.cursor_pointer()
+                                    .tab_index(0)
+                                    .focus_visible(focus_ring)
                                     .text_color(white(0.85))
                                     .hover(|s| s.bg(white(0.12)).text_color(white(1.)))
                                     .on_click(cx.listener(|this, _, window, cx| {
@@ -1096,6 +1102,8 @@ impl ImageLightbox {
                             .justify_center()
                             .when(can_redo, |d| {
                                 d.cursor_pointer()
+                                    .tab_index(0)
+                                    .focus_visible(focus_ring)
                                     .text_color(white(0.85))
                                     .hover(|s| s.bg(white(0.12)).text_color(white(1.)))
                                     .on_click(cx.listener(|this, _, window, cx| {
@@ -1137,6 +1145,8 @@ impl ImageLightbox {
                                 d.bg(accent_color())
                                     .text_color(white(1.))
                                     .cursor_pointer()
+                                    .tab_index(0)
+                                    .focus_visible(focus_ring)
                                     .hover(|s| s.opacity(0.9))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.apply_annotations(window, cx);
@@ -1352,6 +1362,8 @@ impl ImageLightbox {
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .tab_index(0)
+                        .focus_visible(focus_ring)
                         .hover(|s| s.bg(content(0.12)))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -1491,6 +1503,7 @@ impl Render for ImageLightbox {
                 }
             }),
         )
+        // focus-exempt: mouse click propagation stop on zoomable canvas
         .on_click(cx.listener(|this, _, window, cx| {
             this.finish_draft(window, cx);
             this.drag = None;
@@ -1807,6 +1820,8 @@ impl Render for ImageLightbox {
                                 }
                             })
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .tab_index(0)
+                            .focus_visible(focus_ring)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.toggle_annotate(window, cx);
                                 cx.stop_propagation();
@@ -1897,6 +1912,8 @@ pub(crate) fn annotate_button() -> Stateful<gpui::Div> {
         .font_weight(FontWeight::MEDIUM)
         .shadow_md()
         .cursor_pointer()
+        .tab_index(0)
+        .focus_visible(focus_ring)
         .hover(|s| s.border_color(content(0.3)).text_color(content(1.)))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(icon("pencil", 13.).text_color(content(0.8)))

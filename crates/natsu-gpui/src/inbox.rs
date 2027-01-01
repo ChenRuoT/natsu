@@ -84,6 +84,8 @@ pub(crate) struct Inbox {
     #[cfg(test)]
     rendered_list_rows: std::cell::Cell<usize>,
     focus: FocusHandle,
+    list_nav: std::cell::RefCell<crate::focus_nav::CompositeFocus>,
+    pr_tabs_nav: std::cell::RefCell<crate::focus_nav::CompositeFocus>,
     search: Entity<Input>,
     comment: Entity<Input>,
     summary_scroll: ListState,
@@ -311,6 +313,8 @@ impl Inbox {
             #[cfg(test)]
             rendered_list_rows: std::cell::Cell::new(0),
             focus: cx.focus_handle(),
+            list_nav: Default::default(),
+            pr_tabs_nav: Default::default(),
             search,
             comment,
             summary_scroll: ListState::new(0, ListAlignment::Top, px(200.)),

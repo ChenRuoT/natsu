@@ -102,6 +102,8 @@ impl Shell {
                         .hover(|s| s.bg(content(0.1)))
                         .child(icon("close", 12.))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.close_title_tabs(&[TitleTab::App(view)], None, window, cx);
@@ -132,6 +134,8 @@ impl Shell {
                     this.close_title_tabs(&[TitleTab::App(view)], None, window, cx);
                 }),
             )
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(move |this, _, window, cx| {
                 if std::mem::take(&mut this.skip_tab_click) {
                     return;

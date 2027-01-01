@@ -259,6 +259,8 @@ impl SwarmCard {
                 .cursor_pointer()
                 .hover(|s| s.underline())
                 .tip(tr_fmt("Go to post #{n}", &[("n", &n)]))
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(move |this, _, _, cx| this.jump(n, cx)))
                 .into_any_element(),
         }
@@ -314,8 +316,7 @@ impl SwarmCard {
             .when(long, |d| {
                 let count = post.text.encode_utf16().count();
                 d.child(
-                    div()
-                        .id(("swarm-post-fold", n as usize))
+                    crate::focus_nav::focusable_row(("swarm-post-fold", n as usize))
                         .role(Role::Button)
                         .aria_expanded(open)
                         .cursor_pointer()
@@ -397,6 +398,8 @@ impl SwarmCard {
                         .h(px(24.))
                         .px_2()
                         .child(tr("Retire"))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.command(
                                 SwarmCommand::Act {
@@ -446,6 +449,8 @@ impl SwarmCard {
                     .px_2()
                     .py_1()
                     .line_height(px(15.))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(SwarmCommand::OpenMember {
                             run: run_id.clone(),
@@ -482,6 +487,8 @@ impl SwarmCard {
                                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
                                         if this.board.filter == name {
@@ -678,6 +685,8 @@ impl SwarmCard {
                     14.,
                 ))
                 .child(toggle)
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.show_board = !this.show_board;
                     cx.notify();
@@ -741,6 +750,8 @@ impl SwarmCard {
                     .px(px(6.))
                     .tip(tr("Raise the turn budget"))
                     .child(tr("+20 turns"))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.command(
                             SwarmCommand::Extend {
@@ -938,6 +949,8 @@ impl SwarmCard {
                                                 .truncate()
                                                 .child(format!("@{}", self.board.filter)),
                                         )
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.board.filter.clear();
                                             cx.notify();
@@ -1016,6 +1029,8 @@ impl SwarmCard {
                         .bg(content(if chosen { 0.12 } else { 0.05 }))
                         .hover(|s| s.bg(content(0.1)))
                         .child(label(&name))
+                        .tab_index(0)
+                        .focus_visible(crate::theme::focus_ring)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.board.recipient = name.clone();
                             this.board.recipients_open = false;
@@ -1057,6 +1072,8 @@ impl SwarmCard {
                             .text_color(content(0.7))
                             .child(div().truncate().child(label(&self.board.recipient)))
                             .child(crate::theme::icon("chevron-down", 10.))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.board.recipients_open = !this.board.recipients_open;
                                 cx.notify();
@@ -1104,6 +1121,8 @@ impl SwarmCard {
                             } else {
                                 tr("Post")
                             })
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|this, _, _, cx| this.submit_post(cx))),
                     ),
             )

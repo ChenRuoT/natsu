@@ -646,6 +646,8 @@ impl PlanLimits {
                     .aria_toggled(pressed(chart))
                     .tip(chart_label)
                     .when(chart, |d| d.bg(content(0.06)))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.chart_open = Some(!chart);
                         this.chart.update(cx, |plot, cx| plot.clear_hover(cx));
@@ -662,6 +664,8 @@ impl PlanLimits {
                 .aria_toggled(pressed(self.mask_emails))
                 .tip(tr("Mask account emails"))
                 .when(self.mask_emails, |d| d.bg(content(0.06)))
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, _, cx| {
                     let next = !this.mask_emails;
                     this.mask_emails = next;
@@ -675,6 +679,8 @@ impl PlanLimits {
             .child(
                 toolbar_action("limits-refresh-all", tr("Refresh"), "refresh-cw", fetching)
                     .tip(tr("Refresh"))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, _, cx| this.refresh_all(cx))),
             )
             .into_any_element()
@@ -801,6 +807,8 @@ impl PlanLimits {
                                     .aria_label(format!("{} {}", tile.label, tile.value))
                                     .cursor_pointer()
                                     .when(!tile.strong, |d| d.hover(|s| s.bg(content(0.05))))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| match lead.clone() {
                                             Lead::Window(key) => this.select(Some(key), cx),

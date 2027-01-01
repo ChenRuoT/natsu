@@ -195,6 +195,8 @@ impl ThemeDialog {
                                         palette.accent,
                                     ))
                                     .child(label)
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         // As Appearance's preset picker: the preset's
                                         // dark surface sets the window tint too.
@@ -262,6 +264,8 @@ impl ThemeDialog {
                                                 d.border_2().border_color(content(0.8))
                                             }),
                                     )
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.change(cx, |theme| {
                                             theme.accent_color = color.map(|c| format!("#{c:06x}"))

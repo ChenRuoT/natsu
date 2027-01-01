@@ -1211,6 +1211,8 @@ impl Btw {
                                 11.,
                             ))
                             .child(div().min_w_0().truncate().child(label.clone()))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |this, _, _, cx| this.select(&id, cx))),
                     )
                     .child(
@@ -1236,6 +1238,8 @@ impl Btw {
                                 d.opacity(0.).group_hover(group, |s| s.opacity(1.))
                             })
                             .child(icon("close", 12.))
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.remove(&remove_id, cx)),
                             ),
@@ -1268,6 +1272,8 @@ impl Btw {
             )
             .child(
                 header_button("btw-new", tr("New side question"), "plus", 14.)
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, _, cx| this.new_thread(cx))),
             )
             .child(
@@ -1277,6 +1283,8 @@ impl Btw {
                     "chevron-down",
                     16.,
                 )
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
             )
     }
@@ -1355,6 +1363,8 @@ impl Btw {
                                 .when(running, |d| d.opacity(0.5))
                                 .child(icon("refresh-cw", 12.))
                                 .child(tr("Retry"))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
                         )
                     }),
@@ -1437,6 +1447,8 @@ impl Btw {
                                     )
                                 })
                                 .child(icon("chevron-down", 12.))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(
                                     cx.listener(|this, _, window, cx| {
                                         this.model_picker(window, cx)
@@ -1452,6 +1464,8 @@ impl Btw {
                                 "send",
                                 running || can_submit,
                             )
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if this
                                     .active()

@@ -316,6 +316,48 @@ fn relative_luminance(color: Hsla) -> f32 {
     0.2126 * linear(rgba.r) + 0.7152 * linear(rgba.g) + 0.0722 * linear(rgba.b)
 }
 
+pub(crate) fn contrast_ratio(a: Hsla, b: Hsla) -> f32 {
+    let l1 = relative_luminance(a);
+    let l2 = relative_luminance(b);
+    let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// High-contrast keyboard focus ring color guaranteed to meet WCAG 2.2 SC 1.4.11
+/// (>= 3:1 non-text contrast) against the active theme's surface in both dark and
+/// light modes.
+pub(crate) fn focus_ring_color() -> Hsla {
+    let surface = floating_fill();
+    let light = is_light();
+    let mut ring = picked_accent();
+    ring.a = 1.;
+    if contrast_ratio(ring, surface) >= 3.2 {
+        return ring;
+    }
+    for step in 1..=16 {
+        let delta = step as f32 * 0.04;
+        ring.l = if light {
+            (ring.l - delta).max(0.18)
+        } else {
+            (ring.l + delta).min(0.86)
+        };
+        if contrast_ratio(ring, surface) >= 3.2 {
+            return ring;
+        }
+    }
+    content(0.9)
+}
+
+/// Keyboard-only focus indicator (`:focus-visible`) painted as a 2px inset ring
+/// so it never shifts layout or clips inside `overflow_hidden` containers.
+pub(crate) fn focus_ring(s: gpui::StyleRefinement) -> gpui::StyleRefinement {
+    s.shadow(vec![
+        gpui::BoxShadow::new(px(0.), px(0.), focus_ring_color())
+            .spread_radius(px(2.))
+            .inset(),
+    ])
+}
+
 /// Amber warning text for a destructive action on a themed surface.
 pub(crate) fn warning_ink() -> Hsla {
     rgb(if is_light() { 0x92400e } else { 0xfbbf24 }).into()
@@ -621,7 +663,9 @@ fn chrome_button(
         .rounded_md()
         .text_color(content(if enabled { 0.5 } else { 0.25 }))
         .when(enabled, |d| {
-            d.hover(|s| s.bg(content(hover_alpha)).text_color(content(1.)))
+            d.tab_index(0)
+                .focus_visible(focus_ring)
+                .hover(|s| s.bg(content(hover_alpha)).text_color(content(1.)))
         })
         .child(
             icon(path, 14.)
@@ -868,6 +912,26 @@ mod composer_tests {
         assert!(configure_project(&preferences, None, false, false));
         assert!(!tweening());
         assert_eq!(accent_color(), app_accent);
+    }
+
+    #[test]
+    fn focus_ring_meets_wcag_non_text_contrast() {
+        for light in [false, true] {
+            for theme_name in ["default", "nord", "tokyo-night", "gruvbox", "catppuccin"] {
+                let prefs = crate::settings::Preferences {
+                    theme: if light { "light" } else { "dark" }.into(),
+                    workspace_theme: theme_name.into(),
+                    ..Default::default()
+                };
+                configure(&prefs, light);
+                let ring = focus_ring_color();
+                let ratio = contrast_ratio(ring, floating_fill());
+                assert!(
+                    ratio >= 3.0,
+                    "focus_ring_color contrast {ratio:.2} < 3.0 for {theme_name} (light={light})"
+                );
+            }
+        }
     }
 
     #[test]

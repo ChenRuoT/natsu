@@ -155,6 +155,8 @@ impl Shell {
             .when(!busy, |d| {
                 d.cursor_pointer()
                     .hover(|s| s.bg(orange(0.2)))
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(|this, _, _, cx| this.star_github(cx)))
             });
         let dismiss = div()
@@ -174,6 +176,8 @@ impl Shell {
             .text_color(orange(0.6))
             .hover(|s| s.bg(orange(0.15)).text_color(orange(1.)))
             .child(icon("x", 12.))
+            .tab_index(0)
+            .focus_visible(crate::theme::focus_ring)
             .on_click(cx.listener(|this, _, _, cx| this.dismiss_github_star(cx)));
         Some(
             div()

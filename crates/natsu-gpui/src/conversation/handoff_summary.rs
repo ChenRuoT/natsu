@@ -175,9 +175,12 @@ impl Conversation {
                 .child(label)
         };
         let write = |label: String, cx: &mut Context<Self>| {
-            pill("handoff-summary-write", label).on_click(cx.listener(|this, _, _, cx| {
-                this.write_handoff_summary(cx);
-            }))
+            pill("handoff-summary-write", label)
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.write_handoff_summary(cx);
+                }))
         };
         Some(
             match &self.handoff_summary {
@@ -195,12 +198,13 @@ impl Conversation {
                         .text_color(content(if *held { 1. } else { 0.55 })),
                     )
                     .child(
-                        pill("handoff-summary-cancel", tr("Cancel").into()).on_click(cx.listener(
-                            |this, _, _, cx| {
+                        pill("handoff-summary-cancel", tr("Cancel").into())
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 this.handoff_summary = None;
                                 cx.notify();
-                            },
-                        )),
+                            })),
                     ),
                 Some(State::Written { .. }) => line
                     .role(Role::Status)
@@ -212,9 +216,10 @@ impl Conversation {
                         .text_color(content(0.55)),
                     )
                     .child(
-                        pill("handoff-summary-undo", tr("Use the previous text").into()).on_click(
-                            cx.listener(|this, _, _, cx| this.undo_handoff_summary(cx)),
-                        ),
+                        pill("handoff-summary-undo", tr("Use the previous text").into())
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
+                            .on_click(cx.listener(|this, _, _, cx| this.undo_handoff_summary(cx))),
                     ),
                 Some(State::Failed(error)) => {
                     let line = line.role(Role::Status).child(

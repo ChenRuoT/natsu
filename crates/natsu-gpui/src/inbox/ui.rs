@@ -18,6 +18,8 @@ fn plain_action(id: impl Into<SharedString>, label: impl Into<SharedString>) -> 
         .id(id)
         .role(Role::Button)
         .aria_label(label.clone())
+        .tab_index(0)
+        .focus_visible(focus_ring)
         .h(px(28.))
         .px(px(10.))
         .flex()
@@ -61,6 +63,8 @@ fn icon_action_with(
         .id(id)
         .role(Role::Button)
         .aria_label(label.to_owned())
+        .tab_index(0)
+        .focus_visible(focus_ring)
         .h(px(28.))
         .px(px(10.))
         .flex()
@@ -205,6 +209,8 @@ fn menu_row(
         .id(id)
         .role(Role::MenuItemCheckBox)
         .aria_label(label.clone())
+        .tab_index(0)
+        .focus_visible(focus_ring)
         .h(px(28.))
         .px(px(8.))
         .flex()
@@ -432,6 +438,9 @@ impl Inbox {
                     .id(SharedString::from(format!("inbox-source-{provider}")))
                     .role(Role::Tab)
                     .aria_label(model::provider_label(provider))
+                    .aria_selected(self.state.source == *provider)
+                    .tab_index(0)
+                    .focus_visible(focus_ring)
                     .flex_1()
                     .min_w_0()
                     .h(px(24.))
@@ -465,6 +474,8 @@ impl Inbox {
                     .id("inbox-add-connection")
                     .role(Role::Button)
                     .aria_label(tr("Add connection"))
+                    .tab_index(0)
+                    .focus_visible(focus_ring)
                     .relative()
                     .h(px(24.))
                     .flex_1()
@@ -569,6 +580,20 @@ impl Inbox {
         } else {
             tr("No matching issues or pull requests").into()
         };
+        {
+            let mut nav = self.list_nav.borrow_mut();
+            nav.sync(count, cx);
+            if let Some(sel) = self.selected.as_ref() {
+                let cache = self.visible_cache.borrow();
+                if let Some(sel_ix) = cache.entries.iter().position(|entry| {
+                    entry
+                        .resolve(&self.snapshot)
+                        .is_some_and(|it| it.key() == *sel)
+                }) {
+                    nav.set_active(sel_ix);
+                }
+            }
+        }
         let entity = cx.entity();
         div()
             .relative()
@@ -586,6 +611,20 @@ impl Inbox {
                     .id("inbox-list-scroll")
                     .role(Role::ListBox)
                     .aria_label(tr("Inbox items"))
+                    .aria_orientation(gpui::Orientation::Vertical)
+                    .tab_group()
+                    .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                        if let Some(next_ix) = this.list_nav.borrow_mut().handle_key_down(
+                            crate::focus_nav::NavOrientation::Vertical,
+                            event,
+                            window,
+                            cx,
+                        ) {
+                            this.list_scroll.scroll_to_reveal_item(next_ix);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }))
                     .min_h_0()
                     .flex_1()
                     .overflow_hidden()
@@ -708,106 +747,115 @@ impl Inbox {
             self.project_label(&item.project_path)
         };
         let attention = attention_label(&item.attention_reason);
+        let (handle, is_tab_stop) = {
+            let nav = self.list_nav.borrow();
+            (nav.handle(ix), nav.is_tab_stop(ix))
+        };
+        let row = div()
+            .id(SharedString::from(format!("inbox-item-{key}")))
+            .role(Role::ListBoxOption)
+            .aria_label(item_aria_label(item))
+            .aria_selected(active)
+            .w_full()
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(content(0.))
+            .cursor_pointer()
+            .when(active, |d| d.bg(content(0.1)))
+            .when(!active, |d| d.hover(|s| s.bg(content(0.05))))
+            .child(
+                div()
+                    .h(px(16.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_size(px(11.))
+                    .text_color(content(0.75))
+                    .child(provider_mark(&item.provider))
+                    .child(icon(status_icon(item), 12.).text_color(status_color(item)))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .truncate()
+                            .child(list_row_meta(item, &attention)),
+                    )
+                    .when(sessions > 0, |d| {
+                        d.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(2.))
+                                .text_color(accent_color())
+                                .child(icon("message-multiple", 12.).text_color(accent_color()))
+                                .child(sessions.to_string()),
+                        )
+                    })
+                    .child(
+                        div()
+                            .text_color(content(0.45))
+                            .child(relative_time(&item.updated_at)),
+                    )
+                    .when(unread, |d| {
+                        d.child(div().size(px(6.)).rounded_full().bg(accent_color()))
+                    }),
+            )
+            .child(
+                div()
+                    .mt(px(4.))
+                    .h(px(18.))
+                    .truncate()
+                    .text_size(px(13.))
+                    .line_height(px(18.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(content(1.))
+                    .child(item.title.clone()),
+            )
+            .child(
+                div()
+                    .mt(px(4.))
+                    .h(px(16.))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(11.))
+                            .text_color(content(0.45))
+                            .when(!tracker && !item.project_path.is_empty(), |d| {
+                                d.child(self.project_mark(&item.project_path, 12.))
+                            })
+                            .child(div().min_w_0().truncate().child(source)),
+                    )
+                    .children(
+                        item.labels
+                            .iter()
+                            .take(2)
+                            .map(|label| label_badge(label, true)),
+                    ),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.list_nav.borrow_mut().set_active(ix);
+                this.select(key.clone(), cx);
+            }));
+        let row = if let Some(handle) = handle {
+            crate::focus_nav::apply_composite_item(row, &handle, is_tab_stop)
+        } else {
+            row.tab_index(0).focus_visible(focus_ring)
+        };
         div()
             .w_full()
             .px(px(6.))
             .when(ix == 0, |d| d.pt(px(6.)))
             .pb(px(if ix + 1 == count { 6. } else { 2. }))
-            .child(
-                div()
-                    .id(SharedString::from(format!("inbox-item-{key}")))
-                    .role(Role::Button)
-                    .aria_label(item_aria_label(item))
-                    .w_full()
-                    .px(px(10.))
-                    .py(px(8.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(content(0.))
-                    .cursor_pointer()
-                    .when(active, |d| d.bg(content(0.1)))
-                    .when(!active, |d| d.hover(|s| s.bg(content(0.05))))
-                    .child(
-                        div()
-                            .h(px(16.))
-                            .flex()
-                            .items_center()
-                            .gap(px(6.))
-                            .text_size(px(11.))
-                            .text_color(content(0.75))
-                            .child(provider_mark(&item.provider))
-                            .child(icon(status_icon(item), 12.).text_color(status_color(item)))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .truncate()
-                                    .child(list_row_meta(item, &attention)),
-                            )
-                            .when(sessions > 0, |d| {
-                                d.child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap(px(2.))
-                                        .text_color(accent_color())
-                                        .child(
-                                            icon("message-multiple", 12.)
-                                                .text_color(accent_color()),
-                                        )
-                                        .child(sessions.to_string()),
-                                )
-                            })
-                            .child(
-                                div()
-                                    .text_color(content(0.45))
-                                    .child(relative_time(&item.updated_at)),
-                            )
-                            .when(unread, |d| {
-                                d.child(div().size(px(6.)).rounded_full().bg(accent_color()))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .mt(px(4.))
-                            .h(px(18.))
-                            .truncate()
-                            .text_size(px(13.))
-                            .line_height(px(18.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(content(1.))
-                            .child(item.title.clone()),
-                    )
-                    .child(
-                        div()
-                            .mt(px(4.))
-                            .h(px(16.))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .flex_1()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(6.))
-                                    .text_size(px(11.))
-                                    .text_color(content(0.45))
-                                    .when(!tracker && !item.project_path.is_empty(), |d| {
-                                        d.child(self.project_mark(&item.project_path, 12.))
-                                    })
-                                    .child(div().min_w_0().truncate().child(source)),
-                            )
-                            .children(
-                                item.labels
-                                    .iter()
-                                    .take(2)
-                                    .map(|label| label_badge(label, true)),
-                            ),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| this.select(key.clone(), cx))),
-            )
+            .child(row)
             .into_any_element()
     }
 
@@ -1125,28 +1173,59 @@ impl Inbox {
                             ),
                     )
                     .when(is_pr, |d| {
+                        let pr_tabs: Vec<_> = [
+                            (Tab::Summary, tr("Summary")),
+                            (Tab::Code, tr("Code")),
+                            (Tab::Checks, tr("Checks")),
+                        ]
+                        .into_iter()
+                        .filter(|(tab, _)| *tab != Tab::Checks || item.provider == "github")
+                        .collect();
+                        let tab_handles: Vec<_> = {
+                            let mut nav = self.pr_tabs_nav.borrow_mut();
+                            nav.sync(pr_tabs.len(), cx);
+                            if let Some(sel) = pr_tabs.iter().position(|(t, _)| *t == self.tab) {
+                                nav.set_active(sel);
+                            }
+                            (0..pr_tabs.len())
+                                .map(|ix| (nav.handle(ix), nav.is_tab_stop(ix)))
+                                .collect()
+                        };
+                        let tab_keys: Vec<Tab> = pr_tabs.iter().map(|(t, _)| *t).collect();
                         d.child(
                             div()
                                 .id("inbox-pr-tabs")
                                 .role(Role::TabList)
                                 .aria_label(tr("Pull request details"))
+                                .aria_orientation(gpui::Orientation::Horizontal)
+                                .tab_group()
+                                .on_key_down(cx.listener(
+                                    move |this, event: &gpui::KeyDownEvent, window, cx| {
+                                        let next = this.pr_tabs_nav.borrow_mut().handle_key_down(
+                                            crate::focus_nav::NavOrientation::Horizontal,
+                                            event,
+                                            window,
+                                            cx,
+                                        );
+                                        if let Some(next) = next {
+                                            if let Some(&tab) = tab_keys.get(next) {
+                                                this.set_tab(tab, cx);
+                                            }
+                                            cx.stop_propagation();
+                                            cx.notify();
+                                        }
+                                    },
+                                ))
                                 .h(px(36.))
                                 .flex()
                                 .items_stretch()
                                 .gap(px(16.))
-                                .children(
-                                    [
-                                        (Tab::Summary, tr("Summary")),
-                                        (Tab::Code, tr("Code")),
-                                        (Tab::Checks, tr("Checks")),
-                                    ]
-                                    .into_iter()
-                                    .filter(|(tab, _)| {
-                                        *tab != Tab::Checks || item.provider == "github"
-                                    })
-                                    .map(|(tab, label)| {
-                                        plain_action(format!("inbox-tab-{label}"), label)
+                                .children(pr_tabs.into_iter().enumerate().map(
+                                    |(ix, (tab, label))| {
+                                        let (handle, is_tab_stop) = tab_handles[ix].clone();
+                                        let btn = plain_action(format!("inbox-tab-{label}"), label)
                                             .role(Role::Tab)
+                                            .aria_selected(self.tab == tab)
                                             .h_full()
                                             .px_0()
                                             .rounded_none()
@@ -1155,38 +1234,46 @@ impl Inbox {
                                                 d.border_b_2()
                                                     .border_color(content(1.))
                                                     .text_color(content(1.))
-                                            })
-                                            .when(tab == Tab::Checks, |d| {
-                                                let failed = self
-                                                    .checks
-                                                    .as_ref()
-                                                    .map(|checks| {
-                                                        checks
-                                                            .checks
-                                                            .iter()
-                                                            .filter(|check| {
-                                                                failed_check(&check.state)
-                                                            })
-                                                            .count()
-                                                    })
-                                                    .unwrap_or(0);
-                                                d.when(failed > 0, |d| {
-                                                    d.child(
-                                                        icon("circle-x", 13.)
-                                                            .text_color(rgb(0xf87171)),
-                                                    )
-                                                    .child(
-                                                        div()
-                                                            .text_color(rgb(0xf87171))
-                                                            .child(failed.to_string()),
-                                                    )
+                                            });
+                                        let btn = if let Some(handle) = handle {
+                                            crate::focus_nav::apply_composite_item(
+                                                btn,
+                                                &handle,
+                                                is_tab_stop,
+                                            )
+                                        } else {
+                                            btn
+                                        };
+                                        btn.when(tab == Tab::Checks, |d| {
+                                            let failed = self
+                                                .checks
+                                                .as_ref()
+                                                .map(|checks| {
+                                                    checks
+                                                        .checks
+                                                        .iter()
+                                                        .filter(|check| failed_check(&check.state))
+                                                        .count()
                                                 })
+                                                .unwrap_or(0);
+                                            d.when(failed > 0, |d| {
+                                                d.child(
+                                                    icon("circle-x", 13.).text_color(rgb(0xf87171)),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .text_color(rgb(0xf87171))
+                                                        .child(failed.to_string()),
+                                                )
                                             })
-                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                        })
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
                                                 this.set_tab(tab, cx)
-                                            }))
-                                    }),
-                                ),
+                                            }),
+                                        )
+                                    },
+                                )),
                         )
                     }),
             );
@@ -1841,6 +1928,8 @@ impl Inbox {
                                                             .collect::<String>(),
                                                     ),
                                             )
+                                            .tab_index(0)
+                                            .focus_visible(crate::theme::focus_ring)
                                             .on_click(move |_, _, cx| {
                                                 if super::is_http_url(&url) {
                                                     cx.open_url(url.trim());
@@ -2518,6 +2607,8 @@ impl Inbox {
                 .hover(|s| s.bg(content(0.07)).text_color(content(1.)))
                 .child(provider_mark(provider))
                 .child(label)
+                .tab_index(0)
+                .focus_visible(crate::theme::focus_ring)
                 .on_click(
                     cx.listener(move |this, _, _, cx| this.open_connection(provider.into(), cx)),
                 )
@@ -2794,6 +2885,8 @@ impl Inbox {
                                     .child(description),
                             ),
                     )
+                    .tab_index(0)
+                    .focus_visible(crate::theme::focus_ring)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.merge_action = name.into();
                         this.action_menu = false;

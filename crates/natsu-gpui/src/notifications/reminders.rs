@@ -143,6 +143,8 @@ impl Render for View {
                             .role(Role::Button)
                             .cursor_pointer()
                             .w_full()
+                            .tab_index(0)
+                            .focus_visible(crate::theme::focus_ring)
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 cx.emit(Action::Open {
                                     session_id: target.0,
@@ -186,6 +188,8 @@ impl Render for View {
                                     .px_2()
                                     .py_1()
                                     .child(tr("Open session"))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |_, _, _, cx| {
                                         cx.emit(Action::Open {
                                             session_id: target.0,
@@ -207,6 +211,8 @@ impl Render for View {
                                     .py_1()
                                     .child(tr("Snooze"))
                                     .child(anchor.probe())
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         this.snooze(target, trigger.clone(), window, cx)
                                     })),
@@ -223,6 +229,8 @@ impl Render for View {
                                     .px_2()
                                     .py_1()
                                     .child(tr("Dismiss"))
+                                    .tab_index(0)
+                                    .focus_visible(crate::theme::focus_ring)
                                     .on_click(cx.listener(move |_, _, _, cx| {
                                         cx.emit(Action::Dismiss {
                                             session_id: target.0,
@@ -301,6 +309,8 @@ impl Render for View {
                                         .cursor_pointer()
                                         .underline()
                                         .child(tr("Retry"))
+                                        .tab_index(0)
+                                        .focus_visible(crate::theme::focus_ring)
                                         .on_click(
                                             cx.listener(|_, _, _, cx| cx.emit(Action::Retry)),
                                         ),
@@ -329,6 +339,8 @@ impl Render for View {
                                 .text_color(content(0.5))
                                 .hover(|s| s.text_color(content(1.)))
                                 .child(tr("Desktop alerts are off. Enable in Settings."))
+                                .tab_index(0)
+                                .focus_visible(crate::theme::focus_ring)
                                 .on_click(cx.listener(|_, _, _, cx| cx.emit(Action::OpenSettings))),
                         )
                     }),
