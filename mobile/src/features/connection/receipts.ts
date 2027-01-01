@@ -3,7 +3,8 @@ import { AppState } from "react-native";
 import Storage from "expo-sqlite/kv-store";
 
 import { t as tNow } from "@/i18n/i18n";
-import { errorText, replyLost } from "./linkErrors";
+import { clearChoiceAttempts } from "@/features/sessions/choiceAttempts";
+import { errorText, replyLost, UnconfirmedCommandError } from "./linkErrors";
 import { makeCommandId, request, type Pairing } from "./nativeLink";
 
 /**
@@ -18,6 +19,8 @@ export type Unsettled = {
   /** Where to show it: see `receiptScope`. */
   scope: string;
   computer: string;
+  /** Opaque prompt identity only. Never save the selected answer. */
+  prompt?: string;
   state: "checking" | "notReceived" | "unconfirmed";
 };
 type Status<T> = { state: "done"; result: T } | { state: "running" } | { state: "unknown" };
@@ -56,6 +59,17 @@ export function useUnsettled(scope: string): Unsettled[] {
 }
 export const dismissUnsettled = (id: string) => put(id, null);
 
+/** A current reply, reset or unpair supersedes any optimism on the phone. */
+export function resolveChoices(scope: string, prompt?: string) {
+  clearChoiceAttempts(scope, prompt);
+  for (const entry of unsettled) {
+    if (entry.scope === scope && entry.prompt && (!prompt || entry.prompt === prompt)) {
+      open.delete(entry.id);
+      put(entry.id, null);
+    }
+  }
+}
+
 /** Command IDs by what was asked of which computer, kept until it answers, so
  *  the user trying again repeats the command rather than making a second one. */
 const ids = new Map<string, string>();
@@ -74,6 +88,7 @@ export const forgetCommandId = (signature: string) => ids.delete(signature);
 const forgotten = new WeakSet<Pairing["desktop"]>();
 const open = new Map<string, Pairing["desktop"]>();
 export function abandonReceipts(fingerprint: string) {
+  clearChoiceAttempts(fingerprint);
   for (const [id, desktop] of open)
     if (desktop.fingerprint === fingerprint) {
       forgotten.add(desktop);
@@ -99,7 +114,7 @@ export async function resumeReceipts(pairings: Pairing[]) {
     if (!pairing) continue;
     // Whoever sent it is gone, so its outcome shows only in the list.
     if (entry.state === "checking")
-      void settleReceipt(pairing, entry.id, entry.scope, () => false).catch(() => {});
+      void settleReceipt(pairing, entry.id, entry.scope, () => false, entry.prompt).catch(() => {});
     else put(entry.id, entry);
   }
 }
@@ -117,24 +132,31 @@ export async function settleReceipt<T>(
   id: string,
   scope: string,
   attached: () => boolean,
+  prompt?: string,
 ): Promise<T> {
   const { desktop } = pairing;
-  const entry: Unsettled = { id, scope, computer: desktop.name, state: "checking" };
+  const entry: Unsettled = { id, scope, computer: desktop.name, state: "checking", ...(prompt && { prompt }) };
+  const ensureCurrent = () => {
+    if (forgotten.has(desktop) || open.get(id) !== desktop)
+      throw new UnconfirmedCommandError(tNow("workspace.receipts.unconfirmed", { name: desktop.name }));
+  };
   const end = (state: "notReceived" | "unconfirmed", message: string): never => {
     open.delete(id);
-    put(id, attached() ? null : { ...entry, state });
+    put(id, attached() && !(prompt && state === "unconfirmed") ? null : { ...entry, state });
+    if (state === "unconfirmed") throw new UnconfirmedCommandError(message);
     throw new Error(message);
   };
   open.set(id, desktop);
   put(id, entry);
   for (let tries = 0, wait = ASK_MS[0]; ; ) {
     await pause(wait);
-    if (forgotten.has(desktop)) throw new Error(tNow("workspace.receipts.unconfirmed", { name: desktop.name }));
+    ensureCurrent();
     if (AppState.currentState !== "active") continue;
     let status: Status<T>;
     try {
       status = await request<Status<T>>(pairing, "command.status", { commandId: id });
     } catch (reason) {
+      ensureCurrent();
       if (replyLost(reason)) {
         wait = ASK_MS[Math.min(++tries, ASK_MS.length - 1)];
         continue;
@@ -143,6 +165,7 @@ export async function settleReceipt<T>(
       console.warn("Could not ask about a command", errorText(reason));
       return end("unconfirmed", tNow("workspace.receipts.unconfirmed", { name: desktop.name }));
     }
+    ensureCurrent();
     if (status?.state === "done") {
       open.delete(id);
       put(id, null);
