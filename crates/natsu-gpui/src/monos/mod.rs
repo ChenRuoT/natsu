@@ -132,6 +132,7 @@ pub(crate) struct Monos {
     panel_check: Option<gpui::Task<()>>,
     settings: Option<SettingsSection>,
     settings_focus: gpui::FocusHandle,
+    rail_focus: HashMap<String, (gpui::FocusHandle, [Subscription; 2])>,
     fields: HashMap<String, Entity<Input>>,
     memory_edit: Option<String>,
     memory_adding: bool,
@@ -422,6 +423,7 @@ impl Monos {
             panel_check: None,
             settings: None,
             settings_focus: cx.focus_handle(),
+            rail_focus: HashMap::new(),
             fields: HashMap::new(),
             memory_edit: None,
             memory_adding: false,
@@ -1357,23 +1359,52 @@ impl Monos {
         })
         .detach();
     }
-    pub(crate) fn rail(&mut self, project: Option<String>, cx: &mut Context<Self>) -> AnyElement {
-        self.rail_impl(project, false, false, cx)
+    fn rail_focus_handle(
+        &mut self,
+        key: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::FocusHandle {
+        if let Some((handle, _)) = self.rail_focus.get(&key) {
+            return handle.clone();
+        }
+        let handle = cx.focus_handle();
+        let on_focus = cx.on_focus(&handle, window, |this, _, cx| {
+            cx.notify();
+            let _ = this.owner.update(cx, |_, cx| cx.notify());
+        });
+        let on_blur = cx.on_blur(&handle, window, |this, _, cx| {
+            cx.notify();
+            let _ = this.owner.update(cx, |_, cx| cx.notify());
+        });
+        self.rail_focus
+            .insert(key, (handle.clone(), [on_focus, on_blur]));
+        handle
+    }
+    pub(crate) fn rail(
+        &mut self,
+        project: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.rail_impl(project, false, false, window, cx)
     }
     /// Original navigation lists every Mono, before the projects; the inset
     /// layout continues to list only the current project's Monos.
     pub(crate) fn project_navigation_rail(
         &mut self,
         compact: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        self.rail_impl(None, true, compact, cx)
+        self.rail_impl(None, true, compact, window, cx)
     }
     fn rail_impl(
         &mut self,
         project: Option<String>,
         original: bool,
         compact: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if !self.prefs.monos {
@@ -1387,8 +1418,12 @@ impl Monos {
             .cloned()
             .collect();
         self.rail_ids = roster.iter().map(|m| m.id.clone()).collect();
+        let mut row_focuses = Vec::with_capacity(roster.len());
+        let mut opt_focuses = Vec::with_capacity(roster.len());
         for mono in &roster {
             self.rail_bounds.entry(mono.id.clone()).or_default();
+            row_focuses.push(self.rail_focus_handle(format!("row:{}", mono.id), window, cx));
+            opt_focuses.push(self.rail_focus_handle(format!("opt:{}", mono.id), window, cx));
         }
         let count = roster.len();
         let has = count > 0;
@@ -1524,6 +1559,9 @@ impl Monos {
                 let context = id.clone();
                 let drag = id.clone();
                 let slot = self.rail_bounds[&id].clone();
+                let row_focus = &row_focuses[index];
+                let opt_focus = &opt_focuses[index];
+                let row_focused = row_focus.is_focused(window) || opt_focus.is_focused(window);
                 div()
                     .id(SharedString::from(format!("mono-rail-{id}")))
                     .debug_selector({
@@ -1531,6 +1569,14 @@ impl Monos {
                         move || format!("mono-rail-{id}")
                     })
                     .group("mono-rail-row")
+                    .track_focus(row_focus)
+                    .tab_index(0)
+                    .focus_visible(|s| {
+                        s.bg(content(0.08))
+                            .opacity(1.)
+                            .border_1()
+                            .border_color(accent_color())
+                    })
                     .role(Role::Button)
                     .aria_label(label)
                     .h(px(32.))
@@ -1572,7 +1618,7 @@ impl Monos {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .when(unread > 0, |d| d.pr(px(24.)))
+                                .when(unread > 0 || row_focused, |d| d.pr(px(24.)))
                                 .group_hover("mono-rail-row", |s| s.pr(px(24.)))
                                 .text_size(px(14.))
                                 .font_weight(gpui::FontWeight::MEDIUM)
@@ -1589,6 +1635,7 @@ impl Monos {
                                 .flex()
                                 .items_center()
                                 .justify_center()
+                                .when(row_focused, |d| d.invisible())
                                 .group_hover("mono-rail-row", |s| s.invisible())
                                 .child(
                                     div()
@@ -1624,7 +1671,7 @@ impl Monos {
                                 .absolute()
                                 .right_1()
                                 .top(px(4.))
-                                .invisible()
+                                .when(!row_focused, |d| d.invisible())
                                 .group_hover("mono-rail-row", |s| s.visible())
                                 .child(
                                     icon_button(
@@ -1632,6 +1679,11 @@ impl Monos {
                                         tr("Mono options"),
                                         "more-horizontal",
                                     )
+                                    .track_focus(opt_focus)
+                                    .tab_index(0)
+                                    .focus_visible(|s| {
+                                        s.opacity(1.).border_1().border_color(accent_color())
+                                    })
                                     .debug_selector({
                                         let id = mono.id.clone();
                                         move || format!("mono-rail-options-{id}")

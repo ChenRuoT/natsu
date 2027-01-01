@@ -1039,13 +1039,18 @@ impl Shell {
         }
         let preview = self.session_preview.as_ref()?;
         let id = preview.id;
+        let weak = cx.entity().downgrade();
         Some(
             popover("session-preview", Anchor::Slot(preview.anchor.clone()))
                 .side(Side::Right)
                 .gap(8.)
                 .width(260.)
                 .max_height(440.)
+                .allow_outside_press()
                 .track(preview.surface.clone())
+                .on_dismiss(move |_, cx| {
+                    let _ = weak.update(cx, |this, cx| this.dismiss_preview(cx));
+                })
                 .child(
                     div()
                         .id("session-preview-content")
@@ -1053,18 +1058,7 @@ impl Shell {
                         .max_h(px(438.))
                         .overflow_y_scroll()
                         .on_hover(cx.listener(move |this, hovered, window, cx| {
-                            if this
-                                .session_preview
-                                .as_ref()
-                                .is_none_or(|preview| preview.id != id)
-                            {
-                                return;
-                            }
-                            if *hovered {
-                                this.preview_close = None;
-                            } else {
-                                this.schedule_preview_close(window, cx);
-                            }
+                            this.hover_preview_surface(id, *hovered, window, cx);
                         }))
                         .child(self.sessions.get(&id).map_or_else(
                             || {

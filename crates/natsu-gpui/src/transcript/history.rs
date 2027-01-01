@@ -341,7 +341,12 @@ impl TranscriptView {
         pair(&mut self.history_search, f);
         pair(&mut self.search_match, f);
         pair(&mut self.copied_response, f);
-        pair(&mut self.hovered_action, f);
+        self.action_popover.remap_keys(|(at, _)| {
+            if let Some(mapped) = f(*at) {
+                *at = mapped;
+            }
+        });
+        self.action_focus.clear();
         pair(&mut self.target_action, f);
         pair(&mut self.prompt_rise, f);
         self.copied = self

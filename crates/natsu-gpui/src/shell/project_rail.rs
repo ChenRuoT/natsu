@@ -260,7 +260,11 @@ impl Shell {
             frame
         }
     }
-    pub(super) fn project_rail(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn project_rail(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let compact = !self.workspace.project_rail_open && self.settings.is_none();
         let header = titlebar_drag_area().h(px(TITLE_BAR_HEIGHT)).flex_shrink_0();
         if self.settings.is_some() {
@@ -288,7 +292,7 @@ impl Shell {
                 .items_center()
                 .overflow_hidden()
                 .when(!cfg!(target_os = "macos"), |d| d.child(header))
-                .child(self.project_rail_compact_actions(cx))
+                .child(self.project_rail_compact_actions(window, cx))
                 .child(div().min_h(px(8.)).flex_1())
                 .child(
                     div()
@@ -322,11 +326,16 @@ impl Shell {
         }
         self.prepare_project_rail(compact);
         let owner = cx.weak_entity();
-        let rows = list(self.project_rail_list.state.clone(), move |ix, _, cx| {
-            owner
-                .update(cx, |this, cx| this.project_rail_list_row(ix, compact, cx))
-                .unwrap_or_else(|_| div().into_any())
-        })
+        let rows = list(
+            self.project_rail_list.state.clone(),
+            move |ix, window, cx| {
+                owner
+                    .update(cx, |this, cx| {
+                        this.project_rail_list_row(ix, compact, window, cx)
+                    })
+                    .unwrap_or_else(|_| div().into_any())
+            },
+        )
         .size_full();
         div()
             .id("project-rail")
@@ -430,6 +439,7 @@ impl Shell {
         &mut self,
         ix: usize,
         compact: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(row) = self.project_rail_list.rows.get(ix).cloned() else {
@@ -443,13 +453,13 @@ impl Shell {
             ProjectRailRow::Monos => self
                 .monos
                 .clone()
-                .map(|m| m.update(cx, |m, cx| m.project_navigation_rail(compact, cx)))
+                .map(|m| m.update(cx, |m, cx| m.project_navigation_rail(compact, window, cx)))
                 .unwrap_or_else(|| div().into_any()),
             ProjectRailRow::Heading(label) => self.project_rail_heading(label, compact, cx),
             ProjectRailRow::Project { path, grouped } => {
-                self.project_rail_row(ix, path, compact, grouped, row_gap, cx)
+                self.project_rail_row(ix, path, compact, grouped, row_gap, window, cx)
             }
-            ProjectRailRow::Group(id) => self.project_rail_group_header(id, cx),
+            ProjectRailRow::Group(id) => self.project_rail_group_header(id, window, cx),
             ProjectRailRow::Gap => div().h(px(8.)).into_any(),
             ProjectRailRow::Empty => div()
                 .px_4()
@@ -836,7 +846,11 @@ impl Shell {
             )
             .into_any()
     }
-    fn project_rail_compact_actions(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn project_rail_compact_actions(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         use classic_sidebar::ClassicSidebarTab;
         let workspace_active = !self.app_view_open() && !self.mono_active(cx);
         let inbox_unread = self
@@ -861,7 +875,7 @@ impl Shell {
                 self.monos
                     .clone()
                     .filter(|m| !m.read(cx).roster.monos.is_empty())
-                    .map(|m| m.update(cx, |m, cx| m.project_navigation_rail(true, cx)))
+                    .map(|m| m.update(cx, |m, cx| m.project_navigation_rail(true, window, cx)))
             } else {
                 None
             };
@@ -1067,7 +1081,12 @@ impl Shell {
             )
             .into_any()
     }
-    fn project_rail_group_header(&mut self, id: String, cx: &mut Context<Self>) -> AnyElement {
+    fn project_rail_group_header(
+        &mut self,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(group) = self
             .workspace
             .project_rail_groups
@@ -1103,6 +1122,10 @@ impl Shell {
             mascot: group.mascot.clone(),
             ..Default::default()
         };
+        let group_focus = self.project_rail_focus_handle(format!("group:{id}"), window, cx);
+        let options_focus =
+            self.project_rail_focus_handle(format!("group-options:{id}"), window, cx);
+        let row_focused = group_focus.is_focused(window) || options_focus.is_focused(window);
         let row = div()
             .w_full()
             .px_2()
@@ -1114,6 +1137,14 @@ impl Shell {
                         move || format!("rail-group-{id}")
                     })
                     .group("project-rail-group")
+                    .track_focus(&group_focus)
+                    .tab_index(0)
+                    .focus_visible(|s| {
+                        s.bg(content(0.08))
+                            .opacity(1.)
+                            .border_1()
+                            .border_color(crate::theme::accent_color())
+                    })
                     .role(Role::Button)
                     .aria_label(name.clone())
                     .aria_expanded(!collapsed)
@@ -1142,6 +1173,7 @@ impl Shell {
                             .when(collapsed, |d| {
                                 d.child(
                                     div()
+                                        .when(row_focused, |d| d.invisible())
                                         .group_hover("project-rail-group", |s| s.invisible())
                                         .child(crate::project_settings::project_icon(
                                             &appearance,
@@ -1159,7 +1191,7 @@ impl Shell {
                                     },
                                     14.,
                                 )
-                                .when(collapsed, |d| {
+                                .when(collapsed && !row_focused, |d| {
                                     d.invisible()
                                         .group_hover("project-rail-group", |s| s.visible())
                                 })
@@ -1173,6 +1205,7 @@ impl Shell {
                             .flex_1()
                             .min_w_0()
                             .truncate()
+                            .when(row_focused, |d| d.pr(px(24.)))
                             .group_hover("project-rail-group", |s| s.pr(px(24.)))
                             .child(name),
                     )
@@ -1181,14 +1214,21 @@ impl Shell {
                             .absolute()
                             .right_1()
                             .top(px(4.))
-                            .invisible()
-                            .group_hover("project-rail-group", |s| s.visible())
+                            .opacity(if row_focused { 1. } else { 0. })
+                            .group_hover("project-rail-group", |s| s.opacity(1.))
                             .child(
                                 icon_button(
                                     "rail-group-options",
                                     tr("Group options"),
                                     "more-horizontal",
                                 )
+                                .track_focus(&options_focus)
+                                .tab_index(0)
+                                .focus_visible(|s| {
+                                    s.opacity(1.)
+                                        .border_1()
+                                        .border_color(crate::theme::accent_color())
+                                })
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                                 .on_click(cx.listener(
                                     move |this, e: &gpui::ClickEvent, w, cx| {
@@ -1314,6 +1354,7 @@ impl Shell {
         ));
         controls
     }
+    #[allow(clippy::too_many_arguments)]
     fn project_rail_row(
         &mut self,
         ix: usize,
@@ -1321,6 +1362,7 @@ impl Shell {
         compact: bool,
         grouped: bool,
         row_gap: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let ix = self
@@ -1363,6 +1405,12 @@ impl Shell {
         } else {
             crate::project_settings::project_icon(&appearance, &seed, 12.)
         };
+        let row_focus = self.project_rail_focus_handle(format!("row:{path}"), window, cx);
+        let pin_focus = self.project_rail_focus_handle(format!("pin:{path}"), window, cx);
+        let options_focus = self.project_rail_focus_handle(format!("options:{path}"), window, cx);
+        let row_focused = row_focus.is_focused(window)
+            || pin_focus.is_focused(window)
+            || options_focus.is_focused(window);
         let row = div()
             .id(("rail-project", ix))
             .debug_selector(move || format!("rail-project-{ix}"))
@@ -1376,6 +1424,14 @@ impl Shell {
                     .id(("rail-project-button", ix))
                     .debug_selector(move || format!("rail-project-button-{ix}"))
                     .group("project-rail-row")
+                    .track_focus(&row_focus)
+                    .tab_index(0)
+                    .focus_visible(|s| {
+                        s.bg(content(0.08))
+                            .opacity(1.)
+                            .border_1()
+                            .border_color(crate::theme::accent_color())
+                    })
                     .role(Role::Button)
                     .aria_label(tr_fmt("Switch project, {label}", &[("label", &label)]))
                     .aria_description(path.clone())
@@ -1402,6 +1458,7 @@ impl Shell {
                             .flex()
                             .items_center()
                             .justify_center()
+                            .when(!compact && !reordering && row_focused, |d| d.invisible())
                             .when(!compact && !reordering, |d| {
                                 d.group_hover("project-rail-row", |s| s.invisible())
                             })
@@ -1413,6 +1470,7 @@ impl Shell {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
+                                .when(!reordering && row_focused, |d| d.pr(px(24.)))
                                 .when(!reordering, |d| {
                                     d.group_hover("project-rail-row", |s| s.pr(px(24.)))
                                 })
@@ -1429,6 +1487,7 @@ impl Shell {
                                     .text_size(px(11.))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .font_features(tabular())
+                                    .when(!reordering && row_focused, |d| d.invisible())
                                     .when(!reordering, |d| {
                                         d.group_hover("project-rail-row", |s| s.invisible())
                                     })
@@ -1457,8 +1516,8 @@ impl Shell {
                                 .absolute()
                                 .left_2()
                                 .top(px(8.))
-                                .invisible()
-                                .group_hover("project-rail-row", |s| s.visible())
+                                .opacity(if row_focused { 1. } else { 0. })
+                                .group_hover("project-rail-row", |s| s.opacity(1.))
                                 .child(
                                     icon_button(
                                         "rail-pin-project",
@@ -1470,6 +1529,13 @@ impl Shell {
                                         if pinned { "pin-off" } else { "pin" },
                                     )
                                     .size(px(16.))
+                                    .track_focus(&pin_focus)
+                                    .tab_index(0)
+                                    .focus_visible(|s| {
+                                        s.opacity(1.)
+                                            .border_1()
+                                            .border_color(crate::theme::accent_color())
+                                    })
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })
@@ -1486,14 +1552,21 @@ impl Shell {
                                 .absolute()
                                 .right_1()
                                 .top(px(4.))
-                                .invisible()
-                                .group_hover("project-rail-row", |s| s.visible())
+                                .opacity(if row_focused { 1. } else { 0. })
+                                .group_hover("project-rail-row", |s| s.opacity(1.))
                                 .child(
                                     icon_button(
                                         "rail-project-options",
                                         tr("Project options"),
                                         "more-horizontal",
                                     )
+                                    .track_focus(&options_focus)
+                                    .tab_index(0)
+                                    .focus_visible(|s| {
+                                        s.opacity(1.)
+                                            .border_1()
+                                            .border_color(crate::theme::accent_color())
+                                    })
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })

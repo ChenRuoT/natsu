@@ -1,9 +1,9 @@
 // The prompt outline rail, ported from src/features/sessions/ui/PromptOutline.tsx
 // and its model in src/features/sessions/model/promptOutline.ts.
 use super::TranscriptView;
-use crate::popover::{Align, Anchor, AnchorSlot, Side, popover};
+use crate::popover::{Align, Anchor, AnchorSlot, HoverPopover, HoverTransition, Side, popover};
 use crate::theme::*;
-use gpui::{Context, ListOffset, Role, Task, Window, div, prelude::*, px};
+use gpui::{Context, FocusHandle, ListOffset, Role, Subscription, Window, div, prelude::*, px};
 use natsu_core::i18n::tr;
 use std::{
     collections::HashMap,
@@ -52,29 +52,48 @@ impl Tween {
     }
 }
 
-#[derive(Default)]
 pub(super) struct Outline {
     /// Source indices of the prompts, in order.
     prompts: Vec<usize>,
     active: Option<usize>,
     hovered: Option<usize>,
-    open: bool,
-    opening: Option<Task<()>>,
+    popover: HoverPopover<usize>,
     anchors: HashMap<usize, AnchorSlot>,
+    focus: HashMap<usize, (FocusHandle, [Subscription; 2])>,
     tweens: HashMap<usize, Tween>,
+}
+impl Default for Outline {
+    fn default() -> Self {
+        Self {
+            prompts: Vec::new(),
+            active: None,
+            hovered: None,
+            popover: HoverPopover::new().with_open_delay(OPEN_DELAY),
+            anchors: HashMap::new(),
+            focus: HashMap::new(),
+            tweens: HashMap::new(),
+        }
+    }
 }
 impl Outline {
     #[cfg(test)]
     pub(super) fn prompts(&self) -> &[usize] {
         &self.prompts
     }
+    pub(super) fn dismiss_popover(&mut self) -> bool {
+        self.popover.dismiss()
+    }
     /// This outline once `rows` older rows are loaded above it. Its prompts
     /// are read again from the longer source.
     pub(super) fn above(&mut self, rows: usize) -> Self {
+        let mut popover = std::mem::replace(
+            &mut self.popover,
+            HoverPopover::new().with_open_delay(OPEN_DELAY),
+        );
+        popover.remap_keys(|prompt| *prompt += rows);
         Self {
             hovered: self.hovered.map(|prompt| prompt + rows),
-            open: self.open,
-            opening: self.opening.take(),
+            popover,
             ..Self::default()
         }
     }
@@ -138,28 +157,95 @@ impl TranscriptView {
         }
         above.or(prompts.first().copied())
     }
+    fn apply_outline_transition(&mut self, transition: HoverTransition, cx: &mut Context<Self>) {
+        match transition {
+            HoverTransition::Unchanged => {}
+            HoverTransition::Changed => {
+                if self.outline.popover.is_open() {
+                    self.load_outline_history(cx);
+                }
+                cx.notify();
+            }
+            HoverTransition::ScheduleOpen { delay, changed } => {
+                if changed {
+                    cx.notify();
+                }
+                let task = cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if this.outline.popover.finish_open().is_some() {
+                            this.load_outline_history(cx);
+                            cx.notify();
+                        }
+                    });
+                });
+                self.outline.popover.set_open_task(Some(task));
+            }
+            HoverTransition::ScheduleClose { delay, changed } => {
+                if changed {
+                    cx.notify();
+                }
+                let task = cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(delay).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if this.outline.popover.finish_close() {
+                            if this.outline.popover.trigger_hovered().is_none()
+                                && this.outline.popover.focused().is_none()
+                            {
+                                this.outline.hovered = None;
+                            }
+                            cx.notify();
+                        }
+                    });
+                });
+                self.outline.popover.set_close_task(Some(task));
+            }
+        }
+    }
     fn hover_prompt(&mut self, prompt: usize, cx: &mut Context<Self>) {
         self.outline.hovered = Some(prompt);
+        let transition = self.outline.popover.on_trigger_hover(prompt, true);
+        self.apply_outline_transition(transition, cx);
         cx.notify();
-        if self.outline.open || self.outline.opening.is_some() {
-            return;
-        }
-        // The ripple follows the pointer at once. The card waits out a pass-through.
-        self.outline.opening = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(OPEN_DELAY).await;
-            let _ = this.update(cx, |this, cx| {
-                this.outline.opening = None;
-                this.outline.open = true;
-                this.load_outline_history(cx);
-                cx.notify();
-            });
-        }));
     }
-    fn close_outline(&mut self, cx: &mut Context<Self>) {
-        self.outline.opening = None;
-        self.outline.hovered = None;
-        self.outline.open = false;
+    fn leave_outline_rail(&mut self, cx: &mut Context<Self>) {
+        let transition = self.outline.popover.on_trigger_leave_all();
+        if !self.outline.popover.is_open() && self.outline.popover.focused().is_none() {
+            self.outline.hovered = None;
+        }
+        self.apply_outline_transition(transition, cx);
         cx.notify();
+    }
+    fn outline_focus_handle(
+        &mut self,
+        prompt: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> FocusHandle {
+        if let Some((handle, _)) = self.outline.focus.get(&prompt) {
+            return handle.clone();
+        }
+        let handle = cx.focus_handle().tab_stop(true);
+        let subs = [
+            cx.on_focus(&handle, window, move |this, _, cx| {
+                this.outline.hovered = Some(prompt);
+                let transition = this.outline.popover.on_focus(prompt, true);
+                this.apply_outline_transition(transition, cx);
+                cx.notify();
+            }),
+            cx.on_blur(&handle, window, move |this, _, cx| {
+                let transition = this.outline.popover.on_focus(prompt, false);
+                if this.outline.popover.trigger_hovered().is_none()
+                    && !this.outline.popover.is_surface_hovered()
+                {
+                    this.outline.hovered = None;
+                }
+                this.apply_outline_transition(transition, cx);
+                cx.notify();
+            }),
+        ];
+        self.outline.focus.insert(prompt, (handle.clone(), subs));
+        handle
     }
     fn jump_to_prompt(&mut self, prompt: usize, cx: &mut Context<Self>) {
         let Some((first, _)) = self.prompt_rows(prompt) else {
@@ -208,6 +294,7 @@ impl TranscriptView {
         self.outline
             .anchors
             .retain(|prompt, _| bars.contains(prompt));
+        self.outline.focus.retain(|prompt, _| bars.contains(prompt));
         let mut animating = false;
         let mut rail = div()
             .id("prompt-outline")
@@ -220,7 +307,7 @@ impl TranscriptView {
             .items_end()
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if !hovered {
-                    this.close_outline(cx);
+                    this.leave_outline_rail(cx);
                 }
             }));
         for (index, &prompt) in bars.iter().enumerate() {
@@ -265,11 +352,16 @@ impl TranscriptView {
             animating |= !tween.done(now);
             let (width, opacity) = tween.at(now);
             let anchor = self.outline.anchors.entry(prompt).or_default().clone();
+            let focus = self.outline_focus_handle(prompt, window, cx);
             rail = rail.child(
                 div()
                     .id(("prompt-bar", prompt))
                     .role(Role::Button)
                     .aria_label(prompt_label(&self.message_text(prompt)))
+                    .track_focus(&focus)
+                    .tab_index(0)
+                    .rounded(px(3.))
+                    .focus_visible(|s| s.border_2().border_color(content(0.8)))
                     .relative()
                     .flex()
                     .w_full()
@@ -296,11 +388,12 @@ impl TranscriptView {
         if animating {
             window.request_animation_frame();
         }
-        if self.outline.open
-            && let Some(hovered) = self.outline.hovered.filter(|_| hover_ix.is_some())
+        if let Some(&hovered) = self.outline.popover.active()
+            && bars.contains(&hovered)
             && let Some(anchor) = self.outline.anchors.get(&hovered)
         {
             let preview = self.preview(hovered);
+            let dismiss = cx.weak_entity();
             let line = |text: String, alpha: f32| {
                 div()
                     .text_size(px(14.))
@@ -317,11 +410,25 @@ impl TranscriptView {
                     .gap(10.)
                     .width(POPOVER_WIDTH)
                     .padding(12.)
+                    .allow_outside_press()
+                    .on_dismiss(move |_, cx| {
+                        let _ = dismiss.update(cx, |this, cx| {
+                            if this.outline.popover.dismiss() {
+                                cx.notify();
+                            }
+                        });
+                    })
                     .child(
                         div()
+                            .id("prompt-preview-surface")
+                            .role(Role::Tooltip)
                             .flex()
                             .flex_col()
                             .gap(px(6.))
+                            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                let transition = this.outline.popover.on_surface_hover(*hovered);
+                                this.apply_outline_transition(transition, cx);
+                            }))
                             .child(line(preview.title, 1.))
                             .when_some(preview.reply, |d, reply| d.child(line(reply, 0.45)))
                             .when_some(preview.detail, |d, detail| {

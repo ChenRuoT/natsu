@@ -119,6 +119,12 @@ impl Selection {
         let state = self.0.borrow();
         state.drag.is_some() || state.menu.is_some() || state.anchor != state.head
     }
+    #[cfg(test)]
+    pub(super) fn set_test_selection(&self, row: (usize, usize)) {
+        let mut state = self.0.borrow_mut();
+        state.anchor = Some(Position { row, byte: 0 });
+        state.head = Some(Position { row, byte: 9 });
+    }
     pub(super) fn clear(&self) {
         let mut state = self.0.borrow_mut();
         state.anchor = None;

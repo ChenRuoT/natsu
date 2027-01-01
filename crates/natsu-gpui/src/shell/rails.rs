@@ -238,31 +238,47 @@ impl Shell {
         }
     }
     /// A session row and, under it, whatever rail it has.
-    pub(super) fn session_card(&self, id: i64, cx: &mut Context<Self>) -> AnyElement {
-        self.session_card_at_depth(id, false, cx)
+    pub(super) fn session_card(
+        &mut self,
+        id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.session_card_at_depth(id, false, window, cx)
     }
 
     /// Folder members use the same compact row as an Operator's children,
     /// while keeping any Operator or Orchestrator rail of their own.
-    pub(super) fn nested_session_card(&self, id: i64, cx: &mut Context<Self>) -> AnyElement {
-        self.session_card_at_depth(id, true, cx)
+    pub(super) fn nested_session_card(
+        &mut self,
+        id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        self.session_card_at_depth(id, true, window, cx)
     }
 
-    fn session_card_at_depth(&self, id: i64, nested: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn session_card_at_depth(
+        &mut self,
+        id: i64,
+        nested: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if self.workspace.classic_layout {
-            return self.classic_session_card_at_depth(id, nested, false, cx);
+            return self.classic_session_card_at_depth(id, nested, false, window, cx);
         }
         let Some(rail) = self.rail(id, &self.rails.started) else {
             return if nested {
-                self.session_row_with(id, true, None, cx)
+                self.session_row_with(id, true, None, window, cx)
             } else {
-                self.session_row(id, cx)
+                self.session_row(id, window, cx)
             };
         };
         let now = Instant::now();
         let progress = self.rails.motions.get(&id).map_or(0., |m| m.value(now));
         let open = self.rails.motions.get(&id).is_some_and(|m| m.open);
-        let row = self.session_row_with(id, nested, Some((&rail, open)), cx);
+        let row = self.session_row_with(id, nested, Some((&rail, open)), window, cx);
         if progress <= 0. {
             return row;
         }
@@ -274,11 +290,11 @@ impl Shell {
                 .children(children.iter().enumerate().map(|(ix, child)| {
                     step(
                         ix + 1 == children.len(),
-                        self.session_row_with(*child, true, None, cx),
+                        self.session_row_with(*child, true, None, window, cx),
                     )
                 }))
                 .into_any_element(),
-            Rail::Agents(summary) => self.agents(id, summary, cx),
+            Rail::Agents(summary) => self.agents(id, summary, window, cx),
         };
         // The rail drops from under the row's mark.
         let width =
@@ -305,10 +321,11 @@ impl Shell {
     /// members omit only the model header. Orchestrated agents are contained
     /// within their lead's card, between its title and workspace footer.
     pub(super) fn classic_session_card_at_depth(
-        &self,
+        &mut self,
         id: i64,
         nested: bool,
         compact: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let rail = self
@@ -324,27 +341,39 @@ impl Shell {
             nested,
             compact,
             rail.as_ref().map(|rail| (rail, open)),
+            window,
             cx,
         )
     }
 
     fn classic_session_row_with(
-        &self,
+        &mut self,
         id: i64,
         nested: bool,
         compact: bool,
         rail: Option<(&Rail, bool)>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if let Some(row) = self.rename_row(&session_groups::RenameTarget::Session(id), cx) {
             return row;
         }
+        let anchor = self
+            .session_row_bounds
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
+        self.sidebar_list.track_anchor(anchor.clone());
+        let row_focus = self.session_focus_handle(id, anchor.clone(), false, window, cx);
+        let archive_focus = self.session_archive_focus_handle(id, window, cx);
+        let row_focused = row_focus.is_focused(window) || archive_focus.is_focused(window);
         let work_item = self.work_item_badge(id, false, cx);
         let agents = match rail {
-            Some((Rail::Agents(summary), true)) => Some(self.agents(id, summary, cx)),
+            Some((Rail::Agents(summary), true)) => Some(self.agents(id, summary, window, cx)),
             _ => None,
         };
         let session = self.session_metadata(id, cx);
+        let archive_button = self.session_archive_button(id, &session, &archive_focus, cx);
         let selected = self.selected_sessions.contains(&id);
         let active =
             self.workspace.active == Some(id) && !self.mono_active(cx) && !self.app_view_open();
@@ -541,9 +570,13 @@ impl Shell {
                                     } else {
                                         20.
                                     }))
-                                    .when(self.session_hover == Some(id), |d| {
-                                        d.child(self.session_archive_button(id, &session, cx))
-                                    }),
+                                    .opacity(if self.session_hover == Some(id) || row_focused {
+                                        1.
+                                    } else {
+                                        0.
+                                    })
+                                    .group_hover("session-row", |s| s.opacity(1.))
+                                    .child(archive_button),
                             )
                             .children(work_item)
                             .when(
@@ -564,18 +597,15 @@ impl Shell {
                             }),
                     ),
             );
-        let anchor = self
-            .session_row_bounds
-            .get(&id)
-            .cloned()
-            .unwrap_or_default();
-        self.sidebar_list.track_anchor(anchor.clone());
         let mut selected_fill = crate::theme::accent_color();
         selected_fill.a = 0.15;
         div()
             .id(("sidebar-session", id as usize))
             .debug_selector(move || format!("sidebar-session-{id}"))
             .group("session-row")
+            .track_focus(&row_focus)
+            .tab_index(0)
+            .focus_visible(|s| s.border_color(crate::theme::accent_color()))
             .role(Role::Button)
             .aria_label(session.display_title())
             .aria_selected(selected || active)
@@ -795,12 +825,16 @@ impl Shell {
     }
     /// OrchestrationSidebarAgents, `tree`.
     fn agents(
-        &self,
+        &mut self,
         lead: i64,
         summary: &natsu_core::orchestration::Summary,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let classic = self.workspace.classic_layout;
+        let task_focuses: Vec<FocusHandle> = (0..summary.tasks.len())
+            .map(|ix| self.rail_agent_focus_handle((lead, ix), window, cx))
+            .collect();
         div()
             .when(!classic, |d| d.pt_1().pb_1())
             .when(classic, |d| {
@@ -878,9 +912,18 @@ impl Shell {
                         )
                         .to_string();
                         let group: SharedString = format!("rail-agent-{lead}-{ix}").into();
+                        let task_focus = &task_focuses[ix];
+                        let task_focused = task_focus.is_focused(window);
                         let header = div()
                             .id(("rail-agent", (lead as usize) << 8 | ix))
                             .debug_selector(move || format!("rail-agent-{lead}-{ix}"))
+                            .track_focus(task_focus)
+                            .tab_index(0)
+                            .focus_visible(|s| {
+                                s.bg(content(0.1))
+                                    .border_1()
+                                    .border_color(crate::theme::accent_color())
+                            })
                             .role(Role::Button)
                             .aria_label(tr_fmt("Agent details: {title}", &[("title", &task.title)]))
                             .aria_expanded(open)
@@ -904,7 +947,9 @@ impl Shell {
                                     .opacity(0.75)
                                     .child(
                                         div()
-                                            .when(classic && open, |d| d.invisible())
+                                            .when(classic && (open || task_focused), |d| {
+                                                d.invisible()
+                                            })
                                             .when(classic, |d| {
                                                 d.group_hover(group.clone(), |s| s.invisible())
                                             })
@@ -921,7 +966,7 @@ impl Shell {
                                                 .items_center()
                                                 .justify_center()
                                                 .invisible()
-                                                .when(open, |d| d.visible())
+                                                .when(open || task_focused, |d| d.visible())
                                                 .group_hover(group.clone(), |s| s.visible())
                                                 .child(
                                                     icon(
