@@ -770,6 +770,19 @@ mod tests {
         visual.simulate_click(add.center(), Default::default());
         visual.run_until_parked();
         assert!(visual.debug_bounds("settings-management-dialog").is_some());
+        let scope = visual.debug_bounds("settings-select-mcp-scope").unwrap();
+        let mut trigger = None;
+        for key in ["tab", "shift-tab", "escape"] {
+            visual.simulate_click(scope.center(), Default::default());
+            visual.run_until_parked();
+            assert!(visual.debug_bounds("settings-list-mcp-scope").is_some());
+            visual.simulate_keystrokes(key);
+            visual.run_until_parked();
+            assert!(visual.debug_bounds("settings-list-mcp-scope").is_none());
+            assert!(visual.debug_bounds("settings-management-dialog").is_some());
+            let restored = visual.update(|w, cx| w.focused(cx).unwrap());
+            assert_eq!(trigger.get_or_insert(restored.clone()), &restored);
+        }
         visual.simulate_keystrokes("escape");
         visual.run_until_parked();
         window

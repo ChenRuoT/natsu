@@ -6,6 +6,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
   type AccessibilityRole,
@@ -79,6 +80,7 @@ export function SettingsRow({
   accessibilityRole = "button",
   accessibilityLabel,
   accessibilityState,
+  accessibilityLanguage,
 }: {
   icon?: IconName | ReactElement;
   label: string;
@@ -90,6 +92,7 @@ export function SettingsRow({
   accessibilityRole?: AccessibilityRole;
   accessibilityLabel?: string;
   accessibilityState?: AccessibilityState;
+  accessibilityLanguage?: string;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -98,7 +101,10 @@ export function SettingsRow({
     <Pressable
       accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityLanguage={accessibilityLanguage}
+      accessibilityValue={value ? { text: value } : undefined}
       accessibilityState={accessibilityState}
+      disabled={accessibilityState?.disabled}
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
@@ -111,15 +117,62 @@ export function SettingsRow({
           )}
         </View>
       ) : null}
-      <Text style={[styles.label, { color: tint }]} numberOfLines={1}>
-        {label}
-      </Text>
-      {value ? <Text style={styles.value}>{value}</Text> : null}
+      {Platform.OS === "android" ? (
+        <View style={styles.captions}>
+          <Text
+            accessibilityLanguage={accessibilityLanguage}
+            style={[styles.caption, { color: tint }]}
+          >
+            {label}
+          </Text>
+          {value ? <Text style={[styles.value, styles.wrap]}>{value}</Text> : null}
+        </View>
+      ) : (
+        <>
+          <Text
+            accessibilityLanguage={accessibilityLanguage}
+            style={[styles.label, { color: tint }]}
+            numberOfLines={1}
+          >
+            {label}
+          </Text>
+          {value ? <Text style={styles.value}>{value}</Text> : null}
+        </>
+      )}
       {accessory ??
         (showChevron ? (
           <Icon name="chevronRight" size={18} color={colors.faint} />
         ) : null)}
     </Pressable>
+  );
+}
+
+/** Give TalkBack one switch. The native thumb can still be dragged without
+ * also pressing the label, since the two touch areas are siblings. */
+export function SettingsToggle({ icon, label, checked, change, hint }: {
+  icon: IconName; label: string; checked: boolean; change: (next: boolean) => void; hint?: string;
+}) {
+  const colors = useColors();
+  const styles = useStyles();
+  const control = (
+    <Switch
+      accessibilityLabel={hint ?? label}
+      accessible={Platform.OS !== "android"}
+      importantForAccessibility={Platform.OS === "android" ? "no" : "auto"}
+      value={checked} onValueChange={change}
+      trackColor={{ true: colors.accent }}
+    />
+  );
+  if (Platform.OS !== "android")
+    return <SettingsRow icon={icon} label={label} onPress={() => change(!checked)} accessory={control} />;
+  return (
+    <View style={styles.toggle}>
+      <View style={styles.label}>
+        <SettingsRow icon={icon} label={label} showChevron={false} accessibilityRole="switch"
+          accessibilityState={{ checked }} onPress={() => change(!checked)} />
+      </View>
+      {control}
+    </View>
   );
 }
 
@@ -156,6 +209,10 @@ const useStyles = themedStyles((colors) => ({
     flex: 1,
     fontSize: 17,
   },
+  toggle: { flexDirection: "row", alignItems: "center" },
+  captions: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 },
+  caption: { fontSize: 17, flexGrow: 1, flexShrink: 1, maxWidth: "100%" },
+  wrap: { flexShrink: 1, maxWidth: "100%" },
   value: {
     color: colors.muted,
     fontSize: 14,

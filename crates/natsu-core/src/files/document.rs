@@ -106,6 +106,11 @@ pub(crate) fn decode_text(bytes: &[u8]) -> Result<(Cow<'_, str>, TextEncoding), 
 #[derive(Debug)]
 pub enum Document {
     Text(TextDocument),
+    /// Immutable bytes for a paged PDF or reflowed Word preview.
+    Preview {
+        format: &'static str,
+        bytes: Vec<u8>,
+    },
     Image {
         bytes: Vec<u8>,
         format: &'static str,
@@ -268,6 +273,12 @@ fn document_from_bytes(
     bytes: Vec<u8>,
     max_text_bytes: usize,
 ) -> Result<Document, String> {
+    if let Some(format) = ["pdf", "docx", "doc"].into_iter().find(|ext| {
+        path.extension()
+            .is_some_and(|value| value.eq_ignore_ascii_case(ext))
+    }) {
+        return Ok(Document::Preview { format, bytes });
+    }
     let format = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("png")
     } else if bytes.starts_with(b"\xff\xd8\xff") {
@@ -511,6 +522,23 @@ fn matches_disk(path: &Path, expected: &[u8]) -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn document_preview_routes_before_text_and_preserves_read_limits() {
+        for ext in ["PDF", "Docx", "dOc"] {
+            let bytes = b"not even a valid document".to_vec();
+            let path = PathBuf::from(format!("notes.{ext}"));
+            assert!(matches!(document_from_bytes(&path,bytes.clone(),1),
+                Ok(Document::Preview{format, bytes: data}) if format.eq_ignore_ascii_case(ext) && data == bytes));
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("huge.pdf");
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_PREVIEW_BYTES + 1)
+            .unwrap();
+        assert!(matches!(read_document(&path), Ok(Document::Unsupported(_))));
+    }
+
     use super::*;
     #[test]
     fn remote_links_resolve_inside_the_host_and_text_keeps_host_limits() {

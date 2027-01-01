@@ -21,6 +21,7 @@ use tokio::sync::oneshot;
 /// Methods the app answers. Pairing, leaving and the catalog are the host's.
 pub const APP_METHODS: &[&str] = &[
     "conversation.read",
+    "conversation.markRead",
     "conversation.visualTab",
     "conversation.older",
     "models.list",

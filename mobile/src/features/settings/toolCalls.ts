@@ -1,4 +1,5 @@
 import Storage from "expo-sqlite/kv-store";
+import { persistPreference } from "./preferenceWrites";
 import { useSyncExternalStore } from "react";
 
 const STORAGE_KEY = "toolCalls.collapsed";
@@ -30,7 +31,7 @@ export function useCollapsedToolCalls() {
   const value = useSyncExternalStore(subscribe, () => (collapsed ??= load()));
   const set = (next: boolean) => {
     collapsed = next;
-    void Storage.setItem(STORAGE_KEY, String(next));
+    persistPreference(STORAGE_KEY, String(next), { label: "app.appearance.collapseToolCalls" });
     listeners.forEach((listener) => listener());
   };
   return [value, set] as const;

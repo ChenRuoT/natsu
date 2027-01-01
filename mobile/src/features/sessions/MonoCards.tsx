@@ -1,9 +1,11 @@
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
-import { createContext, use, useState } from "react";
+import { createContext, use, useEffect } from "react";
 import { Alert, Pressable, Text, View } from "react-native";
 
 import type { TurnItem } from "@/features/workspace/types";
+import { resolveChoices, type Unsettled } from "@/features/connection/receipts";
+import { choiceKey, submitChoice, useChoiceAttempt } from "./choiceAttempts";
 import { t as tNow, useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { themedStyles, useColors, withAlpha } from "@/ui/theme";
@@ -11,7 +13,12 @@ import { themedStyles, useColors, withAlpha } from "@/ui/theme";
 type DocumentItem = Extract<TurnItem, { type: "document" }>;
 
 /** Sends a suggested reply as the user's message; set by a Mono's chat. */
-export const MonoChoose = createContext<((text: string) => Promise<void>) | null>(null);
+export const MonoChoose = createContext<{
+  scope: string;
+  ready: boolean;
+  receipts: Unsettled[];
+  send: (text: string, prompt?: string) => Promise<void>;
+} | null>(null);
 
 /** What a long-pressed message in a Mono's chat can do beyond copying. */
 export const MonoMessageActions = createContext<{
@@ -21,7 +28,7 @@ export const MonoMessageActions = createContext<{
 
 /** Picking a suggested reply, with a failed send told rather than lost. */
 export function useMonoChoose() {
-  const send = use(MonoChoose);
+  const send = use(MonoChoose)?.send;
   if (!send) return null;
   return (text: string) => {
     void Haptics.selectionAsync();
@@ -47,29 +54,51 @@ export function openDocument(documentId: string, title?: string) {
  * sends it; once a reply follows, the one sent is checked and the rest step
  * back.
  */
-export function MonoChoices({ options, chosen }: { options: string[]; chosen?: string }) {
+export function MonoChoices({ prompt, options, chosen }: {
+  prompt: string; options: string[]; chosen?: string;
+}) {
   const styles = useStyles();
   const colors = useColors();
-  const choose = useMonoChoose();
-  // Answered at the tap, so a second tap can't send another before the
-  // reply comes back from the desktop.
-  const [sent, setSent] = useState<string | null>(null);
-  const reply = chosen ?? sent;
-  const answered = reply != null;
+  const t = useT();
+  const choice = use(MonoChoose);
+  const scope = choice?.scope;
+  const key = choiceKey(scope ?? "", prompt);
+  const attempt = useChoiceAttempt(key);
+  const receipt = choice?.receipts.find((entry) => entry.prompt === prompt);
+  useEffect(() => {
+    if (chosen != null && scope) resolveChoices(scope, prompt);
+  }, [chosen, scope, prompt, receipt]);
+  const answered = chosen != null || attempt?.state === "confirmed";
+  const uncertain = receipt?.state === "unconfirmed" || attempt?.state === "unconfirmed";
+  const checking = receipt?.state === "checking";
+  const busy = checking || attempt?.state === "sending";
+  const disabled = answered || busy || uncertain || !choice?.ready;
+  const status = answered ? null
+    : uncertain ? t("sessions.monoCards.unconfirmed")
+    : checking ? t("sessions.monoCards.checking")
+    : busy ? t("sessions.monoCards.sending")
+    : attempt?.state === "failed" ? t("sessions.monoCards.failed", { reason: attempt.error })
+    : !choice?.ready ? t("sessions.monoCards.stale")
+    : null;
   return (
     <View style={styles.list}>
       {options.map((option, index) => {
-        const checked = answered && option.trim() === reply.trim();
+        const checked = chosen != null
+          ? option.trim() === chosen.trim()
+          : attempt?.state === "confirmed" && index === attempt.index;
         return (
           <Pressable
             key={index}
             accessibilityRole="button"
             accessibilityLabel={option}
-            accessibilityState={{ checked, disabled: answered || !choose }}
-            disabled={answered || !choose}
+            accessibilityState={{ checked, disabled, busy: !answered && busy }}
+            disabled={disabled}
             onPress={() => {
-              setSent(option);
-              choose?.(option);
+              if (disabled || !choice) return;
+              void submitChoice(key, index, () => {
+                void Haptics.selectionAsync();
+                return choice.send(option, prompt);
+              });
             }}
             style={({ pressed }) => [
               styles.choice,
@@ -89,6 +118,9 @@ export function MonoChoices({ options, chosen }: { options: string[]; chosen?: s
           </Pressable>
         );
       })}
+      {status ? (
+        <Text accessibilityLiveRegion="polite" style={styles.label}>{status}</Text>
+      ) : null}
     </View>
   );
 }
@@ -133,6 +165,7 @@ const useStyles = themedStyles((colors) => ({
     paddingBottom: 8,
   },
   choice: {
+    minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,

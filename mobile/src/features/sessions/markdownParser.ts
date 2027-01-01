@@ -3,6 +3,7 @@
 // a parser dependency while reading headings, lists, code and emphasis alike.
 
 import { closeOpenMarkers } from "./wordReveal";
+import { bareUrl, markdownLink } from "./messageLinks";
 
 export type Inline =
   /** `word`: the place of its first word in the reply, set by numberWords. */
@@ -412,7 +413,7 @@ const DELIMITERS: [string, "strong" | "em" | "strike"][] = [
   ["_", "em"],
 ];
 
-export function parseInline(text: string): Inline[] {
+export function parseInline(text: string, links = true): Inline[] {
   const out: Inline[] = [];
   let plain = "";
   const flush = () => {
@@ -437,21 +438,21 @@ export function parseInline(text: string): Inline[] {
         continue;
       }
     }
-    if (char === "[") {
-      const link = /^\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/.exec(text.slice(index));
+    if (links && char === "[") {
+      const link = markdownLink(text, index);
       if (link) {
         flush();
-        out.push({ type: "link", href: link[2], children: parseInline(link[1]) });
-        index += link[0].length;
+        out.push({ type: "link", href: link.href, children: parseInline(link.label, false) });
+        index = link.end;
         continue;
       }
     }
-    if (char === "h" && /^https?:\/\//.test(text.slice(index, index + 8)) && !/\w/.test(text[index - 1] ?? "")) {
-      const url = /^https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/.exec(text.slice(index));
+    if (links && (char === "h" || char === "H")) {
+      const url = bareUrl(text, index);
       if (url) {
         flush();
-        out.push({ type: "link", href: url[0], children: [{ type: "text", text: url[0] }] });
-        index += url[0].length;
+        out.push({ type: "link", href: url, children: [{ type: "text", text: url }] });
+        index += url.length;
         continue;
       }
     }
@@ -467,7 +468,7 @@ export function parseInline(text: string): Inline[] {
       const close = opens ? findClose(text, mark, index + mark.length) : -1;
       if (close > 0) {
         flush();
-        out.push({ type, children: parseInline(text.slice(index + mark.length, close)) });
+        out.push({ type, children: parseInline(text.slice(index + mark.length, close), links) });
         index = close + mark.length;
         continue;
       }
@@ -493,15 +494,17 @@ function findClose(text: string, mark: string, from: number): number {
   return -1;
 }
 
+export function inlineText(parts: Inline[]): string {
+  return parts.map(part => "children" in part ? inlineText(part.children) : part.text).join("");
+}
+
 /** A message's words without its markdown, for a one-line preview. */
 export function plainText(source: string): string {
-  const inline = (parts: Inline[]): string =>
-    parts.map((part) => ("children" in part ? inline(part.children) : part.text)).join("");
   const block = (item: MarkdownBlock): string => {
     switch (item.type) {
       case "paragraph":
       case "heading":
-        return inline(item.inline);
+        return inlineText(item.inline);
       case "code":
         return item.text;
       case "list":
@@ -509,7 +512,7 @@ export function plainText(source: string): string {
       case "quote":
         return item.children.map(block).join(" ");
       case "table":
-        return item.rows.map((row) => row.map(inline).join(" ")).join(" ");
+        return item.rows.map((row) => row.map(inlineText).join(" ")).join(" ");
       case "rule":
         return "";
     }
