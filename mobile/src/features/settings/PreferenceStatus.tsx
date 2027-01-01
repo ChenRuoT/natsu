@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import { useT } from "@/i18n/i18n";
 import { themedStyles } from "@/ui/theme";
 
@@ -8,7 +8,7 @@ import { usePreferenceWrites, type PreferenceWrite } from "./preferenceWrites";
 
 /** Keep failed saves discoverable after returning from a provider or model. */
 export function PreferenceStatus() {
-  const { pairing } = useConnection();
+  const { pairing } = useConnectionState();
   const writes = usePreferenceWrites();
   return writes.map(write => {
     const { owner } = write;

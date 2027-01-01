@@ -7,9 +7,11 @@ import type { UsageLimitState } from "@/features/workspace/types";
 const desktop = vi.hoisted(() => ({ connected: true, recoverUsage: vi.fn() }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => desktop,
+  useConnectionState: () => desktop,
 }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => desktop,
+  useWorkspaceActions: () => desktop,
 }));
 vi.mock("@/ui/theme", () => ({ themedStyles: () => () => ({}) }));
 vi.mock("react-native", () => ({

@@ -3,7 +3,7 @@ import { useLocalSearchParams } from "expo-router";
 import { DiffScreen } from "@/features/changes/DiffScreen";
 import { shownDiff } from "@/features/changes/shownDiffs";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 
 // A changed file's diff, presented as a native modal (see the root layout).
 export default function DiffRoute() {
@@ -14,7 +14,7 @@ export default function DiffRoute() {
     worktreePath?: string;
     staged?: string;
   }>();
-  const { projects } = useWorkspace();
+  const { projects } = useWorkspaceProjects();
   const project = projectId ? projectForRoute(projects, projectId) : undefined;
   return (
     <DiffScreen

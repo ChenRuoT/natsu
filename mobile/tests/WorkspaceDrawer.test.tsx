@@ -41,13 +41,24 @@ vi.mock("@/features/connection/ConnectionProvider", () => ({
     pairing: { desktop: { fingerprint: navigation.owner } },
     connected: navigation.connected,
     catalog: { sessions: navigation.sessions },
-  }), useMonoTools: () => true,
+  }),
+  useConnectionState: () => ({
+    pairing: { desktop: { fingerprint: navigation.owner } },
+    connected: navigation.connected,
+  }),
+  useConnectionActions: () => ({}),
+  useCatalog: () => ({ sessions: navigation.sessions }),
+  useMonoTools: () => true,
 }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({
     projects: navigation.sessions.length ? [{ id: "p", name: "Project", path: "/tmp/p", unreadSessions: navigation.count }] : [],
     monos: [],
   }),
+  useWorkspaceProjects: () => ({
+    projects: navigation.sessions.length ? [{ id: "p", name: "Project", path: "/tmp/p", unreadSessions: navigation.count }] : [],
+  }),
+  useWorkspaceMonos: () => ({ monos: [] }),
 }));
 vi.mock("@/features/workspace/monoSeen", () => ({ useUnreadMonos: () => new Set() }));
 vi.mock("@/features/workspace/newMono", () => ({ onMonoCreated: () => () => {} }));

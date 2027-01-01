@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions, useConnectionState } from "@/features/connection/ConnectionProvider";
 import { t as tNow } from "@/i18n/i18n";
 
 export type AccountUsageSnapshot = {
@@ -26,7 +26,8 @@ export function useAccountUsage(
   projectId: string | undefined,
   provider: string | undefined,
 ) {
-  const { command, pairing } = useConnection();
+  const { command } = useConnectionActions();
+  const { pairing } = useConnectionState();
   const desktop = pairing?.desktop.fingerprint;
   const enabled =
     !!projectId && (provider === "claude" || provider === "codex");

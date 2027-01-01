@@ -15,11 +15,11 @@ import { StatusBanner, useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
 import type { SyncState } from "@/features/workspace/watchRecovery";
-import { useConnection } from "./ConnectionProvider";
+import { useConnectionActions, useConnectionState } from "./ConnectionProvider";
 
 /** The desktop can't be reached: a poll failed and none has since succeeded. */
 export function useOffline() {
-  const connection = useConnection();
+  const connection = useConnectionState();
   // `connected` starts false before the first poll; only a failed one counts.
   return !!connection.pairing && !connection.connected && !!connection.error;
 }
@@ -113,7 +113,7 @@ export function ReconnectingStatus() {
   const colors = useColors();
   const styles = useStyles();
   const offline = useOffline();
-  const connection = useConnection();
+  const { refresh } = useConnectionActions();
   const t = useT();
   const reconnectingLabel = t("workspace.connectionNotice.reconnectingLabel");
   useAnnounceStatus(offline ? reconnectingLabel : null, { hasLiveRegion: true });
@@ -124,7 +124,7 @@ export function ReconnectingStatus() {
       accessibilityLabel={reconnectingLabel}
       accessibilityLiveRegion="polite"
       // A failed try shows as staying offline.
-      onPress={() => void connection.refresh().catch(() => {})}
+      onPress={() => void refresh().catch(() => {})}
       pressedScale={1.04}
       tintColor={withAlpha(colors.deletions, 0.12)}
       innerStyle={styles.status}
