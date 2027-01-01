@@ -393,6 +393,18 @@ impl Conversation {
         self.add_attachments(pending, cx);
         cx.notify();
     }
+    pub(crate) fn stage_picked_element(
+        &mut self,
+        element: crate::browser::PickedElement,
+        cx: &mut Context<Self>,
+    ) {
+        self.picked_elements.push(element);
+        cx.notify();
+    }
+    #[cfg(test)]
+    pub(crate) fn picked_elements(&self) -> &[crate::browser::PickedElement] {
+        &self.picked_elements
+    }
     /// Directory where exported annotated PNGs for this conversation are stored.
     pub(crate) fn annotation_output_dir(&self) -> PathBuf {
         locked(&self.store)
@@ -522,7 +534,10 @@ impl Conversation {
         let attachments = &self.attachments;
         self.attachment_photos
             .retain(|path, _| attachments.contains(path));
-        if self.attachments.is_empty() && self.attachment_error.is_none() {
+        if self.attachments.is_empty()
+            && self.picked_elements.is_empty()
+            && self.attachment_error.is_none()
+        {
             return None;
         }
         for path in &self.attachments {
@@ -543,6 +558,50 @@ impl Conversation {
                 .flex()
                 .flex_wrap()
                 .gap_1p5()
+                .children(self.picked_elements.iter().enumerate().map(|(ix, el)| {
+                    let label = el.chip_label();
+                    let remove_label = tr_fmt("Remove {label}", &[("label", &label)]);
+                    div()
+                        .id(("picked-element", ix))
+                        .debug_selector(move || format!("composer-element-chip-{ix}"))
+                        .flex()
+                        .items_center()
+                        .gap_1p5()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(accent_color().opacity(0.35))
+                        .bg(accent_color().opacity(0.1))
+                        .text_size(px(11.))
+                        .text_color(content(0.92))
+                        .child(icon("code", 12.).text_color(accent_color()))
+                        .child(div().max_w(px(210.)).truncate().child(label))
+                        .child(
+                            div()
+                                .id(("remove-picked-element", ix))
+                                .role(Role::Button)
+                                .aria_label(remove_label)
+                                .cursor_pointer()
+                                .flex_shrink_0()
+                                .size(px(16.))
+                                .rounded(px(4.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .hover(|s| s.bg(content(0.15)))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if ix < this.picked_elements.len() {
+                                        this.picked_elements.remove(ix);
+                                        cx.notify();
+                                    }
+                                }))
+                                .child(icon("close", 10.).text_color(content(0.75))),
+                        )
+                        .into_any_element()
+                }))
                 .children(self.attachments.iter().enumerate().map(|(ix, path)| {
                     let label = path
                         .file_name()

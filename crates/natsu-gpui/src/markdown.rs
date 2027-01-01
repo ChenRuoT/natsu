@@ -918,7 +918,11 @@ fn open_link(
     if let Some(file) = file {
         window.dispatch_action(Box::new(crate::file_editor::OpenPath(file.clone())), cx);
     } else if web_link(url) {
-        cx.open_url(url);
+        if crate::browser::is_localhost_url(url) {
+            window.dispatch_action(Box::new(crate::browser::OpenBrowserUrl(url.into())), cx);
+        } else {
+            cx.open_url(url);
+        }
     } else if local_link(url) {
         window.dispatch_action(
             Box::new(crate::file_editor::OpenPath(

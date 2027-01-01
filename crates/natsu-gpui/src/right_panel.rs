@@ -2,6 +2,7 @@
 //! reorderable Explorer / Changes / History tabs in the title bar, and a
 //! trailing Terminal tab when the terminal lives in the panel.
 use crate::{
+    browser::{BrowserPane, WorktreeBrowserState},
     changes::Changes,
     explorer::Explorer,
     git_status::{GitChanged, ProjectGit},
@@ -63,6 +64,7 @@ pub(crate) enum RightTab {
     Files,
     Changes,
     Graph,
+    Browser,
     /// The project's terminal, when it opens in the panel. Always last and
     /// never part of the saved order.
     Terminal,
@@ -73,6 +75,7 @@ impl RightTab {
             Self::Files => tr("Explorer"),
             Self::Changes => tr("Changes"),
             Self::Graph => tr("History"),
+            Self::Browser => tr("Browser"),
             Self::Terminal => tr("Terminal"),
         }
     }
@@ -80,7 +83,10 @@ impl RightTab {
     /// Changes has no tab; the title bar's diff stat opens it.
     pub(crate) fn normalize(order: &[RightTab]) -> Vec<RightTab> {
         let mut out = Vec::new();
-        for tab in order.iter().chain(&[Self::Files, Self::Graph]) {
+        for tab in order
+            .iter()
+            .chain(&[Self::Files, Self::Graph, Self::Browser])
+        {
             if !matches!(tab, Self::Terminal | Self::Changes) && !out.contains(tab) {
                 out.push(*tab);
             }
@@ -252,6 +258,7 @@ pub(crate) struct RightPanel {
     pub explorer: Entity<Explorer>,
     pub changes: Entity<Changes>,
     pub history: Entity<History>,
+    pub browser: Entity<BrowserPane>,
     focus: FocusHandle,
     tab: RightTab,
     order: Vec<RightTab>,
@@ -283,12 +290,14 @@ impl RightPanel {
         git: Entity<ProjectGit>,
         tab: RightTab,
         order: Vec<RightTab>,
+        browsers: std::collections::HashMap<String, WorktreeBrowserState>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let explorer = cx.new(|cx| Explorer::new(git.clone(), window, cx));
         let changes = cx.new(|cx| Changes::new(git.clone(), window, cx));
         let history = cx.new(|cx| History::new(git.clone(), window, cx));
+        let browser = cx.new(|cx| BrowserPane::new(git.clone(), browsers, window, cx));
         let subscriptions = vec![
             cx.observe(&git, |_, _, cx| cx.notify()),
             cx.subscribe(&git, |_, _, _: &GitChanged, cx| cx.notify()),
@@ -304,6 +313,7 @@ impl RightPanel {
             explorer,
             changes,
             history,
+            browser,
             tab,
             order: RightTab::normalize(&order),
             shown: false,
@@ -311,11 +321,11 @@ impl RightPanel {
             sidebar_graph: None,
             terminal_tab: false,
             top_inset: 0.,
-            tab_width: tabs_width(3),
+            tab_width: tabs_width(4),
             drag: None,
             reveal: None,
             skip_click: false,
-            tab_bounds: (0..4).map(|_| Default::default()).collect(),
+            tab_bounds: (0..5).map(|_| Default::default()).collect(),
             _subscriptions: subscriptions,
         }
     }
@@ -408,11 +418,15 @@ impl RightPanel {
             h.set_embedded(self.sidebar_graph, cx);
             h.set_enabled(graph || shown && tab == RightTab::Graph, cx)
         });
+        self.browser.update(cx, |b, cx| {
+            b.set_enabled(self.shown && self.tab == RightTab::Browser, cx)
+        });
     }
     pub(crate) fn focus_pane(&self, window: &mut Window, cx: &mut App) {
         let focus = match (self.shown, self.tab) {
             (true, RightTab::Files) => self.explorer.focus_handle(cx),
             (true, RightTab::Graph) => self.history.focus_handle(cx),
+            (true, RightTab::Browser) => self.browser.focus_handle(cx),
             _ => self.focus.clone(),
         };
         window.focus(&focus, cx);
@@ -525,6 +539,7 @@ impl RightPanel {
                     RightTab::Files => ("right-panel-tab-Explorer", "file-script"),
                     RightTab::Changes => ("right-panel-tab-Changes", "git-branch"),
                     RightTab::Graph => ("right-panel-tab-History", "clock"),
+                    RightTab::Browser => ("right-panel-tab-Browser", "globe"),
                     RightTab::Terminal => ("right-panel-tab-Terminal", "terminal"),
                 };
                 let unfolded = match progress {
@@ -622,6 +637,7 @@ impl Render for RightPanel {
                 .clone()
                 .cached(StyleRefinement::default().flex_1().min_h_0().w_full())
                 .into_any_element(),
+            RightTab::Browser => self.browser.clone().into_any_element(),
             // The shell paints the terminal over this pane.
             RightTab::Terminal => div().into_any_element(),
         };
@@ -654,11 +670,11 @@ mod tests {
     fn tab_order_keeps_known_tabs_once() {
         assert_eq!(
             RightTab::normalize(&[RightTab::Graph, RightTab::Graph]),
-            [RightTab::Graph, RightTab::Files]
+            [RightTab::Graph, RightTab::Files, RightTab::Browser]
         );
         assert_eq!(
             RightTab::normalize(&[RightTab::Changes, RightTab::Graph]),
-            [RightTab::Graph, RightTab::Files]
+            [RightTab::Graph, RightTab::Files, RightTab::Browser]
         );
         assert_eq!(format_integer(1234567), "1,234,567");
         assert_eq!(format_integer(12), "12");

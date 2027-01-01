@@ -129,6 +129,8 @@ pub(crate) struct Workspace {
     pub focused: HashMap<i64, i64>,
     /// Each project's terminal dock (ProjectTerminalDock), by project path.
     pub docks: HashMap<String, TerminalDock>,
+    /// Each worktree's embedded browser tabs, viewport preset, and storage mode.
+    pub browsers: HashMap<String, crate::browser::WorktreeBrowserState>,
     /// Each project's saved commands, run from the footer's Actions button.
     pub actions: HashMap<String, Vec<ProjectAction>>,
     /// The id of the action each project last ran; the footer shows it.
@@ -371,6 +373,7 @@ impl Default for Workspace {
             layouts: Default::default(),
             focused: Default::default(),
             docks: Default::default(),
+            browsers: HashMap::new(),
             actions: HashMap::new(),
             last_actions: HashMap::new(),
             // Fresh installs start on Classic, as the desktop app does

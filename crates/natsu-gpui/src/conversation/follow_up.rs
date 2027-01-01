@@ -75,8 +75,31 @@ impl Conversation {
         mode: Option<String>,
         cx: &gpui::App,
     ) -> Message {
+        self.build_message(text, attachments, mode, true, cx)
+    }
+    fn build_message(
+        &mut self,
+        text: String,
+        mut attachments: Vec<std::path::PathBuf>,
+        mode: Option<String>,
+        consume_picked: bool,
+        cx: &gpui::App,
+    ) -> Message {
         static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let prepared = self.draft_prompt(&text, cx);
+        let mut prepared = self.draft_prompt(&text, cx);
+        let picked = if consume_picked {
+            std::mem::take(&mut self.picked_elements)
+        } else {
+            self.picked_elements.clone()
+        };
+        if !picked.is_empty() {
+            prepared = crate::browser::attach_elements_to_prompt(&prepared, &picked);
+            for el in picked {
+                if let Some(path) = el.screenshot_path {
+                    attachments.push(path);
+                }
+            }
+        }
         Message {
             prepared_prompt: (prepared != text).then_some(prepared),
             id: format!(
@@ -212,10 +235,11 @@ impl Conversation {
             }
         });
         let text = inline.map_or(body, |(_, text)| text);
-        let mut message = self.message(
+        let mut message = self.build_message(
             text.into(),
             self.attachments.clone(),
             mode.map(str::to_owned),
+            false,
             cx,
         );
         message.at = self.transcript.read(cx).source_rows().len();
@@ -396,6 +420,7 @@ impl Conversation {
         self.follow_ups.draft_selected = false;
         self.clear_submitted_mode(cx);
         self.attachments.clear();
+        self.picked_elements.clear();
         let mut text = String::new();
         if let Some(m) = &target {
             self.attachments = m.attachments.clone();
@@ -746,12 +771,14 @@ impl Conversation {
         self.orchestration_plan = None;
         self.orchestration_error = None;
         let composer_attachments = std::mem::take(&mut self.attachments);
+        let composer_picked = std::mem::take(&mut self.picked_elements);
         self.settings.attachments = message.attachments;
         let previous_prepared = self.settings.prepared_prompt.take();
         self.settings.prepared_prompt = message.prepared_prompt;
         self.launch_prompt(message.text, cx);
         self.settings.prepared_prompt = previous_prepared;
         self.attachments = composer_attachments;
+        self.picked_elements = composer_picked;
         self.settings.attachments.clear();
         (
             self.settings.plan,

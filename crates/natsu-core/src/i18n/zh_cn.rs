@@ -3,6 +3,7 @@
 //! `docs/i18n-glossary.md` for terminology.
 
 mod automations;
+mod browser;
 mod changes;
 mod contextual;
 mod conversation;
@@ -23,6 +24,7 @@ pub(super) const TABLES: &[&[(&str, &str)]] = &[
     workspace::ENTRIES,
     monos::ENTRIES,
     shell::ENTRIES,
+    browser::ENTRIES,
     conversation::ENTRIES,
     changes::ENTRIES,
     swarm::ENTRIES,

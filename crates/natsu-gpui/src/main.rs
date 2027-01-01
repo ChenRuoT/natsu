@@ -13,6 +13,7 @@ mod assets;
 mod automations;
 #[cfg(feature = "bench-harness")]
 mod bench_harness;
+mod browser;
 mod changes;
 mod command_run;
 mod composer_completion;

@@ -171,6 +171,7 @@ pub(crate) struct Conversation {
     changes: changes_shelf::ChangesShelf,
     attachments: Vec<std::path::PathBuf>,
     pending_attachments: Vec<std::path::PathBuf>,
+    picked_elements: Vec<crate::browser::PickedElement>,
     attachment_photos: std::collections::HashMap<
         std::path::PathBuf,
         Entity<crate::transcript::attachments::Photo>,
@@ -393,6 +394,7 @@ impl Conversation {
             || input.is_composing()
             || !self.attachments.is_empty()
             || !self.pending_attachments.is_empty()
+            || !self.picked_elements.is_empty()
             || self.has_saved_draft()
     }
     pub(crate) fn archive_shortcut_blocked(&self, cx: &gpui::App) -> bool {
@@ -726,6 +728,7 @@ impl Conversation {
             changes: Default::default(),
             attachments: Vec::new(),
             pending_attachments: Vec::new(),
+            picked_elements: Vec::new(),
             attachment_photos: Default::default(),
             attaching: false,
             attaching_indicator: false,
@@ -1139,7 +1142,9 @@ impl Conversation {
             return;
         }
         if self.attaching
-            || (!self.input.read(cx).has_message_text() && self.attachments.is_empty())
+            || (!self.input.read(cx).has_message_text()
+                && self.attachments.is_empty()
+                && self.picked_elements.is_empty())
         {
             return;
         }
@@ -1158,7 +1163,10 @@ impl Conversation {
             .unwrap_or(raw);
         self.folder_selected = false;
         let prompt = self.consume_mode_command(raw, cx);
-        if prompt.trim().is_empty() && self.attachments.is_empty() {
+        if prompt.trim().is_empty()
+            && self.attachments.is_empty()
+            && self.picked_elements.is_empty()
+        {
             return;
         }
         if self.swarm_selected {
@@ -1379,6 +1387,19 @@ impl Conversation {
             let prepared = self.completion.read(cx).prepare_prompt(&prompt);
             if prepared != prompt {
                 settings.prepared_prompt = Some(prepared);
+            }
+        }
+        let picked_elements = std::mem::take(&mut self.picked_elements);
+        if !picked_elements.is_empty() {
+            let base = settings.prepared_prompt.as_deref().unwrap_or(&prompt);
+            settings.prepared_prompt = Some(crate::browser::attach_elements_to_prompt(
+                base,
+                &picked_elements,
+            ));
+            for element in picked_elements {
+                if let Some(path) = element.screenshot_path {
+                    settings.attachments.push(path);
+                }
             }
         }
         if let Some(prepared) = self.swarm_turn_prompt(&prompt, &settings, cx) {
@@ -3521,7 +3542,9 @@ impl Conversation {
             Vec::new()
         };
         let input = self.input.read(cx);
-        let has_value = input.has_message_text() || !self.attachments.is_empty();
+        let has_value = input.has_message_text()
+            || !self.attachments.is_empty()
+            || !self.picked_elements.is_empty();
         self.completion.update(cx, |completion, cx| {
             completion.set_cwd(
                 self.settings
@@ -5878,6 +5901,48 @@ mod menu_tests {
             .update(cx, |c, _, _| assert!(c.menu.is_none()))
             .unwrap();
         assert!(input_focused(window, cx));
+    }
+
+    #[gpui::test]
+    fn staged_dom_element_renders_chip_and_populates_prompt_payload(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        window
+            .update(visual, |c, _, cx| {
+                c.stage_picked_element(
+                    crate::browser::PickedElement {
+                        id: "dom-99".into(),
+                        url: "http://localhost:3000/profile".into(),
+                        tag: "button".into(),
+                        selector: "button.save-profile".into(),
+                        text: "Save".into(),
+                        bbox: Default::default(),
+                        note: Some("Center vertically".into()),
+                        screenshot_path: None,
+                    },
+                    cx,
+                );
+                assert_eq!(c.picked_elements().len(), 1);
+            })
+            .unwrap();
+        visual.run_until_parked();
+        assert!(visual.debug_bounds("composer-element-chip-0").is_some());
+
+        let msg = window
+            .update(visual, |c, _, cx| {
+                c.message("Adjust this button".into(), Vec::new(), None, cx)
+            })
+            .unwrap();
+        let prepared = msg
+            .prepared_prompt
+            .expect("prepared prompt with DOM metadata");
+        assert!(prepared.contains("Adjust this button"));
+        assert!(prepared.contains("<button> `button.save-profile`"));
+        assert!(prepared.contains("http://localhost:3000/profile"));
+        assert!(prepared.contains("Center vertically"));
+        window
+            .update(visual, |c, _, _| assert!(c.picked_elements().is_empty()))
+            .unwrap();
     }
 
     #[gpui::test]
