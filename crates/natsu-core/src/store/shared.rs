@@ -1405,7 +1405,7 @@ impl Store {
         self.shared_writable()?;
         let shared = self.shared.as_ref().unwrap();
         let cache = ChatCacheRollback::new(shared);
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         let mut blocks = self.shared_blocks(id)?;
         if !self.shared_revision_matches(id, &blocks) {
             return Err("This conversation changed in another window. Reopen it before saving; its data was preserved.".into());
@@ -2025,6 +2025,12 @@ impl Store {
         }
         Ok(seqs)
     }
+    pub(super) fn shared_immediate_tx(&self) -> Result<rusqlite::Transaction<'_>, String> {
+        sql(rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        ))
+    }
     pub(super) fn shared_write_rows(
         &self,
         id: i64,
@@ -2033,7 +2039,7 @@ impl Store {
         message_id: Option<&str>,
     ) -> Result<(), String> {
         self.shared_writable()?;
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         let before_changes = self.conn.total_changes();
         self.insert_new_chat(id)?;
         let original = self.persisted_session_id(id)?;
@@ -3202,7 +3208,7 @@ impl Store {
         }
         let shared = self.shared.as_ref().unwrap();
         let cache = ChatCacheRollback::new(shared);
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         self.insert_new_chat(id)?;
         let fields = self.shared_field("queued_messages_json", "'[]'");
         let raw: String = sql(self.conn.query_row(

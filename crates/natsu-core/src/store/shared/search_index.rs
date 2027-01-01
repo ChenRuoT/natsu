@@ -29,10 +29,11 @@ const MAX_MESSAGE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SEARCH_INDEX_BYTES: usize = 8 * 1024 * 1024;
 
 /// Maximum sessions committed in a single background backfill transaction.
-const BACKFILL_BATCH_SIZE: usize = 16;
+const BACKFILL_BATCH_SIZE: usize = 4;
 
-/// Soft byte budget per background backfill transaction to keep WAL small.
-const BACKFILL_TX_BYTE_BUDGET: usize = 2 * 1024 * 1024;
+/// Soft byte budget per background backfill transaction to keep WAL and write-lock
+/// duration small.
+const BACKFILL_TX_BYTE_BUDGET: usize = 256 * 1024;
 
 /// Initial delay before background backfill starts so startup I/O stays
 /// uncontended.
@@ -44,9 +45,9 @@ const BACKFILL_BATCH_PAUSE: Duration = Duration::from_millis(25);
 /// Backoff when another connection holds the SQLite write lock.
 const BACKFILL_BUSY_BACKOFF: Duration = Duration::from_millis(100);
 
-/// Skip recently-modified already-indexed sessions in the background worker so
-/// actively streaming `mono_blocks` chats keep their `PRAGMA data_version`
-/// fast path and `< 200 KB` WAL budget.
+/// Skip recently-modified sessions (missing or stale) in the background worker
+/// so newly created or actively streaming chats keep their `PRAGMA data_version`
+/// fast path, `< 200 KB` WAL budget, and lock-free foreground writes.
 const BACKFILL_ACTIVE_GRACE_MS: i64 = 5_000;
 
 /// Maximum consecutive `SQLITE_BUSY` retries before the background worker
@@ -229,7 +230,7 @@ fn select_pending_sessions(
         "0"
     };
     let stale_clause = if active_cutoff_ms.is_some() {
-        "(sst.session_id IS NULL OR (sst.updated_at != s.updated_at AND s.updated_at <= ?2))"
+        "(sst.session_id IS NULL OR sst.updated_at != s.updated_at) AND s.updated_at <= ?2"
     } else {
         "(sst.session_id IS NULL OR sst.updated_at != s.updated_at)"
     };

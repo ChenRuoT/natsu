@@ -222,7 +222,7 @@ impl Store {
         self.shared_writable()?;
         let shared = self.shared.as_ref().unwrap();
         let cache = ChatCacheRollback::new(shared);
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         self.validate_edit_last_turn(id, edit)?;
         let blocks = edit
             .blocks
