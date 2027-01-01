@@ -80,6 +80,11 @@ export const sessionsZh: Record<keyof typeof sessions, string> = {
   "sessions.launchedSessionCard.statusDone": "已完成",
   "sessions.launchedSessionCard.openSessionLabel": "打开会话 {title}，{status}",
   "sessions.monoCards.couldntSendTitle": "无法发送",
+  "sessions.monoCards.sending": "正在发送回复…",
+  "sessions.monoCards.checking": "正在向电脑确认发送结果…",
+  "sessions.monoCards.unconfirmed": "无法确认是否已送达。请先在电脑上核对会话，再决定是否回复。",
+  "sessions.monoCards.failed": "回复未发送。{reason} 可重新选择一项重试。",
+  "sessions.monoCards.stale": "会话同步完成后即可回复。",
   "sessions.monoCards.openVisualLabel": "打开可视化文档 {title}",
   "sessions.monoCards.openDocumentLabel": "打开文档 {title}",
 

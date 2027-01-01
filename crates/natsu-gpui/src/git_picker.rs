@@ -34,6 +34,7 @@ pub(crate) struct GitPicker {
     busy: bool,
     existing_only: bool,
     error: Option<String>,
+    dialog_focus: FocusHandle,
     _changed: Subscription,
 }
 
@@ -131,6 +132,7 @@ impl GitPicker {
             busy: false,
             existing_only: false,
             error: None,
+            dialog_focus: cx.focus_handle(),
             _changed: changed,
         }
     }
@@ -366,24 +368,22 @@ impl gpui::Render for GitPicker {
             })
             .collect();
         let existing_only = self.existing_only;
-        div()
-            .id("git-picker")
+        let label = if existing_only {
+            tr("Existing worktrees")
+        } else if self.mode == Mode::Worktree {
+            tr("Working copies")
+        } else if self.mode == Mode::Base {
+            tr("Worktree base branch")
+        } else {
+            tr("Branches")
+        };
+        crate::modal::dialog_shell("git-picker", label, &self.dialog_focus)
             .debug_selector(move || {
                 if existing_only {
                     "existing-worktrees-submenu".into()
                 } else {
                     "git-picker".into()
                 }
-            })
-            .role(Role::Dialog)
-            .aria_label(if existing_only {
-                tr("Existing worktrees")
-            } else if self.mode == Mode::Worktree {
-                tr("Working copies")
-            } else if self.mode == Mode::Base {
-                tr("Worktree base branch")
-            } else {
-                tr("Branches")
             })
             .key_context("GitPicker")
             .w_full()

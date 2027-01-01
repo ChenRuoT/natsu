@@ -33,6 +33,7 @@ import type { Mono, Turn } from "@/features/workspace/types";
 import { ApprovalCard } from "@/features/sessions/ApprovalCard";
 import { QuestionCard } from "@/features/sessions/QuestionCard";
 import { UnsettledNotice } from "@/features/connection/UnsettledNotice";
+import { receiptScope, useUnsettled } from "@/features/connection/receipts";
 import { EmptySession } from "@/features/sessions/EmptySession";
 import {
   HEADER_HEIGHT,
@@ -142,10 +143,14 @@ function MonoScreen({ monoOnly }: { monoOnly: boolean }) {
         : color
       : null;
   const chatAccent = monoAccent === "theme" ? ownAccent : ACCENTS[monoAccent][scheme];
-  const choose = useCallback(
-    (text: string) => (conversationId ? sendMessage(conversationId, text) : Promise.resolve()),
-    [conversationId, sendMessage],
-  );
+  const scope = receiptScope(desktop ?? "", conversationId ?? "");
+  const receipts = useUnsettled(scope);
+  const choose = useMemo(() => conversationId ? {
+    scope,
+    receipts,
+    ready: connected && conversation.sync === "current",
+    send: (text: string, prompt?: string) => sendMessage(conversationId, text, [], prompt),
+  } : null, [conversationId, sendMessage, scope, receipts, connected, conversation.sync]);
   // A reset or delete, then the catalog read again: a deleted Mono's screen
   // leaves for the start once it's gone from there.
   const act = async (run: () => Promise<unknown>) => {

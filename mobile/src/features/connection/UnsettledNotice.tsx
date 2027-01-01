@@ -22,7 +22,10 @@ export function UnsettledNotice({ item }: { item: string }) {
   const styles = useStyles();
   const t = useT();
   const fingerprint = useConnectionState().pairing?.desktop.fingerprint ?? "";
-  const entries = useUnsettled(receiptScope(fingerprint, item));
+  // Prompt-specific uncertainty is already shown on the card. Dismissing
+  // a generic notice must not unlock that card on the next app start.
+  const entries = useUnsettled(receiptScope(fingerprint, item))
+    .filter((entry) => !entry.prompt || entry.state !== "unconfirmed");
   const announcement = entries
     .map((entry) => t(TEXT[entry.state], { name: entry.computer }))
     .join(". ");

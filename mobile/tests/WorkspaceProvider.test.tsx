@@ -1146,6 +1146,24 @@ describe("starting mobile sessions", () => {
       ));
     });
 
+    it.each(["older peer", "forgotten command"])("ties a lost suggested reply to its prompt after %s", async (mode) => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      lost();
+      if (mode === "older peer") link.request.mockRejectedValue(new Error("Unsupported mobile operation"));
+      else link.request.mockResolvedValue({ state: "unknown" });
+      let outcome!: ReturnType<typeof track>;
+      await act(async () => { outcome = track(workspace.sendMessage("session", "Private reply", [], "card-1")); });
+      expect(unsettled).toMatchObject([{ state: "checking", prompt: "card-1" }]);
+      expect(JSON.stringify(unsettled)).not.toContain("Private reply");
+      expect(link.command).toHaveBeenCalledExactlyOnceWith(
+        "conversation.send", { conversationId: "session", text: "Private reply" }, "request-id",
+      );
+      await wait(1000);
+      expect(outcome.state).toBe("failed");
+      expect(unsettled).toMatchObject([{ state: "unconfirmed", prompt: "card-1" }]);
+      act(() => dismissUnsettled("request-id"));
+    });
+
     it("says when the computer never got it, and leaves trying again to the user", async () => {
       lost();
       link.request.mockResolvedValue({ state: "unknown" });
