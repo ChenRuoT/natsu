@@ -3909,8 +3909,11 @@ impl Shell {
             (t.foreground.clone(), project_name(&t.cwd))
         };
         // The panel's last terminal stays: closing it hides the panel, and
-        // stops whatever it was running.
-        if self.terminal_in_panel(cx) && self.terminals.get(&project).is_some_and(|t| t.len() == 1)
+        // stops whatever it was running. A linked CLI has no shell to
+        // return to, so use the normal confirmed close path for its PTY.
+        if terminal.read(cx).session_link.is_none()
+            && self.terminal_in_panel(cx)
+            && self.terminals.get(&project).is_some_and(|t| t.len() == 1)
         {
             let Some(process) = process else {
                 self.set_right_panel_open(false, window, cx);
@@ -14607,6 +14610,7 @@ mod tests {
                 assert_eq!(term.title, "Claude Code · Auth fix");
                 assert_eq!(term.agent(), Some("claude"));
                 assert!(term.linked_to(a, "sess_auth_42"));
+                assert_eq!(term.foreground.as_deref(),Some("claude"));
                 assert_eq!(
                     term.test_launch_command,
                     Some(crate::terminal::TerminalCommand {
@@ -14638,6 +14642,7 @@ mod tests {
                 // Exit alone does not authorize switching or relaunching.
                 let first = shell.terminals[&project][0].clone();
                 first.update(cx, |t, cx| t.exit_for_test(0, cx));
+                assert!(first.read(cx).foreground.is_none());
                 shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
                 assert_eq!(shell.terminals[&project].len(), 1);
                 assert!(shell.sessions[&a].read(cx).terminal_owned());
@@ -14729,7 +14734,11 @@ mod tests {
                     term.read(cx).test_launch_command,
                     Some(crate::terminal::TerminalCommand {
                         program: "/fake/bin/codex".into(),
-                        args: vec!["resume".into(), "thr_refactor_9".into()],
+                        args: vec![
+                            "resume".into(),
+                            "--no-daemon".into(),
+                            "thr_refactor_9".into()
+                        ],
                     })
                 );
 

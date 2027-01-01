@@ -518,7 +518,9 @@ impl Terminal {
                 phase = (phase + 1) % 3;
                 let Ok((exited, probe)) = this.update(cx, |this, _| {
                     (
-                        this.exited,
+                        // A linked CLI is itself the foreground process.
+                        // Polling descendants would hide it from close prompts.
+                        this.exited || this.session_link.is_some(),
                         (this.visible || this.foreground.is_some() || check_idle)
                             .then_some((this.master_fd, this.shell_pid)),
                     )
@@ -545,6 +547,11 @@ impl Terminal {
                 }
             }
         });
+        let exited = !cfg!(test) && shell_pid == 0;
+        let foreground = session_link
+            .as_ref()
+            .filter(|_| !exited)
+            .map(|link| link.provider.clone());
         let title = session_link
             .as_ref()
             .map(|link| link.label.clone())
@@ -557,8 +564,8 @@ impl Terminal {
             title,
             session_link,
             cwd,
-            foreground: None,
-            exited: !cfg!(test) && shell_pid == 0,
+            foreground,
+            exited,
             exit_code: None,
             size,
             geometry: Rc::default(),

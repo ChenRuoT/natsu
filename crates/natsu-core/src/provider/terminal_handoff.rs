@@ -118,7 +118,9 @@ pub fn resolve_terminal_handoff_with(
     let program = resolver(kind).ok_or(TerminalHandoffUnavailable::BinaryNotFound(kind))?;
     let args = match kind {
         Kind::Claude => vec!["--resume".into(), provider_id.clone()],
-        Kind::Codex => vec!["resume".into(), provider_id.clone()],
+        // A shared app-server can keep the writer alive past the PTY.
+        // Older CLIs must reject the flag rather than silently sharing it.
+        Kind::Codex => vec!["resume".into(), "--no-daemon".into(), provider_id.clone()],
         _ => {
             return Err(TerminalHandoffUnavailable::UnsupportedProvider(
                 session.provider.clone(),
@@ -251,7 +253,10 @@ mod tests {
 
         assert_eq!(launch.kind, Kind::Codex);
         assert_eq!(launch.program, PathBuf::from("/opt/homebrew/bin/codex"));
-        assert_eq!(launch.args, vec!["resume", "0195c1b2-7b5e-7a10-a001"]);
+        assert_eq!(
+            launch.args,
+            vec!["resume", "--no-daemon", "0195c1b2-7b5e-7a10-a001"]
+        );
         assert_eq!(launch.provider_id, "0195c1b2-7b5e-7a10-a001");
         let expected_home = PathBuf::from("/data/natsu")
             .join("provider-accounts")

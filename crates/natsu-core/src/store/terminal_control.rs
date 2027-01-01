@@ -27,12 +27,34 @@ fn init(conn: &Connection) -> Result<(), String> {
 pub struct Binding {
     key: String,
     path: std::path::PathBuf,
+    writer_lock: Option<std::path::PathBuf>,
     kind: Kind,
     id: String,
 }
 
 impl Binding {
+    // Recent Codex versions also hold an OS lock while writing. An old
+    // lock file by itself is not evidence of a live process. Never create,
+    // truncate or remove a provider-owned file to test it.
+    fn check_writer(&self) -> Result<Option<std::fs::File>, String> {
+        let Some(path) = &self.writer_lock else {
+            return Ok(None);
+        };
+        let file = match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+        {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+        };
+        file.try_lock()
+            .map_err(|_| "Cannot verify release of the Codex thread writer")?;
+        Ok(Some(file))
+    }
     pub fn checkpoint(&self) -> Result<String, String> {
+        let _writer = self.check_writer()?;
         let mut file = std::fs::File::open(&self.path).map_err(|e| e.to_string())?;
         let mut hash = Sha256::new();
         let length = std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
@@ -149,6 +171,8 @@ pub fn binding(session: &Session, profile: &Profile, cwd: &str) -> Result<Bindin
         return Err("Cannot verify transcript session ID and working directory".into());
     }
     let identity = profile.identity(kind).map(|i| (i.email, i.organization));
+    let writer_lock =
+        (kind == Kind::Codex).then(|| home.join("thread-writer-locks").join(format!("{id}.lock")));
     let bytes = serde_json::to_vec(&(
         kind.id(),
         &id,
@@ -161,6 +185,7 @@ pub fn binding(session: &Session, profile: &Profile, cwd: &str) -> Result<Bindin
     ))
     .map_err(|e| e.to_string())?;
     Ok(Binding {
+        writer_lock,
         key: format!("{:x}", Sha256::digest(bytes)),
         path,
         kind,
@@ -297,6 +322,7 @@ impl Store {
         if checkpoint.split(':').next() != Some(&binding.key) {
             return Err("Terminal account, session or directory changed".into());
         }
+        let _writer = binding.check_writer()?;
         self.release_terminal(s, &checkpoint)?;
         Ok(binding.preview(&checkpoint))
     }
@@ -405,6 +431,13 @@ mod tests {
             };
             std::fs::write(&log, format!("{line}\n")).unwrap();
             let link = binding(&s, &profile, &s.cwd).unwrap();
+            if let Some(lock) = &link.writer_lock {
+                std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+                let owner = std::fs::File::create(lock).unwrap();
+                owner.try_lock().unwrap();
+                assert!(link.checkpoint().is_err());
+                drop(owner);
+            }
             let checkpoint = link.checkpoint().unwrap();
             let message = serde_json::json!({"role":"assistant","content":[{"type":"text","text":"only new text"}]});
             let record = if kind == Kind::Claude {
