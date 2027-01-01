@@ -174,6 +174,9 @@ impl Conversation {
                         this.status = "Ready".into();
                         let running = snapshot.as_ref().is_some_and(|s| s["status"] == "running");
                         if let Some(snapshot) = &snapshot {
+                            if let Some(unread) = snapshot.get("unreadReplyId") {
+                                cx.emit(super::ReplyChanged(unread.as_str().map(str::to_owned)));
+                            }
                             this.context = snapshot["session"]
                                 .get("context")
                                 .cloned()

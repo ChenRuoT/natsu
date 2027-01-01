@@ -14,6 +14,7 @@ use std::{
 
 fn update(status: impl Into<String>, finished: bool) -> Update {
     Update {
+        reply: None,
         linked_drafts: vec![],
         checkout_visits: None,
         worktree_cwd: None,
@@ -771,7 +772,13 @@ pub(crate) fn run_with_client(
                     &binding.project.environment_id,
                     &id,
                 );
-                let (history, _) = natsu_core::store::Store::project_remote_history(&projected)?;
+                let (history, turns) =
+                    natsu_core::store::Store::project_remote_history(&projected)?;
+                if !running {
+                    next.reply = turns
+                        .into_iter()
+                        .find_map(|(key, info)| info.reply_id.map(|id| (key, id)));
+                }
                 let prefix = latest_rows
                     .iter()
                     .zip(&history.rows)

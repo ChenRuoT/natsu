@@ -39,6 +39,7 @@ import { useFileTree, type TreeRow } from "@/features/connection/useFileTree";
 import { useSessionLayout } from "@/features/sessions/SessionScreen";
 import { useT } from "@/i18n/i18n";
 import { GradualBlur } from "@/ui/GradualBlur";
+import { useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { useColors } from "@/ui/theme";
 
 import { FileSearchBar, SEARCH_BAR } from "./FileSearchBar";
@@ -85,6 +86,31 @@ export function FilesView({
   const [query, setQuery] = useState("");
   const search = useFileSearch(projectId, query, worktreePath);
   const searching = query.trim().length > 0;
+
+  // FilesView renders inside SwiftUI's native LazyVStack, so announce dynamic
+  // errors, debounced search empty states, and delayed loading states via
+  // useAnnounceStatus without altering the SwiftUI view hierarchy.
+  const errorAnnouncement = searching
+    ? search.results.length === 0
+      ? search.error
+      : null
+    : tree.rows.length === 0
+      ? tree.error
+      : null;
+  const searchEmptyAnnouncement =
+    searching && !search.error && !search.searching && search.results.length === 0
+      ? t("files.filesView.noMatches")
+      : null;
+  const loadingAnnouncement = searching
+    ? !search.error && search.searching && search.results.length === 0
+      ? t("files.filesView.searching")
+      : null
+    : !tree.error && !tree.ready && tree.rows.length === 0
+      ? t("files.filesView.reading")
+      : null;
+  useAnnounceStatus(errorAnnouncement);
+  useAnnounceStatus(searchEmptyAnnouncement, { debounceMs: 400, resetKey: query });
+  useAnnounceStatus(loadingAnnouncement, { delayMs: 300 });
 
   const openFile = (path: string) =>
     router.push({

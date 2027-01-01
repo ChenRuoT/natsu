@@ -2180,3 +2180,33 @@ fn shared_search_1000_sessions_fts5_vs_legacy_benchmark() {
         "CJK reduction {cjk_reduction:.1}% < 95%"
     );
 }
+
+#[test]
+fn transcript_export_reads_all_indexed_turns_without_moving_the_window() {
+    let mut store = Store::open_natsu(Path::new(":memory:")).unwrap();
+    let (id, _, blocks) = indexed_mono(&mut store, 25);
+    let window = store.load(id).unwrap();
+    let before = store.history_before(id).unwrap().unwrap();
+    let full = crate::transcript_export::load_full_transcript(&store, id).unwrap();
+    assert_eq!(full.rows, blocks::project(&blocks).unwrap());
+    assert_eq!(store.history_before(id).unwrap(), Some(before));
+    assert_eq!(store.load(id).unwrap().rows, window.rows);
+}
+
+#[test]
+fn transcript_export_excludes_internal_and_synthetic_messages() {
+    let rows = Store::export_blocks(&[
+        json!({"role":"user","text":"你好","attachments":[{"path":"private"}]}),
+        json!({"role":"assistant","text":"draft","draft":true}),
+        json!({"role":"user","internal":true,"text":"private"}),
+        json!({"role":"tasks","text":"private"}),
+        json!({"role":"plan","text":"private"}),
+        json!({"role":"assistant","text":"回答"}),
+    ])
+    .unwrap()
+    .rows;
+    assert_eq!(
+        rows.iter().map(|r| r.text.as_str()).collect::<Vec<_>>(),
+        ["你好", "回答"]
+    );
+}

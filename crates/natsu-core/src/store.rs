@@ -22,6 +22,7 @@ pub use session_metadata::{MobileSessionMetadata, SessionSidebarMetadata, Startu
 mod session_preview;
 pub use session_preview::SessionPreviewData;
 mod edit;
+mod fork;
 mod shared;
 mod side_threads;
 mod teams;
@@ -32,6 +33,7 @@ mod usage_turns;
 mod worktree_removals;
 use crate::transcript::{Row, Transcript};
 pub use edit::{turn_info, EditSnapshot};
+pub use fork::{default_fork_title, ForkContext, ForkSessionSpec, ForkedSession};
 pub use monocode_import::native_model;
 pub use monocode_import::{monocode_database, natsu_database, ImportReport};
 use rusqlite::{params, Connection};
@@ -727,6 +729,31 @@ impl Store {
         }
         Ok(out)
     }
+    /// One owner per local database. Only replies completed after the upgrade
+    /// acquire a marker. No history scan or clock comparison on first use.
+    pub fn unread_replies(&self) -> Result<std::collections::HashMap<i64, String>, String> {
+        Ok(self
+            .settings_with_prefix("unread-reply:")?
+            .into_iter()
+            .filter(|(_, reply)| !reply.is_empty())
+            .collect())
+    }
+
+    pub fn record_unread_reply(&self, id: i64, reply: &str) -> Result<(), String> {
+        self.save_setting(&format!("unread-reply:{id}"), reply)
+    }
+
+    /// Called under the same database lock that settles a new reply. An old
+    /// phone, tab or retried acknowledgement cannot consume the next reply.
+    pub fn mark_reply_read(&self, id: i64, reply: &str) -> Result<bool, String> {
+        let key = format!("unread-reply:{id}");
+        if reply.is_empty() || self.setting(&key)?.as_deref() != Some(reply) {
+            return Ok(false);
+        }
+        self.save_setting(&key, "")?;
+        Ok(true)
+    }
+
     /// Sessions whose latest message is saved as a draft and not yet sent.
     pub fn draft_sessions(&self) -> Result<std::collections::HashSet<i64>, String> {
         if self.shared.is_some() {
@@ -944,6 +971,59 @@ impl Store {
             self.history_before(session)?,
         ))
     }
+    /// Export original roles before the UI folds tasks into assistant text or bounds tool output.
+    pub(crate) fn export_transcript(&self, session: i64) -> Result<Transcript, String> {
+        if let Some(remote) = self.remote_session(session)? {
+            let Some(id) = remote.session_id.as_deref() else {
+                return Ok(Transcript::default());
+            };
+            let client = crate::remote::default_connections()?;
+            let machine = remote.machine(&client)?;
+            let snapshot = client.load_session(&machine.id, id, None)?;
+            return Self::export_blocks(
+                snapshot["session"]["blocks"]
+                    .as_array()
+                    .ok_or("Host transcript is missing")?,
+            );
+        }
+        if self.shared.is_none() {
+            return self.load(session);
+        }
+        Self::export_blocks(&self.shared_all_blocks(session)?)
+    }
+
+    fn export_blocks(blocks: &[serde_json::Value]) -> Result<Transcript, String> {
+        let mut transcript = Transcript::default();
+        for block in blocks {
+            if block["draft"] == true
+                || block["internal"] == true
+                || block["interjection"].is_object()
+            {
+                continue;
+            }
+            let Some(role @ ("user" | "assistant" | "reasoning" | "tool")) = block["role"].as_str()
+            else {
+                continue;
+            };
+            let text = if role == "tool" {
+                serde_json::to_string(&shared::blocks::tool(block)).map_err(|e| e.to_string())?
+            } else {
+                block["text"].as_str().unwrap_or_default().to_owned()
+            };
+            if text.is_empty() {
+                continue;
+            }
+            transcript.rows.push(crate::transcript::Row {
+                role: role.into(),
+                text,
+                first: true,
+                sent_at: block["sentAt"].as_u64().or(block["startedAt"].as_u64()),
+                delivered: block["delivered"] == true,
+            });
+        }
+        Ok(transcript)
+    }
+
     pub fn load(&self, session: i64) -> Result<Transcript, String> {
         if let Some(remote) = self.remote_session(session)? {
             let Some(id) = remote.session_id.as_deref() else {
@@ -1288,7 +1368,7 @@ impl Store {
         tx.execute("DELETE FROM native_reminders WHERE session_id=?1", [id])
             .map_err(|e| e.to_string())?;
         tx.execute(
-            "DELETE FROM native_settings WHERE key IN (?1,?2,?3,?5,?6,?7,?8) OR key LIKE ?4",
+            "DELETE FROM native_settings WHERE key IN (?1,?2,?3,?5,?6,?7,?8,?9,?10) OR key LIKE ?4",
             params![
                 format!("agent:{id}"),
                 format!("context:{id}"),
@@ -1297,7 +1377,9 @@ impl Store {
                 format!("started-by:{id}"),
                 format!("orchestration:{id}"),
                 format!("inbox-ask:{id}"),
-                format!("automation:{id}")
+                format!("automation:{id}"),
+                format!("fork-origin:{id}"),
+                format!("unread-reply:{id}")
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -1631,6 +1713,38 @@ mod tests {
                 .unwrap()
                 .worktree_removed
         );
+    }
+
+    #[test]
+    fn reply_receipts_start_empty_and_compare_the_exact_reply_in_both_stores() {
+        for mut store in [
+            super::Store::open(std::path::Path::new(":memory:")).unwrap(),
+            super::Store::open_natsu(std::path::Path::new(":memory:")).unwrap(),
+        ] {
+            let a = store.create("codex", "/repo").unwrap().id;
+            let b = store.create("codex", "/repo").unwrap().id;
+            let mut transcript = crate::transcript::Transcript::default();
+            transcript.begin("user");
+            transcript.append("Question");
+            transcript.begin("assistant");
+            transcript.append("Existing history");
+            for id in [a, b] {
+                store.write_rows(id, 0, &transcript.rows).unwrap();
+            }
+            assert!(store.unread_replies().unwrap().is_empty());
+            store.record_unread_reply(a, "first").unwrap();
+            store.record_unread_reply(a, "second").unwrap();
+            store.record_unread_reply(b, "third").unwrap();
+            assert!(!store.mark_reply_read(a, "first").unwrap());
+            assert!(!store.mark_reply_read(b, "second").unwrap());
+            assert_eq!(store.unread_replies().unwrap()[&a], "second");
+            assert!(store.mark_reply_read(a, "second").unwrap());
+            assert!(!store.mark_reply_read(a, "second").unwrap());
+            assert_eq!(store.unread_replies().unwrap().len(), 1);
+            assert_eq!(store.load(a).unwrap().rows, transcript.rows);
+            store.delete(b).unwrap();
+            assert!(store.unread_replies().unwrap().is_empty());
+        }
     }
 
     #[test]

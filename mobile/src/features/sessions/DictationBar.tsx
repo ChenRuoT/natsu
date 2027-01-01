@@ -262,6 +262,7 @@ export function DictationBar({ onClose }: { onClose: (words: string | null) => v
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t("sessions.dictationBar.finishLabel")}
+        accessibilityState={{ disabled: phase !== "recording", busy: phase !== "recording" }}
         hitSlop={4}
         disabled={phase !== "recording"}
         onPress={() => void finish()}

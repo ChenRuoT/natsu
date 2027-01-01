@@ -538,4 +538,34 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Organized the project", "已整理项目"),
     ("Using the app", "正在使用应用"),
     ("Used the app", "已使用应用"),
+    ("Fork session", "分叉会话"),
+    (
+        "Branch into a new session from this point",
+        "从当前位置分叉出独立子会话",
+    ),
+    ("Fork from here", "从此处分叉"),
+    ("Conversation is still loading.", "会话仍在加载中。"),
+    (
+        "Wait for the current turn to finish before forking.",
+        "请等待当前回合完成后再分叉会话。",
+    ),
+    (
+        "Clear queued messages before forking.",
+        "请先清空待发送队列中的消息再分叉会话。",
+    ),
+    (
+        "Finish or cancel the current message edit before forking.",
+        "请先完成或取消当前消息编辑再分叉会话。",
+    ),
+    (
+        "Resolve pending approvals or questions before forking.",
+        "请先处理待确认的审批或提问再分叉会话。",
+    ),
+    ("Forking is not available in this session.", "当前会话不支持分叉。"),
+    (
+        "Send a message before forking this conversation.",
+        "请先发送一条消息再分叉此会话。",
+    ),
+    ("Forking session…", "正在分叉会话…"),
+
 ];

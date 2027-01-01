@@ -4,9 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useSessionPages, visibleSessions } from "@/features/sessions/useSessionPages";
 import type { SessionSummary } from "@/features/workspace/types";
 
-const app = vi.hoisted(() => ({ list: vi.fn(), catalog: [] as SessionSummary[] }));
+const app = vi.hoisted(() => ({ list: vi.fn(), catalog: [] as SessionSummary[], unread: 0 }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({ catalog: { sessions: app.catalog } }),
+  useConnection: () => ({ catalog: { sessions: app.catalog,
+    projects: [{ id: "same-project", unreadSessions: app.unread }] } }),
 }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({ listSessions: app.list }),
@@ -30,6 +31,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   app.list = vi.fn();
   app.catalog = [];
+  app.unread = 0;
   root = createRoot(document.createElement("div"));
 });
 afterEach(() => {
@@ -158,7 +160,31 @@ it("reattaches loaded history at a shared boundary when newer rows move up", asy
 it("does not let an old catalog cover a newer Host row or show a renamed search miss", () => {
   const newer = summary("a", { revision: 4, title: "current" });
   const older = summary("a", { revision: 3, title: "old" });
-  const pages = { sessions: [newer], hasMore: false, loadMore: vi.fn(), loadingMore: false };
+  const pages = { sessions: [newer], hasMore: false, loadMore: vi.fn(), loadingMore: false, polledIds: new Set(["a"]) };
   expect(visibleSessions(pages, [older], "", (s) => s)).toEqual([newer]);
   expect(visibleSessions(pages, [summary("a", { title: "renamed", revision: 5 })], "current", (s) => s)).toEqual([]);
+});
+
+it("reconciles reads outside the catalog and ignores the row remembered when opening the chat", async () => {
+  const older = summary("old", { unreadReplyId: "r" });
+  const read = { ...older, unreadReplyId: null };
+  app.unread = 1;
+  app.list.mockResolvedValueOnce(page(["first"], true))
+    .mockResolvedValueOnce({ sessions: [older], hasMore: false })
+    .mockResolvedValueOnce(page(["first"], true))
+    .mockResolvedValueOnce({ sessions: [read], hasMore: false });
+  render();
+  await tick();
+  await act(async () => list?.loadMore());
+  expect(list?.sessions.at(-1)).toEqual(older);
+  app.unread = 0;
+  render();
+  await tick();
+  expect(app.list).toHaveBeenLastCalledWith("same-project", "", 1);
+  expect(visibleSessions(list, [older], "", (s) => s).at(-1)).toEqual(read);
+  render("", false);
+  app.list.mockResolvedValueOnce(page(["first"], true));
+  render();
+  await tick();
+  expect(app.list).toHaveBeenCalledTimes(5);
 });

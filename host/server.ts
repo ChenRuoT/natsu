@@ -447,6 +447,17 @@ export function createHostServer(
             }));
             break;
           }
+          case "sessions.markRead": {
+            const sessionId = String(params.sessionId ?? "");
+            const current = engine.store.session(sessionId);
+            if (current.projectId !== params.projectId)
+              throw new Error("Session belongs to another project");
+            const replyId = params.replyId;
+            if (typeof replyId !== "string" || !replyId || replyId.length > 256)
+              throw new Error("Missing reply identity");
+            result = { changed: engine.markReplyRead(sessionId, replyId) };
+            break;
+          }
           case "sessions.update": {
             const sessionId = String(params.sessionId ?? "");
             const current = engine.store.session(sessionId);

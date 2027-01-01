@@ -261,6 +261,11 @@ impl Store {
         self.save_context_usage(id, &Default::default())?;
         sql(tx.commit())?;
         cache.keep();
+        for block in &blocks[edit.block_start..] {
+            if let Some(reply) = block["nativeReplyId"].as_str() {
+                self.mark_reply_read(id, reply)?;
+            }
+        }
         shared
             .snapshots
             .borrow_mut()
