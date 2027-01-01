@@ -107,7 +107,10 @@ fn skills_document_has_its_own_full_height_pane_and_compact_actions(cx: &mut Tes
     ] {
         assert_eq!(
             visual.debug_bounds(id).unwrap().size,
-            size(px(20.), px(20.))
+            size(
+                px(crate::theme::MIN_TARGET_SIZE),
+                px(crate::theme::MIN_TARGET_SIZE)
+            )
         );
     }
     let source = visual
@@ -164,14 +167,17 @@ fn mono_mascot_is_beside_name_and_sidebar_switch_stays_visible(cx: &mut TestAppC
         .unwrap();
     let reset = visual.debug_bounds("settings-mono-reset").unwrap();
     assert_eq!(mascot.size, size(px(16.), px(16.)));
-    assert_eq!(switch.size, size(px(36.), px(20.)));
+    assert_eq!(
+        switch.size,
+        size(px(36.), px(crate::theme::MIN_TARGET_SIZE))
+    );
     let name = visual.debug_bounds("settings-mono-name").unwrap();
     assert!(mascot.right() < name.left());
     assert!(mascot.left() < px(200.));
     assert!(switch.left() > px(800.));
     assert!(switch.right() <= reset.left());
     assert!(reset.right() <= px(1200.));
-    assert!((mascot.top() - switch.top()).abs() < px(4.));
+    assert!((mascot.top() - switch.top()).abs() <= px(4.));
     assert!(
         visual
             .debug_bounds("settings-toggle-mono-sidebar-folders")
@@ -191,6 +197,9 @@ fn mono_mascot_is_beside_name_and_sidebar_switch_stays_visible(cx: &mut TestAppC
     let switch = visual
         .debug_bounds("settings-toggle-mono-sidebar-show")
         .unwrap();
-    assert_eq!(switch.size, size(px(36.), px(20.)));
+    assert_eq!(
+        switch.size,
+        size(px(36.), px(crate::theme::MIN_TARGET_SIZE))
+    );
     assert!(switch.right() <= px(700.));
 }

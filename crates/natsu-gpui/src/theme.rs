@@ -16,6 +16,22 @@ pub(crate) const TITLE_TAB_MAX_WIDTH: f32 = 224.;
 pub(crate) const PANE_HEADER_HEIGHT: f32 = 36.;
 /// Every tab's plate: title, file and terminal tabs, and the new-tab button.
 pub(crate) const TAB_PLATE_HEIGHT: f32 = 27.;
+/// WCAG 2.2 SC 2.5.8 minimum pointer target size (24x24px).
+pub(crate) const MIN_TARGET_SIZE: f32 = 24.;
+
+/// Interactive element wrapper enforcing the WCAG 2.2 SC 2.5.8 24x24px minimum
+/// pointer target while centering compact visual chrome inside.
+pub(crate) fn interactive_target(id: impl Into<gpui::ElementId>, role: Role) -> Stateful<Div> {
+    div()
+        .id(id)
+        .role(role)
+        .min_w(px(MIN_TARGET_SIZE))
+        .min_h(px(MIN_TARGET_SIZE))
+        .flex()
+        .items_center()
+        .justify_center()
+        .flex_shrink_0()
+}
 
 /// Attachment previews keep a fixed crop, independent of image dimensions.
 pub(crate) fn attachment_thumbnail(source: impl Into<gpui::ImageSource>) -> gpui::AnyElement {
@@ -589,17 +605,11 @@ fn chrome_button(
     enabled: bool,
     hover_alpha: f32,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .role(Role::Button)
+    interactive_target(id, Role::Button)
         .aria_label(label)
         .group("chrome-button")
         .cursor_pointer()
-        .flex()
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .size(px(24.))
+        .size(px(MIN_TARGET_SIZE))
         .rounded_md()
         .text_color(content(if enabled { 0.5 } else { 0.25 }))
         .when(enabled, |d| {
@@ -756,6 +766,369 @@ mod composer_tests {
             }
         }
         configure(&crate::settings::Preferences::default(), false);
+    }
+
+    /// Replace `#[cfg(test)]` items with spaces while preserving line breaks so
+    /// line numbers stay accurate for diagnostics.
+    fn strip_cfg_test_items(source: &str) -> String {
+        let bytes = source.as_bytes();
+        let mut out = bytes.to_vec();
+        let needle = b"#[cfg(test)]";
+        let mut pos = 0;
+        while let Some(rel) = source[pos..].find("#[cfg(test)]") {
+            let start = pos + rel;
+            let mut i = start + needle.len();
+            while i < bytes.len() && bytes[i] != b'{' && bytes[i] != b';' {
+                i += 1;
+            }
+            if i >= bytes.len() {
+                break;
+            }
+            let end = if bytes[i] == b';' {
+                i + 1
+            } else {
+                let mut depth = 1usize;
+                i += 1;
+                while i < bytes.len() && depth > 0 {
+                    match bytes[i] {
+                        b'{' => depth += 1,
+                        b'}' => depth -= 1,
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                i
+            };
+            for b in &mut out[start..end] {
+                if *b != b'\n' {
+                    *b = b' ';
+                }
+            }
+            pos = end;
+        }
+        String::from_utf8(out).expect("valid UTF-8")
+    }
+
+    fn find_matching_paren(s: &str, open_idx: usize) -> Option<usize> {
+        let bytes = s.as_bytes();
+        let mut depth = 0usize;
+        let mut in_str = false;
+        let mut i = open_idx;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b == b'"' && (i == 0 || bytes[i - 1] != b'\\') {
+                in_str = !in_str;
+            } else if !in_str {
+                if b == b'(' {
+                    depth += 1;
+                } else if b == b')' {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return Some(i);
+                    }
+                }
+            }
+            i += 1;
+        }
+        None
+    }
+
+    fn is_undersized_method_call(call: &str) -> Option<String> {
+        const UNDERSIZED_TW: &[&str] = &[
+            ".size_0p5()",
+            ".size_1()",
+            ".size_1p5()",
+            ".size_2()",
+            ".size_2p5()",
+            ".size_3()",
+            ".size_3p5()",
+            ".size_4()",
+            ".size_5()",
+            ".w_0p5()",
+            ".w_1()",
+            ".w_1p5()",
+            ".w_2()",
+            ".w_2p5()",
+            ".w_3()",
+            ".w_3p5()",
+            ".w_4()",
+            ".w_5()",
+            ".h_0p5()",
+            ".h_1()",
+            ".h_1p5()",
+            ".h_2()",
+            ".h_2p5()",
+            ".h_3()",
+            ".h_3p5()",
+            ".h_4()",
+            ".h_5()",
+        ];
+        let compact: String = call.chars().filter(|c| !c.is_whitespace()).collect();
+        if UNDERSIZED_TW.contains(&compact.as_str()) {
+            return Some(compact);
+        }
+        for prefix in [".size(px(", ".w(px(", ".h(px("] {
+            if let Some(rest) = compact.strip_prefix(prefix)
+                && let Some(num) = rest.strip_suffix("))")
+                && let Ok(val) = num.parse::<f32>()
+                && val < MIN_TARGET_SIZE
+            {
+                return Some(compact);
+            }
+        }
+        None
+    }
+
+    fn scan_target_size_violations(rel_path: &str, source: &str) -> Vec<String> {
+        let prod = strip_cfg_test_items(source);
+        let lines: Vec<&str> = prod.lines().collect();
+        let bytes = prod.as_bytes();
+        let mut violations = Vec::new();
+
+        // Collect all interactive element anchor positions:
+        // 1) `.role(Role::Button|Switch|Slider)` (or `gpui::Role::...`)
+        // 2) `interactive_target(..., Role::Button|Switch|Slider)`
+        // 3) Button helper overrides (`tool_button(`, `icon_button(`, `icon_action(`)
+        let mut anchors: Vec<usize> = Vec::new();
+        for pat in [
+            "Role::Button",
+            "Role::Switch",
+            "Role::Slider",
+            "tool_button(",
+            "icon_button(",
+            "icon_button_hover(",
+            "icon_button_enabled(",
+            "icon_action(",
+        ] {
+            let mut search = 0;
+            while let Some(rel) = prod[search..].find(pat) {
+                let idx = search + rel;
+                // Ignore function definitions like `fn tool_button(`
+                let before = prod[..idx].trim_end();
+                if !before.ends_with("fn") {
+                    if pat.starts_with("Role::") {
+                        // `Role::*` appears inside `.role(...)` or `interactive_target(..., Role::*)`;
+                        // step out to just before the enclosing `(` so chain scanning sees the full builder.
+                        let mut k = idx;
+                        let mut d = 0usize;
+                        while k > 0 {
+                            match bytes[k - 1] {
+                                b')' => d += 1,
+                                b'(' => {
+                                    if d == 0 {
+                                        anchors.push(k - 1);
+                                        break;
+                                    }
+                                    d -= 1;
+                                }
+                                _ => {}
+                            }
+                            k -= 1;
+                        }
+                    } else {
+                        anchors.push(idx);
+                    }
+                }
+                search = idx + pat.len();
+            }
+        }
+        anchors.sort_unstable();
+        anchors.dedup();
+
+        let mut reported = std::collections::HashSet::new();
+        for anchor in anchors {
+            // Walk backwards to the start of this builder expression at depth 0.
+            let mut pdepth = 0usize;
+            let mut bdepth = 0usize;
+            let mut i = anchor;
+            while i > 0 {
+                match bytes[i - 1] {
+                    b')' => pdepth += 1,
+                    b'(' => {
+                        if pdepth == 0 {
+                            break;
+                        }
+                        pdepth -= 1;
+                    }
+                    b'}' => bdepth += 1,
+                    b'{' => {
+                        if bdepth == 0 {
+                            break;
+                        }
+                        bdepth -= 1;
+                    }
+                    b';' | b',' if pdepth == 0 && bdepth == 0 => break,
+                    _ => {}
+                }
+                i -= 1;
+            }
+            let chain_start = i;
+
+            // Walk forwards across the builder chain at depth 0, inspecting sizing calls
+            // on the element itself (and inside `.when`/`.when_some`/`.map` closures that
+            // do not construct nested `.child(...)` elements).
+            let mut cur = chain_start;
+            let mut pd = 0usize;
+            let mut bd = 0usize;
+            let mut in_str = false;
+            while cur < bytes.len() {
+                let b = bytes[cur];
+                if b == b'"' && (cur == 0 || bytes[cur - 1] != b'\\') {
+                    in_str = !in_str;
+                } else if !in_str {
+                    match b {
+                        b'(' => pd += 1,
+                        b')' => {
+                            if pd == 0 {
+                                break;
+                            }
+                            pd -= 1;
+                        }
+                        b'{' => bd += 1,
+                        b'}' => {
+                            if bd == 0 {
+                                break;
+                            }
+                            bd -= 1;
+                        }
+                        b';' | b',' if pd == 0 && bd == 0 && cur > anchor => break,
+                        b'.' if pd == 0 && bd == 0 => {
+                            let rest = &prod[cur + 1..];
+                            let name_len = rest
+                                .bytes()
+                                .take_while(|c| c.is_ascii_alphanumeric() || *c == b'_')
+                                .count();
+                            let name = &rest[..name_len];
+                            let after_name = cur + 1 + name_len;
+                            let ws = prod[after_name..]
+                                .bytes()
+                                .take_while(|c| c.is_ascii_whitespace())
+                                .count();
+                            let paren_idx = after_name + ws;
+                            if paren_idx < bytes.len()
+                                && bytes[paren_idx] == b'('
+                                && let Some(close_idx) = find_matching_paren(&prod, paren_idx)
+                            {
+                                let call_str = &prod[cur..=close_idx];
+                                let mut check_calls: Vec<(usize, String)> = Vec::new();
+                                if let Some(bad) = is_undersized_method_call(call_str) {
+                                    check_calls.push((cur, bad));
+                                } else if matches!(name, "when" | "when_some" | "map")
+                                    && !call_str.contains(".child(")
+                                    && !call_str.contains(".children(")
+                                {
+                                    // Scan chained calls inside the closure body.
+                                    let mut inner = paren_idx + 1;
+                                    while inner < close_idx {
+                                        if bytes[inner] == b'.' {
+                                            let irest = &prod[inner + 1..close_idx];
+                                            let iname_len = irest
+                                                .bytes()
+                                                .take_while(|c| {
+                                                    c.is_ascii_alphanumeric() || *c == b'_'
+                                                })
+                                                .count();
+                                            let iafter = inner + 1 + iname_len;
+                                            if iafter < close_idx
+                                                && bytes[iafter] == b'('
+                                                && let Some(iclose) =
+                                                    find_matching_paren(&prod, iafter)
+                                                && iclose <= close_idx
+                                                && let Some(bad) =
+                                                    is_undersized_method_call(&prod[inner..=iclose])
+                                            {
+                                                check_calls.push((inner, bad));
+                                            }
+                                        }
+                                        inner += 1;
+                                    }
+                                }
+                                for (offset, bad) in check_calls {
+                                    let line_no = prod[..offset].matches('\n').count() + 1;
+                                    let exempt = lines
+                                        .get(line_no.saturating_sub(1))
+                                        .is_some_and(|l| l.contains("wcag-target-size-exempt:"))
+                                        || lines.get(line_no.saturating_sub(2)).is_some_and(|l| {
+                                            l.contains("wcag-target-size-exempt:")
+                                        });
+                                    if !exempt && reported.insert((line_no, bad.clone())) {
+                                        violations.push(format!("{rel_path}:{line_no}: {bad}"));
+                                    }
+                                }
+                                cur = close_idx;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                cur += 1;
+            }
+        }
+        violations
+    }
+
+    fn collect_rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .expect("read src dir")
+            .filter_map(Result::ok)
+            .collect();
+        entries.sort_by_key(|e| e.path());
+        for entry in entries {
+            let path = entry.path();
+            if path.is_dir() {
+                collect_rs_files(&path, out);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    #[test]
+    fn interactive_controls_meet_wcag_minimum_target_size() {
+        let src_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        collect_rs_files(&src_dir, &mut files);
+        let mut violations = Vec::new();
+        for path in files {
+            let rel = path
+                .strip_prefix(&src_dir)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            let source = std::fs::read_to_string(&path).expect("read source file");
+            violations.extend(scan_target_size_violations(&rel, &source));
+        }
+        assert!(
+            violations.is_empty(),
+            "Found interactive controls below MIN_TARGET_SIZE ({MIN_TARGET_SIZE}px) \
+             violating WCAG 2.2 SC 2.5.8:\n{}",
+            violations.join("\n")
+        );
+    }
+
+    #[test]
+    fn target_size_audit_catches_undersized_controls_and_allows_exemptions() {
+        let sample = r#"
+            fn render() {
+                let a = div().id("a").role(Role::Button).size(px(20.));
+                let b = div().id("b").role(Role::Switch).h(px(16.));
+                let c = div().id("c").role(Role::Slider).h(px(12.));
+                let d = div().id("d").role(Role::Button).size_4();
+                let e = tool_button("e", "E", "x", true).size(px(20.));
+                let ok = interactive_target("ok", Role::Button).size(px(24.));
+                let exempt = div()
+                    .id("ex")
+                    .role(Role::Button)
+                    // wcag-target-size-exempt: inline exception test
+                    .h(px(16.));
+            }
+        "#;
+        let violations = scan_target_size_violations("sample.rs", sample);
+        assert_eq!(violations.len(), 5, "violations: {violations:?}");
+        assert!(violations.iter().any(|v| v.contains(".size(px(20.))")));
+        assert!(violations.iter().any(|v| v.contains(".h(px(16.))")));
+        assert!(violations.iter().any(|v| v.contains(".h(px(12.))")));
+        assert!(violations.iter().any(|v| v.contains(".size_4()")));
     }
 
     /// `layers` painted in order over an opaque `backdrop` (source-over).

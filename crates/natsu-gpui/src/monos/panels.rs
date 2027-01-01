@@ -2111,17 +2111,25 @@ impl Monos {
             });
         })
         .w(px(36.))
-        .h(px(20.))
+        .h(px(MIN_TARGET_SIZE))
         .flex_shrink_0()
-        .rounded_full()
-        .bg(if on { accent_color() } else { content(0.2) })
+        .flex()
+        .items_center()
+        .justify_center()
         .child(
             div()
-                .size(px(16.))
-                .mt(px(2.))
-                .ml(px(if on { 18. } else { 2. }))
+                .w(px(36.))
+                .h(px(20.))
                 .rounded_full()
-                .bg(gpui::white()),
+                .bg(if on { accent_color() } else { content(0.2) })
+                .child(
+                    div()
+                        .size(px(16.))
+                        .mt(px(2.))
+                        .ml(px(if on { 18. } else { 2. }))
+                        .rounded_full()
+                        .bg(gpui::white()),
+                ),
         )
         .into_any_element()
     }

@@ -711,15 +711,10 @@ impl Monos {
                     )
                     .when(project.checkouts.len() > 1, |d| {
                         d.child(
-                            div()
-                                .id(("mono-changes-checkouts", ix))
-                                .role(Role::Button)
+                            interactive_target(("mono-changes-checkouts", ix), Role::Button)
                                 .aria_label(tr("Switch project working copy"))
-                                .size(px(18.))
+                                .size(px(MIN_TARGET_SIZE))
                                 .mr_1()
-                                .flex()
-                                .items_center()
-                                .justify_center()
                                 .rounded_sm()
                                 .hover(|s| s.bg(content(0.08)))
                                 .child(anchor.probe())

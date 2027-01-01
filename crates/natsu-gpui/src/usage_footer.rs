@@ -1072,7 +1072,7 @@ impl Render for UsageFooter {
                     .key_context("UsageChip")
                     .tab_index(0)
                     .relative()
-                    .h(px(20.))
+                    .h(px(MIN_TARGET_SIZE))
                     .map(|d| {
                         if classic {
                             d.mx(px(-4.)).px(px(4.)).rounded_md()
@@ -1112,24 +1112,19 @@ impl Render for UsageFooter {
                     ),
             )
             .child(
-                div()
-                    .id("refresh-usage")
-                    .role(Role::Button)
+                interactive_target("refresh-usage", Role::Button)
                     .aria_label(tr("Refresh usage"))
                     .track_focus(&self.refresh_focus)
                     .tab_index(0)
                     .key_context("UsageRefresh")
+                    .size(px(MIN_TARGET_SIZE))
                     .map(|d| {
                         if classic {
-                            d.size(px(18.)).rounded_md()
+                            d.rounded_md()
                         } else {
-                            d.size(px(20.)).ml(px(-4.)).rounded_full()
+                            d.ml(px(-4.)).rounded_full()
                         }
                     })
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
                     .cursor_pointer()
                     .opacity(if fetching { 0.5 } else { 1. })
                     .when(!fetching, |d| d.hover(|s| s.bg(content(0.1))))
@@ -1192,7 +1187,7 @@ impl UsageFooter {
             })
             .ml_auto()
             .mr(px(4.))
-            .h(px(20.))
+            .h(px(MIN_TARGET_SIZE))
             .map(|d| {
                 if classic {
                     d.px(px(6.)).rounded_md()

@@ -329,17 +329,12 @@ fn stop_task_button(
     stopping: bool,
     on_click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
+    crate::theme::interactive_target(id, Role::Button)
         .debug_selector(move || selector.clone())
-        .role(Role::Button)
         .aria_label(aria_label.into())
-        .h(px(22.))
+        .h(px(crate::theme::MIN_TARGET_SIZE))
         .px(px(7.))
-        .flex_shrink_0()
         .rounded_md()
-        .flex()
-        .items_center()
         .gap(px(4.))
         .text_size(px(11.))
         .text_color(content(if stopping { 0.3 } else { 0.55 }))

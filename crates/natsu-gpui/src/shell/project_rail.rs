@@ -498,7 +498,6 @@ impl Shell {
                         tr("New project group"),
                         "folder-tree",
                     )
-                    .size(px(20.))
                     .on_click(cx.listener(
                         |this, e: &gpui::ClickEvent, w, cx| {
                             let id = this.create_project_rail_group(None, cx);
@@ -519,7 +518,6 @@ impl Shell {
                         .debug_selector(|| "rail-open-project".into())
                         .child(anchor.probe())
                         .aria_expanded(self.menu_open(&MenuTarget::ProjectRailAdd))
-                        .size(px(20.))
                         .when(self.menu_open(&MenuTarget::ProjectRailAdd), |d| {
                             d.bg(content(0.08)).text_color(content(1.))
                         })
@@ -1456,7 +1454,7 @@ impl Shell {
                             div()
                                 .absolute()
                                 .left_2()
-                                .top(px(8.))
+                                .top(px(4.))
                                 .invisible()
                                 .group_hover("project-rail-row", |s| s.visible())
                                 .child(
@@ -1469,7 +1467,6 @@ impl Shell {
                                         },
                                         if pinned { "pin-off" } else { "pin" },
                                     )
-                                    .size(px(16.))
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })

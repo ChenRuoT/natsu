@@ -121,17 +121,12 @@ pub(super) fn icon_action(
     alpha: f32,
     disabled: bool,
 ) -> Stateful<Div> {
-    div()
-        .id(id)
-        .role(Role::Button)
+    let hit = side.max(crate::theme::MIN_TARGET_SIZE);
+    crate::theme::interactive_target(id, Role::Button)
         .aria_label(label.into())
         .group("settings-icon-action")
-        .size(px(side))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(if side == 20. { 4. } else { 6. }))
+        .size(px(hit))
+        .rounded(px(if side <= 20. { 4. } else { 6. }))
         .text_color(content(alpha))
         .when(disabled, |d| d.opacity(0.4))
         .when(!disabled, |d| {
@@ -398,21 +393,29 @@ impl SettingsView {
         )
         .when(disabled, |d| d.disabled_control())
         .debug_selector(move || format!("settings-toggle-{id}"))
-        .relative()
-        .h(px(20.))
+        .h(px(crate::theme::MIN_TARGET_SIZE))
         .w(px(36.))
         .flex_shrink_0()
-        .rounded_full()
-        .bg(if on { accent_color() } else { content(0.2) })
+        .flex()
+        .items_center()
+        .justify_center()
         .when(disabled, |d| d.opacity(0.4))
         .child(
             div()
-                .absolute()
-                .top(px(2.))
-                .left(px(if on { 18. } else { 2. }))
-                .size(px(16.))
+                .relative()
+                .h(px(20.))
+                .w(px(36.))
                 .rounded_full()
-                .bg(rgb(0xffffff)),
+                .bg(if on { accent_color() } else { content(0.2) })
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(2.))
+                        .left(px(if on { 18. } else { 2. }))
+                        .size(px(16.))
+                        .rounded_full()
+                        .bg(rgb(0xffffff)),
+                ),
         )
         .when(!disabled, |d| d.cursor_pointer())
         .into_any_element()
@@ -530,7 +533,7 @@ impl SettingsView {
                 .when(disabled, |d| d.disabled_control())
                 .min_w_0()
                 .flex_1()
-                .h(px(12.))
+                .h(px(crate::theme::MIN_TARGET_SIZE))
                 .relative()
                 .flex()
                 .items_center()
@@ -539,7 +542,7 @@ impl SettingsView {
                 .child(
                     div()
                         .absolute()
-                        .top_0()
+                        .top(px(6.))
                         .left(relative(fraction))
                         .ml(px(-6. + 12. * (0.5 - fraction)))
                         .size(px(12.))

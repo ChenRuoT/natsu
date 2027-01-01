@@ -767,22 +767,31 @@ impl SettingsView {
                             )
                             .cursor_pointer()
                             .w(px(36.))
-                            .h(px(20.))
-                            .relative()
-                            .rounded_full()
-                            .bg(if enabled {
-                                accent_color()
-                            } else {
-                                content(0.2)
-                            })
+                            .h(px(crate::theme::MIN_TARGET_SIZE))
+                            .flex_shrink_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
                             .child(
                                 div()
-                                    .absolute()
-                                    .top(px(2.))
-                                    .left(px(if enabled { 18. } else { 2. }))
-                                    .size(px(16.))
+                                    .w(px(36.))
+                                    .h(px(20.))
+                                    .relative()
                                     .rounded_full()
-                                    .bg(gpui::rgb(0xffffff)),
+                                    .bg(if enabled {
+                                        accent_color()
+                                    } else {
+                                        content(0.2)
+                                    })
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .top(px(2.))
+                                            .left(px(if enabled { 18. } else { 2. }))
+                                            .size(px(16.))
+                                            .rounded_full()
+                                            .bg(gpui::rgb(0xffffff)),
+                                    ),
                             )
                         })
                         .into_any_element(),

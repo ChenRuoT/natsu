@@ -129,27 +129,30 @@ impl Render for FolderSwatches {
             .gap_1p5()
             .children((0..FOLDER_COLORS.len()).map(|ix| {
                 let selected = ix == self.selected;
-                div()
-                    .id(("folder-swatch", ix))
+                interactive_target(("folder-swatch", ix), Role::Button)
                     .debug_selector(move || format!("folder-color-{ix}"))
-                    .role(Role::Button)
                     .aria_label(if ix == 0 {
                         tr("Default color").to_string()
                     } else {
                         tr_fmt("Color {index}", &[("index", &ix)])
                     })
-                    .size(px(18.))
+                    .size(px(MIN_TARGET_SIZE))
                     .rounded_full()
-                    .border_2()
-                    .border_color(if selected { content(0.9) } else { content(0.) })
-                    .hover(|s| s.border_color(content(0.5)))
                     .child(
                         div()
-                            .size_full()
+                            .size(px(18.))
                             .rounded_full()
                             .border_2()
-                            .border_color(content(0.))
-                            .bg(folder_color(ix).unwrap()),
+                            .border_color(if selected { content(0.9) } else { content(0.) })
+                            .hover(|s| s.border_color(content(0.5)))
+                            .child(
+                                div()
+                                    .size_full()
+                                    .rounded_full()
+                                    .border_2()
+                                    .border_color(content(0.))
+                                    .bg(folder_color(ix).unwrap()),
+                            ),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.selected = ix;

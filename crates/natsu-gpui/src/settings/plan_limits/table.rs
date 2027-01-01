@@ -444,22 +444,19 @@ impl PlanLimits {
 
     fn refresh_action(&self, kind: Kind, fetching: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let label = tr_fmt("Refresh {provider} limits", &[("provider", &kind.label())]);
-        div()
-            .id(SharedString::from(format!("limits-refresh-{}", kind.id())))
-            .debug_selector(move || format!("limits-refresh-{}", kind.id()))
-            .role(Role::Button)
-            .aria_label(label.clone())
-            .tip(label)
-            .size(px(20.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_md()
-            .cursor_pointer()
-            .hover(|s| s.bg(content(0.1)))
-            .child(icon("refresh-cw", 12.).text_color(content(if fetching { 0.9 } else { 0.35 })))
-            .on_click(cx.listener(move |this, _, _, cx| this.refresh_provider(kind, cx)))
+        crate::theme::interactive_target(
+            SharedString::from(format!("limits-refresh-{}", kind.id())),
+            Role::Button,
+        )
+        .debug_selector(move || format!("limits-refresh-{}", kind.id()))
+        .aria_label(label.clone())
+        .tip(label)
+        .size(px(crate::theme::MIN_TARGET_SIZE))
+        .rounded_md()
+        .cursor_pointer()
+        .hover(|s| s.bg(content(0.1)))
+        .child(icon("refresh-cw", 12.).text_color(content(if fetching { 0.9 } else { 0.35 })))
+        .on_click(cx.listener(move |this, _, _, cx| this.refresh_provider(kind, cx)))
     }
 
     /// The provider over its account, plan and email.

@@ -793,15 +793,9 @@ impl SettingsView {
                     .child(div().min_w_0().flex_1().child(self.search.clone()))
                     .when(!self.search_query.is_empty(), |d| {
                         d.child(
-                            div()
-                                .id("clear-settings-search")
-                                .role(Role::Button)
+                            crate::theme::interactive_target("clear-settings-search", Role::Button)
                                 .aria_label(tr("Clear settings search"))
-                                .size_4()
-                                .flex_shrink_0()
-                                .flex()
-                                .items_center()
-                                .justify_center()
+                                .size(px(crate::theme::MIN_TARGET_SIZE))
                                 .rounded_sm()
                                 .cursor_pointer()
                                 .child(icon("x", 12.).text_color(content(0.45)))

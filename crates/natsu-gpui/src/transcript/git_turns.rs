@@ -286,35 +286,38 @@ impl TranscriptView {
                 .is_some_and(|(hash, _)| *hash == commit.hash);
             let hash = commit.hash.clone();
             subtitle = subtitle.child(
-                div()
-                    .id(("git-card-hash", message_start))
-                    .role(Role::Button)
+                interactive_target(("git-card-hash", message_start), Role::Button)
                     .aria_label(if copied {
                         tr("Copied the commit hash").to_string()
                     } else {
                         tr_fmt("Copy commit {hash}", &[("hash", &commit.hash)])
                     })
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .h(px(15.))
-                    .px(px(4.))
-                    .rounded(px(4.))
-                    .bg(content(0.06))
-                    .font_family(crate::fonts::mono())
-                    .text_size(px(10.))
-                    .text_color(content(0.7))
+                    .group("git-card-hash")
                     .cursor_pointer()
-                    .hover(|s| s.bg(content(0.1)).text_color(content(1.)))
-                    .child(if copied {
-                        icon("check", 11.)
-                            .text_color(rgb(DIFF_ADD))
-                            .into_any_element()
-                    } else {
-                        div().child(commit.hash.clone()).into_any_element()
-                    })
-                    .when(copied, |d| d.child(tr("Copied")))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(4.))
+                            .h(px(15.))
+                            .px(px(4.))
+                            .rounded(px(4.))
+                            .bg(content(0.06))
+                            .font_family(crate::fonts::mono())
+                            .text_size(px(10.))
+                            .text_color(content(0.7))
+                            .group_hover("git-card-hash", |s| {
+                                s.bg(content(0.1)).text_color(content(1.))
+                            })
+                            .child(if copied {
+                                icon("check", 11.)
+                                    .text_color(rgb(DIFF_ADD))
+                                    .into_any_element()
+                            } else {
+                                div().child(commit.hash.clone()).into_any_element()
+                            })
+                            .when(copied, |d| d.child(tr("Copied"))),
+                    )
                     .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(hash.clone()));

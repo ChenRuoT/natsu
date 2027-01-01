@@ -774,15 +774,10 @@ impl Onboarding {
             .position(|percent| *percent >= current)
             .unwrap_or(percents.len() - 1);
         let step = |id: &'static str, label: &'static str, glyph: &'static str, to: Option<u32>| {
-            div()
-                .id(id)
+            interactive_target(id, Role::Button)
                 .debug_selector(move || id.into())
-                .role(Role::Button)
                 .aria_label(label)
-                .size(px(22.))
-                .flex()
-                .items_center()
-                .justify_center()
+                .size(px(MIN_TARGET_SIZE))
                 .rounded(px(5.))
                 .text_color(content(0.7))
                 .map(|d| match to {

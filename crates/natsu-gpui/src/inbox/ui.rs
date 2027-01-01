@@ -971,7 +971,6 @@ impl Inbox {
                                                 tr("Copy branch name"),
                                                 "response-copy",
                                             )
-                                            .size(px(18.))
                                             .on_click(
                                                 move |_, _, cx| {
                                                     cx.write_to_clipboard(
@@ -1787,7 +1786,7 @@ impl Inbox {
                                             .id(format!("inbox-commit-{}", commit.oid))
                                             .role(Role::Button)
                                             .aria_label(tr("Open commit"))
-                                            .h(px(20.))
+                                            .min_h(px(MIN_TARGET_SIZE))
                                             .flex()
                                             .items_center()
                                             .gap(px(12.))
@@ -2072,7 +2071,6 @@ impl Inbox {
                                                 tr("Cancel reply"),
                                                 "close",
                                             )
-                                            .size(px(20.))
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| {
                                                     this.reply = None;

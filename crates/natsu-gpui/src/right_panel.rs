@@ -115,7 +115,7 @@ pub(crate) fn pane_header(id: &'static str, label: &'static str) -> Stateful<gpu
         .text_color(content(0.85))
 }
 
-/// GitChangesPanel's `IconAction`: a 20px square, ink at 55%.
+/// GitChangesPanel's `IconAction`: a 24px hit target with a 14px glyph at 55% ink.
 pub(crate) fn icon_action(
     id: impl Into<gpui::ElementId>,
     label: impl Into<SharedString>,
@@ -124,16 +124,10 @@ pub(crate) fn icon_action(
 ) -> Stateful<gpui::Div> {
     let id = id.into();
     let group: SharedString = format!("icon-action-{id:?}").into();
-    div()
-        .id(id)
-        .role(Role::Button)
+    interactive_target(id, Role::Button)
         .aria_label(label.into())
         .group(group.clone())
-        .size(px(20.))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
+        .size(px(MIN_TARGET_SIZE))
         .rounded(px(4.))
         .when(!enabled, |d| d.opacity(0.4))
         .when(enabled, |d| d.hover(|s| s.bg(content(0.1))))

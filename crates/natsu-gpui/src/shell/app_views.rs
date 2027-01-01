@@ -81,31 +81,26 @@ impl Shell {
             )
             .when(close, |d| {
                 d.child(
-                    div()
-                        .id(SharedString::from(format!(
-                            "close-app-tab-{}",
-                            app_view_id(view)
-                        )))
-                        .debug_selector(move || format!("close-app-tab-{}", app_view_id(view)))
-                        .role(Role::Button)
-                        .aria_label(tr_fmt("Close {view}", &[("view", &view.label())]))
-                        .absolute()
-                        .right_1()
-                        .top(px(10.))
-                        .size(px(20.))
-                        .rounded_sm()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .opacity(0.)
-                        .group_hover("app-title-tab", |s| s.opacity(1.))
-                        .hover(|s| s.bg(content(0.1)))
-                        .child(icon("close", 12.))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.close_title_tabs(&[TitleTab::App(view)], None, window, cx);
-                        })),
+                    interactive_target(
+                        SharedString::from(format!("close-app-tab-{}", app_view_id(view))),
+                        Role::Button,
+                    )
+                    .debug_selector(move || format!("close-app-tab-{}", app_view_id(view)))
+                    .aria_label(tr_fmt("Close {view}", &[("view", &view.label())]))
+                    .absolute()
+                    .right_1()
+                    .top(px(8.))
+                    .size(px(MIN_TARGET_SIZE))
+                    .rounded_sm()
+                    .opacity(0.)
+                    .group_hover("app-title-tab", |s| s.opacity(1.))
+                    .hover(|s| s.bg(content(0.1)))
+                    .child(icon("close", 12.))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.close_title_tabs(&[TitleTab::App(view)], None, window, cx);
+                    })),
                 )
             })
             .on_mouse_down(

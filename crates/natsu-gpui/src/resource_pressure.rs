@@ -869,7 +869,7 @@ impl Render for ResourceMonitor {
                     .aria_expanded(open)
                     .track_focus(&self.trigger)
                     .tab_index(0)
-                    .h(px(20.))
+                    .h(px(MIN_TARGET_SIZE))
                     .map(|d| {
                         if classic {
                             d.px(px(6.)).rounded_md()

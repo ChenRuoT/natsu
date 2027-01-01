@@ -2710,17 +2710,11 @@ impl Shell {
                 }),
             )
             .child(
-                div()
-                    .id(("drag-session-pane", id as usize))
+                interactive_target(("drag-session-pane", id as usize), Role::Button)
                     .debug_selector(move || format!("drag-session-pane-{id}"))
-                    .role(Role::Button)
                     .aria_label(tr("Drag to reorder pane"))
-                    .w(px(20.))
+                    .w(px(MIN_TARGET_SIZE))
                     .h(px(30.))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
                     .rounded_md()
                     .text_color(content(0.35))
                     .hover(|s| s.bg(content(0.05)).text_color(content(0.7)))
@@ -2737,17 +2731,11 @@ impl Shell {
             .when(swarm_lead.is_some(), |d| {
                 let key = format!("swarm-open-tab-{id}");
                 d.child(
-                    div()
-                        .id(("swarm-open-tab", id as usize))
+                    interactive_target(("swarm-open-tab", id as usize), Role::Button)
                         .debug_selector(move || key.clone())
-                        .role(Role::Button)
                         .aria_label(tr("Open in tab"))
                         .group("swarm-open-tab")
-                        .size(px(20.))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
+                        .size(px(MIN_TARGET_SIZE))
                         .rounded(px(4.))
                         .cursor_pointer()
                         .hover(|s| s.bg(content(0.1)))
@@ -2770,17 +2758,11 @@ impl Shell {
                 ]
                 .map(|(dir, glyph, label)| {
                     let key = format!("split-pane-{glyph}-{id}");
-                    div()
-                        .id(SharedString::from(key.clone()))
+                    interactive_target(SharedString::from(key.clone()), Role::Button)
                         .debug_selector(move || key.clone())
-                        .role(Role::Button)
                         .aria_label(label)
                         .group(glyph)
-                        .size(px(20.))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
+                        .size(px(MIN_TARGET_SIZE))
                         .rounded(px(4.))
                         .cursor_pointer()
                         .hover(|s| s.bg(content(0.1)))
@@ -2805,16 +2787,10 @@ impl Shell {
                 }),
             )
             .child(
-                div()
-                    .id(("close-chat-pane", id as usize))
-                    .role(Role::Button)
+                interactive_target(("close-chat-pane", id as usize), Role::Button)
                     .aria_label(tr("Close pane"))
                     .group("close-chat-pane")
-                    .size(px(20.))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .justify_center()
+                    .size(px(MIN_TARGET_SIZE))
                     .rounded(px(4.))
                     .cursor_pointer()
                     .hover(|s| s.bg(content(0.1)))
@@ -7291,28 +7267,22 @@ impl Shell {
     ) -> AnyElement {
         use crate::swarm::Tip;
         let armed = self.archive.armed == Some(id) && !session.summary.archived;
-        div()
-            .id(("archive-session", id as usize))
+        interactive_target(("archive-session", id as usize), Role::Button)
             .debug_selector(move || format!("archive-session-{id}"))
-            .role(Role::Button)
             .aria_label(if session.summary.archived {
                 tr_fmt("Unarchive {title}", &[("title", &session.display_title())])
             } else {
                 tr_fmt("Archive {title}", &[("title", &session.display_title())])
             })
             .group("session-archive")
-            .h(px(20.))
-            .w(px(if armed { 58. } else { 20. }))
+            .h(px(MIN_TARGET_SIZE))
+            .w(px(if armed { 58. } else { MIN_TARGET_SIZE }))
             .tip(if session.summary.archived {
                 tr("Unarchive")
             } else {
                 tr("Archive session")
             })
             .mr(px(-3.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .justify_center()
             .rounded_md()
             .opacity(if self.archiving.contains(&id) {
                 0.4
@@ -7912,7 +7882,6 @@ impl Shell {
             .gap_1()
             .child(
                 icon_button("previous-projects", tr("Previous projects"), "chevron-left")
-                    .size(px(20.))
                     .opacity(if first == 0 { 0.3 } else { 1. })
                     .on_click(cx.listener(|this, _, _, cx| {
                         if this.spaces_start > 0 {
@@ -8007,7 +7976,6 @@ impl Shell {
             )
             .child(
                 icon_button("more-projects", tr("More projects"), "chevron-right")
-                    .size(px(20.))
                     .opacity(if first >= last { 0.3 } else { 1. })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.spaces_start < last {
@@ -8769,27 +8737,22 @@ impl Shell {
             )
             .when(close, |d| {
                 d.child(
-                    div()
-                        .id(("close-tab", id as usize))
+                    interactive_target(("close-tab", id as usize), Role::Button)
                         .debug_selector(move || format!("close-title-tab-{id}"))
                         .group("tab-close")
-                        .role(Role::Button)
                         .aria_label(tr_fmt("Close tab {title}", &[("title", &copy.headline)]))
                         .absolute()
                         .right_1()
-                        .top(px(10.))
-                        .size(px(20.))
+                        .top(px(8.))
+                        .size(px(MIN_TARGET_SIZE))
                         .rounded_sm()
-                        .flex()
-                        .items_center()
-                        .justify_center()
                         .hover(|s| s.bg(content(0.1)))
                         .when(copy.panes.len() > 1, |d| {
                             d.child(
                                 div()
                                     .debug_selector(move || format!("title-tab-pane-count-{id}"))
                                     .text_size(px(11.))
-                                    .line_height(px(20.))
+                                    .line_height(px(MIN_TARGET_SIZE))
                                     .text_color(content(0.4))
                                     .group_hover("title-tab", |s| s.opacity(0.))
                                     .child(copy.panes.len().to_string()),
