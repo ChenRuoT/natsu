@@ -797,6 +797,10 @@ pub(crate) struct TranscriptView {
     measurements: measurements::Measurements,
     file_contexts: HashMap<(usize, usize), Arc<crate::file_editor::FileContext>>,
     markdown_cache: markdown::RenderCache,
+    path_cache: markdown::PathExistenceCache,
+    path_probe_epoch: u64,
+    #[cfg(test)]
+    hold_probes: bool,
     messages: Vec<Message>,
     rows: Vec<UiRow>,
     streaming: bool,
@@ -2776,6 +2780,10 @@ impl TranscriptView {
             measurements: Default::default(),
             file_contexts: Default::default(),
             markdown_cache: Default::default(),
+            path_cache: Default::default(),
+            path_probe_epoch: 0,
+            #[cfg(test)]
+            hold_probes: false,
             messages: Vec::new(),
             rows: Vec::new(),
             streaming: false,
@@ -5790,7 +5798,13 @@ impl TranscriptView {
             }
             Body::Markdown(ref md) => {
                 let context = self.reply_context(message_turn, message_start);
-                let prepared = self.markdown_cache.get_in(row.key, md, context.clone());
+                let prepared = self.markdown_cache.get_in(
+                    row.key,
+                    md,
+                    context.clone(),
+                    &mut self.path_cache,
+                    self.frame_now,
+                );
                 let md = &prepared.row;
                 let body = if let Part::Code { fence, lines } = &md.part {
                     self.code(&context, fence.clone(), lines.clone(), ix, cx)
@@ -6365,6 +6379,62 @@ impl TranscriptView {
             .w_full()
             .into_any_element()
     }
+    pub(super) fn bind_file_links_nonblocking(
+        &mut self,
+        row: &mut markdown::MarkdownRow,
+        context: &crate::file_editor::FileContext,
+    ) {
+        let now = self.frame_now;
+        let _ = markdown::bind_file_links_with(row, context, |path| {
+            self.path_cache.lookup_or_queue(path, now)
+        });
+    }
+
+    fn flush_path_probes(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if self.hold_probes {
+            return;
+        }
+        if !self.path_cache.has_queued() {
+            return;
+        }
+        let batch = self.path_cache.take_pending_batch();
+        if batch.is_empty() {
+            return;
+        }
+        let epoch = self.path_probe_epoch;
+        let task = cx.background_executor().spawn(async move {
+            batch
+                .into_iter()
+                .map(|(key, raw)| (key, std::path::Path::new(&raw).is_file()))
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let results = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.finish_path_probes(epoch, results, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn finish_path_probes(
+        &mut self,
+        epoch: u64,
+        results: Vec<(String, bool)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.path_probe_epoch != epoch {
+            return;
+        }
+        let (existed, missing) = self.path_cache.apply_results(results, Instant::now());
+        self.markdown_cache.resolve_probed_paths(&existed, &missing);
+        if !existed.is_empty() {
+            cx.notify();
+        }
+        self.flush_path_probes(cx);
+    }
+
     fn update_jump(&mut self, cx: &mut Context<Self>) {
         let show =
             !self.list.is_following_tail() && self.list.max_offset_for_scrollbar().y > px(1.);
@@ -6475,7 +6545,10 @@ impl Render for TranscriptView {
             reveal.fades.advance(self.frame_now);
         }
         let roots = self.file_link_roots();
-        self.markdown_cache.begin_frame(&roots, &self.search_match);
+        if self.markdown_cache.begin_frame(&roots, &self.search_match) {
+            self.path_probe_epoch = self.path_probe_epoch.wrapping_add(1);
+            self.path_cache.clear();
+        }
         self.begin_measurements(window, cx);
         if !self.scroll_bound {
             self.scroll_bound = true;
@@ -6603,6 +6676,7 @@ impl Render for TranscriptView {
                 canvas(
                     move |_, _, cx| {
                         let _ = after.update(cx, |this, cx| {
+                            this.flush_path_probes(cx);
                             this.update_jump(cx);
                             this.update_outline(cx);
                             this.refresh_drag_selection();
@@ -8734,5 +8808,246 @@ mod scroll_tests {
             *saved_notes.borrow(),
             vec![(1, "First part and rest.".to_owned(), false)]
         );
+    }
+
+    #[gpui::test]
+    #[ignore = "manual process memory sample, run alone with --ignored --nocapture"]
+    fn transcript_cache_pressure(cx: &mut TestAppContext) {
+        for round in 1..=3 {
+            eprintln!("round={round}");
+            let views: Vec<_> = (0..12).map(|_| cx.new(|_| TranscriptView::new())).collect();
+            eprintln!("empty {}", crate::memory_log::snapshot_line());
+            let mut totals = (0, 0);
+            for (ix, view) in views.iter().enumerate() {
+                view.update(cx, |v, _| {
+                    let context = Arc::new(crate::file_editor::FileContext::new("/project"));
+                    let now = Instant::now();
+                    for i in 0..128 {
+                        let source = Arc::new(
+                            markdown::rows(&crate::markdown_model::Block::Paragraph {
+                                runs: vec![crate::markdown_model::InlineRun {
+                                    text: format!("{ix}-{i} {}", "many words ".repeat(150)),
+                                    style: Default::default(),
+                                }],
+                            })
+                            .remove(0),
+                        );
+                        v.markdown_cache.get_in(
+                            (i, 0),
+                            &source,
+                            context.clone(),
+                            &mut v.path_cache,
+                            now,
+                        );
+                    }
+                    for i in 0..4096 {
+                        v.path_cache.lookup_or_queue(
+                            &format!("/project/session-{ix}/src/module-{i}/file.rs"),
+                            now,
+                        );
+                    }
+                    while v.path_cache.has_queued() {
+                        let batch = v.path_cache.take_pending_batch();
+                        v.path_cache.apply_results(
+                            batch.into_iter().map(|(key, _)| (key, false)).collect(),
+                            now,
+                        );
+                    }
+                    assert_eq!(v.path_cache.len(), 4096);
+                    totals.0 += v.markdown_cache.retained_bytes();
+                    totals.1 += v.path_cache.retained_bytes();
+                });
+                if matches!(ix, 0 | 5 | 11) {
+                    eprintln!(
+                        "views={} bytes={totals:?} {}",
+                        ix + 1,
+                        crate::memory_log::snapshot_line()
+                    );
+                }
+            }
+            for view in &views {
+                view.update(cx, |v, cx| {
+                    v.visible(false, cx);
+                    assert!(v.suspend_history(cx));
+                    assert_eq!(
+                        v.markdown_cache.retained_bytes() + v.path_cache.retained_bytes(),
+                        0
+                    );
+                });
+            }
+            eprintln!("suspended {}", crate::memory_log::snapshot_line());
+            drop(views);
+            cx.run_until_parked();
+            eprintln!("dropped {}", crate::memory_log::snapshot_line());
+        }
+    }
+
+    #[gpui::test]
+    fn transcript_async_path_probe_promotes_existing_bare_chip_and_resets_on_base_change(
+        cx: &mut TestAppContext,
+    ) {
+        let root = std::env::temp_dir().join(format!(
+            "natsu-transcript-async-probe-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dir_a = root.join("a");
+        let dir_b = root.join("b");
+        std::fs::create_dir_all(&dir_a).unwrap();
+        std::fs::create_dir_all(&dir_b).unwrap();
+        std::fs::write(dir_b.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+
+        let bases = vec![
+            dir_a.to_string_lossy().into_owned(),
+            dir_b.to_string_lossy().into_owned(),
+        ];
+        let bases_for_view = bases.clone();
+        let base_a = dir_a.to_string_lossy().into_owned();
+        let view_slot: std::rc::Rc<std::cell::RefCell<Option<Entity<TranscriptView>>>> =
+            Default::default();
+        let view_slot_init = view_slot.clone();
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(900.), px(600.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| {
+                    let view = cx.new(|cx| {
+                        let mut view = TranscriptView::new();
+                        view.hold_probes = true;
+                        view.file_link_base = Some(base_a);
+                        view.file_link_bases = bases_for_view;
+                        view.patch(
+                            0,
+                            vec![
+                                row("user", "Check files"),
+                                row("assistant", "Inspect `Cargo.toml` and `missing.rs`."),
+                            ],
+                            cx,
+                        );
+                        view.streaming(false, cx);
+                        view
+                    });
+                    *view_slot_init.borrow_mut() = Some(view.clone());
+                    view
+                },
+            )
+            .unwrap()
+        });
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        let view = view_slot.borrow().clone().unwrap();
+        // Keep the first batch outstanding while the reply grows beyond
+        // the viewport. Long user prompts would fold instead of scrolling.
+        view.update(visual, |view, cx| {
+            assert!(view.path_cache.has_queued());
+            let text = format!(
+                "{}Inspect `Cargo.toml` and `missing.rs`.",
+                "A paragraph of streamed reply text.\n\n".repeat(80)
+            );
+            view.patch(1, vec![row("assistant", &text)], cx);
+            settle(view, cx);
+        });
+        visual.run_until_parked();
+        let before = visual.debug_bounds("rich-code-1").expect("pending chip");
+        let top = view.update(visual, |view, cx| {
+            assert!(view.path_cache.has_queued());
+            assert!(view.select_substring_for_test("Cargo.toml and missing.rs", cx));
+            assert!(view.list.max_offset_for_scrollbar().y > px(1.));
+            view.list.logical_scroll_top()
+        });
+        visual.run_until_parked();
+        view.update(visual, |view, cx| {
+            view.hold_probes = false;
+            view.flush_path_probes(cx);
+        });
+        visual.run_until_parked();
+        assert_eq!(visual.debug_bounds("rich-code-1").unwrap(), before);
+        window
+            .update(visual, |view, window, cx| {
+                let after = view.list.logical_scroll_top();
+                assert_eq!(after.item_ix, top.item_ix);
+                assert_eq!(after.offset_in_item, top.offset_in_item);
+                view.copy_selection(&crate::input::Copy, window, cx);
+                assert_eq!(
+                    cx.read_from_clipboard().unwrap().text().as_deref(),
+                    Some("Cargo.toml and missing.rs")
+                );
+            })
+            .unwrap();
+        let old_epoch = view.update(visual, |view, cx| {
+            // After background probes complete and redraw runs, Cargo.toml is cached and bound
+            // with multi-root confirm=true, while missing.rs stays unlinked.
+            let md_row = view
+                .rows
+                .iter()
+                .rev()
+                .find_map(|r| match &r.body {
+                    Body::Markdown(md) => {
+                        let msg = &view.messages[r.message];
+                        Some((r.key, md.clone(), msg.turn, msg.start))
+                    }
+                    _ => None,
+                })
+                .expect("assistant markdown row");
+            let context = view.reply_context(md_row.2, md_row.3);
+            let prepared = view.markdown_cache.get_in(
+                md_row.0,
+                &md_row.1,
+                context,
+                &mut view.path_cache,
+                view.frame_now,
+            );
+            let markdown::Part::Text { runs, .. } = &prepared.row.part else {
+                panic!("expected text runs")
+            };
+            let cargo = runs
+                .iter()
+                .find(|r| r.text == "Cargo.toml")
+                .expect("Cargo.toml run");
+            let link = cargo.style.file.as_ref().expect("Cargo.toml linked");
+            assert_eq!(link.choices.len(), 1);
+            assert!(link.confirm && link.single().is_none());
+
+            let missing = runs
+                .iter()
+                .find(|r| r.text == "missing.rs")
+                .expect("missing.rs run");
+            assert_eq!(missing.style.link, None);
+
+            // Changing bases bumps path_probe_epoch and clears path_cache on next begin_frame.
+            let epoch_before = view.path_probe_epoch;
+            view.file_link_bases = vec![dir_a.to_string_lossy().into_owned()];
+            cx.notify();
+            assert_eq!(view.path_probe_epoch, epoch_before);
+            epoch_before
+        });
+        visual.run_until_parked();
+        view.update(visual, |view, cx| {
+            assert_ne!(view.path_probe_epoch, old_epoch);
+            let epoch = view.path_probe_epoch;
+            view.replace_history(vec![row("assistant", "Replacement")], cx);
+            let now = Instant::now();
+            let raw = "C:/project/Cargo.toml";
+            view.path_cache.lookup_or_queue(raw, now);
+            let batch = view.path_cache.take_pending_batch();
+            view.finish_path_probes(epoch, vec![(batch[0].0.clone(), true)], cx);
+            assert_eq!(view.path_cache.len(), 0);
+            view.finish_path_probes(view.path_probe_epoch, vec![(batch[0].0.clone(), false)], cx);
+            assert_eq!(
+                view.path_cache.lookup_or_queue(raw, now),
+                markdown::PathExistence::Missing
+            );
+        });
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
