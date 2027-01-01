@@ -10,6 +10,7 @@ export type KeyboardWindow = {
   target: number; composer: boolean;
 };
 type NativeLink = {
+  hasTextSelection?(timestamp: number): boolean;
   keyboardWindow?(composerId: string): Promise<KeyboardWindow | null>;
   shouldExplainNotificationPermission?(): Promise<boolean>;
   readPickedDocument?(uri: string, limit: number): Promise<PickedDocument>;
@@ -19,6 +20,9 @@ type NativeLink = {
   typingPostureVersion?: number;
 };
 const module = requireOptionalNativeModule<NativeLink>("NatsuLink");
+export const hasTextSelection = Platform.OS === "android" && module?.hasTextSelection
+  ? (timestamp: number) => module.hasTextSelection!(timestamp)
+  : undefined;
 // Retain controller-only behavior with an older development client.
 export const keyboardWindow = Platform.OS === "android" && module?.keyboardWindow
   ? (composerId: string) => module.keyboardWindow!(composerId)

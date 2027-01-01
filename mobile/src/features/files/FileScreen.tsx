@@ -227,7 +227,7 @@ export function FileScreen({
           footer={footer}
         />
       ) : error ? (
-        <FileMissing message={error} />
+        <FileMissing message={error} path={path} />
       ) : (
         <View style={styles.loading}>
           <ActivityIndicator color={colors.muted} />

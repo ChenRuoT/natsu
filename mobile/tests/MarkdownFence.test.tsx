@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { Markdown } from "@/features/sessions/Markdown";
+vi.mock("@/features/connection/nativeLink", () => ({ hasTextSelection: undefined }));
 
 const wordColor = vi.hoisted(() => vi.fn((color: string) => color));
 const clipboard = vi.hoisted(() => ({ setStringAsync: vi.fn() }));
@@ -53,6 +54,12 @@ it("never builds per-word spans for a settled Android history page, including it
   expect(container.querySelectorAll("span")).toHaveLength(20);
   expect(container.textContent?.match(/test/g)).toHaveLength(9600);
   expect(wordColor).not.toHaveBeenCalled();
+});
+
+it("keeps an address inside inline code inert and avoids interactive files inside a link label", () => {
+  render("`https://sample.test` and [`path.ts`](https://other.test)");
+  expect(container.textContent).toBe("https://sample.test and path.ts");
+  expect(container.querySelector("[data-file-icon]")).toBeNull();
 });
 
 it("bounds a large Android fade without losing any of the reply", () => {

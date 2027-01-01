@@ -2,8 +2,47 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SettingsRow, SettingsToggle } from "@/features/settings/SettingsUI";
+import PermissionsScreen from "@/app/settings/permissions";
+import ProvidersScreen from "@/app/settings/providers";
 
 type Children = { children?: ReactNode };
+const device = vi.hoisted(() => ({
+  projectId: undefined as string | undefined,
+  connected: true,
+  pairing: { desktop: { name: "Office", fingerprint: "office", deviceId: "same" } },
+  writes: vi.fn(),
+  catalog: vi.fn(() => ({ catalog: null, error: null })),
+}));
+vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn() }));
+vi.mock("expo-sqlite/kv-store", () => ({ default: { getItemSync: () => null, setItem: device.writes } }));
+vi.mock("expo-router", () => ({ useLocalSearchParams: () => ({ projectId: device.projectId }) }));
+vi.mock("@/features/sessions/ProviderLogo", () => ({ ProviderLogo: () => null }));
+vi.mock("@/features/models/useModelCatalog", () => ({ useModelCatalog: device.catalog }));
+vi.mock("@/features/connection/ConnectionProvider", () => {
+  const connection = () => ({
+    pairing: device.pairing,
+    connected: device.connected,
+    isCurrent: (p: unknown) => p === device.pairing,
+  });
+  return {
+    useConnection: connection,
+    useConnectionState: connection,
+    useConnectionActions: connection,
+  };
+});
+vi.mock("@/features/workspace/WorkspaceProvider", () => {
+  const workspace = () => ({ projects: [
+    { id: "a", path: "/a", name: "First", defaultRuntimeMode: "full-access", defaultModelName: "First-model" },
+    { id: "b", path: "/b", name: "Other", defaultRuntimeMode: "supervised", defaultModelName: "Other-model" },
+    { id: "c", path: "/c", name: "Legacy" },
+    { id: "d", path: "/d", name: "Future", defaultRuntimeMode: "new-mode" },
+  ] });
+  return {
+    useWorkspace: workspace,
+    useWorkspaceProjects: workspace,
+  };
+});
+vi.mock("@/ui/SectionHeading", () => ({ SectionHeading: ({ children }: Children) => <h1>{children}</h1> }));
 vi.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => 56 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("@/ui/Icon", () => ({ Icon: () => null }));
@@ -11,6 +50,8 @@ vi.mock("@/ui/theme", () => ({ useColors: () => ({}), radii: {}, themedStyles: (
 vi.mock("react-native", () => ({
   Platform: { OS: "android" },
   StyleSheet: { hairlineWidth: 1 },
+  ActivityIndicator: () => <span role="progressbar" />,
+  ScrollView: ({ children }: Children) => <section>{children}</section>,
   View: ({ children }: Children) => <div>{children}</div>,
   Text: ({ children, numberOfLines }: Children & { numberOfLines?: number }) =>
     <span data-lines={numberOfLines}>{children}</span>,
@@ -37,6 +78,66 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+});
+
+it("shows the routed project's access or an inherited setting, with separate overrides per paired computer", async () => {
+  const render = (projectId?: string) => {
+    device.projectId = projectId;
+    act(() => root.render(<PermissionsScreen />));
+  };
+  const note = () => container.querySelector("section")!.lastElementChild!.textContent;
+  const click = async (label: string) => {
+    const action = Array.from(container.querySelectorAll("button")).find(button =>
+      button.getAttribute("aria-label") === label || button.textContent === label);
+    await act(async () => action!.click());
+  };
+  for (const route of [undefined, "gone", "c", "d"]) {
+    render(route);
+    expect(container.textContent).toContain("Access follows each project’s settings on the computer.");
+    expect(container.textContent).not.toContain("New sessions in");
+  }
+  render("/b");
+  expect(container.textContent).toContain("New sessions in Other use Supervised.");
+  expect(note()).toContain("already started");
+  device.connected = false;
+  render("a");
+  expect(container.textContent).not.toContain("New sessions in First");
+  device.connected = true;
+  render("a");
+  expect(container.textContent).toContain("New sessions in First use Full access.");
+  await click("Auto");
+  expect(container.querySelector("[aria-selected=true]")?.getAttribute("aria-label")).toBe("Auto");
+  expect(container.textContent).toContain("already started");
+  expect(container.textContent).not.toContain("New sessions in First");
+  const office = device.pairing;
+  device.pairing = { desktop: { name: "Home", fingerprint: "home", deviceId: "same" } };
+  render("a");
+  expect(container.textContent).toContain("Home");
+  expect(container.textContent).toContain("New sessions in First use Full access.");
+  await click("Supervised");
+  device.pairing = office;
+  render("b");
+  expect(container.querySelector("[aria-selected=true]")?.getAttribute("aria-label")).toBe("Auto");
+  await click("Use desktop default");
+  expect(container.textContent).toContain("New sessions in Other use Supervised.");
+  expect(device.writes.mock.calls.map(([key, raw]) => [JSON.parse(key.split(":")[1])[0], JSON.parse(raw).runtimeMode]))
+    .toEqual([["office", "auto"], ["home", "supervised"], ["office", null]]);
+});
+
+it("never presents a catalog used for discovery as the default for all projects", () => {
+  const render = (projectId?: string) => {
+    device.projectId = projectId;
+    act(() => root.render(<ProvidersScreen />));
+  };
+  render();
+  expect(device.catalog).toHaveBeenLastCalledWith("a");
+  expect(container.textContent).not.toContain("First-model");
+  render("/b");
+  expect(container.textContent).toContain("New sessions in Other use Other-model.");
+  render("gone");
+  expect(device.catalog).toHaveBeenLastCalledWith(undefined);
+  expect(container.textContent).toContain("Select a visible project");
+  expect(container.querySelector("[role=progressbar]")).toBeNull();
 });
 
 it("updates the current value without replacing the row name or truncating long text", () => {
