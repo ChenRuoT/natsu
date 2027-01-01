@@ -94,6 +94,20 @@ it.each(["detailed", "compact"])("updates waiting on the same %s row and speaks 
   expect(render("approval", false).textContent).toContain("需要你批准");
 });
 
+it("updates the unread badge independently of an approval at the same timestamp", () => {
+  const render = (unreadReplyId: string | null) => {
+    state.row = { ...state.row, waiting: "approval", unreadReplyId };
+    act(() => root.render(<SessionsPage projectId="p" active onOpen={state.open} />));
+    return container.querySelector("button")!;
+  };
+  const row = render("new");
+  expect(row.getAttribute("aria-label")).toContain("Unread");
+  expect(row.textContent).toContain("●");
+  expect(render(null)).toBe(row);
+  expect(row.getAttribute("aria-label")).not.toContain("Unread");
+  expect(row.textContent).toContain("Needs your approval");
+});
+
 it("never treats a stale catalog as a current approval", () => {
   const render = (sync: string, approvals: unknown[]) => {
     const conversation = {sync, approvals} as ReturnType<typeof useConversation>;
