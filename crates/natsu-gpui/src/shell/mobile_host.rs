@@ -98,6 +98,7 @@ enum Target {
 /// A conversation read from disk, reused until the session opens on desktop.
 struct Saved {
     id: i64,
+    updated_at: u64,
     settings: Settings,
     rows: Vec<Row>,
     harness: String,
@@ -143,6 +144,9 @@ struct Watch {
 
 /// What a session's turns are built from, live or saved.
 struct Snapshot<'a> {
+    /// Comparable with the workspace entry on this computer. This is a
+    /// wall clock, not a sequence number or a read receipt.
+    updated_at: u64,
     usage_limit: Value,
     rows: &'a [Row],
     turns: &'a HashMap<usize, TurnInfo>,
@@ -167,6 +171,32 @@ struct Snapshot<'a> {
     history: Option<i64>,
 }
 impl Snapshot<'_> {
+    fn read(&self, conversation: &str, requested: Option<i64>) -> Value {
+        // A tail opts into turn-shaped recovery. Legacy peers still get the
+        // flat message list as well as up to 30 turns.
+        let tail = requested
+            .unwrap_or(READ_TURNS as i64)
+            .clamp(1, READ_TURNS as i64) as usize;
+        let (recent, older) = turns::recent(&self.source(), tail);
+        let messages = if requested.is_some() {
+            Vec::new()
+        } else {
+            turns::messages(self.rows)
+        };
+        json!({
+            "id": conversation,
+            "updatedAt": self.updated_at,
+            "messages": messages,
+            "turns": recent,
+            "busy": self.busy,
+            "usageLimit": self.usage_limit,
+            "older": older || self.history.is_some(),
+            "question": self.question,
+            "approvals": self.approvals,
+            "runId": self.run_id,
+        })
+    }
+
     fn source(&self) -> turns::Source<'_> {
         turns::Source {
             rows: self.rows,
@@ -562,6 +592,14 @@ impl Shell {
         if self.mobile.publishing || !host.enabled() {
             return;
         }
+        // A watch that started from disk has no entity to notify it when the
+        // desktop opens that session. Reconcile on the existing catalog tick.
+        let watches: Vec<_> = self.mobile.watches.keys().cloned().collect();
+        for id in watches {
+            if self.observe_mobile_watch(&id, cx) {
+                self.schedule_mobile_push(cx);
+            }
+        }
         let paths = self.mobile_projects(cx);
         let projects: Vec<Value> = paths
             .iter()
@@ -604,13 +642,12 @@ impl Shell {
                         let live = manager.open_chat(&mono.id).map(|chat| {
                             let chat = chat.read(cx);
                             let rows = chat.transcript.read(cx).source_rows();
-                            let last = turns::messages(rows).pop();
                             json!({
                                 "status": chat.mono_status(),
                                 "busy": chat.busy,
                                 "harness": chat.summary.provider,
                                 "model": mobile_catalog::model_id(Kind::from_id(&chat.summary.provider), chat.mobile_model()),
-                                "lastMessage": last.map(|m| m["text"].clone()).unwrap_or(json!("")),
+                                "lastMessage": turns::last_message(rows),
                                 "lastActiveAt": chat.summary.updated_at,
                             })
                         });
@@ -653,10 +690,7 @@ impl Shell {
                     let Ok(history) = store.load(*id) else {
                         continue;
                     };
-                    let text = turns::messages(&history.rows)
-                        .pop()
-                        .map(|m| m["text"].clone())
-                        .unwrap_or(json!(""));
+                    let text = Value::String(turns::last_message(&history.rows));
                     previews.insert(*id, MonoPreview { updated_at: updated_at.unwrap_or(0), text });
                 }
                 previews.retain(|id, _| saved_monos.iter().any(|(saved, _)| saved == id));
@@ -994,6 +1028,7 @@ impl Shell {
             Err(error) => return request.reply(Err(error)),
         };
         let older = request.method == "conversation.older";
+        let requested = request.params["tail"].as_i64();
         let before = string(&request.params, "before").unwrap_or_default();
         let limit = (request.params["limit"]
             .as_u64()
@@ -1005,33 +1040,21 @@ impl Shell {
             return self.mobile_older_page(request, &target, cursor, Some(at), limit, cx);
         }
         let page = move |snapshot: &Snapshot| -> Result<Read, String> {
+            if !older {
+                return Ok(Read::Done(snapshot.read(&conversation, requested)));
+            }
             let source = snapshot.source();
             let ids = turns::turn_ids(&source);
-            if older {
-                let (start, end, more) = watch::before(&ids, &before, limit)?;
-                // At the top of the loaded rows; a long Mono keeps the rest in
-                // the store.
-                if start == end
-                    && let Some(cursor) = snapshot.history
-                {
-                    return Ok(Read::Page(cursor));
-                }
-                return Ok(Read::Done(json!({
-                    "turns": turns::build(&source, start..end),
-                    "older": more || snapshot.history.is_some(),
-                })));
+            let (start, end, more) = watch::before(&ids, &before, limit)?;
+            // At the top of the loaded rows, a long Mono keeps the rest in the store.
+            if start == end
+                && let Some(cursor) = snapshot.history
+            {
+                return Ok(Read::Page(cursor));
             }
-            let start = ids.len().saturating_sub(READ_TURNS);
             Ok(Read::Done(json!({
-                "id": conversation,
-                "messages": turns::messages(snapshot.rows),
-                "turns": turns::build(&source, start..ids.len()),
-                "busy": snapshot.busy,
-                "usageLimit": snapshot.usage_limit,
-                "older": start > 0 || snapshot.history.is_some(),
-                "question": snapshot.question,
-                "approvals": snapshot.approvals,
-                "runId": snapshot.run_id,
+                "turns": turns::build(&source, start..end),
+                "older": more || snapshot.history.is_some(),
             })))
         };
         match self.with_live_snapshot(&target, cx, &page) {
@@ -1183,6 +1206,7 @@ impl Shell {
             None => None,
         };
         let snapshot = Snapshot {
+            updated_at: chat.summary.updated_at,
             usage_limit: chat.mobile_usage_limit(cx),
             rows: chat.transcript.read(cx).source_rows(),
             turns: &chat.settings.turns,
@@ -1216,6 +1240,7 @@ impl Shell {
                 // A Mono that has not talked yet.
                 return Ok(Arc::new(Saved {
                     id: 0,
+                    updated_at: 0,
                     settings: Settings::default(),
                     rows: Vec::new(),
                     harness: String::new(),
@@ -1229,17 +1254,18 @@ impl Shell {
             let rows = store.load(id)?.rows;
             let history = store.history_before(id)?;
             let settings = store.agent_settings(id)?.unwrap_or_default();
-            let (harness, cwd) = match summary {
-                Some(summary) => (summary.provider, summary.cwd),
+            let (harness, cwd, updated_at) = match summary {
+                Some(summary) => (summary.provider, summary.cwd, summary.updated_at),
                 None => store
                     .sessions()?
                     .into_iter()
                     .find(|s| s.id == id)
-                    .map(|s| (s.provider, s.cwd))
+                    .map(|s| (s.provider, s.cwd, s.updated_at))
                     .ok_or("Session is no longer available")?,
             };
             Ok(Arc::new(Saved {
                 id,
+                updated_at,
                 settings,
                 rows,
                 harness,
@@ -1293,30 +1319,43 @@ impl Shell {
         .detach();
     }
 
-    /// Follows the chat a watch shows, so each change becomes a frame.
-    fn observe_mobile_watch(&mut self, id: &str, cx: &mut Context<Self>) {
+    /// Attach to a newly opened chat or drop an obsolete disk snapshot.
+    /// The caller owes the phone a frame if the source changed.
+    fn observe_mobile_watch(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let Some(watch) = self.mobile.watches.get(id) else {
-            return;
+            return false;
         };
         let view = match &watch.target {
             Target::Session(session) => self.sessions.get(session).cloned(),
             Target::Mono(mono) => self.monos.as_ref().and_then(|m| m.read(cx).open_chat(mono)),
         };
-        let Some(view) = view else {
-            return;
+        let observed = view.as_ref().map(|view| view.entity_id());
+        let stale = watch.saved.as_ref().is_some_and(|saved| {
+            let (session, _) = self.mobile_session(&watch.target, cx);
+            saved.id != session.unwrap_or(0)
+                || self
+                    .session_summaries
+                    .get(&saved.id)
+                    .is_some_and(|summary| summary.updated_at != saved.updated_at)
+        });
+        if observed == watch.observed && !stale {
+            return false;
+        }
+        let observers = if let Some(view) = view {
+            let transcript = view.read(cx).transcript.clone();
+            vec![
+                cx.observe(&view, |this, _, cx| this.schedule_mobile_push(cx)),
+                cx.observe(&transcript, |this, _, cx| this.schedule_mobile_push(cx)),
+            ]
+        } else {
+            Vec::new()
         };
-        if watch.observed == Some(view.entity_id()) {
-            return;
-        }
-        let transcript = view.read(cx).transcript.clone();
-        let observers = vec![
-            cx.observe(&view, |this, _, cx| this.schedule_mobile_push(cx)),
-            cx.observe(&transcript, |this, _, cx| this.schedule_mobile_push(cx)),
-        ];
         if let Some(watch) = self.mobile.watches.get_mut(id) {
-            watch.observed = Some(view.entity_id());
+            watch.observed = observed;
             watch._observers = observers;
+            watch.saved = None;
         }
+        true
     }
 
     fn push_mobile_watches(&mut self, cx: &mut Context<Self>) {
@@ -1349,6 +1388,7 @@ impl Shell {
                     snapshot.approvals.clone(),
                     snapshot.run_id.clone(),
                     snapshot.usage_limit.clone(),
+                    snapshot.updated_at,
                 )
             };
             let built = match self.with_live_snapshot(&target, cx, frame) {
@@ -1364,9 +1404,10 @@ impl Shell {
             let Some(watch) = self.mobile.watches.get_mut(&id) else {
                 continue;
             };
-            let (from, older, built, busy, question, approvals, run_id, usage_limit) = built;
+            let (from, older, built, busy, question, approvals, run_id, usage_limit, updated_at) =
+                built;
             watch.from = from;
-            let Some((update, baseline)) = watch::update(
+            let Some((mut update, baseline)) = watch::update(
                 watch.baseline.as_ref(),
                 busy,
                 older,
@@ -1379,6 +1420,7 @@ impl Shell {
             ) else {
                 continue;
             };
+            update["updatedAt"] = json!(updated_at);
             match host.push(&id, update) {
                 Ok(()) => watch.baseline = Some(baseline),
                 // The phone is behind; the next push sends from the old baseline.
@@ -1393,7 +1435,7 @@ impl Shell {
         }
     }
 
-    /// A watched session that is not open is read from disk once.
+    /// A closed session is read once per saved version.
     fn load_mobile_watch(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(watch) = self.mobile.watches.get_mut(id) else {
             return;
@@ -2577,6 +2619,7 @@ fn older_page(
         // The page's turns, or None when the turn asked for is its first.
         let turns = {
             let snapshot = Snapshot {
+                updated_at: 0,
                 rows: &page.rows,
                 turns: &page.turns,
                 cwd: &look.cwd,
@@ -2627,6 +2670,7 @@ fn older_page(
 
 fn saved_snapshot(saved: &Saved) -> Snapshot<'_> {
     Snapshot {
+        updated_at: saved.updated_at,
         usage_limit: crate::conversation::mobile_usage_state(
             saved.id,
             &saved.harness,
@@ -2854,6 +2898,99 @@ mod tests {
             observed: None,
             _observers: Vec::new(),
         }
+    }
+
+    #[gpui::test]
+    fn a_saved_watch_follows_the_desktop_opening_and_closing_its_chat(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (window, id, _) = super::super::tests::window(cx);
+        window
+            .update(cx, |shell, _, cx| {
+                let view = shell.sessions.remove(&id).unwrap();
+                let mut watch = watch_of(Target::Session(id));
+                let saved = Arc::new(Saved {
+                    id,
+                    updated_at: shell.session_summaries[&id].updated_at,
+                    settings: Settings::default(),
+                    rows: Vec::new(),
+                    harness: "codex".into(),
+                    cwd: "/fixture".into(),
+                    history: None,
+                    mono: None,
+                    launches: HashMap::new(),
+                });
+                watch.saved = Some(saved);
+                shell.mobile.watches.insert("phone".into(), watch);
+                assert!(!shell.observe_mobile_watch("phone", cx));
+                shell.session_summaries.get_mut(&id).unwrap().updated_at += 1;
+                assert!(shell.observe_mobile_watch("phone", cx));
+                assert!(shell.mobile.watches["phone"].saved.is_none());
+                assert!(!shell.observe_mobile_watch("phone", cx));
+                shell.sessions.insert(id, view);
+                assert!(shell.observe_mobile_watch("phone", cx));
+                assert_eq!(
+                    shell.mobile.watches["phone"].observed,
+                    Some(shell.sessions[&id].entity_id())
+                );
+                assert!(!shell.observe_mobile_watch("phone", cx));
+                let view = shell.sessions.remove(&id).unwrap();
+                assert!(shell.observe_mobile_watch("phone", cx));
+                assert!(shell.mobile.watches["phone"]._observers.is_empty());
+                shell.sessions.insert(id, view);
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn a_tail_read_drops_duplicate_messages_and_keeps_control_state() {
+        let rows: Vec<_> = (0..45)
+            .flat_map(|i| {
+                ["user", "assistant"].map(|role| Row {
+                    role: role.into(),
+                    text: format!("{role} {i}"),
+                    first: true,
+                    sent_at: None,
+                    delivered: false,
+                })
+            })
+            .collect();
+        let saved = Saved {
+            id: 42,
+            updated_at: 12345,
+            settings: Settings::default(),
+            rows,
+            harness: "codex".into(),
+            cwd: "/fixture".into(),
+            history: None,
+            mono: None,
+            launches: HashMap::new(),
+        };
+        let mut snapshot = saved_snapshot(&saved);
+        snapshot.busy = true;
+        snapshot.run_id = json!("run-42");
+        snapshot.approvals = json!([{"instance":"approval"}]);
+        snapshot.question = json!({"id":"waiting"});
+        let legacy = snapshot.read("chat", None);
+        let three = snapshot.read("chat", Some(3));
+        assert_eq!(legacy["messages"].as_array().unwrap().len(), 90);
+        assert_eq!(legacy["turns"].as_array().unwrap().len(), 30);
+        assert_eq!(three["messages"], json!([]));
+        assert_eq!(three["older"], true);
+        assert_eq!(three["updatedAt"], 12345);
+        assert_eq!(three["turns"].as_array().unwrap().len(), 3);
+        assert_eq!(three["turns"][0], legacy["turns"][27]);
+        for key in ["id", "busy", "runId", "usageLimit", "question", "approvals"] {
+            assert_eq!(three[key], legacy[key]);
+        }
+        assert_eq!(
+            snapshot.read("chat", Some(0))["turns"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(snapshot.read("chat", Some(300))["turns"], legacy["turns"]);
     }
 
     /// Every phone request there is, so that a new one is covered or has to
@@ -3177,7 +3314,7 @@ mod tests {
         window.update(cx, |shell, window, cx| {
             let store = locked(&shell.store).unwrap();
             let summary = shell.session_summaries[&id].clone();
-            let saved = Saved { id, settings: store.agent_settings(id).unwrap().unwrap(), rows: store.load(id).unwrap().rows, harness: summary.provider, cwd: summary.cwd, history: None, mono: None, launches: HashMap::new() };
+            let saved = Saved { id, updated_at: summary.updated_at, settings: store.agent_settings(id).unwrap().unwrap(), rows: store.load(id).unwrap().rows, harness: summary.provider, cwd: summary.cwd, history: None, mono: None, launches: HashMap::new() };
             drop(store);
             let from_disk = saved_snapshot(&saved).usage_limit;
             let live = shell.with_live_snapshot(&Target::Session(id), cx, |s| s.usage_limit.clone()).unwrap();
@@ -3205,6 +3342,7 @@ mod tests {
         let reset = natsu_core::usage::now_ms() + 7 * 24 * 3_600_000;
         let mut saved = Saved {
             id: 42,
+            updated_at: 1337,
             settings: Settings {
                 usage_limit: Some(natsu_core::usage::Limit {
                     resets_at: Some(reset),

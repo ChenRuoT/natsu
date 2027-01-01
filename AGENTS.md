@@ -18,7 +18,7 @@ What stays because users still upgrade from it: the import of its WebView prefer
   - `origin`: `https://github.com/ChenRuoT/natsu`
   - `upstream`: `https://github.com/hardbeat920/monocode`
 - **Primary Development Environment**: Windows 11 (`x86_64-pc-windows-msvc`), preserving cross-platform compatibility (macOS / Linux) where applicable.
-- **Rebrand Status (Phase 1 Step 2 on `feat/rebrand-natsu`)**: Package names, bundle IDs (`com.chenruot.natsu`, `com.chenruot.natsu.gpui`, `com.chenruot.natsu.mobile`), GPUI crate paths (`crates/natsu-core`, `crates/natsu-gpui`), data/storage directories (`natsu.db`, `~/.natsu-host`, `natsu.*`/`natsu:` `localStorage`), protocols (`natsuartifact:`, `natsu://pair`), worktree prefixes (`natsu/*`), `LICENSE` dual copyright, `README.md`, and `workflow_dispatch`-only release workflows are updated to **Natsu**. Internal `mono`/`monos` domain features remain preserved. Update this document whenever paths, crate names, or commands change.
+- **Rebrand Status (Phase 1 Step 2 on `feat/rebrand-natsu`)**: Package names, bundle IDs (`com.chenruot.natsu`, `com.chenruot.natsu.gpui`, `com.chenruot.natsu-mobile` for iOS, `com.chenruot.natsumobile` for Android), GPUI crate paths (`crates/natsu-core`, `crates/natsu-gpui`), data/storage directories (`natsu.db`, `~/.natsu-host`, `natsu.*`/`natsu:` `localStorage`), protocols (`natsuartifact:`, `natsu://pair`), worktree prefixes (`natsu/*`), `LICENSE` dual copyright, `README.md`, and `workflow_dispatch`-only release workflows are updated to **Natsu**. Internal `mono`/`monos` domain features remain preserved. Update this document whenever paths, crate names, or commands change.
 
 ---
 
@@ -73,6 +73,7 @@ This repository houses **three** cooperating surfaces across **two separate Carg
 - **Image annotation** (`crates/natsu-gpui/src/image_lightbox.rs`, `crates/natsu-core/src/image_annotation.rs`): the preview and the exported file draw the same shapes (`AnnotationGeometry::marks`), the export through GPUI's SVG renderer. An image waiting in the composer and an image file's tab (`ReviewEvent::Annotate`) open ready to draw on; an image in the transcript opens to look at, with an Annotate button. Each region gets its own color and a note attached to it, which stays out of the export and goes into the message as `[n] text`. The opener names the chat the result goes to and says where the image came from (`Origin`); without a chat the image cannot be annotated. Badge numbers are unique within a message: the highest one is part of the exported file's name (`annotated-<n>-<uuid>`).
 - **Agent handoff** (GPUI): the card above the composer shows exactly what the next agent gets. Its text is built locally (`response::handoff_with`); the outgoing agent writes one only when the user clicks Write summary (`crates/natsu-core/src/handoff_summary.rs`, `crates/natsu-gpui/src/conversation/handoff_summary.rs`), as text-only work from the saved chat. Never run it on its own, and never in the agent's session: switching back reopens that session, and a hidden message there would break editing the last one.
 - **GPUI logs**: `%LOCALAPPDATA%\com.chenruot.natsu\logs` (Windows), `~/Library/Logs/Natsu` (macOS), `$XDG_STATE_HOME/natsu/logs` (Linux). Release builds use app ID `com.chenruot.natsu` (ADR-2 direct takeover); dev builds use `com.chenruot.natsu.dev`.
+- **Android conversation loading** (#517). See [Mesh recovery and verification](docs/android-mesh-sync.md). A focused route owns the live subscription. The mounted reader owns scrollback. Keep the per-computer SQLite KV cache (`natsu.mobile.<fingerprint>.turns`) separate from drafts, which stay in memory. Use a compact tail for opens and repairs, and `conversation.older` for history. Never replay mutations to repair a stream.
 - **Host Daemon**: `~/.natsu-host/{host.db,owner.db,running.json,host.log,service.ps1,attachments}`; OS services: `com.chenruot.natsu.host` (macOS), `natsu-host.service` (systemd), `Natsu Host-$sid` (Windows Scheduled Task).
 - **IPC & Protocols**: Local control/bridge servers bind loopback TCP `127.0.0.1:0` with bearer tokens (no named pipes / Unix sockets). Custom schemes: `natsu://pair?i=...` (Mobile QUIC), `natsu-file:`. Keyring service: `com.chenruot.natsu.mobile`.
 
@@ -135,6 +136,9 @@ npm run host:build          # Typecheck + esbuild bundle
 npm run test:host           # Build + unit tests of host/shared/ + host test suite
 node --test host/runtime-download.test.mjs  # Host runtime download script tests
 
+# Android JNI library for one ABI. Omit -- --abi arm64-v8a for all four.
+npm --prefix mobile run native:android -- --abi arm64-v8a  # or x86_64 for the emulator
+
 # Phone link crates (root Cargo workspace)
 npm run links:check         # fmt + clippy + tests of crates/mobile-link and crates/natsu-host-link
 
@@ -149,6 +153,7 @@ npm --prefix scripts/native-editor audit --package-lock-only --audit-level=high
 node scripts/security-audit-npm.mjs  # Runs all 3 npm lockfile audits with .github/security-audit-waivers.json
 
 # CI workflow checks (matches .github/workflows/ci.yml)
+node --test scripts/ci-changes.test.mjs         # Verifies CI change classifier and push diff baseline resolution
 node --test scripts/cache-cleanup.test.mjs      # Verifies GitHub Actions cache cleanup policy (MIN_AGE_MS / SUPERSEDED_MIN_AGE_MS)
 node --test scripts/workflow-timeouts.test.mjs  # Verifies calibrated timeout-minutes on all workflow runner jobs
 ```

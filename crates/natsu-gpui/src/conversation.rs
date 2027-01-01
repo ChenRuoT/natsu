@@ -4214,6 +4214,7 @@ impl Conversation {
                             div()
                                 .id("empty-session-title")
                                 .role(Role::Heading)
+                                .aria_level(1)
                                 .flex_shrink_0()
                                 .mb_4()
                                 .px(px(10.))

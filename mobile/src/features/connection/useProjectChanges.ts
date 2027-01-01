@@ -1,19 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
-import { AppState } from "react-native";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { ChangedFile } from "@/features/workspace/types";
 import { t as tNow } from "@/i18n/i18n";
 import { useConnection } from "./ConnectionProvider";
+import { createSharedPollingStore } from "./projectPollingStore";
 export type Changes = {
   branch: string;
   files: ChangedFile[];
   worktreePath?: string;
   revision?: string;
 };
-/** The last changes read for each working copy, so a screen moved to shows
- *  them at once while it reads them again. */
-const lastRead = new Map<string, Changes>();
-const keyFor = (projectId: string, worktreePath?: string) =>
-  `${projectId}\n${worktreePath ?? ""}`;
+
+const keyFor = (pairingKey: string, projectId: string, worktreePath?: string) =>
+  `${pairingKey}\n${projectId}\n${worktreePath ?? ""}`;
 
 /** Fast change equality check: prefers the host's revision fingerprint, else
  *  compares lightweight file metadata shallowly without serializing payloads. */
@@ -52,60 +50,53 @@ export function sameChanges(before: Changes, next: Changes): boolean {
   return true;
 }
 
+const changesStore = createSharedPollingStore<Changes>({
+  intervalMs: 10_000,
+  isEqual: sameChanges,
+});
+
+/** Clears cached changes and active polling state (for tests). */
+export function resetProjectChangesStore() {
+  changesStore.reset();
+}
+
 /** The project checkout's changes, or a worktree's when given its path. */
 export function useProjectChanges(projectId: string, enabled: boolean, worktreePath?: string) {
-  const { command } = useConnection();
-  const [result, setResult] = useState<Changes | null>(
-    () => lastRead.get(keyFor(projectId, worktreePath)) ?? null,
+  const { command, pairing } = useConnection();
+  const scopeKey = keyFor(pairing?.desktop.fingerprint ?? "", projectId, worktreePath);
+
+  const subscribe = useCallback(
+    (listener: () => void) => changesStore.subscribe(scopeKey, listener),
+    [scopeKey],
   );
-  const [error, setError] = useState<string | null>(null);
-  // Bumped to read again at once, say after a commit.
-  const [nonce, setNonce] = useState(0);
-  // Another working copy's changes aren't these; clear them rather than show them meanwhile.
-  const [shown, setShown] = useState(worktreePath);
-  if (shown !== worktreePath) {
-    setShown(worktreePath);
-    setResult(lastRead.get(keyFor(projectId, worktreePath)) ?? null);
-    setError(null);
-  }
+  const getSnapshot = useCallback(
+    () => changesStore.getSnapshot(scopeKey),
+    [scopeKey],
+  );
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot);
+
+  const fetchChanges = useCallback(async () => {
+    const value = await command<Changes>("project.changes", {
+      projectId,
+      supportsFileDiff: true,
+      ...(worktreePath ? { worktreePath } : {}),
+    });
+    // A desktop that predates worktrees answers with the checkout's
+    // changes; say so rather than show them as the worktree's.
+    if (value.worktreePath !== worktreePath) {
+      throw new Error(tNow("workspace.useProjectChanges.updateDesktop"));
+    }
+    return value;
+  }, [command, projectId, worktreePath]);
+
   useEffect(() => {
     if (!enabled) return;
-    let disposed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      if (AppState.currentState === "active") {
-        try {
-          const value = await command<Changes>("project.changes", {
-            projectId,
-            supportsFileDiff: true,
-            ...(worktreePath ? { worktreePath } : {}),
-          });
-          // A desktop that predates worktrees answers with the checkout's
-          // changes; say so rather than show them as the worktree's.
-          if (value.worktreePath !== worktreePath)
-            throw new Error(tNow("workspace.useProjectChanges.updateDesktop"));
-          const key = keyFor(projectId, worktreePath);
-          // Unchanged, the screen showing them needn't render again.
-          const before = lastRead.get(key);
-          const same = !!before && sameChanges(before, value);
-          if (!same) lastRead.set(key, value);
-          if (!disposed) {
-            setResult(same ? before : value);
-            setError(null);
-          }
-        } catch (reason) {
-          if (!disposed)
-            setError(reason instanceof Error ? reason.message : String(reason));
-        }
-      }
-      if (!disposed) timer = setTimeout(() => void poll(), 10000);
-    };
-    void poll();
-    return () => {
-      disposed = true;
-      clearTimeout(timer);
-    };
-  }, [projectId, enabled, worktreePath, command, nonce]);
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
-  return { result, error, reload };
+    return changesStore.activate(scopeKey, fetchChanges);
+  }, [scopeKey, enabled, fetchChanges]);
+
+  const reload = useCallback(() => {
+    changesStore.reload(scopeKey, fetchChanges);
+  }, [scopeKey, fetchChanges]);
+
+  return { result: snapshot.data, error: snapshot.error, reload };
 }

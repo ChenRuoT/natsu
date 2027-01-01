@@ -37,13 +37,52 @@ struct State {
     menu: Option<Point<Pixels>>,
     layouts: HashMap<((usize, usize), usize, usize), Fragment>,
 }
+// A typeset formula has no one-to-one glyph mapping to TeX. Select it
+// atomically, using the same source byte offsets as surrounding text.
+#[derive(Clone)]
+enum FragmentLayout {
+    Text(TextLayout),
+    Formula(Rc<std::cell::Cell<Bounds<Pixels>>>, usize),
+}
+impl FragmentLayout {
+    fn bounds(&self) -> Bounds<Pixels> {
+        match self {
+            Self::Text(t) => t.bounds(),
+            Self::Formula(b, _) => b.get(),
+        }
+    }
+    fn line_height(&self) -> Pixels {
+        match self {
+            Self::Text(t) => t.line_height(),
+            Self::Formula(b, _) => b.get().size.height,
+        }
+    }
+    fn position_for_index(&self, ix: usize) -> Option<Point<Pixels>> {
+        match self {
+            Self::Text(t) => t.position_for_index(ix),
+            Self::Formula(b, _) => {
+                let b = b.get();
+                Some(gpui::point(
+                    if ix == 0 { b.left() } else { b.right() },
+                    b.top(),
+                ))
+            }
+        }
+    }
+    fn index_for_position(&self, p: Point<Pixels>) -> Result<usize, usize> {
+        match self {
+            Self::Text(t) => t.index_for_position(p),
+            Self::Formula(b, len) => Ok(if p.x < b.get().center().x { 0 } else { *len }),
+        }
+    }
+}
 struct Fragment {
     row: (usize, usize),
     response: usize,
     offset: usize,
     text: SharedString,
     row_text: SharedString,
-    layout: TextLayout,
+    layout: FragmentLayout,
 }
 #[derive(Clone, Default)]
 pub(super) struct Selection(Rc<RefCell<State>>);
@@ -284,6 +323,18 @@ impl TextSelection {
         layout: TextLayout,
         child: AnyElement,
     ) -> AnyElement {
+        self.wrap_fragment(text, FragmentLayout::Text(layout), child)
+    }
+    pub(crate) fn wrap_formula(&self, text: SharedString, child: AnyElement) -> AnyElement {
+        let layout = FragmentLayout::Formula(Default::default(), text.len());
+        self.wrap_fragment(text, layout, child)
+    }
+    fn wrap_fragment(
+        &self,
+        text: SharedString,
+        layout: FragmentLayout,
+        child: AnyElement,
+    ) -> AnyElement {
         let selection = self.clone();
         let click_layout = layout.clone();
         let click_text = text.clone();
@@ -303,7 +354,13 @@ impl TextSelection {
                 } else {
                     Granularity::Character
                 };
-                let range = unit(&row_text, selection.offset + byte, granularity);
+                let range = if event.click_count == 2
+                    && matches!(click_layout, FragmentLayout::Formula(..))
+                {
+                    selection.offset..selection.offset + click_text.len()
+                } else {
+                    unit(&row_text, selection.offset + byte, granularity)
+                };
                 let _ = selection.view.update(cx, |view, cx| {
                     let mut state = selection.state.0.borrow_mut();
                     let start = Position {
@@ -355,7 +412,7 @@ impl TextSelection {
 struct SelectedText {
     context: TextSelection,
     text: SharedString,
-    layout: TextLayout,
+    layout: FragmentLayout,
     child: AnyElement,
 }
 impl IntoElement for SelectedText {
@@ -386,12 +443,15 @@ impl Element for SelectedText {
         &mut self,
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
         self.child.prepaint(window, cx);
+        if let FragmentLayout::Formula(area, _) = &self.layout {
+            area.set(bounds);
+        }
         self.context.state.0.borrow_mut().layouts.insert(
             (self.context.row, self.context.response, self.context.offset),
             Fragment {
@@ -432,7 +492,7 @@ impl Element for SelectedText {
                 self.layout.position_for_index(selected.end),
             ) {
                 let mut y = a.y;
-                while y <= b.y {
+                while y <= b.y && height > px(0.) {
                     let left = if y == a.y { a.x } else { bounds.left() };
                     let right = if y == b.y { b.x } else { bounds.right() };
                     if right > left {
@@ -1095,6 +1155,51 @@ mod tests {
             .unwrap_or_else(|| panic!("expected laid-out fragment containing {needle:?}"));
         let bounds = frag.layout.bounds();
         gpui::point(bounds.right() - px(2.), bounds.center().y)
+    }
+
+    #[gpui::test]
+    fn math_drag_selects_tex_and_right_click_copies_source(cx: &mut TestAppContext) {
+        let tex = r"\frac{x_1}{2}";
+        let window = selection_window(
+            cx,
+            vec![Row {
+                role: "assistant".into(),
+                text: format!("Before ${tex}$ after."),
+                first: true,
+                sent_at: None,
+                delivered: false,
+            }],
+        );
+        let visual = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        let (start, end) =
+            window
+                .update(visual, |view, _, _| {
+                    let state = view.selection.0.borrow();
+                    assert!(state.layouts.values().any(|f| f.text.as_ref() == tex
+                        && matches!(f.layout, FragmentLayout::Formula(..))));
+                    (fragment_start_for(view, tex), fragment_end_for(view, tex))
+                })
+                .unwrap();
+        visual.simulate_mouse_down(start, MouseButton::Right, Default::default());
+        visual.simulate_mouse_up(start, MouseButton::Right, Default::default());
+        window
+            .update(visual, |_, _, cx| {
+                assert_eq!(
+                    cx.read_from_clipboard().unwrap().text().as_deref(),
+                    Some(tex)
+                )
+            })
+            .unwrap();
+        visual.simulate_mouse_down(start, MouseButton::Left, Default::default());
+        visual.simulate_mouse_move(end, MouseButton::Left, Default::default());
+        visual.simulate_mouse_up(end, MouseButton::Left, Default::default());
+        visual.run_until_parked();
+        window
+            .update(visual, |view, _, _| {
+                assert_eq!(view.selected_text().as_deref(), Some(tex))
+            })
+            .unwrap();
     }
 
     #[gpui::test]

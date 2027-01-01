@@ -166,7 +166,7 @@ export default function RootLayout() {
 }
 
 function LinkedWorkspace() {
-  const connection = useConnection();
+  const desktop = useConnection().pairing?.desktop;
   const { screens } = useNavigationLook();
   // Monos only: no drawer, and the frame stands aside for the list and for
   // each chat's own frame.
@@ -176,7 +176,7 @@ function LinkedWorkspace() {
   const [covered, setCovered] = useState(changing);
   if (changing && !covered) setCovered(true);
   return (
-    <WorkspaceProvider key={connection.pairing?.desktop.deviceId}>
+    <WorkspaceProvider key={desktop && `${desktop.fingerprint}:${desktop.deviceId}`}>
       <SessionNotifications />
       <SessionActivity />
       <WorkspaceLayout sidebar={!monoOnly}>
