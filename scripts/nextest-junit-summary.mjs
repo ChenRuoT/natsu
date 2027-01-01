@@ -57,6 +57,7 @@ function extractFirstTagDetail(body, tagNames) {
 export function parseJunitXml(xmlText) {
   const summary = {
     total: 0,
+    retries: 0,
     passed: 0,
     flaky: [],
     failed: [],
@@ -73,11 +74,16 @@ export function parseJunitXml(xmlText) {
     const fullName = classname ? `${classname}::${name}` : name;
 
     summary.total += 1;
+    // nextest emits flaky* for recovered failures and rerun* for exhausted retries.
+    const retries =
+      body.match(/<(?:flaky|rerun)(?:Failure|Error)\b/g)?.length ?? 0;
+    summary.retries += retries;
 
     const failure = extractFirstTagDetail(body, ["failure", "error"]);
     if (failure) {
       summary.failed.push({
         name: fullName,
+        retries,
         detail: failure.message,
       });
       continue;
@@ -87,6 +93,7 @@ export function parseJunitXml(xmlText) {
     if (flaky) {
       summary.flaky.push({
         name: fullName,
+        retries,
         detail: flaky.message,
       });
       summary.passed += 1;
@@ -112,14 +119,16 @@ export function formatMarkdownSummary(summary, label = "nextest") {
   const lines = [
     `### ${label} — JUnit Summary`,
     "",
-    `- **Total**: ${summary.total} | **Passed**: ${summary.passed} | **Flaky (passed on retry)**: ${summary.flaky.length} | **Failed**: ${summary.failed.length} | **Skipped**: ${summary.skipped}`,
+    `- **Total**: ${summary.total} | **Passed**: ${summary.passed} | **Flaky (passed on retry)**: ${summary.flaky.length} | **Failed**: ${summary.failed.length} | **Skipped**: ${summary.skipped} | **Retries**: ${summary.retries}`,
   ];
 
   if (summary.flaky.length > 0) {
     lines.push("", "#### Flaky tests (passed on retry)");
     for (const item of summary.flaky) {
       const suffix = item.detail ? ` — ${item.detail}` : "";
-      lines.push(`- \`${escapeInlineCode(item.name)}\`${suffix}`);
+      lines.push(
+        `- \`${escapeInlineCode(item.name)}\`${suffix} (retries: ${item.retries})`,
+      );
     }
   }
 
@@ -127,7 +136,9 @@ export function formatMarkdownSummary(summary, label = "nextest") {
     lines.push("", "#### Failed tests");
     for (const item of summary.failed) {
       const suffix = item.detail ? ` — ${item.detail}` : "";
-      lines.push(`- \`${escapeInlineCode(item.name)}\`${suffix}`);
+      lines.push(
+        `- \`${escapeInlineCode(item.name)}\`${suffix} (retries: ${item.retries})`,
+      );
     }
   }
 

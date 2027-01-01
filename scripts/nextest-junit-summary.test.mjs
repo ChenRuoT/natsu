@@ -36,22 +36,26 @@ test("parseJunitXml counts passed, flaky, failed, and skipped testcases", () => 
 
   const result = parseJunitXml(xml);
   assert.equal(result.total, 4);
+  assert.equal(result.retries, 2);
   assert.equal(result.passed, 2);
   assert.equal(result.skipped, 1);
   assert.deepEqual(result.flaky, [
     {
       name: "natsu-core::worktree::flaky_test",
+      retries: 1,
       detail: "assertion failed: elapsed < 200ms",
     },
   ]);
   assert.deepEqual(result.failed, [
     {
       name: "natsu-core::git::broken_test",
+      retries: 1,
       detail: 'expected "a" & "b"',
     },
   ]);
 
   const md = formatMarkdownSummary(result, "Core (windows-latest)");
+  assert.match(md, /\*\*Retries\*\*: 2/);
   assert.match(md, /### Core \(windows-latest\) — JUnit Summary/);
   assert.match(
     md,
@@ -134,4 +138,31 @@ test("CLI appends Markdown summary to GITHUB_STEP_SUMMARY when report exists", (
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("nextest defaults to zero retries and requires documented exact CI exceptions", () => {
+  const config = readFileSync(
+    new URL("../.config/nextest.toml", import.meta.url),
+    "utf8",
+  );
+  const defaults = [];
+  for (const block of config.split(/(?=^[ \t]*\[)/m)) {
+    const section = block.trim().split(/\r?\n/, 1)[0];
+    if (!/^\s*retries\s*=/m.test(block)) continue;
+    if (section === "[profile.default]" || section === "[profile.ci]") {
+      assert.match(block, /^\s*retries\s*=\s*0\s*$/m);
+      defaults.push(section);
+      continue;
+    }
+    assert.equal(section, "[[profile.ci.overrides]]");
+    const reason = block.match(/^# Reason: (\S.*)$/m)?.[1] ?? "";
+    assert.match(reason, /^\S.+\shttps:\/\//);
+    assert.ok(new Set(reason.match(/https:\/\/\S+/g)).size >= 2);
+    assert.match(
+      block,
+      /^filter = 'binary_id\(=[\w:.-]+\) and test\(=[\w:.-]+\)'$/m,
+    );
+    assert.match(block, /^retries = 1$/m);
+  }
+  assert.deepEqual(defaults, ["[profile.default]", "[profile.ci]"]);
 });
