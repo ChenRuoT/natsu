@@ -86,7 +86,6 @@ impl Store {
                 "UPDATE sessions SET blocks_json='[]' WHERE id=?1",
                 [original],
             ))?;
-            self.sync_search_index_from_blocks(original, blocks)?;
             sql(self.conn.execute_batch("RELEASE index_chat"))
         })();
         if let Err(error) = &indexed {

@@ -23,27 +23,25 @@ CREATE TABLE IF NOT EXISTS workspace_intents (
     session_id TEXT NOT NULL, request_id TEXT NOT NULL, status TEXT NOT NULL, payload TEXT NOT NULL,
     PRIMARY KEY(session_id,request_id));
 CREATE TABLE IF NOT EXISTS checkout_ownership (
-    session_id TEXT PRIMARY KEY, summary TEXT NOT NULL);
+    session_id TEXT PRIMARY KEY, summary TEXT NOT NULL);";
+
+const SEARCH_TABLES: &str = "CREATE TABLE IF NOT EXISTS session_search_budget (
+    id INTEGER PRIMARY KEY CHECK(id=1), used_bytes INTEGER NOT NULL);
+INSERT OR IGNORE INTO session_search_budget VALUES(1,0);
 CREATE TABLE IF NOT EXISTS session_search_text (
-    session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
-    updated_at INTEGER NOT NULL,
-    body TEXT NOT NULL);
+    id INTEGER PRIMARY KEY,
+    session_id TEXT UNIQUE NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    updated_at INTEGER,
+    short_filter BLOB NOT NULL);
 CREATE INDEX IF NOT EXISTS session_search_text_sync_idx
-    ON session_search_text (session_id, updated_at);
+    ON session_search_text(session_id,updated_at);
 CREATE VIRTUAL TABLE IF NOT EXISTS session_search_fts USING fts5(
-    body,
-    content='session_search_text',
-    content_rowid='rowid',
-    tokenize='trigram');
-CREATE TRIGGER IF NOT EXISTS session_search_text_ai AFTER INSERT ON session_search_text BEGIN
-    INSERT INTO session_search_fts(rowid, body) VALUES (new.rowid, new.body);
-END;
+    body, content='', contentless_delete=1, detail=none, tokenize='trigram case_sensitive 1');
 CREATE TRIGGER IF NOT EXISTS session_search_text_ad AFTER DELETE ON session_search_text BEGIN
-    INSERT INTO session_search_fts(session_search_fts, rowid, body) VALUES('delete', old.rowid, old.body);
+    DELETE FROM session_search_fts WHERE rowid=old.id;
 END;
-CREATE TRIGGER IF NOT EXISTS session_search_text_au AFTER UPDATE OF body ON session_search_text WHEN old.body != new.body BEGIN
-    INSERT INTO session_search_fts(session_search_fts, rowid, body) VALUES('delete', old.rowid, old.body);
-    INSERT INTO session_search_fts(rowid, body) VALUES (new.rowid, new.body);
+CREATE TRIGGER IF NOT EXISTS session_search_dirty AFTER UPDATE OF blocks_json ON sessions BEGIN
+    UPDATE session_search_text SET updated_at=NULL WHERE session_id=new.id AND updated_at IS NOT NULL;
 END;";
 
 const TEAM_TABLES: &str = "CREATE TABLE IF NOT EXISTS worktree_removals (
@@ -149,6 +147,17 @@ pub(super) fn ensure_shared_schema(
     let tx = sql(conn.unchecked_transaction())?;
     sql(tx.execute_batch(TEAM_TABLES))?;
     sql(tx.execute_batch(NATIVE_TABLES))?;
+    // Discard only the obsolete derived plaintext cache from preview builds.
+    if sql(tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('session_search_text') WHERE name='body')",
+        [],
+        |r| r.get::<_, bool>(0),
+    ))? {
+        sql(tx.execute_batch(
+            "DROP TABLE IF EXISTS session_search_fts; DROP TABLE session_search_text;",
+        ))?;
+    }
+    sql(tx.execute_batch(SEARCH_TABLES))?;
     if columns.contains("inbox_ask") {
         sql(tx.execute_batch(LEGACY_INBOX_INDEX))?;
     }

@@ -3,6 +3,8 @@
 mod accounts;
 pub(super) mod blocks;
 mod edit;
+#[cfg(test)]
+mod history_cost;
 mod index;
 mod search_index;
 mod settings;
@@ -66,7 +68,7 @@ pub(super) struct Shared {
     /// The WAL size last reported while it keeps growing, in bytes.
     wal_reported: Cell<u64>,
     /// Background non-blocking backfill for `session_search_text` / `session_search_fts`.
-    _search_backfill: Option<search_index::SearchBackfillHandle>,
+    search_backfill: Option<search_index::SearchBackfillHandle>,
 }
 
 impl Shared {
@@ -641,7 +643,7 @@ impl Store {
                 }),
                 read_only,
                 wal_reported: Cell::new(0),
-                _search_backfill: search_backfill,
+                search_backfill,
             }),
         };
         // Register only identities here. No blocks_json is read at startup.
@@ -811,6 +813,12 @@ impl Store {
             &format!("UPDATE sessions SET {updates} WHERE id=?1"),
             rusqlite::params_from_iter(values),
         ))?;
+        if fields
+            .iter()
+            .any(|(name, value)| *name == "archived" && value == false)
+        {
+            self.schedule_search();
+        }
         Ok(())
     }
     pub(crate) fn shared_extra_setting(&self, key: &str) -> Option<String> {
@@ -1868,17 +1876,13 @@ impl Store {
     /// store remembers about the chat, once that transaction commits.
     pub(super) fn shared_store_blocks(&self, id: i64, blocks: &[Value]) -> Result<(), String> {
         let original = self.persisted_session_id(id)?;
-        let window_from = self.shared_window(id, &original)?;
-        let mut indexed_just_now = false;
-        let (has_user, draft) = if let Some(from) = window_from {
+        let (has_user, draft) = if let Some(from) = self.shared_window(id, &original)? {
             self.shared_store_indexed_blocks(&original, from, blocks)?;
             self.shared_indexed_user_flags(&original)?
         } else {
             let raw = encode(&blocks)?;
             if raw.len() < index::LONG || !self.shared_index_grown(id, &original, blocks)? {
                 self.shared_patch(id, &[("blocks_json", json!(raw))])?;
-            } else {
-                indexed_just_now = true;
             }
             (
                 blocks.iter().any(|b| b["role"] == "user"),
@@ -1894,9 +1898,7 @@ impl Store {
                 ("is_draft", json!(draft)),
             ],
         )?;
-        if !indexed_just_now && window_from.is_none_or(|from| from == 0) {
-            self.sync_search_index_from_blocks(&original, blocks)?;
-        }
+        self.schedule_search();
         Ok(())
     }
     fn shared_indexed_user_flags(&self, original: &str) -> Result<(bool, bool), String> {
@@ -2023,7 +2025,16 @@ impl Store {
             after_handoff = block["role"] == "handoff";
             seqs.push(seq);
         }
+        if self.shared.as_ref().unwrap().search_backfill.is_some() {
+            sql(self.conn.execute("UPDATE session_search_text SET updated_at=NULL WHERE session_id=?1 AND updated_at IS NOT NULL",[original]))?;
+            self.schedule_search();
+        }
         Ok(seqs)
+    }
+    fn schedule_search(&self) {
+        if let Some(worker) = &self.shared.as_ref().unwrap().search_backfill {
+            worker.request();
+        }
     }
     pub(super) fn shared_immediate_tx(&self) -> Result<rusqlite::Transaction<'_>, String> {
         sql(rusqlite::Transaction::new_unchecked(
@@ -2205,9 +2216,6 @@ impl Store {
             })
             .transpose()?;
         let next_queue = self.shared_finish_write_metadata(id, &original, rows, message_id)?;
-        if indexed_from.is_none() {
-            self.refresh_search_index_timestamp(&original)?;
-        }
         self.commit_chat_write(id, tx)?;
         // Saved: nothing below may fail, or read the database again.
         cache.keep();
@@ -2570,7 +2578,7 @@ impl Store {
         let original = self.persisted_session_id(id)?;
         let shared = self.shared.as_ref().unwrap();
         let cache = ChatCacheRollback::new(shared);
-        let tx = sql(self.conn.unchecked_transaction())?;
+        let tx = self.shared_immediate_tx()?;
         for (table, column) in [
             ("session_search_text", "session_id"),
             ("session_reminders", "session_id"),
@@ -2964,7 +2972,8 @@ impl Store {
         query: &str,
         has_mono_blocks: bool,
     ) -> Result<SearchCandidates, String> {
-        if has_table(&self.conn, "session_search_text")?
+        if has_table(&self.conn, "session_search_budget")?
+            && has_table(&self.conn, "session_search_text")?
             && has_table(&self.conn, "session_search_fts")?
         {
             return self.shared_search_candidates_indexed(query, has_mono_blocks);
