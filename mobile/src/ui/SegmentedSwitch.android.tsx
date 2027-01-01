@@ -5,6 +5,7 @@ import { useAnimatedReaction, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 
 import { LiquidView } from "./LiquidView";
+import { pillLayout } from "./pills";
 import { themedStyles } from "./theme";
 
 /**
@@ -66,14 +67,13 @@ export function SegmentedSwitch<T extends string>({
 
 const useStyles = themedStyles((colors) => ({
   compact: { alignSelf: "center" },
-  track: { height: 44, padding: 4 },
+  track: { minHeight: 44, padding: 4 },
   segment: {
-    height: 36,
+    ...pillLayout(36, 6),
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 12,
     gap: 8,
-    borderRadius: 18,
   },
   selected: { paddingHorizontal: 16, backgroundColor: colors.thumb },
   label: {

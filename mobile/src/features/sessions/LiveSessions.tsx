@@ -36,6 +36,7 @@ import {
 } from "@/ui/LiquidView";
 import { GLASS_MIN_OPACITY } from "@/ui/SceneFade";
 import { Ticker, type TickerHandle } from "@/ui/Ticker";
+import { pillLayout } from "@/ui/pills";
 import { radii, themedStyles, useColors, withAlpha } from "@/ui/theme";
 
 import { FinishedSessions } from "./FinishedSessions";
@@ -682,7 +683,7 @@ const useStyles = themedStyles((colors) => ({
     bottom: MINI_GAP,
   },
   mini: {
-    height: MINI,
+    ...pillLayout(MINI, 8),
     gap: 10,
     paddingLeft: 10,
     paddingRight: 6,
@@ -769,7 +770,7 @@ const useStyles = themedStyles((colors) => ({
     alignItems: "center",
   },
   digit: {
-    height: 16,
+    minHeight: 16,
     overflow: "hidden",
     justifyContent: "center",
   },

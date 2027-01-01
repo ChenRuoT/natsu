@@ -9,6 +9,7 @@ import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { t as tNow, useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
+import { pillStyles } from "@/ui/pills";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 /** As the question card's, so the two line up over the composer. */
@@ -232,11 +233,8 @@ const useStyles = themedStyles((colors) => ({
     gap: 10,
   },
   button: {
-    height: 34,
+    ...pillStyles.action,
     paddingHorizontal: 16,
-    borderRadius: radii.pill,
-    alignItems: "center",
-    justifyContent: "center",
   },
   deny: {
     borderWidth: StyleSheet.hairlineWidth,

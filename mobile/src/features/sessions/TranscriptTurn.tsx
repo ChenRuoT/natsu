@@ -19,6 +19,7 @@ import { Collapsible } from "@/ui/Collapsible";
 import { Icon, type IconName } from "@/ui/Icon";
 import { Shimmer } from "@/ui/Shimmer";
 import { useAnnounceStatus } from "@/ui/StatusAnnouncement";
+import { pillStyles } from "@/ui/pills";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
 import { LaunchedSessions } from "./LaunchedSessionCard";
@@ -659,14 +660,12 @@ const useStyles = themedStyles((colors) => ({
     lineHeight: 64,
   },
   reaction: {
+    ...pillStyles.compact,
     position: "absolute",
     top: -10,
     left: -10,
-    height: 22,
     paddingHorizontal: 7,
-    borderRadius: 8,
     borderCurve: "continuous",
-    justifyContent: "center",
     backgroundColor: colors.surfaceRaised,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.stroke,

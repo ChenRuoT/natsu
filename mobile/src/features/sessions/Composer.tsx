@@ -21,6 +21,7 @@ import { t as tNow, useT, type MessageKey } from "@/i18n/i18n";
 import { Icon, type IconName } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
 import { useAnnounceStatus } from "@/ui/StatusAnnouncement";
+import { pillLayout } from "@/ui/pills";
 import { themedStyles, useColors, useScheme } from "@/ui/theme";
 
 import {
@@ -142,6 +143,8 @@ export function Composer({
   const { draft: { text, sending, attachments }, channel } = useComposerDraft(draftId);
   const setText = (value: string) => channel.update({ text: value });
   const [inputHeight, setInputHeight] = useState(INPUT_MIN);
+  const [measuredTopRow, setMeasuredTopRow] = useState(TOP_ROW);
+  const [measuredReplyRow, setMeasuredReplyRow] = useState(REPLY_ROW);
   const [dictating, setDictating] = useState(false);
   // A copied screenshot or photo: the add menu offers to paste it, as
   // React Native's field pastes only text.
@@ -214,9 +217,10 @@ export function Composer({
   });
 
   const strip = attachments.length > 0 ? STRIP : 0;
-  const replyRow = reply ? REPLY_ROW : 0;
+  const replyRow = reply ? measuredReplyRow : 0;
   // A Mono's chat has no project or branch to name; the card closes up.
-  const topRow = !compact && (workspace || context || branch) ? TOP_ROW : TOP_BARE;
+  const hasTopRow = !compact && !!(workspace || context || branch);
+  const topRow = hasTopRow ? measuredTopRow : TOP_BARE;
   // A compact card keeps the pill's inset, so the pill's line measures true.
   const marginExpanded = compact ? MARGIN_COLLAPSED : MARGIN_EXPANDED;
   const expandedHeight = topRow + replyRow + strip + inputHeight + BOTTOM_ROW;
@@ -374,8 +378,14 @@ export function Composer({
         <View />
       </LiquidView>
 
-      {topRow === TOP_ROW ? (
-        <Animated.View style={[styles.contextRow, expandedOnly]}>
+      {hasTopRow ? (
+        <Animated.View
+          style={[styles.contextRow, expandedOnly]}
+          onLayout={(event) => {
+            const next = Math.max(TOP_ROW, Math.ceil(event.nativeEvent.layout.height) + 16);
+            setMeasuredTopRow((prev) => (prev === next ? prev : next));
+          }}
+        >
           <View style={styles.picker}>
             {workspace ?? (
               <Text style={styles.context} numberOfLines={1}>
@@ -390,6 +400,10 @@ export function Composer({
         <Animated.View
           pointerEvents={dictating ? "none" : "auto"}
           style={[styles.reply, { top: topRow - 2 }, stripVisibility]}
+          onLayout={(event) => {
+            const next = Math.max(REPLY_ROW, Math.ceil(event.nativeEvent.layout.height) + 8);
+            setMeasuredReplyRow((prev) => (prev === next ? prev : next));
+          }}
         >
           <Text style={styles.replyText} numberOfLines={1}>
             {reply.replace(/\s+/g, " ").trim()}
@@ -747,7 +761,8 @@ const useStyles = themedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    height: 30,
+    minHeight: 30,
+    paddingVertical: 4,
     paddingHorizontal: 6,
   },
   context: {
@@ -764,16 +779,15 @@ const useStyles = themedStyles((colors) => ({
     position: "absolute",
   },
   reply: {
+    ...pillLayout(REPLY_ROW - 8, 6),
     position: "absolute",
     left: 12,
     right: 12,
-    height: REPLY_ROW - 8,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     paddingLeft: 16,
     paddingRight: 14,
-    borderRadius: (REPLY_ROW - 8) / 2,
     borderCurve: "continuous",
     borderWidth: StyleSheet.hairlineWidth * 2,
     borderColor: colors.stroke,
@@ -799,6 +813,7 @@ const useStyles = themedStyles((colors) => ({
   },
   thumb: {
     width: THUMB,
+    // allow-fixed-height: square image thumbnail container (no text)
     height: THUMB,
   },
   thumbImage: {
@@ -811,7 +826,8 @@ const useStyles = themedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    height: THUMB,
+    minHeight: THUMB,
+    paddingVertical: 6,
     maxWidth: 180,
     paddingLeft: 10,
     paddingRight: Platform.OS === "android" ? 28 : 14,
@@ -883,13 +899,12 @@ const useStyles = themedStyles((colors) => ({
   },
   // Shaped like the round buttons beside it: their height, tint and full rounding.
   modelPill: {
+    ...pillLayout(BUTTON, 6),
     flexShrink: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    height: BUTTON,
     paddingHorizontal: 12,
-    borderRadius: BUTTON / 2,
     backgroundColor: colors.fill,
   },
   model: {

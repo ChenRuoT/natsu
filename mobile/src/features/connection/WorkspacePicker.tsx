@@ -25,6 +25,7 @@ import { GradualBlur } from "@/ui/GradualBlur";
 import { Icon } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
 import { monoStatusLabelKey } from "@/ui/StatusIndicator";
+import { pillLayout } from "@/ui/pills";
 import { withAlpha, radii, themedStyles, useColors } from "@/ui/theme";
 import { useConnection } from "./ConnectionProvider";
 import { connectionStyleSheet } from "./ConnectScreen";
@@ -455,10 +456,10 @@ const useStyles = themedStyles((colors) => {
       textAlign: "center",
     },
     save: {
-      height: 52,
+      ...pillLayout(52, 12),
       minWidth: 200,
       paddingHorizontal: 32,
-      justifyContent: "center",
+      alignItems: "center",
     },
     saveLabel: {
       color: colors.inverse,

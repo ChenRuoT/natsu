@@ -627,7 +627,8 @@ const useStyles = themedStyles((colors) => ({
     flex: 1,
   },
   search: {
-    height: FOOTER_HEIGHT,
+    minHeight: FOOTER_HEIGHT,
+    paddingVertical: 6,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -635,7 +636,9 @@ const useStyles = themedStyles((colors) => ({
   },
   searchInput: {
     flex: 1,
-    height: FOOTER_HEIGHT,
+    minHeight: FOOTER_HEIGHT - 12,
+    paddingVertical: 6,
+    textAlignVertical: "center",
     color: colors.content,
     fontSize: 17,
   },

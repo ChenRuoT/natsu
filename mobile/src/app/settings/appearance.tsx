@@ -461,7 +461,7 @@ const useStyles = themedStyles((colors) => ({
     gap: 4,
   },
   preview: {
-    height: 220,
+    minHeight: 220,
     borderRadius: radii.card - 8,
     overflow: "hidden",
     alignItems: "center",

@@ -14,6 +14,7 @@ import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
+import { pillStyles } from "@/ui/pills";
 import { themedStyles, useColors } from "@/ui/theme";
 
 // Permissions, after the desktop's access picker: the mode new sessions from
@@ -154,14 +155,10 @@ const useStyles = themedStyles((colors) => ({
     marginHorizontal: 4,
   },
   button: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    ...pillStyles.primary,
     gap: 8,
-    height: 50,
     marginTop: 24,
-    borderRadius: 25,
-    borderCurve: "continuous",
+    paddingHorizontal: 20,
     backgroundColor: colors.surface,
   },
   buttonLabel: {

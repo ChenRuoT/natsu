@@ -6,6 +6,7 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Line, Polyline, Rect, Text as SvgText } from "react-native-svg";
 
 import { useT } from "@/i18n/i18n";
+import { pillLayout } from "@/ui/pills";
 import { radii, themedStyles, useColors, withAlpha } from "@/ui/theme";
 
 import { AccessibleGraphic } from "./AccessibleGraphic";
@@ -304,11 +305,9 @@ const useStyles = themedStyles((colors) => ({
     color: withAlpha(colors.content, 0.65),
   },
   control: {
+    ...pillLayout(30, 5),
     alignSelf: "flex-start",
-    height: 30,
     paddingHorizontal: 12,
-    justifyContent: "center",
-    borderRadius: 8,
     backgroundColor: withAlpha(colors.content, 0.08),
   },
   controlLabel: {

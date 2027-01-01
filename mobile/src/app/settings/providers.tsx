@@ -21,6 +21,7 @@ import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
+import { pillStyles } from "@/ui/pills";
 import { themedStyles, useColors } from "@/ui/theme";
 
 // Providers, after the desktop's: which provider new sessions from this phone
@@ -148,14 +149,10 @@ const useStyles = themedStyles((colors) => ({
     backgroundColor: colors.stroke,
   },
   button: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    ...pillStyles.primary,
     gap: 8,
-    height: 50,
     marginTop: 24,
-    borderRadius: 25,
-    borderCurve: "continuous",
+    paddingHorizontal: 20,
     backgroundColor: colors.surface,
   },
   pressed: {
