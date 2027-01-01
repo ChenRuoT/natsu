@@ -1147,7 +1147,7 @@ impl Input {
         cx.notify();
     }
     pub(super) fn indent(&mut self, _: &Indent, w: &mut Window, cx: &mut Context<Self>) {
-        if self.code.is_none() {
+        if self.code.is_none() || self.tab_moves_focus {
             cx.propagate();
             return;
         }
@@ -1164,7 +1164,7 @@ impl Input {
         }
     }
     pub(super) fn outdent(&mut self, _: &Outdent, w: &mut Window, cx: &mut Context<Self>) {
-        if self.code.is_none() {
+        if self.code.is_none() || self.tab_moves_focus {
             cx.propagate();
             return;
         }
