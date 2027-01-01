@@ -16,6 +16,7 @@ import { forgetCachedTurns } from "@/features/workspace/turnCache";
 import type {
   ApprovalPrompt,
   ConversationProgress,
+  FollowUp,
   Project,
   Mono,
   SessionSummary,
@@ -552,6 +553,7 @@ export type Conversation = ConversationProgress & {
   approvals?: ApprovalPrompt[];
   /** The turn at work, or null for none; absent from an older computer. */
   runId?: string | null;
+  followUp?: FollowUp | null;
   usageLimit?: UsageLimitState | null;
 };
 

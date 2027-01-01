@@ -136,6 +136,9 @@ export type RuntimeMode = "supervised" | "auto-accept-edits" | "auto" | "full-ac
  * from its summary instead. Peers before the compact read support send neither. */
 export type ConversationProgress = { revision?: number; updatedAt?: number };
 
+/** Optional current behavior for a message submitted while this turn runs. */
+export type FollowUp = "wait" | "queue" | "steer" | "switch";
+
 export type SessionSummary = {
   id: string;
   projectId: string;

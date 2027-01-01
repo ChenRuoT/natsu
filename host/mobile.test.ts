@@ -553,7 +553,7 @@ describe("what a directly paired phone reads", () => {
       text: "Write docs",
     });
     const streamed = await waiting;
-    expect(streamed.frames[0]).toMatchObject({ busy: true });
+    expect(streamed.frames[0]).toMatchObject({ busy: true, followUp: "wait" });
     await vi.waitFor(() => expect(turns).toHaveLength(1));
     turns[0].input.onEvent({
       type: "message.delta",
@@ -845,6 +845,7 @@ describe("continuing work from a directly paired phone", () => {
       conversationId: session,
     })) as { runId: string };
     expect(shown.runId).toBe(store.session(session).runId);
+    expect(shown).toMatchObject({ followUp: "wait" });
     await expect(
       send(
         "session.cancel",
