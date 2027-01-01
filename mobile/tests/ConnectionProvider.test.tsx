@@ -176,6 +176,31 @@ describe("ConnectionProvider polling address updates", () => {
     vi.useRealTimers();
   });
 
+  it("requires a fresh catalog with the new Mono and refuses a previous computer", async () => {
+    mocks.request.mockResolvedValue(makeCatalog());
+    await mountProvider([makeDesktop("a", []), makeDesktop("b", [])]);
+    const pairing = connection.pairing!;
+    await act(async () => {
+      expect(await connection.confirmMono(pairing, "m")).toBe(false);
+    });
+    mocks.request.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      expect(await connection.confirmMono(pairing, "m")).toBe(false);
+    });
+    let release!: (list: Catalog) => void;
+    mocks.request.mockReturnValueOnce(new Promise<Catalog>((done) => { release = done; }))
+      .mockResolvedValueOnce({ ...makeCatalog(), monos: [{ id: "m" }] });
+    await act(async () => {
+      const older = connection.refresh();
+      const created = connection.confirmMono(pairing, "m");
+      release(makeCatalog());
+      await older;
+      expect(await created).toBe(true);
+    });
+    await act(async () => connection.switchTo("b"));
+    expect(await connection.confirmMono(pairing, "m")).toBe(false);
+  });
+
   it("keeps a second pairing error separate from successful and failed active polls", async () => {
     mocks.request.mockResolvedValue(makeCatalog());
     await mountProvider([makeDesktop("a", [])]);
