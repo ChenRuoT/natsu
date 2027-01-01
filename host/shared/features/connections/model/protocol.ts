@@ -48,6 +48,8 @@ export type HostSession = {
   projectId: string;
   revision: number;
   runId?: string;
+  /** Last settled, unread assistant block for this owner's session. Legacy snapshots have none. */
+  unreadReplyId?: string | null;
   status: "idle" | "running" | "interrupted";
   /** Missing from snapshots written before creation time was stored. */
   createdAt?: number;

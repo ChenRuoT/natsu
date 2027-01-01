@@ -240,6 +240,7 @@ vi.mock("@/features/connection/ConnectionProvider", () => {
     useConnection: value,
     useConnectionState: value,
     useConnectionActions: value,
+    useCatalog: () => ({ projects: [], monos: [], sessions: [] }),
     useMonoTools: () => false,
   };
 });

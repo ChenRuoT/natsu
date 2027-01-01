@@ -603,6 +603,116 @@ describe("continuing work from a directly paired phone", () => {
     return { ...context, ...paired, send };
   };
 
+  it("shares only settled replies and never lets an old read clear a newer one", async () => {
+    const { send, session, store, turns, engine } = await bound();
+    const workspace = () => send("workspace.list", {});
+    const reply = async (text?: string) => {
+      const index = turns.length;
+      await send(
+        "conversation.send",
+        { conversationId: session, text: "work" },
+        `work-${index}`,
+      );
+      await vi.waitFor(() => expect(turns).toHaveLength(index + 1));
+      const turn = turns[index];
+      const before = store.session(session).unreadReplyId;
+      if (text) turn.input.onEvent({ type: "message.delta", text });
+      expect(store.session(session).unreadReplyId).toBe(before);
+      turn.finish();
+      await vi.waitFor(() =>
+        expect(store.session(session).status).toBe("idle"),
+      );
+      return store.session(session).unreadReplyId;
+    };
+    const mark = (replyId: string) =>
+      send("conversation.markRead", { conversationId: session, replyId });
+    expect(await workspace()).toMatchObject({
+      projects: [{ unreadSessions: 0 }],
+    });
+    const first = await reply("same text");
+    if (!first) throw new Error("Expected the first unread reply");
+    expect(await reply()).toBe(first);
+    const second = await reply("same text");
+    if (!second) throw new Error("Expected the second unread reply");
+    expect(second).not.toBe(first);
+    expect(await mark(first)).toEqual({ changed: false });
+    expect(await workspace()).toMatchObject({
+      projects: [{ unreadSessions: 1 }],
+      sessions: [{ id: session, unreadReplyId: second }],
+    });
+    expect(
+      await send("conversation.read", { conversationId: session }),
+    ).toMatchObject({
+      turns: expect.arrayContaining([
+        expect.objectContaining({
+          items: expect.arrayContaining([
+            expect.objectContaining({ type: "text", id: second }),
+          ]),
+        }),
+      ]),
+    });
+    const before = store.session(session);
+    expect(await mark(second)).toEqual({ changed: true });
+    expect(await mark(second)).toEqual({ changed: false });
+    expect(store.session(session)).toMatchObject({
+      updatedAt: before.updatedAt,
+      revision: before.revision + 1,
+      unreadReplyId: null,
+    });
+    expect(store.sync(session, before.revision)).toMatchObject({
+      kind: "delta",
+      blocks: [],
+      value: { unreadReplyId: null },
+    });
+    expect(await reply("   ")).toBeNull();
+    const last = await reply("third");
+    if (!last) throw new Error("Expected the third unread reply");
+    expect(engine.markReplyRead(session, last)).toBe(true);
+    expect(await workspace()).toMatchObject({
+      projects: [{ unreadSessions: 0 }],
+      sessions: [{ unreadReplyId: null }],
+    });
+  });
+
+  it("counts unread sessions outside the recent page but excludes archives", async () => {
+    const { store, project, send, session } = await bound();
+    const old = store.session(session);
+    store.save(
+      {
+        ...old,
+        updatedAt: 1,
+        revision: old.revision + 1,
+        unreadReplyId: "past",
+      },
+      {},
+    );
+    for (let index = 0; index < 25; index++)
+      store.save(
+        {
+          ...old,
+          session: { ...old.session, id: `recent-${index}` },
+          updatedAt: index + 2,
+          unreadReplyId: index === 0 ? "archived" : null,
+          archived: index === 0,
+        },
+        {},
+      );
+    const catalog = (await send("workspace.list", {})) as {
+      sessions: { id: string }[];
+    };
+    expect(catalog.sessions.some((s) => s.id === session)).toBe(false);
+    expect(catalog).toMatchObject({
+      projects: [{ id: project.id, unreadSessions: 1 }],
+    });
+    expect(
+      await send("sessions.list", { projectId: project.id, limit: 50 }),
+    ).toMatchObject({
+      sessions: expect.arrayContaining([
+        expect.objectContaining({ id: session, unreadReplyId: "past" }),
+      ]),
+    });
+  });
+
   it("needs a command ID for anything that changes the host", async () => {
     const { mobile, peer, session } = await bound();
     await expect(

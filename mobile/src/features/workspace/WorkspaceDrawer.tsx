@@ -8,15 +8,16 @@ import {
   tag,
 } from "@expo/ui/swift-ui/modifiers";
 import { router, useGlobalSearchParams, usePathname } from "expo-router";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useConnectionState, useMonoTools } from "@/features/connection/ConnectionProvider";
+import { useCatalog, useConnectionState, useMonoTools } from "@/features/connection/ConnectionProvider";
 import { PixelMascot } from "@/features/mascots/PixelMascot";
 import { ProjectMascot } from "@/features/mascots/ProjectMascot";
 import { plainText } from "@/features/sessions/markdownParser";
+import { pendingRequests, requestLabel, requestSummary } from "@/features/sessions/pendingRequests";
 import { HEADER_GAP, HEADER_HEIGHT, useKeyboardLift } from "@/features/sessions/SessionScreen";
 import { t as tNow, useT, type MessageKey, type TFunction } from "@/i18n/i18n";
 import { NATSU_MARK } from "@/ui/brand";
@@ -76,14 +77,25 @@ export function WorkspaceDrawer() {
   const t = useT();
   const { projects } = useWorkspaceProjects();
   const { monos: roster } = useWorkspaceMonos();
-  const { pairing } = useConnectionState();
+  const { pairing, connected } = useConnectionState();
+  const catalog = useCatalog();
+  const owner = pairing?.desktop.fingerprint;
+  const currentOwner = useRef(owner);
+  useLayoutEffect(() => {
+    currentOwner.current = owner;
+    return () => { currentOwner.current = undefined; };
+  }, [owner]);
+  const attention = useMemo(
+    () => pendingRequests(projects, roster, catalog?.sessions ?? []),
+    [projects, roster, catalog?.sessions],
+  );
   const tools = useMonoTools();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [show, setShow] = useState<Show>("both");
   const unread = useUnreadMonos(pairing?.desktop.fingerprint, roster);
   const pathname = usePathname();
-  const params = useGlobalSearchParams<{ projectId?: string; monoId?: string }>();
+  const params = useGlobalSearchParams<{ projectId?: string; monoId?: string; sessionId?: string }>();
   const onMono = pathname.startsWith("/mono/");
   const onProject = pathname.startsWith("/project/");
   const activeMono = onMono ? params.monoId : undefined;
@@ -110,7 +122,7 @@ export function WorkspaceDrawer() {
     (project) =>
       (!needle || project.name.toLowerCase().includes(needle)) &&
       // A project has no replies to read, so only "All" and "Working now" keep it.
-      (filter === "all" || (filter === "working" && project.busy)),
+      (filter === "all" || (filter === "working" && (project.busy || attention.byProject.has(project.id)))),
   );
 
   // The drawer shuts at once over a loading cover, and the next screen is
@@ -130,7 +142,7 @@ export function WorkspaceDrawer() {
     // light enough to switch as the drawer shuts.
     if (onMono) {
       drawer.close();
-      return router.setParams({ monoId: id });
+      return router.setParams({ monoId: id, expected: undefined, owner: undefined });
     }
     drawer.closeThen(() =>
       router.replace({ pathname: "/mono/[monoId]", params: { monoId: id } }),
@@ -143,6 +155,26 @@ export function WorkspaceDrawer() {
     // above it and returns to the open drawer after dismissal.
     if (Platform.OS === "android") drawer.closeThen(push);
     else push();
+  };
+  const openRequest = (item: (typeof attention.requests)[number]) => {
+    if (!owner || isModalRoute(pathname)) return;
+    drawer.closeThen(() => {
+      if (currentOwner.current !== owner) return;
+      // The catalog is a destination hint, never an actionable request.
+      // The destination watch supplies the current instance and its text.
+      if (item.kind === "mono") {
+        const target = { monoId: item.mono.id, expected: item.mono.waiting ?? "request", owner };
+        if (onMono) router.setParams(target);
+        else router.replace({ pathname: "/mono/[monoId]", params: target });
+        return;
+      }
+      const target = {
+        projectId: item.project.id, sessionId: item.session.id,
+        expected: item.session.waiting, owner,
+      };
+      if (onProject && params.sessionId === item.session.id) router.setParams(target);
+      else router.push({ pathname: "/project/[projectId]/session/[sessionId]", params: target });
+    });
   };
   const openCreated = useRef(openMono);
   useEffect(() => {
@@ -160,6 +192,7 @@ export function WorkspaceDrawer() {
   // The search rides the keyboard, resting just above it.
   const lift = useKeyboardLift(footerBottom - 10);
   const nothing = !listedMonos.length && !listedProjects.length;
+  const requests = Platform.OS === "android" && owner ? attention.requests : [];
 
   return (
     // A shut drawer's mascots hold still; they move again as it opens.
@@ -173,6 +206,35 @@ export function WorkspaceDrawer() {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
         >
+          {requests.length ? (
+            <View style={[styles.list, styles.requests]}>
+              <Text accessibilityRole="header" style={styles.sectionLabel}>
+                {t(connected ? "sessions.pending.heading" : "sessions.pending.cached", { count: requests.length })}
+              </Text>
+              {requests.map((item) => {
+                const source = item.kind === "mono" ? item.mono.name : item.project.name;
+                const title = item.kind === "mono" ? source : item.session.title;
+                const waiting = item.kind === "mono" ? item.mono.waiting : item.session.waiting;
+                const status = requestLabel(waiting, t) ?? t("workspace.workspaceDrawer.monoNeedsYou");
+                const detail = item.kind === "mono" ? status : `${status} · ${source}`;
+                return (
+                  <Pressable
+                    key={item.kind === "mono" ? `mono:${item.mono.id}` : `session:${item.session.id}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={t("sessions.liveSessions.openSession", { title, status: detail })}
+                    onPress={() => openRequest(item)}
+                    style={({ pressed }) => [styles.projectRow, pressed && styles.rowActive]}
+                  >
+                    <Icon name={waiting === "approval" ? "lock" : "chat"} size={20} color={colors.content} />
+                    <View style={styles.rowText}>
+                      <Text style={styles.rowLabel} numberOfLines={1}>{title}</Text>
+                      <Text style={styles.requestDetail}>{detail}</Text>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
           {listedMonos.length ? (
             <View style={styles.list}>
               <Text style={styles.sectionLabel}>{t("workspace.workspaceDrawer.sectionMonos")}</Text>
@@ -194,6 +256,7 @@ export function WorkspaceDrawer() {
                 <ProjectRow
                   key={project.id}
                   project={project}
+                  pending={requestSummary(attention.byProject.get(project.id), t)}
                   active={project.id === activeProject}
                   onPress={openProject}
                 />
@@ -380,12 +443,12 @@ const MonoRow = memo(function MonoRow({
   const styles = useStyles();
   // The shimmer only runs where it can be seen.
   const shown = useDrawerOpen();
-  const detail =
+  const detail = requestLabel(mono.waiting, t) ?? (
     mono.status === "working"
       ? t("workspace.workspaceDrawer.monoWorking")
       : mono.status === "needs-you"
         ? t("workspace.workspaceDrawer.monoNeedsYou")
-        : oneLine(mono.lastMessage, t) || t("workspace.workspaceDrawer.monoNoMessages");
+        : oneLine(mono.lastMessage, t) || t("workspace.workspaceDrawer.monoNoMessages"));
   return (
     <Pressable
       accessibilityRole="button"
@@ -405,7 +468,7 @@ const MonoRow = memo(function MonoRow({
           ) : null}
         </View>
         <View style={styles.rowTop}>
-          {mono.status === "working" && shown ? (
+          {mono.status === "working" && !mono.waiting && shown ? (
             <Shimmer style={[styles.rowDetail, styles.rowDetailFill]}>{detail}</Shimmer>
           ) : (
             <Text
@@ -448,10 +511,12 @@ export function oneLine(text: string, t: TFunction = tNow) {
 /** A project as a row of the list, under the Monos: its mascot and name. */
 const ProjectRow = memo(function ProjectRow({
   project,
+  pending,
   active,
   onPress,
 }: {
   project: Project;
+  pending: string;
   active: boolean;
   onPress: (id: string) => void;
 }) {
@@ -459,7 +524,7 @@ const ProjectRow = memo(function ProjectRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={project.name}
+      accessibilityLabel={[project.name, pending].filter(Boolean).join(" · ")}
       accessibilityState={{ selected: active }}
       onPress={() => onPress(project.id)}
       style={({ pressed }) => [styles.projectRow, (active || pressed) && styles.rowActive]}
@@ -470,17 +535,20 @@ const ProjectRow = memo(function ProjectRow({
           name={project.mascot}
           color={project.color}
           size={24}
-          active={project.busy}
+          active={!pending && project.busy}
         />
       </View>
-      <Text style={[styles.rowLabel, styles.rowText]} numberOfLines={1}>
-        {project.name}
-      </Text>
+      <View style={styles.rowText}>
+        <Text style={styles.rowLabel} numberOfLines={1}>{project.name}</Text>
+        {pending ? <Text style={styles.requestDetail}>{pending}</Text> : null}
+      </View>
     </Pressable>
   );
 });
 
 const useStyles = themedStyles((colors) => ({
+  requests: { marginBottom: 16 },
+  requestDetail: { color: colors.content, fontSize: 14 },
   container: {
     flex: 1,
     backgroundColor: colors.drawer,
