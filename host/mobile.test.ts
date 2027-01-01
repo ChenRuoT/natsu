@@ -1432,6 +1432,7 @@ describe("a project's pages from a directly paired phone", () => {
     expect(indexSpy).not.toHaveBeenCalled();
     expect(fileDiffSpy).not.toHaveBeenCalled();
     expect(treeSpy).toHaveBeenCalledTimes(1);
+    expect(changesReply.repository).toBe(true);
     expect(changesReply.branch).toBe("main");
     expect(changesReply.files.map((f: any) => f.relative)).toEqual([
       "src/main.ts",
@@ -1452,6 +1453,7 @@ describe("a project's pages from a directly paired phone", () => {
       supportsFileDiff: true,
     });
     expect(detachedChanges.branch).toBe("");
+    expect(detachedChanges.repository).toBe(true);
     expect(indexSpy).not.toHaveBeenCalled();
     expect(fileDiffSpy).not.toHaveBeenCalled();
 
