@@ -14,6 +14,7 @@ const app = vi.hoisted(() => ({
 vi.mock("expo-haptics", () => ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Medium: 1 } }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({ renameSession: app.rename, deleteSession: app.remove }),
+  useWorkspaceActions: () => ({ renameSession: app.rename, deleteSession: app.remove }),
 }));
 vi.mock("@/ui/theme", () => ({ useScheme: () => "dark", themedStyles: () => () => ({}) }));
 vi.mock("react-native", () => ({

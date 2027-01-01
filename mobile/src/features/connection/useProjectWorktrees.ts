@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Worktree } from "@/features/workspace/types";
-import { useConnection } from "./ConnectionProvider";
+import { useConnectionActions, useConnectionState } from "./ConnectionProvider";
 /** The last list read for each project, shown at once while it is read again. */
 const lastRead = new Map<string, Worktree[]>();
 /**
@@ -9,7 +9,8 @@ const lastRead = new Map<string, Worktree[]>();
  * Read only once `enabled`; until then the last list stands.
  */
 export function useProjectWorktrees(projectId: string, enabled = true) {
-  const { command, pairing, connected } = useConnection();
+  const { command } = useConnectionActions();
+  const { pairing, connected } = useConnectionState();
   const key = JSON.stringify([pairing?.desktop.fingerprint, projectId]);
   const request = useMemo(() => ({ key, enabled, connected }), [key, enabled, connected]);
   const [snapshot, setSnapshot] = useState<{ request: typeof request; items: Worktree[]; current: boolean }>();

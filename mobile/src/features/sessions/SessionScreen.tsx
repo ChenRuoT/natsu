@@ -525,17 +525,22 @@ export function SessionFrame({
   const onBlurTargetLayout = useCallback(() => {
     if (blurTarget.current) setBlurTargetReady(true);
   }, []);
-  const headerBottom = headerTop + HEADER_HEIGHT + 8;
-  // Android's workspace menu is a React Native control with its own padding
-  // and font metrics. Let it lay out fully rather than squeezing it into the
-  // compact iOS line height, and reserve that same room for page content.
-  const measureBelow = native && Platform.OS === "android";
+  const [headerHeight, setHeaderHeight] = useState(HEADER_HEIGHT);
+  const onHeaderLayout = useCallback((event: LayoutChangeEvent) => {
+    const next = Math.max(HEADER_HEIGHT, Math.ceil(event.nativeEvent.layout.height));
+    setHeaderHeight((prev) => (prev === next ? prev : next));
+  }, []);
+  const headerBottom = headerTop + headerHeight + 8;
   const [belowHeight, setBelowHeight] = useState(BELOW_HEIGHT);
+  const onBelowLayout = useCallback((event: LayoutChangeEvent) => {
+    const next = Math.max(BELOW_HEIGHT, Math.ceil(event.nativeEvent.layout.height));
+    setBelowHeight((prev) => (prev === next ? prev : next));
+  }, []);
   const hasBelow = !!chrome?.below;
   // Where the frame above the content ends: the header, and the line under it if any.
   const belowTop = (native ? nativeHeaderHeight : headerBottom) + BELOW_GAP;
   const frameBottom = hasBelow
-    ? belowTop + (measureBelow ? belowHeight : BELOW_HEIGHT)
+    ? belowTop + belowHeight
     : native
       ? nativeHeaderHeight
       : headerBottom;
@@ -649,12 +654,9 @@ export function SessionFrame({
                 header has its height, so it doesn't show at the top first. */}
             {native && chrome?.below ? (
               <View
-                onLayout={measureBelow ? (event) => {
-                  setBelowHeight(Math.ceil(event.nativeEvent.layout.height));
-                } : undefined}
+                onLayout={onBelowLayout}
                 style={[
                   styles.below,
-                  measureBelow && { height: undefined, minHeight: BELOW_HEIGHT },
                   { top: belowTop },
                   nativeHeaderHeight === 0 && styles.unplaced,
                 ]}
@@ -674,13 +676,17 @@ export function SessionFrame({
                       incoming={layer.incoming}
                       started={started}
                       still={layer.still}
+                      onLayout={layer.incoming ? onBelowLayout : undefined}
                       style={[styles.below, { top: belowTop }]}
                     >
                       {layer.chrome.below}
                     </HeaderPiece>
                   ) : null,
               )}
-              <View style={[styles.header, { top: headerTop }]}>
+              <View
+                style={[styles.header, { top: headerTop }]}
+                onLayout={onHeaderLayout}
+              >
                 <View>
                   <CircleButton
                     icon="sidebar"
@@ -894,6 +900,7 @@ function HeaderPiece({
   started,
   still = false,
   glass = false,
+  onLayout,
   style,
   children,
 }: {
@@ -905,6 +912,7 @@ function HeaderPiece({
   /** The same on both routes, so it stays as it is. */
   still?: boolean;
   glass?: boolean;
+  onLayout?: (event: LayoutChangeEvent) => void;
   style?: StyleProp<ViewStyle>;
   children: ReactNode;
 }) {
@@ -926,6 +934,7 @@ function HeaderPiece({
   return (
     <GlassPresence value={presence}>
       <View
+        onLayout={onLayout}
         pointerEvents={incoming ? "box-none" : "none"}
         style={[style, waiting && (glass ? styles.waitingGlass : styles.waiting)]}
       >
@@ -1033,7 +1042,7 @@ const useStyles = themedStyles((colors) => ({
     position: "absolute",
     left: 0,
     right: 0,
-    height: BELOW_HEIGHT,
+    minHeight: BELOW_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 24,
@@ -1042,7 +1051,7 @@ const useStyles = themedStyles((colors) => ({
     position: "absolute",
     left: 0,
     right: 0,
-    height: HEADER_HEIGHT,
+    minHeight: HEADER_HEIGHT,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
@@ -1089,7 +1098,7 @@ const useStyles = themedStyles((colors) => ({
   },
   pill: {
     gap: 10,
-    height: HEADER_HEIGHT,
+    minHeight: HEADER_HEIGHT,
     paddingLeft: 12,
     paddingRight: 18,
   },

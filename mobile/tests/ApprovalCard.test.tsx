@@ -54,6 +54,7 @@ vi.mock("@/ui/theme", () => ({
 vi.mock("@/features/connection/ConnectionNotice", () => ({ useOffline: () => state.offline }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({ decideApproval: state.decideApproval }),
+  useWorkspaceActions: () => ({ decideApproval: state.decideApproval }),
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean })

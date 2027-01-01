@@ -520,6 +520,7 @@ const useStyles = themedStyles((colors) => ({
   },
   line: {
     flexDirection: "row",
+    // allow-fixed-height: fixed row height required for horizontal-scroll code FlatList layout
     height: ROW_HEIGHT,
   },
   wrappedLine: {
@@ -562,6 +563,7 @@ const useStyles = themedStyles((colors) => ({
     opacity: 0.7,
   },
   hunk: {
+    // allow-fixed-height: fixed hunk height required for code FlatList layout
     height: HUNK_HEIGHT,
     justifyContent: "center",
     paddingHorizontal: 12,

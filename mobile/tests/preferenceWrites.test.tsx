@@ -18,6 +18,8 @@ vi.mock("expo-sqlite/kv-store", () => ({ default: {
 } }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => ({ pairing: phone.pairing, isCurrent: (target: unknown) => phone.pairing === target }),
+  useConnectionState: () => ({ pairing: phone.pairing }),
+  useConnectionActions: () => ({ isCurrent: (target: unknown) => phone.pairing === target }),
 }));
 vi.mock("@/ui/theme", () => ({ themedStyles: () => () => ({}) }));
 vi.mock("react-native", () => ({

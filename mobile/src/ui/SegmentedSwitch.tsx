@@ -219,12 +219,12 @@ const useStyles = themedStyles((colors) => ({
     alignSelf: "center",
   },
   track: {
-    height: HEIGHT,
+    minHeight: HEIGHT,
     padding: INSET,
   },
   row: {
     flexDirection: "row",
-    height: HEIGHT - INSET * 2,
+    minHeight: HEIGHT - INSET * 2,
   },
   thumb: {
     position: "absolute",
@@ -236,21 +236,18 @@ const useStyles = themedStyles((colors) => ({
     backgroundColor: colors.thumb,
   },
   segment: {
-    height: HEIGHT - INSET * 2,
+    minHeight: HEIGHT - INSET * 2,
     flexDirection: "row",
     alignItems: "center",
   },
   labelWindow: {
-    height: "100%",
+    justifyContent: "center",
     overflow: "hidden",
   },
   // Wide enough for any label, so the text lays out at its natural width
   // whatever the window around it is doing.
   labelMeasure: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: GAP,
+    marginLeft: GAP,
     width: LABEL_MAX + 1,
     flexDirection: "row",
     alignItems: "center",

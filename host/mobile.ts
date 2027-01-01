@@ -516,11 +516,7 @@ export class HostMobile {
 
   private workspace() {
     const machine = this.name();
-    const sessions = this.sessions(this.store.allSummaries());
-    const unread = new Map<string, number>();
-    for (const session of sessions)
-      if (session.unreadReplyId)
-        unread.set(session.projectId, (unread.get(session.projectId) ?? 0) + 1);
+    const unread = this.store.unreadCountsByProject();
     const projects = this.store.projects().map((project) => ({
       id: project.id,
       unreadSessions: unread.get(project.id) ?? 0,
@@ -532,21 +528,19 @@ export class HostMobile {
       additions: 0,
       deletions: 0,
     }));
-    const perProject = new Map<string, number>();
+    const sessions = this.sessions(
+      this.store.recentWorkspaceSummaries(RECENT_SESSIONS),
+    );
     return {
       projects,
       monos: [],
-      sessions: sessions.filter((session) => {
-        const count = (perProject.get(session.projectId) ?? 0) + 1;
-        perProject.set(session.projectId, count);
-        return count <= RECENT_SESSIONS || session.busy;
-      }),
+      sessions,
       addresses: this.config()?.addresses ?? [],
       push: !!this.runtime,
     };
   }
 
-  /** Every listed session, newest first, as the phone's SessionSummary. */
+  /** Maps pre-ordered host summaries to the phone's SessionSummary shape. */
   private sessions(summaries: HostSessionSummary[]) {
     return summaries
       .filter(
@@ -571,8 +565,7 @@ export class HostMobile {
           busy: summary.status === "running",
           ...(summary.waiting ? { waiting: summary.waiting } : {}),
         };
-      })
-      .sort((a, b) => b.updatedAt - a.updatedAt);
+      });
   }
 
   private sessionPage(params: Record<string, unknown>) {
@@ -591,17 +584,29 @@ export class HostMobile {
           (value): value is string => typeof value === "string",
         )
       : [];
-    const matches = this.sessions(this.store.summaries(projectId)).filter(
-      (session) =>
-        (since <= 0 || session.updatedAt >= since) &&
-        !hidden.includes(session.harness) &&
-        (!query ||
-          [session.title, session.model, session.branch].some((value) =>
-            value.toLowerCase().includes(query),
-          )),
-    );
-    const page = matches.slice(offset, offset + limit);
-    return { sessions: page, hasMore: offset + page.length < matches.length };
+    const page = this.store.sessionPageSummaries(projectId, {
+      offset,
+      limit,
+      since,
+      hiddenHarnesses: hidden,
+      ...(query
+        ? {
+            query,
+            match: (summary) =>
+              [
+                sessionDisplayTitle(
+                  summary.title,
+                  summary.harness as HarnessId,
+                ),
+                summary.model ?? "",
+              ].some((value) => value.toLowerCase().includes(query)),
+          }
+        : {}),
+    });
+    return {
+      sessions: this.sessions(page.summaries),
+      hasMore: page.hasMore,
+    };
   }
 
   private session(id: string): HostSession {

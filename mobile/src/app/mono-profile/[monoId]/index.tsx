@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { Fragment } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { PixelMascot } from "@/features/mascots/PixelMascot";
 import { ProjectMascot } from "@/features/mascots/ProjectMascot";
@@ -10,10 +10,11 @@ import { ProviderLogo } from "@/features/sessions/ProviderLogo";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import { MonoDocumentRows } from "@/features/workspace/MonoDocuments";
 import { useMonoProfile, type MonoProfile } from "@/features/workspace/monoProfile";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceMonos, useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 /** Documents shown on the profile before "See all". */
@@ -25,7 +26,8 @@ const DOCUMENTS_SHOWN = 5;
 // projects it works in.
 export default function MonoProfileScreen() {
   const { monoId } = useLocalSearchParams<{ monoId: string }>();
-  const { monos, allProjects } = useWorkspace();
+  const { monos } = useWorkspaceMonos();
+  const { allProjects } = useWorkspaceProjects();
   const mono = monos.find((m) => m.id === monoId);
   const { profile, error, refreshing, refresh } = useMonoProfile(monoId);
   const { model, harness, effort } = useMonoModel(mono);
@@ -60,9 +62,13 @@ export default function MonoProfileScreen() {
       {profile ? (
         <Overview profile={profile} name={mono.name} monoId={monoId} />
       ) : error ? (
-        <Text style={styles.note}>{error}</Text>
+        <StatusMessage style={styles.note}>{error}</StatusMessage>
       ) : (
-        <ActivityIndicator color={colors.muted} style={styles.loading} />
+        <LoadingIndicator
+          color={colors.muted}
+          style={styles.loading}
+          label={t("common.loadingProfile")}
+        />
       )}
 
       <SectionHeading style={styles.heading}>{t("app.monoProfileIndex.projectsHeading")}</SectionHeading>

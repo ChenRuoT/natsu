@@ -6,11 +6,17 @@ import type { SessionSummary } from "@/features/workspace/types";
 
 const app = vi.hoisted(() => ({ list: vi.fn(), catalog: [] as SessionSummary[], unread: 0 }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({ catalog: { sessions: app.catalog,
-    projects: [{ id: "same-project", unreadSessions: app.unread }] } }),
+  useConnection: () => ({
+    catalog: { sessions: app.catalog, projects: [{ id: "same-project", unreadSessions: app.unread }] },
+  }),
+  useCatalog: () => ({
+    sessions: app.catalog,
+    projects: [{ id: "same-project", unreadSessions: app.unread }],
+  }),
 }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({ listSessions: app.list }),
+  useWorkspaceActions: () => ({ listSessions: app.list }),
 }));
 
 const page = (ids: string[], hasMore = false) => ({

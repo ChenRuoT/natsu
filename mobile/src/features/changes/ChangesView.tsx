@@ -27,6 +27,7 @@ import { useT, type TFunction } from "@/i18n/i18n";
 import { GradualBlur } from "@/ui/GradualBlur";
 import { Icon, type IconName } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
+import { StatusMessage } from "@/ui/StatusAnnouncement";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
 import { CommitSheet } from "./CommitSheet";
@@ -129,6 +130,7 @@ export function ChangesView({
   const { pageTop: top, bareBottom, dockBottom } = useSessionLayout();
   const gitRunRef = useRef<GitRun | null>(null);
   const [branchBar, setBranchBar] = useState(false);
+  const [measuredBarHeight, setMeasuredBarHeight] = useState(BAR);
 
   // Staging shown at once, ahead of the desktop's answer: each file's wanted
   // state, kept until the changes are read again after it is done.
@@ -267,7 +269,8 @@ export function ChangesView({
   // The composer slides away with the chat page; the commit button takes its
   // place, else only the safe area and its blur are left below.
   const hasBar = !fresh && (files.length > 0 || branchBar);
-  const bottom = hasBar ? dockBottom + BAR + BAR_FADE : bareBottom;
+  const barHeight = dockBottom + measuredBarHeight + BAR_FADE;
+  const bottom = hasBar ? barHeight : bareBottom;
   const contentContainerStyle = useMemo(
     () => [styles.content, { paddingTop: top + 4, paddingBottom: bottom }],
     [styles.content, top, bottom],
@@ -365,7 +368,7 @@ export function ChangesView({
         );
       }
       if (item.kind === "error") {
-        return <Text style={[styles.empty, styles.sectionGap]}>{item.message}</Text>;
+        return <StatusMessage style={[styles.empty, styles.sectionGap]}>{item.message}</StatusMessage>;
       }
       return (
         <FileChange
@@ -409,6 +412,8 @@ export function ChangesView({
         onChanged={onChanged}
         runRef={gitRunRef}
         onBranchBarChange={setBranchBar}
+        barHeight={barHeight}
+        onBarHeightChange={setMeasuredBarHeight}
       />
     </>
   );
@@ -431,6 +436,8 @@ function ChangesGitControls({
   onChanged,
   runRef,
   onBranchBarChange,
+  barHeight,
+  onBarHeightChange,
 }: {
   projectId: string;
   worktreePath?: string;
@@ -446,6 +453,8 @@ function ChangesGitControls({
   onChanged: () => void;
   runRef: RefObject<GitRun | null>;
   onBranchBarChange: (visible: boolean) => void;
+  barHeight: number;
+  onBarHeightChange: (height: number) => void;
 }) {
   const t = useT();
   const colors = useColors();
@@ -464,7 +473,6 @@ function ChangesGitControls({
   }, [runRef, git.run]);
 
   const bar = fresh ? null : barAction(changedCount, stagedCount, git.status, t);
-  const barHeight = dockBottom + BAR + BAR_FADE;
   const hasBranchBar = !fresh && changedCount === 0 && bar !== null;
   useEffect(() => {
     onBranchBarChange(hasBranchBar);
@@ -480,11 +488,18 @@ function ChangesGitControls({
       {bar ? (
         <>
           <GradualBlur edge="bottom" height={barHeight} color={colors.background} />
-          <View style={[styles.bar, { bottom: dockBottom }]}>
+          <View
+            style={[styles.bar, { bottom: dockBottom }]}
+            onLayout={(event) => {
+              const next = Math.max(BAR, Math.ceil(event.nativeEvent.layout.height));
+              onBarHeightChange(next);
+            }}
+          >
             <LiquidView
               onPress={() => (bar.stage ? void onStageAll(true) : setSheetOpen(true))}
               accessibilityLabel={bar.label}
               disabled={stagingAll}
+              busy={stagingAll}
               pressedScale={1.02}
               style={styles.barButton}
               innerStyle={styles.barInner}
@@ -558,7 +573,7 @@ const SectionHeader = memo(function SectionHeader({
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ expanded: open, disabled: !toggleable }}
+        accessibilityState={{ expanded: open, disabled: !toggleable, busy: loading }}
         disabled={!toggleable}
         onPress={toggleable ? () => onToggle(section) : undefined}
         style={({ pressed }) => [styles.section, pressed && styles.fileRowPressed]}
@@ -747,7 +762,7 @@ const useStyles = themedStyles((colors) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    height: 48,
+    minHeight: 48,
     paddingHorizontal: INSET,
   },
   sectionHeading: {
@@ -766,7 +781,7 @@ const useStyles = themedStyles((colors) => ({
   },
   badge: {
     minWidth: 24,
-    height: 20,
+    minHeight: 20,
     paddingHorizontal: 7,
     borderRadius: 10,
     alignItems: "center",
@@ -822,12 +837,13 @@ const useStyles = themedStyles((colors) => ({
   },
   // Nudged left, as the commit sheet's buttons, so icon and label look centred.
   barInner: {
-    height: BAR,
+    minHeight: BAR,
     justifyContent: "center",
     gap: 8,
     paddingRight: 12,
   },
   barLabel: {
+    flexShrink: 1,
     color: colors.content,
     fontSize: 17,
     fontWeight: "600",

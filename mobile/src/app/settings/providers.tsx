@@ -2,25 +2,25 @@ import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
 import { Fragment } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import { useModelCatalog } from "@/features/models/useModelCatalog";
 import { ProviderLogo } from "@/features/sessions/ProviderLogo";
 import { useDefaultModels } from "@/features/settings/defaultModel";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
 import type { Harness } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
-import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors } from "@/ui/theme";
 
 // Providers, after the desktop's: which provider new sessions from this phone
@@ -31,8 +31,8 @@ export default function ProvidersScreen() {
   const styles = useStyles();
   const t = useT();
   const { projectId } = useLocalSearchParams<{ projectId?: string }>();
-  const { projects } = useWorkspace();
-  const { connected, pairing } = useConnection();
+  const { projects } = useWorkspaceProjects();
+  const { connected, pairing } = useConnectionState();
   // A model catalog needs a project. Its defaults are not global.
   const routed = projectForRoute(projects, projectId);
   const project = projectId ? routed : projects[0];
@@ -100,7 +100,11 @@ export default function ProvidersScreen() {
         })}
         {!project ? <Text style={styles.note}>{t("app.settingsProviders.noProject")}</Text>
         : !catalog && !error ? (
-          <ActivityIndicator style={styles.loading} color={colors.muted} />
+          <LoadingIndicator
+            style={styles.loading}
+            color={colors.muted}
+            label={t("common.loadingProviders")}
+          />
         ) : null}
       </View>
 
@@ -124,7 +128,7 @@ export default function ProvidersScreen() {
         </Pressable>
       ) : null}
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? <StatusMessage style={styles.error}>{error}</StatusMessage> : null}
     </SettingsPage>
   );
 }
@@ -152,7 +156,7 @@ const useStyles = themedStyles((colors) => ({
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    height: 50,
+    minHeight: 50,
     marginTop: 24,
     borderRadius: 25,
     borderCurve: "continuous",
