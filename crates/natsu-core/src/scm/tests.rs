@@ -1712,15 +1712,15 @@ fn discard_all_batches_tracked_and_untracked_in_constant_git_calls() {
     let dir = tmp();
     let repo = dir.path();
     std::fs::create_dir_all(repo.join("dir")).unwrap();
-    let mut initial = vec![
+    let initial = [
         ("a.txt", "alpha\n"),
         ("b.txt", "beta\n"),
         ("c.txt", "gamma\n"),
         ("dir/nested.txt", "nested\n"),
         ("file [1].txt", "brackets\n"),
+        #[cfg(not(windows))]
+        ("glob*?.txt", "glob\n"),
     ];
-    #[cfg(not(windows))]
-    initial.push(("glob*?.txt", "glob\n"));
     assert!(init_git_commit(repo, &initial));
 
     // Modify multiple tracked files including special characters.
