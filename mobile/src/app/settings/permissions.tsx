@@ -11,6 +11,7 @@ import { projectForRoute } from "@/features/workspace/routing";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
+import { SectionHeading } from "@/ui/SectionHeading";
 import { themedStyles, useColors } from "@/ui/theme";
 
 // Permissions, after the desktop's access picker: the mode new sessions from
@@ -35,7 +36,7 @@ export default function PermissionsScreen() {
 
   return (
     <SettingsPage>
-      <Text style={styles.heading}>{t("app.settingsPermissions.heading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.settingsPermissions.heading")}</SectionHeading>
       <View style={styles.list}>
         {ACCESS_MODES.map((mode, index) => {
           const selected = mode.id === chosen;

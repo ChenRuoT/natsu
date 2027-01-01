@@ -1,6 +1,7 @@
 import { Pressable, Text } from "react-native";
 
 import { useT, type MessageKey } from "@/i18n/i18n";
+import { useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { themedStyles } from "@/ui/theme";
 
 import { useConnection } from "./ConnectionProvider";
@@ -22,6 +23,10 @@ export function UnsettledNotice({ item }: { item: string }) {
   const t = useT();
   const fingerprint = useConnection().pairing?.desktop.fingerprint ?? "";
   const entries = useUnsettled(receiptScope(fingerprint, item));
+  const announcement = entries
+    .map((entry) => t(TEXT[entry.state], { name: entry.computer }))
+    .join(". ");
+  useAnnounceStatus(announcement || null, { hasLiveRegion: true });
   return entries.map((entry) => (
     <Pressable
       key={entry.id}

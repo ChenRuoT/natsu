@@ -189,6 +189,36 @@ describe("persistent session frame", () => {
     }
   });
 
+  it("fits an Android notice below the fade and grows only the current route for a taller retry", () => {
+    layout.OS = "android";
+    let measure: ((height: number) => void) | undefined;
+    function Probe({ name }: { name: string }) {
+      const { top, notice } = useSessionLayout();
+      if (name === "chat") measure = notice?.setHeight;
+      return <output>{name}:{notice && notice.top + notice.fade}:{top}</output>;
+    }
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      act(() => root.render(
+        <SessionFrame nativeHeaderHeight={80}>
+          <SessionScreen><Probe name="chat" /></SessionScreen>
+          <Probe name="outside" />
+        </SessionFrame>,
+      ));
+      expect(container.textContent).toBe("chat:96:116outside::116");
+      act(() => measure!(36));
+      expect(container.textContent).toBe("chat:96:116outside::116");
+      act(() => measure!(67.5));
+      expect(container.textContent).toBe("chat:96:148outside::116");
+      act(() => measure!(0));
+      expect(container.textContent).toBe("chat:96:116outside::116");
+    } finally {
+      act(() => root.unmount());
+      layout.OS = "ios";
+    }
+  });
+
   it("opens a screen reading its own insets and updates its header without a render loop", () => {
     let renders = 0;
     function Screen({ title, compose }: { title: string; compose: boolean }) {

@@ -15,6 +15,7 @@ import { useT } from "@/i18n/i18n";
 import { Collapsible } from "@/ui/Collapsible";
 import { Icon, type IconName } from "@/ui/Icon";
 import { Shimmer } from "@/ui/Shimmer";
+import { useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
 import { LaunchedSessions } from "./LaunchedSessionCard";
@@ -209,6 +210,7 @@ function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+  useAnnounceStatus(copied ? t("sessions.transcriptTurn.copied") : null);
   return (
     <Pressable
       onPress={async () => {

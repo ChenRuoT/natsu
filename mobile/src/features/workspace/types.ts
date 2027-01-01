@@ -129,6 +129,10 @@ export type MonoSubsessions = {
 // The desktop's RuntimeMode (src/features/sessions/model/session.ts).
 export type RuntimeMode = "supervised" | "auto-accept-edits" | "auto" | "full-access";
 
+/** Host revisions advance per session. GPUI sends a matching wall clock
+ * from its summary instead. Peers before the compact read support send neither. */
+export type ConversationProgress = { revision?: number; updatedAt?: number };
+
 export type SessionSummary = {
   id: string;
   projectId: string;
@@ -144,6 +148,7 @@ export type SessionSummary = {
   /** Its permission mode, as the desktop's access picker sets it. */
   runtimeMode?: RuntimeMode;
   updatedAt: number;
+  revision?: number;
   busy?: boolean;
   /** What it waits on the user for; absent from an older desktop. */
   waiting?: "approval" | "question";
