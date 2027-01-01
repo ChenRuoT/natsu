@@ -130,6 +130,41 @@ pub(crate) fn require_antigravity_acp(binary: &Path, cwd: &Path) -> Result<(), S
     Err("Update the Antigravity CLI to a version that supports `agy acp`.".into())
 }
 
+pub(crate) fn require_dsh_acp(binary: &Path, cwd: &Path) -> Result<(), String> {
+    if crate::provider::is_cached_valid_dsh(binary) {
+        return Ok(());
+    }
+    let args = ["--version".into()];
+    match capture_output(binary, &args, cwd, Duration::from_secs(5)) {
+        Ok((stdout, stderr)) => {
+            let combined = format!("{stdout}\n{stderr}");
+            if let Some(version) = crate::provider::dsh::parse_version(&combined) {
+                if crate::provider::dsh::version_supported(version) {
+                    crate::provider::remember_valid_dsh(binary);
+                    return Ok(());
+                }
+                let raw = stdout
+                    .lines()
+                    .next()
+                    .or_else(|| stderr.lines().next())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty());
+                return Err(crate::provider::dsh::outdated_error(binary, raw));
+            }
+            if crate::provider::dsh::is_missing_acp_profile(&combined) {
+                return Err(crate::provider::dsh::outdated_error(binary, None));
+            }
+            Ok(())
+        }
+        Err(error) if crate::provider::dsh::is_missing_acp_profile(&error) => {
+            Err(crate::provider::dsh::outdated_error(binary, None))
+        }
+        // A transient timeout or permission quirk should not permanently block
+        // an explicit user override; if launch still fails, dsh::error_text maps it.
+        Err(_) => Ok(()),
+    }
+}
+
 pub fn inspect(kind: Kind, path: Option<&str>) -> Result<Inspection, String> {
     let path = match path.filter(|s| !s.trim().is_empty()) {
         Some(p) => {
@@ -139,7 +174,7 @@ pub fn inspect(kind: Kind, path: Option<&str>) -> Result<Inspection, String> {
             }
             p
         }
-        None => crate::provider::resolve_auto(kind).ok_or("CLI could not be resolved")?,
+        None => crate::provider::resolve_auto_for_inspect(kind)?,
     };
     if !path.is_file() {
         return Err("CLI executable does not exist.".into());
@@ -151,6 +186,13 @@ pub fn inspect(kind: Kind, path: Option<&str>) -> Result<Inspection, String> {
         require_antigravity_acp(&path, &cwd)?;
     }
     let version = output(&path, &["--version".into()], &cwd, Duration::from_secs(10))?;
+    if kind == Kind::Dsh {
+        let parsed = crate::provider::dsh::parse_version(&version)
+            .ok_or("DeepSeek Harness (dsh) returned an invalid version.")?;
+        if !crate::provider::dsh::version_supported(parsed) {
+            return Err(crate::provider::dsh::outdated_error(&path, Some(&version)));
+        }
+    }
     if kind == Kind::Codex
         && !regex::Regex::new(r"^codex-cli\s+\d+\.\d+\.\d+")
             .unwrap()
@@ -230,6 +272,25 @@ mod tests {
         assert!(inspect(Kind::Codex, path.to_str())
             .unwrap_err()
             .contains("invalid version"));
+
+        std::fs::write(&path, "#!/bin/sh\nprintf '0.1.0-rc.6\\n'\n").unwrap();
+        let dsh_old = inspect(Kind::Dsh, path.to_str()).unwrap_err();
+        assert!(dsh_old.contains("0.1.0-rc.6"), "{dsh_old}");
+        assert!(dsh_old.contains("0.2.1"), "{dsh_old}");
+        assert!(
+            dsh_old.contains("npm install -g @deepseek-ai/dsh@latest"),
+            "{dsh_old}"
+        );
+        let prelaunch_err = require_dsh_acp(&path, dir.path()).unwrap_err();
+        assert!(prelaunch_err.contains("0.1.0-rc.6"), "{prelaunch_err}");
+        assert!(prelaunch_err.contains("0.2.1"), "{prelaunch_err}");
+
+        std::fs::write(&path, "#!/bin/sh\nprintf '0.2.1-rc.1\\n'\n").unwrap();
+        assert_eq!(
+            inspect(Kind::Dsh, path.to_str()).unwrap().version,
+            "0.2.1-rc.1"
+        );
+        assert!(require_dsh_acp(&path, dir.path()).is_ok());
     }
 
     #[test]

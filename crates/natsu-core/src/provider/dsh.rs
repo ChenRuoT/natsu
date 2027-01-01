@@ -13,8 +13,57 @@ use serde_json::{json, Value};
 /// `dsh` serves ACP from its `acp` profile.
 pub(super) const ARGS: [&str; 2] = ["--profile", "acp"];
 
+/// Minimum `dsh` version that ships the `acp` profile (`docs/providers.md`).
+pub(crate) const MIN_VERSION: (u32, u32, u32) = (0, 2, 1);
+
 pub(crate) const API_KEY_HELP: &str =
     "Set DEEPSEEK_API_KEY and restart Natsu, or run `dsh web` and add a key on its Models page.";
+
+pub(crate) const ACP_PROFILE_HELP: &str =
+    "DeepSeek Harness (dsh) 0.2.1 or newer is required for `--profile acp`. Upgrade with `npm install -g @deepseek-ai/dsh@latest`, install DeepSeek Harness Desktop (0.2.1+), or set a compatible dsh path in Settings.";
+
+/// Parses a `major.minor.patch` version from `dsh --version` output (including
+/// prereleases like `0.2.1-rc.1`). Rejects unrelated `dsh` tools (e.g. Debian's
+/// Distributed Shell / Dancer's shell).
+pub(crate) fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("distributed shell") || lower.contains("dancer") {
+        return None;
+    }
+    for token in text.split(|c: char| c.is_whitespace() || matches!(c, '/' | ',' | ';' | '(' | ')'))
+    {
+        let trimmed = token.trim_start_matches(['v', 'V']);
+        let core = trimmed.split(['-', '+']).next().unwrap_or("");
+        let mut parts = core.split('.');
+        let (Some(major), Some(minor), Some(patch), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            continue;
+        };
+        if let (Ok(major), Ok(minor), Ok(patch)) = (
+            major.parse::<u32>(),
+            minor.parse::<u32>(),
+            patch.parse::<u32>(),
+        ) {
+            return Some((major, minor, patch));
+        }
+    }
+    None
+}
+
+/// Whether a parsed `dsh` version meets the minimum required for `--profile acp`.
+pub(crate) fn version_supported(version: (u32, u32, u32)) -> bool {
+    version >= MIN_VERSION
+}
+
+/// Actionable error message for an outdated or incompatible `dsh` binary.
+pub(crate) fn outdated_error(path: &Path, version: Option<&str>) -> String {
+    let detected = match version.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(version) => format!("Detected dsh {version} at {}", path.display()),
+        None => format!("Detected incompatible dsh at {}", path.display()),
+    };
+    format!("{detected}. {ACP_PROFILE_HELP}")
+}
 
 /// Natsu-side key for a dsh model value: `["route","model"]` becomes
 /// `route/model`; anything else is kept verbatim.
@@ -149,9 +198,19 @@ pub(super) fn is_missing_key(detail: &str) -> bool {
     lower.contains("no api key") || detail.contains("DEEPSEEK_API_KEY")
 }
 
-/// The failure text, with the key hint when that is what went wrong.
+/// Older `dsh` (< 0.2.1) does not define the `acp` profile.
+pub(crate) fn is_missing_acp_profile(detail: &str) -> bool {
+    let lower = detail.to_lowercase();
+    lower.contains("profile \"acp\" does not exist")
+        || lower.contains("profile 'acp' does not exist")
+        || (lower.contains("unknown profile") && lower.contains("acp"))
+}
+
+/// The failure text, with actionable upgrade or key guidance when recognised.
 pub(super) fn error_text(detail: &str) -> String {
-    if is_missing_key(detail) && !detail.contains(API_KEY_HELP) {
+    if is_missing_acp_profile(detail) && !detail.contains(ACP_PROFILE_HELP) {
+        format!("{ACP_PROFILE_HELP}\n\n{detail}")
+    } else if is_missing_key(detail) && !detail.contains(API_KEY_HELP) {
         format!("{detail}\n\n{API_KEY_HELP}")
     } else {
         detail.to_owned()
@@ -422,6 +481,47 @@ mod tests {
         assert_eq!(error_text(&error), error);
         assert_eq!(error_text("rate limited"), "rate limited");
         assert!(missing_session("Session is not resumable"));
+    }
+
+    #[test]
+    fn missing_acp_profile_maps_to_upgrade_guidance_once() {
+        let raw = "Error: dsh: profile \"acp\" does not exist; create it with 'dsh plugin --profile acp add <package>'\n    at boot (index.js:323:11)";
+        assert!(is_missing_acp_profile(raw));
+        let mapped = error_text(raw);
+        assert!(mapped.starts_with(ACP_PROFILE_HELP), "{mapped}");
+        assert!(mapped.contains(raw), "{mapped}");
+        assert_eq!(error_text(&mapped), mapped, "mapping must be idempotent");
+        assert!(is_missing_acp_profile("dsh: profile 'acp' does not exist"));
+        assert!(is_missing_acp_profile("Unknown profile: acp"));
+        assert!(!is_missing_acp_profile("rate limited"));
+    }
+
+    #[test]
+    fn version_parsing_handles_prereleases_and_rejects_unrelated_dsh() {
+        assert_eq!(parse_version("0.1.0-rc.6"), Some((0, 1, 0)));
+        assert_eq!(parse_version("0.2.1-rc.1"), Some((0, 2, 1)));
+        assert_eq!(parse_version("dsh 0.2.2-rc.2\n"), Some((0, 2, 2)));
+        assert_eq!(parse_version("@deepseek-ai/dsh/v0.3.0"), Some((0, 3, 0)));
+        assert_eq!(parse_version("not a version"), None);
+        assert_eq!(
+            parse_version("Distributed Shell / Dancer's shell version 0.25.10"),
+            None
+        );
+
+        assert!(!version_supported((0, 1, 0)));
+        assert!(!version_supported((0, 2, 0)));
+        assert!(version_supported((0, 2, 1)));
+        assert!(version_supported((0, 2, 2)));
+        assert!(version_supported((1, 0, 0)));
+
+        let msg = outdated_error(Path::new("/usr/local/bin/dsh"), Some("0.1.0-rc.6"));
+        assert!(msg.contains("0.1.0-rc.6"), "{msg}");
+        assert!(msg.contains("/usr/local/bin/dsh"), "{msg}");
+        assert!(msg.contains("0.2.1"), "{msg}");
+        assert!(
+            msg.contains("npm install -g @deepseek-ai/dsh@latest"),
+            "{msg}"
+        );
     }
 
     #[test]

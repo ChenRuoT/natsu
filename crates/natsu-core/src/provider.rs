@@ -157,6 +157,27 @@ fn codex_error(error: &Value, fallback: &str) -> String {
     }
 }
 
+fn disconnect_error(kind: Kind, probe: bool, command_probe: bool, stderr: &str) -> String {
+    let detail = stderr.trim();
+    let detail = if kind == Kind::Dsh && !detail.is_empty() {
+        dsh::error_text(detail)
+    } else {
+        detail.to_owned()
+    };
+    let prefix = if probe {
+        format!("Could not start {} to list models.", kind.label())
+    } else if command_probe {
+        format!("Could not start {} to list commands.", kind.label())
+    } else {
+        "Provider exited before completing the turn.".to_owned()
+    };
+    if detail.is_empty() {
+        prefix
+    } else {
+        format!("{prefix}\n{detail}")
+    }
+}
+
 /// GUI apps may not inherit the login shell PATH. Try the same common user and
 /// system install locations as harness.rs, plus Claude's versioned native install.
 /// An explicit override wins and errors at launch rather than silently falling back.
@@ -166,10 +187,34 @@ pub fn resolve(kind: Kind) -> Option<PathBuf> {
     }
     resolve_auto(kind)
 }
+pub(crate) fn resolve_for_launch(kind: Kind) -> Result<PathBuf, String> {
+    if let Some(path) = crate::cli::configured(kind) {
+        return Ok(path);
+    }
+    resolve_auto_detailed(kind).map_err(|outdated| match outdated {
+        Some((path, version)) => dsh::outdated_error(&path, version.as_deref()),
+        None => kind.unavailable_hint(),
+    })
+}
+pub(crate) fn resolve_auto_for_inspect(kind: Kind) -> Result<PathBuf, String> {
+    resolve_auto_detailed(kind).map_err(|outdated| match outdated {
+        Some((path, version)) => dsh::outdated_error(&path, version.as_deref()),
+        None => "CLI could not be resolved".into(),
+    })
+}
+pub(crate) fn is_cached_valid_dsh(path: &Path) -> bool {
+    discovery::is_cached_valid(Kind::Dsh, path)
+}
+pub(crate) fn remember_valid_dsh(path: &Path) {
+    discovery::remember_valid(Kind::Dsh, path);
+}
 pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
+    resolve_auto_detailed(kind).ok()
+}
+fn resolve_auto_detailed(kind: Kind) -> Result<PathBuf, Option<(PathBuf, Option<String>)>> {
     let key = format!("NATSU_{}_BINARY", kind.id().to_uppercase());
     if let Some(path) = std::env::var_os(key).filter(|s| !s.is_empty()) {
-        return Some(path.into());
+        return Ok(path.into());
     }
     let mut candidates: Vec<PathBuf> = Some(std::ffi::OsString::from(
         crate::scm::shell::gui_search_path(),
@@ -251,21 +296,46 @@ pub fn resolve_auto(kind: Kind) -> Option<PathBuf> {
     // Windows); never stat or identity-check the same file twice.
     let mut seen = std::collections::HashSet::new();
     candidates.retain(|p| seen.insert(candidate_key(p)));
-    candidates.into_iter().find_map(|p| {
+    select_candidate(kind, candidates)
+}
+fn select_candidate(
+    kind: Kind,
+    candidates: Vec<PathBuf>,
+) -> Result<PathBuf, Option<(PathBuf, Option<String>)>> {
+    let mut first_outdated: Option<(PathBuf, Option<String>)> = None;
+    for p in candidates {
         #[cfg(windows)]
         if kind == Kind::Antigravity {
             let path = p.with_extension("exe");
-            return executable(&path).then_some(path);
+            if executable(&path) {
+                return Ok(path);
+            }
+            continue;
         }
         #[cfg(windows)]
         for ext in ["exe", "cmd", "bat", "com"] {
             let candidate = p.with_extension(ext);
-            if executable(&candidate) && discovery::matches(kind, &candidate) {
-                return Some(candidate);
+            if executable(&candidate) {
+                match discovery::check(kind, &candidate) {
+                    discovery::CheckOutcome::Valid => return Ok(candidate),
+                    discovery::CheckOutcome::Outdated(version) => {
+                        first_outdated.get_or_insert((candidate, version));
+                    }
+                    discovery::CheckOutcome::Invalid => {}
+                }
             }
         }
-        (executable(&p) && discovery::matches(kind, &p)).then_some(p)
-    })
+        if executable(&p) {
+            match discovery::check(kind, &p) {
+                discovery::CheckOutcome::Valid => return Ok(p),
+                discovery::CheckOutcome::Outdated(version) => {
+                    first_outdated.get_or_insert((p, version));
+                }
+                discovery::CheckOutcome::Invalid => {}
+            }
+        }
+    }
+    Err(first_outdated)
 }
 /// Windows paths compare case-insensitively and with either separator.
 fn candidate_key(path: &Path) -> std::ffi::OsString {
@@ -1573,7 +1643,7 @@ fn text_cwd(kind: Kind, cwd: PathBuf) -> Result<PathBuf, String> {
 }
 
 pub(crate) fn catalog_for(kind: Kind, account: crate::accounts::Profile) -> Result<Value, String> {
-    let binary = resolve(kind).ok_or_else(|| kind.unavailable_hint())?;
+    let binary = resolve_for_launch(kind)?;
     let cwd = if kind == Kind::Dsh {
         harness_scratch_dir()?
     } else {
@@ -1854,6 +1924,9 @@ fn run_operation(
         if request.kind == Kind::Antigravity {
             crate::cli::require_antigravity_acp(&request.binary, &request.cwd)?;
         }
+        if request.kind == Kind::Dsh {
+            crate::cli::require_dsh_acp(&request.binary, &request.cwd)?;
+        }
         if eligible {
             // A new process supersedes older warm launch configurations and
             // any cancelled process still draining for this provider binding.
@@ -2078,9 +2151,11 @@ fn run_operation(
                     if interrupted {
                         return Err("Stopped".into());
                     }
-                    return Err(format!(
-                        "Provider exited before completing the turn. {}",
-                        String::from_utf8_lossy(&tail.lock().unwrap())
+                    return Err(disconnect_error(
+                        protocol.request.kind,
+                        probe,
+                        command_probe,
+                        &String::from_utf8_lossy(&tail.lock().unwrap()),
                     ));
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -2783,15 +2858,28 @@ mod process_tests {
     #[test]
     fn cancellation_reaps_child_and_descendant_promptly() {
         for kind in Kind::ALL {
-            // Antigravity is probed with `acp --help` before it is launched.
-            let (_tmp, mut request) = fixture(concat!(
-                "#!/bin/sh\n",
-                "if [ \"$1\" = acp ] && [ \"$2\" = --help ]; then\n",
-                "  echo 'agy acp [flags]: serve the agent protocol over stdio'\n",
-                "  exit 0\n",
-                "fi\n",
-                "sleep 30 &\nprintf ready > ready\nwait\n"
-            ));
+            // Antigravity is probed with `acp --help` and DeepSeek Harness with
+            // `--version` before they are launched.
+            let script = if kind == Kind::Dsh {
+                concat!(
+                    "#!/bin/sh\n",
+                    "if [ \"$1\" = --version ]; then\n",
+                    "  echo '0.2.1'\n",
+                    "  exit 0\n",
+                    "fi\n",
+                    "sleep 30 &\nprintf ready > ready\nwait\n"
+                )
+            } else {
+                concat!(
+                    "#!/bin/sh\n",
+                    "if [ \"$1\" = acp ] && [ \"$2\" = --help ]; then\n",
+                    "  echo 'agy acp [flags]: serve the agent protocol over stdio'\n",
+                    "  exit 0\n",
+                    "fi\n",
+                    "sleep 30 &\nprintf ready > ready\nwait\n"
+                )
+            };
+            let (_tmp, mut request) = fixture(script);
             request.kind = kind;
             request.settings.access = AccessMode::ReadOnly;
             let ready = request.cwd.join("ready");
@@ -2943,5 +3031,70 @@ for line in sys.stdin:
         let (_tmp, request) = fixture("#!/bin/sh\nIFS= read -r init\nprintf '{invalid json\\n'\n");
         let error = run(request, Arc::new(AtomicBool::new(false)), |_| Ok(())).unwrap_err();
         assert!(error.starts_with("Invalid provider JSON:"), "{error}");
+    }
+
+    #[test]
+    fn disconnect_error_distinguishes_probe_stages_and_maps_dsh_errors() {
+        let raw_acp = "Error: dsh: profile \"acp\" does not exist; create it with 'dsh plugin --profile acp add <package>'\n    at boot (index.js:323:11)";
+        let probe_err = disconnect_error(Kind::Dsh, true, false, raw_acp);
+        assert!(
+            probe_err.starts_with("Could not start DeepSeek Harness to list models."),
+            "{probe_err}"
+        );
+        assert!(
+            !probe_err.contains("Provider exited before completing the turn."),
+            "{probe_err}"
+        );
+        assert!(probe_err.contains(dsh::ACP_PROFILE_HELP), "{probe_err}");
+
+        let cmd_err = disconnect_error(Kind::Codex, false, true, "boom");
+        assert!(
+            cmd_err.starts_with("Could not start Codex to list commands."),
+            "{cmd_err}"
+        );
+        assert!(
+            !cmd_err.contains("Provider exited before completing the turn."),
+            "{cmd_err}"
+        );
+
+        let turn_err = disconnect_error(Kind::Codex, false, false, "fatal crash");
+        assert!(
+            turn_err.starts_with("Provider exited before completing the turn."),
+            "{turn_err}"
+        );
+        assert!(turn_err.contains("fatal crash"), "{turn_err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dsh_candidate_selection_skips_outdated_path_and_caches_verdicts() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let old_dsh = dir.path().join("old-dsh");
+        let new_dsh = dir.path().join("desktop-dsh");
+        std::fs::write(&old_dsh, "#!/bin/sh\nprintf '0.1.0-rc.6\\n'\n").unwrap();
+        std::fs::write(&new_dsh, "#!/bin/sh\nprintf '0.2.1-rc.1\\n'\n").unwrap();
+        std::fs::set_permissions(&old_dsh, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::set_permissions(&new_dsh, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let before = discovery::identity_subprocesses();
+        let chosen = select_candidate(Kind::Dsh, vec![old_dsh.clone(), new_dsh.clone()]).unwrap();
+        assert_eq!(chosen, new_dsh);
+        let after_first = discovery::identity_subprocesses();
+        assert!(after_first >= before + 2, "probed both candidates once");
+
+        // Second lookup hits the mtime cache with zero additional subprocesses.
+        let chosen_again =
+            select_candidate(Kind::Dsh, vec![old_dsh.clone(), new_dsh.clone()]).unwrap();
+        assert_eq!(chosen_again, new_dsh);
+        assert_eq!(
+            discovery::identity_subprocesses(),
+            after_first,
+            "cached verdicts must not respawn dsh"
+        );
+
+        // When only the outdated candidate is present, diagnostic carries its path & version.
+        let err = select_candidate(Kind::Dsh, vec![old_dsh.clone()]).unwrap_err();
+        assert_eq!(err, Some((old_dsh, Some("0.1.0-rc.6".into()))));
     }
 }
