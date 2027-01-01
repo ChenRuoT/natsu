@@ -265,6 +265,7 @@ impl SettingsView {
             matches!(
                 id,
                 "sounds"
+                    | "reminder-sound"
                     | "notifications"
                     | "tab-animations"
                     | "notes"

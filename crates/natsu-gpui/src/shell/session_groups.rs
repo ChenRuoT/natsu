@@ -2544,6 +2544,9 @@ mod tests {
                 shell.store_write("set test reminder", cx, move |store| {
                     store.set_reminders(&[a], due_at)
                 });
+                shell.workspace.preferences.notifications = false;
+                let _ = crate::sound::take_played();
+                shell.poll_reminders(cx);
                 shell.poll_reminders(cx);
             })
             .unwrap();
@@ -2554,6 +2557,10 @@ mod tests {
                     locked(&shell.store).unwrap().reminders().unwrap()[0]
                         .fired_at
                         .is_some()
+                );
+                assert_eq!(
+                    crate::sound::take_played(),
+                    vec![crate::sound::Cue::Reminder]
                 );
                 shell.open(a, w, cx);
                 assert!(shell.reminders.is_empty());
