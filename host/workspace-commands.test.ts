@@ -367,10 +367,15 @@ it.skipIf(process.platform === "win32")(
 );
 
 it("deduplicates concurrent allowedRoots refreshes and bounds concurrency to 4", async () => {
-  const { commands, repo } = fixture();
+  const { home, commands, repo } = fixture();
   const repos = ["p1", "p2", "p3", "p4", "p5", "p6"].map((name) => repo(name));
+  const trees = repos.map((r, i) => {
+    const tree = join(home, "linked-" + i);
+    r.git("worktree", "add", "-b", "linked", tree);
+    return tree;
+  });
   const paths = Array.from({ length: 64 }, (_, i) =>
-    join(repos[i % repos.length].cwd, "chosen.txt"),
+    join(trees[i % trees.length], "chosen.txt"),
   );
 
   const actual = gitWorktrees.hostWorktrees;
@@ -403,13 +408,13 @@ it("deduplicates concurrent allowedRoots refreshes and bounds concurrency to 4",
   expect(maxActive).toBeLessThanOrEqual(4);
   expect(maxActive).toBeGreaterThan(1);
 
-  // Warm cache: no additional probes.
+  // A new request must refresh membership.
   const warm = (await commands.run("stat_files", { paths })) as Array<{
     path: string;
     mtimeMs: number | null;
   }>;
   expect(warm.every((entry) => typeof entry.mtimeMs === "number")).toBe(true);
-  expect(spy).toHaveBeenCalledTimes(repos.length);
+  expect(spy).toHaveBeenCalledTimes(repos.length * 2);
 
   // After invalidateRoots(): another 64-path burst still probes each project once.
   commands.invalidateRoots();
@@ -419,8 +424,8 @@ it("deduplicates concurrent allowedRoots refreshes and bounds concurrency to 4",
   expect(
     afterInvalidate.every((entry) => typeof entry.mtimeMs === "number"),
   ).toBe(true);
-  expect(spy).toHaveBeenCalledTimes(repos.length * 2);
-  for (const r of repos) expect(counts.get(r.cwd)).toBe(2);
+  expect(spy).toHaveBeenCalledTimes(repos.length * 3);
+  for (const r of repos) expect(counts.get(r.cwd)).toBe(3);
   expect(maxActive).toBeLessThanOrEqual(4);
 });
 
@@ -450,7 +455,7 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
 
   // Generation 1 starts probing project a.
   const staleCall = commands.run("stat_files", {
-    paths: [join(a.cwd, "chosen.txt")],
+    paths: [join(tree, "chosen.txt")],
   }) as Promise<Array<{ path: string; mtimeMs: number | null }>>;
   await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
 
@@ -481,13 +486,14 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
   });
   const staleResult = await staleCall;
   expect(staleResult).toHaveLength(1);
-  expect(typeof staleResult[0].mtimeMs).toBe("number");
+  expect(staleResult[0].mtimeMs).toBeNull();
 
   // A third generation 2 call must still deduplicate onto secondProbe (not re-probe or read stale cache).
+  const projectLookups = vi.spyOn(HostStore.prototype, "projects");
   const freshCall3 = commands.run("stat_files", {
     paths: [join(tree, "deleted.txt")],
   }) as Promise<Array<{ path: string; mtimeMs: number | null }>>;
-  await Promise.resolve();
+  await vi.waitFor(() => expect(projectLookups).toHaveBeenCalledTimes(2));
   expect(spy).toHaveBeenCalledTimes(2);
 
   // Generation 2 resolves with the new worktree included.
@@ -520,12 +526,12 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
   expect(typeof res2[0].mtimeMs).toBe("number");
   expect(typeof res3[0].mtimeMs).toBe("number");
 
-  // Subsequent call uses the generation 2 cached roots (including tree) with no extra probe.
+  // A later operation must not reuse a completed discovery.
   const cachedRes = (await commands.run("stat_files", {
     paths: [join(tree, "chosen.txt")],
   })) as Array<{ path: string; mtimeMs: number | null }>;
   expect(typeof cachedRes[0].mtimeMs).toBe("number");
-  expect(spy).toHaveBeenCalledTimes(2);
+  expect(spy).toHaveBeenCalledTimes(3);
 });
 
 it("falls back to project.cwd for non-Git projects and cleans up in-flight state", async () => {
@@ -557,13 +563,13 @@ it("falls back to project.cwd for non-Git projects and cleans up in-flight state
   ).toBe(true);
   expect(result[63].mtimeMs).toBeNull();
 
-  // After invalidation, another probe succeeds cleanly (no stuck in-flight entry).
+  // Direct project access requires no worktree discovery.
   commands.invalidateRoots();
   const retry = (await commands.run("stat_files", {
     paths: [join(nonGitDir, "note.txt")],
   })) as Array<{ path: string; mtimeMs: number | null }>;
   expect(typeof retry[0].mtimeMs).toBe("number");
-  expect(spy).toHaveBeenCalledTimes(2);
+  expect(spy).toHaveBeenCalledTimes(1);
 });
 
 it("uses lightweight git queries without hostGitIndex or untracked reads for diff_stats, history, staged_context, and range_context", async () => {
@@ -1035,6 +1041,12 @@ it("shares PR cache across git_pr_status and hostOpenPr, short-circuits default 
   });
   expect(probes.ghCalls).toHaveLength(1);
 
+  writeFileSync(join(cwd, "chosen.txt"), "edited");
+  git("add", "chosen.txt");
+  await commands.run("git_commit", { cwd, message: "Edit" });
+  await commands.run("git_pr_status", { cwd });
+  expect(probes.ghCalls).toHaveLength(2);
+
   // git_pr_create invalidates the shared cache immediately.
   const createdUrl = await commands.run("git_pr_create", {
     cwd,
@@ -1055,4 +1067,23 @@ it("shares PR cache across git_pr_status and hostOpenPr, short-circuits default 
     state: "open",
   });
   expect(probes.ghCalls).toHaveLength(1);
+});
+
+it("never authorizes reads or writes from a previously listed checkout", async () => {
+  const { home, commands, repo } = fixture();
+  const a = repo();
+  const tree = join(home, "linked");
+  a.git("worktree", "add", "-b", "linked", tree);
+  const path = join(tree, "chosen.txt");
+  await commands.run("read_text_file", { path });
+  rmSync(tree, { recursive: true });
+  mkdirSync(tree);
+  writeFileSync(path, "private");
+  await expect(commands.run("read_text_file", { path })).rejects.toThrow(
+    "outside",
+  );
+  await expect(
+    commands.run("write_text_file", { path, content: "changed" }),
+  ).rejects.toThrow("outside");
+  expect(readFileSync(path, "utf8")).toBe("private");
 });

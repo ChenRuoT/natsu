@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { hostWorktrees, resolveHostWorktreeAsync } from "./git-worktrees";
+import { resolveHostWorktreeAsync, worktreePickerItems } from "./git-worktrees";
 import { hostOpenPr, invalidateHostPrCache } from "./pr-status";
 import {
   buildUnifiedFile,
@@ -232,15 +232,7 @@ export async function readProject(
   params: Record<string, unknown>,
 ): Promise<unknown> {
   if (method === "project.worktrees") {
-    const { worktrees } = await hostWorktrees(cwd);
-    return {
-      worktrees: worktrees
-        .filter((tree) => !tree.isMain && !tree.missing)
-        .map((tree) => ({
-          path: tree.path,
-          name: tree.branch ?? basename(tree.path),
-        })),
-    };
+    return { worktrees: await worktreePickerItems(cwd) };
   }
   const root = await resolveHostWorktreeAsync(cwd, params.worktreePath);
   switch (method) {

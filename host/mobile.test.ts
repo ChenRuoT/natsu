@@ -442,6 +442,7 @@ describe("what a directly paired phone reads", () => {
     const { mobile, engine, store, project, session, turns, directory } =
       await setup();
     const { peer } = await pair(mobile);
+    mkdirSync(join(directory, "other-project"));
     const otherProject = store.addProject(
       join(directory, "other-project"),
       "Other",
@@ -1561,7 +1562,7 @@ describe("a project's pages from a directly paired phone", () => {
     fileDiffSpy.mockRestore();
   });
 
-  it("caches PR & worktree lookups on project.git, backs off on gh errors, and invalidates on sync/pr actions", async () => {
+  it("caches PR status and rechecks worktree ownership on project.git, backs off on gh errors, and invalidates on sync/pr actions", async () => {
     const { send, directory, git } = await repository();
     const remote = realpathSync.native(
       mkdtempSync(join(tmpdir(), "natsu-mobile-pr-remote-")),
@@ -1632,7 +1633,7 @@ describe("a project's pages from a directly paired phone", () => {
     });
     expect(execProbes.ghCalls).toHaveLength(1);
 
-    // Warm poll on linked worktree: 0 gh calls, 0 git worktree list calls, <= 4 git calls, 0 untracked reads.
+    // A warm PR lookup still checks ownership. Count status queries separately.
     execProbes.gitCalls = [];
     execProbes.ghCalls = [];
     execProbes.readFiles = [];
@@ -1647,8 +1648,15 @@ describe("a project's pages from a directly paired phone", () => {
       execProbes.gitCalls.filter(
         (args) => args[0] === "worktree" && args[1] === "list",
       ),
-    ).toHaveLength(0);
-    expect(execProbes.gitCalls.length).toBeLessThanOrEqual(4);
+    ).toHaveLength(1);
+    expect(
+      execProbes.gitCalls.filter((args) => args.includes("--git-common-dir")),
+    ).toHaveLength(1);
+    expect(
+      execProbes.gitCalls.filter(
+        (args) => args[0] !== "worktree" && !args.includes("--git-common-dir"),
+      ).length,
+    ).toBeLessThanOrEqual(4);
     expect(
       execProbes.readFiles.filter((file) => file.endsWith("wt-untracked.ts")),
     ).toHaveLength(0);

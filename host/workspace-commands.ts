@@ -111,7 +111,6 @@ export type WorkspaceCommand = (typeof WORKSPACE_COMMANDS)[number];
 const MAX_TEXT_FILE = 1024 * 1024;
 const MAX_PREVIEW_FILE = 10 * 1024 * 1024;
 const MAX_STAT_FILES = 64;
-const ROOTS_TTL_MS = 5_000;
 const MAX_ROOT_REFRESH_CONCURRENCY = 4;
 const MAX_GIT_LOCATE_CONCURRENCY = 8;
 const MAX_FS_CONCURRENCY = 8;
@@ -178,7 +177,6 @@ function chunkGitPathspecs(paths: readonly string[]): string[][] {
 type Located = { root: string; relative: string };
 
 export class WorkspaceCommands {
-  private roots = new Map<string, { at: number; roots: string[] }>();
   private rootsInFlight = new Map<
     string,
     { generation: number; promise: Promise<string[]> }
@@ -189,7 +187,6 @@ export class WorkspaceCommands {
 
   invalidateRoots(): void {
     this.rootsGeneration++;
-    this.roots.clear();
     this.rootsInFlight.clear();
   }
 
@@ -348,50 +345,40 @@ export class WorkspaceCommands {
     }
   }
 
-  /** The project folders and worktrees files may be read and written in. */
-  private async allowedRoots(): Promise<string[]> {
+  /** Share concurrent discovery only. Completed lists never authorize another request. */
+  private async linkedRoots() {
     const generation = this.rootsGeneration;
     const projects = this.store.projects();
     const groups = await Promise.all(
       projects.map((project) => {
-        const cached = this.roots.get(project.cwd);
-        if (cached && Date.now() - cached.at < ROOTS_TTL_MS) {
-          return cached.roots;
-        }
         const inFlight = this.rootsInFlight.get(project.cwd);
         if (inFlight && inFlight.generation === generation) {
           return inFlight.promise;
         }
         const promise = this.runRootRefresh(() =>
           hostWorktrees(project.cwd)
-            .then((listed) => [
-              project.cwd,
-              ...listed.worktrees
+            .then((listed) =>
+              listed.worktrees
                 .filter((tree) => !tree.missing && tree.path !== project.cwd)
                 .map((tree) => tree.path),
-            ])
-            .catch(() => [project.cwd]),
-        )
-          .then((roots) => {
-            if (generation === this.rootsGeneration)
-              this.roots.set(project.cwd, { at: Date.now(), roots });
-            return roots;
-          })
-          .finally(() => {
-            if (this.rootsInFlight.get(project.cwd)?.promise === promise)
-              this.rootsInFlight.delete(project.cwd);
-          });
+            )
+            .catch(() => []),
+        ).finally(() => {
+          if (this.rootsInFlight.get(project.cwd)?.promise === promise)
+            this.rootsInFlight.delete(project.cwd);
+        });
         this.rootsInFlight.set(project.cwd, { generation, promise });
         return promise;
       }),
     );
-    const out: string[] = [];
-    for (const roots of groups) out.push(...roots);
-    return out;
+    if (generation !== this.rootsGeneration) return [];
+    return groups.flatMap((roots, i) =>
+      roots.map((root) => ({ root, project: projects[i] })),
+    );
   }
 
   /** Finds the project root that contains `input`, which may not exist yet. */
-  private async locate(input: unknown): Promise<Located> {
+  private async locate(input: unknown) {
     if (
       typeof input !== "string" ||
       !isAbsolute(input) ||
@@ -414,10 +401,25 @@ export class WorkspaceCommands {
       missing = missing ? `${basename(actual)}/${missing}` : basename(actual);
       actual = parent;
     }
-    for (const root of await this.allowedRoots()) {
+    const relativeTo = (root: string) => {
       const rel = relative(root, actual);
-      if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)))
-        return { root, relative: rel };
+      return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))
+        ? rel
+        : null;
+    };
+    // Explicit project directories need no Git discovery, including non-Git projects.
+    for (const project of this.store.projects()) {
+      const rel = relativeTo(project.cwd);
+      if (
+        rel !== null &&
+        (await realpath(project.cwd).catch(() => null)) === project.cwd
+      )
+        return { root: project.cwd, relative: rel, project };
+    }
+    for (const { root, project } of await this.linkedRoots()) {
+      const rel = relativeTo(root);
+      if (rel !== null && (await realpath(root).catch(() => null)) === root)
+        return { root, relative: rel, project };
     }
     throw new Error("Path is outside this machine’s projects");
   }
@@ -741,36 +743,41 @@ export class WorkspaceCommands {
       message.length > 100_000
     )
       throw new Error("Enter a commit message");
-    if (paths != null) {
-      if (amend === true)
-        throw new Error("Selected-file commits cannot amend HEAD");
-      const root = await this.gitRoot(cwd);
-      const { selected, existing } = await this.gitSelectedPaths(root, paths);
-      if (existing.length)
+    const root = await this.gitRoot(cwd);
+    try {
+      if (paths != null) {
+        if (amend === true)
+          throw new Error("Selected-file commits cannot amend HEAD");
+
+        const { selected, existing } = await this.gitSelectedPaths(root, paths);
+        if (existing.length)
+          await this.gitCommand(root, [
+            "--literal-pathspecs",
+            "add",
+            "-A",
+            "--",
+            ...existing,
+          ]);
         await this.gitCommand(root, [
           "--literal-pathspecs",
-          "add",
-          "-A",
+          "commit",
+          "--only",
+          "--cleanup=strip",
+          "-m",
+          message,
           "--",
-          ...existing,
+          ...selected,
         ]);
-      await this.gitCommand(root, [
-        "--literal-pathspecs",
-        "commit",
-        "--only",
-        "--cleanup=strip",
-        "-m",
-        message,
-        "--",
-        ...selected,
-      ]);
-    } else {
-      await this.gitCommand(cwd, [
-        "commit",
-        ...(amend === true ? ["--amend"] : []),
-        "-m",
-        message,
-      ]);
+      } else {
+        await this.gitCommand(root, [
+          "commit",
+          ...(amend === true ? ["--amend"] : []),
+          "-m",
+          message,
+        ]);
+      }
+    } finally {
+      invalidateHostPrCache(root);
     }
   }
 
@@ -1452,15 +1459,7 @@ export class WorkspaceCommands {
     cwd: string,
     action: () => Promise<T>,
   ): Promise<T> {
-    const { root } = await this.locate(cwd);
-    const project = this.store
-      .projects()
-      .find(
-        (candidate) =>
-          candidate.cwd === root ||
-          this.roots.get(candidate.cwd)?.roots.includes(root),
-      );
-    if (!project) throw new Error("Project is unavailable");
+    const { project } = await this.locate(cwd);
     return this.withIdleProject(project.id, action);
   }
 

@@ -291,7 +291,7 @@ describe("PrStatusCache", () => {
   });
 
   it("caches 'no pull requests found' as null without triggering global backoff for other repos", async () => {
-    let clock = 1_000;
+    const clock = 1_000;
     const probe = vi
       .fn<() => Promise<HostPrStatus | null>>()
       .mockRejectedValueOnce({
@@ -338,7 +338,7 @@ describe("PrStatusCache", () => {
   });
 
   it("drops stale in-flight results if invalidated mid-flight and enforces maxEntries", async () => {
-    let clock = 1_000;
+    const clock = 1_000;
     let resolveFirst!: (value: HostPrStatus | null) => void;
     const probe = vi
       .fn<() => Promise<HostPrStatus | null>>()

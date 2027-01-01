@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,9 @@ afterEach(async () => {
 });
 
 async function setup(harness: "codex" | "claude" = "codex") {
-  const directory = mkdtempSync(join(tmpdir(), "natsu-engine-test-"));
+  const directory = mkdtempSync(
+    join(realpathSync.native(tmpdir()), "natsu-engine-test-"),
+  );
   const store = new HostStore(join(directory, "host.db"));
   const project = store.addProject(directory, "Test");
   const turns: Array<{ input: SendTurnInput; finish: () => void }> = [];
@@ -471,6 +473,7 @@ describe("headless session ownership", () => {
 
   it("stores waiting state with approval precedence and backfills legacy summaries without evicting the LRU cache", async () => {
     const { store, engine, project, id } = await setup();
+    mkdirSync(join(project.cwd, "other"));
     const otherProject = store.addProject(join(project.cwd, "other"), "Other");
     const secondId = (
       await engine.command({
@@ -1526,7 +1529,9 @@ describe("headless session ownership", () => {
   });
 
   it("acquires keep-awake while a turn runs, releases on settle, and disposes on close", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "natsu-engine-keepawake-"));
+    const directory = mkdtempSync(
+      join(realpathSync.native(tmpdir()), "natsu-engine-keepawake-"),
+    );
     const store = new HostStore(join(directory, "host.db"));
     const project = store.addProject(directory, "Test");
     const turns: Array<{ finish: () => void }> = [];
