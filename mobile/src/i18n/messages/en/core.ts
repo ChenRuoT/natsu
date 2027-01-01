@@ -1,4 +1,16 @@
 export const core = {
   "settings.language.heading": "Language",
   "settings.language.system": "System",
+  "common.loading": "Loading",
+  "common.loadingModels": "Loading models",
+  "common.loadingProviders": "Loading providers",
+  "common.loadingProfile": "Loading Mono profile",
+  "common.loadingDocuments": "Loading documents",
+  "common.loadingFile": "Loading file",
+  "common.loadingDiff": "Loading diff",
+  "common.loadingWorkspace": "Loading workspace",
+  "common.connecting": "Connecting",
+  "common.loadingMoreSessions": "Loading more sessions",
+  "common.loadingEarlierMessages": "Loading earlier messages",
+  "common.loadingConversation": "Loading conversation",
 } as const;
