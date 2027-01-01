@@ -455,6 +455,9 @@ impl Shell {
                         MenuAction::new("copy-natsu-session-id", tr("Natsu session ID")),
                     ])
                     .into(),
+                MenuAction::new("fork", tr("Fork session"))
+                    .disabled(summary.cwd.starts_with("remote://") || !summary.has_messages)
+                    .into(),
                 MenuAction::new(
                     "link-work-item",
                     if summary.work_item.is_some() {
@@ -569,6 +572,7 @@ impl Shell {
                 self.store_write("pin the session", cx, move |s| s.set_pinned(&ids, pinned));
                 self.invalidate_chrome(cx);
             }
+            "fork" => self.fork_session_from_sidebar(id, window, cx),
             "rename" => self.start_rename(RenameTarget::Session(id), window, cx),
             "link-work-item" => self.open_link_dialog(id, window, cx),
             "reminder:cancel" => {

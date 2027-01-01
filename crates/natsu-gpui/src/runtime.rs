@@ -182,6 +182,31 @@ fn run_turn_using(
     );
 }
 
+// Covers all windows sharing this store, including an unopened sidebar parent.
+static FORK_LOCKS: std::sync::LazyLock<Mutex<std::collections::HashSet<(usize, i64)>>> =
+    std::sync::LazyLock::new(Default::default);
+pub(crate) struct ForkLock((usize, i64));
+impl ForkLock {
+    pub(crate) fn acquire(db: &Database, id: i64) -> Result<Self, String> {
+        let key = (Arc::as_ptr(db) as usize, id);
+        if !FORK_LOCKS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key)
+        {
+            return Err("Session is already running or forking".into());
+        }
+        Ok(Self(key))
+    }
+}
+impl Drop for ForkLock {
+    fn drop(&mut self) {
+        FORK_LOCKS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+    }
+}
 fn run_turn_using_with_stop_reason(
     input: TurnInput,
     controls: std::sync::mpsc::Receiver<Control>,
@@ -255,7 +280,17 @@ fn run_turn_using_with_stop_reason(
     let mut activity = ownership::Activity::default();
     let mut resolve = Some(resolve_binary);
     let mut checked_binary = None;
+    let reservation = ForkLock::acquire(&store, summary.id);
     let result = (|| {
+        reservation.as_ref().map_err(Clone::clone)?;
+        if settings.fork_origin.is_some()
+            && provider_id.is_none()
+            && settings.pending_provider_switch.is_none()
+        {
+            return Err(
+                "Native fork binding is missing. Cannot continue from copied history.".into(),
+            );
+        }
         if let Some(reason) = locked(&store)?.edit_recovery_reason(summary.id)? {
             return Err(reason);
         }
@@ -1577,6 +1612,17 @@ mod edited_paths_tests {
     use natsu_core::tool::{ToolCall, ToolState};
     use serde_json::json;
 
+    #[test]
+    fn fork_reservation_releases_and_is_scoped_to_parent() {
+        let db = Arc::new(Mutex::new(
+            Store::open(std::path::Path::new(":memory:")).unwrap(),
+        ));
+        let guard = ForkLock::acquire(&db, 1).unwrap();
+        assert!(ForkLock::acquire(&db, 1).is_err());
+        assert!(ForkLock::acquire(&db, 2).is_ok());
+        drop(guard);
+        assert!(ForkLock::acquire(&db, 1).is_ok());
+    }
     #[test]
     fn successful_edits_keep_real_paths_across_the_whole_session() {
         let row = |name: &str, state, input: serde_json::Value| {

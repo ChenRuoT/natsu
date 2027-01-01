@@ -1185,6 +1185,10 @@ impl TranscriptView {
             self.source[..range.end].to_vec(),
         )
     }
+    pub(crate) fn fork_tail_excluded(&self, turn: usize) -> usize {
+        let range = self.response_range(turn);
+        self.source.len().saturating_sub(range.end)
+    }
     pub(crate) fn note_result(
         &mut self,
         turn: usize,
@@ -2431,7 +2435,7 @@ impl TranscriptView {
         // Reserve the full icon strip before the sibling clock is laid out.
         // Intrinsic flex measurement otherwise reports only its widest button.
         let strip_width = if has_output { 44. } else { 14. }
-            + if self.side_question { 0. } else { 52. }
+            + if self.side_question { 0. } else { 78. }
             + if metrics.is_some() { 29. } else { 0. };
         let mut actions = div()
             .flex()
@@ -2528,6 +2532,27 @@ impl TranscriptView {
             );
         } else {
             actions = actions.child(icon("check", 14.).text_color(content(0.4)));
+        }
+        if !self.side_question {
+            let anchor = self
+                .action_anchors
+                .entry((turn, "fork"))
+                .or_default()
+                .clone();
+            actions = actions.child(
+                response_actions::button(
+                    turn,
+                    "response-fork",
+                    tr("Fork from here"),
+                    "git-branch",
+                    false,
+                )
+                .child(anchor.probe())
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    this.action_hover(turn, "fork", *hovered, cx)
+                }))
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(ResponseRequest::Fork { turn }))),
+            );
         }
         for (action, label, glyph, kind) in [
             (
@@ -2649,6 +2674,7 @@ impl TranscriptView {
                     .into(),
                     None,
                 ),
+                "fork" => (tr("Fork from here").into(), None),
                 "handoff" => (tr("Handoff").into(), None),
                 "opinion" => (tr("Second opinion").into(), None),
                 _ => {
