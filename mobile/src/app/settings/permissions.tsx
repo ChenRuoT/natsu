@@ -3,14 +3,14 @@ import { useLocalSearchParams } from "expo-router";
 import { Fragment } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import { ACCESS_MODES } from "@/features/models/access";
 import type { RuntimeMode } from "@/features/models/types";
 import { useDefaultModels } from "@/features/settings/defaultModel";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { SettingsPage } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
-import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
@@ -23,8 +23,8 @@ export default function PermissionsScreen() {
   const styles = useStyles();
   const t = useT();
   const { projectId } = useLocalSearchParams<{ projectId?: string }>();
-  const { projects } = useWorkspace();
-  const { connected, pairing } = useConnection();
+  const { projects } = useWorkspaceProjects();
+  const { connected, pairing } = useConnectionState();
   const project = connected && projectId ? projectForRoute(projects, projectId) : undefined;
   const { defaults, setRuntimeMode } = useDefaultModels();
   const chosen = defaults.runtimeMode;

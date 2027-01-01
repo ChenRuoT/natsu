@@ -11,7 +11,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
   ConnectionProvider,
-  useConnection,
+  useConnectionState,
 } from "@/features/connection/ConnectionProvider";
 import { WorkspaceGate } from "@/features/connection/WorkspaceGate";
 
@@ -168,7 +168,7 @@ export default function RootLayout() {
 }
 
 function LinkedWorkspace() {
-  const desktop = useConnection().pairing?.desktop;
+  const desktop = useConnectionState().pairing?.desktop;
   const { screens } = useNavigationLook();
   // Monos only: no drawer, and the frame stands aside for the list and for
   // each chat's own frame.

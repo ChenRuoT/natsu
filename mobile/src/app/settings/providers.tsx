@@ -8,15 +8,15 @@ import {
   View,
 } from "react-native";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import { useModelCatalog } from "@/features/models/useModelCatalog";
 import { ProviderLogo } from "@/features/sessions/ProviderLogo";
 import { useDefaultModels } from "@/features/settings/defaultModel";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
 import type { Harness } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
-import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
@@ -31,8 +31,8 @@ export default function ProvidersScreen() {
   const styles = useStyles();
   const t = useT();
   const { projectId } = useLocalSearchParams<{ projectId?: string }>();
-  const { projects } = useWorkspace();
-  const { connected, pairing } = useConnection();
+  const { projects } = useWorkspaceProjects();
+  const { connected, pairing } = useConnectionState();
   // A model catalog needs a project. Its defaults are not global.
   const routed = projectForRoute(projects, projectId);
   const project = projectId ? routed : projects[0];

@@ -17,7 +17,7 @@ import { ProviderLogo } from "@/features/sessions/ProviderLogo";
 import { SettingsPage } from "@/features/settings/SettingsUI";
 import { useDefaultModel } from "@/features/settings/defaultModel";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon, type IconName } from "@/ui/Icon";
 import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
@@ -68,7 +68,7 @@ function useModelPicker(
   projectId: string | undefined,
   sessionId: string | undefined,
 ) {
-  const { projects } = useWorkspace();
+  const { projects } = useWorkspaceProjects();
   const t = useT();
   const project = projectForRoute(projects, projectId);
   // A Mono's conversation needs no project: the desktop answers for it alone.

@@ -18,17 +18,30 @@ vi.mock("expo-sqlite/kv-store", () => ({ default: { getItemSync: () => null, set
 vi.mock("expo-router", () => ({ useLocalSearchParams: () => ({ projectId: device.projectId }) }));
 vi.mock("@/features/sessions/ProviderLogo", () => ({ ProviderLogo: () => null }));
 vi.mock("@/features/models/useModelCatalog", () => ({ useModelCatalog: device.catalog }));
-vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({ pairing: device.pairing, connected: device.connected, isCurrent: (p: unknown) => p === device.pairing }),
-}));
-vi.mock("@/features/workspace/WorkspaceProvider", () => ({
-  useWorkspace: () => ({ projects: [
+vi.mock("@/features/connection/ConnectionProvider", () => {
+  const connection = () => ({
+    pairing: device.pairing,
+    connected: device.connected,
+    isCurrent: (p: unknown) => p === device.pairing,
+  });
+  return {
+    useConnection: connection,
+    useConnectionState: connection,
+    useConnectionActions: connection,
+  };
+});
+vi.mock("@/features/workspace/WorkspaceProvider", () => {
+  const workspace = () => ({ projects: [
     { id: "a", path: "/a", name: "First", defaultRuntimeMode: "full-access", defaultModelName: "First-model" },
     { id: "b", path: "/b", name: "Other", defaultRuntimeMode: "supervised", defaultModelName: "Other-model" },
     { id: "c", path: "/c", name: "Legacy" },
     { id: "d", path: "/d", name: "Future", defaultRuntimeMode: "new-mode" },
-  ] }),
-}));
+  ] });
+  return {
+    useWorkspace: workspace,
+    useWorkspaceProjects: workspace,
+  };
+});
 vi.mock("@/ui/SectionHeading", () => ({ SectionHeading: ({ children }: Children) => <h1>{children}</h1> }));
 vi.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => 56 }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));

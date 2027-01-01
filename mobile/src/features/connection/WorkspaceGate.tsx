@@ -3,13 +3,13 @@ import { View } from "react-native";
 import { useT } from "@/i18n/i18n";
 import { LoadingIndicator } from "@/ui/StatusAnnouncement";
 import { useColors } from "@/ui/theme";
-import { useConnection } from "./ConnectionProvider";
+import { useConnectionState } from "./ConnectionProvider";
 import { ConnectScreen } from "./ConnectScreen";
 import { WorkspacePicker } from "./WorkspacePicker";
 export function WorkspaceGate({ children }: { children: ReactNode }) {
   const colors = useColors();
   const t = useT();
-  const connection = useConnection();
+  const connection = useConnectionState();
   if (connection.restoring)
     return (
       <View

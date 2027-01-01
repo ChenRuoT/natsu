@@ -20,7 +20,9 @@ import { ComposerDraftContext, ComposerDrafts } from "@/features/sessions/compos
 import { MAX_CONVERSATIONS, TAIL, turnCache } from "./turnCache";
 import { conversationHint, watchRecovery, type RepairResult, type SyncState } from "./watchRecovery";
 import {
-  useConnection,
+  useCatalog,
+  useConnectionActions,
+  useConnectionState,
   type Conversation,
 } from "@/features/connection/ConnectionProvider";
 import { LinkError, replyLost } from "@/features/connection/linkErrors";
@@ -31,7 +33,7 @@ import {
   resolveChoices,
   settleReceipt,
 } from "@/features/connection/receipts";
-import { selectedWorkspace } from "@/features/connection/selection";
+import { includesSession, MONOS_ENABLED } from "@/features/connection/selection";
 import type { ModelCatalog, ModelChoice } from "@/features/models/types";
 import { toWire, type Attachment } from "@/features/sessions/attachments";
 import { t as tNow } from "@/i18n/i18n";
@@ -61,10 +63,20 @@ type MonoField = "name" | "mascot" | "color" | "projectIds" | "subsessions";
 type MonoEdits = Record<string, Partial<Record<MonoField, { value: unknown; from: unknown }>>>;
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-type Workspace = {
+type WorkspaceProjects = {
   projects: Project[];
+  /** Every project on the desktop, chosen for this phone or not, as a Mono can work in any. */
+  allProjects: Project[];
+};
+type WorkspaceMonos = {
   monos: Mono[];
+};
+type WorkspaceSessions = {
   sessions: SessionSummary[];
+  /** A session as the phone last changed it, or null once deleted here. */
+  edited: (session: SessionSummary) => SessionSummary | null;
+};
+type WorkspaceActions = {
   watch: (id: string) => () => void;
   clearMono: (method: "mono.reset" | "mono.delete", monoId: string) => Promise<void>;
   startSession: (
@@ -107,8 +119,6 @@ type Workspace = {
   configureSession: (conversationId: string, choice: Partial<ModelChoice>) => Promise<void>;
   /** Renames a session as the desktop sidebar does; the new title shows at once. */
   renameSession: (session: SessionSummary, title: string) => Promise<void>;
-  /** Every project on the desktop, chosen for this phone or not, as a Mono can work in any. */
-  allProjects: Project[];
   /**
    * Changes a Mono's look or projects. Shown at once, as the desktop's catalog
    * will have it; undone if the desktop refuses.
@@ -119,10 +129,9 @@ type Workspace = {
   deleteSession: (conversationId: string) => Promise<void>;
   /** Archives a session on the desktop; like a delete, it leaves every list at once. */
   archiveSession: (conversationId: string) => Promise<void>;
-  /** A session as the phone last changed it, or null once deleted here. */
-  edited: (session: SessionSummary) => SessionSummary | null;
   nativeTranscriptStatus: (id: string, status: NativeTranscriptStatus) => void;
 };
+type Workspace = WorkspaceProjects & WorkspaceMonos & WorkspaceSessions & WorkspaceActions;
 /** The open conversations' turns as they stream in; changes with every frame. */
 type Live = {
   retainWindow: (id: string) => (() => void) | undefined;
@@ -178,18 +187,41 @@ export type NativeTranscriptStatus = {
   questionGeneration?: number;
 };
 const NO_APPROVALS: ApprovalPrompt[] = [];
-const WorkspaceContext = createContext<Workspace | null>(null);
+const WorkspaceActionsContext = createContext<WorkspaceActions | null>(null);
+const WorkspaceProjectsContext = createContext<WorkspaceProjects | null>(null);
+const WorkspaceMonosContext = createContext<WorkspaceMonos | null>(null);
+const WorkspaceSessionsContext = createContext<WorkspaceSessions | null>(null);
 const LiveContext = createContext<Live | null>(null);
 const StatusContext = createContext<Status | null>(null);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [drafts] = useState(() => new ComposerDrafts());
   useLayoutEffect(() => () => drafts.dispose(), [drafts]);
-  const connection = useConnection();
-  const current = useRef(connection);
+  const connectionState = useConnectionState();
+  const connectionActions = useConnectionActions();
+  const catalog = useCatalog();
+  const current = useRef({
+    pairing: connectionState.pairing,
+    connected: connectionState.connected,
+    catalog,
+    command: connectionActions.command,
+    isCurrent: connectionActions.isCurrent,
+  });
   useLayoutEffect(() => {
-    current.current = connection;
-  }, [connection]);
+    current.current = {
+      pairing: connectionState.pairing,
+      connected: connectionState.connected,
+      catalog,
+      command: connectionActions.command,
+      isCurrent: connectionActions.isCurrent,
+    };
+  }, [
+    connectionState.pairing,
+    connectionState.connected,
+    catalog,
+    connectionActions.command,
+    connectionActions.isCurrent,
+  ]);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
   const [turns, setTurns] = useState<Record<string, Turn[]>>({});
   const turnsRef = useRef(turns);
@@ -304,7 +336,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     watchingRef.current = watching;
   }, [watching]);
-  const desktop = connection.pairing?.desktop.fingerprint;
+  const desktop = connectionState.pairing?.desktop.fingerprint;
   const cache = useMemo(() => desktop ? turnCache(desktop) : null, [desktop]);
   // Invalidate pending work synchronously, before the next effect runs.
   const versions = useRef(new Map<string, number>());
@@ -628,21 +660,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     };
   }, [watching, foreground, cache, generation, read, reconcileHistory, showApprovals, showQuestion, showRun, showUsageLimit]);
   useEffect(() => {
-    recovery.current?.catalog(conversationHint(connection.catalog, watching));
-  }, [connection.catalog, watching]);
-  const offline = !!connection.error && !connection.connected;
+    recovery.current?.catalog(conversationHint(catalog, watching));
+  }, [catalog, watching]);
+  const offline = !!connectionState.error && !connectionState.connected;
   const wasOffline = useRef(offline);
   useEffect(() => {
-    if (wasOffline.current && connection.connected) recovery.current?.retry();
+    if (wasOffline.current && connectionState.connected) recovery.current?.retry();
     wasOffline.current = offline;
-  }, [offline, connection.connected]);
+  }, [offline, connectionState.connected]);
   // The native transcript keeps its own watch, and passes on only the fields
   // its build knows, which approvals are not. While the catalog says the open
   // conversation waits on the user, a second, small watch brings them.
   const waiting = !!watching && (
     watching.startsWith("mono:")
-      ? connection.catalog.monos.some((mono) => monoConversationId(mono.id) === watching && mono.status === "needs-you")
-      : connection.catalog.sessions.some((session) => session.id === watching && session.waiting === "approval")
+      ? catalog.monos.some((mono) => monoConversationId(mono.id) === watching && mono.status === "needs-you")
+      : catalog.sessions.some((session) => session.id === watching && session.waiting === "approval")
   );
   useEffect(() => {
     if (!watching || !desktop || !hasNativeTranscript || !waiting) return;
@@ -700,7 +732,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       mounted.current = false;
     };
   }, []);
-  const { command, refresh } = connection;
+  const { command, refresh } = connectionActions;
   const mutate = useCallback(<T,>(method: string, params: Record<string, unknown>, settle = true, prompt?: string): Promise<T> => {
     const pairing = current.current.pairing;
     const delivery = method === "conversation.send" || method === "session.start";
@@ -973,7 +1005,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const renameSession = useCallback(
     async (session: SessionSummary, title: string) => {
       await mutate("session.rename", { conversationId: session.id, title });
-      setRenamed((previous) => ({ ...previous, [session.id]: { title, from: session.title } }));
+      const listed = current.current.catalog.sessions.find((row) => row.id === session.id);
+      setRenamed((previous) => {
+        // Two quick renames can precede the next poll. Keep the original
+        // baseline until the desktop reports the intermediate title.
+        const prior = previous[session.id];
+        const from = prior?.title === session.title && (!listed || listed.title === prior.from)
+          ? prior.from : session.title;
+        return { ...previous, [session.id]: { title, from } };
+      });
       void refresh();
     },
     [mutate, refresh],
@@ -991,10 +1031,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           ...(change.addProject && !mono.projectIds.includes(change.addProject) ? [change.addProject] : []),
         ];
       const fields = Object.keys(next) as MonoField[];
+      const listed = current.current.catalog.monos.find((row) => row.id === mono.id);
       setMonoEdits((previous) => {
         const edits = { ...previous[mono.id] };
-        for (const field of fields)
-          edits[field] = { value: next[field], from: edits[field]?.from ?? mono[field] };
+        for (const field of fields) {
+          const prior = edits[field];
+          const from = prior && listed && sameValue(listed[field], prior.from)
+            ? prior.from : mono[field];
+          edits[field] = { value: next[field], from };
+        }
         return { ...previous, [mono.id]: edits };
       });
       try {
@@ -1054,19 +1099,57 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }),
     [command],
   );
-  const { catalog, selection } = connection;
+  const { selection } = connectionState;
+  const selectedProjectIds = useMemo(
+    () => new Set(selection?.projectIds ?? []),
+    [selection?.projectIds],
+  );
+  const selectedMonoIds = useMemo(
+    () => new Set(MONOS_ENABLED ? (selection?.monoIds ?? []) : []),
+    [selection?.monoIds],
+  );
+  const projects = useMemo(
+    () => catalog.projects.filter((project) => selectedProjectIds.has(project.id)),
+    [catalog.projects, selectedProjectIds],
+  );
+  const projectsSlice = useMemo<WorkspaceProjects>(
+    () => ({ projects, allProjects: catalog.projects }),
+    [projects, catalog.projects],
+  );
+  const monos = useMemo(
+    () =>
+      catalog.monos
+        .filter((mono) => selectedMonoIds.has(mono.id))
+        .map((mono) => {
+          const edits = monoEdits[mono.id];
+          if (!edits) return mono;
+          const shown = { ...mono };
+          for (const [field, edit] of Object.entries(edits) as [MonoField, { value: unknown; from: unknown }][])
+            if (sameValue(mono[field], edit.from)) Object.assign(shown, { [field]: edit.value });
+          return shown;
+        }),
+    [catalog.monos, selectedMonoIds, monoEdits],
+  );
+  const monosSlice = useMemo<WorkspaceMonos>(() => ({ monos }), [monos]);
+  const selectedSessions = useMemo(
+    () =>
+      catalog.sessions.filter(
+        (session) => includesSession(selectedProjectIds, selectedMonoIds, session),
+      ),
+    [catalog.sessions, selectedProjectIds, selectedMonoIds],
+  );
   // The sessions the workspace already lists, read as a session is opened.
   const listedRef = useRef<ReadonlySet<string>>(new Set());
   useLayoutEffect(() => {
-    listedRef.current = new Set(selectedWorkspace(catalog, selection).sessions.map((session) => session.id));
-  }, [catalog, selection]);
+    listedRef.current = new Set(selectedSessions.map((session) => session.id));
+  }, [selectedSessions]);
   // Only a session the workspace doesn't list yet (one paged in) changes it:
   // opening a listed one must not re-render every screen as it is pushed.
   const rememberSession = useCallback((session: SessionSummary) => {
     if (listedRef.current.has(session.id)) return;
     setRemembered((previous) => {
       const known = previous[session.id];
-      return known && known.unreadReplyId === session.unreadReplyId ? previous : { ...previous, [session.id]: session };
+      return known && sameValue(known, session) ? previous : { ...previous, [session.id]: session };
     });
   }, []);
   const nativeTranscriptStatus = useCallback((id: string, status: NativeTranscriptStatus) => {
@@ -1091,29 +1174,29 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       });
     }
   }, [showQuestion, showUsageLimit]);
-  const workspace = useMemo<Workspace>(() => {
-    const selected = selectedWorkspace(catalog, selection);
-    const known = new Set(selected.sessions.map((session) => session.id));
-    const edited = (session: SessionSummary) => {
+  const edited = useCallback(
+    (session: SessionSummary) => {
       if (deleted.has(session.id)) return null;
       const rename = renamed[session.id];
       return rename && rename.from === session.title ? { ...session, title: rename.title } : session;
-    };
-    return {
-      projects: selected.projects,
-      allProjects: catalog.projects,
-      monos: selected.monos.map((mono) => {
-        const edits = monoEdits[mono.id];
-        if (!edits) return mono;
-        const shown = { ...mono };
-        for (const [field, edit] of Object.entries(edits) as [MonoField, { value: unknown; from: unknown }][])
-          if (sameValue(mono[field], edit.from)) Object.assign(shown, { [field]: edit.value });
-        return shown;
-      }),
-      sessions: [
-        ...selected.sessions,
-        ...Object.values(remembered).filter((session) => !known.has(session.id)),
-      ].flatMap((session) => edited(session) ?? []),
+    },
+    [deleted, renamed],
+  );
+  const sessions = useMemo(() => {
+    const known = new Set(selectedSessions.map((session) => session.id));
+    return [
+      ...selectedSessions,
+      ...Object.values(remembered).filter((session) =>
+        !known.has(session.id) && includesSession(selectedProjectIds, selectedMonoIds, session),
+      ),
+    ].flatMap((session) => edited(session) ?? []);
+  }, [selectedSessions, remembered, edited, selectedProjectIds, selectedMonoIds]);
+  const sessionsSlice = useMemo<WorkspaceSessions>(
+    () => ({ sessions, edited }),
+    [sessions, edited],
+  );
+  const actions = useMemo<WorkspaceActions>(
+    () => ({
       watch,
       clearMono,
       startSession,
@@ -1132,36 +1215,30 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       editMono,
       deleteSession,
       archiveSession,
-      edited,
       nativeTranscriptStatus,
-    };
-  }, [
-    renamed,
-    monoEdits,
-    editMono,
-    deleted,
-    catalog,
-    selection,
-    remembered,
-    watch,
-    clearMono,
-    startSession,
-    sendMessage,
-    stop,
-    answerQuestion,
-    decideApproval,
-    keepQuestionOpen,
-    recoverUsage,
-    listSessions,
-    rememberSession,
-    loadOlder,
-    listModels,
-    configureSession,
-    renameSession,
-    deleteSession,
-    archiveSession,
-    nativeTranscriptStatus,
-  ]);
+    }),
+    [
+      watch,
+      clearMono,
+      startSession,
+      sendMessage,
+      stop,
+      answerQuestion,
+      decideApproval,
+      keepQuestionOpen,
+      recoverUsage,
+      listSessions,
+      rememberSession,
+      loadOlder,
+      listModels,
+      configureSession,
+      renameSession,
+      editMono,
+      deleteSession,
+      archiveSession,
+      nativeTranscriptStatus,
+    ],
+  );
   const live = useMemo<Live>(
     () => ({ messages, turns, pending, history, windowOlder, retainWindow }),
     [messages, turns, pending, history, windowOlder, retainWindow],
@@ -1171,20 +1248,56 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [busy, runs, errors, questions, approvals, usageLimits, sync, retry],
   );
   return (
-    <WorkspaceContext value={workspace}>
-      <StatusContext value={status}>
-        <ComposerDraftContext value={drafts}>
-          <LiveContext value={live}>{children}</LiveContext>
-        </ComposerDraftContext>
-      </StatusContext>
-    </WorkspaceContext>
+    <WorkspaceActionsContext value={actions}>
+      <WorkspaceProjectsContext value={projectsSlice}>
+        <WorkspaceMonosContext value={monosSlice}>
+          <WorkspaceSessionsContext value={sessionsSlice}>
+            <StatusContext value={status}>
+              <ComposerDraftContext value={drafts}>
+                <LiveContext value={live}>{children}</LiveContext>
+              </ComposerDraftContext>
+            </StatusContext>
+          </WorkspaceSessionsContext>
+        </WorkspaceMonosContext>
+      </WorkspaceProjectsContext>
+    </WorkspaceActionsContext>
   );
 }
-export function useWorkspace() {
-  const workspace = use(WorkspaceContext);
-  if (!workspace)
+export function useWorkspaceActions() {
+  const actions = use(WorkspaceActionsContext);
+  if (!actions)
+    throw new Error("useWorkspaceActions must be used inside WorkspaceProvider");
+  return actions;
+}
+export function useWorkspaceProjects() {
+  const projects = use(WorkspaceProjectsContext);
+  if (!projects)
+    throw new Error("useWorkspaceProjects must be used inside WorkspaceProvider");
+  return projects;
+}
+export function useWorkspaceMonos() {
+  const monos = use(WorkspaceMonosContext);
+  if (!monos)
+    throw new Error("useWorkspaceMonos must be used inside WorkspaceProvider");
+  return monos;
+}
+export function useWorkspaceSessions() {
+  const sessions = use(WorkspaceSessionsContext);
+  if (!sessions)
+    throw new Error("useWorkspaceSessions must be used inside WorkspaceProvider");
+  return sessions;
+}
+export function useWorkspace(): Workspace {
+  const actions = use(WorkspaceActionsContext);
+  const projects = use(WorkspaceProjectsContext);
+  const monos = use(WorkspaceMonosContext);
+  const sessions = use(WorkspaceSessionsContext);
+  if (!actions || !projects || !monos || !sessions)
     throw new Error("useWorkspace must be used inside WorkspaceProvider");
-  return workspace;
+  return useMemo(
+    () => ({ ...projects, ...monos, ...sessions, ...actions }),
+    [projects, monos, sessions, actions],
+  );
 }
 /** The open conversations as they stream in. Re-renders with every frame. */
 function useLive() {
@@ -1199,7 +1312,7 @@ function useLive() {
  * The watch opens only once `watching`, say once a pushed screen is moving.
  */
 export function useConversation(id: string | null, watching = true) {
-  const { watch } = useWorkspace();
+  const { watch } = useWorkspaceActions();
   const status = use(StatusContext);
   if (!status) throw new Error("useConversation must be used inside WorkspaceProvider");
   useEffect(() => {
@@ -1219,7 +1332,7 @@ export function useConversation(id: string | null, watching = true) {
 }
 /** A conversation's turns as they stream in. Re-renders with every frame. */
 export function useConversationTurns(id: string | null) {
-  const { loadOlder } = useWorkspace();
+  const { loadOlder } = useWorkspaceActions();
   const { messages, turns, pending, history, windowOlder, retainWindow } = useLive();
   useEffect(() => id ? retainWindow(id) : undefined, [id, retainWindow]);
   const current = id ? turns[id] : undefined;
@@ -1244,7 +1357,7 @@ export function useConversationTurns(id: string | null) {
 /** Local sends only. Streamed turns are owned by the native view. */
 export function useNativeTranscript(id: string) {
   const { pending } = useLive();
-  const { nativeTranscriptStatus } = useWorkspace();
+  const { nativeTranscriptStatus } = useWorkspaceActions();
   return {
     pending: pending[id] ?? null,
     onStatus: useCallback((status: NativeTranscriptStatus) => nativeTranscriptStatus(id, status), [id, nativeTranscriptStatus]),

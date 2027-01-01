@@ -179,6 +179,7 @@ vi.mock("@expo/ui/swift-ui/modifiers", () => ({
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   ConnectionProvider: ({ children }: Children) => <>{children}</>,
   useConnection: () => ({ pairing: null }),
+  useConnectionState: () => ({ pairing: null }),
 }));
 
 vi.mock("@/features/connection/WorkspaceGate", () => ({
@@ -204,6 +205,7 @@ vi.mock("@/features/workspace/WorkspaceDrawer", () => ({
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   WorkspaceProvider: ({ children }: Children) => <>{children}</>,
   useWorkspace: () => ({ projects: [] }),
+  useWorkspaceProjects: () => ({ projects: [] }),
 }));
 
 vi.mock("@/features/workspace/WorkspaceLayout", () => ({
