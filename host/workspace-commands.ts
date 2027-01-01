@@ -28,7 +28,12 @@ import {
   hostBranches,
   switchHostBranch,
 } from "./git-branches";
-import { hostWorktrees } from "./git-worktrees";
+import {
+  discoverHostWorktrees,
+  hostWorktrees,
+  invalidateHostWorktreeCache,
+  verifyHostCheckout,
+} from "./git-worktrees";
 import { hostPrStatus, invalidateHostPrCache } from "./pr-status";
 import type {
   FileMtime,
@@ -121,7 +126,6 @@ export type WorkspaceCommand = (typeof WORKSPACE_COMMANDS)[number];
 const MAX_TEXT_FILE = 1024 * 1024;
 const MAX_PREVIEW_FILE = 10 * 1024 * 1024;
 const MAX_STAT_FILES = 64;
-const MAX_ROOT_REFRESH_CONCURRENCY = 4;
 const MAX_GIT_LOCATE_CONCURRENCY = 8;
 const MAX_FS_CONCURRENCY = 8;
 const MAX_GIT_PATHSPEC_ARGS = 256;
@@ -187,39 +191,8 @@ function chunkGitPathspecs(paths: readonly string[]): string[][] {
 type Located = { root: string; relative: string };
 
 export class WorkspaceCommands {
-  private rootsInFlight = new Map<
-    string,
-    { generation: number; promise: Promise<string[]> }
-  >();
-  private rootsGeneration = 0;
-  private activeRootRefreshes = 0;
-  private pendingRootRefreshes: Array<() => void> = [];
-
   invalidateRoots(): void {
-    this.rootsGeneration++;
-    this.rootsInFlight.clear();
-  }
-
-  private runRootRefresh<T>(task: () => Promise<T>): Promise<T> {
-    const start = () => {
-      this.activeRootRefreshes++;
-      let result: Promise<T>;
-      try {
-        result = task();
-      } catch (error) {
-        result = Promise.reject(error);
-      }
-      return result.finally(() => {
-        this.activeRootRefreshes--;
-        this.pendingRootRefreshes.shift()?.();
-      });
-    };
-    if (this.activeRootRefreshes < MAX_ROOT_REFRESH_CONCURRENCY) return start();
-    return new Promise<T>((resolve, reject) => {
-      this.pendingRootRefreshes.push(() => {
-        start().then(resolve, reject);
-      });
-    });
+    invalidateHostWorktreeCache();
   }
 
   constructor(
@@ -365,34 +338,20 @@ export class WorkspaceCommands {
 
   /** Share concurrent discovery only. Completed lists never authorize another request. */
   private async linkedRoots() {
-    const generation = this.rootsGeneration;
     const projects = this.store.projects();
     const groups = await Promise.all(
-      projects.map((project) => {
-        const inFlight = this.rootsInFlight.get(project.cwd);
-        if (inFlight && inFlight.generation === generation) {
-          return inFlight.promise;
-        }
-        const promise = this.runRootRefresh(() =>
-          hostWorktrees(project.cwd)
-            .then((listed) =>
-              listed.worktrees
-                .filter((tree) => !tree.missing && tree.path !== project.cwd)
-                .map((tree) => tree.path),
-            )
-            .catch(() => []),
-        ).finally(() => {
-          if (this.rootsInFlight.get(project.cwd)?.promise === promise)
-            this.rootsInFlight.delete(project.cwd);
-        });
-        this.rootsInFlight.set(project.cwd, { generation, promise });
-        return promise;
+      projects.map(async (project) => {
+        const listed = await discoverHostWorktrees(project.cwd).catch(
+          () => null,
+        );
+        return listed
+          ? listed.worktrees
+              .filter((tree) => !tree.missing && tree.path !== project.cwd)
+              .map((tree) => ({ tree, project, listed }))
+          : [];
       }),
     );
-    if (generation !== this.rootsGeneration) return [];
-    return groups.flatMap((roots, i) =>
-      roots.map((root) => ({ root, project: projects[i] })),
-    );
+    return groups.flat();
   }
 
   /** Finds the project root that contains `input`, which may not exist yet. */
@@ -434,9 +393,10 @@ export class WorkspaceCommands {
       )
         return { root: project.cwd, relative: rel, project };
     }
-    for (const { root, project } of await this.linkedRoots()) {
+    for (const { tree, project, listed } of await this.linkedRoots()) {
+      const root = tree.path;
       const rel = relativeTo(root);
-      if (rel !== null && (await realpath(root).catch(() => null)) === root)
+      if (rel !== null && (await verifyHostCheckout(project.cwd, listed, tree)))
         return { root, relative: rel, project };
     }
     throw new Error("Path is outside this machine’s projects");
