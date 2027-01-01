@@ -136,6 +136,7 @@ struct Watch {
     from: Option<String>,
     incremental: bool,
     baseline: Option<watch::Baseline>,
+    follow_up: Option<&'static str>,
     saved: Option<Arc<Saved>>,
     loading: bool,
     observed: Option<EntityId>,
@@ -166,6 +167,7 @@ struct Snapshot<'a> {
     approvals: Value,
     /// The running turn; null for none.
     run_id: Value,
+    follow_up: Option<&'static str>,
     /// The store cursor for turns above `rows`, which the phone pages in
     /// through `conversation.older`.
     history: Option<i64>,
@@ -194,6 +196,7 @@ impl Snapshot<'_> {
             "question": self.question,
             "approvals": self.approvals,
             "runId": self.run_id,
+            "followUp": self.follow_up,
         })
     }
 
@@ -629,6 +632,7 @@ impl Shell {
             })
             .collect();
         let entries = self.mobile_catalog_sessions(&paths, cx);
+        let unread = self.unread_replies.clone();
         let monos: Vec<(natsu_core::mono::Mono, Option<Value>)> = self
             .monos
             .as_ref()
@@ -642,8 +646,14 @@ impl Shell {
                         let live = manager.open_chat(&mono.id).map(|chat| {
                             let chat = chat.read(cx);
                             let rows = chat.transcript.read(cx).source_rows();
+                            let waiting = match chat.mobile_waiting(cx) {
+                                Some(crate::conversation::MobileWaiting::Approval) => Some("approval"),
+                                Some(crate::conversation::MobileWaiting::Question) => Some("question"),
+                                None => None,
+                            };
                             json!({
                                 "status": chat.mono_status(),
+                                "waiting": waiting,
                                 "busy": chat.busy,
                                 "harness": chat.summary.provider,
                                 "model": mobile_catalog::model_id(Kind::from_id(&chat.summary.provider), chat.mobile_model()),
@@ -697,12 +707,13 @@ impl Shell {
                 store.mobile_session_metadata()?
             };
             let mut branches = HashMap::new();
-            let projects: Vec<_> = projects.into_iter().map(|mut project| {
+            let mut projects: Vec<_> = projects.into_iter().map(|mut project| {
                 let cwd = project["path"].as_str().unwrap_or_default().to_owned();
                 project["branch"] = json!(mobile_catalog::checkout_branch(&cwd, &mut branches));
                 project
             }).collect();
             let mut sessions = Vec::new();
+            let mut counts = HashMap::<String, usize>::new();
             for entry in entries {
                 let Some(id) = ids.get(&entry.id) else {
                     continue;
@@ -711,7 +722,23 @@ impl Shell {
                 let branch = if !metadata.worktree_removed && metadata.branch.as_ref().is_none_or(|branch| branch.is_empty()) {
                     mobile_catalog::checkout_branch(metadata.worktree_cwd.as_deref().unwrap_or(&entry.summary.cwd), &mut branches)
                 } else { String::new() };
-                sessions.push(mobile_catalog::session(&entry.summary, id, &entry.project, &metadata, entry.live.as_ref(), &branch));
+                let mut session = mobile_catalog::session(&entry.summary, id, &entry.project, &metadata, entry.live.as_ref(), &branch);
+                if !entry.summary.cwd.starts_with("remote://") {
+                    let reply = unread.get(&entry.id);
+                    session["unreadReplyId"] = json!(reply);
+                    if reply.is_some() {
+                        *counts.entry(entry.project).or_default() += 1;
+                    }
+                }
+                sessions.push(session);
+            }
+            for project in &mut projects {
+                // A legacy desktop proxy cannot promise read support on the
+                // remote machine. A directly paired host reports its own count.
+                if !project["path"].as_str().is_some_and(|path| path.starts_with("remote://")) {
+                    let total = counts.get(project["id"].as_str().unwrap_or_default()).copied().unwrap_or(0);
+                    project["unreadSessions"] = json!(total);
+                }
             }
             sessions.sort_by_key(|s| std::cmp::Reverse(s["updatedAt"].as_u64()));
             let monos: Vec<Value> = monos
@@ -883,11 +910,30 @@ impl Shell {
         let method = request.method.clone();
         match method.as_str() {
             "conversation.read" | "conversation.older" => self.mobile_read(request, cx),
+            "conversation.markRead" => {
+                let conversation = string(&request.params, "conversationId").unwrap_or_default();
+                let id = match self.mobile_target(&conversation, cx) {
+                    Ok(Target::Session(id)) => id,
+                    Ok(Target::Mono(_)) => {
+                        return request.reply(Err("Expected a project conversation".into()));
+                    }
+                    Err(error) => return request.reply(Err(error)),
+                };
+                let Some(reply) = string(&request.params, "replyId")
+                    .filter(|id| !id.is_empty() && id.len() <= 256)
+                else {
+                    return request.reply(Err("Missing reply identity".into()));
+                };
+                if self.unread_replies.get(&id) != Some(&reply) {
+                    return request.reply(Ok(json!({"changed":false})));
+                }
+                self.mark_reply_read(id, reply, Some(request), cx);
+            }
             "conversation.visualTab" => self.mobile_visual_tab(request, cx),
             "models.list" => self.mobile_models(request, cx),
             "accounts.usage" => self.mobile_usage(request, cx),
             "mono.document" => self.mobile_document(request, cx),
-            "mono.profile" | "mono.update" | "mono.reset" | "mono.delete" | "mono.create" => {
+            "mono.profile" | "mono.update" | "mono.reset" | "mono.delete" => {
                 self.mobile_mono(request, cx)
             }
             "mono.file" | "mono.saveFile" => self.mobile_mono_file(request, cx),
@@ -1221,6 +1267,7 @@ impl Shell {
             question: chat.mobile_question(cx),
             approvals: chat.mobile_approvals(),
             run_id: json!(chat.mobile_run_id()),
+            follow_up: chat.mobile_follow_up(cx),
             history: chat.transcript.read(cx).older_history_cursor(),
         };
         Some(f(&snapshot))
@@ -1293,6 +1340,7 @@ impl Shell {
                 from: start.from.clone(),
                 incremental: start.incremental,
                 baseline: None,
+                follow_up: None,
                 saved: None,
                 loading: false,
                 observed: None,
@@ -1387,6 +1435,7 @@ impl Shell {
                     snapshot.question.clone(),
                     snapshot.approvals.clone(),
                     snapshot.run_id.clone(),
+                    snapshot.follow_up,
                     snapshot.usage_limit.clone(),
                     snapshot.updated_at,
                 )
@@ -1404,10 +1453,20 @@ impl Shell {
             let Some(watch) = self.mobile.watches.get_mut(&id) else {
                 continue;
             };
-            let (from, older, built, busy, question, approvals, run_id, usage_limit, updated_at) =
-                built;
+            let (
+                from,
+                older,
+                built,
+                busy,
+                question,
+                approvals,
+                run_id,
+                follow_up,
+                usage_limit,
+                updated_at,
+            ) = built;
             watch.from = from;
-            let Some((mut update, baseline)) = watch::update(
+            let changes = watch::update(
                 watch.baseline.as_ref(),
                 busy,
                 older,
@@ -1417,12 +1476,23 @@ impl Shell {
                 &built,
                 incremental,
                 &usage_limit,
-            ) else {
-                continue;
+            );
+            let (mut update, baseline) = match changes {
+                Some((frame, baseline)) => (frame, Some(baseline)),
+                // A settings change alone should update the Send action,
+                // without forcing a new transcript or losing the old baseline.
+                None if follow_up != watch.follow_up => (json!({"runId": run_id}), None),
+                None => continue,
             };
             update["updatedAt"] = json!(updated_at);
+            update["followUp"] = json!(follow_up);
             match host.push(&id, update) {
-                Ok(()) => watch.baseline = Some(baseline),
+                Ok(()) => {
+                    watch.follow_up = follow_up;
+                    if baseline.is_some() {
+                        watch.baseline = baseline;
+                    }
+                }
                 // The phone is behind; the next push sends from the old baseline.
                 Err(Push::Busy) => again = true,
                 Err(Push::Gone) => {
@@ -1533,6 +1603,19 @@ impl Shell {
             request.reply(result);
         };
         match request.method.as_str() {
+            // Unlike an update, replaying creation has a second, durable
+            // effect. Retain the new ID under the requesting phone's key.
+            "mono.create" => {
+                let result = self
+                    .monos
+                    .clone()
+                    .ok_or_else(|| "Mono is no longer available".to_string())
+                    .and_then(|monos| monos.update(cx, |monos, cx| monos.mobile_create(cx)));
+                if result.is_ok() {
+                    self.publish_mobile_catalog(cx);
+                }
+                finish(self, request, result);
+            }
             "session.start" => self.mobile_start(request, finish, cx),
             "conversation.send" => self.mobile_send(request, finish, cx),
             "session.decideApproval" => {
@@ -2406,13 +2489,7 @@ impl Shell {
         let Some(monos) = self.monos.clone() else {
             return request.reply(Err("Mono is no longer available".into()));
         };
-        let result = if request.method == "mono.create" {
-            let result = monos.update(cx, |monos, cx| monos.mobile_create(cx));
-            if result.is_ok() {
-                self.publish_mobile_catalog(cx);
-            }
-            result
-        } else if matches!(request.method.as_str(), "mono.reset" | "mono.delete") {
+        let result = if matches!(request.method.as_str(), "mono.reset" | "mono.delete") {
             let reset = request.method == "mono.reset";
             let result = monos.update(cx, |monos, cx| {
                 if reset {
@@ -2633,6 +2710,7 @@ fn older_page(
                 question: Value::Null,
                 approvals: json!([]),
                 run_id: Value::Null,
+                follow_up: None,
                 history: page.before,
                 usage_limit: Value::Null,
             };
@@ -2693,6 +2771,7 @@ fn saved_snapshot(saved: &Saved) -> Snapshot<'_> {
         question: Value::Null,
         approvals: json!([]),
         run_id: Value::Null,
+        follow_up: None,
         history: saved.history,
     }
 }
@@ -2830,6 +2909,56 @@ mod tests {
     use super::*;
 
     #[gpui::test]
+    fn reply_receipts_from_phones_only_clear_the_matching_session_and_reply(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let (window, saved, _) = super::super::tests::window(cx);
+        let conversation = window
+            .update(cx, |shell, _, cx| {
+                locked(&shell.store)
+                    .unwrap()
+                    .record_unread_reply(saved, "latest")
+                    .unwrap();
+                shell.set_unread_reply(saved, Some("latest".into()), cx);
+                let key = shell.mobile_session_id(saved);
+                shell.mobile.ids.insert(saved, key.clone());
+                key
+            })
+            .unwrap();
+        for (id, expected) in [("old", false), ("latest", true), ("latest", false)] {
+            let (request, mut response) = Request::fake(
+                "conversation.markRead",
+                json!({
+                    "conversationId":conversation, "replyId":id
+                }),
+            );
+            window
+                .update(cx, |shell, w, cx| {
+                    shell.handle_mobile_request(request, w, cx)
+                })
+                .unwrap();
+            cx.run_until_parked();
+            assert_eq!(
+                response.try_recv().unwrap().unwrap(),
+                json!({"changed":expected})
+            );
+            window
+                .update(cx, |shell, _, _| {
+                    assert_eq!(shell.unread_replies.contains_key(&saved), id == "old");
+                    assert_eq!(
+                        locked(&shell.store)
+                            .unwrap()
+                            .unread_replies()
+                            .unwrap()
+                            .contains_key(&saved),
+                        id == "old"
+                    );
+                })
+                .unwrap();
+        }
+    }
+
+    #[gpui::test]
     fn mobile_catalog_matches_sidebar_visibility_for_saved_and_open_sessions(
         cx: &mut gpui::TestAppContext,
     ) {
@@ -2893,6 +3022,7 @@ mod tests {
             from: None,
             incremental: false,
             baseline: None,
+            follow_up: None,
             saved: None,
             loading: false,
             observed: None,
@@ -2969,6 +3099,7 @@ mod tests {
         let mut snapshot = saved_snapshot(&saved);
         snapshot.busy = true;
         snapshot.run_id = json!("run-42");
+        snapshot.follow_up = Some("queue");
         snapshot.approvals = json!([{"instance":"approval"}]);
         snapshot.question = json!({"id":"waiting"});
         let legacy = snapshot.read("chat", None);
@@ -2980,7 +3111,16 @@ mod tests {
         assert_eq!(three["updatedAt"], 12345);
         assert_eq!(three["turns"].as_array().unwrap().len(), 3);
         assert_eq!(three["turns"][0], legacy["turns"][27]);
-        for key in ["id", "busy", "runId", "usageLimit", "question", "approvals"] {
+        assert_eq!(three["followUp"], "queue");
+        for key in [
+            "id",
+            "busy",
+            "runId",
+            "followUp",
+            "usageLimit",
+            "question",
+            "approvals",
+        ] {
             assert_eq!(three[key], legacy[key]);
         }
         assert_eq!(
@@ -3222,7 +3362,12 @@ mod tests {
                         .unwrap();
                 };
                 assert_eq!(view.read(cx).mobile_run_id(), None);
+                assert_eq!(view.read(cx).mobile_follow_up(cx), None);
                 view.update(cx, |v, _| v.busy = true);
+                assert!(matches!(
+                    view.read(cx).mobile_follow_up(cx),
+                    Some("queue" | "steer")
+                ));
                 let earlier = view.read(cx).mobile_run_id();
                 view.update(cx, |v, _| v.submission_generation += 1);
                 stop(&conversation, json!(earlier), cx);
@@ -3235,6 +3380,29 @@ mod tests {
                 unnamed.update(cx, |v, _| v.busy = true);
                 stop(&old_phone, Value::Null, cx);
                 assert!(!unnamed.read(cx).busy);
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn a_repeated_mono_create_returns_the_original_phone_receipt(cx: &mut gpui::TestAppContext) {
+        let (window, _, _) = super::super::tests::window(cx);
+        window
+            .update(cx, |shell, window, cx| {
+                let (mut request, mut reply) = Request::fake("mono.create", json!({}));
+                request.command_id = "phone:create1".into();
+                let result = json!({"monoId": "already-created"});
+                shell.mobile.receipts.insert(
+                    request.command_id.clone(),
+                    Receipt::Done(json!(["mono.create", {}]).to_string(), Ok(result.clone())),
+                );
+                shell.handle_mobile_request(request, window, cx);
+                assert_eq!(reply.try_recv().unwrap().unwrap(), result);
+                let (status, _) = Request::fake("command.status", json!({"commandId": "create1"}));
+                assert_eq!(
+                    shell.mobile_command_status(&status).unwrap(),
+                    json!({"state":"done", "result":result})
+                );
             })
             .unwrap();
     }

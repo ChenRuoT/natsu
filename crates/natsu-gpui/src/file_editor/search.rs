@@ -37,16 +37,24 @@ impl FileEditor {
             .bg(content(0.06))
             .child(div().flex_1().min_w_0().child(self.search.clone()))
             .child(
-                div()
-                    .min_w(px(85.))
-                    .text_right()
-                    .text_size(px(11.))
-                    .text_color(if bad {
-                        rgb(0xf87171).into()
+                live_region(
+                    if self.search_invalid {
+                        "file-editor-search-error"
                     } else {
-                        content(0.45)
-                    })
-                    .child(count),
+                        "file-editor-search-status"
+                    },
+                    self.search_invalid,
+                )
+                .aria_label(count.clone())
+                .min_w(px(85.))
+                .text_right()
+                .text_size(px(11.))
+                .text_color(if bad {
+                    rgb(0xf87171).into()
+                } else {
+                    content(0.45)
+                })
+                .child(count),
             );
         let toggle = |id, label: &'static str, title: &'static str, on| {
             div()

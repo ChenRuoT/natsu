@@ -601,6 +601,24 @@ pub(crate) fn provider_icon(provider: &str, side: f32) -> Div {
         .justify_center()
         .child(mark)
 }
+/// Live region container for polite status updates (`Role::Status` -> `Live::Polite`).
+/// Requiring `ElementId` guarantees the node is included in GPUI's AccessKit tree.
+pub(crate) fn live_status(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
+    div().id(id).role(Role::Status)
+}
+/// Live region container for urgent errors (`Role::Alert` -> `Live::Assertive`).
+/// Requiring `ElementId` guarantees the node is included in GPUI's AccessKit tree.
+pub(crate) fn live_alert(id: impl Into<gpui::ElementId>) -> Stateful<Div> {
+    div().id(id).role(Role::Alert)
+}
+/// Live region container choosing `Role::Alert` when `is_alert` is true, else `Role::Status`.
+pub(crate) fn live_region(id: impl Into<gpui::ElementId>, is_alert: bool) -> Stateful<Div> {
+    if is_alert {
+        live_alert(id)
+    } else {
+        live_status(id)
+    }
+}
 pub(crate) fn icon_button(
     id: impl Into<gpui::ElementId>,
     label: &'static str,
@@ -914,5 +932,47 @@ mod composer_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn live_region_helpers_set_id_role_and_accesskit_live_levels() {
+        use gpui::{Element, Live};
+
+        let status = live_status("test-status").aria_label("3 of 10 matches");
+        assert!(Element::id(&status).is_some());
+        assert_eq!(status.a11y_role(), Some(Role::Status));
+        let mut status_node = gpui::accesskit::Node::new(Role::Status);
+        status.write_a11y_info(&mut status_node);
+        assert_eq!(status_node.live(), Some(Live::Polite));
+        assert_eq!(status_node.label(), Some("3 of 10 matches"));
+
+        let alert = live_alert("test-alert").aria_label("Invalid regex");
+        assert!(Element::id(&alert).is_some());
+        assert_eq!(alert.a11y_role(), Some(Role::Alert));
+        let mut alert_node = gpui::accesskit::Node::new(Role::Alert);
+        alert.write_a11y_info(&mut alert_node);
+        assert_eq!(alert_node.live(), Some(Live::Assertive));
+        assert_eq!(alert_node.label(), Some("Invalid regex"));
+
+        let polite_region = live_region("region-status", false);
+        assert!(Element::id(&polite_region).is_some());
+        assert_eq!(polite_region.a11y_role(), Some(Role::Status));
+        let mut polite_node = gpui::accesskit::Node::new(Role::Status);
+        polite_region.write_a11y_info(&mut polite_node);
+        assert_eq!(polite_node.live(), Some(Live::Polite));
+
+        let alert_region = live_region("region-alert", true);
+        assert!(Element::id(&alert_region).is_some());
+        assert_eq!(alert_region.a11y_role(), Some(Role::Alert));
+        let mut alert_region_node = gpui::accesskit::Node::new(Role::Alert);
+        alert_region.write_a11y_info(&mut alert_region_node);
+        assert_eq!(alert_region_node.live(), Some(Live::Assertive));
+
+        let muted = live_status("muted-hint").aria_live(Live::Off);
+        assert!(Element::id(&muted).is_some());
+        assert_eq!(muted.a11y_role(), Some(Role::Status));
+        let mut muted_node = gpui::accesskit::Node::new(Role::Status);
+        muted.write_a11y_info(&mut muted_node);
+        assert_eq!(muted_node.live(), Some(Live::Off));
     }
 }

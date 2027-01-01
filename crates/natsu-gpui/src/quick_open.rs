@@ -354,10 +354,9 @@ impl Render for QuickOpen {
         .when(!self.rows.is_empty(), |d| {
             d.when_some(self.error.clone(), |d, error| {
                 d.child(
-                    div()
-                        .id("quick-open-error")
+                    live_alert("quick-open-error")
                         .debug_selector(|| "quick-open-error".into())
-                        .role(Role::Alert)
+                        .aria_label(error.clone())
                         .px_4()
                         .py_1p5()
                         .border_b_1()
@@ -379,19 +378,29 @@ impl Render for QuickOpen {
                 .track_scroll(&self.scroll)
                 .children(rows)
                 .when(self.rows.is_empty(), |d| {
+                    let is_error = !self.loading && self.error.is_some();
+                    let message = if self.loading {
+                        tr("Loading project files…").to_owned()
+                    } else {
+                        self.error
+                            .clone()
+                            .unwrap_or_else(|| tr("No results").into())
+                    };
                     d.child(
-                        div()
-                            .px_3()
-                            .py_6()
-                            .text_size(px(13.))
-                            .text_color(content(0.45))
-                            .child(if self.loading {
-                                tr("Loading project files…").to_owned()
+                        live_region(
+                            if is_error {
+                                "quick-open-empty-error"
                             } else {
-                                self.error
-                                    .clone()
-                                    .unwrap_or_else(|| tr("No results").into())
-                            }),
+                                "quick-open-empty-status"
+                            },
+                            is_error,
+                        )
+                        .aria_label(message.clone())
+                        .px_3()
+                        .py_6()
+                        .text_size(px(13.))
+                        .text_color(content(0.45))
+                        .child(message),
                     )
                 }),
         )

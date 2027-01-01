@@ -697,26 +697,35 @@ impl Render for ProjectSearch {
                     .child(Self::filter(self.include.clone()))
                     .child(Self::filter(self.exclude.clone())),
             )
-            .child(
-                div()
-                    .min_h(px(32.))
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py(px(6.))
-                    .text_size(px(11.))
-                    .text_color(if self.error.is_some() {
-                        rgb(RED_400).into()
+            .child({
+                let is_error = !self.loading && self.error.is_some();
+                live_region(
+                    if is_error {
+                        "project-search-status-error"
                     } else {
-                        content(0.45)
-                    })
-                    .when(self.loading, |d| {
-                        d.child(spinner("project-search-spinner", "loader", 12.))
-                    })
-                    .child(div().min_w_0().flex_1().child(status)),
-            )
+                        "project-search-status"
+                    },
+                    is_error,
+                )
+                .aria_label(status.clone())
+                .min_h(px(32.))
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py(px(6.))
+                .text_size(px(11.))
+                .text_color(if self.error.is_some() {
+                    rgb(RED_400).into()
+                } else {
+                    content(0.45)
+                })
+                .when(self.loading, |d| {
+                    d.child(spinner("project-search-spinner", "loader", 12.))
+                })
+                .child(div().min_w_0().flex_1().child(status))
+            })
             .child(
                 div()
                     .id("project-search-results")

@@ -874,6 +874,7 @@ pub(crate) struct TranscriptView {
     step_queue: HashMap<usize, Instant>,
     seen_steps: HashSet<usize>,
     pub(crate) turns: HashMap<usize, natsu_core::agent::TurnInfo>,
+    pending_read: Option<String>,
     provider: String,
     model: String,
     active_provider_turn_id: Option<String>,
@@ -1185,6 +1186,10 @@ impl TranscriptView {
             self.source[range.clone()].to_vec(),
             self.source[..range.end].to_vec(),
         )
+    }
+    pub(crate) fn fork_tail_excluded(&self, turn: usize) -> usize {
+        let range = self.response_range(turn);
+        self.source.len().saturating_sub(range.end)
     }
     pub(crate) fn note_result(
         &mut self,
@@ -2438,7 +2443,7 @@ impl TranscriptView {
         // Reserve the full icon strip before the sibling clock is laid out.
         // Intrinsic flex measurement otherwise reports only its widest button.
         let strip_width = if has_output { 44. } else { 14. }
-            + if self.side_question { 0. } else { 52. }
+            + if self.side_question { 0. } else { 78. }
             + if metrics.is_some() { 29. } else { 0. };
         let mut buttons: Vec<gpui::Stateful<gpui::Div>> = Vec::new();
         if has_output {
@@ -2527,6 +2532,27 @@ impl TranscriptView {
                         cx.notify();
                     }
                 })),
+            );
+        }
+        if !self.side_question {
+            let anchor = self
+                .action_anchors
+                .entry((turn, "fork"))
+                .or_default()
+                .clone();
+            buttons.push(
+                response_actions::button(
+                    turn,
+                    "response-fork",
+                    tr("Fork from here"),
+                    "git-branch",
+                    false,
+                )
+                .child(anchor.probe())
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    this.action_hover(turn, "fork", *hovered, cx)
+                }))
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(ResponseRequest::Fork { turn }))),
             );
         }
         for (action, label, glyph, kind) in [
@@ -2696,6 +2722,7 @@ impl TranscriptView {
                     .into(),
                     None,
                 ),
+                "fork" => (tr("Fork from here").into(), None),
                 "handoff" => (tr("Handoff").into(), None),
                 "opinion" => (tr("Second opinion").into(), None),
                 _ => {
@@ -2863,6 +2890,7 @@ impl TranscriptView {
             step_queue: HashMap::new(),
             seen_steps: HashSet::new(),
             turns: HashMap::new(),
+            pending_read: None,
             provider: "codex".into(),
             model: "Codex".into(),
             active_provider_turn_id: None,
@@ -3234,6 +3262,49 @@ impl TranscriptView {
     pub(crate) fn patch(&mut self, start: usize, rows: Vec<Row>, cx: &mut Context<Self>) {
         self.patch_view(self.base + start, rows, cx);
     }
+    pub(crate) fn record_reply(&mut self, turn: usize, id: String) {
+        self.turns.entry(self.base + turn).or_default().reply_id = Some(id);
+    }
+
+    pub(crate) fn await_visible_reply(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        if self.pending_read != id {
+            self.pending_read = id;
+            cx.notify();
+        }
+    }
+
+    /// The catalog is independent of layout. Only the active transcript can
+    /// report a rendered reply, after the list laid out its last prose row.
+    fn visible_reply(&self, window: &Window) -> Option<&str> {
+        let id = self.pending_read.as_deref()?;
+        if !self.visible
+            || self.streaming
+            || self.mono
+            || self.document
+            || !window.is_window_active()
+            || !self.list.is_following_tail()
+            || self.viewport.size.height <= px(0.)
+            || self.viewport.size.width <= px(0.)
+        {
+            return None;
+        }
+        let at = self.rows.iter().rposition(|row| {
+            self.messages.get(row.message).is_some_and(|message| {
+                message.role == "assistant"
+                    && matches!(row.body, Body::Markdown(_) | Body::Plain(_))
+                    && !self.reveals.get(&message.start).is_some_and(|r| r.behind())
+                    && self
+                        .turns
+                        .get(&message.turn)
+                        .and_then(|t| t.reply_id.as_deref())
+                        == Some(id)
+            })
+        })?;
+        let bounds = self.list.bounds_for_item(at)?;
+        (bounds.bottom() > self.viewport.top() && bounds.top() < self.viewport.bottom())
+            .then_some(id)
+    }
+
     fn patch_view(&mut self, start: usize, rows: Vec<Row>, cx: &mut Context<Self>) {
         self.file_contexts.retain(|&(_, at), _| at <= start);
         if rows.is_empty() {
@@ -6424,6 +6495,8 @@ impl TranscriptView {
     }
 }
 impl gpui::EventEmitter<ResponseRequest> for TranscriptView {}
+pub(crate) struct ReplyDisplayed(pub String);
+impl gpui::EventEmitter<ReplyDisplayed> for TranscriptView {}
 impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.perf_scroll(window, cx);
@@ -6448,7 +6521,9 @@ impl Render for TranscriptView {
         if self.window_activation.is_none() {
             self.window_activation =
                 Some(cx.observe_window_activation(window, |this, window, cx| {
-                    if !window.is_window_active() && this.selection.stop_drag() {
+                    if (window.is_window_active() && this.pending_read.is_some())
+                        || (!window.is_window_active() && this.selection.stop_drag())
+                    {
                         cx.notify();
                     }
                 }));
@@ -6596,6 +6671,21 @@ impl Render for TranscriptView {
                     move |bounds, _, window, cx| {
                         paint_edge_fade(bounds, false, window);
                         selection::paint_drag_listener(&drag_view, window, cx);
+                        if let Some(id) =
+                            drag_view.read(cx).visible_reply(window).map(str::to_owned)
+                        {
+                            // A layout probe can run without being painted. Signal
+                            // only after this frame actually drew the answer.
+                            let view = drag_view.downgrade();
+                            cx.defer(move |cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    if this.pending_read.as_deref() == Some(&id) {
+                                        this.pending_read = None;
+                                        cx.emit(ReplyDisplayed(id));
+                                    }
+                                });
+                            });
+                        }
                     },
                 )
                 .absolute()
@@ -6848,6 +6938,101 @@ mod scroll_tests {
         view.prompt_rise = None;
         view.motions.clear();
         view.rebuild(0, cx);
+    }
+
+    #[gpui::test]
+    fn reply_receipts_require_the_rendered_tail_and_the_matching_reply(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(720.), px(520.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| cx.new(|_| TranscriptView::new()),
+            )
+            .unwrap()
+        });
+        let paint = |cx: &mut TestAppContext| {
+            for _ in 0..3 {
+                window.update(cx, |_, _, cx| cx.notify()).unwrap();
+                cx.refresh().unwrap();
+                cx.run_until_parked();
+            }
+        };
+        window
+            .update(cx, |view, w, cx| {
+                w.activate_window();
+                view.visible(true, cx);
+                view.patch(
+                    0,
+                    vec![
+                        row("user", "Ask"),
+                        row("assistant", &"Long reply.\n\n".repeat(100)),
+                    ],
+                    cx,
+                );
+                view.record_reply(1, "first".into());
+                view.await_visible_reply(Some("second".into()), cx);
+                settle(view, cx);
+            })
+            .unwrap();
+        paint(cx);
+        window
+            .update(cx, |view, _, cx| {
+                assert_eq!(view.pending_read.as_deref(), Some("second"));
+                view.list.pause_following_tail();
+                view.list.scroll_to(gpui::ListOffset {
+                    item_ix: 0,
+                    offset_in_item: px(0.),
+                });
+                view.record_reply(1, "second".into());
+                cx.notify();
+            })
+            .unwrap();
+        paint(cx);
+        window
+            .update(cx, |view, _, cx| {
+                assert_eq!(view.pending_read.as_deref(), Some("second"));
+                view.visible(false, cx);
+                view.jump_to_bottom(cx);
+            })
+            .unwrap();
+        paint(cx);
+        window
+            .update(cx, |view, _, cx| {
+                assert_eq!(view.pending_read.as_deref(), Some("second"));
+                view.visible(true, cx);
+            })
+            .unwrap();
+        paint(cx);
+        window
+            .update(cx, |view, w, _| {
+                assert!(w.is_window_active());
+                assert_eq!(
+                    view.pending_read,
+                    None,
+                    "visible {:?}, tail {}, viewport {:?}, last rows {:?}",
+                    view.visible_reply(w),
+                    view.list.is_following_tail(),
+                    view.viewport,
+                    view.rows
+                        .iter()
+                        .enumerate()
+                        .rev()
+                        .take(4)
+                        .map(|(ix, row)| (
+                            ix,
+                            view.messages.get(row.message).map(|m| (&m.role, m.turn)),
+                            view.list.bounds_for_item(ix)
+                        ))
+                        .collect::<Vec<_>>()
+                );
+            })
+            .unwrap();
     }
 
     #[gpui::test]

@@ -543,17 +543,30 @@ impl FileEditor {
         self.loading = true;
         let path = PathBuf::from(&self.path);
         let previous = self.disk_stamp;
-        let work = cx
-            .background_executor()
-            .spawn(async move { read_if_changed(&path, previous, force) });
+        let snapshot = self.media.as_ref().and_then(|m| m.read(cx).snapshot());
+        let work = cx.background_executor().spawn(async move {
+            let (stamp, result) = read_if_changed(&path, previous, force)?;
+            // A periodic content check must not reset scroll, zoom or page.
+            // Compare large snapshots on the worker along with the file read.
+            let unchanged = !force
+                && matches!(&result, Ok(Document::Preview { bytes, .. })
+                if snapshot.as_deref() == Some(bytes));
+            Some((stamp, result, unchanged))
+        });
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
                 this.loading = false;
-                let Some((stamp, result)) = result else {
+                let Some((stamp, result, unchanged)) = result else {
                     return;
                 };
                 this.disk_stamp = if result.is_ok() { stamp } else { None };
+                if unchanged {
+                    if this.error.take().is_some() {
+                        cx.notify();
+                    }
+                    return;
+                }
                 if this.visible {
                     this.refresh_git(cx);
                 }
@@ -649,6 +662,25 @@ impl FileEditor {
                         this.document = None;
                         this.unsupported = None;
                         this.error = None;
+                    }
+                    Ok(Document::Preview { format, bytes }) => {
+                        if this.dirty && !force {
+                            this.disk_changed = true;
+                            cx.notify();
+                            return;
+                        }
+                        let media = cx.new(|cx| {
+                            media::MediaPreview::document(this.path.clone(), format, bytes, cx)
+                        });
+                        this.media_events = Some(cx.subscribe(&media, Self::media_event));
+                        this.media = Some(media);
+                        this.image = None;
+                        this.document = None;
+                        this.unsupported = None;
+                        this.error = None;
+                        this.dirty = false;
+                        this.disk_changed = false;
+                        cx.emit(FileEvent::Dirty);
                     }
                     Ok(Document::Video {
                         size,
@@ -1243,6 +1275,7 @@ impl gpui::Render for FileEditor {
                                     image: image.clone(),
                                     name: file_name(&this.path).into(),
                                     photo: false,
+                                    pdf_page: None,
                                 }))
                             },
                         )),

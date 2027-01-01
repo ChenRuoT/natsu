@@ -1,6 +1,6 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Fragment, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 
 import { ProjectMascot } from "@/features/mascots/ProjectMascot";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
@@ -9,6 +9,7 @@ import { projectForRoute } from "@/features/workspace/routing";
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
+import { StatusMessage } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors } from "@/ui/theme";
 
 /** Frames the picked row's spinner is drawn for before the switch takes JS. */
@@ -76,6 +77,10 @@ export default function ProjectsScreen() {
                 />
               }
               label={project.name}
+              accessibilityState={{
+                busy: switching === project.id,
+                disabled: !!switching,
+              }}
               accessory={
                 switching === project.id ? (
                   <ActivityIndicator size="small" color={colors.muted} />
@@ -88,7 +93,14 @@ export default function ProjectsScreen() {
           </Fragment>
         ))}
         {needle && !shown.length ? (
-          <Text style={styles.empty}>{t("app.projectsIndex.noMatch")}</Text>
+          <StatusMessage
+            politeness="polite"
+            debounceMs={400}
+            resetKey={needle}
+            style={styles.empty}
+          >
+            {t("app.projectsIndex.noMatch")}
+          </StatusMessage>
         ) : null}
       </SettingsPage>
     </>

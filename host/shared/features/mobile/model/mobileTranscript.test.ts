@@ -29,6 +29,78 @@ const reply = (id: string, text: string, extra: Partial<Block> = {}) =>
   ({ id, role: "assistant", text, ...extra }) as Block;
 
 describe("mobile transcript", () => {
+  const call = (id: string, status: string): Block => {
+    const block = tool(id, "Read src/app.ts");
+    return { ...block, tool: { ...block.tool, status } };
+  };
+
+  it.each([
+    ["failed", "failed"],
+    ["error", "failed"],
+    ["cancelled", "cancelled"],
+    ["canceled", "cancelled"],
+    ["rejected", "rejected"],
+    ["denied", "rejected"],
+  ])(
+    "keeps a single %s tool after a fallback answer and a reload",
+    (status, issue) => {
+      const saved = session([
+        prompt("u", "Check it"),
+        call("t", status),
+        reply("a", "Fallback"),
+      ]);
+      for (const input of [saved, JSON.parse(JSON.stringify(saved))]) {
+        const [turn] = mobileTranscript(input, { busy: false });
+        expect(turn.items[1]).toMatchObject({
+          type: "header",
+          entries: [
+            {
+              type: "phase",
+              issues: [issue],
+              steps: [{ id: "t", failed: true, issue }],
+            },
+          ],
+        });
+        expect(turn.items[2]).toMatchObject({ text: "Fallback" });
+      }
+    },
+  );
+
+  it("keeps exceptional outcomes outside the last 40 steps", () => {
+    const [turn] = mobileTranscript(
+      session([
+        prompt("u", "Read"),
+        reply("p", "Checking."),
+        call("f", "failed"),
+        call("c", "cancelled"),
+        ...Array.from({ length: 40 }, (_, i) => call(String(i), "completed")),
+        reply("a", "Fallback"),
+      ]),
+      { busy: false },
+    );
+    const header = turn.items[1];
+    const phase =
+      header.type === "header"
+        ? header.entries.find((e) => e.type === "phase")
+        : undefined;
+    expect(phase).toMatchObject({
+      issues: ["failed", "cancelled"],
+      omittedSteps: 2,
+    });
+    expect(phase?.steps).toHaveLength(40);
+  });
+
+  it("does not infer an error from a missing status", () => {
+    const [turn] = mobileTranscript(
+      session([prompt("u", "Read"), call("t", ""), reply("a", "Done")]),
+      { busy: false },
+    );
+    const header = turn.items[1];
+    const phase = header.type === "header" && header.entries[0];
+    expect(phase).toMatchObject({ title: "Read src/app.ts", steps: [] });
+    expect(phase).not.toHaveProperty("issues");
+  });
+
   it("folds a settled session turn's work behind its status line", () => {
     const [turn] = mobileTranscript(
       session([
