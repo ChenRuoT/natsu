@@ -91,6 +91,7 @@ fn host_arguments(command: &str, args: Value) -> Result<(String, Value), String>
             | "git_diff_files"
             | "git_diff_stats"
             | "git_file_diff"
+            | "git_file_diffs_batch"
             | "git_file_diff_versions"
             | "git_stage_contents"
             | "git_stage_file"
@@ -111,6 +112,7 @@ fn host_arguments(command: &str, args: Value) -> Result<(String, Value), String>
             | "git_history"
             | "git_commit_files"
             | "git_commit_file_diff"
+            | "git_commit_file_diffs_batch"
             | "git_staged_context"
             | "git_range_context"
             | "git_branches"
@@ -214,6 +216,15 @@ fn client_result(command: &str, environment: &str, args: &Value, mut result: Val
             }
         }
         "git_file_diff" | "git_commit_file_diff" => relative_path(&mut result),
+        "git_file_diffs_batch" | "git_commit_file_diffs_batch" => {
+            if let Some(items) = result.get_mut("items").and_then(Value::as_array_mut) {
+                for item in items {
+                    if let Some(diff) = item.get_mut("diff") {
+                        relative_path(diff);
+                    }
+                }
+            }
+        }
         "git_commit_files" => {
             if let Some(files) = result.as_array_mut() {
                 for file in files {
@@ -367,5 +378,111 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(error, OUTDATED);
+    }
+
+    #[test]
+    fn routes_batch_diff_commands_rewrites_paths_and_maps_outdated() {
+        let payload = json!({
+            "cwd": "remote://linux/home/code",
+            "files": [
+                {"relative": "src/a.rs", "staged": true, "untracked": false},
+                {"relative": "../bad", "staged": false, "untracked": false}
+            ],
+        });
+        let result = run_with("git_file_diffs_batch", payload.clone(), |env, params| {
+            assert_eq!(env, "linux");
+            assert_eq!(
+                params,
+                json!({
+                    "command": "git_file_diffs_batch",
+                    "args": {
+                        "cwd": "/home/code",
+                        "files": [
+                            {"relative": "src/a.rs", "staged": true, "untracked": false},
+                            {"relative": "../bad", "staged": false, "untracked": false}
+                        ],
+                    }
+                })
+            );
+            Ok(json!({
+                "items": [
+                    {
+                        "ok": true,
+                        "diff": {
+                            "path": "src/a.rs",
+                            "relative": "src/a.rs",
+                            "status": "modified",
+                            "original": "old\n",
+                            "current": "new\n",
+                            "binary": false,
+                            "tooLarge": false
+                        }
+                    },
+                    {
+                        "ok": false,
+                        "error": "Path is outside the workspace"
+                    }
+                ],
+                "nextOffset": null
+            }))
+        })
+        .unwrap();
+        assert_eq!(
+            result["items"][0]["diff"]["path"],
+            "remote://linux/home/code/src/a.rs"
+        );
+        assert_eq!(result["items"][0]["diff"]["relative"], "src/a.rs");
+        assert_eq!(result["items"][1]["ok"], false);
+        assert_eq!(result["items"][1]["error"], "Path is outside the workspace");
+
+        let error = run_with("git_file_diffs_batch", payload, |_, _| {
+            Err("Unsupported workspace command".into())
+        })
+        .unwrap_err();
+        assert_eq!(error, OUTDATED);
+
+        let commit_payload = json!({
+            "cwd": "remote://linux/home/code",
+            "sha": "deadbeef",
+            "relatives": ["src/a.rs", "src/b.rs"],
+        });
+        let commit_result = run_with(
+            "git_commit_file_diffs_batch",
+            commit_payload.clone(),
+            |env, params| {
+                assert_eq!(env, "linux");
+                assert_eq!(params["args"]["cwd"], "/home/code");
+                assert_eq!(params["args"]["relatives"], json!(["src/a.rs", "src/b.rs"]));
+                Ok(json!({
+                    "items": [
+                        {
+                            "ok": true,
+                            "diff": {
+                                "path": "src/a.rs",
+                                "relative": "src/a.rs",
+                                "status": "added",
+                                "original": "",
+                                "current": "hi\n",
+                                "binary": false,
+                                "tooLarge": false
+                            }
+                        }
+                    ],
+                    "nextOffset": 1
+                }))
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            commit_result["items"][0]["diff"]["path"],
+            "remote://linux/home/code/src/a.rs"
+        );
+        assert_eq!(commit_result["nextOffset"], 1);
+
+        let commit_err = run_with("git_commit_file_diffs_batch", commit_payload, |_, _| {
+            Err("Unsupported workspace command".into())
+        })
+        .unwrap_err();
+        assert_eq!(commit_err, OUTDATED);
     }
 }

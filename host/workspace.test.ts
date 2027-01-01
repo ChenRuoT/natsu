@@ -42,13 +42,18 @@ vi.mock("node:child_process", async (importOriginal) => {
       },
     },
   );
-  return { ...actual, execFile };
+  const spawn = (...args: Parameters<typeof actual.spawn>) => {
+    record(args[0], args[1]);
+    return actual.spawn(...args);
+  };
+  return { ...actual, execFile, spawn };
 });
 
 import {
   chunkGitPaths,
   createHostPath,
   hostFileDiff,
+  hostFileDiffsBatch,
   hostGitAction,
   hostGitAheadCount,
   hostGitBranch,
@@ -57,6 +62,7 @@ import {
   hostGitRemoteDefaultBranch,
   hostGitWorkingTreeFiles,
   listHostFiles,
+  MAX_DIFF_BATCH_FILES,
   readHostFile,
   searchHostContent,
   searchHostFiles,
@@ -746,4 +752,201 @@ it("resolves remote and defaultBranch for origin/HEAD, origin/main, origin/maste
     defaultBranch: "main",
   });
   expect(mainFallback.calls).toHaveLength(3);
+});
+
+it("batches working-tree diffs with constant git subprocesses, parity, error isolation, and byte-budget slicing", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-workspace-batch-")),
+  );
+  roots.push(root);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  git("init", "-q", "-b", "main");
+  git("config", "core.autocrlf", "false");
+  git("config", "core.quotePath", "true");
+  git("config", "user.name", "Workspace Test");
+  git("config", "user.email", "workspace@example.test");
+
+  // Seed 32 tracked files plus special-case files.
+  for (let i = 0; i < 32; i++) {
+    writeFileSync(
+      join(root, `f_${String(i).padStart(2, "0")}.txt`),
+      `base ${i}\n`,
+    );
+  }
+  writeFileSync(join(root, "my file.txt"), "space v0\n");
+  writeFileSync(join(root, "file missing"), "literal missing v0\n");
+  writeFileSync(join(root, "unchanged.txt"), "same\n");
+  writeFileSync(join(root, "deleted_wt.txt"), "gone wt\n");
+  writeFileSync(join(root, "deleted_staged.txt"), "gone staged\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+
+  // 16 staged modifications, 16 unstaged modifications.
+  for (let i = 0; i < 16; i++) {
+    const name = `f_${String(i).padStart(2, "0")}.txt`;
+    writeFileSync(join(root, name), `staged ${i}\n`);
+    git("add", name);
+  }
+  for (let i = 16; i < 32; i++) {
+    const name = `f_${String(i).padStart(2, "0")}.txt`;
+    writeFileSync(join(root, name), `unstaged ${i}\n`);
+  }
+  writeFileSync(join(root, "my file.txt"), "space v1\n");
+  writeFileSync(join(root, "file missing"), "literal missing v1\n");
+  rmSync(join(root, "deleted_wt.txt"));
+  git("rm", "-q", "deleted_staged.txt");
+  writeFileSync(join(root, "untracked.txt"), "fresh\n");
+  writeFileSync(join(root, "bin.dat"), Buffer.from([0x61, 0x00, 0x62]));
+  const oversized = Buffer.alloc(1024 * 1024 + 64, 0x78);
+  writeFileSync(join(root, "huge_wt.txt"), oversized);
+  writeFileSync(join(root, "huge_staged.txt"), oversized);
+  git("add", "huge_staged.txt");
+
+  // 1. 32-file batch uses constant 2 git subprocesses (status + cat-file --batch).
+  const batch32 = Array.from({ length: 32 }, (_, i) => ({
+    relative: `f_${String(i).padStart(2, "0")}.txt`,
+    staged: i < 16,
+    untracked: false,
+  }));
+  const run32 = await countGitCalls(() => hostFileDiffsBatch(root, batch32));
+  expect(run32.result.nextOffset).toBeNull();
+  expect(run32.result.items).toHaveLength(32);
+  expect(run32.calls).toHaveLength(2);
+  expect(run32.calls.some((args) => args.includes("status"))).toBe(true);
+  expect(
+    run32.calls.some(
+      (args) => args.includes("cat-file") && args.includes("--batch"),
+    ),
+  ).toBe(true);
+  for (let i = 0; i < 32; i++) {
+    const item = run32.result.items[i];
+    expect(item.ok).toBe(true);
+    if (item.ok) {
+      const single = await hostFileDiff(
+        root,
+        batch32[i].relative,
+        batch32[i].staged,
+      );
+      expect(item.diff).toEqual(single);
+    }
+  }
+
+  // 2. All-untracked batch skips cat-file completely (only 1 git subprocess).
+  const untrackedRun = await countGitCalls(() =>
+    hostFileDiffsBatch(root, [
+      { relative: "untracked.txt", staged: false, untracked: true },
+    ]),
+  );
+  expect(untrackedRun.calls).toHaveLength(1);
+  expect(untrackedRun.result.items).toEqual([
+    {
+      ok: true,
+      diff: {
+        path: "untracked.txt",
+        relative: "untracked.txt",
+        status: "untracked",
+        original: "",
+        current: "fresh\n",
+        binary: false,
+        tooLarge: false,
+      },
+    },
+  ]);
+
+  // 3. Mixed edge cases: special paths, deleted, binary, tooLarge, invalid path, unchanged file.
+  const mixedReqs = [
+    { relative: "my file.txt", staged: false, untracked: false },
+    { relative: "file missing", staged: false, untracked: false },
+    { relative: "deleted_wt.txt", staged: false, untracked: false },
+    { relative: "deleted_staged.txt", staged: true, untracked: false },
+    { relative: "bin.dat", staged: false, untracked: true },
+    { relative: "huge_wt.txt", staged: false, untracked: true },
+    { relative: "huge_staged.txt", staged: true, untracked: false },
+    { relative: "../escape.txt", staged: false, untracked: false },
+    { relative: ".git/config", staged: false, untracked: false },
+    { relative: "unchanged.txt", staged: false, untracked: false },
+  ];
+  const mixed = await hostFileDiffsBatch(root, mixedReqs);
+  expect(mixed.nextOffset).toBeNull();
+  expect(mixed.items).toHaveLength(mixedReqs.length);
+  expect(mixed.items[0]).toEqual({
+    ok: true,
+    diff: await hostFileDiff(root, "my file.txt", false),
+  });
+  expect(mixed.items[1]).toEqual({
+    ok: true,
+    diff: await hostFileDiff(root, "file missing", false),
+  });
+  expect(mixed.items[2]).toEqual({
+    ok: true,
+    diff: await hostFileDiff(root, "deleted_wt.txt", false),
+  });
+  expect(mixed.items[3]).toEqual({
+    ok: true,
+    diff: await hostFileDiff(root, "deleted_staged.txt", true),
+  });
+  expect(mixed.items[4]).toMatchObject({
+    ok: true,
+    diff: { relative: "bin.dat", binary: true, original: "", current: "" },
+  });
+  expect(mixed.items[5]).toMatchObject({
+    ok: true,
+    diff: {
+      relative: "huge_wt.txt",
+      tooLarge: true,
+      original: "",
+      current: "",
+    },
+  });
+  expect(mixed.items[6]).toMatchObject({
+    ok: true,
+    diff: {
+      relative: "huge_staged.txt",
+      tooLarge: true,
+      original: "",
+      current: "",
+    },
+  });
+  expect(mixed.items[7]).toEqual({
+    ok: false,
+    error: "Path is outside the workspace",
+  });
+  expect(mixed.items[8]).toEqual({
+    ok: false,
+    error: "Path is outside the workspace",
+  });
+  expect(mixed.items[9]).toEqual({
+    ok: false,
+    error: "File has no uncommitted changes",
+  });
+
+  // 4. Byte-budget slicing & continuation reassembles all 32 items in exact order.
+  const reassembled = [];
+  let cursor = 0;
+  let slices = 0;
+  while (cursor < batch32.length) {
+    const part = await hostFileDiffsBatch(root, batch32.slice(cursor), {
+      maxResponseBytes: 1200,
+    });
+    expect(part.items.length).toBeGreaterThan(0);
+    reassembled.push(...part.items);
+    slices++;
+    if (part.nextOffset === null) {
+      cursor = batch32.length;
+    } else {
+      expect(part.nextOffset).toBe(part.items.length);
+      cursor += part.nextOffset;
+    }
+  }
+  expect(slices).toBeGreaterThan(1);
+  expect(reassembled).toEqual(run32.result.items);
+
+  // 5. Server hard cap rejects batches above MAX_DIFF_BATCH_FILES.
+  const tooMany = Array.from({ length: MAX_DIFF_BATCH_FILES + 1 }, () => ({
+    relative: "f_00.txt",
+    staged: true,
+  }));
+  await expect(hostFileDiffsBatch(root, tooMany)).rejects.toThrow(
+    `Too many files in one request (at most ${MAX_DIFF_BATCH_FILES})`,
+  );
 });

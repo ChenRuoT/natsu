@@ -8,6 +8,7 @@ use std::{
     io::{Read, Write},
     path::Path,
     process::Stdio,
+    sync::{Mutex, OnceLock},
 };
 
 /// fs.rs `MAX_TEXT_FILE_BYTES`: larger sides show as too large to diff.
@@ -217,6 +218,257 @@ impl From<RemoteFileDiffVersion> for FileDiffVersion {
 /// The most files the host accepts in one request (`MAX_DIFF_VERSION_FILES` in
 /// `host/workspace.ts`).
 pub(super) const REMOTE_VERSION_FILES: usize = 1000;
+
+/// Default batch size for remote diff RPCs, aligned with desktop `DIFF_BATCH_SIZE`.
+pub(super) const REMOTE_DIFF_BATCH_SIZE: usize = 32;
+
+static OUTDATED_BATCH_COMMANDS: OnceLock<Mutex<HashSet<(String, &'static str)>>> = OnceLock::new();
+
+fn is_batch_command_outdated(cwd: &Path, command: &'static str) -> bool {
+    let Some(env) = cwd
+        .to_str()
+        .and_then(crate::remote::parse_remote_path)
+        .map(|remote| remote.environment_id)
+    else {
+        return false;
+    };
+    OUTDATED_BATCH_COMMANDS
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+        .map(|guard| guard.contains(&(env, command)))
+        .unwrap_or(false)
+}
+
+fn mark_batch_command_outdated(cwd: &Path, command: &'static str) {
+    let Some(env) = cwd
+        .to_str()
+        .and_then(crate::remote::parse_remote_path)
+        .map(|remote| remote.environment_id)
+    else {
+        return;
+    };
+    if let Ok(mut guard) = OUTDATED_BATCH_COMMANDS
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+    {
+        guard.insert((env, command));
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteFileDiffBatchItem {
+    ok: bool,
+    diff: Option<FileDiff>,
+    error: Option<String>,
+}
+
+impl RemoteFileDiffBatchItem {
+    fn into_result(self) -> Result<Result<FileDiff, String>, String> {
+        if self.ok {
+            let diff = self
+                .diff
+                .ok_or_else(|| "Invalid remote workspace response: missing diff".to_string())?;
+            Ok(Ok(diff))
+        } else {
+            let error = self
+                .error
+                .unwrap_or_else(|| "Remote diff failed".to_string());
+            Ok(Err(error))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteFileDiffsBatchResponse {
+    items: Vec<RemoteFileDiffBatchItem>,
+    next_offset: Option<usize>,
+}
+
+fn remote_file_diff_single(
+    cwd: &Path,
+    relative: &str,
+    staged: bool,
+    request: RemoteRequest,
+) -> Result<FileDiff, String> {
+    let raw = request(
+        "git_file_diff",
+        json!({"cwd": cwd, "relative": relative, "staged": staged}),
+    )?;
+    serde_json::from_value(raw)
+        .map_err(|error| format!("Invalid remote workspace response: {error}"))
+}
+
+fn remote_commit_file_diff_single(
+    cwd: &Path,
+    sha: &str,
+    relative: &str,
+    request: RemoteRequest,
+) -> Result<FileDiff, String> {
+    let raw = request(
+        "git_commit_file_diff",
+        json!({"cwd": cwd, "sha": sha, "relative": relative}),
+    )?;
+    serde_json::from_value(raw)
+        .map_err(|error| format!("Invalid remote workspace response: {error}"))
+}
+
+#[cfg(test)]
+pub(super) fn remote_file_diffs_batch(
+    cwd: &Path,
+    requests: &[FileDiffRequest<'_>],
+    request: RemoteRequest,
+) -> Result<Vec<Result<FileDiff, String>>, String> {
+    remote_file_diffs_batch_with_outdated(cwd, requests, false, request).map(|(diffs, _)| diffs)
+}
+
+fn remote_file_diffs_batch_with_outdated(
+    cwd: &Path,
+    requests: &[FileDiffRequest<'_>],
+    known_outdated: bool,
+    request: RemoteRequest,
+) -> Result<(Vec<Result<FileDiff, String>>, bool), String> {
+    if requests.is_empty() {
+        return Ok((Vec::new(), known_outdated));
+    }
+    if known_outdated {
+        let out = requests
+            .iter()
+            .map(|req| remote_file_diff_single(cwd, req.relative, req.staged, request))
+            .collect();
+        return Ok((out, true));
+    }
+
+    let mut out = Vec::with_capacity(requests.len());
+    let mut cursor = 0usize;
+    while cursor < requests.len() {
+        let end = (cursor + REMOTE_DIFF_BATCH_SIZE).min(requests.len());
+        let slice = &requests[cursor..end];
+        let raw = match request(
+            "git_file_diffs_batch",
+            json!({
+                "cwd": cwd,
+                "files": slice
+                    .iter()
+                    .map(|req| {
+                        json!({
+                            "relative": req.relative,
+                            "staged": req.staged,
+                            "untracked": req.untracked,
+                        })
+                    })
+                    .collect::<Vec<_>>(),
+            }),
+        ) {
+            Err(error) if remote_workspace::is_outdated(&error) => {
+                for req in &requests[cursor..] {
+                    out.push(remote_file_diff_single(
+                        cwd,
+                        req.relative,
+                        req.staged,
+                        request,
+                    ));
+                }
+                return Ok((out, true));
+            }
+            raw => raw?,
+        };
+        let parsed: RemoteFileDiffsBatchResponse = serde_json::from_value(raw)
+            .map_err(|error| format!("Invalid remote workspace response: {error}"))?;
+        let consumed = parsed.items.len();
+        if consumed == 0 || consumed > slice.len() {
+            return Err("Invalid remote workspace response: unexpected batch size".into());
+        }
+        if let Some(next_offset) = parsed.next_offset {
+            if next_offset != consumed || consumed == slice.len() {
+                return Err("Invalid remote workspace response: invalid nextOffset".into());
+            }
+        } else if consumed != slice.len() {
+            return Err(
+                "Invalid remote workspace response: truncated batch without nextOffset".into(),
+            );
+        }
+        for item in parsed.items {
+            out.push(item.into_result()?);
+        }
+        cursor += consumed;
+    }
+    Ok((out, false))
+}
+
+#[cfg(test)]
+pub(super) fn remote_commit_file_diffs_batch(
+    cwd: &Path,
+    sha: &str,
+    relatives: &[&str],
+    request: RemoteRequest,
+) -> Result<Vec<Result<FileDiff, String>>, String> {
+    remote_commit_file_diffs_batch_with_outdated(cwd, sha, relatives, false, request)
+        .map(|(diffs, _)| diffs)
+}
+
+fn remote_commit_file_diffs_batch_with_outdated(
+    cwd: &Path,
+    sha: &str,
+    relatives: &[&str],
+    known_outdated: bool,
+    request: RemoteRequest,
+) -> Result<(Vec<Result<FileDiff, String>>, bool), String> {
+    if relatives.is_empty() {
+        return Ok((Vec::new(), known_outdated));
+    }
+    if known_outdated {
+        let out = relatives
+            .iter()
+            .map(|relative| remote_commit_file_diff_single(cwd, sha, relative, request))
+            .collect();
+        return Ok((out, true));
+    }
+
+    let mut out = Vec::with_capacity(relatives.len());
+    let mut cursor = 0usize;
+    while cursor < relatives.len() {
+        let end = (cursor + REMOTE_DIFF_BATCH_SIZE).min(relatives.len());
+        let slice = &relatives[cursor..end];
+        let raw = match request(
+            "git_commit_file_diffs_batch",
+            json!({
+                "cwd": cwd,
+                "sha": sha,
+                "relatives": slice,
+            }),
+        ) {
+            Err(error) if remote_workspace::is_outdated(&error) => {
+                for &relative in &relatives[cursor..] {
+                    out.push(remote_commit_file_diff_single(cwd, sha, relative, request));
+                }
+                return Ok((out, true));
+            }
+            raw => raw?,
+        };
+        let parsed: RemoteFileDiffsBatchResponse = serde_json::from_value(raw)
+            .map_err(|error| format!("Invalid remote workspace response: {error}"))?;
+        let consumed = parsed.items.len();
+        if consumed == 0 || consumed > slice.len() {
+            return Err("Invalid remote workspace response: unexpected batch size".into());
+        }
+        if let Some(next_offset) = parsed.next_offset {
+            if next_offset != consumed || consumed == slice.len() {
+                return Err("Invalid remote workspace response: invalid nextOffset".into());
+            }
+        } else if consumed != slice.len() {
+            return Err(
+                "Invalid remote workspace response: truncated batch without nextOffset".into(),
+            );
+        }
+        for item in parsed.items {
+            out.push(item.into_result()?);
+        }
+        cursor += consumed;
+    }
+    Ok((out, false))
+}
 
 type RemoteRequest<'a> =
     &'a mut dyn FnMut(&str, serde_json::Value) -> Result<serde_json::Value, String>;
@@ -494,10 +746,17 @@ pub fn file_diffs_batch(
         return Ok(Vec::new());
     }
     if remote_workspace::is_remote(cwd) {
-        return Ok(requests
-            .iter()
-            .map(|req| file_diff(cwd, req.relative, req.staged))
-            .collect());
+        let known_outdated = is_batch_command_outdated(cwd, "git_file_diffs_batch");
+        let (diffs, outdated) = remote_file_diffs_batch_with_outdated(
+            cwd,
+            requests,
+            known_outdated,
+            &mut remote_workspace::run_remote_command,
+        )?;
+        if outdated && !known_outdated {
+            mark_batch_command_outdated(cwd, "git_file_diffs_batch");
+        }
+        return Ok(diffs);
     }
     let root = expand_home(cwd);
     if !git_is_work_tree(&root) {
@@ -750,10 +1009,18 @@ pub fn commit_file_diffs_batch(
         return Ok(Vec::new());
     }
     if remote_workspace::is_remote(cwd) {
-        return Ok(relatives
-            .iter()
-            .map(|relative| commit_file_diff(cwd, sha, relative))
-            .collect());
+        let known_outdated = is_batch_command_outdated(cwd, "git_commit_file_diffs_batch");
+        let (diffs, outdated) = remote_commit_file_diffs_batch_with_outdated(
+            cwd,
+            sha,
+            relatives,
+            known_outdated,
+            &mut remote_workspace::run_remote_command,
+        )?;
+        if outdated && !known_outdated {
+            mark_batch_command_outdated(cwd, "git_commit_file_diffs_batch");
+        }
+        return Ok(diffs);
     }
     let root = expand_home(cwd);
     if !git_is_work_tree(&root) {

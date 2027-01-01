@@ -47,6 +47,20 @@ export type GitFileDiff = {
   tooLarge: boolean;
 };
 
+export type GitFileDiffBatchRequest = {
+  relative: string;
+  staged?: boolean;
+  untracked?: boolean;
+};
+
+export type GitFileDiffBatchItem =
+  { ok: true; diff: GitFileDiff } | { ok: false; error: string };
+
+export type GitFileDiffsBatchResult = {
+  items: GitFileDiffBatchItem[];
+  nextOffset: number | null;
+};
+
 export type GitDiffVersionEntry = {
   relative: string;
   staged: boolean;

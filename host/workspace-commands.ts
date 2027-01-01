@@ -31,6 +31,8 @@ import { hostWorktrees } from "./git-worktrees";
 import type {
   FileMtime,
   FsEntry,
+  GitFileDiffBatchItem,
+  GitFileDiffsBatchResult,
   GitPr,
   ProjectFile,
 } from "./shared/platform/workspaceTypes";
@@ -38,7 +40,9 @@ import type { HostStore } from "./store";
 import {
   createHostPath,
   existingPath,
+  gitCatFileBatch,
   hostFileDiff,
+  hostFileDiffsBatch,
   hostFileDiffVersions,
   hostGitAction,
   hostGitBranch,
@@ -48,7 +52,9 @@ import {
   indexHostFiles,
   isInsideWorkTree,
   listHostFiles,
+  MAX_DIFF_BATCH_FILES,
   searchHostContent,
+  sliceBatchDiffItems,
   workspacePath,
 } from "./workspace";
 
@@ -75,6 +81,7 @@ export const WORKSPACE_COMMANDS = [
   "git_diff_files",
   "git_diff_stats",
   "git_file_diff",
+  "git_file_diffs_batch",
   "git_file_diff_versions",
   "git_stage_contents",
   "git_stage_file",
@@ -95,6 +102,7 @@ export const WORKSPACE_COMMANDS = [
   "git_history",
   "git_commit_files",
   "git_commit_file_diff",
+  "git_commit_file_diffs_batch",
   "git_staged_context",
   "git_range_context",
   "git_branches",
@@ -262,6 +270,8 @@ export class WorkspaceCommands {
         return this.gitDiffStats(input.cwd);
       case "git_file_diff":
         return this.gitFileDiff(input.cwd, input.relative, input.staged);
+      case "git_file_diffs_batch":
+        return this.gitFileDiffsBatch(input.cwd, input.files);
       case "git_file_diff_versions":
         return this.gitFileDiffVersions(input.cwd, input.head, input.files);
       case "git_stage_contents":
@@ -329,6 +339,12 @@ export class WorkspaceCommands {
         return this.gitCommitFiles(input.cwd, input.sha);
       case "git_commit_file_diff":
         return this.gitCommitFileDiff(input.cwd, input.sha, input.relative);
+      case "git_commit_file_diffs_batch":
+        return this.gitCommitFileDiffsBatch(
+          input.cwd,
+          input.sha,
+          input.relatives,
+        );
       case "git_staged_context":
         return this.gitStagedContext(input.cwd, input.paths);
       case "git_range_context":
@@ -657,6 +673,10 @@ export class WorkspaceCommands {
 
   private async gitFileDiff(cwd: unknown, relative: unknown, staged: unknown) {
     return hostFileDiff(await this.gitRoot(cwd), relative, staged === true);
+  }
+
+  private async gitFileDiffsBatch(cwd: unknown, files: unknown) {
+    return hostFileDiffsBatch(await this.gitRoot(cwd), files);
   }
 
   private async gitFileDiffVersions(
@@ -1310,6 +1330,105 @@ export class WorkspaceCommands {
       binary,
       tooLarge,
     };
+  }
+
+  private async gitCommitFileDiffsBatch(
+    cwd: unknown,
+    shaInput: unknown,
+    relativesInput: unknown,
+    maxResponseBytes?: number,
+  ): Promise<GitFileDiffsBatchResult> {
+    if (!Array.isArray(relativesInput)) throw new Error("Invalid file list");
+    if (relativesInput.length > MAX_DIFF_BATCH_FILES)
+      throw new Error(
+        `Too many files in one request (at most ${MAX_DIFF_BATCH_FILES})`,
+      );
+    const root = await this.gitRoot(cwd);
+    const sha = await this.gitCommitSha(root, shaInput);
+    if (relativesInput.length === 0) return { items: [], nextOffset: null };
+
+    const parent = (
+      await this.gitCommand(root, ["rev-parse", "--verify", `${sha}^`]).catch(
+        () => "",
+      )
+    ).trim();
+
+    type Prepared =
+      | { ok: false; error: string }
+      | {
+          ok: true;
+          path: string;
+          parentSpec: string | null;
+          currentSpec: string;
+        };
+
+    const prepared: Prepared[] = [];
+    const specs: string[] = [];
+    for (const entry of relativesInput) {
+      try {
+        const path = relative(root, workspacePath(root, entry)).replace(
+          /\\/g,
+          "/",
+        );
+        const parentSpec = parent ? `${parent}:${path}` : null;
+        const currentSpec = `${sha}:${path}`;
+        if (parentSpec) specs.push(parentSpec);
+        specs.push(currentSpec);
+        prepared.push({ ok: true, path, parentSpec, currentSpec });
+      } catch (error) {
+        prepared.push({
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+
+    const blobs = await gitCatFileBatch(root, specs, MAX_TEXT_FILE);
+    const items: GitFileDiffBatchItem[] = [];
+    for (const entry of prepared) {
+      if (!entry.ok) {
+        items.push(entry);
+        continue;
+      }
+      const origBlob = entry.parentSpec
+        ? blobs.get(entry.parentSpec)
+        : undefined;
+      const currBlob = blobs.get(entry.currentSpec);
+      const origBytes =
+        origBlob && !origBlob.missing ? origBlob.bytes : Buffer.alloc(0);
+      const currBytes =
+        currBlob && !currBlob.missing ? currBlob.bytes : Buffer.alloc(0);
+      const origTooLarge = origBlob?.tooLarge ?? false;
+      const currTooLarge = currBlob?.tooLarge ?? false;
+      const binary = (origBlob?.binary ?? false) || (currBlob?.binary ?? false);
+      const tooLarge =
+        origTooLarge ||
+        currTooLarge ||
+        origBytes.length > MAX_TEXT_FILE ||
+        currBytes.length > MAX_TEXT_FILE;
+      const hasOrig = origBytes.length > 0 || origTooLarge;
+      const hasCurr = currBytes.length > 0 || currTooLarge;
+      const status =
+        !hasOrig && hasCurr
+          ? "added"
+          : hasOrig && !hasCurr
+            ? "deleted"
+            : "modified";
+      items.push({
+        ok: true,
+        diff: {
+          path: entry.path,
+          relative: entry.path,
+          status,
+          original: binary || tooLarge ? "" : origBytes.toString("utf8"),
+          current: binary || tooLarge ? "" : currBytes.toString("utf8"),
+          binary,
+          tooLarge,
+        },
+      });
+    }
+
+    return sliceBatchDiffItems(items, maxResponseBytes);
   }
 
   private async gitBlob(root: string, spec: string) {
