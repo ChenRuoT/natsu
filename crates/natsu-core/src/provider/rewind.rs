@@ -183,7 +183,7 @@ pub fn rewind_turn(request: Request, target: RewindTarget<'_>) -> Result<String,
     Ok(session.into())
 }
 
-fn fork_entries(data: &Value) -> Vec<String> {
+pub(super) fn fork_entries(data: &Value) -> Vec<String> {
     data["messages"]
         .as_array()
         .into_iter()
@@ -193,7 +193,7 @@ fn fork_entries(data: &Value) -> Vec<String> {
         .map(str::to_owned)
         .collect()
 }
-fn pi_binding(state: &Value) -> Option<String> {
+pub(super) fn pi_binding(state: &Value) -> Option<String> {
     let id = state["sessionId"]
         .as_str()
         .or_else(|| state["session_id"].as_str())?

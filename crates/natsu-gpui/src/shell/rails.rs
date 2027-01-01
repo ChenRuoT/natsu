@@ -410,6 +410,10 @@ impl Shell {
         } else {
             model
         };
+        let fork_badge = self.fork_origins.get(&id).map(|origin| match origin.mode {
+            natsu_core::agent::ForkMode::Native => tr("Fork · Native"),
+            natsu_core::agent::ForkMode::Portable => tr("Fork · Portable"),
+        });
         let status = self.classic_session_status(id, &session, cx);
         let title = div()
             .debug_selector(move || format!("session-title-{id}"))
@@ -450,7 +454,21 @@ impl Shell {
                                         .line_height(px(16.5))
                                         .text_color(content(0.5))
                                         .child(model),
-                                ),
+                                )
+                                .when_some(fork_badge, |d, badge| {
+                                    d.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .px(px(5.))
+                                            .py(px(1.))
+                                            .rounded(px(4.))
+                                            .bg(content(0.08))
+                                            .text_size(px(10.))
+                                            .line_height(px(14.))
+                                            .text_color(content(0.6))
+                                            .child(badge),
+                                    )
+                                }),
                         )
                         .child(status),
                 )

@@ -60,10 +60,14 @@ pub fn forget_session(kind: Kind, provider_id: &str, account_id: &str, cwd: &Pat
         opencode::forget_session(provider_id, account_id, cwd);
     }
 }
+mod fork;
 mod questions;
 mod rewind;
 mod tasks;
 mod timing;
+pub use fork::{
+    fork_session, fork_session_or_fallback, supports_native_fork, ForkOutcome, ForkTarget,
+};
 pub use rewind::{rewind_turn, supports_rewind, RewindError, RewindTarget, UserPosition};
 #[cfg(all(test, unix))]
 mod text_tests;

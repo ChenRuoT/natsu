@@ -37,7 +37,7 @@ use crate::{
         Align, Anchor, AnchorSlot, Flyout, Menu, MenuAction, MenuEvent, MenuItem, MenuStyle, Side,
         menu_popover, popover,
     },
-    response_actions::{Request as ResponseRequest, Transfer},
+    response_actions::{ForkRequest, Request as ResponseRequest, Transfer},
     runtime::{Database, StopReasonSlot, TurnInput, locked, run_turn_with_stop_reason},
     session_mark::Outcome,
     theme::*,
@@ -1934,6 +1934,7 @@ impl EventEmitter<ChooseFolder> for Conversation {}
 impl EventEmitter<OpenSessionChanges> for Conversation {}
 impl EventEmitter<OpenWorktreeSettings> for Conversation {}
 impl EventEmitter<Transfer> for Conversation {}
+impl EventEmitter<ForkRequest> for Conversation {}
 impl EventEmitter<composer_features::StartOrchestration> for Conversation {}
 impl EventEmitter<composer_features::StopOrchestration> for Conversation {}
 impl EventEmitter<composer_features::SwarmEvent> for Conversation {}
@@ -1978,6 +1979,36 @@ impl Conversation {
         self.attach_account(cx);
         self.loaded = true;
         self.status = "Ready".into();
+        self.refresh_catalog(cx);
+        self.refresh_git(cx);
+        if let Some(prompt) = prompt {
+            self.input.update(cx, |i, cx| i.set_text(prompt, cx));
+            self.send(cx);
+        } else {
+            cx.notify();
+        }
+    }
+    pub(crate) fn app_environment(&self) -> &std::collections::HashMap<String, String> {
+        &self.app_environment
+    }
+    pub(crate) fn install_fork(
+        &mut self,
+        settings: Settings,
+        rows: Vec<natsu_core::transcript::Row>,
+        notice: String,
+        prompt: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.model = settings.model.clone();
+        self.settings = settings;
+        self.attach_account(cx);
+        self.loaded = true;
+        self.transcript.update(cx, |view, cx| {
+            view.turns = self.settings.turns.clone();
+            view.patch(0, rows, cx);
+        });
+        self.status = notice.clone();
+        self.show_notice(notice, cx);
         self.refresh_catalog(cx);
         self.refresh_git(cx);
         if let Some(prompt) = prompt {
@@ -2068,6 +2099,9 @@ impl Conversation {
                 });
                 self.open_response_menu(turn, kind, token, anchor, window, cx);
                 cx.notify();
+            }
+            ResponseRequest::Fork { turn } => {
+                self.request_fork(Some(*turn), None, cx);
             }
         }
     }
@@ -2901,6 +2935,11 @@ impl Conversation {
             natsu_core::agent::SwitchReason::ManualSwitch => {
                 (tr("Manual switch"), content(0.08), content(0.72))
             }
+            natsu_core::agent::SwitchReason::SessionFork => (
+                tr("Portable fork"),
+                gpui::hsla(204. / 360., 0.80, 0.56, 0.14),
+                gpui::rgb(0x38bdf8).into(),
+            ),
         };
         let editing = self.handoff_editor.is_some();
         let brief = handoff.brief.trim();

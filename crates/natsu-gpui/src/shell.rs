@@ -600,6 +600,8 @@ pub(crate) struct Shell {
     orchestration_workers: HashMap<i64, i64>,
     /// Sessions an /operator thread started, by the session that started them.
     started_by: HashMap<i64, i64>,
+    /// Fork lineage metadata for forked child sessions.
+    fork_origins: HashMap<i64, natsu_core::agent::ForkOrigin>,
     /// The sidebar rails under orchestrators and /operator threads.
     rails: rails::Rails,
     usage_footer: Entity<UsageFooter>,
@@ -1097,6 +1099,9 @@ impl Shell {
             orchestration_summaries: sidebar_metadata.orchestrations,
             orchestration_workers: sidebar_metadata.orchestration_workers,
             started_by: sidebar_metadata.started_by,
+            fork_origins: locked(&store)
+                .and_then(|s| s.fork_origins())
+                .unwrap_or_default(),
             rails: Default::default(),
             usage_footer,
             keep_awake,
@@ -1589,6 +1594,12 @@ impl Shell {
             }));
         self.observations.push(cx.subscribe(
             &view,
+            |this, _, request: &crate::response_actions::ForkRequest, cx| {
+                this.fork_session(request.clone(), cx)
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
             |this, _, _: &crate::conversation::OpenWorktreeSettings, cx| {
                 this.pending_worktree_settings = true;
                 cx.notify();
@@ -1814,6 +1825,172 @@ impl Shell {
                         .update(cx, |view, cx| view.install_transfer(settings, prompt, cx));
                     this.order.retain(|s| *s != id);
                     this.order.insert(0, id);
+                    if this.navigation_revision == navigation_revision {
+                        this.activate_session(id, window, cx);
+                    }
+                }
+                Err(error) => {
+                    this.error = Some(error);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    fn fork_session_from_sidebar(&mut self, id: i64, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.sessions.get(&id).cloned() {
+            let blocker = view.read(cx).fork_blocker(cx);
+            if let Some(reason) = blocker {
+                self.error = Some(reason);
+                cx.notify();
+                return;
+            }
+        } else if let Some(summary) = self.session_summaries.get(&id) {
+            if summary.cwd.starts_with("remote://") {
+                self.error = Some(tr("Forking remote sessions is not supported yet.").into());
+                cx.notify();
+                return;
+            }
+            if !summary.has_messages {
+                self.error = Some(tr("Send a message before forking this conversation.").into());
+                cx.notify();
+                return;
+            }
+        } else {
+            return;
+        }
+        let disable_claude_hooks = cx
+            .try_global::<crate::settings::Preferences>()
+            .is_some_and(|preferences| !preferences.claude_hooks);
+        let environment = self
+            .sessions
+            .get(&id)
+            .map(|view| view.read(cx).app_environment().clone())
+            .unwrap_or_default();
+        self.fork_session(
+            crate::response_actions::ForkRequest {
+                parent_id: id,
+                tail_excluded: 0,
+                initial_prompt: None,
+                environment,
+                disable_claude_hooks,
+            },
+            cx,
+        );
+    }
+    fn fork_session(
+        &mut self,
+        request: crate::response_actions::ForkRequest,
+        cx: &mut Context<Self>,
+    ) {
+        use natsu_core::{
+            agent::{ForkMode, Handoff, SwitchReason},
+            provider::{self, ForkOutcome, ForkTarget},
+            response,
+            store::ForkSessionSpec,
+        };
+        let navigation_revision = self.navigation_revision;
+        let store = self.store.clone();
+        let work = cx.background_executor().spawn(async move {
+            let context = locked(&store)?
+                .prepare_fork_context_from_tail(request.parent_id, request.tail_excluded)?;
+            let kind = Kind::from_id(&context.parent.provider);
+            let execution_cwd = context
+                .settings
+                .worktree_cwd
+                .as_deref()
+                .filter(|_| !context.settings.worktree_removed)
+                .unwrap_or(&context.parent.cwd)
+                .to_owned();
+            let outcome = if provider::supports_native_fork(kind)
+                && context
+                    .parent
+                    .provider_id
+                    .as_deref()
+                    .is_some_and(|id| !id.trim().is_empty())
+            {
+                if let Some(binary) = provider::resolve(kind) {
+                    let mut settings = context.settings.clone();
+                    settings.environment.extend(request.environment.clone());
+                    settings.disable_claude_hooks = request.disable_claude_hooks;
+                    let provider_request = provider::Request {
+                        kind,
+                        binary,
+                        cwd: std::path::PathBuf::from(&execution_cwd),
+                        prompt: String::new(),
+                        provider_id: context.parent.provider_id.clone(),
+                        model: context.settings.model.clone(),
+                        settings,
+                    };
+                    let target = ForkTarget {
+                        next_user_turn_id: context.next_user_turn_id.as_deref(),
+                        user_position: Some(context.user_position),
+                    };
+                    provider::fork_session_or_fallback(provider_request, target)
+                } else {
+                    ForkOutcome::PortableFallback {
+                        reason: format!("{} CLI was not found on PATH", kind.label()),
+                    }
+                }
+            } else {
+                ForkOutcome::PortableFallback {
+                    reason: format!("{} uses portable history forking", kind.label()),
+                }
+            };
+            let (mode, provider_id, portable_handoff, fallback_reason) = match outcome {
+                ForkOutcome::Native { provider_id } => {
+                    (ForkMode::Native, Some(provider_id), None, None)
+                }
+                ForkOutcome::PortableFallback { reason } => {
+                    let brief = response::fork_portable_context(&context.rows_through);
+                    let handoff = Handoff {
+                        from: context.parent.provider.clone(),
+                        brief,
+                        reason: SwitchReason::SessionFork,
+                        ..Default::default()
+                    };
+                    (ForkMode::Portable, None, Some(handoff), Some(reason))
+                }
+            };
+            let forked = locked(&store)?.fork_session(&ForkSessionSpec {
+                parent_id: request.parent_id,
+                row_end: Some(context.row_end),
+                title: None,
+                provider_id,
+                mode,
+                portable_handoff,
+            })?;
+            Ok::<_, String>((forked, fallback_reason, request.initial_prompt))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok((forked, fallback_reason, initial_prompt)) => {
+                    let id = forked.summary.id;
+                    let parent_id = forked.origin.parent_id;
+                    let notice = match forked.origin.mode {
+                        ForkMode::Native => tr("Forked session natively.").to_owned(),
+                        ForkMode::Portable => {
+                            if fallback_reason
+                                .as_deref()
+                                .is_some_and(|r| !r.contains("uses portable history"))
+                            {
+                                tr("Native fork unavailable; forked using portable history.")
+                                    .to_owned()
+                            } else {
+                                tr("Forked session using portable history.").to_owned()
+                            }
+                        }
+                    };
+                    this.started_by.insert(id, parent_id);
+                    this.fork_origins.insert(id, forked.origin.clone());
+                    this.add(forked.summary, cx);
+                    this.sessions[&id].update(cx, |view, cx| {
+                        view.install_fork(forked.settings, forked.rows, notice, initial_prompt, cx)
+                    });
+                    this.order.retain(|s| *s != id);
+                    this.order.insert(0, id);
+                    this.invalidate_chrome(cx);
                     if this.navigation_revision == navigation_revision {
                         this.activate_session(id, window, cx);
                     }
