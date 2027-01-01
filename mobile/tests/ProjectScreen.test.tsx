@@ -37,6 +37,7 @@ const desktop = vi.hoisted(() => ({
     headerBackVisible?: boolean;
   },
   existing: { path: "/repo/.worktrees/mobile", name: "feature/mobile" },
+  sessionBranch: "main", treesCurrent: true as boolean | undefined,
 }));
 
 vi.mock("@/features/sessions/UsageLimitCard", () => ({
@@ -172,12 +173,13 @@ vi.mock("@/features/connection/useProjectChanges", () => ({
     desktop.useProjectChanges(project, enabled, path);
     return {
       result: { branch: path ? desktop.existing.name : "main", files: [] },
+      status: "clean",
       error: null,
     };
   },
 }));
 vi.mock("@/features/connection/useProjectWorktrees", () => ({
-  useProjectWorktrees: () => ({ worktrees: [desktop.existing], loaded: true }),
+  useProjectWorktrees: () => ({ worktrees: [desktop.existing], current: desktop.treesCurrent }),
 }));
 vi.mock("@/features/background/useEmptyBackground", () => ({
   useEmptyBackground: vi.fn(),
@@ -187,7 +189,7 @@ vi.mock("@/features/mascots/ProjectMascot", () => ({
 }));
 vi.mock("@/features/models/sessionChoice", () => ({
   useSessionChoice: (_project: Project, sessionId?: string) => ({
-    session: sessionId ? { id: sessionId, projectId:"project", branch: "main", unreadReplyId:desktop.replyId } : undefined,
+    session: sessionId ? { id: sessionId, projectId:"project", branch: desktop.sessionBranch, unreadReplyId:desktop.replyId } : undefined,
     accounts: {},
   }),
   useForgetChoiceOnLeave: () => {},
@@ -306,7 +308,7 @@ vi.mock("@/features/workspace/WorkspaceMenu", () => ({
       </button>
     </>
   ),
-  WorkspaceLine: ({ branch }: { branch: string }) => <span>{branch}</span>,
+  WorkspaceLine: ({ branch, status }: { branch: string; status: string }) => <span data-checkout={status}>{branch}</span>,
 }));
 // The drawer's pager and its loading cover reach native modules; here the
 // drawer is shut and no screen switch is under way.
@@ -431,6 +433,8 @@ describe("new session composer workspace", () => {
     desktop.sync = "current";
     desktop.markSeen.mockClear();
     desktop.replyId = null;
+    desktop.sessionBranch = "main";
+    desktop.treesCurrent = true;
     desktop.current = true;
     desktop.read = undefined;
     desktop.command.mockReset().mockResolvedValue({changed:true});
@@ -713,6 +717,26 @@ describe("new session composer workspace", () => {
       [],
     );
     expect(desktop.startSession).not.toHaveBeenCalled();
+  });
+
+  it("never substitutes a cached checkout for a session whose worktree has not been confirmed", () => {
+    desktop.os = "android";
+    desktop.sessionBranch = desktop.existing.name;
+    desktop.treesCurrent = undefined;
+    render("first");
+    expect(desktop.useProjectChanges).toHaveBeenLastCalledWith("project", false, desktop.existing.path);
+    expect(container.querySelector("[data-checkout]")?.getAttribute("data-checkout")).toBe("loading");
+    desktop.treesCurrent = false;
+    render("first");
+    expect(container.querySelector("[data-checkout]")?.getAttribute("data-checkout")).toBe("failed");
+    desktop.treesCurrent = true;
+    render("first");
+    expect(desktop.useProjectChanges).toHaveBeenLastCalledWith("project", true, desktop.existing.path);
+    expect(container.querySelector("[data-checkout]")?.getAttribute("data-checkout")).toBe("clean");
+    desktop.sessionBranch = "absent";
+    render("first");
+    expect(desktop.useProjectChanges).toHaveBeenLastCalledWith("project", false, undefined);
+    expect(container.querySelector("[data-checkout]")?.getAttribute("data-checkout")).toBe("failed");
   });
 
   it("disables useProjectChanges polling when ProjectScreen loses route focus and re-enables on refocus", () => {
