@@ -12,6 +12,7 @@ import {
 import { useModelCatalog } from "@/features/models/useModelCatalog";
 import { ProviderLogo } from "@/features/sessions/ProviderLogo";
 import { useDefaultModels } from "@/features/settings/defaultModel";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
 import type { Harness } from "@/features/workspace/types";
@@ -51,6 +52,7 @@ export default function ProvidersScreen() {
 
   return (
     <SettingsPage>
+      <PreferenceStatus />
       <SectionHeading style={styles.heading}>{t("app.settingsProviders.heading")}</SectionHeading>
       <View style={styles.list}>
         {catalog?.harnesses.map((harness, index) => {
@@ -62,6 +64,7 @@ export default function ProvidersScreen() {
               <SettingsRow
                 icon={<ProviderLogo harness={harness.id} size={20} />}
                 label={harness.label}
+                accessibilityState={{ selected }}
                 value={
                   selected
                     ? defaults.models[harness.id]?.name

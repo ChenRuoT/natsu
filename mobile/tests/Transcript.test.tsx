@@ -9,6 +9,7 @@ const scrollToEnd = vi.hoisted(() => vi.fn());
 const jump = vi.hoisted(() => ({ visible: { set: vi.fn() }, setTarget: vi.fn() }));
 const native = vi.hoisted(() => ({
   replyY:300,
+  cover: { lift: 0, measuring: false },
   scrollTo: vi.fn(), dismissKeyboard: vi.fn(), top: 156, bottom: 106,
   focused: true, pushedIn: true, pushStarted: true, OS: "ios", growth: 0, mono: false,
 }));
@@ -92,7 +93,7 @@ vi.mock("react-native-reanimated", async () => {
   };
 });
 vi.mock("@/features/sessions/SessionScreen", () => ({
-  useSessionLayout: () => ({ top: native.top, bottom: native.bottom, composerGrowth: native.growth }),
+  useSessionLayout: () => ({ top: native.top, bottom: native.bottom, composerGrowth: native.growth, keyboardCover: native.cover }),
   useJumpToEnd: () => jump,
 }));
 vi.mock("expo-router", () => ({ useIsFocused: () => native.focused }));
@@ -181,6 +182,7 @@ describe("transcript anchoring", () => {
     native.dismissKeyboard.mockClear();
     native.OS = "ios";
     native.growth = 0;
+    native.cover = { lift: 0, measuring: false };
     native.mono = false;
     native.top = 156;
     native.bottom = 106;
@@ -218,7 +220,12 @@ describe("transcript anchoring", () => {
     show("confirmed",300,true);
     show("confirmed",50);
     show("confirmed",740);
+    native.cover = { lift: 0, measuring: true };
+    show("confirmed",300);
+    native.cover = { lift: 320, measuring: false };
+    show("confirmed",450);
     expect(read.confirm).not.toHaveBeenCalled();
+    native.cover = { lift: 0, measuring: false };
     show("confirmed",300);
     expect(read.confirm).toHaveBeenCalledOnce();
   });
@@ -264,6 +271,56 @@ describe("transcript anchoring", () => {
       expect(scrollToEnd).toHaveBeenCalledTimes(follows);
     },
   );
+
+  it.each(["tail", "history", "drag"])("reconciles an interrupted IME only for the Android tail (%s)", mode => {
+    native.OS = "android";
+    const turns = [userTurn("first", "First"), userTurn("latest", "Latest")];
+    render(turns);
+    flushFrames();
+    act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y: mode === "history" ? 120 : 400 }, contentSize: { height: 1200 }, layoutMeasurement: { height: 800 },
+    } }));
+    scrollToEnd.mockClear();
+    native.cover = { lift: 0, measuring: true };
+    render(turns);
+    flushFrames();
+    expect(scrollToEnd).not.toHaveBeenCalled();
+    if (mode === "drag") act(() => listProps.onScrollBeginDrag());
+    native.cover = { lift: 292, measuring: false };
+    render(turns);
+    flushFrames();
+    // The controller owns keyboard padding. No second inset is added.
+    expect(listProps.contentContainerStyle.at(-1)?.paddingBottom).toBe(native.bottom);
+    expect(scrollToEnd).toHaveBeenCalledTimes(mode === "tail" ? 1 : 0);
+  });
+
+  it("retains the end on dismissal even if Android briefly scrolls above it", () => {
+    native.OS = "android";
+    const turns = [userTurn("first", "First"), userTurn("latest", "Latest")];
+    native.cover = { lift: 292, measuring: false };
+    render(turns);
+    flushFrames();
+    const moved = (y: number) => act(() => listProps.onScroll({ nativeEvent: {
+      contentOffset: { y }, contentSize: { height: 1_200 }, layoutMeasurement: { height: 800 },
+    } }));
+    moved(692);
+    scrollToEnd.mockClear();
+    native.cover = { lift: 292, measuring: true };
+    render(turns);
+    moved(301);
+    native.cover = { lift: 0, measuring: false };
+    render(turns);
+    flushFrames();
+    expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: false });
+    // Android can coalesce the last movement and not report another scroll
+    // before focus returns to this field. A second show must still follow.
+    native.cover = { lift: 0, measuring: true };
+    render(turns);
+    native.cover = { lift: 292, measuring: false };
+    render(turns);
+    flushFrames();
+    expect(scrollToEnd).toHaveBeenCalledTimes(2);
+  });
 
   it.each(["android", "ios"])("handles a late navigation event for a pushed %s chat", (os) => {
     native.OS = os;

@@ -61,6 +61,11 @@ export const app = {
   "app.settingsIndex.openAfterStartingNote":
     "Turn off to stay on the new session screen and start more sessions.",
   "app.settingsIndex.layoutHeading": "Layout",
+  "app.settingsWrites.defaults": "Model and access for new sessions",
+  "app.settingsWrites.saving": "Saving “{setting}” on this phone…",
+  "app.settingsWrites.failed": "Your current choice for “{setting}” is active, but it couldn’t be saved. Restarting may restore the previous choice.",
+  "app.settingsWrites.retry": "Retry saving",
+  "app.settingsWrites.retryLabel": "Retry saving “{setting}”",
   "app.settingsIndex.monosOnly": "Monos only",
   "app.settingsIndex.monosOnlyNote": "A list of your Monos and their chats, with no sidebar or projects.",
   "app.settingsIndex.workspaceHeading": "Workspace",

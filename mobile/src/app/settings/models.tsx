@@ -1,7 +1,7 @@
 import * as Haptics from "expo-haptics";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Fragment, useState } from "react";
-import { ActivityIndicator, StyleSheet, Switch, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
 import {
   effortSetting,
@@ -14,7 +14,8 @@ import { EffortControl } from "@/features/models/ModelPicker";
 import type { ModelPick } from "@/features/models/types";
 import { useModelCatalog } from "@/features/models/useModelCatalog";
 import { useDefaultModels } from "@/features/settings/defaultModel";
-import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
+import { SettingsPage, SettingsRow, SettingsToggle } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
 import type { Harness } from "@/features/workspace/types";
 import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
@@ -89,6 +90,7 @@ export default function ModelsScreen() {
         }}
       />
       <SettingsPage>
+        <PreferenceStatus />
         {current && (effort || fast || others.length) ? (
           <>
             <View style={[styles.card, styles.settings]}>
@@ -101,16 +103,11 @@ export default function ModelsScreen() {
                 />
               ) : null}
               {fast ? (
-                <SettingsRow
+                <SettingsToggle
                   icon="automation"
                   label={t("app.settingsModels.fastMode")}
-                  accessory={
-                    <Switch
-                      value={settingValue(current, fast.setting) === fast.on}
-                      onValueChange={(on) => setSetting(fast.setting.id, on ? fast.on : fast.off)}
-                      trackColor={{ true: colors.accent }}
-                    />
-                  }
+                  checked={settingValue(current, fast.setting) === fast.on}
+                  change={on => setSetting(fast.setting.id, on ? fast.on : fast.off)}
                 />
               ) : null}
             </View>
@@ -122,6 +119,8 @@ export default function ModelsScreen() {
                     <SettingsRow
                       key={option.value}
                       label={option.label}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: settingValue(current, setting) === option.value }}
                       showChevron={false}
                       accessory={settingValue(current, setting) === option.value ? check : null}
                       onPress={() => setSetting(setting.id, option.value)}
@@ -141,6 +140,8 @@ export default function ModelsScreen() {
                 {index > 0 ? <View style={styles.divider} /> : null}
                 <SettingsRow
                   label={entry.name}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: entry.id === chosen?.pick.model }}
                   value={entry.provider}
                   showChevron={false}
                   accessory={entry.id === chosen?.pick.model ? check : null}

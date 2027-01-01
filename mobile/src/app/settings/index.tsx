@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams, useNavigationContainerRef } from "expo-router";
 import { Fragment, useState } from "react";
-import { Alert, Linking, Platform, StyleSheet, Switch, Text, View } from "react-native";
+import { Alert, Linking, Platform, StyleSheet, Text, View } from "react-native";
 
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { useT } from "@/i18n/i18n";
 import { richText } from "@/i18n/rich";
 import {
@@ -24,7 +25,7 @@ import {
 } from "@/features/settings/notifications";
 import { useOpenSessionAfterStarting } from "@/features/settings/newSessions";
 import { useChangeLayout, useMonoOnlyLayout } from "@/features/settings/monoOnly";
-import { SettingsPage, SettingsRow } from "@/features/settings/SettingsUI";
+import { SettingsPage, SettingsRow, SettingsToggle } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
 import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { Icon, type IconName } from "@/ui/Icon";
@@ -111,6 +112,7 @@ export default function SettingsScreen() {
     );
   return (
     <SettingsPage>
+      <PreferenceStatus />
       <View style={styles.desktop}>
         <Icon
           name={connection.connected ? "computer" : "computerOff"}
@@ -139,6 +141,7 @@ export default function SettingsScreen() {
               <SettingsRow
                 icon="computer"
                 label={desktop.name}
+                accessibilityState={{ selected: current }}
                 showChevron={false}
                 accessory={
                   current ? <Icon name="check" size={18} color={colors.accent} /> : undefined
@@ -169,24 +172,11 @@ export default function SettingsScreen() {
         {NOTIFICATION_CATEGORIES.map((category, index) => (
           <Fragment key={category.id}>
             {index > 0 ? <View style={styles.divider} /> : null}
-            <SettingsRow
+            <SettingsToggle
               icon={CATEGORY_ICONS[category.id]}
               label={t(category.labelKey)}
-              onPress={() =>
-                notifications.setEnabled(
-                  category.id,
-                  !notifications.enabled(category.id),
-                )
-              }
-              accessory={
-                <Switch
-                  value={notifications.enabled(category.id)}
-                  onValueChange={(on) =>
-                    notifications.setEnabled(category.id, on)
-                  }
-                  trackColor={{ true: colors.accent }}
-                />
-              }
+              checked={notifications.enabled(category.id)}
+              change={on => notifications.setEnabled(category.id, on)}
             />
           </Fragment>
         ))}
@@ -247,18 +237,12 @@ export default function SettingsScreen() {
 
       <SectionHeading style={styles.heading}>{t("app.settingsIndex.newSessionsHeading")}</SectionHeading>
       <View style={styles.card}>
-        <SettingsRow
+        <SettingsToggle
           icon="chat"
           label={t("app.settingsIndex.openAfterStartingLabel")}
-          onPress={() => setOpenAfterStarting(!openAfterStarting)}
-          accessory={
-            <Switch
-              accessibilityLabel={t("app.settingsIndex.openAfterStartingA11y")}
-              value={openAfterStarting}
-              onValueChange={setOpenAfterStarting}
-              trackColor={{ true: colors.accent }}
-            />
-          }
+          hint={t("app.settingsIndex.openAfterStartingA11y")}
+          checked={openAfterStarting}
+          change={setOpenAfterStarting}
         />
       </View>
       <Text style={styles.note}>
@@ -269,18 +253,11 @@ export default function SettingsScreen() {
         <>
           <SectionHeading style={styles.heading}>{t("app.settingsIndex.layoutHeading")}</SectionHeading>
           <View style={styles.card}>
-            <SettingsRow
+            <SettingsToggle
               icon="chat"
               label={t("app.settingsIndex.monosOnly")}
-              onPress={() => changeLayout(!(picked ?? monoOnly))}
-              accessory={
-                <Switch
-                  accessibilityLabel={t("app.settingsIndex.monosOnly")}
-                  value={picked ?? monoOnly}
-                  onValueChange={changeLayout}
-                  trackColor={{ true: colors.accent }}
-                />
-              }
+              checked={picked ?? monoOnly}
+              change={changeLayout}
             />
           </View>
           <Text style={styles.note}>

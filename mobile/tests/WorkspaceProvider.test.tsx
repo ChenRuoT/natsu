@@ -1018,6 +1018,44 @@ describe("starting mobile sessions", () => {
 
   const stopped = () => link.command.mock.calls.filter(([method]) => method === "session.cancel").map(([, params]) => params);
 
+  it("binds Stop to the displayed run, even when a correction changes how follow-ups work", async () => {
+    const cancelled = deferred<null>();
+    link.command.mockImplementation(async (method) => method === "session.cancel" ? cancelled.promise :
+      { messages: [], turns: [], busy: true, runId: "run-1", followUp: "steer" });
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], busy: true, runId: "run-1", followUp: "queue" }]);
+    expect(conversation.run).toEqual({ id: "run-1", followUp: "queue", stopping: false });
+    await frame([{ followUp: "steer" }]);
+    expect(conversation.run?.followUp).toBe("steer");
+    let pending!: Promise<void>;
+    await act(async () => { pending = workspace.stop("session", "run-1"); });
+    expect(conversation.run?.stopping).toBe(true);
+    await act(async () => { cancelled.resolve(null); await pending; });
+    // Command accepted, but the computer still has the original turn in flight.
+    expect(conversation.run?.stopping).toBe(true);
+    await frame([{ busy: true, runId: "run-2" }]);
+    expect(conversation.run).toEqual({ id: "run-2", stopping: false });
+    await expect(workspace.stop("session", "run-1")).rejects.toThrow();
+    expect(stopped()).toEqual([{ conversationId: "session", runId: "run-1" }]);
+    await frame([{ busy: false, runId: null, followUp: null }]);
+    expect(conversation.run).toBeUndefined();
+  });
+
+  it("releases a rejected Stop and never falls back to an unnamed cancel after switching chats", async () => {
+    link.command.mockRejectedValue(new Error("Stop refused"));
+    render("session");
+    await act(async () => {});
+    await frame([{ order: [], turns: [], busy: true, runId: "run-1", followUp: "wait" }]);
+    await act(async () => { await expect(workspace.stop("session", "run-1")).rejects.toThrow("Stop refused"); });
+    expect(conversation.run?.stopping).toBe(false);
+    render("other");
+    await act(async () => {});
+    await expect(workspace.stop("session", "run-1")).rejects.toThrow();
+    await expect(workspace.stop("other", "")).rejects.toThrow();
+    expect(stopped()).toEqual([{ conversationId: "session", runId: "run-1" }]);
+  });
+
   it("stops the turn on screen, by the name its computer gave it", async () => {
     link.command.mockResolvedValue({ messages: [], turns: [], busy: false });
     render("session");

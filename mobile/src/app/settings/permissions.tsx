@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ACCESS_MODES, accessMode } from "@/features/models/access";
 import type { RuntimeMode } from "@/features/models/types";
 import { useDefaultModels } from "@/features/settings/defaultModel";
+import { PreferenceStatus } from "@/features/settings/PreferenceStatus";
 import { SettingsPage } from "@/features/settings/SettingsUI";
 import { projectForRoute } from "@/features/workspace/routing";
 import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
@@ -36,6 +37,7 @@ export default function PermissionsScreen() {
 
   return (
     <SettingsPage>
+      <PreferenceStatus />
       <SectionHeading style={styles.heading}>{t("app.settingsPermissions.heading")}</SectionHeading>
       <View style={styles.list}>
         {ACCESS_MODES.map((mode, index) => {
