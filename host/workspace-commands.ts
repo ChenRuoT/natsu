@@ -27,7 +27,12 @@ import {
   hostBranches,
   switchHostBranch,
 } from "./git-branches";
-import { hostWorktrees, invalidateHostWorktrees } from "./git-worktrees";
+import {
+  discoverHostWorktrees,
+  hostWorktrees,
+  invalidateHostWorktreeCache,
+  verifyHostCheckout,
+} from "./git-worktrees";
 import { hostPrStatus, invalidateHostPrCache } from "./pr-status";
 import type {
   FileMtime,
@@ -176,11 +181,8 @@ function chunkGitPathspecs(paths: readonly string[]): string[][] {
 type Located = { root: string; relative: string };
 
 export class WorkspaceCommands {
-  private rootsGeneration = 0;
-
   invalidateRoots(): void {
-    this.rootsGeneration++;
-    invalidateHostWorktrees();
+    invalidateHostWorktreeCache();
   }
 
   constructor(
@@ -318,23 +320,20 @@ export class WorkspaceCommands {
 
   /** Share concurrent discovery only. Completed lists never authorize another request. */
   private async linkedRoots() {
-    const generation = this.rootsGeneration;
     const projects = this.store.projects();
     const groups = await Promise.all(
-      projects.map((project) =>
-        hostWorktrees(project.cwd)
-          .then((listed) =>
-            listed.worktrees
+      projects.map(async (project) => {
+        const listed = await discoverHostWorktrees(project.cwd).catch(
+          () => null,
+        );
+        return listed
+          ? listed.worktrees
               .filter((tree) => !tree.missing && tree.path !== project.cwd)
-              .map((tree) => tree.path),
-          )
-          .catch(() => []),
-      ),
+              .map((tree) => ({ tree, project, listed }))
+          : [];
+      }),
     );
-    if (generation !== this.rootsGeneration) return [];
-    return groups.flatMap((roots, i) =>
-      roots.map((root) => ({ root, project: projects[i] })),
-    );
+    return groups.flat();
   }
 
   /** Finds the project root that contains `input`, which may not exist yet. */
@@ -376,9 +375,10 @@ export class WorkspaceCommands {
       )
         return { root: project.cwd, relative: rel, project };
     }
-    for (const { root, project } of await this.linkedRoots()) {
+    for (const { tree, project, listed } of await this.linkedRoots()) {
+      const root = tree.path;
       const rel = relativeTo(root);
-      if (rel !== null && (await realpath(root).catch(() => null)) === root)
+      if (rel !== null && (await verifyHostCheckout(project.cwd, listed, tree)))
         return { root, relative: rel, project };
     }
     throw new Error("Path is outside this machine’s projects");
@@ -1438,9 +1438,7 @@ export class WorkspaceCommands {
   }
 
   private async gitWorktrees(cwd: unknown) {
-    const listed = await hostWorktrees(await this.gitRoot(cwd), {
-      fresh: true,
-    });
+    const listed = await hostWorktrees(await this.gitRoot(cwd));
     return {
       defaultRoot: listed.defaultRoot,
       worktrees: listed.worktrees.map((tree) => ({

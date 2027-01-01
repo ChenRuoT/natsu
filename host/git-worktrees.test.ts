@@ -59,7 +59,6 @@ import {
   hostWorktreeProbe,
   hostWorktrees,
   invalidateHostWorktreeCache,
-  invalidateHostWorktrees,
   renameHostWorktreeBranch,
   resolveHostWorktreeAsync,
   WORKTREE_RESOLVE_TTL_MS,
@@ -226,9 +225,10 @@ it("creates registered host worktrees and binds new sessions to the selected che
   );
   git("branch", "existing");
   const store = new HostStore(join(cwd, "host.db"));
+  const send = vi.fn(async () => {});
   const engine = new HostEngine(store, {
     codex: {
-      send: async () => {},
+      send,
       cancel: async () => {},
       stop: async () => {},
       bind: () => {},
@@ -283,6 +283,21 @@ it("creates registered host worktrees and binds new sessions to the selected che
   ).rejects.toThrow("already has a working copy");
   const existing = await createHostWorktree(cwd, "existing", "HEAD", true);
   expect(existing.branch).toBe("existing");
+  await worktreePickerItems(cwd);
+  git("worktree", "remove", tree.path);
+  mkdirSync(tree.path);
+  execFileSync("git", ["init", "-q"], { cwd: tree.path });
+  for (const type of ["send", "compact"] as const) {
+    await expect(
+      engine.command({
+        type,
+        commandId: type,
+        sessionId: receipt.sessionId,
+        text: "test",
+      }),
+    ).rejects.toThrow("Choose an available worktree");
+  }
+  expect(send).not.toHaveBeenCalled();
 });
 
 function createTestRepo(prefix: string) {
@@ -317,6 +332,7 @@ it("caches only picker items within TTL, detects deleted directories, and invali
   worktreeListProbe.listCalls = 0;
   worktreeListProbe.active = true;
 
+  expect(WORKTREE_RESOLVE_TTL_MS).toBe(5000);
   // Cold cache: runs git worktree list once.
   expect(await worktreePickerItems(cwd)).toContainEqual({
     path: tree.path,
@@ -420,7 +436,7 @@ it("deduplicates 20 concurrent resolveHostWorktreeAsync calls into a single prob
     rmSync(cwd, { recursive: true, force: true });
   });
   const tree = await createHostWorktree(cwd, "feature/burst", "HEAD", false);
-  invalidateHostWorktrees();
+  invalidateHostWorktreeCache();
 
   const probeSpy = vi.spyOn(hostWorktreeProbe, "list");
 
@@ -436,7 +452,7 @@ it("deduplicates 20 concurrent resolveHostWorktreeAsync calls into a single prob
   expect(probeSpy).toHaveBeenCalledTimes(2);
 });
 
-it("prevents stale in-flight refreshes from evicting newer in-flight entries on invalidateHostWorktrees(cwd)", async () => {
+it("prevents stale in-flight refreshes from evicting newer in-flight entries on invalidateHostWorktreeCache(cwd)", async () => {
   const repoA = createTestRepo("natsu-wt-gen-a-");
   const repoB = createTestRepo("natsu-wt-gen-b-");
   cleanups.push(() => {
@@ -445,8 +461,8 @@ it("prevents stale in-flight refreshes from evicting newer in-flight entries on 
   });
 
   const deferred = () => {
-    let resolve!: (value: HostWorktrees) => void;
-    const promise = new Promise<HostWorktrees>((res) => {
+    let resolve!: (value: HostWorktrees & { common: string }) => void;
+    const promise = new Promise<HostWorktrees & { common: string }>((res) => {
       resolve = res;
     });
     return { promise, resolve };
@@ -470,7 +486,7 @@ it("prevents stale in-flight refreshes from evicting newer in-flight entries on 
   expect(spy).toHaveBeenCalledTimes(2);
 
   // Invalidate only A while both are in flight.
-  invalidateHostWorktrees(repoA.cwd);
+  invalidateHostWorktreeCache(repoA.cwd);
 
   // Start generation 2 for A (two concurrent callers share aGen2).
   const freshA1 = hostWorktrees(repoA.cwd);
@@ -481,6 +497,7 @@ it("prevents stale in-flight refreshes from evicting newer in-flight entries on 
 
   // Stale generation 1 for A resolves first; it must not drop aGen2.
   aGen1.resolve({
+    common: join(repoA.cwd, ".git"),
     worktrees: [
       {
         path: repoA.cwd,
@@ -492,7 +509,7 @@ it("prevents stale in-flight refreshes from evicting newer in-flight entries on 
     ],
     defaultRoot: `${repoA.cwd}-worktrees`,
   });
-  await staleA;
+  await expect(staleA).rejects.toThrow("invalidated");
 
   // A third generation 2 caller still joins aGen2.
   const freshA3 = hostWorktrees(repoA.cwd);
@@ -500,6 +517,7 @@ it("prevents stale in-flight refreshes from evicting newer in-flight entries on 
 
   // B resolves and both concurrent callers receive the same result.
   bGen1.resolve({
+    common: join(repoB.cwd, ".git"),
     worktrees: [
       {
         path: repoB.cwd,
@@ -517,6 +535,7 @@ it("prevents stale in-flight refreshes from evicting newer in-flight entries on 
 
   // Generation 2 for A resolves and all three concurrent callers receive it.
   aGen2.resolve({
+    common: join(repoA.cwd, ".git"),
     worktrees: [
       {
         path: repoA.cwd,
@@ -615,3 +634,38 @@ it("preserves zero-subprocess fast paths and invalid path rejection in resolveHo
 
   expect(probeSpy).not.toHaveBeenCalled();
 });
+
+it.each(["project", "global"])(
+  "rejects a shared picker and access probe on %s invalidation",
+  async (scope) => {
+    const { cwd } = createTestRepo("natsu-wt-retire-");
+    const root = (await hostWorktrees(cwd)).defaultRoot;
+    cleanups.push(() => {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(cwd, { recursive: true, force: true });
+    });
+    const tree = await createHostWorktree(cwd, "test", "HEAD", false);
+    const snapshot = await hostWorktreeProbe.list(cwd);
+    const gate = Promise.withResolvers<typeof snapshot>();
+    const spy = vi
+      .spyOn(hostWorktreeProbe, "list")
+      .mockReturnValueOnce(gate.promise);
+    const access = resolveHostWorktreeAsync(cwd, tree.path);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    const picker = worktreePickerItems(cwd);
+    const rejected = Promise.all(
+      [access, picker].map((p) => expect(p).rejects.toThrow("invalidated")),
+    );
+    invalidateHostWorktreeCache(scope === "project" ? cwd : undefined);
+    gate.resolve(snapshot);
+    await rejected;
+    expect(spy).toHaveBeenCalledTimes(1);
+    await Promise.all(
+      Array.from({ length: 20 }, () => worktreePickerItems(cwd)),
+    );
+    await Promise.all(
+      Array.from({ length: 20 }, () => worktreePickerItems(cwd)),
+    );
+    expect(spy).toHaveBeenCalledTimes(2);
+  },
+);

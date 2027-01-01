@@ -628,7 +628,7 @@ export function createHostServer(
             const project = engine.store.project(
               String(params.projectId ?? ""),
             );
-            result = await hostWorktrees(project.cwd, { fresh: true });
+            result = await hostWorktrees(project.cwd);
             break;
           }
           case "git.worktreeCreate": {
