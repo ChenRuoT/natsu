@@ -38,6 +38,7 @@ pub(crate) struct ImageFile {
     pub image: Arc<RenderImage>,
     pub name: SharedString,
     pub photo: bool,
+    pub pdf_page: Option<u32>,
 }
 
 /// Where the image was opened, which says what an annotated one does.
@@ -591,6 +592,7 @@ impl ImageLightbox {
             return;
         }
         self.annotating = !self.annotating;
+        self.transition = None;
         self.drag = None;
         self.draft = None;
         self.edit = None;
@@ -824,6 +826,10 @@ impl ImageLightbox {
             image,
             regions,
             first_number: self.first_number,
+            pdf_page: match &self.source {
+                Source::Shown(file) => file.pdf_page,
+                _ => None,
+            },
             photo: match &self.source {
                 Source::Path(path) => natsu_core::composer::image_mime(path) == Some("image/jpeg"),
                 Source::Embedded { mime, .. } => mime.as_ref() == "image/jpeg",
@@ -895,9 +901,9 @@ impl ImageLightbox {
     fn set_view(&mut self, next: View, cx: &mut Context<Self>) {
         let next = next.clamp(self.stage().size, self.image_size);
         if next != self.view {
-            self.transition = self
-                .drag
-                .is_none()
+            // Both ends of a stroke must see the same transform, including
+            // a drag begun in the first frame after a zoom action.
+            self.transition = (!self.annotating && self.drag.is_none())
                 .then(|| (self.displayed_view(), Instant::now()));
             self.view = next;
             cx.notify();

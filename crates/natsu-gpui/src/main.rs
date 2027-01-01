@@ -63,6 +63,7 @@ mod onboarding;
 mod pane_layout;
 mod pane_motion;
 mod particle_text;
+mod pdf_preview;
 mod phase_tile;
 mod pickers;
 mod popover;
@@ -444,6 +445,12 @@ fn workspace_window_options(
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--render-pdf-page")) {
+        if let Some(index) = std::env::args().nth(2).and_then(|s| s.parse().ok()) {
+            let _ = pdf_preview::worker(index);
+        }
+        return;
+    }
     if let Some(code) = natsu_core::remote::ssh_askpass::maybe_run() {
         std::process::exit(code);
     }
