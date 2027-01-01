@@ -55,7 +55,7 @@ impl Step {
             Step::Projects => "folder-open",
         }
     }
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Step::Appearance => tr("Appearance"),
             Step::Agents => tr("Agents"),

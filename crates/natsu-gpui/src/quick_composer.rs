@@ -352,6 +352,9 @@ impl QuickComposer {
     pub fn shown(&self) -> bool {
         self.shown
     }
+    pub(crate) fn window_title(&self, cx: &App) -> String {
+        crate::window_title::Mode::current(cx).quick(&self.cwd)
+    }
     fn apply_choice(&mut self, choice: Launch, cx: &mut Context<Self>) {
         self.kind = choice.kind;
         self.model = choice.model;
@@ -1953,6 +1956,8 @@ impl QuickComposer {
 }
 impl Render for QuickComposer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = self.window_title(cx);
+        crate::window_title::sync_window_title(window, &title);
         let (height, fade, held) = self.picker_motion(window, cx);
         self.fit(height, window, cx);
         if !cx.has_active_drag() {

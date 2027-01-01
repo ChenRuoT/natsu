@@ -9469,6 +9469,68 @@ fn with_lightbox<T: 'static>(
     )
 }
 
+impl Shell {
+    pub(crate) fn current_window_title(&self, cx: &App) -> String {
+        use crate::window_title::Mode;
+        let mode = Mode::current(cx);
+        if let Some(onboarding) = &self.onboarding {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Setup")]);
+            }
+            let step = onboarding.view.read(cx).step.label();
+            return crate::window_title::format_title(&[step, tr("Setup")]);
+        }
+        if let Some(settings) = &self.settings {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Settings")]);
+            }
+            let section = settings.read(cx).section.label();
+            return crate::window_title::format_title(&[section, tr("Settings")]);
+        }
+        if self.app_search.is_some() {
+            return crate::window_title::format_title(&[tr("Search")]);
+        }
+        if let Some(view) = self.active_app_view {
+            return crate::window_title::format_title(&[view.label()]);
+        }
+        if self.mono_active(cx) {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Monos")]);
+            }
+            let mono_name = self.monos.as_ref().and_then(|monos| {
+                let monos = monos.read(cx);
+                let id = monos.active.as_deref()?;
+                monos.roster.get(id).map(|m| m.name.clone())
+            });
+            return crate::window_title::format_title(&[
+                mono_name.as_deref().unwrap_or(""),
+                tr("Monos"),
+            ]);
+        }
+        let active_session = self
+            .workspace
+            .active
+            .map(|pane| self.workspace.session_for_pane(pane));
+        if let Some(id) = active_session {
+            if let Some(chat) = self.sessions.get(&id) {
+                let chat = chat.read(cx);
+                return mode.session(&chat.summary.cwd, || chat.display_title());
+            }
+            if let Some(summary) = self.session_summaries.get(&id) {
+                return mode.session(&summary.cwd, || {
+                    natsu_core::session_title::display_title(&summary.title, &summary.provider)
+                        .to_string()
+                });
+            }
+            return mode.session("", String::new);
+        }
+        if mode != Mode::Type && !self.workspace.project.is_empty() {
+            return mode.session(&self.workspace.project, String::new);
+        }
+        crate::window_title::format_title(&[])
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.prune_preview_tab(cx);
@@ -9575,6 +9637,8 @@ impl Render for Shell {
             window.set_background_appearance(crate::theme::window_backdrop(glass));
         }
         self.sync_settings(cx);
+        let window_title = self.current_window_title(cx);
+        crate::window_title::sync_window_title(window, &window_title);
         if let Some(setup) = self.onboarding_root(window, cx) {
             return setup;
         }
