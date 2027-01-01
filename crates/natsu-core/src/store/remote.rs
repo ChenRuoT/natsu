@@ -58,6 +58,7 @@ pub struct RemoteSession {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteSessionSummary {
     pub summary: Session,
+    pub unread_reply_id: Option<String>,
     pub running: bool,
     pub needs_input: bool,
     pub draft: bool,
@@ -561,6 +562,7 @@ impl Store {
             }
             summaries.push(RemoteSessionSummary {
                 summary: entry.remote.summary.clone(),
+                unread_reply_id: value["unreadReplyId"].as_str().map(str::to_owned),
                 running: entry.remote.running,
                 needs_input: entry.remote.needs_input,
                 draft: value["draft"] == true,
@@ -654,16 +656,40 @@ impl Store {
         let blocks = snapshot["session"]["blocks"]
             .as_array()
             .ok_or("Host transcript is missing")?;
-        let blocks: Vec<_> = blocks
+        let mut blocks: Vec<_> = blocks
             .iter()
             .cloned()
             .map(|mut block| {
+                if let Some(fields) = block.as_object_mut() {
+                    fields.remove("nativeReplyId");
+                }
                 if block["role"] == "plan" {
                     block["nativeRemotePlan"] = Value::Bool(true);
                 }
                 block
             })
             .collect();
+        // Attach an owner's marker only to a turn whose actual assistant
+        // block arrived in this snapshot. Never stamp the newest row on faith.
+        if let Some((prompt, reply)) = snapshot["unreadReplyId"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .and_then(|reply| {
+                let at = blocks.iter().position(|block| {
+                    block["id"] == reply
+                        && block["role"] == "assistant"
+                        && block["internal"] != true
+                        && block["text"].as_str().is_some_and(|s| !s.trim().is_empty())
+                })?;
+                let prompt = blocks[..at]
+                    .iter_mut()
+                    .rev()
+                    .find(|block| block["role"] == "user" && block["draft"] != true)?;
+                Some((prompt, reply))
+            })
+        {
+            prompt["nativeReplyId"] = json!(reply);
+        }
         Ok((
             Transcript {
                 rows: shared::blocks::project(&blocks)?,
@@ -737,6 +763,31 @@ mod tests {
                 "blocks":[{"id":"prompt","role":"user","text":"hello"}]}})
     }
 
+    #[test]
+    fn reply_receipts_bind_only_to_a_returned_remote_assistant_block() {
+        let mut value = snapshot("conversation");
+        value["session"]["blocks"][0]["nativeReplyId"] = json!("stale");
+        value["unreadReplyId"] = json!("reply-a");
+        let (_, turns) = Store::project_remote_history(&value).unwrap();
+        assert!(turns.values().all(|info| info.reply_id.is_none()));
+        value["session"]["blocks"].as_array_mut().unwrap().extend([
+            json!({"id":"reply-a","role":"assistant","text":"A"}),
+            json!({"id":"next","role":"user","text":"B"}),
+            json!({"id":"other","role":"assistant","text":"A"}),
+        ]);
+        let (_, turns) = Store::project_remote_history(&value).unwrap();
+        assert_eq!(turns[&1].reply_id.as_deref(), Some("reply-a"));
+        assert_eq!(
+            turns
+                .values()
+                .filter(|info| info.reply_id.is_some())
+                .count(),
+            1
+        );
+        value["unreadReplyId"] = json!("next");
+        let (_, turns) = Store::project_remote_history(&value).unwrap();
+        assert!(turns.values().all(|info| info.reply_id.is_none()));
+    }
     #[test]
     fn remote_metadata_and_original_outbox_survive_restart_without_local_sessions_or_rows() {
         let dir = tempfile::tempdir().unwrap();

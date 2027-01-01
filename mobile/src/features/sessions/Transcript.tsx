@@ -12,7 +12,10 @@ import {
   ActivityIndicator,
   FlatList,
   Keyboard,
+  Platform,
+  Pressable,
   StyleSheet,
+  Text,
   View,
   type LayoutChangeEvent,
   type ScrollView,
@@ -29,10 +32,12 @@ import Animated, {
 } from "react-native-reanimated";
 
 import type { Turn } from "@/features/workspace/types";
+import { isReply, replyInViewport, type ProjectRead } from "@/features/workspace/replyVisibility";
 import {
   CollapseMotionContext,
   type CollapseMotion,
 } from "@/ui/Collapsible";
+import { useT } from "@/i18n/i18n";
 import { useColors } from "@/ui/theme";
 import { usePushStarted } from "@/ui/usePushedIn";
 
@@ -77,6 +82,8 @@ const NO_TURNS: Turn[] = [];
 export function Transcript({
   turns: allTurns,
   agent,
+  onTailVisible,
+  read,
   hasOlder = false,
   loadOlder,
   pushed = false,
@@ -85,20 +92,27 @@ export function Transcript({
   turns: Turn[];
   /** Whether the session is working; one that is opens anchored. */
   busy?: boolean;
-  /** On a screen pushed over another: wait for the push to start. */
+  /** A route pushed over another screen, with a native slide on iOS. */
   pushed?: boolean;
   agent?: TranscriptAgent;
-  /** Whether there are turns before the first one here to page in. */
-  hasOlder?: boolean;
+  /** Report the displayed tail only after the list has been positioned. */
+  onTailVisible?: (turns: Turn[]) => void;
+  read?: ProjectRead;
+  /** A disk preview can reserve the paging row before it is safe to page. */
+  hasOlder?: boolean | "cached";
   loadOlder?: () => Promise<void>;
 }) {
   const colors = useColors();
-  const { top, bottom } = useSessionLayout();
-  // On a pushed screen the turns are drawn once the push starts, or the
-  // slide waits for them to be laid out; elsewhere a frame after the list
-  // mounts. The list itself mounts with the screen, as iOS blurs the native
-  // header over it.
-  const pushStarted = usePushStarted(pushed);
+  const t = useT();
+  const { top, bottom: restingBottom, composerGrowth } = useSessionLayout();
+  // On Android, a native inset can extend the range without lifting the
+  // tail above a growing composer. Include growth in layout exactly once.
+  const measureComposer = Platform.OS === "android";
+  const bottom = restingBottom + (measureComposer ? composerGrowth : 0);
+  // Android can miss transitionStart when a cached chat mounts. Yield the
+  // first render to navigation, then start layout on the next frame. iOS
+  // still waits for the push so layout cannot hold back its slide.
+  const pushStarted = usePushStarted(pushed && Platform.OS !== "android");
   const [drawing, setDrawing] = useState(false);
   useEffect(() => {
     if (!pushStarted) return;
@@ -149,6 +163,12 @@ export function Transcript({
   // animated when a new message arrives.
   const pendingScroll = useRef<"instant" | "animated" | null>("instant");
   const scrollFrame = useRef<number | null>(null);
+  const followFrame = useRef<number | null>(null);
+  const cancelFollow = useCallback(() => {
+    if (followFrame.current !== null) cancelAnimationFrame(followFrame.current);
+    followFrame.current = null;
+  }, []);
+  useEffect(() => cancelFollow, [cancelFollow, focused]);
   useEffect(() => () => {
     if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
   }, []);
@@ -161,7 +181,7 @@ export function Transcript({
   useEffect(() => {
     if (settled)
       reveal.set(
-        withTiming(1, { duration: 280, easing: Easing.out(Easing.cubic) }),
+        withTiming(1, { duration: Platform.OS === "android" ? 120 : 280, easing: Easing.out(Easing.cubic) }),
       );
   }, [settled, reveal]);
   const revealStyle = useAnimatedStyle(() => ({
@@ -169,6 +189,9 @@ export function Transcript({
     transform: [{ translateY: (1 - reveal.get()) * REVEAL_RISE }],
   }));
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderFailed, setOlderFailed] = useState(false);
+  const paging = useRef(false);
+  const dragged = useRef(false);
 
   // What is there on open shows as is; replies that arrive after fade in.
   const [opened, setOpened] = useState(false);
@@ -189,6 +212,8 @@ export function Transcript({
   const anchorTurn = turns[anchorIndex];
   const anchorUser = anchorTurn?.items.findLast((item) => item.type === "user");
   const anchorId = agent ? anchorTurn?.id : anchorUser?.id;
+  const atEnd = useRef(true);
+  const followRequested = useRef(false);
   const previousAnchor = useRef({ id: anchorId, user: anchorUser, top, bottom });
   const onContentInsetChange = useCallback((insets: { bottom: number }) => {
     contentInsetBottom.current = insets.bottom;
@@ -200,11 +225,12 @@ export function Transcript({
     (props: ScrollViewProps) => (
       <ChatScrollView
         {...props}
+        {...(measureComposer ? { extraContentPadding: undefined } : {})}
         blankSpace={blankSpace}
         onContentInsetChange={onContentInsetChange}
       />
     ),
-    [blankSpace, onContentInsetChange],
+    [blankSpace, measureComposer, onContentInsetChange],
   );
 
   const update = () => {
@@ -289,8 +315,20 @@ export function Transcript({
       previous.user?.text === anchorUser?.text;
     // The first load opens in place; only later messages animate in.
     if (anchorId && previous.id && anchorId !== previous.id && !confirmedPending) {
-      pendingScroll.current = "animated";
-      anchoring.current = true;
+      // Another device can start a turn while this reader is far up the
+      // transcript. Preserve the viewport and unread state. A local echo
+      // still takes its author to the prompt they just sent.
+      const keepPlace = Platform.OS === "android" && settled && !atEnd.current &&
+        !followRequested.current && !anchorId.startsWith("pending:");
+      cancelFollow();
+      followRequested.current = false;
+      pendingScroll.current = keepPlace ? null : "animated";
+      anchoring.current = !keepPlace;
+    } else if (measureComposer && settled && atEnd.current && bottom > previous.bottom &&
+        !pendingScroll.current && !anchoring.current) {
+      // Follow only the reader already at the end. Leave history and an
+      // active prompt anchor alone when the keyboard or an attachment opens.
+      pendingScroll.current = "instant";
     } else if (!agent && anchoring.current && anchorIndex === 0 && (
       confirmedPending || top !== previous.top || bottom !== previous.bottom
     )) pendingScroll.current = "instant";
@@ -299,12 +337,40 @@ export function Transcript({
   });
 
   const pageOlder = () => {
-    if (!settled || !hasOlder || !loadOlder || loadingOlder) return;
+    if (!settled || !focused || hasOlder !== true || !loadOlder || paging.current) return;
+    paging.current = true;
+    dragged.current = false;
     setLoadingOlder(true);
+    setOlderFailed(false);
     loadOlder()
-      .catch(() => {})
-      .finally(() => setLoadingOlder(false));
+      .catch(() => setOlderFailed(true))
+      .finally(() => {
+        paging.current = false;
+        setLoadingOlder(false);
+      });
   };
+
+  // A short first page can fit without scrolling. Android then reports
+  // onStartReached only during layout, before the initial scroll settles.
+  // Include the control in the measured first row so anchoring still works.
+  const earlierLabel = t(olderFailed ? "sessions.transcript.retryEarlier" : "sessions.transcript.earlier");
+  const pagingDisabled = !settled || loadingOlder || hasOlder !== true;
+  const earlier = Platform.OS === "android" && hasOlder && loadOlder ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={earlierLabel}
+      accessibilityState={{ busy: loadingOlder, disabled: pagingDisabled }}
+      disabled={pagingDisabled}
+      onPress={pageOlder}
+      style={({ pressed }) => [styles.earlier, pressed && styles.pressed]}
+    >
+      {loadingOlder ? (
+        <ActivityIndicator color={colors.muted} />
+      ) : (
+        <Text style={{ color: hasOlder === "cached" ? colors.muted : colors.accent }}>{earlierLabel}</Text>
+      )}
+    </Pressable>
+  ) : null;
 
   const onRowLayout = (id: string, event: LayoutChangeEvent) => {
     const height = Math.round(event.nativeEvent.layout.height);
@@ -319,6 +385,9 @@ export function Transcript({
   useEffect(() => {
     if (!jump) return;
     jump.setTarget(() => {
+      // Explicitly jumping into a live Android reply follows its next
+      // chunks until another drag or a new prompt takes over.
+      followRequested.current = Platform.OS === "android";
       const scroll = list.current?.getNativeScrollRef() as
         ScrollView | null | undefined;
       scroll?.scrollToEnd({ animated: true });
@@ -335,16 +404,70 @@ export function Transcript({
   };
 
   // A Mono's chat follows its reply down while the reader is at the end.
-  const atEnd = useRef(true);
+  const [tailVisible, setTailVisible] = useState(false);
+  const viewport = useRef<View>(null);
+  const reply = useRef<View>(null);
+  const target = useMemo(() => read ? { id: read.id, ref: reply } : undefined, [read]);
+  const offset = useRef(0);
+  const reportedHeight = useRef(0);
+  const reportPosition = (end: number, height: number, scrollInset?: number) => {
+    reportedHeight.current = height;
+    // A growing answer can leave the screen without a native scroll event.
+    // Keep the prompt in place and offer the same jump as a manual scroll.
+    if (scrollInset !== undefined || (Platform.OS === "android" && settled && focused && !pendingScroll.current))
+      showJump(!followRequested.current && height + (scrollInset ?? contentInsetBottom.current) - end > JUMP_DISTANCE);
+    if (onTailVisible || Platform.OS === "android") setTailVisible(height > 0 && end >= height - 48);
+  };
+  useEffect(() => {
+    if (!read || !focused || !settled || errorPresented || !tailVisible || !turns.length) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const row = reply.current;
+      const screen = viewport.current;
+      if (!row || !screen || pendingScroll.current) return;
+      screen.measureInWindow((_, y, width, height) => {
+        if (cancelled || width <= 0 || height <= 0 || reply.current !== row) return;
+        row.measureInWindow((_, rowY, rowWidth, rowHeight) => {
+          if (!cancelled && rowWidth > 0 && reply.current === row && viewport.current === screen &&
+            !pendingScroll.current && offset.current + viewportHeight.current >= reportedHeight.current - 48 &&
+            replyInViewport({ y, height }, { y: rowY, height: rowHeight }, top, bottom)) read.confirm();
+        });
+      });
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [read, focused, settled, errorPresented, tailVisible, turns, top, bottom]);
+  useEffect(() => {
+    if (!onTailVisible || !tailVisible || !focused || !settled || !turns.length) return;
+    // Give native layout and momentum events time to catch up to a new
+    // reply. A background/covered screen or a reader paging up cancels it.
+    const timer = setTimeout(() => {
+      if (!pendingScroll.current && viewportHeight.current > 0 &&
+          offset.current + viewportHeight.current >= reportedHeight.current - 48)
+        onTailVisible(turns);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [turns, focused, settled, tailVisible, onTailVisible]);
   const follow = () => {
-    if (!agent || !atEnd.current || pendingScroll.current) return;
-    const scroll = list.current?.getNativeScrollRef() as
-      ScrollView | null | undefined;
-    scroll?.scrollToEnd({ animated: true });
+    if (pendingScroll.current || (!followRequested.current && (!agent || !atEnd.current))) return;
+    const toEnd = (animated: boolean) => {
+      const scroll = list.current?.getNativeScrollRef() as ScrollView | null | undefined;
+      scroll?.scrollToEnd({ animated });
+    };
+    if (Platform.OS !== "android") return toEnd(true);
+    if (!focused || followFrame.current !== null) return;
+    // Android can report content size before the native scroll range expands.
+    // Coalesce bursts and let the new range land, including the final footer.
+    followFrame.current = requestAnimationFrame(() => {
+      followFrame.current = requestAnimationFrame(() => {
+        followFrame.current = null;
+        if (!pendingScroll.current && (followRequested.current || (agent && atEnd.current)))
+          toEnd(false);
+      });
+    });
   };
 
   return (
-    <TranscriptOpened value={opened}>
+    <>
       {selectedError ? (
         <SessionErrorSheet
           message={selectedError.text}
@@ -352,7 +475,7 @@ export function Transcript({
           onDismiss={() => setErrorPresented(false)}
         />
       ) : null}
-      <Animated.View style={[styles.fill, revealStyle]}>
+      <Animated.View ref={viewport} style={[styles.fill, revealStyle]}>
         <FlatList
           ref={list}
           data={turns}
@@ -362,6 +485,7 @@ export function Transcript({
             viewportHeight.current = Math.round(
               event.nativeEvent.layout.height,
             );
+            reportPosition(offset.current + viewportHeight.current, reportedHeight.current);
             update();
           }}
           contentContainerStyle={[
@@ -372,12 +496,23 @@ export function Transcript({
           showsVerticalScrollIndicator={false}
           // The whole window the desktop sends, in one pass.
           initialNumToRender={25}
-          onStartReached={pageOlder}
+          onScrollBeginDrag={() => {
+            // A gesture can begin in the two frames before the queued scroll.
+            if (Platform.OS === "android" && settled) pendingScroll.current = null;
+            cancelFollow();
+            followRequested.current = false;
+            dragged.current = hasOlder !== "cached";
+          }}
+          onStartReached={() => {
+            // One automatic page per gesture. A layout change or a retry
+            // must not fetch the rest of the transcript by itself.
+            if (Platform.OS !== "android" || dragged.current) pageOlder();
+          }}
           onStartReachedThreshold={1}
           // Keep the reader's place as earlier turns land above it.
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           ListHeaderComponent={
-            loadingOlder ? (
+            loadingOlder && Platform.OS !== "android" ? (
               <ActivityIndicator style={styles.older} color={colors.muted} />
             ) : null
           }
@@ -389,16 +524,14 @@ export function Transcript({
               layoutMeasurement,
             } = event.nativeEvent;
             const visibleEnd = contentOffset.y + layoutMeasurement.height;
+            offset.current = contentOffset.y;
             atEnd.current = visibleEnd >= contentSize.height - 48;
-            // The bottom inset holds the blank space under an anchored message.
-            showJump(
-              contentSize.height + (contentInset?.bottom ?? 0) - visibleEnd >
-                JUMP_DISTANCE,
-            );
+            reportPosition(visibleEnd, contentSize.height, contentInset?.bottom ?? 0);
           }}
           scrollEventThrottle={100}
           onContentSizeChange={(_, height) => {
             contentHeight.current = height;
+            reportPosition(offset.current + viewportHeight.current, height);
             update();
             follow();
           }}
@@ -409,13 +542,18 @@ export function Transcript({
               motion={motion}
               slack={!agent && index >= anchorIndex ? slack : null}
               onLayout={(event) => onRowLayout(item.id, event)}
+              earlier={index === 0 ? earlier : null}
             >
-              <TranscriptTurn turn={item} agent={agent} onError={showError} />
+              {/* A prepended page is history, even when it mounts after open. */}
+              <TranscriptOpened value={opened && (Platform.OS !== "android" || index === turns.length - 1)}>
+                <TranscriptTurn turn={item} agent={agent} onError={showError}
+                  readTarget={target && item.items.some(entry => isReply(entry, target.id)) ? target : undefined} />
+              </TranscriptOpened>
             </HeldRow>
           )}
         />
       </Animated.View>
-    </TranscriptOpened>
+    </>
   );
 }
 
@@ -433,6 +571,7 @@ function HeldRow({
   motion,
   slack,
   onLayout,
+  earlier,
   children,
 }: {
   turn: Turn;
@@ -441,6 +580,7 @@ function HeldRow({
   motion: Omit<CollapseMotion, "slack">;
   slack: SharedValue<number> | null;
   onLayout: (event: LayoutChangeEvent) => void;
+  earlier: ReactNode;
   children: ReactNode;
 }) {
   // Held from the render new content lands in, so the hold is in place in the
@@ -468,6 +608,7 @@ function HeldRow({
           });
         }}
       >
+        {earlier}
         <CollapseMotionContext value={context}>{children}</CollapseMotionContext>
       </View>
     </View>
@@ -514,6 +655,14 @@ const styles = StyleSheet.create({
   fill: {
     flex: 1,
   },
+  earlier: {
+    minHeight: 48,
+    alignSelf: "center",
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  pressed: { opacity: 0.6 },
   older: {
     paddingVertical: 12,
   },

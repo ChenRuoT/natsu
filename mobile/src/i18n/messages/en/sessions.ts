@@ -6,6 +6,8 @@ export const sessions = {
     "Tap the model in the composer, open Account, and choose another account to start a new conversation.",
   "sessions.sessionError.couldntContinueTitle": "Couldn’t continue",
 
+  "sessions.transcript.earlier": "Load earlier messages",
+  "sessions.transcript.retryEarlier": "Retry loading earlier messages",
   "sessions.transcriptFormat.workedNamed": "{who} worked",
   "sessions.transcriptFormat.worked": "Worked",
   "sessions.transcriptFormat.workingNamed": "{who} working…",
@@ -81,6 +83,11 @@ export const sessions = {
   "sessions.launchedSessionCard.openSessionLabel": "Open session {title}, {status}",
 
   "sessions.monoCards.couldntSendTitle": "Couldn’t send",
+  "sessions.monoCards.sending": "Sending reply…",
+  "sessions.monoCards.checking": "Checking delivery with the computer…",
+  "sessions.monoCards.unconfirmed": "Delivery is uncertain. Check the conversation on your computer before replying again.",
+  "sessions.monoCards.failed": "Reply not sent. {reason} Choose an option to retry.",
+  "sessions.monoCards.stale": "Replies will be available when this conversation is up to date.",
   "sessions.monoCards.openVisualLabel": "Open visual {title}",
   "sessions.monoCards.openDocumentLabel": "Open document {title}",
 
@@ -143,6 +150,7 @@ export const sessions = {
   "sessions.dictationBar.cancelLabel": "Cancel dictation",
   "sessions.dictationBar.transcribing": "Transcribing…",
   "sessions.dictationBar.starting": "Starting…",
+  "sessions.dictationBar.recording": "Recording",
   "sessions.dictationBar.finishLabel": "Finish dictation",
 
   "sessions.sessionsPage.noMatching": "No matching sessions.",
@@ -190,6 +198,11 @@ export const sessions = {
   "sessions.liveSessions.openSession": "{title}, {status}. Open",
   "sessions.liveSessions.working": "Working",
   "sessions.liveSessions.needsApproval": "Needs your approval",
+  "sessions.pending.approvals": "Awaiting approval · {count}",
+  "sessions.pending.questions": "Awaiting an answer · {count}",
+  "sessions.pending.resolved": "This request is no longer pending. The conversation has been refreshed.",
+  "sessions.pending.heading": "Needs you · {count} known",
+  "sessions.pending.cached": "Last known requests · {count}",
   "sessions.liveSessions.hasQuestion": "Has a question for you",
   "sessions.liveSessions.fromDesktop": "From desktop",
   "sessions.liveSessions.position": "{current} of {total}",
@@ -210,6 +223,10 @@ export const sessions = {
   "sessions.transcriptTurn.hideWork": "Hide the work",
   "sessions.transcriptTurn.showWork": "Show the work",
   "sessions.transcriptTurn.thinking": "Thinking…",
+  "sessions.transcriptTurn.failed": "Tool failed",
+  "sessions.transcriptTurn.cancelled": "Tool cancelled",
+  "sessions.transcriptTurn.rejected": "Tool rejected",
+  "sessions.transcriptTurn.omitted": "Some step details are unavailable",
 
   "sessions.composer.placeholder": "Plan, ask, build…",
   "sessions.composer.busyPlaceholder": "Send a follow-up…",
@@ -240,6 +257,7 @@ export const sessions = {
   "sessions.composer.pasteImage": "Paste Image",
   "sessions.composer.photoLibrary": "Photo Library",
   "sessions.composer.files": "Files",
+  "sessions.composer.imageAttachment": "Attached image {name}",
   "sessions.composer.removeAttachment": "Remove {name}",
 
   "sessions.sessionScreen.projectsAndMonos": "Projects and monos",

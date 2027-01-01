@@ -90,6 +90,8 @@ fn command(binding: &KeyBinding) -> Option<&'static str> {
         "workspace::FocusNextRegion" => "View: Focus Next Region",
         "workspace::FocusPreviousRegion" => "View: Focus Previous Region",
         "workspace::FocusMainContent" => "View: Focus Main Content",
+        "terminal::LeaveFocus" => "Terminal: Move Focus Out",
+        "composer::ToggleTabMovesFocus" => "Editor: Toggle Tab Moves Focus",
         "workspace::NewTerminal" => "Terminal: New",
         "workspace::SplitTerminal" => "Terminal: Split Right",
         "workspace::ToggleTerminal" => "Terminal: Toggle Dock",

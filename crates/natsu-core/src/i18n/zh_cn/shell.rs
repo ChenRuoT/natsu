@@ -72,6 +72,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Workspace title bar", "工作区标题栏"),
     ("Main workspace", "主工作区"),
     ("Status bar", "状态栏"),
+    ("Setup", "初始化设置"),
     ("Zoom In", "放大"),
     ("Zoom Out", "缩小"),
     ("Reset Zoom", "重置缩放"),

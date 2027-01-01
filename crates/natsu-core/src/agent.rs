@@ -261,6 +261,9 @@ pub struct TurnInfo {
     /// The recording of this turn's file changes in `checkpoint::Store`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub checkpoint_turn_id: Option<String>,
+    /// Opaque identity of a settled project reply. Stable across window paging.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
     pub provider: String,

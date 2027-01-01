@@ -27,6 +27,7 @@ import {
 import { useStreamedText, useWordFade, type WordClock } from "./wordReveal";
 import { codeFenceHeader } from "./codeFence";
 
+const ANDROID_FADE_WORDS = 32;
 const MONO = Platform.select({ ios: "Menlo", default: "monospace" });
 
 /** Prose inside a fold: the agent talking while it works, one notch quieter. */
@@ -71,8 +72,13 @@ export const Markdown = memo(function Markdown({
     setParsed(current);
   }
   const { blocks, count, ranges } = current;
-  const { clock, now, fadeMs } = useWordFade(count, animate || streaming);
-  const from = clock.firstFading(now, fadeMs);
+  const { clock, now, fadeMs, active } = useWordFade(count, animate || streaming);
+  // Before the first layout effect the word clock is empty. Treating that
+  // as a fade from zero builds a native Text span for every word of every
+  // history row. On Android keep settled text plain and bound a live burst.
+  const from = Platform.OS === "android"
+    ? active ? Math.max(count - ANDROID_FADE_WORDS, clock.firstFading(now, fadeMs)) : count
+    : clock.firstFading(now, fadeMs);
   const fade: Fade = { clock, now, ms: fadeMs, from };
   return (
     <Muted value={muted}>

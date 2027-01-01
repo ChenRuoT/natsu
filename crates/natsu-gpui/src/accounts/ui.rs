@@ -996,103 +996,100 @@ impl Render for Accounts {
             .justify_center()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(
-                div()
-                    .id("provider-signin-panel")
-                    .role(Role::Dialog)
-                    .aria_label(tr("Authentication required"))
-                    .track_focus(&self.dialog_focus)
-                    .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                        if event.keystroke.key == "escape" {
+                crate::modal::dialog_shell(
+                    "provider-signin-panel",
+                    tr("Authentication required"),
+                    &self.dialog_focus,
+                )
+                .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        this.close_auth(window, cx);
+                        cx.stop_propagation();
+                    }
+                }))
+                .w(px(400.))
+                .relative()
+                .rounded(px(crate::modal::RADIUS))
+                .border_1()
+                .border_color(content(crate::modal::BORDER))
+                .child(crate::modal::surface(crate::modal::RADIUS - 1.))
+                .p_6()
+                .flex()
+                .flex_col()
+                .items_center()
+                .child(div().w_full().flex().justify_end().child(
+                    icon_button("close-provider-signin", tr("Close sign-in"), "close").on_click(
+                        cx.listener(|this, _, window, cx| {
                             this.close_auth(window, cx);
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .w(px(400.))
-                    .relative()
-                    .rounded(px(crate::modal::RADIUS))
-                    .border_1()
-                    .border_color(content(crate::modal::BORDER))
-                    .child(crate::modal::surface(crate::modal::RADIUS - 1.))
-                    .p_6()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .child(
-                        div().w_full().flex().justify_end().child(
-                            icon_button("close-provider-signin", tr("Close sign-in"), "close")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.close_auth(window, cx);
-                                })),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .size_16()
-                            .rounded(px(16.))
-                            .bg(content(0.06))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(provider_icon(kind.id(), 36.)),
-                    )
-                    .child(
-                        div()
-                            .mt(px(14.))
-                            .text_size(px(15.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .mt_1()
-                            .text_size(px(11.))
-                            .text_color(content(0.45))
-                            .child(if complete {
-                                tr("You can retry your last message now.")
-                            } else {
-                                tr("The provider CLI opens its browser to complete sign-in.")
-                            }),
-                    )
-                    .child(
-                        secondary_button(
-                            "provider-auth-action",
-                            if complete {
-                                tr("Continue")
-                            } else if failed {
-                                tr("Retry sign-in")
-                            } else {
-                                tr("Waiting for browser")
-                            },
-                            true,
-                            (!complete && !failed) || self.working,
-                        )
-                        .mt_4()
+                        }),
+                    ),
+                ))
+                .child(
+                    div()
+                        .size_16()
+                        .rounded(px(16.))
+                        .bg(content(0.06))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(provider_icon(kind.id(), 36.)),
+                )
+                .child(
+                    div()
+                        .mt(px(14.))
+                        .text_size(px(15.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(title),
+                )
+                .child(
+                    div()
+                        .mt_1()
+                        .text_size(px(11.))
+                        .text_color(content(0.45))
                         .child(if complete {
+                            tr("You can retry your last message now.")
+                        } else {
+                            tr("The provider CLI opens its browser to complete sign-in.")
+                        }),
+                )
+                .child(
+                    secondary_button(
+                        "provider-auth-action",
+                        if complete {
                             tr("Continue")
                         } else if failed {
                             tr("Retry sign-in")
                         } else {
-                            tr("Waiting for browser…")
-                        })
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| {
-                                if complete {
-                                    this.close_auth(window, cx);
-                                } else if failed {
-                                    this.begin_auth(kind, &retry_id, action, adding.clone(), cx);
-                                }
-                            },
-                        )),
+                            tr("Waiting for browser")
+                        },
+                        true,
+                        (!complete && !failed) || self.working,
                     )
-                    .children(error.map(|error| {
-                        div()
-                            .id("provider-signin-error")
-                            .role(Role::Alert)
-                            .mt_2()
-                            .text_size(px(10.))
-                            .text_color(gpui::rgb(0xf87171))
-                            .child(error)
+                    .mt_4()
+                    .child(if complete {
+                        tr("Continue")
+                    } else if failed {
+                        tr("Retry sign-in")
+                    } else {
+                        tr("Waiting for browser…")
+                    })
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if complete {
+                            this.close_auth(window, cx);
+                        } else if failed {
+                            this.begin_auth(kind, &retry_id, action, adding.clone(), cx);
+                        }
                     })),
+                )
+                .children(error.map(|error| {
+                    div()
+                        .id("provider-signin-error")
+                        .role(Role::Alert)
+                        .mt_2()
+                        .text_size(px(10.))
+                        .text_color(gpui::rgb(0xf87171))
+                        .child(error)
+                })),
             )
             .into_any_element()
     }
