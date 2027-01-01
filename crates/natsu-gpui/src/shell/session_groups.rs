@@ -107,6 +107,7 @@ pub(super) struct LinkDialog {
     input: Entity<input::Input>,
     error: Option<SharedString>,
     editing: bool,
+    focus: FocusHandle,
     _events: Vec<Subscription>,
 }
 
@@ -1732,6 +1733,7 @@ impl Shell {
             input,
             error: None,
             editing: initial.is_some(),
+            focus: cx.focus_handle(),
             _events: events,
         });
         cx.notify();
@@ -1823,15 +1825,16 @@ impl Shell {
                             let _ = weak.update(cx, |this, cx| this.close_link_dialog(window, cx));
                         })
                         .child(
-                            div()
-                                .id("link-work-item-dialog")
-                                .debug_selector(|| "link-work-item-dialog".into())
-                                .role(Role::Dialog)
-                                .aria_label(if dialog.editing {
+                            crate::modal::dialog_shell(
+                                "link-work-item-dialog",
+                                if dialog.editing {
                                     tr("Edit GitHub link")
                                 } else {
                                     tr("Link GitHub issue or PR")
-                                })
+                                },
+                                &dialog.focus,
+                            )
+                                .debug_selector(|| "link-work-item-dialog".into())
                                 .flex()
                                 .flex_col()
                                 .child(

@@ -448,17 +448,15 @@ impl UsageFooter {
                     cx,
                 )
             });
-            return div()
-                .id("footer-account-picker")
-                .role(Role::Dialog)
-                .aria_label(tr("Choose account"))
-                .track_focus(&self.details)
-                .key_context("UsageDetails")
-                .on_action(
-                    cx.listener(|this, _: &DismissUsage, window, cx| this.dismiss(window, cx)),
-                )
-                .child(picker)
-                .into_any_element();
+            return crate::modal::dialog_shell(
+                "footer-account-picker",
+                tr("Choose account"),
+                &self.details,
+            )
+            .key_context("UsageDetails")
+            .on_action(cx.listener(|this, _: &DismissUsage, window, cx| this.dismiss(window, cx)))
+            .child(picker)
+            .into_any_element();
         }
 
         if self.login_view(cx)
@@ -467,22 +465,20 @@ impl UsageFooter {
             let panel = center.update(cx, |center, cx| {
                 center.footer_auth_panel(self.kind, &self.key.profile.id, cx)
             });
-            return div()
-                .id("usage-details-content")
-                .role(Role::Dialog)
-                .aria_label(format!("{} usage details", self.kind.label()))
-                .track_focus(&self.details)
-                .key_context("UsageDetails")
-                .on_action(
-                    cx.listener(|this, _: &DismissUsage, window, cx| this.dismiss(window, cx)),
-                )
-                .flex()
-                .flex_col()
-                .when(natsu_core::accounts::supports_accounts(self.kind), |d| {
-                    d.child(div().px(px(10.)).pt(px(10.)).child(self.account_row(cx)))
-                })
-                .child(panel)
-                .into_any_element();
+            return crate::modal::dialog_shell(
+                "usage-details-content",
+                format!("{} usage details", self.kind.label()),
+                &self.details,
+            )
+            .key_context("UsageDetails")
+            .on_action(cx.listener(|this, _: &DismissUsage, window, cx| this.dismiss(window, cx)))
+            .flex()
+            .flex_col()
+            .when(natsu_core::accounts::supports_accounts(self.kind), |d| {
+                d.child(div().px(px(10.)).pt(px(10.)).child(self.account_row(cx)))
+            })
+            .child(panel)
+            .into_any_element();
         }
         let state = &self.cache[index(self.kind)];
         let now = usage::now_ms();
@@ -501,234 +497,233 @@ impl UsageFooter {
             .snapshot
             .as_ref()
             .is_some_and(|s| !s.windows.is_empty());
-        div()
-            .id("usage-details-content")
-            .role(Role::Dialog)
-            .aria_label(format!("{} usage details", self.kind.label()))
-            .track_focus(&self.details)
-            .key_context("UsageDetails")
-            .on_action(cx.listener(|this, _: &DismissUsage, window, cx| {
-                this.dismiss(window, cx);
-            }))
-            .flex()
-            .flex_col()
-            .text_size(px(11.))
-            .text_color(content(1.))
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(10.))
-                    .px_1()
-                    .pt(px(2.))
-                    .pb(px(10.))
-                    .child(
-                        div()
-                            .size_7()
-                            .flex_shrink_0()
-                            .rounded_lg()
-                            .bg(content(0.06))
-                            .border_1()
-                            .border_color(content(0.07))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(provider_icon(self.kind.id(), 16.)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .text_size(px(13.))
-                                    .line_height(px(16.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(tr_fmt(
-                                        "{provider} usage",
-                                        &[("provider", &self.kind.label())],
-                                    )),
-                            )
-                            .child(
-                                div()
-                                    .mt(px(2.))
-                                    .text_size(px(10.))
-                                    .line_height(px(16.))
-                                    .text_color(content(0.4))
-                                    .child(updated),
-                            )
-                            .when(natsu_core::accounts::supports_accounts(self.kind), |d| {
-                                d.child(self.account_line(cx))
-                            }),
-                    )
-                    .when(state.fetching, |d| {
-                        d.child(
+        crate::modal::dialog_shell(
+            "usage-details-content",
+            format!("{} usage details", self.kind.label()),
+            &self.details,
+        )
+        .key_context("UsageDetails")
+        .on_action(cx.listener(|this, _: &DismissUsage, window, cx| {
+            this.dismiss(window, cx);
+        }))
+        .flex()
+        .flex_col()
+        .text_size(px(11.))
+        .text_color(content(1.))
+        .child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(10.))
+                .px_1()
+                .pt(px(2.))
+                .pb(px(10.))
+                .child(
+                    div()
+                        .size_7()
+                        .flex_shrink_0()
+                        .rounded_lg()
+                        .bg(content(0.06))
+                        .border_1()
+                        .border_color(content(0.07))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(provider_icon(self.kind.id(), 16.)),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .line_height(px(16.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(tr_fmt(
+                                    "{provider} usage",
+                                    &[("provider", &self.kind.label())],
+                                )),
+                        )
+                        .child(
                             div()
                                 .mt(px(2.))
-                                .flex()
-                                .items_center()
-                                .gap_1()
                                 .text_size(px(10.))
+                                .line_height(px(16.))
                                 .text_color(content(0.4))
-                                .child(icon("refresh", 10.).text_color(content(0.4)))
-                                .child(tr("Updating")),
+                                .child(updated),
                         )
-                    }),
-            )
-            .when(
-                state.error.is_some() && (has_windows || self.has_banked_resets()),
-                |d| {
-                    let detail = state
-                        .error
-                        .as_ref()
-                        .map(|e| error_text(&e.message))
-                        .unwrap_or_default();
+                        .when(natsu_core::accounts::supports_accounts(self.kind), |d| {
+                            d.child(self.account_line(cx))
+                        }),
+                )
+                .when(state.fetching, |d| {
                     d.child(
                         div()
-                            .mb_2()
-                            .rounded_lg()
-                            .px(px(10.))
-                            .py_2()
-                            .bg(gpui::rgba(0xfbbf241a))
+                            .mt(px(2.))
+                            .flex()
+                            .items_center()
+                            .gap_1()
                             .text_size(px(10.))
-                            .line_height(px(16.))
-                            .text_color(warning_ink())
-                            .child(tr("Couldn’t refresh. Showing the last available snapshot."))
-                            .when(!detail.is_empty(), |d| {
-                                d.child(div().mt(px(2.)).text_color(content(0.65)).child(detail))
-                            }),
+                            .text_color(content(0.4))
+                            .child(icon("refresh", 10.).text_color(content(0.4)))
+                            .child(tr("Updating")),
                     )
-                },
-            )
-            .children(self.query_notice(cx))
-            .when(!has_windows && !self.has_banked_resets(), |d| {
-                let loading = state.fetching || (state.snapshot.is_none() && state.error.is_none());
+                }),
+        )
+        .when(
+            state.error.is_some() && (has_windows || self.has_banked_resets()),
+            |d| {
+                let detail = state
+                    .error
+                    .as_ref()
+                    .map(|e| error_text(&e.message))
+                    .unwrap_or_default();
                 d.child(
                     div()
+                        .mb_2()
                         .rounded_lg()
-                        .bg(content(0.04))
+                        .px(px(10.))
+                        .py_2()
+                        .bg(gpui::rgba(0xfbbf241a))
+                        .text_size(px(10.))
+                        .line_height(px(16.))
+                        .text_color(warning_ink())
+                        .child(tr("Couldn’t refresh. Showing the last available snapshot."))
+                        .when(!detail.is_empty(), |d| {
+                            d.child(div().mt(px(2.)).text_color(content(0.65)).child(detail))
+                        }),
+                )
+            },
+        )
+        .children(self.query_notice(cx))
+        .when(!has_windows && !self.has_banked_resets(), |d| {
+            let loading = state.fetching || (state.snapshot.is_none() && state.error.is_none());
+            d.child(
+                div()
+                    .rounded_lg()
+                    .bg(content(0.04))
+                    .border_1()
+                    .border_color(content(0.06))
+                    .px_3()
+                    .py_4()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(content(0.65))
+                            .child(if loading {
+                                tr("Loading usage…")
+                            } else if self.claude_auth() == Some(usage::ClaudeAuth::OauthToken) {
+                                tr("Signed in with a Claude token. Refresh to read its quota.")
+                            } else if state
+                                .error
+                                .as_ref()
+                                .is_some_and(|e| e.unavailable || e.signed_out())
+                            {
+                                tr("Not connected")
+                            } else {
+                                tr("Usage unavailable")
+                            }),
+                    )
+                    .children(state.error.as_ref().map(|error| {
+                        div()
+                            .mt_1()
+                            .max_w(px(240.))
+                            .text_center()
+                            .text_size(px(10.))
+                            .line_height(px(16.))
+                            .text_color(content(0.4))
+                            .child(error_text(&error.message))
+                    })),
+            )
+        })
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .children(windows.map(|w| {
+                    let updated_at = state.snapshot.as_ref().map_or(0, |s| s.updated_at);
+                    self.window_card(w, updated_at, now)
+                })),
+        )
+        .children(
+            state
+                .snapshot
+                .as_ref()
+                .and_then(|s| s.extra_usage_balance)
+                .map(|balance| {
+                    div()
+                        .mt(px(6.))
+                        .rounded_lg()
+                        .bg(content(0.045))
                         .border_1()
                         .border_color(content(0.06))
                         .px_3()
-                        .py_4()
+                        .py(px(10.))
                         .flex()
-                        .flex_col()
-                        .items_center()
+                        .justify_between()
+                        .items_baseline()
+                        .gap_3()
                         .child(
                             div()
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(content(0.65))
-                                .child(if loading {
-                                    tr("Loading usage…")
-                                } else if self.claude_auth() == Some(usage::ClaudeAuth::OauthToken)
-                                {
-                                    tr("Signed in with a Claude token. Refresh to read its quota.")
-                                } else if state
-                                    .error
-                                    .as_ref()
-                                    .is_some_and(|e| e.unavailable || e.signed_out())
-                                {
-                                    tr("Not connected")
-                                } else {
-                                    tr("Usage unavailable")
-                                }),
+                                .child(tr("Extra usage balance")),
                         )
-                        .children(state.error.as_ref().map(|error| {
-                            div()
-                                .mt_1()
-                                .max_w(px(240.))
-                                .text_center()
-                                .text_size(px(10.))
-                                .line_height(px(16.))
-                                .text_color(content(0.4))
-                                .child(error_text(&error.message))
-                        })),
-                )
-            })
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .children(windows.map(|w| {
-                        let updated_at = state.snapshot.as_ref().map_or(0, |s| s.updated_at);
-                        self.window_card(w, updated_at, now)
-                    })),
-            )
-            .children(
-                state
-                    .snapshot
-                    .as_ref()
-                    .and_then(|s| s.extra_usage_balance)
-                    .map(|balance| {
-                        div()
-                            .mt(px(6.))
-                            .rounded_lg()
-                            .bg(content(0.045))
-                            .border_1()
-                            .border_color(content(0.06))
-                            .px_3()
-                            .py(px(10.))
-                            .flex()
-                            .justify_between()
-                            .items_baseline()
-                            .gap_3()
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(content(0.65))
-                                    .child(tr("Extra usage balance")),
-                            )
-                            .child(
-                                div()
-                                    .flex_shrink_0()
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(format!("${balance:.2}")),
-                            )
-                    }),
-            )
-            .children(self.suggestion(cx))
-            .children(self.banked_resets(cx))
-            .when(crate::accounts::get(cx).is_some(), |d| {
-                d.child(
-                    div()
-                        .id("usage-open-all-limits")
-                        .role(Role::Button)
-                        .aria_label(tr("View all plan limits"))
-                        .mt_2()
-                        .pt_2()
-                        .border_t_1()
-                        .border_color(content(0.06))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .rounded_md()
-                        .px_1()
-                        .py_1()
-                        .cursor_pointer()
-                        .text_size(px(11.))
-                        .text_color(content(0.55))
-                        .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
                         .child(
                             div()
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
-                                .child(icon("gauge", 12.))
-                                .child(tr("View all plan limits")),
+                                .flex_shrink_0()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(format!("${balance:.2}")),
                         )
-                        .child(icon("chevron-right", 12.).text_color(content(0.4)))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.dismiss(window, cx);
-                            if let Some(center) = crate::accounts::get(cx) {
-                                center.update(cx, |_, cx| {
-                                    cx.emit(crate::accounts::AccountEvent::ViewLimits);
-                                });
-                            }
-                        })),
-                )
-            })
-            .into_any()
+                }),
+        )
+        .children(self.suggestion(cx))
+        .children(self.banked_resets(cx))
+        .when(crate::accounts::get(cx).is_some(), |d| {
+            d.child(
+                div()
+                    .id("usage-open-all-limits")
+                    .role(Role::Button)
+                    .aria_label(tr("View all plan limits"))
+                    .mt_2()
+                    .pt_2()
+                    .border_t_1()
+                    .border_color(content(0.06))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .rounded_md()
+                    .px_1()
+                    .py_1()
+                    .cursor_pointer()
+                    .text_size(px(11.))
+                    .text_color(content(0.55))
+                    .hover(|s| s.bg(content(0.08)).text_color(content(1.)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(icon("gauge", 12.))
+                            .child(tr("View all plan limits")),
+                    )
+                    .child(icon("chevron-right", 12.).text_color(content(0.4)))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.dismiss(window, cx);
+                        if let Some(center) = crate::accounts::get(cx) {
+                            center.update(cx, |_, cx| {
+                                cx.emit(crate::accounts::AccountEvent::ViewLimits);
+                            });
+                        }
+                    })),
+            )
+        })
+        .into_any()
     }
     /// The active account under the title: "Default account Pro · email ›".
     fn account_line(&self, cx: &mut Context<Self>) -> gpui::AnyElement {

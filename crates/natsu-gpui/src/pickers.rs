@@ -501,6 +501,7 @@ pub(crate) struct ModelList {
     tab: ModelTab,
     highlighted: usize,
     search: Entity<input::Input>,
+    dialog_focus: FocusHandle,
     _changed: Subscription,
 }
 impl EventEmitter<ModelPicked> for ModelList {}
@@ -568,6 +569,7 @@ impl ModelList {
                 .unwrap_or(ModelTab::Harness(provider)),
             highlighted: 0,
             search,
+            dialog_focus: cx.focus_handle(),
             _changed: changed,
         };
         // Everything the first frame shows is settled here, synchronously
@@ -1359,10 +1361,7 @@ impl Render for ModelList {
                     .into_any()
             })
             .collect();
-        div()
-            .id("model-flyout")
-            .role(Role::Dialog)
-            .aria_label(tr("Models"))
+        crate::modal::dialog_shell("model-flyout", tr("Models"), &self.dialog_focus)
             .size_full()
             .min_h_0()
             .flex()
@@ -1723,6 +1722,7 @@ pub(crate) struct ProjectPicker {
     active: usize,
     allow_remote: bool,
     search: Entity<input::Input>,
+    dialog_focus: FocusHandle,
     _changed: Subscription,
 }
 impl EventEmitter<ProjectPicked> for ProjectPicker {}
@@ -1747,6 +1747,7 @@ impl ProjectPicker {
             active: 0,
             allow_remote: false,
             search,
+            dialog_focus: cx.focus_handle(),
             _changed: changed,
         }
     }
@@ -2001,11 +2002,8 @@ impl Render for ProjectPicker {
                 .into_any()
         }));
         let empty = rows.is_empty();
-        div()
-            .id("project-picker")
+        crate::modal::dialog_shell("project-picker", tr("Project picker"), &self.dialog_focus)
             .debug_selector(|| "project-picker".into())
-            .role(Role::Dialog)
-            .aria_label(tr("Project picker"))
             .size_full()
             .min_h_0()
             .flex()
