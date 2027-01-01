@@ -2752,7 +2752,9 @@ fn discard_all_rejects_symlink_swap() {
     }
 }
 
-#[cfg(unix)]
+// APFS rejects the fixture itself. Exercise real non-UTF-8 names on Linux
+// and the raw Git byte stream on every platform.
+#[cfg(target_os = "linux")]
 #[test]
 fn discard_all_aborts_on_invalid_utf8() {
     use std::os::unix::ffi::OsStrExt;

@@ -38,7 +38,16 @@ const CHANGED: &str = "Discard cancelled: repository or file changed";
 const INVALID: &str = "Cannot safely identify Git discard paths";
 
 fn read(root: &Path, args: &[&str]) -> Result<String, String> {
-    String::from_utf8(git_output(root, args).ok_or(INVALID)?).map_err(|_| INVALID.into())
+    decode(git_output(root, args).ok_or(INVALID)?)
+}
+
+fn decode(bytes: Vec<u8>) -> Result<String, String> {
+    String::from_utf8(bytes).map_err(|_| INVALID.into())
+}
+
+#[test]
+fn discard_all_rejects_non_utf8_status_before_parsing() {
+    assert!(decode(b"? safe\0? \xff\0".to_vec()).is_err());
 }
 
 // Porcelain paths are repo-relative even with a subdirectory pathspec. Never
