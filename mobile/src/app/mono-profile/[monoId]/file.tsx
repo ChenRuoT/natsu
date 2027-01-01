@@ -2,11 +2,9 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Platform,
   Pressable,
-  Text,
   TextInput,
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
@@ -16,6 +14,7 @@ import { useConnectionActions } from "@/features/connection/ConnectionProvider";
 import { useOffline } from "@/features/connection/ConnectionNotice";
 import { HeaderButton } from "@/features/files/codeScreen";
 import { t as tNow, useT, type MessageKey } from "@/i18n/i18n";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors, useScheme } from "@/ui/theme";
 
 export type MonoFile = "soul" | "memory";
@@ -128,13 +127,14 @@ export default function MonoFileScreen() {
       />
       {text === null ? (
         error ? (
-          <Text style={[styles.note, { marginTop: headerHeight + 24 }]}>
+          <StatusMessage style={[styles.note, { marginTop: headerHeight + 24 }]}>
             {error}
-          </Text>
+          </StatusMessage>
         ) : (
-          <ActivityIndicator
+          <LoadingIndicator
             color={colors.muted}
             style={{ marginTop: headerHeight + 32 }}
+            label={t("common.loadingFile")}
           />
         )
       ) : (

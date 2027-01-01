@@ -30,6 +30,7 @@ import { projectForRoute } from "@/features/workspace/routing";
 import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { Icon, type IconName } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
+import { StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, THEMES, useColors, useTheme } from "@/ui/theme";
 
 const CATEGORY_ICONS: Record<NotificationCategory, IconName> = {
@@ -201,7 +202,7 @@ export default function SettingsScreen() {
 
       {MONOS_ENABLED ? <Text style={styles.note}>{t("app.settingsIndex.visibleNote")}</Text> : null}
       {connection.error ? (
-        <Text style={styles.error}>{connection.error}</Text>
+        <StatusMessage style={styles.error}>{connection.error}</StatusMessage>
       ) : null}
 
       <SectionHeading style={styles.heading}>{t("app.settingsIndex.notificationsHeading")}</SectionHeading>

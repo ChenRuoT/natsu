@@ -1,7 +1,7 @@
 import * as Haptics from "expo-haptics";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Fragment, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import {
   effortSetting,
@@ -22,6 +22,7 @@ import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 // A provider's models, from Providers: picking one starts new sessions from
@@ -151,17 +152,30 @@ export default function ModelsScreen() {
             ))}
           </View>
         ) : catalog ? (
-          <Text style={styles.empty}>
-            {needle
-              ? t("app.settingsModels.noMatch")
-              : t("app.settingsModels.noModels")}
-          </Text>
+          needle ? (
+            <StatusMessage
+              politeness="polite"
+              debounceMs={400}
+              resetKey={needle}
+              style={styles.empty}
+            >
+              {t("app.settingsModels.noMatch")}
+            </StatusMessage>
+          ) : (
+            <Text style={styles.empty}>
+              {t("app.settingsModels.noModels")}
+            </Text>
+          )
         ) : !project ? (
           <Text style={styles.empty}>{t("app.settingsProviders.noProject")}</Text>
         ) : error ? (
-          <Text style={styles.error}>{error}</Text>
+          <StatusMessage style={styles.error}>{error}</StatusMessage>
         ) : (
-          <ActivityIndicator style={styles.loading} color={colors.muted} />
+          <LoadingIndicator
+            style={styles.loading}
+            color={colors.muted}
+            label={t("common.loadingModels")}
+          />
         )}
       </SettingsPage>
     </>

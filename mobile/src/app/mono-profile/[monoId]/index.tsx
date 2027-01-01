@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { Fragment } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { PixelMascot } from "@/features/mascots/PixelMascot";
 import { ProjectMascot } from "@/features/mascots/ProjectMascot";
@@ -14,6 +14,7 @@ import { useWorkspaceMonos, useWorkspaceProjects } from "@/features/workspace/Wo
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 /** Documents shown on the profile before "See all". */
@@ -61,9 +62,13 @@ export default function MonoProfileScreen() {
       {profile ? (
         <Overview profile={profile} name={mono.name} monoId={monoId} />
       ) : error ? (
-        <Text style={styles.note}>{error}</Text>
+        <StatusMessage style={styles.note}>{error}</StatusMessage>
       ) : (
-        <ActivityIndicator color={colors.muted} style={styles.loading} />
+        <LoadingIndicator
+          color={colors.muted}
+          style={styles.loading}
+          label={t("common.loadingProfile")}
+        />
       )}
 
       <SectionHeading style={styles.heading}>{t("app.monoProfileIndex.projectsHeading")}</SectionHeading>

@@ -29,6 +29,7 @@ import {
 } from "@/features/files/codeScreen";
 import { applySavedAppearance } from "@/features/settings/appearance";
 import { applySavedLanguage } from "@/features/settings/language";
+import { useLocale } from "@/i18n/i18n";
 import { modalSheetOptions } from "@/ui/ModalSheet";
 import { useLayoutChanging, useMonoOnlyLayout } from "@/features/settings/monoOnly";
 import { DitherLoading } from "@/ui/DitherLoading";
@@ -147,9 +148,10 @@ function useNavigationLook(): NavigationLook {
 
 export default function RootLayout() {
   const scheme = useScheme();
+  const locale = useLocale();
   return (
     <KeyboardProvider>
-      <GestureHandlerRootView style={{ flex: 1 }}>
+      <GestureHandlerRootView style={{ flex: 1 }} accessibilityLanguage={locale}>
         <ThemeProvider value={useNavigationLook().navigation}>
           <SafeAreaProvider>
             <ConnectionProvider>

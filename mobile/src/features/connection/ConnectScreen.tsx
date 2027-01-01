@@ -1,7 +1,6 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
@@ -23,6 +22,7 @@ import { AccessibleModal } from "@/ui/AccessibleModal";
 import { NATSU_MARK } from "@/ui/brand";
 import { DecorativeImage } from "@/ui/DecorativeImage";
 import { LiquidView } from "@/ui/LiquidView";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors, withAlpha, type Palette } from "@/ui/theme";
 import { AsciiField } from "@/features/background/AsciiField";
 import { MascotRain } from "@/features/mascots/MascotRain";
@@ -117,9 +117,13 @@ export function ConnectScreen() {
           entering={FadeInDown.duration(700).delay(300).easing(EASE)}
         >
           {connection.working ? (
-            <ActivityIndicator color={colors.content} style={styles.working} />
+            <LoadingIndicator
+              color={colors.content}
+              style={styles.working}
+              label={t("common.connecting")}
+            />
           ) : null}
-          {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error ? <StatusMessage style={styles.error}>{error}</StatusMessage> : null}
           <View onLayout={colliders.layout("primary")}>
             {/* Glass in the theme's inverse: white on dark, black on light. */}
             <LiquidView

@@ -1,6 +1,6 @@
 import { router, Stack } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { useConnectionActions } from "@/features/connection/ConnectionProvider";
@@ -8,6 +8,7 @@ import { VisualTree } from "@/features/visuals/VisualTree";
 import type { VisualNode } from "@/features/visuals/types";
 import { Markdown } from "@/features/sessions/Markdown";
 import { useT } from "@/i18n/i18n";
+import { LoadingIndicator } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors } from "@/ui/theme";
 
 import { CodeHeaderTitle, HeaderBlur, HeaderButton } from "./codeScreen";
@@ -103,7 +104,7 @@ export function DocumentScreen({
         <FileMissing message={error} />
       ) : (
         <View style={styles.loading}>
-          <ActivityIndicator color={colors.muted} />
+          <LoadingIndicator color={colors.muted} label={t("common.loadingFile")} />
         </View>
       )}
       <HeaderBlur color={colors.sheet} />

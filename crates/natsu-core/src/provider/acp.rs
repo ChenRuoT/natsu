@@ -1229,6 +1229,9 @@ impl Protocol {
             "agent_message_chunk" | "agent_message" => {
                 let mut text = content_text(&update["content"]);
                 if self.request.kind == Kind::Antigravity && kind == "agent_message_chunk" {
+                    if let Some(id) = update["messageId"].as_str() {
+                        events.push(Event::TurnId(id.into()));
+                    }
                     if let Some((start, limit)) = crate::usage::antigravity_quota_notice(&text) {
                         // Its leading newline alone is no reply.
                         let at = if text[..start].trim().is_empty() {
