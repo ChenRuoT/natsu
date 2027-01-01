@@ -649,7 +649,6 @@ export function createHostServer(
               ),
             );
             result = created;
-            workspace.invalidateRoots();
             branchCache.invalidate(created.path);
             invalidateHostFilePaths(created.path);
             invalidateHostFilePaths(cwd);

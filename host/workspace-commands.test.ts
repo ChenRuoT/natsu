@@ -378,12 +378,12 @@ it("deduplicates concurrent allowedRoots refreshes and bounds concurrency to 4",
     join(trees[i % trees.length], "chosen.txt"),
   );
 
-  const actual = gitWorktrees.hostWorktrees;
+  const actual = gitWorktrees.hostWorktreeProbe.list;
   let active = 0;
   let maxActive = 0;
   const counts = new Map<string, number>();
   const spy = vi
-    .spyOn(gitWorktrees, "hostWorktrees")
+    .spyOn(gitWorktrees.hostWorktreeProbe, "list")
     .mockImplementation(async (cwd) => {
       active++;
       maxActive = Math.max(maxActive, active);
@@ -437,8 +437,12 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
   commands.invalidateRoots();
 
   const deferred = () => {
-    let resolve!: (value: gitWorktrees.HostWorktrees) => void;
-    const promise = new Promise<gitWorktrees.HostWorktrees>((res) => {
+    let resolve!: (
+      value: gitWorktrees.HostWorktrees & { common: string },
+    ) => void;
+    const promise = new Promise<
+      gitWorktrees.HostWorktrees & { common: string }
+    >((res) => {
       resolve = res;
     });
     return { promise, resolve };
@@ -447,11 +451,13 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
   const firstProbe = deferred();
   const secondProbe = deferred();
   let callIndex = 0;
-  const spy = vi.spyOn(gitWorktrees, "hostWorktrees").mockImplementation(() => {
-    callIndex++;
-    if (callIndex === 1) return firstProbe.promise;
-    return secondProbe.promise;
-  });
+  const spy = vi
+    .spyOn(gitWorktrees.hostWorktreeProbe, "list")
+    .mockImplementation(() => {
+      callIndex++;
+      if (callIndex === 1) return firstProbe.promise;
+      return secondProbe.promise;
+    });
 
   // Generation 1 starts probing project a.
   const staleCall = commands.run("stat_files", {
@@ -473,6 +479,7 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
 
   // Stale generation 1 resolves first without the new worktree.
   firstProbe.resolve({
+    common: join(a.cwd, ".git"),
     worktrees: [
       {
         path: a.cwd,
@@ -498,6 +505,7 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
 
   // Generation 2 resolves with the new worktree included.
   secondProbe.resolve({
+    common: join(a.cwd, ".git"),
     worktrees: [
       {
         path: a.cwd,
@@ -548,7 +556,7 @@ it("falls back to project.cwd for non-Git projects and cleans up in-flight state
     action(),
   );
 
-  const spy = vi.spyOn(gitWorktrees, "hostWorktrees");
+  const spy = vi.spyOn(gitWorktrees.hostWorktreeProbe, "list");
   const paths = [
     ...Array.from({ length: 63 }, () => join(nonGitDir, "note.txt")),
     join(home, "outside.txt"),
@@ -1085,5 +1093,34 @@ it("never authorizes reads or writes from a previously listed checkout", async (
   await expect(
     commands.run("write_text_file", { path, content: "changed" }),
   ).rejects.toThrow("outside");
+  expect(readFileSync(path, "utf8")).toBe("private");
+});
+
+it("rechecks checkout links after a delayed scan for reads, writes and Git commands", async () => {
+  const { home, commands, repo } = fixture();
+  const a = repo();
+  const tree = join(home, "delayed");
+  a.git("worktree", "add", "-b", "linked", tree);
+  const path = join(tree, "chosen.txt");
+  await gitWorktrees.worktreePickerItems(a.cwd);
+  const snapshot = await gitWorktrees.hostWorktreeProbe.list(a.cwd);
+  const gate = Promise.withResolvers<typeof snapshot>();
+  const spy = vi
+    .spyOn(gitWorktrees.hostWorktreeProbe, "list")
+    .mockReturnValue(gate.promise);
+  const requests = [
+    commands.run("read_text_file", { path }),
+    commands.run("write_text_file", { path, content: "changed" }),
+    commands.run("git_create_branch", { cwd: tree, name: "forbidden" }),
+  ];
+  const rejected = Promise.all(
+    requests.map((p) => expect(p).rejects.toThrow("outside")),
+  );
+  await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+  a.git("worktree", "remove", "--force", tree);
+  mkdirSync(tree);
+  writeFileSync(path, "private");
+  gate.resolve(snapshot);
+  await rejected;
   expect(readFileSync(path, "utf8")).toBe("private");
 });

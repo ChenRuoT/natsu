@@ -3,6 +3,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute } from "node:path";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments";
 import {
+  invalidateHostWorktreeCache,
   renameHostWorktreeBranch,
   resolveHostWorktreeAsync,
 } from "./git-worktrees";
@@ -387,10 +388,12 @@ export class HostEngine {
       throw new Error(
         "Wait for running host sessions to finish before changing this repository",
       );
+    const { cwd } = this.store.project(projectId);
     this.switchingProjects.add(projectId);
     try {
       return await action();
     } finally {
+      invalidateHostWorktreeCache(cwd);
       this.switchingProjects.delete(projectId);
     }
   }
@@ -578,6 +581,17 @@ export class HostEngine {
         this.store,
         command.attachments,
       );
+    }
+
+    // A saved session can outlive its checkout. Check before provider and naming effects.
+    if (command.type === "send" || command.type === "compact") {
+      const { projectId, session } = this.store.session(command.sessionId);
+      const project = this.store.project(projectId);
+      if (
+        (await resolveHostWorktreeAsync(project.cwd, session.cwd)) !==
+        session.cwd
+      )
+        throw new Error("Choose an available worktree of this project");
     }
 
     // Commands apply to the latest state, including batched stream output.
