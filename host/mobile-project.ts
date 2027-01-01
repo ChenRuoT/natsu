@@ -57,13 +57,13 @@ function findFile(
   );
 }
 
-async function file(root: string, path: string) {
+async function file(root: string, path: string, refresh: boolean) {
   let found = path;
   let text: string;
   try {
     text = await readHostFile(root, path);
   } catch (error) {
-    const match = findFile(await indexHostFiles(root), root, path);
+    const match = findFile(await indexHostFiles(root, refresh), root, path);
     if (!match || match === path) throw error;
     found = match;
     text = await readHostFile(root, match);
@@ -253,13 +253,15 @@ export async function readProject(
       };
     }
     case "project.file":
-      return file(root, String(params.path ?? ""));
+      return file(root, String(params.path ?? ""), params.refresh === true);
     case "project.search": {
       const query = String(params.query ?? "")
         .trim()
         .slice(0, 200);
       if (!query) return { results: [] };
-      const scored = (await indexHostFiles(root)).flatMap((path) => {
+      const scored = (
+        await indexHostFiles(root, params.refresh === true)
+      ).flatMap((path) => {
         const name = basename(path);
         const hit = scorePath(query, path, name);
         return hit ? [{ path, name, score: hit.score }] : [];

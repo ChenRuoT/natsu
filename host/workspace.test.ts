@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -57,6 +58,8 @@ import {
   hostGitRemoteDefaultBranch,
   hostGitSyncStatus,
   hostGitWorkingTreeFiles,
+  indexHostFiles,
+  invalidateHostFilePaths,
   listHostFiles,
   readHostFile,
   searchHostContent,
@@ -79,6 +82,7 @@ async function countGitCalls<T>(
 
 const roots: string[] = [];
 afterEach(() => {
+  invalidateHostFilePaths();
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
 });
@@ -753,6 +757,88 @@ it("resolves remote and defaultBranch for origin/HEAD, origin/main, origin/maste
   expect(mainFallback.calls).toHaveLength(3);
 });
 
+it("caches hostFilePaths across repeated and concurrent queries and invalidates on mutations and .git/index updates", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-file-paths-cache-")),
+  );
+  roots.push(root);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root });
+  git("init", "-q");
+  git("config", "user.name", "Cache Test");
+  git("config", "user.email", "cache@example.test");
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src", "alpha.ts"), "export const a = 1;\n");
+  writeFileSync(join(root, "src", "beta.ts"), "export const b = 2;\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+
+  // 10 consecutive searches / index calls only spawn 1 pair of git subprocesses (rev-parse + ls-files).
+  const sequential = await countGitCalls(async () => {
+    const results: string[][] = [];
+    for (let i = 0; i < 10; i++) {
+      results.push(await indexHostFiles(root));
+    }
+    return results;
+  });
+  expect(sequential.calls).toHaveLength(2);
+  expect(sequential.result[0]).toEqual(["src/alpha.ts", "src/beta.ts"]);
+  expect(sequential.result[9]).toEqual(["src/alpha.ts", "src/beta.ts"]);
+
+  // Mutating the array returned by indexHostFiles does not pollute the cache.
+  sequential.result[0].push("mutated.ts");
+  expect(await indexHostFiles(root)).toEqual(["src/alpha.ts", "src/beta.ts"]);
+
+  // Concurrent requests after invalidation share a single git enumeration pair.
+  invalidateHostFilePaths(root);
+  const concurrent = await countGitCalls(() =>
+    Promise.all([
+      indexHostFiles(root),
+      searchHostFiles(root, "alpha"),
+      searchHostFiles(root, "beta"),
+      indexHostFiles(root),
+    ]),
+  );
+  expect(concurrent.calls).toHaveLength(2);
+  expect(concurrent.result[0]).toEqual(["src/alpha.ts", "src/beta.ts"]);
+  expect(concurrent.result[1].map((entry) => entry.path)).toEqual([
+    "src/alpha.ts",
+  ]);
+  expect(concurrent.result[2].map((entry) => entry.path)).toEqual([
+    "src/beta.ts",
+  ]);
+
+  // createHostPath invalidates the cache so the newly created file is immediately searchable.
+  await createHostPath(root, "src", "gamma.ts", false);
+  expect(
+    (await searchHostFiles(root, "gamma")).map((entry) => entry.path),
+  ).toEqual(["src/gamma.ts"]);
+
+  // hostGitAction("discard") removes the untracked file and invalidates the cache immediately.
+  await hostGitAction(root, "discard", "src/gamma.ts");
+  expect(await searchHostFiles(root, "gamma")).toEqual([]);
+
+  // External .git/index change (git add) is detected automatically without manual invalidation.
+  writeFileSync(join(root, "src", "delta.ts"), "export const d = 4;\n");
+  git("add", "src/delta.ts");
+  expect(
+    (await searchHostFiles(root, "delta")).map((entry) => entry.path),
+  ).toEqual(["src/delta.ts"]);
+
+  // Worktree `.git` file pointer also detects external .git/index changes automatically.
+  const wtParent = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-file-paths-wt-")),
+  );
+  roots.push(wtParent);
+  const wtDir = join(wtParent, "wt");
+  git("worktree", "add", "-q", "-b", "wt-cache-test", wtDir);
+  expect(await indexHostFiles(wtDir)).toEqual(["src/alpha.ts", "src/beta.ts"]);
+  writeFileSync(join(wtDir, "src", "epsilon.ts"), "export const e = 5;\n");
+  execFileSync("git", ["add", "src/epsilon.ts"], { cwd: wtDir });
+  expect(
+    (await searchHostFiles(wtDir, "epsilon")).map((entry) => entry.path),
+  ).toEqual(["src/epsilon.ts"]);
+});
+
 it("runs hostGitSyncStatus in <= 4 git subprocesses with 0 untracked file reads and matches hostGitIndex", async () => {
   // Non-Git directory: 1 git call.
   const plain = realpathSync.native(
@@ -905,4 +991,30 @@ it("runs hostGitSyncStatus in <= 4 git subprocesses with 0 untracked file reads 
     aheadOfDefault: detachedIndex.aheadOfDefault,
   });
   expect(detachedSync.calls.length).toBeLessThanOrEqual(4);
+});
+
+it("sees external untracked changes after two seconds or immediately on a tree refresh", async () => {
+  const root = realpathSync.native(
+    mkdtempSync(join(tmpdir(), "natsu-external-")),
+  );
+  roots.push(root);
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    expect(await indexHostFiles(root)).toEqual([]);
+    writeFileSync(join(root, "external.ts"), "");
+    clock.mockReturnValue(2999);
+    expect(await indexHostFiles(root)).toEqual([]);
+    clock.mockReturnValue(3000);
+    expect(await indexHostFiles(root)).toEqual(["external.ts"]);
+    renameSync(join(root, "external.ts"), join(root, "renamed.ts"));
+    expect(
+      (await searchHostFiles(root, "renamed", true)).map((f) => f.path),
+    ).toEqual(["renamed.ts"]);
+    rmSync(join(root, "renamed.ts"));
+    await listHostFiles(root, "");
+    expect(await indexHostFiles(root)).toEqual([]);
+  } finally {
+    clock.mockRestore();
+  }
 });

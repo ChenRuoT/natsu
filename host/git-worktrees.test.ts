@@ -55,6 +55,8 @@ vi.mock("node:child_process", async (importOriginal) => {
 import { HostEngine } from "./engine";
 import {
   createHostWorktree,
+  type HostWorktrees,
+  hostWorktreeProbe,
   hostWorktrees,
   invalidateHostWorktreeCache,
   renameHostWorktreeBranch,
@@ -64,6 +66,7 @@ import {
 } from "./git-worktrees";
 import { readProject, runGitAction } from "./mobile-project";
 import { HostStore } from "./store";
+import { WorkspaceCommands } from "./workspace-commands";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -222,9 +225,10 @@ it("creates registered host worktrees and binds new sessions to the selected che
   );
   git("branch", "existing");
   const store = new HostStore(join(cwd, "host.db"));
+  const send = vi.fn(async () => {});
   const engine = new HostEngine(store, {
     codex: {
-      send: async () => {},
+      send,
       cancel: async () => {},
       stop: async () => {},
       bind: () => {},
@@ -279,12 +283,25 @@ it("creates registered host worktrees and binds new sessions to the selected che
   ).rejects.toThrow("already has a working copy");
   const existing = await createHostWorktree(cwd, "existing", "HEAD", true);
   expect(existing.branch).toBe("existing");
+  await worktreePickerItems(cwd);
+  git("worktree", "remove", tree.path);
+  mkdirSync(tree.path);
+  execFileSync("git", ["init", "-q"], { cwd: tree.path });
+  for (const type of ["send", "compact"] as const) {
+    await expect(
+      engine.command({
+        type,
+        commandId: type,
+        sessionId: receipt.sessionId,
+        text: "test",
+      }),
+    ).rejects.toThrow("Choose an available worktree");
+  }
+  expect(send).not.toHaveBeenCalled();
 });
 
-it("caches only picker items within TTL, detects deleted directories, and invalidates on create", async () => {
-  const cwd = mkdtempSync(
-    join(realpathSync.native(tmpdir()), "natsu-host-wt-cache-"),
-  );
+function createTestRepo(prefix: string) {
+  const cwd = mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
   const git = (...args: string[]) => execFileSync("git", args, { cwd });
   git("init", "-q");
   git("checkout", "-q", "-b", "main");
@@ -300,6 +317,11 @@ it("caches only picker items within TTL, detects deleted directories, and invali
     "-m",
     "initial",
   );
+  return { cwd, git };
+}
+
+it("caches only picker items within TTL, detects deleted directories, and invalidates on create", async () => {
+  const { cwd, git } = createTestRepo("natsu-host-wt-cache-");
   const root = (await hostWorktrees(cwd)).defaultRoot;
   cleanups.push(() => {
     rmSync(root, { recursive: true, force: true });
@@ -310,6 +332,7 @@ it("caches only picker items within TTL, detects deleted directories, and invali
   worktreeListProbe.listCalls = 0;
   worktreeListProbe.active = true;
 
+  expect(WORKTREE_RESOLVE_TTL_MS).toBe(5000);
   // Cold cache: runs git worktree list once.
   expect(await worktreePickerItems(cwd)).toContainEqual({
     path: tree.path,
@@ -404,3 +427,245 @@ it("caches only picker items within TTL, detects deleted directories, and invali
   git("worktree", "add", tree.path, "feature/cached");
   expect(await resolveHostWorktreeAsync(cwd, tree.path)).toBe(tree.path);
 });
+
+it("deduplicates 20 concurrent resolveHostWorktreeAsync calls into a single probe while re-verifying subsequent calls", async () => {
+  const { cwd } = createTestRepo("natsu-wt-cache-burst-");
+  const root = (await hostWorktrees(cwd)).defaultRoot;
+  cleanups.push(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  });
+  const tree = await createHostWorktree(cwd, "feature/burst", "HEAD", false);
+  invalidateHostWorktreeCache();
+
+  const probeSpy = vi.spyOn(hostWorktreeProbe, "list");
+
+  // Concurrent burst: 20 concurrent resolutions share 1 in-flight git worktree probe.
+  const burst = await Promise.all(
+    Array.from({ length: 20 }, () => resolveHostWorktreeAsync(cwd, tree.path)),
+  );
+  expect(burst).toEqual(Array.from({ length: 20 }, () => tree.path));
+  expect(probeSpy).toHaveBeenCalledTimes(1);
+
+  // Subsequent sequential resolution re-verifies ownership rather than reusing a completed list.
+  expect(await resolveHostWorktreeAsync(cwd, tree.path)).toBe(tree.path);
+  expect(probeSpy).toHaveBeenCalledTimes(2);
+});
+
+it("prevents stale in-flight refreshes from evicting newer in-flight entries on invalidateHostWorktreeCache(cwd)", async () => {
+  const repoA = createTestRepo("natsu-wt-gen-a-");
+  const repoB = createTestRepo("natsu-wt-gen-b-");
+  cleanups.push(() => {
+    rmSync(repoA.cwd, { recursive: true, force: true });
+    rmSync(repoB.cwd, { recursive: true, force: true });
+  });
+
+  const deferred = () => {
+    let resolve!: (value: HostWorktrees & { common: string }) => void;
+    const promise = new Promise<HostWorktrees & { common: string }>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  };
+
+  const aGen1 = deferred();
+  const aGen2 = deferred();
+  const bGen1 = deferred();
+  let aCalls = 0;
+  const spy = vi
+    .spyOn(hostWorktreeProbe, "list")
+    .mockImplementation((targetCwd) => {
+      if (targetCwd === repoB.cwd) return bGen1.promise;
+      aCalls++;
+      return aCalls === 1 ? aGen1.promise : aGen2.promise;
+    });
+
+  // Start concurrent probes for A and B.
+  const staleA = hostWorktrees(repoA.cwd);
+  const probeB1 = hostWorktrees(repoB.cwd);
+  expect(spy).toHaveBeenCalledTimes(2);
+
+  // Invalidate only A while both are in flight.
+  invalidateHostWorktreeCache(repoA.cwd);
+
+  // Start generation 2 for A (two concurrent callers share aGen2).
+  const freshA1 = hostWorktrees(repoA.cwd);
+  const freshA2 = hostWorktrees(repoA.cwd);
+  // B's in-flight probe was unaffected by invalidating A.
+  const probeB2 = hostWorktrees(repoB.cwd);
+  expect(spy).toHaveBeenCalledTimes(3);
+
+  // Stale generation 1 for A resolves first; it must not drop aGen2.
+  aGen1.resolve({
+    common: join(repoA.cwd, ".git"),
+    worktrees: [
+      {
+        path: repoA.cwd,
+        branch: "main",
+        head: "old",
+        isMain: true,
+        missing: false,
+      },
+    ],
+    defaultRoot: `${repoA.cwd}-worktrees`,
+  });
+  await expect(staleA).rejects.toThrow("invalidated");
+
+  // A third generation 2 caller still joins aGen2.
+  const freshA3 = hostWorktrees(repoA.cwd);
+  expect(spy).toHaveBeenCalledTimes(3);
+
+  // B resolves and both concurrent callers receive the same result.
+  bGen1.resolve({
+    common: join(repoB.cwd, ".git"),
+    worktrees: [
+      {
+        path: repoB.cwd,
+        branch: "main",
+        head: "b-head",
+        isMain: true,
+        missing: false,
+      },
+    ],
+    defaultRoot: `${repoB.cwd}-worktrees`,
+  });
+  const [b1, b2] = await Promise.all([probeB1, probeB2]);
+  expect(b1.worktrees[0].head).toBe("b-head");
+  expect(b2.worktrees[0].head).toBe("b-head");
+
+  // Generation 2 for A resolves and all three concurrent callers receive it.
+  aGen2.resolve({
+    common: join(repoA.cwd, ".git"),
+    worktrees: [
+      {
+        path: repoA.cwd,
+        branch: "main",
+        head: "new",
+        isMain: true,
+        missing: false,
+      },
+    ],
+    defaultRoot: `${repoA.cwd}-worktrees`,
+  });
+  const [r1, r2, r3] = await Promise.all([freshA1, freshA2, freshA3]);
+  expect(r1.worktrees[0].head).toBe("new");
+  expect(r2.worktrees[0].head).toBe("new");
+  expect(r3.worktrees[0].head).toBe("new");
+  expect(spy).toHaveBeenCalledTimes(3);
+});
+
+it("immediately exposes created and renamed worktrees to resolveHostWorktreeAsync and WorkspaceCommands", async () => {
+  const { cwd } = createTestRepo("natsu-wt-mutate-");
+  const root = (await hostWorktrees(cwd)).defaultRoot;
+  const store = new HostStore(join(cwd, "host.db"));
+  store.addProject(cwd, "Mutate");
+  const commands = new WorkspaceCommands(store, async (_id, action) =>
+    action(),
+  );
+  cleanups.push(() => {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  // Prime the picker cache before mutation.
+  await worktreePickerItems(cwd);
+
+  // Create worktree: invalidates picker cache and is immediately visible.
+  const created = await createHostWorktree(
+    cwd,
+    "natsu/abcdef12",
+    "HEAD",
+    false,
+  );
+  expect(await resolveHostWorktreeAsync(cwd, created.path)).toBe(created.path);
+  const stats = (await commands.run("stat_files", {
+    paths: [join(created.path, "file.txt")],
+  })) as Array<{ path: string; mtimeMs: number | null }>;
+  expect(typeof stats[0].mtimeMs).toBe("number");
+
+  // Rename branch: invalidates picker cache and immediately reflects the new branch name.
+  const renamed = await renameHostWorktreeBranch(
+    cwd,
+    created.path,
+    "natsu/abcdef12",
+    "natsu/renamed-branch",
+  );
+  expect(renamed.branch).toBe("natsu/renamed-branch");
+  expect(await worktreePickerItems(cwd)).toContainEqual({
+    path: created.path,
+    name: "natsu/renamed-branch",
+  });
+});
+
+it("preserves zero-subprocess fast paths and invalid path rejection in resolveHostWorktreeAsync", async () => {
+  const { cwd } = createTestRepo("natsu-wt-fastpath-");
+  const aliasCwd = `${cwd}-alias`;
+  const symlinkPath = `${cwd}-link`;
+  const linkType = process.platform === "win32" ? "junction" : "dir";
+  symlinkSync(cwd, aliasCwd, linkType);
+  symlinkSync(cwd, symlinkPath, linkType);
+  cleanups.push(() => {
+    rmSync(symlinkPath, { force: true });
+    rmSync(aliasCwd, { force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  const probeSpy = vi.spyOn(hostWorktreeProbe, "list");
+
+  expect(await resolveHostWorktreeAsync(cwd, undefined)).toBe(cwd);
+  expect(await resolveHostWorktreeAsync(cwd, null)).toBe(cwd);
+  expect(await resolveHostWorktreeAsync(cwd, "")).toBe(cwd);
+  expect(await resolveHostWorktreeAsync(cwd, cwd)).toBe(cwd);
+  expect(await resolveHostWorktreeAsync(cwd, symlinkPath)).toBe(cwd);
+
+  await expect(resolveHostWorktreeAsync(aliasCwd, cwd)).rejects.toThrow(
+    "Choose an available worktree of this project",
+  );
+  await expect(resolveHostWorktreeAsync(cwd, 123)).rejects.toThrow(
+    "Invalid working copy",
+  );
+  await expect(resolveHostWorktreeAsync(cwd, `${cwd}\0bad`)).rejects.toThrow(
+    "Invalid working copy",
+  );
+  await expect(resolveHostWorktreeAsync(cwd, "a".repeat(4097))).rejects.toThrow(
+    "Invalid working copy",
+  );
+
+  expect(probeSpy).not.toHaveBeenCalled();
+});
+
+it.each(["project", "global"])(
+  "rejects a shared picker and access probe on %s invalidation",
+  async (scope) => {
+    const { cwd } = createTestRepo("natsu-wt-retire-");
+    const root = (await hostWorktrees(cwd)).defaultRoot;
+    cleanups.push(() => {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(cwd, { recursive: true, force: true });
+    });
+    const tree = await createHostWorktree(cwd, "test", "HEAD", false);
+    const snapshot = await hostWorktreeProbe.list(cwd);
+    const gate = Promise.withResolvers<typeof snapshot>();
+    const spy = vi
+      .spyOn(hostWorktreeProbe, "list")
+      .mockReturnValueOnce(gate.promise);
+    const access = resolveHostWorktreeAsync(cwd, tree.path);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    const picker = worktreePickerItems(cwd);
+    const rejected = Promise.all(
+      [access, picker].map((p) => expect(p).rejects.toThrow("invalidated")),
+    );
+    invalidateHostWorktreeCache(scope === "project" ? cwd : undefined);
+    gate.resolve(snapshot);
+    await rejected;
+    expect(spy).toHaveBeenCalledTimes(1);
+    await Promise.all(
+      Array.from({ length: 20 }, () => worktreePickerItems(cwd)),
+    );
+    await Promise.all(
+      Array.from({ length: 20 }, () => worktreePickerItems(cwd)),
+    );
+    expect(spy).toHaveBeenCalledTimes(2);
+  },
+);
