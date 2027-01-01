@@ -136,6 +136,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Restore draft", "恢复到输入框"),
     ("The composer changed. Try again to save the current input.", "输入框内容已变化，请重试以保存当前内容。"),
     ("Restore this draft to edit it before sending.", "请先将此草稿恢复到输入框，再发送。"),
+    ("Edit draft", "编辑草稿"),
     ("Remove draft", "移除草稿"),
     ("Send draft", "发送草稿"),
     ("Pushing…", "正在推送…"),

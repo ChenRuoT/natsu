@@ -222,6 +222,11 @@ impl Conversation {
         message
     }
 
+    pub(super) fn edit_draft(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.exchange_draft(Some(id), cx);
+        window.focus(&self.input.focus_handle(cx), cx);
+    }
+
     fn exchange_draft(&mut self, restore: Option<String>, cx: &mut Context<Self>) {
         if !self.loaded
             || self.attaching
@@ -554,8 +559,7 @@ impl Conversation {
                                     )
                                     .on_click(cx.listener(
                                         move |this, _, window, cx| {
-                                            this.exchange_draft(Some(restore.clone()), cx);
-                                            window.focus(&this.input.focus_handle(cx), cx);
+                                            this.edit_draft(restore.clone(), window, cx);
                                         },
                                     )),
                                 )
@@ -1571,6 +1575,25 @@ mod tests {
                 assert_eq!(v.attachments, [std::path::PathBuf::from("mine.txt")]);
                 assert_eq!(v.follow_ups.state.draft.as_ref().unwrap().text, "saved");
                 assert!(v.follow_ups.state.messages.is_empty());
+            })
+            .unwrap();
+    }
+
+    #[gpui::test]
+    fn bubble_edit_restores_the_draft_and_parks_unsent_input(cx: &mut TestAppContext) {
+        let window = conversation(cx);
+        window
+            .update(cx, |view, window, cx| {
+                view.input
+                    .update(cx, |i, cx| i.set_text("/draft /plan saved".into(), cx));
+                view.send(cx);
+                let id = view.follow_ups.state.draft.as_ref().unwrap().id.clone();
+                view.input
+                    .update(cx, |i, cx| i.set_text("typing".into(), cx));
+                view.response_request(&ResponseRequest::EditDraft { id }, window, cx);
+                assert_eq!(view.input.read(cx).content, "/plan saved");
+                assert_eq!(view.follow_ups.state.draft.as_ref().unwrap().text, "typing");
+                assert!(view.follow_ups.state.messages.is_empty());
             })
             .unwrap();
     }
