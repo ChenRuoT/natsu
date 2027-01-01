@@ -1,7 +1,7 @@
-import type { ApprovalPrompt, QuestionPrompt, Turn, UsageLimitState } from "./types";
+import type { ApprovalPrompt, ConversationProgress, QuestionPrompt, Turn, UsageLimitState } from "./types";
 
 /** A frame of a watched conversation, from the desktop's watchUpdate. */
-export type WatchFrame = {
+export type WatchFrame = ConversationProgress & {
   busy?: boolean;
   /** Whether the conversation has turns before the ones the watch carries. */
   older?: boolean;

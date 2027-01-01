@@ -33,6 +33,9 @@ pub(super) fn page_header(title: &'static str, description: &'static str) -> Div
         .pb_4()
         .child(
             div()
+                .id("settings-page-title")
+                .role(Role::Heading)
+                .aria_level(1)
                 .text_size(px(20.))
                 .line_height(px(25.))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -182,6 +185,14 @@ impl SettingsView {
         children: Vec<AnyElement>,
     ) -> AnyElement {
         let flash = self.flashing(id);
+        let heading_id = match id {
+            Some(id) => SharedString::from(format!("settings-group-heading-{id}")),
+            None => {
+                let seq = self.group_heading_seq.get();
+                self.group_heading_seq.set(seq + 1);
+                SharedString::from(format!("settings-group-heading-anon-{seq}"))
+            }
+        };
         div()
             .relative()
             .when(!first, |d| d.pt_8())
@@ -198,6 +209,9 @@ impl SettingsView {
                             .flex_1()
                             .child(
                                 div()
+                                    .id(heading_id)
+                                    .role(Role::Heading)
+                                    .aria_level(2)
                                     .text_size(px(13.))
                                     .line_height(px(19.5))
                                     .font_weight(FontWeight::SEMIBOLD)

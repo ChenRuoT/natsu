@@ -59,8 +59,8 @@ export function MonoHome() {
   const colors = useColors();
   const styles = useStyles();
   const t = useT();
-  const { monos: roster } = useWorkspace();
-  const { pairing, command, refresh, selection, select } = useConnection();
+  const { monos: roster, clearMono } = useWorkspace();
+  const { pairing, refresh, selection, select } = useConnection();
   const tools = useMonoTools();
   const [query, setQuery] = useState("");
   const [listReady, setListReady] = useState(false);
@@ -171,7 +171,7 @@ export function MonoHome() {
               {
                 text: tNow("workspace.monoHome.reset"),
                 style: "destructive",
-                onPress: () => void act(() => command("mono.reset", { monoId: mono.id })),
+                onPress: () => void act(() => clearMono("mono.reset", mono.id)),
               },
             ],
           )
@@ -193,7 +193,7 @@ export function MonoHome() {
               {
                 text: tNow("workspace.monoHome.delete"),
                 style: "destructive",
-                onPress: () => removeNow(mono, () => command("mono.delete", { monoId: mono.id })),
+                onPress: () => removeNow(mono, () => clearMono("mono.delete", mono.id)),
               },
             ],
           )
