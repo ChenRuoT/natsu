@@ -538,7 +538,9 @@ export class HostMobile {
   /** Every listed session, newest first, as the phone's SessionSummary. */
   private sessions(summaries: HostSessionSummary[]) {
     return summaries
-      .filter((summary) => !summary.archived && !summary.draft)
+      .filter(
+        (summary) => !summary.archived && !(summary.draftOnly ?? summary.draft),
+      )
       .map((summary) => {
         const harness = summary.harness as HarnessId;
         return {
@@ -648,14 +650,17 @@ export class HostMobile {
     }
     return {
       busy: shared.busy,
-      turns: mobileTranscript(session, {
-        busy: shared.busy,
-        pendingQuestion: !!session.pendingQuestion,
-        backgroundTasks: session.backgroundTasks,
-        hasPendingApproval: shared.hasPendingApproval,
-        cache: sessionView?.transcript,
-        range,
-      }),
+      turns: mobileTranscript(
+        { ...session, blocks: this.store.mobileBlocks(value) },
+        {
+          busy: shared.busy,
+          pendingQuestion: !!session.pendingQuestion,
+          backgroundTasks: session.backgroundTasks,
+          hasPendingApproval: shared.hasPendingApproval,
+          cache: sessionView?.transcript,
+          range,
+        },
+      ),
       usageLimit: shared.usageLimit,
       question: shared.question,
       approvals: shared.approvals,
@@ -1051,7 +1056,9 @@ export class HostMobile {
       current?.session ??
       this.store
         .summaries(projectId)
-        .find((summary) => !summary.draft && summary.model);
+        .find(
+          (summary) => !(summary.draftOnly ?? summary.draft) && summary.model,
+        );
     const catalog =
       preloadedCatalog ??
       (await models(projectId).catch(

@@ -328,6 +328,17 @@ export class HostStore {
     return this.cache.get(id) ?? this.readSnapshot(id);
   }
 
+  /** Unsent draft blocks must never form a turn in the phone transcript. */
+  mobileBlocks(value: HostSession): Block[] {
+    const { id, blocks } = value.session;
+    if (
+      this.cache.get(id) === value &&
+      this.blockMeta.get(id)?.draftBlockIds.size === 0
+    )
+      return blocks;
+    return blocks.filter((block) => !block.draft);
+  }
+
   /** Pending approval blocks for `value`, using the incremental `blockMeta`
    * index when `value` is the cached snapshot to avoid scanning all blocks. */
   pendingApprovalBlocks(value: HostSession): Block[] {
@@ -984,6 +995,9 @@ function summaryWithMeta(
     needsInput,
     waiting,
     draft: meta.draftBlockIds.size > 0,
+    draftOnly:
+      meta.draftBlockIds.size > 0 &&
+      meta.draftBlockIds.size === value.session.blocks.length,
   };
 }
 
@@ -1015,6 +1029,11 @@ export function summary(value: HostSession): HostSessionSummary {
     linkedWorkItem: value.session.linkedWorkItem,
     needsInput,
     waiting,
+    draftOnly:
+      value.session.blocks.length > 0 &&
+      value.session.blocks.every(
+        (block) => block.role === "user" && block.draft,
+      ),
     draft: value.session.blocks.some(
       (block) => block.role === "user" && block.draft,
     ),

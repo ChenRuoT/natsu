@@ -262,6 +262,44 @@ describe("direct phone pairing", () => {
 });
 
 describe("what a directly paired phone reads", () => {
+  it("keeps active sessions visible without exposing drafts as phone turns or titles", async () => {
+    const { mobile, engine, session, turns } = await setup();
+    const { peer } = await pair(mobile);
+    await engine.command({
+      type: "draft",
+      commandId: "one",
+      sessionId: session,
+      text: "private draft",
+    });
+    expect(await mobile.request(peer, call("workspace.list"))).toMatchObject({
+      sessions: [],
+    });
+    await engine.command({
+      type: "send",
+      commandId: "sent",
+      sessionId: session,
+      text: "Visible turn",
+    });
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    await engine.command({
+      type: "draft",
+      commandId: "two",
+      sessionId: session,
+      text: "another private draft",
+    });
+    const workspace = await mobile.request(peer, call("workspace.list"));
+    expect(workspace).toMatchObject({
+      sessions: [{ id: session, busy: true }],
+    });
+    const read = await mobile.request(
+      peer,
+      call("conversation.read", { conversationId: session }),
+    );
+    expect(read).toMatchObject({ messages: [{ text: "Visible turn" }] });
+    expect(JSON.stringify([read, workspace])).not.toContain("private draft");
+    turns[0].finish();
+  });
+
   it("lists the host's projects and sessions in the phone's shapes", async () => {
     const { mobile, engine, project, session, turns } = await setup();
     const { peer } = await pair(mobile);
@@ -282,6 +320,12 @@ describe("what a directly paired phone reads", () => {
         engine.store.session(session).session.blocks.some((b) => b.approval),
       ).toBe(true),
     );
+    await engine.command({
+      type: "draft",
+      commandId: "while-waiting",
+      sessionId: session,
+      text: "Remember this",
+    });
     const workspace = (await mobile.request(peer, call("workspace.list"))) as {
       projects: object[];
       sessions: object[];
