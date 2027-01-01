@@ -14,6 +14,7 @@ import {
 
 import { useT, type TFunction } from "@/i18n/i18n";
 import { Icon, type IconName } from "@/ui/Icon";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 
 import type { GitAction, GitStatus } from "@/features/connection/useProjectGit";
 import { withAlpha, themedStyles, useColors, useScheme } from "@/ui/theme";
@@ -279,10 +280,26 @@ export function CommitSheet({
 
           {!status ? (
             <View style={styles.loading}>
-              {error ? null : <ActivityIndicator color={colors.muted} />}
-              <Text style={styles.summary}>
-                {error ? updateHint(error, t) : t("changes.commitSheet.readingBranch")}
-              </Text>
+              {error ? null : (
+                <LoadingIndicator
+                  color={colors.muted}
+                  label={t("changes.commitSheet.readingBranch")}
+                  announce={false}
+                />
+              )}
+              {error ? (
+                <StatusMessage style={styles.summary}>
+                  {updateHint(error, t)}
+                </StatusMessage>
+              ) : (
+                <StatusMessage
+                  politeness="polite"
+                  delayMs={300}
+                  style={styles.summary}
+                >
+                  {t("changes.commitSheet.readingBranch")}
+                </StatusMessage>
+              )}
             </View>
           ) : (
             <>
@@ -303,6 +320,7 @@ export function CommitSheet({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={busy === "generate" ? t("changes.commitSheet.stopWriting") : t("changes.commitSheet.writeMessage")}
+                    accessibilityState={{ disabled: !canGenerate, busy: busy === "generate" }}
                     disabled={!canGenerate}
                     onPress={() => void generate()}
                     style={({ pressed }) => [
@@ -325,6 +343,7 @@ export function CommitSheet({
                 <View style={styles.row}>
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityState={{ disabled: !canCommit, busy: busy === "commit" }}
                     disabled={!canCommit}
                     onPress={() => void commit()}
                     style={({ pressed }) => [
@@ -372,6 +391,7 @@ function Action({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled, busy }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
