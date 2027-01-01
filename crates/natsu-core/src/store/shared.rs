@@ -505,6 +505,10 @@ pub(super) fn project_turns(
                         model: model["name"].as_str().unwrap_or("").into(),
                         model_id: model["id"].as_str().map(str::to_owned),
                         resolved_model: model["resolvedId"].as_str().map(str::to_owned),
+                        account_label: block["accountLabel"].as_str().map(str::to_owned),
+                        failover: block.get("failover").and_then(|value| {
+                            serde_json::from_value::<crate::agent::FailoverInfo>(value.clone()).ok()
+                        }),
                         duration_ms: duration.unwrap_or(0),
                         duration_known: duration.is_some(),
                         started_at,
@@ -1483,6 +1487,12 @@ impl Store {
             }
             if let Some(id) = &info.reply_id {
                 fields.push(("nativeReplyId", json!(id)));
+            }
+            if let Some(label) = &info.account_label {
+                fields.push(("accountLabel", json!(label)));
+            }
+            if let Some(failover) = &info.failover {
+                fields.push(("failover", json!(failover)));
             }
             // Native stops leave no transcript block, unlike Tauri's "Stopped"
             // notice, so the receipt carries them for completion reports.

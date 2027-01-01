@@ -212,4 +212,11 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("No subscription usage is available for {provider}.", "{provider} 没有可用的订阅用量。"),
     ("{provider} sign-in timed out. Please try again.", "{provider} 登录超时，请重试。"),
     ("{provider} sign-in exited unexpectedly", "{provider} 登录异常退出"),
+    // Failover cooldown & auto-switch controls (settings/plan_limits/table.rs)
+    ("Failover cooldown (quota) · {duration}", "故障转移冷却中（配额）· {duration}"),
+    ("Failover cooldown (error) · {duration}", "故障转移冷却中（错误）· {duration}"),
+    ("Probe now", "立即探测"),
+    ("Auto-switch accounts", "自动切换账号"),
+    ("Auto-switch: On", "自动切号：开"),
+    ("Auto-switch: Off", "自动切号：关"),
 ];

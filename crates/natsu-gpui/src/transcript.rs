@@ -2643,6 +2643,47 @@ impl TranscriptView {
                         .text_color(content(0.35))
                         .child(natsu_core::response::local_clock(time)),
                 )
+            })
+            .when_some(info.failover.as_ref(), |d, failover| {
+                let provider_label = natsu_core::provider::Kind::from_id(&info.provider).label();
+                let model_label = if !info.model.is_empty() {
+                    info.model.clone()
+                } else {
+                    info.resolved_model
+                        .clone()
+                        .or_else(|| info.model_id.clone())
+                        .unwrap_or_else(|| provider_label.to_owned())
+                };
+                let badge = match failover.tier {
+                    natsu_core::agent::FailoverTier::Account => {
+                        let account = info
+                            .account_label
+                            .as_deref()
+                            .unwrap_or(tr("Default account"));
+                        tr_fmt("Switched account · {account}", &[("account", &account)])
+                    }
+                    natsu_core::agent::FailoverTier::Model => {
+                        let target = if let Some(account) = info.account_label.as_deref() {
+                            format!("{provider_label} · {model_label} ({account})")
+                        } else {
+                            format!("{provider_label} · {model_label}")
+                        };
+                        tr_fmt("Fallback · {target}", &[("target", &target)])
+                    }
+                };
+                d.child(dot()).child(
+                    div()
+                        .id(("turn-failover-badge", turn))
+                        .role(Role::Label)
+                        .flex_shrink_0()
+                        .rounded(px(4.))
+                        .bg(content(0.06))
+                        .px(px(6.))
+                        .py(px(1.))
+                        .text_size(px(11.))
+                        .text_color(content(0.55))
+                        .child(badge),
+                )
             });
         if let Some(Err(error)) = self.note_feedback.get(&turn) {
             row = row.child(

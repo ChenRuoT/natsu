@@ -392,9 +392,213 @@ impl SettingsView {
                 None,
                 background,
             ),
+            self.failover_group(cx),
             self.swarm_preferences_group(cx),
             self.group(None, false, tr("Advanced"), None, None, advanced),
         ]
+    }
+
+    /// Automatic two-tier failover: same-provider healthy account migration
+    /// followed by an ordered cross-model fallback chain.
+    fn failover_group(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = self.prefs.clone();
+        let binaries = self.discovery.binaries.clone();
+        let mut add_options = vec![(
+            String::new(),
+            SharedString::from(tr("Add fallback model…")),
+            None::<AnyElement>,
+        )];
+        for kind in Kind::ALL {
+            let installed = binaries
+                .iter()
+                .any(|(k, path)| *k == kind && path.is_some());
+            if !installed {
+                continue;
+            }
+            match self.ctx.catalogs.get(kind.id()).filter(|m| !m.is_empty()) {
+                Some(models) => add_options.extend(models.iter().map(|(id, name)| {
+                    (
+                        format!("{}:{id}", kind.id()),
+                        SharedString::from(format!("{} · {name}", kind.label())),
+                        Some(provider_icon(kind.id(), 14.).into_any_element()),
+                    )
+                })),
+                None => add_options.push((
+                    format!("{}:", kind.id()),
+                    SharedString::from(tr_fmt(
+                        "{provider} · Default model",
+                        &[("provider", &kind.label())],
+                    )),
+                    Some(provider_icon(kind.id(), 14.).into_any_element()),
+                )),
+            }
+        }
+
+        let mut rows = vec![
+            self.row(
+                Some("auto-failover-account"),
+                true,
+                tr("Auto-switch accounts on usage limit"),
+                Some(
+                    tr("Automatically migrate to another healthy account of the same provider (>20% remaining) when a turn hits a usage limit.")
+                        .into(),
+                ),
+                vec![self.toggle(
+                    "auto-failover-account",
+                    tr("Auto-switch accounts on usage limit"),
+                    p.auto_failover_account,
+                    false,
+                    cx,
+                    |this, on, cx| this.update(cx, |p| p.auto_failover_account = on),
+                )],
+            ),
+            self.row(
+                Some("auto-failover-models"),
+                false,
+                tr("Cross-model fallback chain"),
+                Some(
+                    tr("Automatically hand off to the next healthy fallback model when no same-provider account is available or the provider fails. Keeps your primary model for future turns.")
+                        .into(),
+                ),
+                vec![self.toggle(
+                    "auto-failover-models",
+                    tr("Cross-model fallback chain"),
+                    p.auto_failover_models,
+                    false,
+                    cx,
+                    |this, on, cx| this.update(cx, |p| p.auto_failover_models = on),
+                )],
+            ),
+        ];
+
+        let total = p.fallback_models.len();
+        for (index, choice) in p.fallback_models.iter().enumerate() {
+            let kind = Kind::from_id(&choice.provider);
+            let model_text = choice
+                .model
+                .as_deref()
+                .map(|id| {
+                    self.ctx
+                        .catalogs
+                        .get(kind.id())
+                        .and_then(|models| models.iter().find(|(mid, _)| mid == id))
+                        .map(|(_, name)| name.clone())
+                        .unwrap_or_else(|| id.to_owned())
+                })
+                .unwrap_or_else(|| tr("Default model").to_owned());
+            let label = div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(content(0.45))
+                        .child(format!("{}.", index + 1)),
+                )
+                .child(provider_icon(kind.id(), 14.))
+                .child(format!("{} · {model_text}", kind.label()));
+            let mut controls: Vec<AnyElement> = Vec::new();
+            if index > 0 {
+                controls.push(
+                    secondary_button(
+                        SharedString::from(format!("fallback-up-{index}")),
+                        tr("Move up"),
+                        false,
+                        false,
+                    )
+                    .child(tr("Up"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.update(cx, |p| {
+                            if index > 0 && index < p.fallback_models.len() {
+                                p.fallback_models.swap(index - 1, index);
+                            }
+                        });
+                    }))
+                    .into_any_element(),
+                );
+            }
+            if index + 1 < total {
+                controls.push(
+                    secondary_button(
+                        SharedString::from(format!("fallback-down-{index}")),
+                        tr("Move down"),
+                        false,
+                        false,
+                    )
+                    .child(tr("Down"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.update(cx, |p| {
+                            if index + 1 < p.fallback_models.len() {
+                                p.fallback_models.swap(index, index + 1);
+                            }
+                        });
+                    }))
+                    .into_any_element(),
+                );
+            }
+            controls.push(
+                secondary_button(
+                    SharedString::from(format!("fallback-remove-{index}")),
+                    tr("Remove fallback model"),
+                    false,
+                    false,
+                )
+                .child(tr("Remove"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.update(cx, |p| {
+                        if index < p.fallback_models.len() {
+                            p.fallback_models.remove(index);
+                        }
+                    });
+                }))
+                .into_any_element(),
+            );
+            rows.push(self.row(None, false, label, None, controls));
+        }
+
+        rows.push(self.row(
+            Some("fallback-models-add"),
+            false,
+            tr("Fallback model order"),
+            Some(
+                tr("Models are tried from top to bottom, skipping any target currently in cooldown.")
+                    .into(),
+            ),
+            vec![self.select(
+                "fallback-models-add",
+                "Add fallback model",
+                "",
+                add_options,
+                Some(240.),
+                cx,
+                |this, value, cx| {
+                    if let Some((provider, model)) = value.split_once(':') {
+                        let choice = ModelChoice {
+                            provider: provider.into(),
+                            model: (!model.is_empty()).then(|| model.into()),
+                        };
+                        this.update(cx, |p| {
+                            if !p.fallback_models.contains(&choice) {
+                                p.fallback_models.push(choice);
+                            }
+                        });
+                    }
+                },
+            )],
+        ));
+
+        self.group(
+            Some("automatic-failover"),
+            false,
+            tr("Automatic failover"),
+            Some(
+                tr("Recover automatically from quota limits and provider outages with shared cooldown protection.")
+                    .into(),
+            ),
+            None,
+            rows,
+        )
     }
 
     /// The desktop's "Swarm preferred models": a model per role and

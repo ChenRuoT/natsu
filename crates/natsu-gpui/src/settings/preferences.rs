@@ -117,6 +117,17 @@ pub(crate) struct Preferences {
     /// The model for session titles, branch names, commit messages and pull
     /// requests; `None` lets each use its own harness's quick model.
     pub background_model: Option<ModelChoice>,
+    /// Tier 1 failover: automatically migrate to another healthy account of the
+    /// same provider when a turn hits a usage limit. Opt-in only.
+    pub auto_failover_account: bool,
+    /// Tier 2 failover: automatically fall back through `fallback_models` when
+    /// no same-provider account is available or the provider fails. Opt-in only.
+    pub auto_failover_models: bool,
+    /// Ordered cross-model fallback chain used when `auto_failover_models` is on.
+    pub fallback_models: Vec<ModelChoice>,
+    /// Optional per-project account allowlist (`project -> ["provider:account_id"]`)
+    /// restricting which accounts Tier-1 auto-failover may switch to.
+    pub failover_account_whitelist: HashMap<String, Vec<String>>,
     // Monos
     pub monos: bool,
     pub rail_monos_pinned: bool,
@@ -225,6 +236,10 @@ impl Default for Preferences {
             default_access: None,
             provider_efforts: HashMap::new(),
             background_model: None,
+            auto_failover_account: false,
+            auto_failover_models: false,
+            fallback_models: Vec::new(),
+            failover_account_whitelist: HashMap::new(),
             monos: true,
             rail_monos_pinned: false,
             mono_menu_bar_icon: true,
@@ -374,6 +389,32 @@ impl Preferences {
         let choice = self.background_model.as_ref()?;
         Some((Kind::parse(&choice.provider)?, choice.model.clone()))
     }
+    /// Optional per-project account allowlist for Tier-1 same-provider auto-failover.
+    /// Entries may be formatted as `"provider:account_id"` or `"account_id"`.
+    pub(crate) fn failover_allowed_accounts(
+        &self,
+        project: &str,
+        kind: Kind,
+    ) -> Option<Vec<String>> {
+        let entries = self.failover_account_whitelist.get(project)?;
+        if entries.is_empty() {
+            return None;
+        }
+        let prefix = format!("{}:", kind.id());
+        let allowed: Vec<String> = entries
+            .iter()
+            .filter_map(|entry| {
+                if let Some(id) = entry.strip_prefix(&prefix) {
+                    Some(id.to_owned())
+                } else if !entry.contains(':') {
+                    Some(entry.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        Some(allowed)
+    }
     pub(crate) fn hidden_for(&self, project: &str) -> Vec<String> {
         let mut hidden = self.hidden_providers.clone();
         if let Some(settings) = self.project_providers.get(project) {
@@ -436,6 +477,52 @@ mod appearance_default_tests {
             "/work/app",
         );
         assert_eq!(workspace.preferences.sidebar_opacity, 85);
+    }
+
+    #[test]
+    fn failover_preferences_default_off_and_respect_project_whitelist() {
+        use super::{ModelChoice, Preferences};
+        use natsu_core::provider::Kind;
+
+        let fresh = Preferences::default();
+        assert!(!fresh.auto_failover_account);
+        assert!(!fresh.auto_failover_models);
+        assert!(fresh.fallback_models.is_empty());
+
+        let legacy: Preferences = serde_json::from_str("{}").unwrap();
+        assert!(!legacy.auto_failover_account);
+        assert!(!legacy.auto_failover_models);
+
+        let mut configured = Preferences {
+            auto_failover_account: true,
+            auto_failover_models: true,
+            fallback_models: vec![
+                ModelChoice {
+                    provider: "codex".into(),
+                    model: Some("gpt-5.4".into()),
+                },
+                ModelChoice {
+                    provider: "claude".into(),
+                    model: None,
+                },
+            ],
+            ..Default::default()
+        };
+        configured.failover_account_whitelist.insert(
+            "/work/app".into(),
+            vec!["claude:work".into(), "codex:team".into()],
+        );
+        let round_trip: Preferences =
+            serde_json::from_str(&serde_json::to_string(&configured).unwrap()).unwrap();
+        assert_eq!(round_trip.fallback_models, configured.fallback_models);
+        assert_eq!(
+            round_trip.failover_allowed_accounts("/work/app", Kind::Claude),
+            Some(vec!["work".into()])
+        );
+        assert_eq!(
+            round_trip.failover_allowed_accounts("/work/other", Kind::Claude),
+            None
+        );
     }
 
     #[test]

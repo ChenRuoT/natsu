@@ -909,4 +909,29 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Set NATSU_MEMORY_LOG=1 on launch, start logging, or capture a one-time snapshot.", "可在启动时设置 NATSU_MEMORY_LOG=1、开启采集，或抓取单次内存快照。"),
     ("Start logging", "开启采集"),
     ("Capture snapshot", "抓取快照"),
+    // Automatic failover (settings/pages/providers.rs)
+    ("Automatic failover", "自动故障转移"),
+    (
+        "Recover automatically from quota limits and provider outages with shared cooldown protection.",
+        "在触达配额上限或提供方中断时自动容灾切换，并通过共享冷却表避免重复请求故障节点。",
+    ),
+    ("Auto-switch accounts on usage limit", "配额用尽时自动切换账号"),
+    (
+        "Automatically migrate to another healthy account of the same provider (>20% remaining) when a turn hits a usage limit.",
+        "回合触达用量上限时，自动无损迁移至同一提供方下剩余配额大于 20% 的健康账号。",
+    ),
+    ("Cross-model fallback chain", "跨模型备用链"),
+    (
+        "Automatically hand off to the next healthy fallback model when no same-provider account is available or the provider fails. Keeps your primary model for future turns.",
+        "同提供方无可用账号或提供方整体出错时，按顺序自动交接至下一个健康备用模型，并保留会话原有的主模型设置。",
+    ),
+    ("Fallback model order", "备用模型顺序"),
+    (
+        "Models are tried from top to bottom, skipping any target currently in cooldown.",
+        "按从上到下的顺序尝试备用模型，并自动跳过处于冷却期的目标。",
+    ),
+    ("Add fallback model…", "添加备用模型…"),
+    ("Remove fallback model", "移除备用模型"),
+    ("Up", "上移"),
+    ("Down", "下移"),
 ];

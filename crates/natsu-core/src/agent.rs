@@ -245,6 +245,25 @@ impl StopReason {
         }
     }
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailoverTier {
+    #[default]
+    Account,
+    Model,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FailoverInfo {
+    pub tier: FailoverTier,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_account: Option<String>,
+    pub reason: SwitchReason,
+}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TurnInfo {
@@ -272,6 +291,12 @@ pub struct TurnInfo {
     /// The concrete model the CLI reported running for an alias.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolved_model: Option<String>,
+    /// Display label of the provider account that executed this turn, when recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_label: Option<String>,
+    /// Recorded when this turn was served via automatic two-tier failover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failover: Option<FailoverInfo>,
     pub duration_ms: u64,
     /// Distinguishes a measured zero from a legacy turn without timing.
     pub duration_known: bool,

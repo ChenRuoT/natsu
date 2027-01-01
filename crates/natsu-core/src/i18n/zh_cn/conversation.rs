@@ -567,5 +567,12 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
         "请先发送一条消息再分叉此会话。",
     ),
     ("Forking session…", "正在分叉会话…"),
-
+    // Two-tier automatic failover (conversation/failover.rs, transcript.rs)
+    ("Switching to healthy account…", "正在切换至健康账号…"),
+    (
+        "Automatic failover paused because earlier tool actions may have changed files. Review and retry manually.",
+        "由于此前的工具调用可能已修改本地文件，自动故障转移已暂停。请确认状态后手动重试。",
+    ),
+    ("Switched account · {account}", "已切换账号 · {account}"),
+    ("Fallback · {target}", "备用模型 · {target}"),
 ];

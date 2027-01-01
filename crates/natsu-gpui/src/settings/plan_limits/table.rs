@@ -664,6 +664,7 @@ impl PlanLimits {
             );
         }
 
+        rows.extend(self.cooldown_row(&entry, now, cx));
         rows.extend(self.suggestion_row(&entry, cx));
         rows.extend(self.banked_resets(&entry, cx));
         // The account's own line already divides it from the one above.
@@ -933,9 +934,59 @@ impl PlanLimits {
         }
     }
 
+    fn cooldown_row(
+        &self,
+        entry: &AccountEntry,
+        now: i64,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let cd = entry.cooldown.as_ref()?;
+        let remaining = cd.remaining_ms(now);
+        if remaining <= 0 {
+            return None;
+        }
+        let kind = entry.kind;
+        let id = entry.id.clone();
+        let duration = duration_text(remaining);
+        let text = match cd.reason {
+            accounts::failover::FailureKind::QuotaExhausted => tr_fmt(
+                "Failover cooldown (quota) · {duration}",
+                &[("duration", &duration)],
+            ),
+            accounts::failover::FailureKind::ProviderError => tr_fmt(
+                "Failover cooldown (error) · {duration}",
+                &[("duration", &duration)],
+            ),
+        };
+        Some(
+            block_row()
+                .child(icon("clock", 12.).text_color(warning_ink()))
+                .child(div().text_color(warning_ink()).child(text))
+                .child(
+                    secondary_button(
+                        SharedString::from(format!("limits-probe-{}-{}", kind.id(), id)),
+                        tr("Probe now"),
+                        false,
+                        false,
+                    )
+                    .ml_auto()
+                    .child(tr("Probe now"))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        if let Some(center) = accounts::get(cx) {
+                            center.update(cx, |center, cx| {
+                                center.allow_probe_for_account(kind, &id, cx);
+                            });
+                        }
+                    })),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn suggestion_row(&self, entry: &AccountEntry, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (suggested, status) = entry.suggestion.as_ref()?;
         let (kind, id, project) = (entry.kind, suggested.id.clone(), self.project.clone());
+        let auto_on = self.auto_failover_account;
         Some(
             block_row()
                 .child(
@@ -952,12 +1003,31 @@ impl PlanLimits {
                 .child(accounts::ui::status_label(status).text_size(px(11.)))
                 .child(
                     secondary_button(
+                        SharedString::from(format!("limits-auto-switch-{}-{}", kind.id(), id)),
+                        tr("Auto-switch accounts"),
+                        auto_on,
+                        false,
+                    )
+                    .ml_auto()
+                    .child(if auto_on {
+                        tr("Auto-switch: On")
+                    } else {
+                        tr("Auto-switch: Off")
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let next = !this.auto_failover_account;
+                        this.auto_failover_account = next;
+                        cx.emit(PlanLimitsEvent::SetAutoFailoverAccount(next));
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    secondary_button(
                         SharedString::from(format!("limits-switch-{}-{}", kind.id(), id)),
                         tr("Switch"),
                         false,
                         false,
                     )
-                    .ml_auto()
                     .child(tr("Switch"))
                     .on_click(cx.listener(move |_, _, _, cx| {
                         if let Some(center) = accounts::get(cx) {
