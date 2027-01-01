@@ -549,7 +549,7 @@ struct Slot {
 pub struct TunnelLease {
     pub endpoint: String,
     slot: Arc<Mutex<Slot>>,
-    generation: u64,
+    pub(super) generation: u64,
 }
 
 /// Each machine has its own lock: restarting one machine's tunnel (up to

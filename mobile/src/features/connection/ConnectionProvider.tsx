@@ -66,7 +66,7 @@ const PAIRINGS = "natsu.mobile.pairings";
 const ACTIVE = "natsu.mobile.activePairing";
 const key = (fingerprint: string, kind: string) =>
   `natsu.mobile.${fingerprint}.${kind}`;
-type Connection = {
+type ConnectionState = {
   restoring: boolean;
   /** The computer the app shows; one connection is active at a time. */
   pairing: Pairing | null;
@@ -74,11 +74,12 @@ type Connection = {
   pairings: Desktop[];
   /** Pairing another computer while one is paired: the connect screen is up. */
   adding: boolean;
-  catalog: Catalog;
   selection: MobileSelection | null;
   connected: boolean;
   working: boolean;
   error: string | null;
+};
+type ConnectionActions = {
   pair: (text: string) => Promise<void>;
   refresh: () => Promise<void>;
   confirmMono: (pairing: Pairing, monoId: string) => Promise<boolean>;
@@ -93,7 +94,16 @@ type Connection = {
   setAdding: (adding: boolean) => void;
   command: <T>(method: string, params?: object, id?: string) => Promise<T>;
 };
-const Context = createContext<Connection | null>(null);
+export type CatalogCapabilities = {
+  monoTools: boolean;
+  monoFiles: boolean;
+  push: boolean;
+};
+type Connection = ConnectionState & ConnectionActions & { catalog: Catalog };
+const ConnectionActionsContext = createContext<ConnectionActions | null>(null);
+const ConnectionStateContext = createContext<ConnectionState | null>(null);
+const CatalogCapabilitiesContext = createContext<CatalogCapabilities | null>(null);
+const CatalogContext = createContext<Catalog | null>(null);
 
 // Only the open status panel needs a new timestamp for an unchanged poll.
 // A cached snapshot says nothing about a new connection's last success.
@@ -104,7 +114,7 @@ function subscribeSync(listener: () => void) {
   return () => { syncListeners.delete(listener); };
 }
 export function useCatalogSyncTime() {
-  const { pairing } = useConnection();
+  const { pairing } = useConnectionState();
   return useSyncExternalStore(subscribeSync, () => pairing ? synchronized.get(pairing) : undefined);
 }
 export function ConnectionProvider({ children }: { children: ReactNode }) {
@@ -326,7 +336,10 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const freshCatalog = useCallback(async (target: Pairing) => {
     if (refreshing.current?.pairing === target) await refreshing.current.result;
     if (active.current !== target) return;
-    const next = await pollCatalog(target);
+    // Other callers waiting on the same poll may already have started
+    // the next one. It is fresh for all of us.
+    const next = await (refreshing.current?.pairing === target
+      ? refreshing.current.result : pollCatalog(target));
     if (active.current === target) return next;
   }, [pollCatalog]);
   const confirmMono = useCallback(async (target: Pairing, monoId: string) => {
@@ -401,7 +414,13 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       key(pairing.desktop.fingerprint, "selection"),
       JSON.stringify(value),
     );
-    if (active.current === pairing) setSelection(value);
+    if (active.current === pairing) setSelection((previous) => {
+      if (!previous) return value;
+      const projectIds = sameIds(previous.projectIds, value.projectIds);
+      const monoIds = sameIds(previous.monoIds, value.monoIds);
+      return projectIds === previous.projectIds && monoIds === previous.monoIds
+        ? previous : { projectIds, monoIds };
+    });
   }, []);
   const switchTo = useCallback(
     async (fingerprint: string) => {
@@ -455,18 +474,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
-  // Every screen reads this; a new object each render would re-render them all.
-  const value = useMemo(
+  const actions = useMemo<ConnectionActions>(
     () => ({
-      restoring: restoring || selection === undefined,
-      pairing,
-      pairings,
-      adding,
-      catalog,
-      selection: selection ?? null,
-      connected,
-      working,
-      error,
       pair,
       refresh,
       confirmMono,
@@ -480,31 +489,37 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       setAdding,
       command,
     }),
-    [
-      restoring,
+    [pair, refresh, confirmMono, currentPairing, freshCatalog, isCurrent, select, disconnect, switchTo, forget, setAdding, command],
+  );
+  const state = useMemo<ConnectionState>(
+    () => ({
+      restoring: restoring || selection === undefined,
       pairing,
       pairings,
       adding,
-      catalog,
-      selection,
+      selection: selection ?? null,
       connected,
       working,
       error,
-      pair,
-      refresh,
-      confirmMono,
-      currentPairing,
-      freshCatalog,
-      isCurrent,
-      select,
-      disconnect,
-      switchTo,
-      forget,
-      setAdding,
-      command,
-    ],
+    }),
+    [restoring, pairing, pairings, adding, selection, connected, working, error],
   );
-  return <Context value={value}>{children}</Context>;
+  const monoTools = catalog.monoTools === true;
+  const monoFiles = catalog.monoFiles === true;
+  const push = catalog.push === true;
+  const capabilities = useMemo<CatalogCapabilities>(
+    () => ({ monoTools, monoFiles, push }),
+    [monoTools, monoFiles, push],
+  );
+  return (
+    <ConnectionActionsContext value={actions}>
+      <ConnectionStateContext value={state}>
+        <CatalogCapabilitiesContext value={capabilities}>
+          <CatalogContext value={catalog}>{children}</CatalogContext>
+        </CatalogCapabilitiesContext>
+      </ConnectionStateContext>
+    </ConnectionActionsContext>
+  );
 }
 /**
  * The new catalog, keeping the projects, monos and sessions that did not
@@ -517,6 +532,10 @@ function withUnchanged(previous: Catalog, next: Catalog): Catalog {
     monos: sameItems(previous.monos, next.monos),
     sessions: sameItems(previous.sessions, next.sessions),
   };
+}
+function sameIds(previous: string[], next: string[]) {
+  return previous.length === next.length && previous.every((id, i) => id === next[i])
+    ? previous : next;
 }
 function sameAddresses(previous: Address[], next: Address[]): boolean {
   return (
@@ -537,10 +556,31 @@ function sameItems<T extends { id: string }>(previous: T[], next: T[]): T[] {
     ? previous
     : merged;
 }
-export function useConnection() {
-  const value = use(Context);
+export function useConnectionActions() {
+  const value = use(ConnectionActionsContext);
   if (!value) throw new Error("ConnectionProvider is missing");
   return value;
+}
+export function useConnectionState() {
+  const value = use(ConnectionStateContext);
+  if (!value) throw new Error("ConnectionProvider is missing");
+  return value;
+}
+export function useCatalogCapabilities() {
+  const value = use(CatalogCapabilitiesContext);
+  if (!value) throw new Error("ConnectionProvider is missing");
+  return value;
+}
+export function useCatalog() {
+  const value = use(CatalogContext);
+  if (!value) throw new Error("ConnectionProvider is missing");
+  return value;
+}
+export function useConnection(): Connection {
+  const state = useConnectionState();
+  const actions = useConnectionActions();
+  const catalog = useCatalog();
+  return useMemo(() => ({ ...state, ...actions, catalog }), [state, actions, catalog]);
 }
 export type Conversation = ConversationProgress & {
   id: string;
@@ -570,10 +610,10 @@ function deviceName() {
 /** Whether the desktop can show and change a Mono's profile, reset or delete
  *  it, and make new ones; where it can't, the phone leaves them out. */
 export function useMonoTools() {
-  return useConnection().catalog.monoTools === true;
+  return useCatalogCapabilities().monoTools;
 }
 
 /** Whether the desktop lets the phone edit a Mono's soul and memory. */
 export function useMonoFiles() {
-  return useConnection().catalog.monoFiles === true;
+  return useCatalogCapabilities().monoFiles;
 }

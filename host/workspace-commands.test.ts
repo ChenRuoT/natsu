@@ -15,16 +15,20 @@ import { afterEach, expect, it, vi } from "vitest";
 const probes = vi.hoisted(() => ({
   active: false,
   gitCalls: [] as string[][],
+  ghCalls: [] as string[][],
   readFiles: [] as string[],
+  ghStub: null as
+    | null
+    | ((args: string[]) => Promise<{ stdout: string; stderr: string }>),
 }));
 
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
   const customSymbol = Symbol.for("nodejs.util.promisify.custom");
   const record = (file: unknown, args: unknown) => {
-    if (probes.active && file === "git" && Array.isArray(args)) {
-      probes.gitCalls.push(args.map(String));
-    }
+    if (!probes.active || !Array.isArray(args)) return;
+    if (file === "git") probes.gitCalls.push(args.map(String));
+    if (file === "gh") probes.ghCalls.push(args.map(String));
   };
   const custom = (
     actual.execFile as unknown as Record<
@@ -40,11 +44,18 @@ vi.mock("node:child_process", async (importOriginal) => {
     {
       [customSymbol]: (...args: unknown[]) => {
         record(args[0], args[1]);
+        if (args[0] === "gh" && probes.ghStub && Array.isArray(args[1])) {
+          return probes.ghStub(args[1].map(String));
+        }
         return custom(...args);
       },
     },
   );
-  return { ...actual, execFile };
+  const spawn = (...args: Parameters<typeof actual.spawn>) => {
+    record(args[0], args[1]);
+    return actual.spawn(...args);
+  };
+  return { ...actual, execFile, spawn };
 });
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -61,6 +72,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 });
 
 import * as gitWorktrees from "./git-worktrees";
+import { hostOpenPr, invalidateHostPrCache } from "./pr-status";
 import { HostStore } from "./store";
 import * as workspace from "./workspace";
 import { WorkspaceCommands } from "./workspace-commands";
@@ -87,6 +99,10 @@ async function measure<T>(action: () => Promise<T>): Promise<{
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
+  probes.active = false;
+  probes.ghCalls = [];
+  probes.ghStub = null;
+  invalidateHostPrCache();
   vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0).reverse()) cleanup();
 });
@@ -355,18 +371,23 @@ it.skipIf(process.platform === "win32")(
 );
 
 it("deduplicates concurrent allowedRoots refreshes and bounds concurrency to 4", async () => {
-  const { commands, repo } = fixture();
+  const { home, commands, repo } = fixture();
   const repos = ["p1", "p2", "p3", "p4", "p5", "p6"].map((name) => repo(name));
+  const trees = repos.map((r, i) => {
+    const tree = join(home, "linked-" + i);
+    r.git("worktree", "add", "-b", "linked", tree);
+    return tree;
+  });
   const paths = Array.from({ length: 64 }, (_, i) =>
-    join(repos[i % repos.length].cwd, "chosen.txt"),
+    join(trees[i % trees.length], "chosen.txt"),
   );
 
-  const actual = gitWorktrees.hostWorktrees;
+  const actual = gitWorktrees.hostWorktreeProbe.list;
   let active = 0;
   let maxActive = 0;
   const counts = new Map<string, number>();
   const spy = vi
-    .spyOn(gitWorktrees, "hostWorktrees")
+    .spyOn(gitWorktrees.hostWorktreeProbe, "list")
     .mockImplementation(async (cwd) => {
       active++;
       maxActive = Math.max(maxActive, active);
@@ -391,13 +412,13 @@ it("deduplicates concurrent allowedRoots refreshes and bounds concurrency to 4",
   expect(maxActive).toBeLessThanOrEqual(4);
   expect(maxActive).toBeGreaterThan(1);
 
-  // Warm cache: no additional probes.
+  // A new request must refresh membership.
   const warm = (await commands.run("stat_files", { paths })) as Array<{
     path: string;
     mtimeMs: number | null;
   }>;
   expect(warm.every((entry) => typeof entry.mtimeMs === "number")).toBe(true);
-  expect(spy).toHaveBeenCalledTimes(repos.length);
+  expect(spy).toHaveBeenCalledTimes(repos.length * 2);
 
   // After invalidateRoots(): another 64-path burst still probes each project once.
   commands.invalidateRoots();
@@ -407,8 +428,8 @@ it("deduplicates concurrent allowedRoots refreshes and bounds concurrency to 4",
   expect(
     afterInvalidate.every((entry) => typeof entry.mtimeMs === "number"),
   ).toBe(true);
-  expect(spy).toHaveBeenCalledTimes(repos.length * 2);
-  for (const r of repos) expect(counts.get(r.cwd)).toBe(2);
+  expect(spy).toHaveBeenCalledTimes(repos.length * 3);
+  for (const r of repos) expect(counts.get(r.cwd)).toBe(3);
   expect(maxActive).toBeLessThanOrEqual(4);
 });
 
@@ -420,8 +441,12 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
   commands.invalidateRoots();
 
   const deferred = () => {
-    let resolve!: (value: gitWorktrees.HostWorktrees) => void;
-    const promise = new Promise<gitWorktrees.HostWorktrees>((res) => {
+    let resolve!: (
+      value: gitWorktrees.HostWorktrees & { common: string },
+    ) => void;
+    const promise = new Promise<
+      gitWorktrees.HostWorktrees & { common: string }
+    >((res) => {
       resolve = res;
     });
     return { promise, resolve };
@@ -430,15 +455,17 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
   const firstProbe = deferred();
   const secondProbe = deferred();
   let callIndex = 0;
-  const spy = vi.spyOn(gitWorktrees, "hostWorktrees").mockImplementation(() => {
-    callIndex++;
-    if (callIndex === 1) return firstProbe.promise;
-    return secondProbe.promise;
-  });
+  const spy = vi
+    .spyOn(gitWorktrees.hostWorktreeProbe, "list")
+    .mockImplementation(() => {
+      callIndex++;
+      if (callIndex === 1) return firstProbe.promise;
+      return secondProbe.promise;
+    });
 
   // Generation 1 starts probing project a.
   const staleCall = commands.run("stat_files", {
-    paths: [join(a.cwd, "chosen.txt")],
+    paths: [join(tree, "chosen.txt")],
   }) as Promise<Array<{ path: string; mtimeMs: number | null }>>;
   await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
 
@@ -456,6 +483,7 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
 
   // Stale generation 1 resolves first without the new worktree.
   firstProbe.resolve({
+    common: join(a.cwd, ".git"),
     worktrees: [
       {
         path: a.cwd,
@@ -469,17 +497,19 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
   });
   const staleResult = await staleCall;
   expect(staleResult).toHaveLength(1);
-  expect(typeof staleResult[0].mtimeMs).toBe("number");
+  expect(staleResult[0].mtimeMs).toBeNull();
 
   // A third generation 2 call must still deduplicate onto secondProbe (not re-probe or read stale cache).
+  const projectLookups = vi.spyOn(HostStore.prototype, "projects");
   const freshCall3 = commands.run("stat_files", {
     paths: [join(tree, "deleted.txt")],
   }) as Promise<Array<{ path: string; mtimeMs: number | null }>>;
-  await Promise.resolve();
+  await vi.waitFor(() => expect(projectLookups).toHaveBeenCalledTimes(2));
   expect(spy).toHaveBeenCalledTimes(2);
 
   // Generation 2 resolves with the new worktree included.
   secondProbe.resolve({
+    common: join(a.cwd, ".git"),
     worktrees: [
       {
         path: a.cwd,
@@ -508,12 +538,12 @@ it("does not pollute cache or drop newer in-flight refreshes when invalidateRoot
   expect(typeof res2[0].mtimeMs).toBe("number");
   expect(typeof res3[0].mtimeMs).toBe("number");
 
-  // Subsequent call uses the generation 2 cached roots (including tree) with no extra probe.
+  // A later operation must not reuse a completed discovery.
   const cachedRes = (await commands.run("stat_files", {
     paths: [join(tree, "chosen.txt")],
   })) as Array<{ path: string; mtimeMs: number | null }>;
   expect(typeof cachedRes[0].mtimeMs).toBe("number");
-  expect(spy).toHaveBeenCalledTimes(2);
+  expect(spy).toHaveBeenCalledTimes(3);
 });
 
 it("falls back to project.cwd for non-Git projects and cleans up in-flight state", async () => {
@@ -530,7 +560,7 @@ it("falls back to project.cwd for non-Git projects and cleans up in-flight state
     action(),
   );
 
-  const spy = vi.spyOn(gitWorktrees, "hostWorktrees");
+  const spy = vi.spyOn(gitWorktrees.hostWorktreeProbe, "list");
   const paths = [
     ...Array.from({ length: 63 }, () => join(nonGitDir, "note.txt")),
     join(home, "outside.txt"),
@@ -545,13 +575,13 @@ it("falls back to project.cwd for non-Git projects and cleans up in-flight state
   ).toBe(true);
   expect(result[63].mtimeMs).toBeNull();
 
-  // After invalidation, another probe succeeds cleanly (no stuck in-flight entry).
+  // Direct project access requires no worktree discovery.
   commands.invalidateRoots();
   const retry = (await commands.run("stat_files", {
     paths: [join(nonGitDir, "note.txt")],
   })) as Array<{ path: string; mtimeMs: number | null }>;
   expect(typeof retry[0].mtimeMs).toBe("number");
-  expect(spy).toHaveBeenCalledTimes(2);
+  expect(spy).toHaveBeenCalledTimes(1);
 });
 
 it("uses lightweight git queries without hostGitIndex or untracked reads for diff_stats, history, staged_context, and range_context", async () => {
@@ -961,4 +991,414 @@ it("preserves exact error messages for all selected-path boundary and error case
       }),
     ).rejects.toThrow("Path is outside this machine’s projects");
   }
+});
+
+it("checks both batch roots and isolates invalid paths at the blob limit", async () => {
+  const { commands, repo, home } = fixture();
+  const { cwd, write, git } = repo();
+  const names = [
+    "-字 [1].txt",
+    ...(process.platform === "win32"
+      ? []
+      : ["line\nbreak", "literal\\name", "tab\tfile"]),
+  ];
+  const limit = 1024 * 1024;
+  write("exact", "a".repeat(limit));
+  write("over", "a".repeat(limit + 1));
+  for (const name of names) write(name, "before");
+  git("add", ".");
+  git("commit", "-qm", "boundaries");
+  const sha = git("rev-parse", "HEAD");
+  for (const name of names) write(name, "after");
+  write("exact", "new");
+  write("over", "new");
+  const relatives = [
+    "over",
+    "../host.db",
+    "exact",
+    ".git/config",
+    "bad\0path",
+    ...names,
+  ];
+  const files = relatives.map((relative) => ({ relative, staged: false }));
+  for (const command of [
+    "git_file_diffs_batch",
+    "git_commit_file_diffs_batch",
+  ]) {
+    await expect(
+      commands.run(command, { cwd: home, sha, relatives, files }),
+    ).rejects.toThrow("outside");
+    const { items } = (await commands.run(command, {
+      cwd,
+      sha,
+      relatives,
+      files,
+    })) as { items: unknown[] };
+    const commit = command === "git_commit_file_diffs_batch";
+    expect(items).toHaveLength(relatives.length);
+    expect(items[0]).toMatchObject({
+      ok: true,
+      diff: { tooLarge: true, current: "", original: "" },
+    });
+    for (const i of [1, 3, 4])
+      expect(items[i]).toMatchObject({ ok: false, error: expect.any(String) });
+    expect(items[2]).toMatchObject({
+      ok: true,
+      diff: {
+        tooLarge: false,
+        [commit ? "current" : "original"]: "a".repeat(limit),
+      },
+    });
+    for (const [i, relative] of names.entries()) {
+      expect(items[i + 5]).toMatchObject({
+        ok: true,
+        diff: {
+          relative,
+          original: commit ? "" : "before",
+          current: commit ? "before" : "after",
+        },
+      });
+    }
+  }
+});
+
+it("runs git_file_diffs_batch and git_commit_file_diffs_batch with constant git subprocesses and byte-budget slicing", async () => {
+  const { commands, repo } = fixture();
+  const { cwd, git, write } = repo("batch-diffs");
+
+  // Warm root cache before measuring subprocess counts.
+  await commands.run("git_diff_stats", { cwd });
+
+  // Create 32 files in a root-like initial commit, then modify/add/delete in a second commit.
+  const fileNames: string[] = [];
+  for (let i = 0; i < 32; i++) {
+    const name = `file_${String(i).padStart(2, "0")}.txt`;
+    fileNames.push(name);
+    write(name, `v1 content ${i}\n`);
+  }
+  write("bin.dat", "\0binary\x01");
+  write("to_delete.txt", "bye\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "commit 1");
+  const firstSha = git("rev-parse", "HEAD");
+
+  for (let i = 0; i < 32; i++) {
+    write(fileNames[i], `v2 content ${i}\n`);
+  }
+  rmSync(join(cwd, "to_delete.txt"));
+  write("brand_new.txt", "hello new\n");
+  write("huge.txt", "x".repeat(1024 * 1024 + 32));
+  git("add", "-A");
+  git("commit", "-q", "-m", "commit 2");
+  const secondSha = git("rev-parse", "HEAD");
+
+  // 1. Commit batch diff on 32 files spawns exactly 3 git processes (rev-parse sha, rev-parse sha^, cat-file --batch).
+  const commitRun = await measure(
+    () =>
+      commands.run("git_commit_file_diffs_batch", {
+        cwd,
+        sha: secondSha,
+        relatives: fileNames,
+      }) as Promise<
+        workspace.GitBatchBlob extends never
+          ? never
+          : {
+              items: Array<
+                | { ok: true; diff: Record<string, unknown> }
+                | { ok: false; error: string }
+              >;
+              nextOffset: number | null;
+            }
+      >,
+  );
+  expect(commitRun.result.nextOffset).toBeNull();
+  expect(commitRun.result.items).toHaveLength(32);
+  expect(commitRun.gitCalls).toHaveLength(3);
+  expect(
+    commitRun.gitCalls.filter(
+      (args) => args.includes("cat-file") && args.includes("--batch"),
+    ),
+  ).toHaveLength(1);
+  expect(commitRun.gitCalls.some((args) => args.includes("show"))).toBe(false);
+  for (let i = 0; i < 32; i++) {
+    const item = commitRun.result.items[i];
+    expect(item.ok).toBe(true);
+    if (item.ok) {
+      const single = await commands.run("git_commit_file_diff", {
+        cwd,
+        sha: secondSha,
+        relative: fileNames[i],
+      });
+      expect(item.diff).toEqual(single);
+    }
+  }
+
+  // 2. Commit batch diff handles added, deleted, binary, tooLarge, and invalid paths in one call.
+  const mixedCommit = (await commands.run("git_commit_file_diffs_batch", {
+    cwd,
+    sha: secondSha,
+    relatives: [
+      "brand_new.txt",
+      "to_delete.txt",
+      "bin.dat",
+      "huge.txt",
+      "../bad",
+    ],
+  })) as {
+    items: Array<
+      { ok: true; diff: Record<string, unknown> } | { ok: false; error: string }
+    >;
+    nextOffset: number | null;
+  };
+  expect(mixedCommit.nextOffset).toBeNull();
+  expect(mixedCommit.items[0]).toEqual({
+    ok: true,
+    diff: await commands.run("git_commit_file_diff", {
+      cwd,
+      sha: secondSha,
+      relative: "brand_new.txt",
+    }),
+  });
+  expect(mixedCommit.items[1]).toEqual({
+    ok: true,
+    diff: await commands.run("git_commit_file_diff", {
+      cwd,
+      sha: secondSha,
+      relative: "to_delete.txt",
+    }),
+  });
+  expect(mixedCommit.items[2]).toMatchObject({
+    ok: true,
+    diff: { relative: "bin.dat", binary: true, original: "", current: "" },
+  });
+  expect(mixedCommit.items[3]).toMatchObject({
+    ok: true,
+    diff: { relative: "huge.txt", tooLarge: true, original: "", current: "" },
+  });
+  expect(mixedCommit.items[4]).toEqual({
+    ok: false,
+    error: "Path is outside the workspace",
+  });
+
+  // 3. Working-tree batch diff through WorkspaceCommands on 32 files uses 2 git processes.
+  for (let i = 0; i < 32; i++) {
+    write(fileNames[i], `wt edit ${i}\n`);
+  }
+  const wtRun = await measure(
+    () =>
+      commands.run("git_file_diffs_batch", {
+        cwd,
+        files: fileNames.map((relative) => ({
+          relative,
+          staged: false,
+          untracked: false,
+        })),
+      }) as Promise<{
+        items: Array<{ ok: boolean; diff?: Record<string, unknown> }>;
+        nextOffset: number | null;
+      }>,
+  );
+  expect(wtRun.result.nextOffset).toBeNull();
+  expect(wtRun.result.items).toHaveLength(32);
+  expect(wtRun.gitCalls).toHaveLength(2);
+  expect(wtRun.result.items[0]).toMatchObject({
+    ok: true,
+    diff: {
+      relative: "file_00.txt",
+      original: "v2 content 0\n",
+      current: "wt edit 0\n",
+    },
+  });
+
+  // 4. Real 12 MiB byte-budget slicing with large ~900 KiB text files.
+  const largePayload = "a".repeat(900 * 1024);
+  const largeNames: string[] = [];
+  for (let i = 0; i < 16; i++) {
+    const name = `large_${String(i).padStart(2, "0")}.txt`;
+    largeNames.push(name);
+    write(name, largePayload);
+  }
+  const sliced = (await commands.run("git_file_diffs_batch", {
+    cwd,
+    files: largeNames.map((relative) => ({
+      relative,
+      staged: false,
+      untracked: true,
+    })),
+  })) as {
+    items: Array<{ ok: boolean }>;
+    nextOffset: number | null;
+  };
+  expect(sliced.nextOffset).not.toBeNull();
+  expect(sliced.items.length).toBeGreaterThan(0);
+  expect(sliced.items.length).toBeLessThan(largeNames.length);
+  expect(sliced.nextOffset).toBe(sliced.items.length);
+  expect(Buffer.byteLength(JSON.stringify(sliced), "utf8")).toBeLessThan(
+    12 * 1024 * 1024,
+  );
+  const rest = largeNames.slice(sliced.items.length);
+  await expect(
+    commands.run("git_file_diffs_batch", {
+      cwd,
+      files: rest.map((relative) => ({ relative })),
+    }),
+  ).resolves.toMatchObject({
+    nextOffset: null,
+    items: rest.map((relative) => ({ ok: true, diff: { relative } })),
+  });
+
+  // 5. Rejects > MAX_DIFF_BATCH_FILES and invalid commit sha.
+  await expect(
+    commands.run("git_commit_file_diffs_batch", {
+      cwd,
+      sha: firstSha,
+      relatives: Array.from(
+        { length: workspace.MAX_DIFF_BATCH_FILES + 1 },
+        () => "file_00.txt",
+      ),
+    }),
+  ).rejects.toThrow("Too many files in one request");
+  await expect(
+    commands.run("git_commit_file_diffs_batch", {
+      cwd,
+      sha: "not-a-sha",
+      relatives: ["file_00.txt"],
+    }),
+  ).rejects.toThrow("Invalid commit");
+});
+
+it("shares PR cache across git_pr_status and hostOpenPr, short-circuits default branch, and invalidates on git_pr_create", async () => {
+  const { commands, repo, home } = fixture();
+  const { cwd, git } = repo("pr-repo");
+  const remote = join(home, "pr-remote.git");
+  mkdirSync(remote, { recursive: true });
+  execFileSync("git", ["init", "--bare", "-q"], { cwd: remote });
+  git("remote", "add", "origin", remote);
+  git("push", "-qu", "origin", "main");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+
+  let prNumber = 101;
+  probes.ghStub = async (args) => {
+    if (args[0] === "pr" && args[1] === "create") {
+      prNumber = 102;
+      return {
+        stdout: "https://github.com/example/repo/pull/102\n",
+        stderr: "",
+      };
+    }
+    return {
+      stdout: JSON.stringify({
+        number: prNumber,
+        title: `PR #${prNumber}`,
+        url: `https://github.com/example/repo/pull/${prNumber}`,
+        state: "OPEN",
+      }),
+      stderr: "",
+    };
+  };
+
+  // On default branch (main): short-circuits with 0 gh calls.
+  probes.ghCalls = [];
+  probes.active = true;
+  expect(await commands.run("git_pr_status", { cwd })).toBeNull();
+  expect(probes.ghCalls).toHaveLength(0);
+
+  // Switch to feature branch: git_pr_status and hostOpenPr share 1 gh call (including concurrent calls).
+  git("checkout", "-qb", "feat/shared-pr");
+  const [desktopPr, mobilePr, desktopPrAgain] = await Promise.all([
+    commands.run("git_pr_status", { cwd }),
+    hostOpenPr(cwd, {
+      branch: "feat/shared-pr",
+      remote: "origin",
+      defaultBranch: "main",
+    }),
+    commands.run("git_pr_status", { cwd }),
+  ]);
+  expect(desktopPr).toEqual({
+    number: 101,
+    title: "PR #101",
+    url: "https://github.com/example/repo/pull/101",
+    state: "open",
+  });
+  expect(desktopPrAgain).toEqual(desktopPr);
+  expect(mobilePr).toEqual({
+    number: 101,
+    url: "https://github.com/example/repo/pull/101",
+  });
+  expect(probes.ghCalls).toHaveLength(1);
+
+  writeFileSync(join(cwd, "chosen.txt"), "edited");
+  git("add", "chosen.txt");
+  await commands.run("git_commit", { cwd, message: "Edit" });
+  await commands.run("git_pr_status", { cwd });
+  expect(probes.ghCalls).toHaveLength(2);
+
+  // git_pr_create invalidates the shared cache immediately.
+  const createdUrl = await commands.run("git_pr_create", {
+    cwd,
+    title: "New PR",
+    body: "Body",
+    base: "main",
+    head: "feat/shared-pr",
+  });
+  expect(createdUrl).toBe("https://github.com/example/repo/pull/102");
+
+  probes.ghCalls = [];
+  const refreshed = await commands.run("git_pr_status", { cwd });
+  probes.active = false;
+  expect(refreshed).toEqual({
+    number: 102,
+    title: "PR #102",
+    url: "https://github.com/example/repo/pull/102",
+    state: "open",
+  });
+  expect(probes.ghCalls).toHaveLength(1);
+});
+
+it("never authorizes reads or writes from a previously listed checkout", async () => {
+  const { home, commands, repo } = fixture();
+  const a = repo();
+  const tree = join(home, "linked");
+  a.git("worktree", "add", "-b", "linked", tree);
+  const path = join(tree, "chosen.txt");
+  await commands.run("read_text_file", { path });
+  rmSync(tree, { recursive: true });
+  mkdirSync(tree);
+  writeFileSync(path, "private");
+  await expect(commands.run("read_text_file", { path })).rejects.toThrow(
+    "outside",
+  );
+  await expect(
+    commands.run("write_text_file", { path, content: "changed" }),
+  ).rejects.toThrow("outside");
+  expect(readFileSync(path, "utf8")).toBe("private");
+});
+
+it("rechecks checkout links after a delayed scan for reads, writes and Git commands", async () => {
+  const { home, commands, repo } = fixture();
+  const a = repo();
+  const tree = join(home, "delayed");
+  a.git("worktree", "add", "-b", "linked", tree);
+  const path = join(tree, "chosen.txt");
+  await gitWorktrees.worktreePickerItems(a.cwd);
+  const snapshot = await gitWorktrees.hostWorktreeProbe.list(a.cwd);
+  const gate = Promise.withResolvers<typeof snapshot>();
+  const spy = vi
+    .spyOn(gitWorktrees.hostWorktreeProbe, "list")
+    .mockReturnValue(gate.promise);
+  const requests = [
+    commands.run("read_text_file", { path }),
+    commands.run("write_text_file", { path, content: "changed" }),
+    commands.run("git_create_branch", { cwd: tree, name: "forbidden" }),
+  ];
+  const rejected = Promise.all(
+    requests.map((p) => expect(p).rejects.toThrow("outside")),
+  );
+  await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+  a.git("worktree", "remove", "--force", tree);
+  mkdirSync(tree);
+  writeFileSync(path, "private");
+  gate.resolve(snapshot);
+  await rejected;
+  expect(readFileSync(path, "utf8")).toBe("private");
 });

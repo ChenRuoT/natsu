@@ -7,7 +7,7 @@ import type {
   LaunchedSessionState,
 } from "@/features/workspace/types";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { t as tNow, useT, type MessageKey } from "@/i18n/i18n";
 import { Icon, type IconName } from "@/ui/Icon";
 import { Shimmer } from "@/ui/Shimmer";
@@ -21,7 +21,7 @@ import { ProviderLogo } from "./ProviderLogo";
  * only one the desktop no longer has can't open.
  */
 export function useOpenLaunchedSession() {
-  const { allProjects: projects } = useWorkspace();
+  const { allProjects: projects } = useWorkspaceProjects();
   return useCallback(
     (projectId: string, sessionId: string, title?: string) => {
       const project = projectForRoute(projects, projectId);

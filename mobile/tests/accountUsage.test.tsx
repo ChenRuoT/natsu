@@ -7,12 +7,17 @@ const desktop = vi.hoisted(() => ({
   command: vi.fn(),
   fingerprint: "desktop",
 }));
-vi.mock("@/features/connection/ConnectionProvider", () => ({
-  useConnection: () => ({
+vi.mock("@/features/connection/ConnectionProvider", () => {
+  const value = () => ({
     command: desktop.command,
     pairing: { desktop: { fingerprint: desktop.fingerprint } },
-  }),
-}));
+  });
+  return {
+    useConnection: value,
+    useConnectionState: value,
+    useConnectionActions: value,
+  };
+});
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;

@@ -5,7 +5,7 @@ import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useOffline } from "@/features/connection/ConnectionNotice";
 import { errorText } from "@/features/connection/linkErrors";
 import type { ApprovalDecision, ApprovalPrompt } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions } from "@/features/workspace/WorkspaceProvider";
 import { t as tNow, useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
@@ -35,7 +35,7 @@ export function ApprovalCard({
   const t = useT();
   const offline = useOffline();
   const { height } = useWindowDimensions();
-  const { decideApproval } = useWorkspace();
+  const { decideApproval } = useWorkspaceActions();
   // By instance, so the card stays on its request as others come and go.
   const [shown, setShown] = useState<string | null>(null);
   const [sending, setSending] = useState<ReadonlySet<string>>(new Set());
@@ -232,7 +232,7 @@ const useStyles = themedStyles((colors) => ({
     gap: 10,
   },
   button: {
-    height: 34,
+    minHeight: 34,
     paddingHorizontal: 16,
     borderRadius: radii.pill,
     alignItems: "center",

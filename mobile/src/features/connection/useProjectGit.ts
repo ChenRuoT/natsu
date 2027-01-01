@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { makeCommandId } from "./nativeLink";
-import { useConnection } from "./ConnectionProvider";
+import { useConnectionActions, useConnectionState } from "./ConnectionProvider";
 import { createSharedPollingStore } from "./projectPollingStore";
 
 /** How the working copy's branch stands, for the commit sheet's actions. */
@@ -66,7 +66,8 @@ export function useProjectGit(
   /** The composer's harness, which writes commit messages and pull requests. */
   harness?: string,
 ) {
-  const { command, pairing } = useConnection();
+  const { command } = useConnectionActions();
+  const { pairing } = useConnectionState();
   const scope = worktreePath ? { projectId, worktreePath } : { projectId };
   const scopeKey = `${pairing?.desktop.fingerprint ?? ""}\n${projectId}\n${worktreePath ?? ""}`;
 

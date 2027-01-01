@@ -43,8 +43,8 @@ vi.mock("@/ui/theme", () => ({
 vi.mock("@/ui/Icon", () => ({ Icon: () => null }));
 vi.mock("@/features/mascots/ProjectMascot", () => ({ ProjectMascot: () => null }));
 vi.mock("@/features/sessions/ProviderLogo", () => ({ ProviderLogo: () => null }));
-vi.mock("@/features/workspace/WorkspaceProvider", () => ({
-  useWorkspace: () => ({
+vi.mock("@/features/workspace/WorkspaceProvider", () => {
+  const value = () => ({
     projects: [{ id: "encoded-project", path: "/work/project", name: "Project" }],
     monos: [],
     sessions: [
@@ -52,8 +52,14 @@ vi.mock("@/features/workspace/WorkspaceProvider", () => ({
       { id: "session-2", projectId: "encoded-project", title: "Latest session", updatedAt: 2 },
       { id: "hidden", projectId: "unselected-project", title: "Hidden session", updatedAt: 3 },
     ],
-  }),
-}));
+  });
+  return {
+    useWorkspace: value,
+    useWorkspaceProjects: value,
+    useWorkspaceMonos: value,
+    useWorkspaceSessions: value,
+  };
+});
 vi.mock("@/ui/ScenePager", () => ({ useScenePager: () => ({ get: () => 1 }) }));
 vi.mock("@/ui/SegmentedSwitch", () => ({ SegmentedSwitch: () => null }));
 vi.mock("react-native-reanimated", async () => ({

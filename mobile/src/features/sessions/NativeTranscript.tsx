@@ -23,7 +23,7 @@ import {
 } from "react-native";
 import { withTiming } from "react-native-reanimated";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import { hasNativeTranscript } from "@/features/connection/nativeLink";
 import { useCollapsedToolCalls } from "@/features/settings/toolCalls";
 import {
@@ -95,7 +95,7 @@ export function NativeTranscript({
   agent?: TranscriptAgent;
   pushed?: boolean;
 }) {
-  const { pairing } = useConnection();
+  const { pairing } = useConnectionState();
   const { pending, onStatus } = useNativeTranscript(conversationId);
   const layout = useSessionLayout();
   const colors = useColors();

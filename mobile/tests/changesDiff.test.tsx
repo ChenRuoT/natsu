@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => {
     back: vi.fn(),
     gitRun: vi.fn(async () => ({})),
     gitReload: vi.fn(),
+    measureBar: undefined as undefined | ((event: {nativeEvent: {layout: {height: number}}}) => void),
+    padding: 0,
+    mask: 0,
     fileIconRenders: new Map<string, number>(),
     flatListProps: null as null | {
       data: unknown[];
@@ -41,6 +44,8 @@ vi.mock("expo-sqlite/kv-store", () => ({
 }));
 vi.mock("@/features/connection/ConnectionProvider", () => ({
   useConnection: () => ({ command: mocks.command }),
+  useConnectionState: () => ({}),
+  useConnectionActions: () => ({ command: mocks.command }),
 }));
 vi.mock("@/features/connection/useProjectGit", () => ({
   useProjectGit: () => {
@@ -80,7 +85,7 @@ vi.mock("@/features/changes/CommitSheet", () => ({
     <div data-commit-sheet={isPresented ? "open" : "closed"} />
   ),
 }));
-vi.mock("@/ui/GradualBlur", () => ({ GradualBlur: () => null }));
+vi.mock("@/ui/GradualBlur", () => ({ GradualBlur: ({ height }: { height: number }) => { mocks.mask = height; return null; } }));
 vi.mock("@/ui/Icon", () => ({ Icon: () => null }));
 vi.mock("@/ui/LiquidView", () => ({
   LiquidView: ({
@@ -126,16 +131,19 @@ vi.mock("react-native", () => ({
   ActivityIndicator: () => <div data-loading="true" />,
   Alert: { alert: vi.fn() },
   FlatList: ({
+    contentContainerStyle,
     data,
     renderItem,
     keyExtractor,
     initialNumToRender = 10,
   }: {
+    contentContainerStyle: {paddingBottom: number}[];
     data: unknown[];
     renderItem: (info: { item: unknown; index: number }) => ReactNode;
     keyExtractor?: (item: unknown, index: number) => string;
     initialNumToRender?: number;
   }) => {
+    mocks.padding = contentContainerStyle[1].paddingBottom;
     mocks.flatListProps = { data, initialNumToRender, keyExtractor };
     const visible = data.slice(0, initialNumToRender);
     return (
@@ -154,13 +162,24 @@ vi.mock("react-native", () => ({
     disabled,
     accessibilityRole,
     accessibilityLabel,
+    accessibilityState,
   }: {
     children?: ReactNode;
     onPress?: () => void;
     disabled?: boolean;
     accessibilityRole?: string;
     accessibilityLabel?: string;
-  }) => (
+    accessibilityState?: { expanded?: boolean };
+  }) => accessibilityRole === "checkbox" ? (
+    <span data-role={accessibilityRole} aria-label={accessibilityLabel}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!disabled) onPress?.();
+      }}>{children}</span>
+  ) : accessibilityState?.expanded !== undefined ? (
+    <div data-role={accessibilityRole} aria-expanded={accessibilityState.expanded}
+      onClick={disabled ? undefined : onPress}>{children}</div>
+  ) : (
     <button
       data-role={accessibilityRole}
       aria-label={accessibilityLabel}
@@ -176,7 +195,10 @@ vi.mock("react-native", () => ({
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   StyleSheet: { hairlineWidth: 1, create: (styles: unknown) => styles },
   Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
-  View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  View: ({ children, onLayout }: { children?: ReactNode; onLayout?: typeof mocks.measureBar }) => {
+    if (onLayout) mocks.measureBar = onLayout;
+    return <div>{children}</div>;
+  },
   useColorScheme: () => "light",
 }));
 
@@ -382,6 +404,23 @@ describe("ChangesView", () => {
     });
   });
 
+  it("keeps the final file above the floating action and its fade as text scales", async () => {
+    const root = createRoot(document.createElement("div"));
+    const files: ChangedFile[] = [{
+      relative: "file.ts", status: "modified", additions: 1, deletions: 0, staged: false, unstaged: true,
+    }];
+    try {
+      await act(async () => root.render(<ChangesView projectId="p" active files={files} onChanged={vi.fn()} />));
+      expect([mocks.padding, mocks.mask]).toEqual([66, 66]);
+      act(() => mocks.measureBar!({ nativeEvent: { layout: { height: 85.5 } } }));
+      expect([mocks.padding, mocks.mask]).toEqual([102, 102]);
+      act(() => mocks.measureBar!({ nativeEvent: { layout: { height: 50 } } }));
+      expect([mocks.padding, mocks.mask]).toEqual([66, 66]);
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
   it("virtualizes 500+ files via FlatList so initial mount only renders the initial viewport window", async () => {
     const files: ChangedFile[] = Array.from({ length: 520 }, (_, i) => ({
       relative: `src/file-${i}.ts`,
@@ -405,7 +444,7 @@ describe("ChangesView", () => {
     // 2 section headers + 520 files = 522 flat rows total in data.
     expect(mocks.flatListProps?.data).toHaveLength(522);
     // Only initialNumToRender rows (header + first 15 files) should mount initially.
-    const mountedFileCheckboxes = host.querySelectorAll('button[data-role="checkbox"]');
+    const mountedFileCheckboxes = host.querySelectorAll('[data-role="checkbox"]');
     expect(mountedFileCheckboxes.length).toBeLessThan(25);
     expect(mountedFileCheckboxes.length).toBeGreaterThan(0);
 
@@ -460,8 +499,8 @@ describe("ChangesView", () => {
 
     // Toggle a single middle file (item-5.ts): untouched rows keep render count = 1.
     const targetCheckbox = host.querySelector(
-      'button[data-role="checkbox"][aria-label*="item-5.ts"]',
-    ) as HTMLButtonElement | null;
+      '[data-role="checkbox"][aria-label*="item-5.ts"]',
+    ) as HTMLElement | null;
     expect(targetCheckbox).not.toBeNull();
     await act(async () => {
       targetCheckbox?.click();
@@ -517,9 +556,9 @@ describe("ChangesView", () => {
     });
 
     // Collapse the Staged section -> alpha.ts is hidden while beta.ts stays visible.
-    const buttons = () => Array.from(host.querySelectorAll('button[data-role="button"]'));
+    const buttons = () => Array.from(host.querySelectorAll('[data-role="button"]'));
     const stagedHeader = buttons().find((b) => b.textContent?.includes("Staged Changes")) as
-      | HTMLButtonElement
+      | HTMLElement
       | undefined;
     expect(host.textContent).toContain("alpha.ts");
     await act(async () => {
@@ -531,7 +570,7 @@ describe("ChangesView", () => {
     // Expand Staged section again -> alpha.ts reappears.
     await act(async () => {
       const header = buttons().find((b) => b.textContent?.includes("Staged Changes")) as
-        | HTMLButtonElement
+        | HTMLElement
         | undefined;
       header?.click();
     });
@@ -578,7 +617,7 @@ describe("ChangesView", () => {
       );
     });
     expect(host.textContent).toContain("Desktop offline");
-    expect(host.querySelectorAll('button[data-role="checkbox"]')).toHaveLength(0);
+    expect(host.querySelectorAll('[data-role="checkbox"]')).toHaveLength(0);
 
     await act(async () => {
       root.unmount();

@@ -399,6 +399,9 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Natsu session ID", "Natsu 会话 ID"),
     ("Edit GitHub issue or PR link…", "编辑 GitHub 议题或 PR 链接…"),
     ("Link GitHub issue or PR…", "关联 GitHub 议题或 PR…"),
+    ("Export", "导出"),
+    ("Export as Markdown…", "导出为 Markdown…"),
+    ("Export as JSON…", "导出为 JSON…"),
     ("Remind me", "提醒我"),
     ("New folder", "新建文件夹"),
     ("Add to {folder}", "添加到 {folder}"),
@@ -634,4 +637,12 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("{n} done", "{n} 个已完成"),
     ("{n} more", "另有 {n} 个"),
     ("No sessions match these filters", "没有符合筛选条件的会话"),
+    (
+        "Forking remote sessions is not supported yet.",
+        "暂不支持分叉远程会话。",
+    ),
+    ("Native fork created. Both chats share the working directory.", "已原生分叉。两个会话共用工作目录。"),
+    ("Claude will create the fork on first send. Both chats share the working directory.", "首次发送时 Claude 才会创建分叉。两个会话共用工作目录。"),
+    ("Fork · Native", "分叉 · 原生"),
+    ("Fork · Pending", "分叉 · 待首次发送"),
 ];

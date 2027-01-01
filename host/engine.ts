@@ -3,6 +3,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute } from "node:path";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments";
 import {
+  invalidateHostWorktreeCache,
   renameHostWorktreeBranch,
   resolveHostWorktreeAsync,
 } from "./git-worktrees";
@@ -35,6 +36,7 @@ import type {
   HarnessSessionInput,
 } from "./shared/integrations/harness/core/types";
 import type { HostStore, SaveOptions } from "./store";
+import { invalidateHostFilePaths } from "./workspace";
 
 /** Only new visible prose in this turn counts. A later draft or a tool-only
  * command must not bring a previously read reply back. */
@@ -386,10 +388,12 @@ export class HostEngine {
       throw new Error(
         "Wait for running host sessions to finish before changing this repository",
       );
+    const { cwd } = this.store.project(projectId);
     this.switchingProjects.add(projectId);
     try {
       return await action();
     } finally {
+      invalidateHostWorktreeCache(cwd);
       this.switchingProjects.delete(projectId);
     }
   }
@@ -577,6 +581,17 @@ export class HostEngine {
         this.store,
         command.attachments,
       );
+    }
+
+    // A saved session can outlive its checkout. Check before provider and naming effects.
+    if (command.type === "send" || command.type === "compact") {
+      const { projectId, session } = this.store.session(command.sessionId);
+      const project = this.store.project(projectId);
+      if (
+        (await resolveHostWorktreeAsync(project.cwd, session.cwd)) !==
+        session.cwd
+      )
+        throw new Error("Choose an available worktree of this project");
     }
 
     // Commands apply to the latest state, including batched stream output.
@@ -1017,6 +1032,8 @@ export class HostEngine {
         // Keep the session running until the old process has stopped. Otherwise
         // a follow-up can race cleanup and have its newly spawned child killed.
         await provider.stop(session.id);
+        // Commands and some providers report no structured paths.
+        invalidateHostFilePaths(session.cwd);
         this.flush(session.id);
         this.live.delete(session.id);
         const latest = this.store.session(session.id);
@@ -1074,6 +1091,14 @@ export class HostEngine {
     const live = this.live.get(id);
     if (!live || live.value.runId !== runId || live.value.status !== "running")
       return;
+    if (
+      (event.type === "tool.started" || event.type === "tool.updated") &&
+      (event.paths?.length ||
+        event.kind === "edit" ||
+        event.kind === "delete" ||
+        event.preview?.kind === "write")
+    )
+      invalidateHostFilePaths(live.value.session.cwd);
     const session = applyHarnessEvent(live.value.session, event);
     if (session === live.value.session) return;
     live.value = { ...live.value, session };

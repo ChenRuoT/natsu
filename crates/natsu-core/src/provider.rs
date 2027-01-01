@@ -60,11 +60,13 @@ pub fn forget_session(kind: Kind, provider_id: &str, account_id: &str, cwd: &Pat
         opencode::forget_session(provider_id, account_id, cwd);
     }
 }
+mod fork;
 mod questions;
 mod rewind;
 mod tasks;
 mod terminal_handoff;
 mod timing;
+pub use fork::{fork_session, pending_fork, supports_native_fork, ForkTarget};
 pub use rewind::{rewind_turn, supports_rewind, RewindError, RewindTarget, UserPosition};
 pub use terminal_handoff::{
     check_terminal_handoff_eligibility, resolve_terminal_handoff, resolve_terminal_handoff_with,
@@ -609,6 +611,7 @@ impl Protocol {
                     let message = codex_error(error, "RPC request failed");
                     if v["id"] == 2
                         && self.request.provider_id.is_some()
+                        && self.request.settings.fork_origin.is_none()
                         && lifecycle::recoverable_codex_resume(&message)
                     {
                         if self.request.settings.mono.is_some() {
@@ -881,8 +884,34 @@ impl Protocol {
                 }
             }
             Kind::Claude => {
+                if v["type"] == "assistant" && v["parent_tool_use_id"].is_null() {
+                    if let Some(id) = v["uuid"].as_str() {
+                        events.push(Event::TurnId(id.into()));
+                    }
+                }
                 if let Some(id) = v["session_id"].as_str() {
-                    events.push(Event::SessionId(id.into()));
+                    let pending = self
+                        .request
+                        .provider_id
+                        .as_deref()
+                        .map(fork::claude_binding)
+                        .transpose()?
+                        .flatten();
+                    if let Some((_, _, expected)) = pending {
+                        if expected != id {
+                            return Err("Claude reported an unexpected child session".into());
+                        }
+                        // init may precede a failed --resume-session-at. Only promote
+                        // the pending binding once the CLI confirms the turn.
+                        if v["type"] == "result"
+                            && v["subtype"] == "success"
+                            && v["is_error"] != true
+                        {
+                            events.push(Event::SessionId(id.into()));
+                        }
+                    } else {
+                        events.push(Event::SessionId(id.into()));
+                    }
                 }
                 if let Some(model) = v["model"].as_str().filter(|_| v["type"] == "system") {
                     events.push(Event::Model(model.into()));
@@ -1816,7 +1845,19 @@ fn run_operation(
                 command.arg("--setting-sources=user,project,local");
             }
             if let Some(id) = &request.provider_id {
-                command.args(["--resume", id]);
+                if let Some((parent, at, child)) = fork::claude_binding(id)? {
+                    command.args([
+                        "--resume",
+                        parent,
+                        "--fork-session",
+                        "--resume-session-at",
+                        at,
+                        "--session-id",
+                        child,
+                    ]);
+                } else {
+                    command.args(["--resume", id]);
+                }
             } else if let Some(id) = &claude_new_session {
                 command.args(["--session-id", id]);
             }
@@ -2505,6 +2546,33 @@ mod tests {
             .unwrap(),
             vec![Event::Done]
         );
+    }
+    #[test]
+    fn fork_claude_waits_for_success_and_records_assistant_uuid() {
+        let mut p = protocol(Kind::Claude);
+        let id = uuid::Uuid::new_v4().to_string();
+        p.request.provider_id = Some(format!(
+            "natsu-claude-fork:{}:{}:{id}",
+            uuid::Uuid::new_v4(),
+            uuid::Uuid::new_v4()
+        ));
+        let mut out = vec![];
+        let init = p
+            .frame(
+                json!({"type":"system","subtype":"init","session_id":id}),
+                &mut out,
+            )
+            .unwrap();
+        assert!(!init.iter().any(|e| matches!(e, Event::SessionId(_))));
+        let reply=p.frame(json!({"type":"assistant","uuid":"answer","session_id":id,"message":{"content":[{"type":"text","text":"ok"}]}}),&mut out).unwrap();
+        assert!(reply.contains(&Event::TurnId("answer".into())));
+        let done = p
+            .frame(
+                json!({"type":"result","session_id":id,"subtype":"success","is_error":false}),
+                &mut out,
+            )
+            .unwrap();
+        assert!(done.contains(&Event::SessionId(id)));
     }
     #[test]
     fn claude_stream_and_completed_snapshot_do_not_duplicate() {

@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import type { UsageLimitState } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { StatusBanner } from "@/ui/StatusAnnouncement";
 import { themedStyles } from "@/ui/theme";
@@ -17,8 +17,8 @@ export function UsageLimitCard({
 }) {
   const styles = useStyles();
   const t = useT();
-  const { connected } = useConnection();
-  const { recoverUsage } = useWorkspace();
+  const { connected } = useConnectionState();
+  const { recoverUsage } = useWorkspaceActions();
   const pending = useRef(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);

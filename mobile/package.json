@@ -57,7 +57,7 @@
     "android": "npm run native:android && expo run:android",
     "ios": "npm run native:ios && expo run:ios",
     "web": "expo start --web",
-    "lint": "expo lint --max-warnings 0",
+    "lint": "node lint.cjs",
     "eas-build-pre-install": "node scripts/eas-build-pre-install.mjs",
     "build:ios": "npx eas-cli@latest build --platform ios --profile production",
     "submit:ios": "npx eas-cli@latest submit --platform ios --profile production",

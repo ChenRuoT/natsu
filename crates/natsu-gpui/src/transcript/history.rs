@@ -405,6 +405,8 @@ impl TranscriptView {
         self.visuals.clear();
         self.reveals.clear();
         self.markdown_cache = Default::default();
+        self.path_cache.clear();
+        self.path_probe_epoch = self.path_probe_epoch.wrapping_add(1);
         self.measurements = Default::default();
         self.motions.clear();
         self.entrances.clear();
@@ -436,6 +438,7 @@ impl TranscriptView {
             )
             .saturating_add(self.highlight_bytes)
             .saturating_add(self.markdown_cache.retained_bytes())
+            .saturating_add(self.path_cache.retained_bytes())
             // Charge each retained interpreter's cap to the inactive cache.
             .saturating_add(
                 self.visuals
@@ -485,6 +488,8 @@ impl TranscriptView {
         self.rows = Vec::new();
         self.reveals = HashMap::new();
         self.markdown_cache = Default::default();
+        self.path_cache.clear();
+        self.path_probe_epoch = self.path_probe_epoch.wrapping_add(1);
         self.measurements = Default::default();
         self.phase_layouts = HashMap::new();
         self.motions = HashMap::new();

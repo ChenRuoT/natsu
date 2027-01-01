@@ -12,6 +12,12 @@ import {
 } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
+import {
+  FilePathsCache,
+  type FilePathsLoadResult,
+  resolveGitIndexPath,
+  statGitIndex,
+} from "./file-paths-cache";
 import type {
   ProjectSearchMatch,
   ProjectSearchResult,
@@ -21,6 +27,8 @@ import type {
   GitDiffIndex,
   GitDiskVersion,
   GitFileDiff,
+  GitFileDiffBatchItem,
+  GitFileDiffsBatchResult,
   GitFileDiffVersion,
 } from "./shared/platform/workspaceTypes";
 
@@ -135,6 +143,8 @@ export async function listHostFiles(
   const dir = await existingPath(root, input, true);
   if (!(await stat(dir)).isDirectory())
     throw new Error("Path is not a directory");
+  // Existing desktop and phone clients re-list the root on tree refresh.
+  if (relative(root, dir) === "") invalidateHostFilePaths(root);
   const entries = await readdir(dir, { withFileTypes: true });
   if (entries.length > 5000)
     throw new Error("Directory has too many entries to display");
@@ -182,8 +192,10 @@ export async function listHostFiles(
 /** Upper bound on paths sent for Go to File, as for a local project. */
 const MAX_INDEXED_FILES = 20_000;
 
-/** Every file in the worktree, honoring .gitignore when it is a repository. */
-async function hostFilePaths(root: string): Promise<string[]> {
+/** Enumerate every file in the worktree, honoring .gitignore when it is a repository. */
+async function enumerateHostFilePaths(
+  root: string,
+): Promise<FilePathsLoadResult> {
   let paths: string[];
   let repository = false;
   try {
@@ -199,6 +211,10 @@ async function hostFilePaths(root: string): Promise<string[]> {
       throw error;
   }
   if (repository) {
+    const gitIndexPath = await resolveGitIndexPath(root);
+    const gitIndexStamp = gitIndexPath
+      ? await statGitIndex(gitIndexPath).catch(() => null)
+      : null;
     paths = (
       await git(
         root,
@@ -208,40 +224,58 @@ async function hostFilePaths(root: string): Promise<string[]> {
     )
       .split("\0")
       .filter(Boolean);
-  } else {
-    paths = [];
-    const pending = [""];
-    while (pending.length && paths.length < 5000) {
-      const dir = pending.pop()!;
-      const entries = await readdir(resolve(root, dir), {
-        withFileTypes: true,
-      }).catch(() => []);
-      for (const entry of entries) {
-        if (entry.name === ".git" || entry.name === "node_modules") continue;
-        const path = dir ? `${dir}/${entry.name}` : entry.name;
-        if (entry.isDirectory()) pending.push(path);
-        else if (entry.isFile()) paths.push(path);
-      }
+    return { paths, gitIndexPath, gitIndexStamp };
+  }
+  paths = [];
+  const pending = [""];
+  while (pending.length && paths.length < 5000) {
+    const dir = pending.pop()!;
+    const entries = await readdir(resolve(root, dir), {
+      withFileTypes: true,
+    }).catch(() => []);
+    for (const entry of entries) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      const path = dir ? `${dir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) pending.push(path);
+      else if (entry.isFile()) paths.push(path);
     }
   }
-  return paths;
+  return { paths, gitIndexPath: null, gitIndexStamp: null };
+}
+
+const hostFilePathsCache = new FilePathsCache({
+  // Host receives tool and directory refresh signals, but no continuous
+  // recursive filesystem feed. GPUI watches only its own local checkouts.
+  load: enumerateHostFilePaths,
+});
+
+/** Invalidate the cached workspace file list for a specific root or all workspaces. */
+export function invalidateHostFilePaths(root?: string): void {
+  hostFilePathsCache.invalidate(root);
 }
 
 /** Relative paths of the worktree's files, for fuzzy Go to File on the client. */
-export async function indexHostFiles(root: string): Promise<string[]> {
-  return (await hostFilePaths(root)).slice(0, MAX_INDEXED_FILES);
+export async function indexHostFiles(
+  root: string,
+  refresh = false,
+): Promise<string[]> {
+  return (await hostFilePathsCache.get(root, refresh)).slice(
+    0,
+    MAX_INDEXED_FILES,
+  );
 }
 
 /** Bounded filename search for the remote Explorer. */
 export async function searchHostFiles(
   root: string,
   input: unknown,
+  refresh = false,
 ): Promise<HostFileEntry[]> {
   if (typeof input !== "string" || input.length > 200)
     throw new Error("Invalid search");
   const query = input.trim().toLocaleLowerCase();
   if (!query) return [];
-  return (await hostFilePaths(root))
+  return (await hostFilePathsCache.get(root, refresh))
     .filter((path) => path.toLocaleLowerCase().includes(query))
     .slice(0, 200)
     .map((path) => ({
@@ -481,6 +515,7 @@ export async function writeHostFile(
   if (current !== expected)
     throw new Error("File changed on the host; reload before saving");
   await writeFile(path, content, "utf8");
+  invalidateHostFilePaths(root);
 }
 
 /** Create a new file or folder under an existing workspace directory. */
@@ -537,6 +572,7 @@ export async function createHostPath(
     const file = await open(path, "wx");
     await file.close();
   }
+  invalidateHostFilePaths(root);
   return relative(root, path).split(sep).join("/");
 }
 
@@ -799,6 +835,205 @@ export async function hostGitRemoteDefaultBranch(root: string): Promise<{
   return {
     remote: remoteText.trim() ? "origin" : null,
     defaultBranch: defaultBranch || null,
+  };
+}
+
+/** Resolves `origin` remote presence and default branch using 2 git subprocesses. */
+export async function hostGitRemoteDefaultBranchFast(root: string): Promise<{
+  remote: string | null;
+  defaultBranch: string | null;
+}> {
+  const [remoteText, refsText] = await Promise.all([
+    git(root, ["remote", "get-url", "origin"]).catch(() => ""),
+    git(root, [
+      "for-each-ref",
+      "--format=%(refname)%09%(symref:short)",
+      "refs/remotes/origin/HEAD",
+      "refs/remotes/origin/main",
+      "refs/remotes/origin/master",
+    ]).catch(() => ""),
+  ]);
+  let defaultText = "";
+  const originRefs: string[] = [];
+  for (const line of refsText.split(/\r?\n/)) {
+    if (!line) continue;
+    const [refname, symref = ""] = line.split("\t");
+    if (refname === "refs/remotes/origin/HEAD") {
+      if (symref.trim()) defaultText = symref.trim();
+    } else if (refname) {
+      originRefs.push(refname);
+    }
+  }
+  const defaultBranch = resolveDefaultBranch(
+    defaultText,
+    remoteText,
+    originRefs.join("\n"),
+  );
+  return {
+    remote: remoteText.trim() ? "origin" : null,
+    defaultBranch: defaultBranch || null,
+  };
+}
+
+export type GitSyncStatus = {
+  branch: string | null;
+  files: number;
+  remote: string | null;
+  upstream: string | null;
+  defaultBranch: string | null;
+  ahead: number;
+  behind: number;
+  aheadOfDefault: number;
+};
+
+type ParsedPorcelainV2Status = {
+  branch: string | null;
+  branchOid: string | null;
+  upstream: string | null;
+  hasUpstreamAb: boolean;
+  ahead: number;
+  behind: number;
+  files: number;
+};
+
+function parsePorcelainV2Status(statusText: string): ParsedPorcelainV2Status {
+  const parts = statusText.split("\0");
+  let branch: string | null = null;
+  let branchOid: string | null = null;
+  let upstream: string | null = null;
+  let hasUpstreamAb = false;
+  let ahead = 0;
+  let behind = 0;
+  let files = 0;
+
+  for (let index = 0; index < parts.length; index++) {
+    const item = parts[index];
+    if (!item) continue;
+    if (item.startsWith("# ")) {
+      if (item.startsWith("# branch.oid ")) {
+        branchOid = item.slice("# branch.oid ".length).trim() || null;
+      } else if (item.startsWith("# branch.head ")) {
+        const head = item.slice("# branch.head ".length).trim();
+        branch = head && head !== "(detached)" ? head : null;
+      } else if (item.startsWith("# branch.upstream ")) {
+        upstream = item.slice("# branch.upstream ".length).trim() || null;
+      } else if (item.startsWith("# branch.ab ")) {
+        const match = /^# branch\.ab \+(\d+) -(\d+)$/.exec(item);
+        if (match) {
+          ahead = Number(match[1]) || 0;
+          behind = Number(match[2]) || 0;
+          hasUpstreamAb = true;
+        }
+      }
+      continue;
+    }
+    if (item.startsWith("2 ")) {
+      files++;
+      // Rename/copy entries in -z mode are followed by an extra NUL-terminated original path.
+      index++;
+      continue;
+    }
+    if (
+      item.startsWith("1 ") ||
+      item.startsWith("u ") ||
+      item.startsWith("? ")
+    ) {
+      files++;
+    }
+  }
+
+  return {
+    branch,
+    branchOid,
+    upstream: hasUpstreamAb ? upstream : null,
+    hasUpstreamAb,
+    ahead,
+    behind,
+    files,
+  };
+}
+
+/**
+ * Lightweight branch, file-count, and sync metadata query for `project.git`.
+ * Spawns at most 4 git subprocesses and performs 0 untracked file disk reads.
+ */
+export async function hostGitSyncStatus(root: string): Promise<GitSyncStatus> {
+  let statusText: string;
+  try {
+    statusText = await git(root, [
+      "status",
+      "--porcelain=v2",
+      "--branch",
+      "-z",
+      "--untracked-files=all",
+    ]);
+  } catch (error) {
+    const message = String(error);
+    if (
+      message.includes("not a git repository") ||
+      message.includes("must be run in a work tree")
+    ) {
+      return {
+        branch: null,
+        files: 0,
+        remote: null,
+        upstream: null,
+        defaultBranch: null,
+        ahead: 0,
+        behind: 0,
+        aheadOfDefault: 0,
+      };
+    }
+    throw error;
+  }
+
+  const parsed = parsePorcelainV2Status(statusText);
+  const { remote, defaultBranch } = await hostGitRemoteDefaultBranchFast(root);
+
+  let ahead = parsed.ahead;
+  let behind = parsed.behind;
+  let aheadOfDefault = 0;
+
+  if (defaultBranch && parsed.branchOid !== "(initial)") {
+    if (
+      parsed.upstream &&
+      parsed.hasUpstreamAb &&
+      parsed.upstream === `origin/${defaultBranch}`
+    ) {
+      aheadOfDefault = ahead;
+    } else if (!parsed.upstream) {
+      const fallbackText = await git(root, [
+        "rev-list",
+        "--left-right",
+        "--count",
+        `origin/${defaultBranch}...HEAD`,
+      ]).catch(() => "");
+      const [fallbackBehind, fallbackAhead] = fallbackText
+        .trim()
+        .split(/\s+/)
+        .map(Number);
+      behind = fallbackBehind || 0;
+      ahead = fallbackAhead || 0;
+      aheadOfDefault = ahead;
+    } else {
+      const aheadText = await git(root, [
+        "rev-list",
+        "--count",
+        `origin/${defaultBranch}..HEAD`,
+      ]).catch(() => "0");
+      aheadOfDefault = Number(aheadText.trim()) || 0;
+    }
+  }
+
+  return {
+    branch: parsed.branch,
+    files: parsed.files,
+    remote,
+    upstream: parsed.upstream,
+    defaultBranch,
+    ahead,
+    behind,
+    aheadOfDefault,
   };
 }
 
@@ -1199,6 +1434,547 @@ export async function hostFileDiffVersions(
   return versions;
 }
 
+export type GitBatchBlob = {
+  bytes: Buffer;
+  binary: boolean;
+  tooLarge: boolean;
+  missing: boolean;
+};
+
+/** Hard server cap on files accepted in a single batch diff RPC. */
+export const MAX_DIFF_BATCH_FILES = 64;
+
+/** Serialized JSON byte budget per batch diff response (safely below 16 MiB MAX_BODY). */
+export const MAX_BATCH_DIFF_RESPONSE_BYTES = 12 * 1024 * 1024;
+
+async function gitShowBlob(
+  root: string,
+  spec: string,
+  maxFileBytes = MAX_FILE,
+): Promise<GitBatchBlob> {
+  try {
+    const { stdout } = await exec(
+      "git",
+      ["-c", "core.pager=cat", "show", spec],
+      {
+        cwd: root,
+        timeout: 30_000,
+        maxBuffer: maxFileBytes + 1024,
+        encoding: "buffer",
+        env: {
+          ...process.env,
+          LC_ALL: "C",
+          GIT_TERMINAL_PROMPT: "0",
+          GIT_OPTIONAL_LOCKS: "0",
+        },
+      },
+    );
+    const bytes = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
+    if (bytes.length > maxFileBytes) {
+      return {
+        bytes: Buffer.alloc(0),
+        binary: false,
+        tooLarge: true,
+        missing: false,
+      };
+    }
+    return {
+      bytes,
+      binary: bytes.includes(0),
+      tooLarge: false,
+      missing: false,
+    };
+  } catch (error) {
+    if (String(error).includes("maxBuffer")) {
+      return {
+        bytes: Buffer.alloc(0),
+        binary: false,
+        tooLarge: true,
+        missing: false,
+      };
+    }
+    return {
+      bytes: Buffer.alloc(0),
+      binary: false,
+      tooLarge: false,
+      missing: true,
+    };
+  }
+}
+
+/**
+ * Reads multiple Git object specs through a single streaming `git cat-file --batch`
+ * pipeline. Objects larger than `maxFileBytes` are discarded on the fly without
+ * buffering them in memory.
+ */
+export async function gitCatFileBatch(
+  root: string,
+  specs: readonly string[],
+  maxFileBytes = MAX_FILE,
+): Promise<Map<string, GitBatchBlob>> {
+  const uniqueSpecs: string[] = [];
+  const seen = new Set<string>();
+  for (const spec of specs) {
+    if (!seen.has(spec)) {
+      seen.add(spec);
+      uniqueSpecs.push(spec);
+    }
+  }
+  const results = new Map<string, GitBatchBlob>();
+  if (uniqueSpecs.length === 0) return results;
+
+  const batchSpecs: string[] = [];
+  const fallbackSpecs: string[] = [];
+  for (const spec of uniqueSpecs) {
+    if (spec.includes("\n") || spec.includes("\r") || spec.includes("\0")) {
+      fallbackSpecs.push(spec);
+    } else {
+      batchSpecs.push(spec);
+    }
+  }
+
+  if (batchSpecs.length > 0) {
+    await new Promise<void>((resolvePromise, rejectPromise) => {
+      const child = spawn(
+        "git",
+        ["-c", "core.pager=cat", "cat-file", "--batch"],
+        {
+          cwd: root,
+          stdio: ["pipe", "pipe", "pipe"],
+          env: {
+            ...process.env,
+            LC_ALL: "C",
+            GIT_TERMINAL_PROMPT: "0",
+            GIT_OPTIONAL_LOCKS: "0",
+          },
+        },
+      );
+
+      const stderrChunks: Buffer[] = [];
+      let settled = false;
+      const fail = (error: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        child.kill();
+        rejectPromise(error);
+      };
+
+      const timer = setTimeout(() => {
+        fail(new Error("git cat-file --batch timed out"));
+      }, 30_000);
+
+      let specIndex = 0;
+      let mode: "header" | "body" | "newline" = "header";
+      let headerBuf: Buffer = Buffer.alloc(0);
+      let bodyRemaining = 0;
+      let bodyChunks: Buffer[] = [];
+      let discardBody = false;
+      let currentTooLarge = false;
+      let currentIsBlob = false;
+
+      child.stdout.on("data", (chunk: Buffer) => {
+        if (settled) return;
+        let offset = 0;
+        while (offset < chunk.length) {
+          if (mode === "header") {
+            const nl = chunk.indexOf(0x0a, offset);
+            if (nl === -1) {
+              headerBuf =
+                headerBuf.length === 0
+                  ? Buffer.from(chunk.subarray(offset))
+                  : Buffer.concat([headerBuf, chunk.subarray(offset)]);
+              break;
+            }
+            const lineBuf =
+              headerBuf.length === 0
+                ? chunk.subarray(offset, nl)
+                : Buffer.concat([headerBuf, chunk.subarray(offset, nl)]);
+            headerBuf = Buffer.alloc(0);
+            offset = nl + 1;
+
+            const spec = batchSpecs[specIndex];
+            if (spec === undefined) {
+              fail(
+                new Error("Unexpected extra output from git cat-file --batch"),
+              );
+              return;
+            }
+            const header = lineBuf.toString("utf8");
+            if (
+              header === `${spec} missing` ||
+              header === `${spec} ambiguous` ||
+              header === `${spec} excluded`
+            ) {
+              results.set(spec, {
+                bytes: Buffer.alloc(0),
+                binary: false,
+                tooLarge: false,
+                missing: true,
+              });
+              specIndex++;
+              continue;
+            }
+            const match = /^([0-9a-f]{40,64}) (\S+) (\d+)$/i.exec(header);
+            if (!match) {
+              fail(
+                new Error(
+                  `Unexpected git cat-file --batch header: ${header.slice(0, 120)}`,
+                ),
+              );
+              return;
+            }
+            const objType = match[2];
+            const size = Number(match[3]);
+            if (!Number.isSafeInteger(size) || size < 0) {
+              fail(new Error("Invalid object size from git cat-file --batch"));
+              return;
+            }
+            currentIsBlob = objType === "blob";
+            currentTooLarge = currentIsBlob && size > maxFileBytes;
+            discardBody = !currentIsBlob || currentTooLarge;
+            bodyRemaining = size;
+            bodyChunks = [];
+            mode = size > 0 ? "body" : "newline";
+          } else if (mode === "body") {
+            const take = Math.min(bodyRemaining, chunk.length - offset);
+            if (!discardBody) {
+              bodyChunks.push(
+                Buffer.from(chunk.subarray(offset, offset + take)),
+              );
+            }
+            offset += take;
+            bodyRemaining -= take;
+            if (bodyRemaining === 0) {
+              mode = "newline";
+            }
+          } else {
+            if (chunk[offset] !== 0x0a) {
+              fail(
+                new Error("Missing trailing newline in git cat-file --batch"),
+              );
+              return;
+            }
+            offset += 1;
+            const spec = batchSpecs[specIndex++];
+            if (!currentIsBlob) {
+              results.set(spec, {
+                bytes: Buffer.alloc(0),
+                binary: false,
+                tooLarge: false,
+                missing: true,
+              });
+            } else if (currentTooLarge) {
+              results.set(spec, {
+                bytes: Buffer.alloc(0),
+                binary: false,
+                tooLarge: true,
+                missing: false,
+              });
+            } else {
+              const bytes =
+                bodyChunks.length === 0
+                  ? Buffer.alloc(0)
+                  : bodyChunks.length === 1
+                    ? bodyChunks[0]
+                    : Buffer.concat(bodyChunks);
+              results.set(spec, {
+                bytes,
+                binary: bytes.includes(0),
+                tooLarge: false,
+                missing: false,
+              });
+            }
+            bodyChunks = [];
+            mode = "header";
+          }
+        }
+      });
+
+      child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
+      child.stdin.on("error", () => {});
+      child.on("error", (error) => fail(error));
+      child.on("close", (code) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (
+          code !== 0 ||
+          specIndex !== batchSpecs.length ||
+          mode !== "header" ||
+          headerBuf.length !== 0
+        ) {
+          const stderr = Buffer.concat(stderrChunks).toString("utf8").trim();
+          rejectPromise(
+            new Error(stderr || `git cat-file --batch exited ${code}`),
+          );
+          return;
+        }
+        resolvePromise();
+      });
+
+      child.stdin.end(`${batchSpecs.join("\n")}\n`, "utf8");
+    });
+  }
+
+  if (fallbackSpecs.length > 0) {
+    const fallbackBlobs = await mapWithConcurrency(
+      fallbackSpecs,
+      HOST_CONCURRENCY,
+      (spec) => gitShowBlob(root, spec, maxFileBytes),
+    );
+    for (let i = 0; i < fallbackSpecs.length; i++) {
+      results.set(fallbackSpecs[i], fallbackBlobs[i]);
+    }
+  }
+
+  return results;
+}
+
+/**
+ * Slices batch diff items so the serialized JSON payload stays within
+ * `maxResponseBytes`. Always includes at least one item to guarantee progress.
+ */
+export function sliceBatchDiffItems(
+  items: readonly GitFileDiffBatchItem[],
+  maxResponseBytes = MAX_BATCH_DIFF_RESPONSE_BYTES,
+): GitFileDiffsBatchResult {
+  if (items.length === 0) {
+    return { items: [], nextOffset: null };
+  }
+  const budget = Math.max(1, maxResponseBytes);
+  const sliced: GitFileDiffBatchItem[] = [];
+  let bytes = 64; // JSON envelope overhead
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const itemBytes = Buffer.byteLength(JSON.stringify(item), "utf8") + 1;
+    if (sliced.length > 0 && bytes + itemBytes > budget) {
+      return { items: sliced, nextOffset: i };
+    }
+    sliced.push(item);
+    bytes += itemBytes;
+  }
+  return { items: sliced, nextOffset: null };
+}
+
+export async function hostFileDiffsBatch(
+  root: string,
+  files: unknown,
+  options?: { maxResponseBytes?: number },
+): Promise<GitFileDiffsBatchResult> {
+  if (!Array.isArray(files)) throw new Error("Invalid file list");
+  if (files.length > MAX_DIFF_BATCH_FILES)
+    throw new Error(
+      `Too many files in one request (at most ${MAX_DIFF_BATCH_FILES})`,
+    );
+  if (files.length === 0) return { items: [], nextOffset: null };
+
+  type Prepared =
+    | { ok: false; error: string }
+    | {
+        ok: true;
+        relativePath: string;
+        staged: boolean | undefined;
+        untrackedHint: boolean;
+      };
+
+  const prepared: Prepared[] = [];
+  const validPaths: string[] = [];
+  const seenPaths = new Set<string>();
+
+  for (const item of files) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      prepared.push({ ok: false, error: "Invalid file entry" });
+      continue;
+    }
+    const record = item as Record<string, unknown>;
+    try {
+      const fullPath = workspacePath(root, record.relative);
+      const relativePath = relative(root, fullPath).split(sep).join("/");
+      prepared.push({
+        ok: true,
+        relativePath,
+        staged: typeof record.staged === "boolean" ? record.staged : undefined,
+        untrackedHint: record.untracked === true,
+      });
+      if (!seenPaths.has(relativePath)) {
+        seenPaths.add(relativePath);
+        validPaths.push(relativePath);
+      }
+    } catch (error) {
+      prepared.push({
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  const statusMap = new Map<string, GitStatusEntry>();
+  if (validPaths.length > 0) {
+    for (const chunk of chunkGitPaths(validPaths)) {
+      const statusText = await git(root, [
+        "--literal-pathspecs",
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+        "--",
+        ...chunk,
+      ]).catch((error) => {
+        if (String(error).includes("not a git repository")) return "";
+        throw error;
+      });
+      for (const entry of parsePorcelainStatus(statusText)) {
+        statusMap.set(entry.relative, entry);
+      }
+    }
+  }
+
+  type ResolvedEntry =
+    | { ok: false; error: string }
+    | {
+        ok: true;
+        relativePath: string;
+        status: string;
+        useStaged: boolean;
+        originalSpec: string | null;
+        currentSpec: string | null;
+      };
+
+  const resolved: ResolvedEntry[] = [];
+  const specs: string[] = [];
+  const diskIndices: number[] = [];
+
+  for (let i = 0; i < prepared.length; i++) {
+    const entry = prepared[i];
+    if (!entry.ok) {
+      resolved.push(entry);
+      continue;
+    }
+    const file = statusMap.get(entry.relativePath);
+    if (!file) {
+      resolved.push({ ok: false, error: "File has no uncommitted changes" });
+      continue;
+    }
+    const useStaged = entry.staged ?? !file.unstaged;
+    const originalSpec = useStaged
+      ? `HEAD:${entry.relativePath}`
+      : file.status === "untracked" || entry.untrackedHint
+        ? null
+        : `:${entry.relativePath}`;
+    const currentSpec = useStaged ? `:${entry.relativePath}` : null;
+    if (originalSpec) specs.push(originalSpec);
+    if (currentSpec) specs.push(currentSpec);
+    if (!useStaged) diskIndices.push(i);
+    resolved.push({
+      ok: true,
+      relativePath: entry.relativePath,
+      status: file.status,
+      useStaged,
+      originalSpec,
+      currentSpec,
+    });
+  }
+
+  type DiskRead =
+    | { ok: true; text: string; binary: boolean; tooLarge: boolean }
+    | { ok: false; error: string };
+
+  const [blobs, diskResults] = await Promise.all([
+    gitCatFileBatch(root, specs, MAX_FILE),
+    mapWithConcurrency(
+      diskIndices,
+      HOST_CONCURRENCY,
+      async (idx): Promise<DiskRead> => {
+        const item = resolved[idx];
+        if (!item.ok) return { ok: false, error: item.error };
+        try {
+          const text = await readHostFile(root, item.relativePath);
+          return { ok: true, text, binary: false, tooLarge: false };
+        } catch (error) {
+          if (item.status === "deleted") {
+            return { ok: true, text: "", binary: false, tooLarge: false };
+          }
+          if (String(error).includes("too large")) {
+            return { ok: true, text: "", binary: false, tooLarge: true };
+          }
+          if (String(error).includes("Binary file")) {
+            return { ok: true, text: "", binary: true, tooLarge: false };
+          }
+          return {
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      },
+    ),
+  ]);
+
+  const diskByIndex = new Map<number, DiskRead>();
+  for (let i = 0; i < diskIndices.length; i++) {
+    diskByIndex.set(diskIndices[i], diskResults[i]);
+  }
+
+  const items: GitFileDiffBatchItem[] = [];
+  for (let i = 0; i < resolved.length; i++) {
+    const entry = resolved[i];
+    if (!entry.ok) {
+      items.push(entry);
+      continue;
+    }
+    const origBlob = entry.originalSpec
+      ? blobs.get(entry.originalSpec)
+      : undefined;
+    const origBinary = origBlob?.binary ?? false;
+    const origTooLarge = origBlob?.tooLarge ?? false;
+    const origText =
+      origBlob && !origBlob.missing && !origBinary && !origTooLarge
+        ? origBlob.bytes.toString("utf8")
+        : "";
+
+    let currBinary = false;
+    let currTooLarge = false;
+    let currText = "";
+    if (entry.useStaged) {
+      const currBlob = entry.currentSpec
+        ? blobs.get(entry.currentSpec)
+        : undefined;
+      currBinary = currBlob?.binary ?? false;
+      currTooLarge = currBlob?.tooLarge ?? false;
+      currText =
+        currBlob && !currBlob.missing && !currBinary && !currTooLarge
+          ? currBlob.bytes.toString("utf8")
+          : "";
+    } else {
+      const disk = diskByIndex.get(i);
+      if (!disk || !disk.ok) {
+        items.push({ ok: false, error: disk?.error ?? "Could not read file" });
+        continue;
+      }
+      currBinary = disk.binary;
+      currTooLarge = disk.tooLarge;
+      currText = disk.text;
+    }
+
+    const binary = origBinary || currBinary;
+    const tooLarge = origTooLarge || currTooLarge;
+    items.push({
+      ok: true,
+      diff: {
+        path: entry.relativePath,
+        relative: entry.relativePath,
+        status: entry.status,
+        original: binary || tooLarge ? "" : origText,
+        current: binary || tooLarge ? "" : currText,
+        binary,
+        tooLarge,
+      },
+    });
+  }
+
+  return sliceBatchDiffItems(items, options?.maxResponseBytes);
+}
+
 export async function hostFileDiff(
   root: string,
   input: unknown,
@@ -1288,6 +2064,7 @@ export async function hostGitAction(
         hash,
         path,
       ]);
+      invalidateHostFilePaths(root);
       return;
     }
     case "stage":
@@ -1304,13 +2081,16 @@ export async function hostGitAction(
           : ["--literal-pathspecs", "restore", "--staged"],
         paths,
       );
+      invalidateHostFilePaths(root);
       return;
     }
     case "stageAll":
       await git(root, ["add", "-A", "--", "."]);
+      invalidateHostFilePaths(root);
       return;
     case "unstageAll":
       await git(root, ["reset", "-q", "--", "."]);
+      invalidateHostFilePaths(root);
       return;
     case "discard": {
       const path = relative(root, workspacePath(root, input))
@@ -1320,6 +2100,7 @@ export async function hostGitAction(
       if (!file || !file.unstaged)
         throw new Error("File has no changes to discard");
       await discard(file);
+      invalidateHostFilePaths(root);
       return;
     }
     case "discardAll": {
@@ -1357,6 +2138,7 @@ export async function hostGitAction(
             )
           : Promise.resolve(),
       ]);
+      invalidateHostFilePaths(root);
       return;
     }
     case "commit": {
@@ -1367,6 +2149,7 @@ export async function hostGitAction(
       )
         throw new Error("Enter a commit message");
       await git(root, ["commit", "-m", message], 1024 * 1024, SLOW_GIT_MS);
+      invalidateHostFilePaths(root);
       return;
     }
     case "push":
@@ -1375,6 +2158,7 @@ export async function hostGitAction(
     case "sync":
       if (await hostGitUpstream(root)) {
         await git(root, ["pull", "--no-edit", "--ff"], undefined, SLOW_GIT_MS);
+        invalidateHostFilePaths(root);
         await git(root, ["push"], undefined, SLOW_GIT_MS);
       } else
         await git(
