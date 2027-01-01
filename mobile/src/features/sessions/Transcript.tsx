@@ -32,6 +32,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import type { Turn } from "@/features/workspace/types";
+import { isReply, replyInViewport, type ProjectRead } from "@/features/workspace/replyVisibility";
 import {
   CollapseMotionContext,
   type CollapseMotion,
@@ -82,6 +83,7 @@ export function Transcript({
   turns: allTurns,
   agent,
   onTailVisible,
+  read,
   hasOlder = false,
   loadOlder,
   pushed = false,
@@ -95,6 +97,7 @@ export function Transcript({
   agent?: TranscriptAgent;
   /** Report the displayed tail only after the list has been positioned. */
   onTailVisible?: (turns: Turn[]) => void;
+  read?: ProjectRead;
   /** A disk preview can reserve the paging row before it is safe to page. */
   hasOlder?: boolean | "cached";
   loadOlder?: () => Promise<void>;
@@ -402,6 +405,9 @@ export function Transcript({
 
   // A Mono's chat follows its reply down while the reader is at the end.
   const [tailVisible, setTailVisible] = useState(false);
+  const viewport = useRef<View>(null);
+  const reply = useRef<View>(null);
+  const target = useMemo(() => read ? { id: read.id, ref: reply } : undefined, [read]);
   const offset = useRef(0);
   const reportedHeight = useRef(0);
   const reportPosition = (end: number, height: number, scrollInset?: number) => {
@@ -410,8 +416,26 @@ export function Transcript({
     // Keep the prompt in place and offer the same jump as a manual scroll.
     if (scrollInset !== undefined || (Platform.OS === "android" && settled && focused && !pendingScroll.current))
       showJump(!followRequested.current && height + (scrollInset ?? contentInsetBottom.current) - end > JUMP_DISTANCE);
-    if (onTailVisible) setTailVisible(height > 0 && end >= height - 48);
+    if (onTailVisible || Platform.OS === "android") setTailVisible(height > 0 && end >= height - 48);
   };
+  useEffect(() => {
+    if (!read || !focused || !settled || errorPresented || !tailVisible || !turns.length) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const row = reply.current;
+      const screen = viewport.current;
+      if (!row || !screen || pendingScroll.current) return;
+      screen.measureInWindow((_, y, width, height) => {
+        if (cancelled || width <= 0 || height <= 0 || reply.current !== row) return;
+        row.measureInWindow((_, rowY, rowWidth, rowHeight) => {
+          if (!cancelled && rowWidth > 0 && reply.current === row && viewport.current === screen &&
+            !pendingScroll.current && offset.current + viewportHeight.current >= reportedHeight.current - 48 &&
+            replyInViewport({ y, height }, { y: rowY, height: rowHeight }, top, bottom)) read.confirm();
+        });
+      });
+    }, 300);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [read, focused, settled, errorPresented, tailVisible, turns, top, bottom]);
   useEffect(() => {
     if (!onTailVisible || !tailVisible || !focused || !settled || !turns.length) return;
     // Give native layout and momentum events time to catch up to a new
@@ -451,7 +475,7 @@ export function Transcript({
           onDismiss={() => setErrorPresented(false)}
         />
       ) : null}
-      <Animated.View style={[styles.fill, revealStyle]}>
+      <Animated.View ref={viewport} style={[styles.fill, revealStyle]}>
         <FlatList
           ref={list}
           data={turns}
@@ -522,7 +546,8 @@ export function Transcript({
             >
               {/* A prepended page is history, even when it mounts after open. */}
               <TranscriptOpened value={opened && (Platform.OS !== "android" || index === turns.length - 1)}>
-                <TranscriptTurn turn={item} agent={agent} onError={showError} />
+                <TranscriptTurn turn={item} agent={agent} onError={showError}
+                  readTarget={target && item.items.some(entry => isReply(entry, target.id)) ? target : undefined} />
               </TranscriptOpened>
             </HeldRow>
           )}

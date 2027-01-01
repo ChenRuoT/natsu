@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { AppState, Platform } from "react-native";
@@ -80,6 +81,8 @@ type ConnectionActions = {
   pair: (text: string) => Promise<void>;
   refresh: () => Promise<void>;
   confirmMono: (pairing: Pairing, monoId: string) => Promise<boolean>;
+  currentPairing: (fingerprint: string) => Pairing | undefined;
+  freshCatalog: (pairing: Pairing) => Promise<Catalog | undefined>;
   isCurrent: (pairing: Pairing) => boolean;
   select: (selection: MobileSelection) => Promise<void>;
   /** Forgets the active computer and switches to another paired one, if any. */
@@ -99,6 +102,19 @@ const ConnectionActionsContext = createContext<ConnectionActions | null>(null);
 const ConnectionStateContext = createContext<ConnectionState | null>(null);
 const CatalogCapabilitiesContext = createContext<CatalogCapabilities | null>(null);
 const CatalogContext = createContext<Catalog | null>(null);
+
+// Only the open status panel needs a new timestamp for an unchanged poll.
+// A cached snapshot says nothing about a new connection's last success.
+const synchronized = new WeakMap<Pairing, number>();
+const syncListeners = new Set<() => void>();
+function subscribeSync(listener: () => void) {
+  syncListeners.add(listener);
+  return () => { syncListeners.delete(listener); };
+}
+export function useCatalogSyncTime() {
+  const { pairing } = useConnectionState();
+  return useSyncExternalStore(subscribeSync, () => pairing ? synchronized.get(pairing) : undefined);
+}
 export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [restoring, setRestoring] = useState(true);
   const [pairing, setPairing] = useState<Pairing | null>(null);
@@ -126,6 +142,11 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   // take many seconds to time out while the new one is already available.
   const refreshing = useRef<{ pairing: Pairing; result: Promise<Catalog | undefined> } | null>(null);
   const isCurrent = useCallback((target: Pairing) => active.current === target, []);
+  const currentPairing = useCallback((fingerprint: string) => {
+    const value = active.current;
+    return value?.desktop.fingerprint === fingerprint &&
+      saved.current.some((entry) => entry.fingerprint === fingerprint) ? value : undefined;
+  }, []);
   const writes = useRef(new Map<string, Promise<void>>());
   const retryCatalogSave = useRef(false);
   const lastCatalog = useRef<string | null>(null);
@@ -284,6 +305,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
         });
         writes.current.set(fingerprint, write);
       }
+      synchronized.set(value, Date.now());
+      syncListeners.forEach((notify) => notify());
       setConnected(true);
       setError(null);
       return next;
@@ -305,13 +328,17 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     const value = active.current;
     if (value && refreshing.current?.pairing !== value) await pollCatalog(value);
   }, [pollCatalog]);
-  // A poll started before creation can neither confirm nor disprove it.
-  const confirmMono = useCallback(async (target: Pairing, monoId: string) => {
+  // A poll started before creation or a notification tap cannot confirm it.
+  const freshCatalog = useCallback(async (target: Pairing) => {
     if (refreshing.current?.pairing === target) await refreshing.current.result;
-    if (active.current !== target) return false;
+    if (active.current !== target) return;
     const next = await pollCatalog(target);
-    return active.current === target && !!next?.monos.some((mono) => mono.id === monoId);
+    if (active.current === target) return next;
   }, [pollCatalog]);
+  const confirmMono = useCallback(async (target: Pairing, monoId: string) => {
+    const next = await freshCatalog(target);
+    return active.current === target && !!next?.monos.some((mono) => mono.id === monoId);
+  }, [freshCatalog]);
   useEffect(() => {
     if (!pairing) return;
     let disposed = false;
@@ -439,6 +466,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       pair,
       refresh,
       confirmMono,
+      currentPairing,
+      freshCatalog,
       isCurrent,
       select,
       disconnect,
@@ -447,7 +476,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       setAdding,
       command,
     }),
-    [pair, refresh, confirmMono, isCurrent, select, disconnect, switchTo, forget, setAdding, command],
+    [pair, refresh, confirmMono, currentPairing, freshCatalog, isCurrent, select, disconnect, switchTo, forget, setAdding, command],
   );
   const state = useMemo<ConnectionState>(
     () => ({

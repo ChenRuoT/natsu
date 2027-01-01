@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ConnectionProvider,
   useCatalog,
+  useCatalogSyncTime,
   useConnection,
   useConnectionActions,
   useConnectionState,
@@ -129,6 +130,11 @@ describe("ConnectionProvider polling address updates", () => {
   let root: ReturnType<typeof createRoot>;
   let connection!: ReturnType<typeof useConnection>;
   let consumerRenders = 0;
+  let synced: number | undefined;
+  function Status() {
+    synced = useCatalogSyncTime();
+    return null;
+  }
 
   function Consumer() {
     connection = useConnection();
@@ -148,6 +154,7 @@ describe("ConnectionProvider polling address updates", () => {
       root.render(
         <ConnectionProvider>
           <Consumer />
+          <Status />
         </ConnectionProvider>,
       );
       await Promise.resolve();
@@ -386,6 +393,8 @@ describe("ConnectionProvider polling address updates", () => {
 
     mocks.setItem.mockClear();
     const rendersBeforeIdlePolls = consumerRenders;
+    const start = synced!;
+    expect(start).toBe(Date.now());
     const pairingBefore = connection.pairing;
     const pairingsBefore = connection.pairings;
 
@@ -399,6 +408,7 @@ describe("ConnectionProvider polling address updates", () => {
     expect(mocks.request).toHaveBeenCalledTimes(4);
     expect(mocks.setItem).toHaveBeenCalledTimes(0);
     expect(consumerRenders - rendersBeforeIdlePolls).toBe(0);
+    expect(synced).toBe(start + 15_000);
     expect(connection.pairing).toBe(pairingBefore);
     expect(connection.pairings).toBe(pairingsBefore);
   });

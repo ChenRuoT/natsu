@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ChangesRoute from "@/app/changes";
+import { useProjectWorktrees } from "@/features/connection/useProjectWorktrees";
 import {
   resetProjectChangesStore,
   useProjectChanges,
@@ -19,6 +20,7 @@ type AppStateListener = (state: string) => void;
 
 const mocks = vi.hoisted(() => ({
   command: vi.fn(),
+  connected: true,
   pairingFingerprint: "desktop-a",
   focused: true,
   appState: "active",
@@ -48,6 +50,7 @@ vi.mock("expo-sqlite/kv-store", () => ({
 vi.mock("@/features/connection/ConnectionProvider", () => {
   const value = () => ({
     command: mocks.command,
+    connected: mocks.connected,
     pairing: mocks.pairingFingerprint
       ? { desktop: { fingerprint: mocks.pairingFingerprint } }
       : null,
@@ -215,10 +218,12 @@ function emitAppState(next: string) {
 
 describe("focus-aware shared polling store", () => {
   beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.useFakeTimers();
     resetProjectChangesStore();
     resetProjectGitStore();
     mocks.command.mockReset();
+    mocks.connected = true;
     mocks.push.mockReset();
     mocks.back.mockReset();
     mocks.pairingFingerprint = "desktop-a";
@@ -236,6 +241,115 @@ describe("focus-aware shared polling store", () => {
     resetProjectChangesStore();
     resetProjectGitStore();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("distinguishes no measurement, a pending read, a clean tree, plain folders and failures", async () => {
+    const root = createRoot(document.createElement("div"));
+    let observed!: ReturnType<typeof useProjectChanges>;
+    function Probe({ enabled }: { enabled: boolean }) {
+      observed = useProjectChanges("proj-1", enabled);
+      return null;
+    }
+    let resolve!: (value: Changes) => void;
+    mocks.command.mockReturnValueOnce(new Promise<Changes>((done) => { resolve = done; }));
+    await act(async () => root.render(<Probe enabled={false} />));
+    expect(observed.status).toBe("unmeasured");
+    await act(async () => root.render(<Probe enabled />));
+    expect(observed.status).toBe("loading");
+    await act(async () => resolve(makeChanges("a")));
+    expect(observed.status).toBe("changed");
+    await act(async () => emitAppState("background"));
+    expect(observed.status).toBe("stale");
+    mocks.command.mockRejectedValueOnce(new Error("git failed"));
+    await act(async () => emitAppState("active"));
+    expect(observed.status).toBe("stale");
+    expect(observed.error).toBe("git failed");
+    const unchanged = { branch: "", files: [], revision: "same" };
+    for (const [repository, status] of [[undefined, "unmeasured"], [false, "plain"], [true, "clean"]] as const) {
+      mocks.command.mockResolvedValueOnce({ ...unchanged, repository });
+      await act(async () => observed.reload());
+      expect(observed.status).toBe(status);
+    }
+    mocks.pairingFingerprint = "desktop-b";
+    mocks.command.mockRejectedValueOnce(new Error("not accessible"));
+    await act(async () => root.render(<Probe enabled />));
+    expect(observed.status).toBe("failed");
+    expect(observed.result).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it("keeps a previously clean result stale across reconnect until a valid new measurement", async () => {
+    const root = createRoot(document.createElement("div"));
+    let observed!: ReturnType<typeof useProjectChanges>;
+    function Probe() {
+      observed = useProjectChanges("proj-1", true);
+      return null;
+    }
+    mocks.command.mockResolvedValueOnce({ branch: "main", files: [] })
+      .mockResolvedValueOnce({ branch: "main" }).mockResolvedValueOnce(makeChanges("reconnected"));
+    await act(async () => root.render(<Probe />));
+    expect(observed.status).toBe("clean");
+    mocks.connected = false;
+    await act(async () => root.render(<Probe />));
+    expect(observed.status).toBe("stale");
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(mocks.command).toHaveBeenCalledTimes(1);
+    mocks.connected = true;
+    await act(async () => root.render(<Probe />));
+    expect(observed.status).toBe("stale");
+    expect(observed.error).toBeTruthy();
+    await act(async () => observed.reload());
+    expect(observed.status).toBe("changed");
+    expect(mocks.command).toHaveBeenCalledTimes(3);
+    await act(async () => root.unmount());
+  });
+
+  it("discards a pre-background response and rechecks before claiming a checkout is clean", async () => {
+    const root = createRoot(document.createElement("div"));
+    let observed!: ReturnType<typeof useProjectChanges>;
+    function Probe() {
+      observed = useProjectChanges("proj-1", true);
+      return null;
+    }
+    let resolve!: (value: Changes) => void;
+    mocks.command.mockReturnValueOnce(new Promise<Changes>((done) => { resolve = done; }))
+      .mockResolvedValueOnce(makeChanges("latest"));
+    await act(async () => root.render(<Probe />));
+    await act(async () => emitAppState("background"));
+    await act(async () => emitAppState("active"));
+    expect(mocks.command).toHaveBeenCalledTimes(1);
+    await act(async () => resolve({ branch: "main", files: [] }));
+    expect(mocks.command).toHaveBeenCalledTimes(2);
+    expect(observed.status).toBe("changed");
+    expect(observed.result?.revision).toBe("latest");
+    await act(async () => root.unmount());
+  });
+
+  it("scopes a cached worktree path to the paired computer and ignores late list replies", async () => {
+    const root = createRoot(document.createElement("div"));
+    let observed!: ReturnType<typeof useProjectWorktrees>;
+    function Probe() {
+      observed = useProjectWorktrees("proj-1");
+      return null;
+    }
+    const old = [{ name: "same", path: "/a" }];
+    let resolve!: (value: unknown) => void;
+    mocks.command.mockResolvedValueOnce({ worktrees: old })
+      .mockReturnValueOnce(new Promise((done) => { resolve = done; }))
+      .mockResolvedValueOnce({ worktrees: [] });
+    await act(async () => root.render(<Probe />));
+    expect(observed.worktrees).toEqual(old);
+    mocks.pairingFingerprint = "desktop-b";
+    await act(async () => root.render(<Probe />));
+    expect(observed.worktrees).toEqual([]);
+    expect(observed.current).toBeUndefined();
+    mocks.pairingFingerprint = "desktop-c";
+    await act(async () => root.render(<Probe />));
+    await act(async () => resolve({ worktrees: old }));
+    expect(observed.worktrees).toEqual([]);
+    expect(observed.current).toBe(true);
+    await act(async () => root.unmount());
   });
 
   it("deduplicates project.changes polling across multiple mounted hooks for the same (projectId, worktreePath) and fans out updates", async () => {

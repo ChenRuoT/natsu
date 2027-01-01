@@ -33,6 +33,8 @@ export type Project = {
   additions: number;
   deletions: number;
   busy?: boolean;
+  /** All visible project sessions with an unread reply. Absent on legacy peers. */
+  unreadSessions?: number;
   defaultHarness?: Harness;
   defaultModel?: string;
   /** The default model as the desktop names it. */
@@ -150,6 +152,8 @@ export type SessionSummary = {
   runtimeMode?: RuntimeMode;
   updatedAt: number;
   revision?: number;
+  /** The owning computer confirms a read of this exact settled reply. */
+  unreadReplyId?: string | null;
   busy?: boolean;
   /** What it waits on the user for; absent from an older desktop. */
   waiting?: "approval" | "question";
@@ -232,7 +236,7 @@ export type TurnItem =
       attachments?: number;
       compact?: boolean;
     }
-  | { type: "text"; id: string; text: string; streaming?: boolean }
+  | { type: "text"; id: string; text: string; streaming?: boolean; replyId?: string }
   | {
       type: "header";
       id: string;

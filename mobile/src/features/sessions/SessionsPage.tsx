@@ -217,6 +217,7 @@ function sameRow(a: SessionSummary, b: SessionSummary) {
       a.title === b.title &&
       a.busy === b.busy &&
       a.waiting === b.waiting &&
+      a.unreadReplyId === b.unreadReplyId &&
       a.revision === b.revision &&
       a.updatedAt === b.updatedAt &&
       a.branch === b.branch &&

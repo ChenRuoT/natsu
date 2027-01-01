@@ -1,10 +1,14 @@
 import { router, useLocalSearchParams, useNavigationContainerRef } from "expo-router";
 import { Fragment, useState } from "react";
-import { Alert, Linking, StyleSheet, Switch, Text, View } from "react-native";
+import { Alert, Linking, Platform, StyleSheet, Switch, Text, View } from "react-native";
 
 import { useT } from "@/i18n/i18n";
 import { richText } from "@/i18n/rich";
-import { useConnectionActions, useConnectionState } from "@/features/connection/ConnectionProvider";
+import {
+  useCatalogSyncTime,
+  useConnectionActions,
+  useConnectionState,
+} from "@/features/connection/ConnectionProvider";
 import { MONOS_ENABLED } from "@/features/connection/selection";
 import { useNotificationsBlocked } from "@/features/notifications/SessionNotifications";
 import { useAppearancePreference } from "@/features/settings/appearance";
@@ -33,6 +37,23 @@ const CATEGORY_ICONS: Record<NotificationCategory, IconName> = {
   agentFinished: "check",
   monoMessages: "chat",
 };
+
+function AndroidNotificationStatus() {
+  const { connected } = useConnectionState();
+  const synced = useCatalogSyncTime();
+  const t = useT();
+  const styles = useStyles();
+  const colors = useColors();
+  return (
+    <Text style={[styles.note, { color: colors.content }]}>
+      {connected ? t("app.settingsIndex.online") : t("app.settingsIndex.offline")}
+      {" · "}
+      {synced === undefined ? t("app.settingsIndex.notSynced")
+        : t("app.settingsIndex.lastSync", { time: new Date(synced).toLocaleString() })}
+      {"\n"}{t("app.settingsIndex.androidAlerts")}
+    </Text>
+  );
+}
 
 export default function SettingsScreen() {
   const colors = useColors();
@@ -170,8 +191,9 @@ export default function SettingsScreen() {
           </Fragment>
         ))}
       </View>
+      {Platform.OS === "android" ? <AndroidNotificationStatus /> : null}
       {blocked ? (
-        <Text style={styles.note} onPress={() => void Linking.openSettings()}>
+        <Text accessibilityRole="link" style={[styles.note, { color: colors.content }]} onPress={() => void Linking.openSettings()}>
           {richText(t("app.settingsIndex.blockedNote"), {
             link: (chunk) => <Text style={{ color: colors.accent }}>{chunk}</Text>,
           })}

@@ -3,6 +3,8 @@ import { AppState, type NativeEventSubscription } from "react-native";
 export type PollingSnapshot<T> = {
   readonly data: T | null;
   readonly error: string | null;
+  /** Obtained during this uninterrupted foreground subscription. */
+  readonly current: boolean;
 };
 
 type Fetcher<T> = () => Promise<T>;
@@ -17,11 +19,13 @@ type Entry<T> = {
   inFlight: Promise<void> | null;
   pendingReload: boolean;
   pendingReloadFetcher: Fetcher<T> | null;
+  generation: number;
 };
 
 const EMPTY_SNAPSHOT: PollingSnapshot<never> = Object.freeze({
   data: null,
   error: null,
+  current: false,
 });
 
 export type SharedPollingStore<T> = {
@@ -62,6 +66,7 @@ export function createSharedPollingStore<T>({
         inFlight: null,
         pendingReload: false,
         pendingReloadFetcher: null,
+        generation: 0,
       };
       entries.set(key, entry);
     }
@@ -81,15 +86,20 @@ export function createSharedPollingStore<T>({
     }
   };
 
-  const updateSnapshot = (entry: Entry<T>, data: T | null, error: string | null) => {
-    if (entry.data === data && entry.error === error) return;
+  const updateSnapshot = (entry: Entry<T>, data: T | null, error: string | null, current = false) => {
+    if (entry.data === data && entry.error === error && entry.snapshot.current === current) return;
     entry.data = data;
     entry.error = error;
     entry.snapshot =
       data === null && error === null
         ? (EMPTY_SNAPSHOT as PollingSnapshot<T>)
-        : Object.freeze({ data, error });
+        : Object.freeze({ data, error, current });
     notify(entry);
+  };
+
+  const suspend = (entry: Entry<T>) => {
+    entry.generation += 1;
+    updateSnapshot(entry, entry.data, entry.error);
   };
 
   const firstActiveFetcher = (entry: Entry<T>): Fetcher<T> | undefined => {
@@ -111,20 +121,22 @@ export function createSharedPollingStore<T>({
 
   const runFetch = (entry: Entry<T>, fetcher: Fetcher<T>) => {
     clearTimer(entry);
+    const generation = entry.generation;
     const task = (async () => {
       try {
         const value = await fetcher();
+        if (generation !== entry.generation) return;
         const same = entry.data !== null && !!isEqual && isEqual(entry.data, value);
         const nextData = same ? entry.data : value;
-        updateSnapshot(entry, nextData, null);
+        updateSnapshot(entry, nextData, null, entry.activeDrivers.size > 0);
       } catch (reason) {
-        if (entry.listeners.size > 0 || entry.activeDrivers.size > 0) {
+        if (generation === entry.generation && (entry.listeners.size > 0 || entry.activeDrivers.size > 0)) {
           const message = reason instanceof Error ? reason.message : String(reason);
           updateSnapshot(entry, entry.data, message);
         }
       } finally {
         entry.inFlight = null;
-        if (entry.pendingReload) {
+        if (entry.pendingReload || generation !== entry.generation) {
           const nextFetcher = entry.pendingReloadFetcher ?? firstActiveFetcher(entry);
           entry.pendingReload = false;
           entry.pendingReloadFetcher = null;
@@ -153,12 +165,12 @@ export function createSharedPollingStore<T>({
   const ensureAppStateListener = () => {
     if (appStateSub || typeof AppState.addEventListener !== "function") return;
     appStateSub = AppState.addEventListener("change", (nextState) => {
-      if (nextState !== "active") return;
       for (const entry of entries.values()) {
         const fetcher = firstActiveFetcher(entry);
         if (fetcher) {
           clearTimer(entry);
-          triggerPoll(entry, fetcher);
+          if (nextState === "active") triggerPoll(entry, fetcher);
+          else suspend(entry);
         }
       }
     });
@@ -181,7 +193,7 @@ export function createSharedPollingStore<T>({
           entry.snapshot =
             entry.data === null
               ? (EMPTY_SNAPSHOT as PollingSnapshot<T>)
-              : Object.freeze({ data: entry.data, error: null });
+              : Object.freeze({ data: entry.data, error: null, current: false });
         }
       };
     },
@@ -207,6 +219,7 @@ export function createSharedPollingStore<T>({
         totalActiveDrivers = Math.max(0, totalActiveDrivers - 1);
         if (entry.activeDrivers.size === 0) {
           clearTimer(entry);
+          suspend(entry);
           entry.pendingReload = false;
           entry.pendingReloadFetcher = null;
         }

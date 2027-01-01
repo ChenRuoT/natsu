@@ -1,6 +1,6 @@
 import { Redirect, router, Stack, useIsFocused, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { StyleSheet } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { ChangesView } from "@/features/changes/ChangesView";
@@ -11,6 +11,7 @@ import {
   HeaderButton,
 } from "@/features/files/codeScreen";
 import { SheetLayout } from "@/features/sessions/SessionScreen";
+import { checkoutSummary } from "@/features/workspace/checkoutSummary";
 import type { ChangedFile, Project } from "@/features/workspace/types";
 import { projectForRoute } from "@/features/workspace/routing";
 import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
@@ -53,6 +54,9 @@ function ProjectChanges({
   const headerHeight = useHeaderHeight();
   const colors = useColors();
   const t = useT();
+  const summary = checkoutSummary(t, changes.status, changes.result?.files.length ?? 0, !worktreePath);
+  const available = changes.status === "changed" || changes.status === "clean";
+  const unavailable = Platform.OS === "android" && focused && !available && changes.status !== "loading";
   return (
     // A modal is its own native view hierarchy, so its gestures need their own root.
     <GestureHandlerRootView style={styles.root}>
@@ -60,7 +64,7 @@ function ProjectChanges({
         options={{
           headerTitle: () => (
             <CodeHeaderTitle name={t("app.changes.title")}>
-              {changes.result?.branch || project.branch || project.name}
+              {(available && changes.result?.branch) || (!worktreePath && project.branch) || project.name}
             </CodeHeaderTitle>
           ),
           headerLeft: () => (
@@ -69,8 +73,17 @@ function ProjectChanges({
         }}
       />
       <SheetLayout top={headerHeight}>
-        <ChangesView
+        {unavailable ? (
+          <View style={{ padding: 20, paddingTop: headerHeight + 20, gap: 12 }}>
+            <Text style={{ color: colors.content }}>{summary}</Text>
+            {changes.error ? <Text selectable style={{ color: colors.content }}>{changes.error}</Text> : null}
+            <Pressable accessibilityRole="button" onPress={changes.reload} style={{ minHeight: 48, justifyContent: "center" }}>
+              <Text style={{ color: colors.content }}>{t("workspace.workspaceMenuAndroid.retry")}</Text>
+            </Pressable>
+          </View>
+        ) : <ChangesView
           projectId={project.id}
+          scope={Platform.OS === "android" ? t("workspace.workspaceMenuAndroid.scope") : undefined}
           worktreePath={worktreePath}
           active={focused}
           files={changes.result?.files ?? EMPTY_FILES}
@@ -78,7 +91,7 @@ function ProjectChanges({
           error={changes.error}
           onChanged={changes.reload}
           harness={harness}
-        />
+        />}
       </SheetLayout>
       <HeaderBlur color={colors.background} />
     </GestureHandlerRootView>

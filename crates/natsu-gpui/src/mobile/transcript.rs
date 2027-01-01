@@ -662,9 +662,11 @@ fn agent_turn(source: &Source, turn: &Turn, live: bool) -> Value {
 
     let tail = run.end == rows.len();
     let activity = phases::collect(&rows[..run.end], run.key, live && tail);
-    let answer = (run.key..run.end)
-        .rev()
-        .find(|&i| rows[i].role == "assistant" && rows[i].first);
+    let answer = (run.key..run.end).rev().find(|&i| {
+        rows[i].role == "assistant"
+            && rows[i].first
+            && (live || readable(&rows[i..message_end(rows, i)]))
+    });
     let ready =
         answer.is_some_and(|answer| !live || readable(&rows[answer..message_end(rows, answer)]));
     let fold =
@@ -745,6 +747,12 @@ fn agent_turn(source: &Source, turn: &Turn, live: bool) -> Value {
                 );
                 if live && end == rows.len() {
                     item.insert("streaming".into(), true.into());
+                }
+                if !live
+                    && answer == Some(at)
+                    && let Some(id) = info(source, run).and_then(|i| i.reply_id.as_ref())
+                {
+                    item.insert("replyId".into(), json!(id));
                 }
                 items.push(Value::Object(item));
             }
@@ -1077,6 +1085,34 @@ mod tests {
     fn all(source: &Source) -> Vec<Value> {
         build(source, 0..usize::MAX)
     }
+    #[test]
+    fn reply_receipts_follow_only_the_last_rendered_answer_of_a_settled_turn() {
+        let rows = vec![
+            row("user", "ask"),
+            row("assistant", "work"),
+            row("assistant", "answer"),
+        ];
+        let turns = HashMap::from([(
+            1,
+            TurnInfo {
+                reply_id: Some("r".into()),
+                ..Default::default()
+            },
+        )]);
+        let live = all(&source(&rows, &turns, true));
+        assert!(!live[0].to_string().contains("replyId"));
+        let settled = all(&source(&rows, &turns, false));
+        let receipts: Vec<_> = settled[0]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item.get("replyId").is_some())
+            .collect();
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(receipts[0]["text"], "answer");
+        assert_eq!(receipts[0]["replyId"], "r");
+    }
+
     #[test]
     fn native_visuals_keep_a_readable_phone_fallback_outside_folded_work() {
         let document = natsu_core::visual::VisualDocument {

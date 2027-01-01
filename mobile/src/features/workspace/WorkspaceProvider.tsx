@@ -203,14 +203,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     pairing: connectionState.pairing,
     catalog,
     command: connectionActions.command,
+    isCurrent: connectionActions.isCurrent,
   });
   useLayoutEffect(() => {
     current.current = {
       pairing: connectionState.pairing,
       catalog,
       command: connectionActions.command,
+      isCurrent: connectionActions.isCurrent,
     };
-  }, [connectionState.pairing, catalog, connectionActions.command]);
+  }, [connectionState.pairing, catalog, connectionActions.command, connectionActions.isCurrent]);
   const [messages, setMessages] = useState<Record<string, Message[]>>({});
   const [turns, setTurns] = useState<Record<string, Turn[]>>({});
   const turnsRef = useRef(turns);
@@ -707,6 +709,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { command, refresh } = connectionActions;
   const mutate = useCallback(<T,>(method: string, params: Record<string, unknown>, settle = true, prompt?: string): Promise<T> => {
     const pairing = current.current.pairing;
+    const delivery = method === "conversation.send" || method === "session.start";
+    if (delivery && (!mounted.current || !pairing || !current.current.isCurrent(pairing)))
+      return Promise.reject(new Error(tNow("workspace.connectionProvider.connectFirst")));
     const computer = pairing?.desktop.fingerprint ?? "";
     // Identical labels on two different prompts are separate operations.
     const signature = JSON.stringify([computer, method, params, prompt]);
@@ -724,7 +729,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         // It may have run. Find out from that computer; never send it again.
         const scope = receiptScope(computer, String(params.conversationId ?? params.projectId ?? ""));
         try {
-          result = await settleReceipt<T>(pairing, id, scope, () => mounted.current, prompt);
+          result = await settleReceipt<T>(pairing, id, scope, () => mounted.current, prompt, delivery);
         } catch (unsettled) {
           // A later Stop is for a later turn, not a retry of this one.
           if (method === "session.cancel") forgetCommandId(signature);
@@ -770,6 +775,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // The message shows at once, as its own turn, until the desktop's transcript
   // has one more user message than when it was sent.
   const sendMessage = useCallback(async (conversationId: string, text: string, attachments: Attachment[] = [], prompt?: string) => {
+    const owner = current.current.pairing;
+    const version = versions.current.get(conversationId);
     const at = Date.now();
     const id = `pending:${at}`;
     const userCount = hasNativeTranscript
@@ -808,7 +815,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         : previous);
       throw reason;
     }
-    if (hasNativeTranscript) return; // The native watch retires the local echo.
+    // A late receipt belongs to its original computer and conversation. The
+    // connection's command callback may already point at a different peer.
+    if (hasNativeTranscript || !mounted.current || !owner || !current.current.isCurrent(owner) ||
+        versions.current.get(conversationId) !== version) return;
     // Retire only a confirmed echo. A failed read is not confirmation,
     // and the bounded tail can still have the same number of user items.
     await read(conversationId);
@@ -1071,16 +1081,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // The sessions the workspace already lists, read as a session is opened.
   const listedRef = useRef<ReadonlySet<string>>(new Set());
   useLayoutEffect(() => {
-    listedRef.current = new Set([
-      ...selectedSessions.map((session) => session.id),
-      ...Object.keys(remembered),
-    ]);
-  }, [selectedSessions, remembered]);
+    listedRef.current = new Set(selectedSessions.map((session) => session.id));
+  }, [selectedSessions]);
   // Only a session the workspace doesn't list yet (one paged in) changes it:
   // opening a listed one must not re-render every screen as it is pushed.
   const rememberSession = useCallback((session: SessionSummary) => {
     if (listedRef.current.has(session.id)) return;
-    setRemembered((previous) => ({ ...previous, [session.id]: session }));
+    setRemembered((previous) => {
+      const known = previous[session.id];
+      return known && known.unreadReplyId === session.unreadReplyId ? previous : { ...previous, [session.id]: session };
+    });
   }, []);
   const nativeTranscriptStatus = useCallback((id: string, status: NativeTranscriptStatus) => {
     nativeUserCounts.current[id] = status.userCount;

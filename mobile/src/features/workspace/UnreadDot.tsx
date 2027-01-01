@@ -1,16 +1,19 @@
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 
 import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import { themedStyles } from "@/ui/theme";
 
 import { useUnreadMonos } from "./monoSeen";
-import { useWorkspaceMonos } from "./WorkspaceProvider";
+import { projectUnread } from "./drawerRows";
+import { useWorkspaceMonos, useWorkspaceProjects } from "./WorkspaceProvider";
 
-/** Whether any mono has a reply the user hasn't seen, for the drawer's button. */
-export function useAnyUnreadMono() {
+/** The drawer's dot is independent of requests waiting for a decision. */
+export function useAnyUnread() {
   const { monos } = useWorkspaceMonos();
+  const { projects } = useWorkspaceProjects();
   const desktop = useConnectionState().pairing?.desktop.fingerprint;
-  return useUnreadMonos(desktop, monos).size > 0;
+  return useUnreadMonos(desktop, monos).size > 0 ||
+    (Platform.OS === "android" && projects.some(project => !!projectUnread(project)));
 }
 
 /** The unread dot on the drawer's menu button, at its top right. */

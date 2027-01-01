@@ -33,6 +33,7 @@ import { useDrawerActions, useDrawerOpen } from "@/ui/ScenePager";
 import { Shimmer } from "@/ui/Shimmer";
 import { radii, themedStyles, useColors, useScheme } from "@/ui/theme";
 
+import { drawerRows, projectUnread, type Filter, type Show } from "./drawerRows";
 import { useUnreadMonos } from "./monoSeen";
 import { onMonoCreated } from "./newMono";
 import { pickProject } from "./projectPick";
@@ -53,10 +54,6 @@ const AVATAR = 40;
 const LIST_INSET = 6;
 const ROW_INSET = 10;
 const ROW_GAP = 14;
-
-type Filter = "all" | "unread" | "working";
-/** Which kinds the list shows. */
-type Show = "both" | "monos" | "projects";
 
 /**
  * The phone's counterpart of the desktop's rail, laid out as a messaging
@@ -103,27 +100,15 @@ export function WorkspaceDrawer() {
     ? projectForRoute(projects, params.projectId)?.id
     : undefined;
 
-  // The mono heard from last first, as a messaging app's chat list, narrowed
-  // by the search and the filter.
-  const needle = query.trim().toLowerCase();
-  const monos = useMemo(
-    () =>
-      [...roster]
-        .sort((a, b) => (b.lastActiveAt || 0) - (a.lastActiveAt || 0))
-        .filter(
-          (mono) =>
-            (!needle || mono.name.toLowerCase().includes(needle)) &&
-            (filter === "all" ||
-              (filter === "unread" ? unread.has(mono.id) : mono.status !== "idle")),
-        ),
-    [roster, needle, filter, unread],
+  const { listedMonos, listedProjects, unsupported, empty } = useMemo(
+    () => drawerRows(projects, roster, catalog?.sessions ?? [], unread, show, filter, query, connected),
+    [projects, roster, catalog?.sessions, unread, show, filter, query, connected],
   );
-  const shownProjects = projects.filter(
-    (project) =>
-      (!needle || project.name.toLowerCase().includes(needle)) &&
-      // A project has no replies to read, so only "All" and "Working now" keep it.
-      (filter === "all" || (filter === "working" && (project.busy || attention.byProject.has(project.id)))),
-  );
+  const constraints = [
+    show !== "both" && t(SHOWS.find(option => option.value === show)!.labelKey),
+    filter !== "all" && t(FILTERS.find(option => option.value === filter)!.labelKey),
+    query.trim(),
+  ].filter(Boolean).join(" · ");
 
   // The drawer shuts at once over a loading cover, and the next screen is
   // built only once it is shut, so building it can't hitch the motion. Same
@@ -182,16 +167,12 @@ export function WorkspaceDrawer() {
   });
   useEffect(() => onMonoCreated((monoId) => openCreated.current(monoId)), []);
 
-  // Each kind under its label, as the filter lets it show.
-  const listedMonos = show === "projects" ? [] : monos;
-  const listedProjects = show === "monos" ? [] : shownProjects;
   const headerTop = insets.top + HEADER_GAP;
   const headerBottom = headerTop + HEADER_HEIGHT + 12;
   const footerBottom = Math.max(insets.bottom, 12);
   const footerTop = footerBottom + FOOTER_HEIGHT + 12;
   // The search rides the keyboard, resting just above it.
   const lift = useKeyboardLift(footerBottom - 10);
-  const nothing = !listedMonos.length && !listedProjects.length;
   const requests = Platform.OS === "android" && owner ? attention.requests : [];
 
   return (
@@ -235,6 +216,21 @@ export function WorkspaceDrawer() {
               })}
             </View>
           ) : null}
+          {constraints ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("workspace.workspaceDrawer.clearConstraints", { constraints })}
+              onPress={() => { setShow("both"); setFilter("all"); setQuery(""); }}
+              style={({ pressed }) => [styles.constraints, pressed && styles.rowActive]}
+            >
+              <Text style={styles.constraintText} numberOfLines={2}>{constraints}</Text>
+              <Text style={styles.clear}>{t("workspace.workspaceDrawer.clear")}</Text>
+            </Pressable>
+          ) : null}
+          {!connected && (projects.length > 0 || roster.length > 0) ? (
+            <Text style={styles.hint}>{t("workspace.workspaceDrawer.cached")}</Text>
+          ) : null}
+          {unsupported ? <Text style={styles.hint}>{t("workspace.workspaceDrawer.unsupported")}</Text> : null}
           {listedMonos.length ? (
             <View style={styles.list}>
               <Text style={styles.sectionLabel}>{t("workspace.workspaceDrawer.sectionMonos")}</Text>
@@ -263,11 +259,13 @@ export function WorkspaceDrawer() {
               ))}
             </View>
           ) : null}
-          {nothing ? (
+          {empty && empty !== "unsupported" ? (
             <Text style={styles.empty}>
-              {needle || filter !== "all" || show !== "both"
-                ? t("workspace.workspaceDrawer.nothingMatches")
-                : t("workspace.workspaceDrawer.noneYet")}
+              {empty === "unavailable" ? t("workspace.workspaceDrawer.unavailable")
+                : empty === "none" ? t("workspace.workspaceDrawer.noneYet")
+                : empty === "read" ? t("workspace.workspaceDrawer.noUnread")
+                : empty === "idle" ? t("workspace.workspaceDrawer.noWork")
+                : t("workspace.workspaceDrawer.nothingMatches")}
             </Text>
           ) : null}
         </ScrollView>
@@ -452,7 +450,8 @@ const MonoRow = memo(function MonoRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t("workspace.workspaceDrawer.monoRowLabel", { name: mono.name, detail })}
+      accessibilityLabel={[t("workspace.workspaceDrawer.monoRowLabel", { name: mono.name, detail }),
+        unread && t("workspace.workspaceDrawer.filterUnread")].filter(Boolean).join(" · ")}
       accessibilityState={{ selected: active }}
       onPress={() => onPress(mono.id)}
       style={({ pressed }) => [styles.row, (active || pressed) && styles.rowActive]}
@@ -521,10 +520,13 @@ const ProjectRow = memo(function ProjectRow({
   onPress: (id: string) => void;
 }) {
   const styles = useStyles();
+  const t = useT();
+  const count = projectUnread(project);
+  const unread = count ? t("workspace.workspaceDrawer.unreadSessions", { count }) : "";
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[project.name, pending].filter(Boolean).join(" · ")}
+      accessibilityLabel={[project.name, pending, unread].filter(Boolean).join(" · ")}
       accessibilityState={{ selected: active }}
       onPress={() => onPress(project.id)}
       style={({ pressed }) => [styles.projectRow, (active || pressed) && styles.rowActive]}
@@ -541,12 +543,18 @@ const ProjectRow = memo(function ProjectRow({
       <View style={styles.rowText}>
         <Text style={styles.rowLabel} numberOfLines={1}>{project.name}</Text>
         {pending ? <Text style={styles.requestDetail}>{pending}</Text> : null}
+        {unread ? <Text style={styles.clear}>{unread}</Text> : null}
       </View>
     </Pressable>
   );
 });
 
 const useStyles = themedStyles((colors) => ({
+  constraints: { marginHorizontal: LIST_INSET, paddingHorizontal: ROW_INSET, minHeight: 48,
+    borderRadius: 14, gap: 12, flexDirection: "row", alignItems: "center" },
+  constraintText: { flex: 1, color: colors.content, fontSize: 15 },
+  clear: { color: colors.content, fontSize: 14, fontWeight: "600" },
+  hint: { color: colors.content, fontSize: 14, marginHorizontal: 16, marginVertical: 8 },
   requests: { marginBottom: 16 },
   requestDetail: { color: colors.content, fontSize: 14 },
   container: {

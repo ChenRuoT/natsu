@@ -13,6 +13,7 @@ import {
 import Svg, { Circle, Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { checkoutSummary } from "@/features/workspace/checkoutSummary";
 import type { SessionSummary } from "@/features/workspace/types";
 import { useWorkspaceActions } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
@@ -110,6 +111,8 @@ export function SessionToolbar({
   worktreePath,
   harness,
   changed,
+  changeStatus,
+  unresolved = false,
   onSettings,
 }: {
   projectId: string;
@@ -121,6 +124,8 @@ export function SessionToolbar({
   harness?: string;
   /** Files changed in the session's working copy. */
   changed: number;
+  changeStatus?: import("@/features/connection/useProjectChanges").ChangeStatus;
+  unresolved?: boolean;
   onSettings: () => void;
 }) {
   const { archiveSession, deleteSession, renameSession } = useWorkspaceActions();
@@ -203,7 +208,9 @@ export function SessionToolbar({
         <LiquidView borderRadius={24} innerStyle={styles.androidActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={changesLabel}
+            accessibilityLabel={changeStatus ? checkoutSummary(t, changeStatus, changed, !worktreePath && !unresolved) : changesLabel}
+            accessibilityState={{ disabled: unresolved }}
+            disabled={unresolved}
             onPress={openChanges}
             style={styles.androidButton}
           >
