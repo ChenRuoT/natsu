@@ -28,6 +28,7 @@ import {
   commandIdFor,
   forgetCommandId,
   receiptScope,
+  resolveChoices,
   settleReceipt,
 } from "@/features/connection/receipts";
 import { selectedWorkspace } from "@/features/connection/selection";
@@ -72,8 +73,8 @@ type Workspace = {
     choice?: StartChoice,
     attachments?: Attachment[],
   ) => Promise<string>;
-  sendMessage: (conversationId: string, text: string, attachments?: Attachment[]) => Promise<void>;
-  stop: (conversationId: string) => Promise<void>;
+  sendMessage: (conversationId: string, text: string, attachments?: Attachment[], prompt?: string) => Promise<void>;
+  stop: (conversationId: string, visibleRun?: string) => Promise<void>;
   recoverUsage: (conversationId: string, state: UsageLimitState, automatic?: boolean) => Promise<void>;
   /** Answers, or skips, the question an agent waits on, as the desktop's card does. */
   answerQuestion: (
@@ -140,6 +141,7 @@ type Status = {
   sync: { id: string; state: SyncState } | null;
   retry: () => void;
   busy: Record<string, boolean>;
+  runs: Record<string, { id: string; followUp?: Conversation["followUp"]; stopping: boolean }>;
   errors: Record<string, string>;
   /** What each conversation's agent waits on the user to answer. */
   questions: Record<string, DisplayedQuestionPrompt>;
@@ -252,6 +254,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
   // The turn each open conversation shows at work, as its computer names it.
   const runIds = useRef(new Map<string, string | null>());
+  const [runs, setRuns] = useState<Status["runs"]>({});
+  const showRun = useCallback((id: string, frame: Pick<WatchFrame, "runId" | "followUp" | "busy">) => {
+    if (frame.runId === undefined && frame.followUp === undefined && frame.busy !== false) return;
+    const runId = frame.busy === false ? null : frame.runId === undefined ? runIds.current.get(id) : frame.runId;
+    // An older peer can report idle without ever supporting named runs.
+    // Keep that separate from an explicit null on a capable peer.
+    if (runId !== undefined && (frame.runId !== undefined || runIds.current.has(id)))
+      runIds.current.set(id, runId);
+    setRuns(previous => {
+      if (!runId) return withoutKey(previous, id);
+      const old = previous[id]?.id === runId ? previous[id] : undefined;
+      const followUp = frame.followUp === undefined ? old?.followUp : frame.followUp;
+      if (old && old.followUp === followUp) return previous;
+      return withValue(previous, id, { id: runId, followUp, stopping: old?.stopping ?? false });
+    });
+  }, []);
   const [pending, setPending] = useState<Record<string, PendingSend>>({});
   const pendingRef = useRef(pending);
   useLayoutEffect(() => {
@@ -343,10 +361,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const version = (versions.current.get(id) ?? 0) + 1;
     versions.current.set(id, version);
     drafts.clear(id);
+    resolveChoices(receiptScope(current.current.pairing?.desktop.fingerprint ?? "", id));
     inactive.current.delete(id);
     loadingOlder.current.delete(id);
     setReset((previous) => withValue(previous, id, version));
     runIds.current.delete(id);
+    setRuns(previous => withoutKey(previous, id));
     starting.current.delete(id);
     setHistory((previous) => withoutKey(previous, id));
     setWindowOlder((previous) => withoutKey(previous, id));
@@ -424,7 +444,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setBusy((previous) => withValue(previous, id, result.busy));
       showQuestion(id, result.question);
       showApprovals(id, result.approvals);
-      if (result.runId !== undefined) runIds.current.set(id, result.runId);
+      showRun(id, result);
       showUsageLimit(id, result.usageLimit);
       setWindowOlder((previous) => withValue(previous, id, !!older));
       setErrors((previous) => withoutKey(previous, id));
@@ -436,7 +456,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setErrors((previous) => withValue(previous, id, message));
       return reason instanceof LinkError && !replyLost(reason) ? "refused" : "retry";
     }
-  }, [cache, reconcileHistory, showApprovals, showQuestion, showUsageLimit]);
+  }, [cache, reconcileHistory, showApprovals, showQuestion, showRun, showUsageLimit]);
   // A native next() can be silent for a full heartbeat. Its deadline must
   // not gate a cold open, foreground recovery or a newer catalog entry.
   useEffect(() => {
@@ -516,7 +536,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (applied.usageLimit !== undefined) showUsageLimit(id, applied.usageLimit);
       for (const question of applied.questions) showQuestion(id, question);
       if (applied.approvals) showApprovals(id, applied.approvals);
-      if (applied.runId !== undefined) runIds.current.set(id, applied.runId);
+      showRun(id, applied);
       const error = applied.error && !startupCatalogError(starting.current, id, applied.error)
         ? applied.error
         : undefined;
@@ -606,7 +626,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       close();
       setSync(null);
     };
-  }, [watching, foreground, cache, generation, read, reconcileHistory, showApprovals, showQuestion, showUsageLimit]);
+  }, [watching, foreground, cache, generation, read, reconcileHistory, showApprovals, showQuestion, showRun, showUsageLimit]);
   useEffect(() => {
     recovery.current?.catalog(conversationHint(connection.catalog, watching));
   }, [connection.catalog, watching]);
@@ -681,10 +701,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   const { command, refresh } = connection;
-  const mutate = useCallback(<T,>(method: string, params: Record<string, unknown>, settle = true): Promise<T> => {
+  const mutate = useCallback(<T,>(method: string, params: Record<string, unknown>, settle = true, prompt?: string): Promise<T> => {
     const pairing = current.current.pairing;
+    const delivery = method === "conversation.send" || method === "session.start";
+    if (delivery && (!mounted.current || !pairing || !current.current.isCurrent(pairing)))
+      return Promise.reject(new Error(tNow("workspace.connectionProvider.connectFirst")));
     const computer = pairing?.desktop.fingerprint ?? "";
-    const signature = JSON.stringify([computer, method, params]);
+    // Identical labels on two different prompts are separate operations.
+    const signature = JSON.stringify([computer, method, params, prompt]);
     const running = inFlight.current.get(signature);
     if (running) return running as Promise<T>;
     const run = async () => {
@@ -699,7 +723,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         // It may have run. Find out from that computer; never send it again.
         const scope = receiptScope(computer, String(params.conversationId ?? params.projectId ?? ""));
         try {
-          result = await settleReceipt<T>(pairing, id, scope, () => mounted.current);
+          result = await settleReceipt<T>(pairing, id, scope, () => mounted.current, prompt, delivery);
         } catch (unsettled) {
           // A later Stop is for a later turn, not a retry of this one.
           if (method === "session.cancel") forgetCommandId(signature);
@@ -744,7 +768,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
   // The message shows at once, as its own turn, until the desktop's transcript
   // has one more user message than when it was sent.
-  const sendMessage = useCallback(async (conversationId: string, text: string, attachments: Attachment[] = []) => {
+  const sendMessage = useCallback(async (conversationId: string, text: string, attachments: Attachment[] = [], prompt?: string) => {
+    const owner = current.current.pairing;
+    const version = versions.current.get(conversationId);
     const at = Date.now();
     const id = `pending:${at}`;
     const userCount = hasNativeTranscript
@@ -776,12 +802,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         conversationId,
         text,
         ...(attachments.length ? { attachments: toWire(attachments) } : {}),
-      });
+      }, true, prompt);
     } catch (reason) {
-      setPending((previous) => withoutKey(previous, conversationId));
+      setPending((previous) => previous[conversationId]?.turn.id === id
+        ? withoutKey(previous, conversationId)
+        : previous);
       throw reason;
     }
-    if (hasNativeTranscript) return; // The native watch retires the local echo.
+    // A late receipt belongs to its original computer and conversation. The
+    // connection's command callback may already point at a different peer.
+    if (hasNativeTranscript || !mounted.current || !owner || !current.current.isCurrent(owner) ||
+        versions.current.get(conversationId) !== version) return;
     // Retire only a confirmed echo. A failed read is not confirmation,
     // and the bounded tail can still have the same number of user items.
     await read(conversationId);
@@ -834,7 +865,30 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [mutate],
   );
   const stop = useCallback(
-    async (conversationId: string) => {
+    async (conversationId: string, visibleRun?: string) => {
+      if (visibleRun !== undefined) {
+        const owner = current.current.pairing;
+        const valid = () => mounted.current && !!owner && current.current.isCurrent(owner) &&
+          watchingRef.current === conversationId && runIds.current.get(conversationId) === visibleRun;
+        if (!visibleRun || !valid() || current.current.connected === false)
+          throw new Error(tNow("workspace.workspaceProvider.turnChanged"));
+        const mark = (stopping: boolean) => setRuns((previous) => {
+          const run = previous[conversationId];
+          return run?.id === visibleRun && run.stopping !== stopping
+            ? withValue(previous, conversationId, { ...run, stopping }) : previous;
+        });
+        mark(true);
+        try {
+          await mutate("session.cancel", { conversationId, runId: visibleRun });
+        } catch (reason) {
+          mark(false);
+          throw reason;
+        }
+        // Acceptance can precede cancellation. Only a current read or the
+        // watch ending this run releases its pending Stop state.
+        if (valid()) await read(conversationId, valid);
+        return;
+      }
       // The turn on screen, so a Stop that comes late can't end the next one.
       // Unknown for a session stopped from a list, or on an older computer:
       // that stops whichever turn is at work.
@@ -1004,16 +1058,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // The sessions the workspace already lists, read as a session is opened.
   const listedRef = useRef<ReadonlySet<string>>(new Set());
   useLayoutEffect(() => {
-    listedRef.current = new Set([
-      ...selectedWorkspace(catalog, selection).sessions.map((session) => session.id),
-      ...Object.keys(remembered),
-    ]);
-  }, [catalog, selection, remembered]);
+    listedRef.current = new Set(selectedWorkspace(catalog, selection).sessions.map((session) => session.id));
+  }, [catalog, selection]);
   // Only a session the workspace doesn't list yet (one paged in) changes it:
   // opening a listed one must not re-render every screen as it is pushed.
   const rememberSession = useCallback((session: SessionSummary) => {
     if (listedRef.current.has(session.id)) return;
-    setRemembered((previous) => ({ ...previous, [session.id]: session }));
+    setRemembered((previous) => {
+      const known = previous[session.id];
+      return known && known.unreadReplyId === session.unreadReplyId ? previous : { ...previous, [session.id]: session };
+    });
   }, []);
   const nativeTranscriptStatus = useCallback((id: string, status: NativeTranscriptStatus) => {
     nativeUserCounts.current[id] = status.userCount;
@@ -1113,8 +1167,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [messages, turns, pending, history, windowOlder, retainWindow],
   );
   const status = useMemo<Status>(
-    () => ({ busy, errors, questions, approvals, usageLimits, sync, retry }),
-    [busy, errors, questions, approvals, usageLimits, sync, retry],
+    () => ({ busy, runs, errors, questions, approvals, usageLimits, sync, retry }),
+    [busy, runs, errors, questions, approvals, usageLimits, sync, retry],
   );
   return (
     <WorkspaceContext value={workspace}>
@@ -1156,6 +1210,7 @@ export function useConversation(id: string | null, watching = true) {
     sync,
     retry: status.retry,
     busy: id ? !!status.busy[id] : false,
+    run: id && watching && sync === "current" && status.busy[id] ? status.runs[id] : undefined,
     error: id ? (status.errors[id] ?? null) : null,
     question: id ? (status.questions[id] ?? null) : null,
     approvals: id ? (status.approvals[id] ?? NO_APPROVALS) : NO_APPROVALS,

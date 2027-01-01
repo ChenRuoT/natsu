@@ -99,11 +99,12 @@ it("bounds long branch labels in empty-session and chat workspace lines while pr
               onChange={() => {}}
               branch={branch}
               files={files}
+              status="changed"
               loading={false}
               onOpenChanges={() => {}}
             />
           ) : (
-            <WorkspaceLine current branch={branch} files={files} />
+            <WorkspaceLine current branch={branch} files={files} status="changed" />
           ),
         ),
       );
@@ -116,7 +117,7 @@ it("bounds long branch labels in empty-session and chat workspace lines while pr
       expect(label.style.maxWidth).toBe("160px");
       expect(label.style.flexShrink).toBe("1");
       expect(label.parentElement!.style.maxWidth).toBe("100%");
-      expect(container.textContent).toContain("1 files+12-3");
+      expect(container.textContent).toContain("Checkout · 1 file+12-3");
       if (empty)
         expect(container.querySelector("button")!.style.maxWidth).toBe("100%");
     }
@@ -142,6 +143,7 @@ it("keeps worktree selection available while changes load and replaces the pendi
           branch="main"
           files={[]}
           loading={loading}
+          status={loading ? "loading" : "clean"}
           onOpenChanges={() => {}}
         />,
       ),
@@ -151,7 +153,7 @@ it("keeps worktree selection available while changes load and replaces the pendi
     expect(container.textContent).toContain("Loading changes…");
     expect(container.textContent).not.toContain("0 files");
     const trigger = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Workspace: main"]',
+      '[aria-label="Workspace: main · Checkout · Loading changes…"]',
     )!;
     expect(trigger.disabled).toBe(false);
     act(() => trigger.click());
@@ -162,7 +164,22 @@ it("keeps worktree selection available while changes load and replaces the pendi
     expect(onChange).toHaveBeenCalledWith({ mode: "worktree" });
     render(false);
     expect(container.textContent).not.toContain("Loading changes…");
-    expect(container.textContent).toContain("0 files+0-0");
+    expect(container.textContent).toContain("Checkout · 0 files");
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
+it.each([
+  ["plain", "No Git repository"], ["loading", "Loading changes…"],
+  ["stale", "Out of date"], ["unmeasured", "Not checked"], ["failed", "Unable to check"],
+] as const)("does not turn a %s checkout into a measured zero", (status, expected) => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    act(() => root.render(<WorkspaceLine current={false} branch="feature" files={[]} status={status} />));
+    expect(container.textContent).toContain(`Worktree · ${expected}`);
+    expect(container.textContent).not.toMatch(/0 files|\+0|-0/);
   } finally {
     act(() => root.unmount());
   }

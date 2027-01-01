@@ -393,14 +393,10 @@ impl Render for CommandRun {
             }
         };
         let view = cx.weak_entity();
-        div()
-            .id("command-run")
+        modal::dialog_shell("command-run", run.request.title.clone(), &self.focus)
             .debug_selector(|| "command-run".into())
-            .role(Role::Dialog)
-            .aria_label(run.request.title.clone())
             .absolute()
             .inset_0()
-            .track_focus(&self.focus)
             .capture_action(
                 cx.listener(|this, _: &crate::terminal::LeaveFocus, window, cx| {
                     // Keep focus inside the command dialog without stopping the command.

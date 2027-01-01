@@ -1,4 +1,5 @@
 import Storage from "expo-sqlite/kv-store";
+import { persistPreference } from "@/features/settings/preferenceWrites";
 import { createContext, use, useSyncExternalStore } from "react";
 import { StyleSheet, useColorScheme } from "react-native";
 
@@ -191,7 +192,7 @@ const subscribeTheme = (listener: () => void) => {
 export function setTheme(next: ThemeName) {
   if (next === theme) return;
   theme = next;
-  void Storage.setItem(THEME_KEY, next);
+  persistPreference(THEME_KEY, next, { label: "app.appearance.themeHeading" });
   themeListeners.forEach((listener) => listener());
 }
 
@@ -234,7 +235,7 @@ let accent = loadAccent();
 export function setAccent(next: AccentName) {
   if (next === accent) return;
   accent = next;
-  void Storage.setItem(ACCENT_KEY, next);
+  persistPreference(ACCENT_KEY, next, { label: "app.appearance.accentHeading" });
   themeListeners.forEach((listener) => listener());
 }
 

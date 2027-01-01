@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,9 @@ afterEach(async () => {
 });
 
 async function setup(harness: "codex" | "claude" = "codex") {
-  const directory = mkdtempSync(join(tmpdir(), "natsu-engine-test-"));
+  const directory = mkdtempSync(
+    join(realpathSync.native(tmpdir()), "natsu-engine-test-"),
+  );
   const store = new HostStore(join(directory, "host.db"));
   const project = store.addProject(directory, "Test");
   const turns: Array<{ input: SendTurnInput; finish: () => void }> = [];
@@ -471,6 +473,7 @@ describe("headless session ownership", () => {
 
   it("stores waiting state with approval precedence and backfills legacy summaries without evicting the LRU cache", async () => {
     const { store, engine, project, id } = await setup();
+    mkdirSync(join(project.cwd, "other"));
     const otherProject = store.addProject(join(project.cwd, "other"), "Other");
     const secondId = (
       await engine.command({
@@ -1393,6 +1396,44 @@ describe("headless session ownership", () => {
     }
   });
 
+  it("retains a read of the prior reply during a running turn and on reopening", async () => {
+    const { engine, store, turns, id, directory } = await setup();
+    const send = async (index: number) => {
+      await engine.command({
+        type: "send",
+        commandId: `send-${index}`,
+        sessionId: id,
+        text: "Work",
+      });
+      await vi.waitFor(() => expect(turns).toHaveLength(index + 1));
+      return turns[index];
+    };
+    const first = await send(0);
+    first.input.onEvent({ type: "message.delta", text: "reply" });
+    first.finish();
+    await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
+    const reply = store.session(id).unreadReplyId;
+    if (!reply) throw new Error("Expected an unread reply");
+    const second = await send(1);
+    second.input.onEvent({ type: "message.delta", text: "partial" });
+    expect(engine.markReplyRead(id, reply)).toBe(true);
+    expect(store.session(id).unreadReplyId).toBeNull();
+    await engine.command({
+      type: "cancel",
+      commandId: "cancel",
+      sessionId: id,
+      runId: store.session(id).runId ?? "",
+    });
+    second.finish();
+    await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
+    const reopened = new HostStore(join(directory, "host.db"));
+    try {
+      expect(reopened.session(id).unreadReplyId).toBeNull();
+    } finally {
+      reopened.close();
+    }
+  });
+
   it("batches streamed output and syncs only changed blocks", async () => {
     const { engine, store, turns, id, project } = await setup();
     await engine.command({
@@ -1488,7 +1529,9 @@ describe("headless session ownership", () => {
   });
 
   it("acquires keep-awake while a turn runs, releases on settle, and disposes on close", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "natsu-engine-keepawake-"));
+    const directory = mkdtempSync(
+      join(realpathSync.native(tmpdir()), "natsu-engine-keepawake-"),
+    );
     const store = new HostStore(join(directory, "host.db"));
     const project = store.addProject(directory, "Test");
     const turns: Array<{ finish: () => void }> = [];

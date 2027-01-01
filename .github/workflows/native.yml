@@ -211,6 +211,17 @@ jobs:
       # natsu-core has no runnable doctests (its only fenced blocks are
       # ```text), so nextest covers everything `cargo test` ran.
       - run: cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-core --cargo-profile native-dev --config-file .config/nextest.toml --profile ci
+      - name: Upload nextest JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nextest-junit-core-${{ matrix.os }}
+          path: crates/natsu-gpui/target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Summarize nextest results
+        if: always()
+        run: node scripts/nextest-junit-summary.mjs crates/natsu-gpui/target/nextest/ci/junit.xml "Core (${{ matrix.os }})"
 
   desktop:
     name: Natsu GPUI (${{ matrix.name }})
@@ -275,6 +286,17 @@ jobs:
       # keep native-dev's opt-level, so the cached builds still apply; the app
       # itself keeps opt-level 1.
       - run: cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --cargo-profile native-dev --config profile.native-dev.package.natsu-gpui.opt-level=0 --config-file .config/nextest.toml --profile ci
+      - name: Upload nextest JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nextest-junit-desktop-${{ matrix.os }}
+          path: crates/natsu-gpui/target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Summarize nextest results
+        if: always()
+        run: node scripts/nextest-junit-summary.mjs crates/natsu-gpui/target/nextest/ci/junit.xml "Natsu GPUI (${{ matrix.name }})"
 
   desktop-linux:
     name: Natsu GPUI (Linux)
@@ -313,6 +335,17 @@ jobs:
         run: cargo fmt --manifest-path crates/natsu-gpui/Cargo.toml --all --check
       - run: cargo clippy --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --all-targets --profile native-dev -- -D warnings
       - run: xvfb-run -a cargo nextest run --manifest-path crates/natsu-gpui/Cargo.toml --locked -p natsu-gpui --cargo-profile native-dev --config profile.native-dev.package.natsu-gpui.opt-level=0 --config-file .config/nextest.toml --profile ci
+      - name: Upload nextest JUnit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nextest-junit-desktop-linux
+          path: crates/natsu-gpui/target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Summarize nextest results
+        if: always()
+        run: node scripts/nextest-junit-summary.mjs crates/natsu-gpui/target/nextest/ci/junit.xml "Natsu GPUI (Linux)"
 
   # Warms the Windows release dependency cache on refs/heads/main so tag-based
   # native-release.yml runs can restore it (tags cannot restore caches saved on

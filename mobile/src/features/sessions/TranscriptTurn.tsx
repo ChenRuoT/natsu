@@ -1,17 +1,20 @@
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { createContext, memo, use, useEffect, useRef, useState } from "react";
+import { createContext, memo, use, useEffect, useRef, useState, type RefObject } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { PixelMascot } from "@/features/mascots/PixelMascot";
+import { isReply } from "@/features/workspace/replyVisibility";
 import { useCollapsedToolCalls } from "@/features/settings/toolCalls";
 import type {
+  ToolIssue,
   Turn,
   TurnItem,
   WorkKind,
   WorkPhase,
+  WorkStep,
 } from "@/features/workspace/types";
-import { useT } from "@/i18n/i18n";
+import { type TFunction, useT } from "@/i18n/i18n";
 import { Collapsible } from "@/ui/Collapsible";
 import { Icon, type IconName } from "@/ui/Icon";
 import { Shimmer } from "@/ui/Shimmer";
@@ -66,9 +69,11 @@ export const TranscriptTurn = memo(function TranscriptTurn({
   turn,
   agent,
   onError,
+  readTarget,
 }: {
   turn: Turn;
   agent?: TranscriptAgent;
+  readTarget?: { id: string; ref: RefObject<View | null> };
   onError: (notice: SessionErrorNotice) => void;
 }) {
   const styles = useStyles();
@@ -82,7 +87,12 @@ export const TranscriptTurn = memo(function TranscriptTurn({
             return <UserMessage key={item.id} item={item} mono={!!agent} />;
           case "header":
             return agent ? (
-              <MonoHeader key={item.id} item={item} agent={agent} />
+              <View key={item.id}>
+                <MonoHeader item={item} agent={agent} />
+                {item.entries.some((entry) => entry.type === "phase" && phaseIssues(entry).length) ? (
+                  <FoldLine item={item} />
+                ) : null}
+              </View>
             ) : (
               <FoldLine key={item.id} item={item} />
             );
@@ -96,6 +106,7 @@ export const TranscriptTurn = memo(function TranscriptTurn({
             return (
               <View
                 key={item.id}
+                {...(readTarget && isReply(item, readTarget.id) ? { ref: readTarget.ref, collapsable: false } : {})}
                 style={[
                   styles.reply,
                   previous && previous.type !== "user" && previous.type !== "text"
@@ -109,7 +120,7 @@ export const TranscriptTurn = memo(function TranscriptTurn({
           case "sessions":
             return <LaunchedSessions key={item.id} sessions={item.sessions} />;
           case "choices":
-            return <MonoChoices key={item.id} options={item.options} chosen={item.chosen} />;
+            return <MonoChoices key={item.id} prompt={JSON.stringify([turn.id, item.id])} options={item.options} chosen={item.chosen} />;
           case "document":
             return <DocumentCard key={item.id} document={item} />;
           case "notice":
@@ -349,6 +360,27 @@ function Reaction({ emoji }: { emoji: string }) {
   );
 }
 
+// Older peers only report step.failed. A missing outcome is not a success.
+function stepIssue(step: WorkStep): ToolIssue | undefined {
+  return step.issue ?? (step.failed ? "failed" : undefined);
+}
+
+function phaseIssues(phase: WorkPhase): ToolIssue[] {
+  return phase.issues ?? phase.steps.flatMap((step) => stepIssue(step) ?? []);
+}
+
+function issueLabel(issue: ToolIssue, t: TFunction) {
+  switch (issue) {
+    case "failed": return t("sessions.transcriptTurn.failed");
+    case "cancelled": return t("sessions.transcriptTurn.cancelled");
+    case "rejected": return t("sessions.transcriptTurn.rejected");
+  }
+}
+
+function issueSummary(issues: ToolIssue[], t: TFunction) {
+  return [...new Set(issues)].map((issue) => issueLabel(issue, t)).join(" · ");
+}
+
 /**
  * The line a turn's work folds behind: the provider's mark and the model's
  * clock, ticking while it works and how long it took once done. Tapped open,
@@ -368,6 +400,10 @@ function FoldLine({ item }: { item: HeaderItem }) {
       : formatWorkingDuration(item.durationMs ?? null, item.model, true, t));
   const expandable = item.entries.length > 0;
   const shown = open && expandable;
+  const issues = issueSummary(
+    item.entries.flatMap((entry) => entry.type === "phase" ? phaseIssues(entry) : []),
+    t,
+  );
   const mark = shown ? (
     <Icon name="chevronDown" size={FOLD_MARK} color={withAlpha(colors.content, 0.45)} />
   ) : item.harness ? (
@@ -384,16 +420,14 @@ function FoldLine({ item }: { item: HeaderItem }) {
         }}
         accessibilityRole={expandable ? "button" : undefined}
         accessibilityState={expandable ? { expanded: shown } : undefined}
-        accessibilityLabel={
-          expandable
-            ? shown
-              ? t("sessions.transcriptTurn.hideWork")
-              : t("sessions.transcriptTurn.showWork")
-            : label
-        }
+        accessibilityLabel={[
+          label, issues,
+          expandable && t(shown ? "sessions.transcriptTurn.hideWork" : "sessions.transcriptTurn.showWork"),
+        ].filter(Boolean).join(" · ")}
         style={styles.foldLine}
       >
         {mark}
+        {issues ? <Text style={styles.issue}>{issues}</Text> : null}
         {item.live ? (
           <Shimmer style={styles.foldLabel} duration={1}>
             {label}
@@ -476,9 +510,23 @@ const KIND_ICONS: Partial<Record<WorkKind, IconName>> = {
   note: "minus",
 };
 
+function StepLabel({ step }: { step: WorkStep }) {
+  const styles = useStyles();
+  const t = useT();
+  const issue = stepIssue(step);
+  return (
+    <Text style={[styles.step, issue && styles.stepFailed]} numberOfLines={issue ? undefined : 2}>
+      {issue ? `${issueLabel(issue, t)} · ` : null}
+      {step.label}
+    </Text>
+  );
+}
+
 function Phase({ phase, active }: { phase: WorkPhase; active: boolean }) {
   const colors = useColors();
   const styles = useStyles();
+  const t = useT();
+  const issues = issueSummary(phaseIssues(phase), t);
   const [collapsed] = useCollapsedToolCalls();
   const [override, setOverride] = useState<boolean | null>(null);
   const expandable = phase.steps.length > 0;
@@ -495,9 +543,11 @@ function Phase({ phase, active }: { phase: WorkPhase; active: boolean }) {
         disabled={!expandable}
         accessibilityRole={expandable ? "button" : undefined}
         accessibilityState={expandable ? { expanded: open } : undefined}
+        accessibilityLabel={[phase.title, issues].filter(Boolean).join(" · ")}
         style={styles.phaseRow}
       >
         {icon ? <Icon name={icon} size={PHASE_ICON} color={withAlpha(colors.content, 0.45)} /> : null}
+        {issues ? <Text style={styles.issue}>{issues}</Text> : null}
         {active ? (
           <Shimmer style={styles.phaseTitle}>{phase.title}</Shimmer>
         ) : (
@@ -506,6 +556,9 @@ function Phase({ phase, active }: { phase: WorkPhase; active: boolean }) {
           </Text>
         )}
       </Pressable>
+      {phase.omittedSteps && (!expandable || open) ? (
+        <Text style={styles.step}>{t("sessions.transcriptTurn.omitted")}</Text>
+      ) : null}
       <Collapsible open={open}>
         <View style={styles.steps}>
           {steps.map((step, index) => (
@@ -515,9 +568,7 @@ function Phase({ phase, active }: { phase: WorkPhase; active: boolean }) {
                 style={[styles.stepSpine, index === steps.length - 1 && styles.stepSpineTail]}
               />
               <View style={styles.stepBranch} />
-              <Text style={[styles.step, step.failed && styles.stepFailed]} numberOfLines={2}>
-                {step.label}
-              </Text>
+              <StepLabel step={step} />
             </View>
           ))}
         </View>
@@ -625,6 +676,7 @@ const useStyles = themedStyles((colors) => ({
     lineHeight: 14,
   },
   foldLine: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -731,6 +783,7 @@ const useStyles = themedStyles((colors) => ({
     paddingVertical: 2,
   },
   phaseRow: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -775,12 +828,19 @@ const useStyles = themedStyles((colors) => ({
     borderBottomLeftRadius: 8,
   },
   step: {
-    color: withAlpha(colors.content, 0.45),
+    color: colors.muted,
     fontSize: WORK_TEXT,
     lineHeight: WORK_LINE,
   },
   stepFailed: {
-    color: withAlpha(colors.deletions, 0.8),
+    color: colors.deletions,
+  },
+  issue: {
+    flexShrink: 1,
+    color: colors.deletions,
+    fontSize: WORK_TEXT,
+    lineHeight: WORK_LINE,
+    fontWeight: "500",
   },
   reply: {
     paddingHorizontal: GUTTER,
