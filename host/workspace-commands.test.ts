@@ -51,7 +51,11 @@ vi.mock("node:child_process", async (importOriginal) => {
       },
     },
   );
-  return { ...actual, execFile };
+  const spawn = (...args: Parameters<typeof actual.spawn>) => {
+    record(args[0], args[1]);
+    return actual.spawn(...args);
+  };
+  return { ...actual, execFile, spawn };
 });
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -987,6 +991,280 @@ it("preserves exact error messages for all selected-path boundary and error case
       }),
     ).rejects.toThrow("Path is outside this machine’s projects");
   }
+});
+
+it("checks both batch roots and isolates invalid paths at the blob limit", async () => {
+  const { commands, repo, home } = fixture();
+  const { cwd, write, git } = repo();
+  const names = [
+    "-字 [1].txt",
+    ...(process.platform === "win32"
+      ? []
+      : ["line\nbreak", "literal\\name", "tab\tfile"]),
+  ];
+  const limit = 1024 * 1024;
+  write("exact", "a".repeat(limit));
+  write("over", "a".repeat(limit + 1));
+  for (const name of names) write(name, "before");
+  git("add", ".");
+  git("commit", "-qm", "boundaries");
+  const sha = git("rev-parse", "HEAD");
+  for (const name of names) write(name, "after");
+  write("exact", "new");
+  write("over", "new");
+  const relatives = [
+    "over",
+    "../host.db",
+    "exact",
+    ".git/config",
+    "bad\0path",
+    ...names,
+  ];
+  const files = relatives.map((relative) => ({ relative, staged: false }));
+  for (const command of [
+    "git_file_diffs_batch",
+    "git_commit_file_diffs_batch",
+  ]) {
+    await expect(
+      commands.run(command, { cwd: home, sha, relatives, files }),
+    ).rejects.toThrow("outside");
+    const { items } = (await commands.run(command, {
+      cwd,
+      sha,
+      relatives,
+      files,
+    })) as { items: unknown[] };
+    const commit = command === "git_commit_file_diffs_batch";
+    expect(items).toHaveLength(relatives.length);
+    expect(items[0]).toMatchObject({
+      ok: true,
+      diff: { tooLarge: true, current: "", original: "" },
+    });
+    for (const i of [1, 3, 4])
+      expect(items[i]).toMatchObject({ ok: false, error: expect.any(String) });
+    expect(items[2]).toMatchObject({
+      ok: true,
+      diff: {
+        tooLarge: false,
+        [commit ? "current" : "original"]: "a".repeat(limit),
+      },
+    });
+    for (const [i, relative] of names.entries()) {
+      expect(items[i + 5]).toMatchObject({
+        ok: true,
+        diff: {
+          relative,
+          original: commit ? "" : "before",
+          current: commit ? "before" : "after",
+        },
+      });
+    }
+  }
+});
+
+it("runs git_file_diffs_batch and git_commit_file_diffs_batch with constant git subprocesses and byte-budget slicing", async () => {
+  const { commands, repo } = fixture();
+  const { cwd, git, write } = repo("batch-diffs");
+
+  // Warm root cache before measuring subprocess counts.
+  await commands.run("git_diff_stats", { cwd });
+
+  // Create 32 files in a root-like initial commit, then modify/add/delete in a second commit.
+  const fileNames: string[] = [];
+  for (let i = 0; i < 32; i++) {
+    const name = `file_${String(i).padStart(2, "0")}.txt`;
+    fileNames.push(name);
+    write(name, `v1 content ${i}\n`);
+  }
+  write("bin.dat", "\0binary\x01");
+  write("to_delete.txt", "bye\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "commit 1");
+  const firstSha = git("rev-parse", "HEAD");
+
+  for (let i = 0; i < 32; i++) {
+    write(fileNames[i], `v2 content ${i}\n`);
+  }
+  rmSync(join(cwd, "to_delete.txt"));
+  write("brand_new.txt", "hello new\n");
+  write("huge.txt", "x".repeat(1024 * 1024 + 32));
+  git("add", "-A");
+  git("commit", "-q", "-m", "commit 2");
+  const secondSha = git("rev-parse", "HEAD");
+
+  // 1. Commit batch diff on 32 files spawns exactly 3 git processes (rev-parse sha, rev-parse sha^, cat-file --batch).
+  const commitRun = await measure(
+    () =>
+      commands.run("git_commit_file_diffs_batch", {
+        cwd,
+        sha: secondSha,
+        relatives: fileNames,
+      }) as Promise<
+        workspace.GitBatchBlob extends never
+          ? never
+          : {
+              items: Array<
+                | { ok: true; diff: Record<string, unknown> }
+                | { ok: false; error: string }
+              >;
+              nextOffset: number | null;
+            }
+      >,
+  );
+  expect(commitRun.result.nextOffset).toBeNull();
+  expect(commitRun.result.items).toHaveLength(32);
+  expect(commitRun.gitCalls).toHaveLength(3);
+  expect(
+    commitRun.gitCalls.filter(
+      (args) => args.includes("cat-file") && args.includes("--batch"),
+    ),
+  ).toHaveLength(1);
+  expect(commitRun.gitCalls.some((args) => args.includes("show"))).toBe(false);
+  for (let i = 0; i < 32; i++) {
+    const item = commitRun.result.items[i];
+    expect(item.ok).toBe(true);
+    if (item.ok) {
+      const single = await commands.run("git_commit_file_diff", {
+        cwd,
+        sha: secondSha,
+        relative: fileNames[i],
+      });
+      expect(item.diff).toEqual(single);
+    }
+  }
+
+  // 2. Commit batch diff handles added, deleted, binary, tooLarge, and invalid paths in one call.
+  const mixedCommit = (await commands.run("git_commit_file_diffs_batch", {
+    cwd,
+    sha: secondSha,
+    relatives: [
+      "brand_new.txt",
+      "to_delete.txt",
+      "bin.dat",
+      "huge.txt",
+      "../bad",
+    ],
+  })) as {
+    items: Array<
+      { ok: true; diff: Record<string, unknown> } | { ok: false; error: string }
+    >;
+    nextOffset: number | null;
+  };
+  expect(mixedCommit.nextOffset).toBeNull();
+  expect(mixedCommit.items[0]).toEqual({
+    ok: true,
+    diff: await commands.run("git_commit_file_diff", {
+      cwd,
+      sha: secondSha,
+      relative: "brand_new.txt",
+    }),
+  });
+  expect(mixedCommit.items[1]).toEqual({
+    ok: true,
+    diff: await commands.run("git_commit_file_diff", {
+      cwd,
+      sha: secondSha,
+      relative: "to_delete.txt",
+    }),
+  });
+  expect(mixedCommit.items[2]).toMatchObject({
+    ok: true,
+    diff: { relative: "bin.dat", binary: true, original: "", current: "" },
+  });
+  expect(mixedCommit.items[3]).toMatchObject({
+    ok: true,
+    diff: { relative: "huge.txt", tooLarge: true, original: "", current: "" },
+  });
+  expect(mixedCommit.items[4]).toEqual({
+    ok: false,
+    error: "Path is outside the workspace",
+  });
+
+  // 3. Working-tree batch diff through WorkspaceCommands on 32 files uses 2 git processes.
+  for (let i = 0; i < 32; i++) {
+    write(fileNames[i], `wt edit ${i}\n`);
+  }
+  const wtRun = await measure(
+    () =>
+      commands.run("git_file_diffs_batch", {
+        cwd,
+        files: fileNames.map((relative) => ({
+          relative,
+          staged: false,
+          untracked: false,
+        })),
+      }) as Promise<{
+        items: Array<{ ok: boolean; diff?: Record<string, unknown> }>;
+        nextOffset: number | null;
+      }>,
+  );
+  expect(wtRun.result.nextOffset).toBeNull();
+  expect(wtRun.result.items).toHaveLength(32);
+  expect(wtRun.gitCalls).toHaveLength(2);
+  expect(wtRun.result.items[0]).toMatchObject({
+    ok: true,
+    diff: {
+      relative: "file_00.txt",
+      original: "v2 content 0\n",
+      current: "wt edit 0\n",
+    },
+  });
+
+  // 4. Real 12 MiB byte-budget slicing with large ~900 KiB text files.
+  const largePayload = "a".repeat(900 * 1024);
+  const largeNames: string[] = [];
+  for (let i = 0; i < 16; i++) {
+    const name = `large_${String(i).padStart(2, "0")}.txt`;
+    largeNames.push(name);
+    write(name, largePayload);
+  }
+  const sliced = (await commands.run("git_file_diffs_batch", {
+    cwd,
+    files: largeNames.map((relative) => ({
+      relative,
+      staged: false,
+      untracked: true,
+    })),
+  })) as {
+    items: Array<{ ok: boolean }>;
+    nextOffset: number | null;
+  };
+  expect(sliced.nextOffset).not.toBeNull();
+  expect(sliced.items.length).toBeGreaterThan(0);
+  expect(sliced.items.length).toBeLessThan(largeNames.length);
+  expect(sliced.nextOffset).toBe(sliced.items.length);
+  expect(Buffer.byteLength(JSON.stringify(sliced), "utf8")).toBeLessThan(
+    12 * 1024 * 1024,
+  );
+  const rest = largeNames.slice(sliced.items.length);
+  await expect(
+    commands.run("git_file_diffs_batch", {
+      cwd,
+      files: rest.map((relative) => ({ relative })),
+    }),
+  ).resolves.toMatchObject({
+    nextOffset: null,
+    items: rest.map((relative) => ({ ok: true, diff: { relative } })),
+  });
+
+  // 5. Rejects > MAX_DIFF_BATCH_FILES and invalid commit sha.
+  await expect(
+    commands.run("git_commit_file_diffs_batch", {
+      cwd,
+      sha: firstSha,
+      relatives: Array.from(
+        { length: workspace.MAX_DIFF_BATCH_FILES + 1 },
+        () => "file_00.txt",
+      ),
+    }),
+  ).rejects.toThrow("Too many files in one request");
+  await expect(
+    commands.run("git_commit_file_diffs_batch", {
+      cwd,
+      sha: "not-a-sha",
+      relatives: ["file_00.txt"],
+    }),
+  ).rejects.toThrow("Invalid commit");
 });
 
 it("shares PR cache across git_pr_status and hostOpenPr, short-circuits default branch, and invalidates on git_pr_create", async () => {
