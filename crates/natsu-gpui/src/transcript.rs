@@ -8927,7 +8927,7 @@ mod scroll_tests {
                         view.patch(
                             0,
                             vec![
-                                row("user", &"Check files and verify the results. ".repeat(180)),
+                                row("user", "Check files"),
                                 row("assistant", "Inspect `Cargo.toml` and `missing.rs`."),
                             ],
                             cx,
@@ -8945,6 +8945,18 @@ mod scroll_tests {
         visual.run_until_parked();
 
         let view = view_slot.borrow().clone().unwrap();
+        // Keep the first batch outstanding while the reply grows beyond
+        // the viewport. Long user prompts would fold instead of scrolling.
+        view.update(visual, |view, cx| {
+            assert!(view.path_cache.has_queued());
+            let text = format!(
+                "{}Inspect `Cargo.toml` and `missing.rs`.",
+                "A paragraph of streamed reply text.\n\n".repeat(80)
+            );
+            view.patch(1, vec![row("assistant", &text)], cx);
+            settle(view, cx);
+        });
+        visual.run_until_parked();
         let before = visual.debug_bounds("rich-code-1").expect("pending chip");
         let top = view.update(visual, |view, cx| {
             assert!(view.path_cache.has_queued());
@@ -8977,6 +8989,7 @@ mod scroll_tests {
             let md_row = view
                 .rows
                 .iter()
+                .rev()
                 .find_map(|r| match &r.body {
                     Body::Markdown(md) => {
                         let msg = &view.messages[r.message];
