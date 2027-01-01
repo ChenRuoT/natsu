@@ -2,7 +2,7 @@ import MaskedView from "@react-native-masked-view/masked-view";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { memo } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 
 import { useScheme, withAlpha } from "./theme";
 
@@ -22,6 +22,7 @@ export const GradualBlur = memo(function GradualBlur({
   // screens miss frames at 120Hz (Instruments: 51–65 passes a frame).
   steps = 3,
   intensity = 8,
+  fadeHeight = 16,
 }: {
   edge: "top" | "bottom";
   height: number;
@@ -29,10 +30,27 @@ export const GradualBlur = memo(function GradualBlur({
   color: string;
   steps?: number;
   intensity?: number;
+  /** Android keeps the controls opaque and fades only the extra inset. */
+  fadeHeight?: number;
 }) {
   const fromTop = edge === "top";
-  const tint = withAlpha(color, 0.5);
   const scheme = useScheme();
+  // Without an Android blur target the masks only tint the text underneath.
+  // Cover the full control, including the status bar, with a single gradient.
+  if (Platform.OS === "android") {
+    if (height <= 0) return null;
+    const clear = withAlpha(color, 0);
+    const fade = Math.min(1, fadeHeight / height);
+    return (
+      <LinearGradient
+        pointerEvents="none"
+        colors={fromTop ? [color, color, clear] : [clear, color, color]}
+        locations={fromTop ? [0, 1 - fade, 1] : [0, fade, 1]}
+        style={[styles.container, { height }, fromTop ? styles.top : styles.bottom]}
+      />
+    );
+  }
+  const tint = withAlpha(color, 0.5);
 
   return (
     <View

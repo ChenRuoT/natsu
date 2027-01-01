@@ -9,6 +9,7 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import { launchImageLibraryAsync, type ImagePickerAsset } from "expo-image-picker";
 import { AppState } from "react-native";
 
+import { readPickedDocument } from "@/features/connection/nativeLink";
 import { t as tNow } from "@/i18n/i18n";
 
 /** A file or photo held in the composer until it's sent. */
@@ -89,22 +90,33 @@ export async function pickPhotos(room: number): Promise<Attachment[]> {
 export async function pickFiles(room: number): Promise<Attachment[]> {
   const picked = await File.pickFileAsync({ multipleFiles: true });
   if (picked.canceled) return [];
-  const files = picked.result.slice(0, room);
-  const tooLarge = files.find((file) => file.size > MAX_FILE_BYTES);
-  if (tooLarge)
-    throw new Error(
-      tNow("sessions.attachments.fileTooLarge", { name: tooLarge.name }),
-    );
-  return Promise.all(
-    files.map(async (file) => ({
+  // Hold at most one new file while encoding and enforce the message budget
+  // between picks instead of reading ten full-size documents concurrently.
+  const attachments: Attachment[] = [];
+  let remaining = MAX_TOTAL_BASE64;
+  for (const file of picked.result.slice(0, room)) {
+    const limit = Math.min(MAX_FILE_BYTES, Math.floor(remaining / 4) * 3);
+    const document = await readPickedDocument(file.uri, limit);
+    // A provider's display name is untrusted and never a directory.
+    const label = (document?.name || file.name).split(/[\\/]/).pop()
+      ?.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "").trim();
+    const name = label && !/^\.+$/.test(label) ? label : "attachment";
+    const data = document ? document.data : file.size > limit ? null : await file.base64();
+    if (data === null || base64Bytes(data) > limit) {
+      if (limit < MAX_FILE_BYTES) throw new Error(tNow("sessions.attachments.combinedTooLarge"));
+      throw new Error(tNow("sessions.attachments.fileTooLarge", { name }));
+    }
+    attachments.push({
       id: makeId(),
-      name: file.name,
-      mimeType: mimeFor(file.name, file.type),
-      size: file.size,
+      name,
+      mimeType: mimeFor(name, document ? document.mimeType : file.type),
+      size: base64Bytes(data),
       uri: file.uri,
-      data: await file.base64(),
-    })),
-  );
+      data,
+    });
+    remaining -= data.length;
+  }
+  return attachments;
 }
 
 /**

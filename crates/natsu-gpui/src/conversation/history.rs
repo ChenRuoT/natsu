@@ -83,6 +83,7 @@ impl Conversation {
             || !self.attachments.is_empty()
             || !self.input.read(cx).content.is_empty()
             || self.input.read(cx).is_composing()
+            || self.follow_ups.saving_draft
             || self.follow_ups.state.revision != self.follow_ups.persisted
             || !self.follow_ups.state.messages.is_empty()
             || self.follow_ups.state.draft.is_some()

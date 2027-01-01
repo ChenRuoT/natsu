@@ -91,6 +91,7 @@ pub(crate) struct QuickOpen {
     loading: bool,
     error: Option<String>,
     cancel: Arc<AtomicBool>,
+    dialog_focus: FocusHandle,
     _changed: Subscription,
 }
 impl EventEmitter<Picked> for QuickOpen {}
@@ -150,6 +151,7 @@ impl QuickOpen {
             loading: true,
             error: None,
             cancel,
+            dialog_focus: cx.focus_handle(),
             _changed: changed,
         };
         this.rank(cx);
@@ -311,94 +313,95 @@ impl Render for QuickOpen {
                     .into_any_element()
             })
             .collect();
-        div()
-            .id("quick-open")
-            .role(Role::Dialog)
-            .aria_label(tr("Go to file or run a command"))
-            .w_full()
-            .flex()
-            .flex_col()
-            .capture_action(cx.listener(|this, _: &input::Up, _, cx| {
-                this.step(-1, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action(cx.listener(|this, _: &input::Down, _, cx| {
-                this.step(1, cx);
-                cx.stop_propagation();
-            }))
-            .capture_action(cx.listener(|this, _: &input::Submit, _, cx| {
-                this.pick(this.active, cx);
-                cx.stop_propagation();
-            }))
-            .on_action(cx.listener(|_, _: &crate::shell::DismissMenu, _, cx| {
-                cx.emit(Picked::Dismiss);
-                cx.stop_propagation();
-            }))
-            .child(
-                div()
-                    .px_4()
-                    .py_3()
-                    .border_b_1()
-                    .border_color(content(0.08))
-                    .flex()
-                    .items_center()
-                    .gap_2p5()
-                    .child(icon("search", 16.).text_color(content(0.5)))
-                    .child(div().flex_1().min_w_0().child(self.search.clone())),
-            )
-            .when(!self.rows.is_empty(), |d| {
-                d.when_some(self.error.clone(), |d, error| {
+        crate::modal::dialog_shell(
+            "quick-open",
+            tr("Go to file or run a command"),
+            &self.dialog_focus,
+        )
+        .w_full()
+        .flex()
+        .flex_col()
+        .capture_action(cx.listener(|this, _: &input::Up, _, cx| {
+            this.step(-1, cx);
+            cx.stop_propagation();
+        }))
+        .capture_action(cx.listener(|this, _: &input::Down, _, cx| {
+            this.step(1, cx);
+            cx.stop_propagation();
+        }))
+        .capture_action(cx.listener(|this, _: &input::Submit, _, cx| {
+            this.pick(this.active, cx);
+            cx.stop_propagation();
+        }))
+        .on_action(cx.listener(|_, _: &crate::shell::DismissMenu, _, cx| {
+            cx.emit(Picked::Dismiss);
+            cx.stop_propagation();
+        }))
+        .child(
+            div()
+                .px_4()
+                .py_3()
+                .border_b_1()
+                .border_color(content(0.08))
+                .flex()
+                .items_center()
+                .gap_2p5()
+                .child(icon("search", 16.).text_color(content(0.5)))
+                .child(div().flex_1().min_w_0().child(self.search.clone())),
+        )
+        .when(!self.rows.is_empty(), |d| {
+            d.when_some(self.error.clone(), |d, error| {
+                d.child(
+                    div()
+                        .id("quick-open-error")
+                        .debug_selector(|| "quick-open-error".into())
+                        .role(Role::Alert)
+                        .px_4()
+                        .py_1p5()
+                        .border_b_1()
+                        .border_color(content(0.08))
+                        .text_size(px(12.))
+                        .text_color(content(0.85))
+                        .child(error),
+                )
+            })
+        })
+        .child(
+            div()
+                .id("quick-open-results")
+                .role(Role::ListBox)
+                .aria_label(tr("Results"))
+                .p_1p5()
+                .max_h(px(380.))
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .children(rows)
+                .when(self.rows.is_empty(), |d| {
                     d.child(
                         div()
-                            .id("quick-open-error")
-                            .debug_selector(|| "quick-open-error".into())
-                            .role(Role::Alert)
-                            .px_4()
-                            .py_1p5()
-                            .border_b_1()
-                            .border_color(content(0.08))
-                            .text_size(px(12.))
-                            .text_color(content(0.85))
-                            .child(error),
+                            .px_3()
+                            .py_6()
+                            .text_size(px(13.))
+                            .text_color(content(0.45))
+                            .child(if self.loading {
+                                tr("Loading project files…").to_owned()
+                            } else {
+                                self.error
+                                    .clone()
+                                    .unwrap_or_else(|| tr("No results").into())
+                            }),
                     )
-                })
-            })
-            .child(
-                div()
-                    .id("quick-open-results")
-                    .role(Role::ListBox)
-                    .aria_label(tr("Results"))
-                    .p_1p5()
-                    .max_h(px(380.))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .children(rows)
-                    .when(self.rows.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .px_3()
-                                .py_6()
-                                .text_size(px(13.))
-                                .text_color(content(0.45))
-                                .child(if self.loading {
-                                    tr("Loading project files…").to_owned()
-                                } else {
-                                    self.error
-                                        .clone()
-                                        .unwrap_or_else(|| tr("No results").into())
-                                }),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .px_4()
-                    .py_2()
-                    .border_t_1()
-                    .border_color(content(0.07))
-                    .text_size(px(10.))
-                    .text_color(content(0.35))
-                    .child(tr("↑ ↓ navigate    ↵ open    Esc close    > commands")),
-            )
+                }),
+        )
+        .child(
+            div()
+                .px_4()
+                .py_2()
+                .border_t_1()
+                .border_color(content(0.07))
+                .text_size(px(10.))
+                .text_color(content(0.35))
+                .child(tr("↑ ↓ navigate    ↵ open    Esc close    > commands")),
+        )
     }
 }

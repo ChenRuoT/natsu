@@ -62,7 +62,7 @@ async function setup(harness: "codex" | "claude" = "codex") {
 
 describe("headless session ownership", () => {
   it.each(["send", "compact"] as const)(
-    "clears the old draft when a normal %s starts",
+    "keeps the old draft when a normal %s starts",
     async (type) => {
       const { engine, store, turns, provider, id } = await setup();
       provider.compact = (input) =>
@@ -81,9 +81,37 @@ describe("headless session ownership", () => {
       });
       expect(
         store.session(id).session.blocks.some((block) => block.draft),
-      ).toBe(false);
+      ).toBe(true);
       await vi.waitFor(() => expect(turns).toHaveLength(1));
+      await engine.command({
+        type: "draft",
+        commandId: "second",
+        sessionId: id,
+        text: "Also later",
+        intent: "plan",
+      });
       turns[0].finish();
+      await vi.waitFor(() =>
+        expect(store.session(id).status).not.toBe("running"),
+      );
+      expect(
+        store
+          .session(id)
+          .session.blocks.filter((b) => b.draft)
+          .map((b) => b.id),
+      ).toEqual(["draft", "second"]);
+      await engine.command({
+        type: "send",
+        commandId: "third",
+        sessionId: id,
+        text: "Later",
+        draftBlockId: "draft",
+      });
+      expect(
+        store.session(id).session.blocks.filter((b) => b.draft),
+      ).toMatchObject([{ id: "second", intent: "plan" }]);
+      await vi.waitFor(() => expect(turns).toHaveLength(2));
+      turns[1].finish();
     },
   );
 
@@ -1362,6 +1390,44 @@ describe("headless session ownership", () => {
       expect(store.session(id).session.busy).toBe(false);
     } finally {
       log.mockRestore();
+    }
+  });
+
+  it("retains a read of the prior reply during a running turn and on reopening", async () => {
+    const { engine, store, turns, id, directory } = await setup();
+    const send = async (index: number) => {
+      await engine.command({
+        type: "send",
+        commandId: `send-${index}`,
+        sessionId: id,
+        text: "Work",
+      });
+      await vi.waitFor(() => expect(turns).toHaveLength(index + 1));
+      return turns[index];
+    };
+    const first = await send(0);
+    first.input.onEvent({ type: "message.delta", text: "reply" });
+    first.finish();
+    await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
+    const reply = store.session(id).unreadReplyId;
+    if (!reply) throw new Error("Expected an unread reply");
+    const second = await send(1);
+    second.input.onEvent({ type: "message.delta", text: "partial" });
+    expect(engine.markReplyRead(id, reply)).toBe(true);
+    expect(store.session(id).unreadReplyId).toBeNull();
+    await engine.command({
+      type: "cancel",
+      commandId: "cancel",
+      sessionId: id,
+      runId: store.session(id).runId ?? "",
+    });
+    second.finish();
+    await vi.waitFor(() => expect(store.session(id).status).toBe("idle"));
+    const reopened = new HostStore(join(directory, "host.db"));
+    try {
+      expect(reopened.session(id).unreadReplyId).toBeNull();
+    } finally {
+      reopened.close();
     }
   });
 

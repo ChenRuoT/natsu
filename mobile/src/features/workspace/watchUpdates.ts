@@ -1,7 +1,7 @@
-import type { ApprovalPrompt, QuestionPrompt, Turn, UsageLimitState } from "./types";
+import type { ApprovalPrompt, ConversationProgress, FollowUp, QuestionPrompt, Turn, UsageLimitState } from "./types";
 
 /** A frame of a watched conversation, from the desktop's watchUpdate. */
-export type WatchFrame = {
+export type WatchFrame = ConversationProgress & {
   busy?: boolean;
   /** Whether the conversation has turns before the ones the watch carries. */
   older?: boolean;
@@ -15,6 +15,7 @@ export type WatchFrame = {
   usageLimit?: UsageLimitState | null;
   /** The turn at work when it changes, null for none; never sent by an older computer. */
   runId?: string | null;
+  followUp?: FollowUp | null;
   error?: string;
 };
 
@@ -90,6 +91,7 @@ export function applyFrames(
   questions: (QuestionPrompt | null)[];
   approvals?: ApprovalPrompt[];
   runId?: string | null;
+  followUp?: FollowUp | null;
   error?: string;
 } | null {
   let turns = previous;
@@ -98,6 +100,7 @@ export function applyFrames(
   const questions: (QuestionPrompt | null)[] = [];
   let approvals: ApprovalPrompt[] | undefined;
   let runId: string | null | undefined;
+  let followUp: FollowUp | null | undefined;
   let older: boolean | undefined;
   let error: string | undefined;
   for (const frame of frames) {
@@ -111,7 +114,11 @@ export function applyFrames(
     if (frame.older !== undefined) older = frame.older;
     if (frame.question !== undefined) questions.push(frame.question);
     if (Array.isArray(frame.approvals)) approvals = frame.approvals;
-    if (frame.runId !== undefined) runId = frame.runId;
+    if (frame.runId !== undefined) {
+      if (runId !== undefined && frame.runId !== runId) followUp = undefined;
+      runId = frame.runId;
+    }
+    if (frame.followUp !== undefined) followUp = frame.followUp;
     if (!frame.order) continue;
     const known = new Map(turns.map((turn) => [turn.id, turn]));
     for (const turn of frame.turns ?? []) known.set(turn.id, turn);
@@ -138,5 +145,7 @@ export function applyFrames(
         ? turns
         : next;
   }
-  return { turns, busy, older, questions, error, ...(approvals ? { approvals } : {}), ...(runId !== undefined ? { runId } : {}), ...(usageLimit !== undefined ? { usageLimit } : {}) };
+  return { turns, busy, older, questions, error, ...(approvals ? { approvals } : {}),
+    ...(runId !== undefined ? { runId } : {}), ...(followUp !== undefined ? { followUp } : {}),
+    ...(usageLimit !== undefined ? { usageLimit } : {}) };
 }

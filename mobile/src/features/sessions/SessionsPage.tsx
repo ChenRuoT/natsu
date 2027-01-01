@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
 import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 
@@ -19,6 +19,7 @@ import { AnimationsPaused } from "@/ui/AnimationsPaused";
 import { GradualBlur } from "@/ui/GradualBlur";
 import { themedStyles, useColors } from "@/ui/theme";
 
+import { SessionRenameDialog } from "./SessionRenameDialog";
 import { SessionCard } from "./SessionCard";
 import {
   filterSessions,
@@ -66,7 +67,10 @@ export function SessionsPage({
   );
   const visible = filterSessions(listed, filter);
   const scope = JSON.stringify([projectId, needle, filter, worktree?.path, !!pages]);
-  const arrivals = useArrivals(visible, scope, active);
+  // Android can leave the previous first cell under a newly prepended row
+  // after a layout transition. Commit the whole list in one pass there.
+  const animateRows = Platform.OS !== "android";
+  const arrivals = useArrivals(visible, scope, active && animateRows);
   // The agents to filter by: those in the list, in the order first seen.
   const harnesses = [...new Set<Harness>(listed.map((session) => session.harness))];
   if (filter.harness && !harnesses.includes(filter.harness)) harnesses.push(filter.harness);
@@ -99,7 +103,7 @@ export function SessionsPage({
     }),
     [],
   );
-  const removingId = actions.removing?.id;
+  const removingId = animateRows ? actions.removing?.id : undefined;
   const { arriving, moving } = arrivals;
   const renderItem = useCallback(
     ({ item }: { item: SessionSummary }) => (
@@ -118,7 +122,7 @@ export function SessionsPage({
       <View style={styles.page}>
         <Animated.FlatList
           itemLayoutAnimation={
-            actions.removing
+            removingId
               ? LinearTransition.duration(REMOVE_MS)
               : moving
                 ? LinearTransition.duration(ARRIVE_MS)
@@ -153,6 +157,13 @@ export function SessionsPage({
           scrollIndicatorInsets={{ top: pageTop, bottom }}
           showsVerticalScrollIndicator={false}
         />
+        {actions.renaming && active ? (
+          <SessionRenameDialog
+            key={actions.renaming.id}
+            title={actions.renaming.title}
+            onFinish={actions.finishRename}
+          />
+        ) : null}
         <GradualBlur edge="bottom" height={bottom} color={colors.background} />
         <FileSearchBar
           value={query}
@@ -204,6 +215,9 @@ function sameRow(a: SessionSummary, b: SessionSummary) {
     (a.id === b.id &&
       a.title === b.title &&
       a.busy === b.busy &&
+      a.waiting === b.waiting &&
+      a.unreadReplyId === b.unreadReplyId &&
+      a.revision === b.revision &&
       a.updatedAt === b.updatedAt &&
       a.branch === b.branch &&
       a.model === b.model &&
