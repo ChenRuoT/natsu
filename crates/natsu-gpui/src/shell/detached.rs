@@ -494,7 +494,7 @@ impl Shell {
                 route(main, cx, move |s, w, cx| s.dock_window(handle, w, cx));
                 false
             });
-            cx.new(|cx| {
+            cx.new(|cx: &mut Context<Detached>| {
                 cx.observe(&chrome, |_, _, cx| cx.notify()).detach();
                 cx.observe_global_in::<crate::settings::Preferences>(window, |this, window, cx| {
                     this.sync_title(window, cx);
