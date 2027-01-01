@@ -8,6 +8,7 @@ import type { Turn } from "@/features/workspace/types";
 const scrollToEnd = vi.hoisted(() => vi.fn());
 const jump = vi.hoisted(() => ({ visible: { set: vi.fn() }, setTarget: vi.fn() }));
 const native = vi.hoisted(() => ({
+  replyY:300,
   scrollTo: vi.fn(), dismissKeyboard: vi.fn(), top: 156, bottom: 106,
   focused: true, pushedIn: true, pushStarted: true, OS: "ios", growth: 0, mono: false,
 }));
@@ -71,9 +72,14 @@ vi.mock("react-native-worklets", () => ({
   scheduleOnRN: (fn: (...args: unknown[]) => void, ...args: unknown[]) => fn(...args),
 }));
 vi.mock("react-native-reanimated", async () => {
-  const { useState } = await import("react");
+  const { useState, useImperativeHandle } = await import("react");
   return {
-    default: { View: ({ children }: { children?: ReactNode }) => <div>{children}</div> },
+    default: { View: ({ children, ref }: { children?: ReactNode; ref?: React.Ref<unknown> }) => {
+      useImperativeHandle(ref, () => ({
+        measureInWindow: (cb:(x:number,y:number,width:number,height:number)=>void) => cb(0,0,400,800),
+      }));
+      return <div>{children}</div>;
+    } },
     Easing: { out: () => {}, cubic: () => {}, bezier: () => () => 0 },
     useAnimatedReaction: () => {},
   useAnimatedStyle: () => ({}),
@@ -104,9 +110,14 @@ vi.mock("@/features/sessions/SessionErrorSheet", () => ({
 vi.mock("@/features/sessions/TranscriptTurn", () => ({
   TranscriptOpened: ({ children, value }: { children?: ReactNode; value: boolean }) =>
     <div data-animate={value}>{children}</div>,
-  TranscriptTurn: ({ turn, onError }: {
+  TranscriptTurn: ({ turn, onError, readTarget }: {
+    readTarget?: { ref: { current: unknown } };
     turn: Turn; onError: (item: Turn["items"][number]) => void;
-  }) => <span>{turn.id}{turn.items.map((item) =>
+  }) => <span ref={node => {
+    if (readTarget) readTarget.ref.current = node && {
+      measureInWindow:(cb:(x:number,y:number,width:number,height:number)=>void) => cb(0,native.replyY,400,70),
+    };
+  }}>{turn.id}{turn.items.map((item) =>
     item.type === "notice" && item.error
       ? <button key={item.id} data-notice={item.id} onClick={() => onError(item)}>View details</button>
       : null,
@@ -127,9 +138,10 @@ describe("transcript anchoring", () => {
   let frames: Map<number, FrameRequestCallback>;
   let frameId: number;
   let mounted = false;
-  const render = (turns: Turn[], busy = false, onTailVisible?: (turns: Turn[]) => void, older?: () => Promise<void>, cached = false) => {
+  const render = (turns: Turn[], busy = false, onTailVisible?: (turns: Turn[]) => void, older?: () => Promise<void>, cached = false,
+    read?: {id:string; confirm:()=>void}) => {
     const agent = native.mono ? { name: "Worker", mascot: "cat", color: "blue" } : undefined;
-    act(() => root.render(<Transcript agent={agent} hasOlder={cached ? "cached" : !!older} loadOlder={older} turns={turns} busy={busy} onTailVisible={onTailVisible} />));
+    act(() => root.render(<Transcript agent={agent} read={read} hasOlder={cached ? "cached" : !!older} loadOlder={older} turns={turns} busy={busy} onTailVisible={onTailVisible} />));
     if (mounted) return;
     mounted = true;
     // The turns are drawn a frame after the list mounts.
@@ -188,6 +200,27 @@ describe("transcript anchoring", () => {
     act(() => root.unmount());
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it.each(["gpui","host"])("requires the actual %s reply to finish layout above the composer", source => {
+    native.OS = "android";
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const read = { id:"confirmed", confirm:vi.fn() };
+    const show = (token:string, y:number, streaming=false) => {
+      native.replyY = y;
+      const item = {type:"text" as const, id:source === "host" ? token : "r1", text:"Same", streaming,
+        replyId:source === "host" ? undefined : token };
+      render([{id:"t1",items:[{type:"user",id:"u",text:"Q"},item]}],false,undefined,undefined,false,read);
+      flushFrames();
+      act(() => vi.advanceTimersByTime(350));
+    };
+    show("old",300);
+    show("confirmed",300,true);
+    show("confirmed",50);
+    show("confirmed",740);
+    expect(read.confirm).not.toHaveBeenCalled();
+    show("confirmed",300);
+    expect(read.confirm).toHaveBeenCalledOnce();
   });
 
   it.each([

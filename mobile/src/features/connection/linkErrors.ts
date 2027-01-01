@@ -15,6 +15,9 @@ export class LinkError extends Error {
   }
 }
 
+/** The peer cannot verify a command that may already have taken effect. */
+export class UnconfirmedCommandError extends Error {}
+
 export type LinkProblem =
   /** No address completed a connection. */
   | "unreachable"

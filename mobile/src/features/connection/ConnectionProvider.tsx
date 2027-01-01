@@ -39,6 +39,7 @@ import type { Invitation } from "./invitation";
 import { errorText } from "./linkErrors";
 import { t as tNow } from "@/i18n/i18n";
 import { normalizeSelection, type MobileSelection } from "./selection";
+import { forgetMonoCreation } from "@/features/workspace/monoCreation";
 
 export type Catalog = {
   projects: Project[];
@@ -77,6 +78,8 @@ type Connection = {
   error: string | null;
   pair: (text: string) => Promise<void>;
   refresh: () => Promise<void>;
+  confirmMono: (pairing: Pairing, monoId: string) => Promise<boolean>;
+  isCurrent: (pairing: Pairing) => boolean;
   select: (selection: MobileSelection) => Promise<void>;
   /** Forgets the active computer and switches to another paired one, if any. */
   disconnect: () => Promise<void>;
@@ -111,7 +114,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const active = useRef<Pairing | null>(null);
   // Only the same pairing shares a poll. An old, unreachable computer can
   // take many seconds to time out while the new one is already available.
-  const refreshing = useRef<Pairing | null>(null);
+  const refreshing = useRef<{ pairing: Pairing; result: Promise<Catalog | undefined> } | null>(null);
+  const isCurrent = useCallback((target: Pairing) => active.current === target, []);
   const writes = useRef(new Map<string, Promise<void>>());
   const retryCatalogSave = useRef(false);
   const lastCatalog = useRef<string | null>(null);
@@ -214,11 +218,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       disposed = true;
     };
   }, [activate]);
-  const refresh = useCallback(async () => {
-    const value = active.current;
-    if (!value || refreshing.current === value) return;
+  const fetchCatalog = useCallback(async (value: Pairing) => {
     const version = generation.current;
-    refreshing.current = value;
     try {
       const next = await request<Catalog>(value, "workspace.list");
       if (active.current !== value || version !== generation.current) return;
@@ -275,15 +276,32 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       }
       setConnected(true);
       setError(null);
+      return next;
     } catch (reason) {
       if (active.current === value) {
         setConnected(false);
         setError(explainFailure(reason, value.desktop));
       }
-    } finally {
-      if (refreshing.current === value) refreshing.current = null;
     }
   }, [savePairing]);
+  const pollCatalog = useCallback((value: Pairing) => {
+    const result = fetchCatalog(value).finally(() => {
+      if (refreshing.current?.result === result) refreshing.current = null;
+    });
+    refreshing.current = { pairing: value, result };
+    return result;
+  }, [fetchCatalog]);
+  const refresh = useCallback(async () => {
+    const value = active.current;
+    if (value && refreshing.current?.pairing !== value) await pollCatalog(value);
+  }, [pollCatalog]);
+  // A poll started before creation can neither confirm nor disprove it.
+  const confirmMono = useCallback(async (target: Pairing, monoId: string) => {
+    if (refreshing.current?.pairing === target) await refreshing.current.result;
+    if (active.current !== target) return false;
+    const next = await pollCatalog(target);
+    return active.current === target && !!next?.monos.some((mono) => mono.id === monoId);
+  }, [pollCatalog]);
   useEffect(() => {
     if (!pairing) return;
     let disposed = false;
@@ -370,6 +388,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       const identity = identityRef.current;
       if (!desktop) return;
       abandonReceipts(fingerprint);
+      forgetMonoCreation(fingerprint);
       const list = saved.current.filter((entry) => entry.fingerprint !== fingerprint);
       saved.current = list;
       setPairings(list);
@@ -419,6 +438,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       error,
       pair,
       refresh,
+      confirmMono,
+      isCurrent,
       select,
       disconnect,
       switchTo,
@@ -438,6 +459,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
       error,
       pair,
       refresh,
+      confirmMono,
+      isCurrent,
       select,
       disconnect,
       switchTo,

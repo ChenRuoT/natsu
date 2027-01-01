@@ -54,7 +54,7 @@ import {
 import { GlassBlurTarget, GlassPresence, LiquidView } from "@/ui/LiquidView";
 import { DitherLoading } from "@/ui/DitherLoading";
 import { useDrawerActions, useSceneSwapping, useSceneSwitching } from "@/ui/ScenePager";
-import { UnreadDot, useAnyUnreadMono } from "@/features/workspace/UnreadDot";
+import { UnreadDot, useAnyUnread } from "@/features/workspace/UnreadDot";
 import { useT } from "@/i18n/i18n";
 import { themedStyles, useColors } from "@/ui/theme";
 
@@ -478,7 +478,7 @@ export function SessionFrame({
   // The menu button opens the drawer of projects and monos.
   const drawer = useDrawerActions();
   // Dotted while a mono has a reply the user hasn't seen.
-  const unread = useAnyUnreadMono();
+  const unread = useAnyUnread();
   const insets = useSafeAreaInsets();
   const extraContentPadding = useSharedValue(0);
   const restingHeight = useRef<number | null>(null);

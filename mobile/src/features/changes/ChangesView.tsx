@@ -98,6 +98,7 @@ const keyExtractor = (item: ListRow) => item.key;
  */
 export function ChangesView({
   projectId,
+  scope,
   worktreePath,
   active,
   fresh = false,
@@ -108,6 +109,7 @@ export function ChangesView({
   harness,
 }: {
   projectId: string;
+  scope?: string;
   worktreePath?: string;
   /** Whether the page is showing, so the branch is only read when looked at. */
   active: boolean;
@@ -383,6 +385,7 @@ export function ChangesView({
     <>
       <FlatList
         data={rows}
+        ListHeaderComponent={scope ? <Text style={styles.empty}>{scope}</Text> : null}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
         contentContainerStyle={contentContainerStyle}

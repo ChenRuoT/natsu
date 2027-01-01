@@ -39,15 +39,23 @@ export function useSessionPages(projectId: string, query: string, active: boolea
   // The poll carries only a prefix plus active sessions. It can invalidate
   // a page, but cannot decide which older rows were archived or displaced.
   // Ignore progress ticks and changes to other projects.
-  const order = active ? JSON.stringify(catalog.sessions
-    .filter((session) => session.projectId === projectId && matches(session, query))
-    .map((session) => session.id)) : "";
+  const polled = catalog.sessions.filter((session) => session.projectId === projectId);
+  const count = catalog.projects?.find((project) => project.id === projectId)?.unreadSessions;
+  // Replies in the recent prefix are already live. A read on another device
+  // can change an older row without moving it or advancing its timestamp.
+  const outside = count === undefined ? undefined
+    : count - polled.filter((session) => session.unreadReplyId).length;
+  const order = active ? JSON.stringify([
+    polled.filter((session) => matches(session, query)).map((session) => session.id), outside,
+  ]) : "";
   const key = JSON.stringify([projectId, query]);
   const [pages, setPages] = useState<Pages | null>(null);
   const [loading, setLoading] = useState<Pages | null>(null);
   const current = pages?.source === listSessions && pages.key === key
     ? pages : recent.get(listSessions)?.get(key) ?? null;
   const fetching = useRef<object | null>(null);
+  const shown = useRef(current);
+  useLayoutEffect(() => { shown.current = current; }, [current]);
   useLayoutEffect(() => {
     // An old offset cannot be applied to a replaced first page or a new query.
     return () => {
@@ -63,11 +71,43 @@ export function useSessionPages(projectId: string, query: string, active: boolea
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
+    // Recheck only loaded pages that had unread replies beyond page one.
+    // The owner brings new replies into the recent prefix. Read receipts
+    // never reorder a session. Offset shifts cannot clear a different reply.
+    async function refreshOlder(first: SessionPage) {
+      const before = shown.current;
+      if (!before || before.key !== key || before.source !== listSessions ||
+        !first.hasMore || !first.sessions.length) return;
+      const size = first.sessions.length;
+      const tail = joinScrollback({ ...first, key, source: listSessions }, before).sessions;
+      for (let offset = size; offset < tail.length && !cancelled; offset += size) {
+        const batch = tail.slice(offset, offset + size);
+        if (!batch.some((session) => session.unreadReplyId)) continue;
+        const page = await listSessions(projectId, query, offset);
+        if (cancelled) return;
+        const refreshed = new Map(page.sessions.map((session) => [session.id, session]));
+        setPages((previous) => {
+          if (previous?.key !== key || previous.source !== listSessions) return previous;
+          let changed = false;
+          const sessions = previous.sessions.map((session) => {
+            const row = refreshed.get(session.id);
+            if (!row || row.unreadReplyId === session.unreadReplyId ||
+                !batch.some((old) => old.id === row.id && old.unreadReplyId === session.unreadReplyId))
+              return session;
+            changed = true;
+            return { ...session, unreadReplyId: row.unreadReplyId };
+          });
+          return changed ? { ...previous, sessions } : previous;
+        });
+        if (!page.hasMore) break;
+      }
+    }
     const timer = setTimeout(
       () => {
         listSessions(projectId, query, 0).then(
           (page) => {
             if (cancelled) return;
+            void refreshOlder(page).catch(() => {});
             setPages((previous) => {
               const next = { source: listSessions, key, ...page };
               if (previous?.source !== listSessions || previous.key !== key) return next;
@@ -114,7 +154,10 @@ export function useSessionPages(projectId: string, query: string, active: boolea
       });
   };
 
-  return { sessions: current.sessions, hasMore: current.hasMore, loadMore, loadingMore: loading === current };
+  return {
+    sessions: current.sessions, hasMore: current.hasMore, loadMore, loadingMore: loading === current,
+    polledIds: new Set(polled.map((session) => session.id)),
+  };
 }
 
 // A prepend or reorder shifts offsets. Keep loaded history only when the
@@ -153,7 +196,10 @@ export function visibleSessions(
   edited: (session: SessionSummary) => SessionSummary | null,
 ) {
   if (!pages) return recent.filter((session) => matches(session, query));
-  const live = new Map(recent.map((session) => [session.id, session]));
+  // Workspace.sessions also remembers older rows for navigation. Those
+  // snapshots must not overwrite a fresh page when a chat is reopened.
+  const live = new Map(recent.filter((session) => pages.polledIds.has(session.id))
+    .map((session) => [session.id, session]));
   return pages.sessions.flatMap((session) => {
     const poll = live.get(session.id);
     // A page can be newer than the last workspace poll, especially when
