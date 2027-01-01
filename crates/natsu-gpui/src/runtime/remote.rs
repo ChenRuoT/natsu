@@ -325,6 +325,102 @@ fn prepare_for_session(
     Ok((references, uploads))
 }
 
+fn upload_file(
+    client: &natsu_core::remote::Connections,
+    machine: &str,
+    upload: &RemoteUpload,
+) -> Result<(), String> {
+    let mut file = std::fs::File::open(&upload.path).map_err(|e| {
+        tr_fmt(
+            "Cannot read {path}: {error}",
+            &[("path", &upload.path.display()), ("error", &e)],
+        )
+    })?;
+    let metadata = file.metadata().map_err(|e| e.to_string())?;
+    if !metadata.is_file() || metadata.len() != upload.size || upload.size > MAX_ATTACHMENT_BYTES {
+        return Err(tr(
+            "Attachment changed before upload. Restore the original file before retrying.",
+        )
+        .into());
+    }
+    let mut offset = 0u64;
+    loop {
+        let mut data = vec![0; ATTACHMENT_CHUNK_BYTES];
+        let read = file.read(&mut data).map_err(|e| e.to_string())?;
+        data.truncate(read);
+        if read == 0 && offset > 0 {
+            break;
+        }
+        let expected = offset + read as u64;
+        if expected > upload.size {
+            return Err(tr("Attachment changed during upload").into());
+        }
+        let reply = client.request(machine,"attachments.upload",json!({"id":upload.id,"offset":offset,"size":upload.size,"data":STANDARD.encode(&data)}))?;
+        if reply["offset"].as_u64() != Some(expected) {
+            return Err(tr("Host returned an invalid attachment offset").into());
+        }
+        offset = expected;
+        if read == 0 {
+            break;
+        }
+    }
+    if offset != upload.size {
+        return Err(tr("Attachment changed during upload").into());
+    }
+    Ok(())
+}
+
+/// Draft-only commands never configure the provider or join a running turn's
+/// outbox. The editor stays intact until a matching receipt comes back.
+pub(crate) fn change_draft(
+    client: &natsu_core::remote::Connections,
+    binding: &RemoteSession,
+    save: Option<&natsu_core::follow_up::Message>,
+    remove: Option<&str>,
+) -> Result<(), String> {
+    let machine = binding.machine(client)?;
+    let session = binding
+        .session_id
+        .as_deref()
+        .ok_or(tr("No remote session has been started"))?;
+    let mut request = command(
+        if save.is_some() {
+            "draft"
+        } else {
+            "removeDraft"
+        },
+        Some(session),
+    );
+    if let Some(message) = save {
+        let (files, uploads) = prepare_for_session(
+            client,
+            &machine.id,
+            &binding.project.environment_id,
+            &message.attachments,
+            &message.id,
+        )?;
+        for upload in uploads {
+            upload_file(client, &machine.id, &upload)?;
+        }
+        request["commandId"] = json!(message.id);
+        request["text"] = json!(message.text);
+        request["attachments"] = json!(files);
+        if message.mode.as_deref() == Some("plan") {
+            request["intent"] = json!("plan");
+        }
+    } else {
+        request["draftBlockId"] = json!(remove);
+    }
+    let reply = client.request(&machine.id, "commands.dispatch", request.clone())?;
+    if reply["sessionId"] != session
+        || reply["commandId"] != request["commandId"]
+        || !reply["revision"].is_u64()
+    {
+        return Err(tr("Host returned a receipt for another command").into());
+    }
+    Ok(())
+}
+
 fn upload_pending(
     client: &natsu_core::remote::Connections,
     machine: &str,
@@ -332,46 +428,7 @@ fn upload_pending(
     binding: &mut RemoteSession,
 ) -> Result<(), String> {
     while let Some(upload) = binding.uploads.first().cloned() {
-        let mut file = std::fs::File::open(&upload.path).map_err(|e| {
-            tr_fmt(
-                "Cannot read {path}: {error}",
-                &[("path", &upload.path.display()), ("error", &e)],
-            )
-        })?;
-        let metadata = file.metadata().map_err(|e| e.to_string())?;
-        if !metadata.is_file()
-            || metadata.len() != upload.size
-            || upload.size > MAX_ATTACHMENT_BYTES
-        {
-            return Err(tr(
-                "Attachment changed before upload. Restore the original file before retrying.",
-            )
-            .into());
-        }
-        let mut offset = 0u64;
-        loop {
-            let mut data = vec![0; ATTACHMENT_CHUNK_BYTES];
-            let read = file.read(&mut data).map_err(|e| e.to_string())?;
-            data.truncate(read);
-            if read == 0 && offset > 0 {
-                break;
-            }
-            let expected = offset + read as u64;
-            if expected > upload.size {
-                return Err(tr("Attachment changed during upload").into());
-            }
-            let reply = client.request(machine,"attachments.upload",json!({"id":upload.id,"offset":offset,"size":upload.size,"data":STANDARD.encode(&data)}))?;
-            if reply["offset"].as_u64() != Some(expected) {
-                return Err(tr("Host returned an invalid attachment offset").into());
-            }
-            offset = expected;
-            if read == 0 {
-                break;
-            }
-        }
-        if offset != upload.size {
-            return Err(tr("Attachment changed during upload").into());
-        }
+        upload_file(client, machine, &upload)?;
         let mut durable = binding.clone();
         durable.uploads.remove(0);
         commit(store, binding, durable)?;
@@ -632,7 +689,7 @@ pub(crate) fn run_with_client(
                 binding.outbox.push(configure);
             }
             let operation = action["type"].as_str().unwrap_or("send");
-            let operation = if prompt.trim() == "/compact" {
+            let operation = if action["type"].is_null() && prompt.trim() == "/compact" {
                 "compact"
             } else {
                 operation

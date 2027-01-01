@@ -9,6 +9,10 @@ publish = false
 bench-harness = ["gpui/test-support"]
 
 [dependencies]
+ratex-parser = { version = "=0.1.16", default-features = false }
+ratex-layout = { version = "=0.1.16", default-features = false }
+ratex-types = "=0.1.16"
+ratex-svg = { version = "=0.1.16", default-features = false, features = ["embed-fonts"] }
 serde.workspace = true
 serde_json.workspace = true
 natsu-core = { path = "../natsu-core" }
@@ -116,6 +120,8 @@ rusqlite = { version = "0.40.2", features = ["bundled", "hooks"], default-featur
 # Keep the Apple renderer's alpha and font-matching fixes, and macOS windows
 # that restart a stalled display link instead of freezing.
 [patch.crates-io]
+# See vendor/keyring/NATSU.md for the optional Secret Service dependency fix.
+keyring = { path = "../../vendor/keyring" }
 gpui-pre = { path = "../../vendor/gpui-pre" }
 gpui-pre-apple = { path = "../../vendor/gpui-pre-apple" }
 gpui-pre-linux = { path = "../../vendor/gpui-pre-linux" }

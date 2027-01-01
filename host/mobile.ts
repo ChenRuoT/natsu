@@ -19,7 +19,10 @@ import type {
   RemoteProvider,
 } from "./shared/features/connections/model/protocol";
 import type { ApprovalPrompt } from "./shared/features/mobile/model/mobileApproval";
-import { mobileTranscript } from "./shared/features/mobile/model/mobileTranscript";
+import {
+  MobileTranscriptCache,
+  mobileTranscript,
+} from "./shared/features/mobile/model/mobileTranscript";
 import {
   turnsBefore,
   type WatchBaseline,
@@ -28,6 +31,7 @@ import {
 } from "./shared/features/mobile/model/mobileWatch";
 import { resolveModel } from "./shared/features/sessions/model/models";
 import {
+  type Block,
   HARNESS_TITLE,
   type HarnessId,
   RUNTIME_MODE_HINT,
@@ -36,11 +40,12 @@ import {
   type RuntimeMode,
   sessionDisplayTitle,
 } from "./shared/features/sessions/model/session";
+import { toolCallLabel } from "./shared/features/sessions/model/transcriptActivity";
 import {
-  needsApproval,
-  toolCallLabel,
-} from "./shared/features/sessions/model/transcriptActivity";
-import { mobileUsageLimit } from "./shared/features/sessions/model/usageLimit";
+  type MobileUsageLimit,
+  mobileUsageLimit,
+} from "./shared/features/sessions/model/usageLimit";
+import type { UserQuestionPrompt } from "./shared/features/sessions/model/userQuestion";
 import type { HostStore } from "./store";
 
 /** What a phone's commands run on: the host's engine and its providers. */
@@ -68,6 +73,7 @@ export const INVITATION_SECONDS = 15 * 60;
 const RECENT_SESSIONS = 20;
 const SESSION_PAGE_MAX = 100;
 const DEFAULT_TAIL = 3;
+const READ_TURNS = 30;
 const MAX_PAGE = 100;
 const MAX_WATCHES_PER_DEVICE = 8;
 /** A watch the relay stops polling for this long is dropped. */
@@ -168,8 +174,26 @@ function text(value: unknown, max = 256): string | undefined {
     : undefined;
 }
 
+type SessionRevisionView = {
+  revision: number;
+  value: HostSession;
+  busy: boolean;
+  hasPendingApproval: boolean;
+  usageLimit: MobileUsageLimit | null;
+  question: UserQuestionPrompt | null;
+  approvals: ApprovalPrompt[];
+  runId: string | null;
+};
+
+type SessionViewCache = {
+  transcript: MobileTranscriptCache;
+  latest?: SessionRevisionView;
+};
+
 export class HostMobile {
   private watches = new Map<string, Watch>();
+  /** Per-session shared transcript and revision cache, reclaimed when its last watch closes. */
+  private sessionViews = new Map<string, SessionViewCache>();
   /** Commands still being carried out, for a phone that asks again meanwhile. */
   private active = new Map<
     string,
@@ -208,6 +232,7 @@ export class HostMobile {
     this.unsubscribe();
     for (const watch of this.watches.values()) watch.wake?.();
     this.watches.clear();
+    this.sessionViews.clear();
   }
 
   // MARK: configuration
@@ -425,7 +450,7 @@ export class HostMobile {
       case "sessions.list":
         return this.sessionPage(params);
       case "conversation.read":
-        return this.read(String(params.conversationId ?? ""));
+        return this.read(String(params.conversationId ?? ""), params.tail);
       case "conversation.older":
         return this.older(params);
       case "models.list":
@@ -513,7 +538,9 @@ export class HostMobile {
   /** Every listed session, newest first, as the phone's SessionSummary. */
   private sessions(summaries: HostSessionSummary[]) {
     return summaries
-      .filter((summary) => !summary.archived && !summary.draft)
+      .filter(
+        (summary) => !summary.archived && !(summary.draftOnly ?? summary.draft),
+      )
       .map((summary) => {
         const harness = summary.harness as HarnessId;
         return {
@@ -528,6 +555,7 @@ export class HostMobile {
           branch: "",
           runtimeMode: summary.runtimeMode,
           updatedAt: summary.updatedAt,
+          revision: summary.revision,
           busy: summary.status === "running",
           ...(summary.waiting ? { waiting: summary.waiting } : {}),
         };
@@ -569,21 +597,24 @@ export class HostMobile {
     return this.store.session(id);
   }
 
-  /** A conversation as the phone shows it, built from `range` of its turns. */
-  private conversation(
-    value: HostSession,
-    range?: (turnIds: string[]) => [number, number],
-  ) {
+  private sessionView(sessionId: string): SessionViewCache {
+    let view = this.sessionViews.get(sessionId);
+    if (!view) {
+      view = { transcript: new MobileTranscriptCache() };
+      this.sessionViews.set(sessionId, view);
+    }
+    return view;
+  }
+
+  private buildRevisionView(value: HostSession): SessionRevisionView {
     const session = value.session;
     const busy = value.status === "running" || !!session.busy;
+    const pendingBlocks = this.store.pendingApprovalBlocks(value);
     return {
+      revision: value.revision,
+      value,
       busy,
-      turns: mobileTranscript(session, {
-        busy,
-        pendingQuestion: !!session.pendingQuestion,
-        backgroundTasks: session.backgroundTasks,
-        range,
-      }),
+      hasPendingApproval: pendingBlocks.length > 0,
       usageLimit: mobileUsageLimit(session),
       question: session.pendingQuestion
         ? {
@@ -593,18 +624,55 @@ export class HostMobile {
             autoResolveAt: session.pendingQuestion.autoResolveAt,
           }
         : null,
-      approvals: this.approvals(value),
+      approvals:
+        value.status === "running" && value.runId
+          ? this.approvalsFromBlocks(value, pendingBlocks)
+          : [],
       runId: value.status === "running" ? (value.runId ?? null) : null,
     };
   }
 
-  /**
-   * The approvals waiting on a turn. Each is named by its turn, its request and
-   * what it shows, so a decision only ever lands on what the person read.
-   */
-  approvals(value: HostSession): ApprovalPrompt[] {
-    if (value.status !== "running" || !value.runId) return [];
-    return value.session.blocks.filter(needsApproval).map((block) => {
+  /** A conversation as the phone shows it, built from `range` of its turns. */
+  private conversation(
+    value: HostSession,
+    range?: (turnIds: string[]) => [number, number],
+    sessionView?: SessionViewCache,
+  ) {
+    const session = value.session;
+    let shared = sessionView?.latest;
+    if (
+      !shared ||
+      shared.revision !== value.revision ||
+      shared.value !== value
+    ) {
+      shared = this.buildRevisionView(value);
+      if (sessionView) sessionView.latest = shared;
+    }
+    return {
+      busy: shared.busy,
+      turns: mobileTranscript(
+        { ...session, blocks: this.store.mobileBlocks(value) },
+        {
+          busy: shared.busy,
+          pendingQuestion: !!session.pendingQuestion,
+          backgroundTasks: session.backgroundTasks,
+          hasPendingApproval: shared.hasPendingApproval,
+          cache: sessionView?.transcript,
+          range,
+        },
+      ),
+      usageLimit: shared.usageLimit,
+      question: shared.question,
+      approvals: shared.approvals,
+      runId: shared.runId,
+    };
+  }
+
+  private approvalsFromBlocks(
+    value: HostSession,
+    blocks: Block[],
+  ): ApprovalPrompt[] {
+    return blocks.map((block) => {
       const { requestId, request } = block.approval!;
       const prompt = {
         title: toolCallLabel(block, value.session.cwd),
@@ -620,25 +688,56 @@ export class HostMobile {
     });
   }
 
-  private read(id: string) {
+  /**
+   * The approvals waiting on a turn. Each is named by its turn, its request and
+   * what it shows, so a decision only ever lands on what the person read.
+   */
+  approvals(value: HostSession): ApprovalPrompt[] {
+    if (value.status !== "running" || !value.runId) return [];
+    return this.approvalsFromBlocks(
+      value,
+      this.store.pendingApprovalBlocks(value),
+    );
+  }
+
+  private read(id: string, requested: unknown) {
     const value = this.session(id);
+    // An explicit tail opts into a compact turn-shaped snapshot. Older
+    // clients still receive the full flat list alongside their last 30 turns.
+    const tail =
+      typeof requested === "number" && Number.isSafeInteger(requested)
+        ? Math.max(1, Math.min(READ_TURNS, requested))
+        : null;
     let older = false;
-    const conversation = this.conversation(value, (turnIds) => {
-      const window = watchWindow(turnIds, null, 30);
-      older = window.older;
-      return [window.start, turnIds.length];
-    });
+    const conversation = this.conversation(
+      value,
+      (turnIds) => {
+        const window = watchWindow(turnIds, null, tail ?? READ_TURNS);
+        older = window.older;
+        return [window.start, turnIds.length];
+      },
+      this.sessionViews.get(value.session.id),
+    );
     return {
       id,
-      messages: value.session.blocks
-        .filter(
-          (block) =>
-            (block.role === "user" || block.role === "assistant") &&
-            !block.internal &&
-            !block.draft,
-        )
-        .slice(-200)
-        .map((block) => ({ id: block.id, role: block.role, text: block.text })),
+      revision: value.revision,
+      updatedAt: value.updatedAt,
+      messages:
+        tail !== null
+          ? []
+          : value.session.blocks
+              .filter(
+                (block) =>
+                  (block.role === "user" || block.role === "assistant") &&
+                  !block.internal &&
+                  !block.draft,
+              )
+              .slice(-200)
+              .map((block) => ({
+                id: block.id,
+                role: block.role,
+                text: block.text,
+              })),
       ...conversation,
       older,
     };
@@ -647,15 +746,19 @@ export class HostMobile {
   private older(params: Record<string, unknown>) {
     const value = this.session(String(params.conversationId ?? ""));
     let older = false;
-    const conversation = this.conversation(value, (turnIds) => {
-      const page = turnsBefore(
-        turnIds,
-        String(params.before ?? ""),
-        Math.min(MAX_PAGE, Math.max(1, Number(params.limit) || DEFAULT_TAIL)),
-      );
-      older = page.older;
-      return [page.start, page.end];
-    });
+    const conversation = this.conversation(
+      value,
+      (turnIds) => {
+        const page = turnsBefore(
+          turnIds,
+          String(params.before ?? ""),
+          Math.min(MAX_PAGE, Math.max(1, Number(params.limit) || DEFAULT_TAIL)),
+        );
+        older = page.older;
+        return [page.start, page.end];
+      },
+      this.sessionViews.get(value.session.id),
+    );
     return { turns: conversation.turns, older };
   }
 
@@ -953,7 +1056,9 @@ export class HostMobile {
       current?.session ??
       this.store
         .summaries(projectId)
-        .find((summary) => !summary.draft && summary.model);
+        .find(
+          (summary) => !(summary.draftOnly ?? summary.draft) && summary.model,
+        );
     const catalog =
       preloadedCatalog ??
       (await models(projectId).catch(
@@ -1160,14 +1265,14 @@ export class HostMobile {
     for (;;) {
       if (!this.watches.has(id)) return { frames: [], end: "Watch ended" };
       if (!this.device(watch.peer)) {
-        this.watches.delete(id);
+        this.deleteWatch(id);
         return { frames: [], end: "Device revoked" };
       }
       let value: HostSession;
       try {
         value = this.store.session(watch.sessionId);
       } catch (error) {
-        this.watches.delete(id);
+        this.deleteWatch(id);
         return {
           frames: [{ error: (error as Error).message }],
           end: (error as Error).message,
@@ -1195,12 +1300,17 @@ export class HostMobile {
   private frame(watch: Watch, value: HostSession): object | null {
     let older = false;
     try {
-      const conversation = this.conversation(value, (turnIds) => {
-        const window = watchWindow(turnIds, watch.from, watch.tail);
-        watch.from = window.from;
-        older = window.older;
-        return [window.start, turnIds.length];
-      });
+      const view = this.sessionView(watch.sessionId);
+      const conversation = this.conversation(
+        value,
+        (turnIds) => {
+          const window = watchWindow(turnIds, watch.from, watch.tail);
+          watch.from = window.from;
+          older = window.older;
+          return [window.start, turnIds.length];
+        },
+        view,
+      );
       const next = watchUpdate(
         watch.baseline,
         { ...conversation, older },
@@ -1208,15 +1318,28 @@ export class HostMobile {
       );
       if (!next) return null;
       watch.baseline = next.baseline;
-      return next.update;
+      return {
+        ...next.update,
+        revision: value.revision,
+        updatedAt: value.updatedAt,
+      };
     } catch (error) {
       return { error: error instanceof Error ? error.message : String(error) };
     }
   }
 
+  private deleteWatch(id: string) {
+    const watch = this.watches.get(id);
+    if (!watch) return;
+    this.watches.delete(id);
+    for (const active of this.watches.values())
+      if (active.sessionId === watch.sessionId) return;
+    this.sessionViews.delete(watch.sessionId);
+  }
+
   closeWatch(id: string) {
     this.watches.get(id)?.wake?.();
-    this.watches.delete(id);
+    this.deleteWatch(id);
   }
 
   private endWatches(peer: string) {
@@ -1227,6 +1350,6 @@ export class HostMobile {
   private expire() {
     const cutoff = Date.now() - WATCH_IDLE_MS;
     for (const [id, watch] of this.watches)
-      if (watch.polled < cutoff && !watch.wake) this.watches.delete(id);
+      if (watch.polled < cutoff && !watch.wake) this.deleteWatch(id);
   }
 }

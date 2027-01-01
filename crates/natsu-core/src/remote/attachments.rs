@@ -102,11 +102,30 @@ pub fn read_attachment_source(value: &str) -> Result<Vec<u8>, String> {
     let source = parse_source(value).ok_or("Invalid remote image attachment")?;
     let connections = super::default_connections()?;
     let machine = connections.machine_for_environment(&source.environment)?;
-    download(source.size, |offset| {
+    read_session_attachment(
+        &connections,
+        &machine.id,
+        &source.session,
+        &source.id,
+        source.size,
+    )
+}
+
+pub fn read_session_attachment(
+    connections: &super::Connections,
+    machine: &str,
+    session: &str,
+    id: &str,
+    size: usize,
+) -> Result<Vec<u8>, String> {
+    if size > MAX_ATTACHMENT_BYTES {
+        return Err("Invalid remote attachment size".into());
+    }
+    download(size, |offset| {
         connections.request(
-            &machine.id,
+            machine,
             "attachments.read",
-            json!({"sessionId":source.session,"id":source.id,"offset":offset}),
+            json!({"sessionId":session,"id":id,"offset":offset}),
         )
     })
 }

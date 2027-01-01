@@ -121,10 +121,11 @@ export function ProjectScreen({
   // Open, however it was reached, a session is off the finished deck, and
   // stays off it as it finishes in front of the user.
   useEffect(() => (sessionId ? markViewing(sessionId) : undefined), [sessionId]);
-  // The session's watch opens as its push starts: its first turns, landing
-  // before, would hold the slide back.
-  const pushStarted = usePushStarted(!!sessionId);
-  const conversation = useConversation(sessionId ?? null, pushStarted);
+  // Start the Android read as soon as the route owns focus. Transcript
+  // still yields its first frame to navigation before laying out rows.
+  const pushStarted = usePushStarted(!!sessionId && Platform.OS !== "android");
+  const focused = useIsFocused();
+  const conversation = useConversation(sessionId ?? null, pushStarted && (focused || hasNativeTranscript));
 
   // Where a new session works, shared by the header and expanded composer.
   const [workspace, setWorkspace] = useState<Workspace>({ mode: "current" });
@@ -178,7 +179,7 @@ export function ProjectScreen({
   // wait for the worktree list rather than read the checkout's and throw them away.
   const changesState = useProjectChanges(
     project.id,
-    sessionId ? pushedIn && (loaded || !offCheckout) : !fresh,
+    focused && (sessionId ? pushedIn && (loaded || !offCheckout) : !fresh),
     worktreePath,
   );
   const changes = fresh ? [] : (changesState.result?.files ?? []);
@@ -214,7 +215,6 @@ export function ProjectScreen({
   // that session is closed again.
   const emptyOpacity = useSharedValue(1);
   const emptyStyle = useAnimatedStyle(() => ({ opacity: emptyOpacity.get() }));
-  const focused = useIsFocused();
   useEffect(() => {
     if (focused) emptyOpacity.set(1);
   }, [focused, emptyOpacity]);
@@ -362,17 +362,18 @@ export function ProjectScreen({
       composer={
         <>
           <UnsettledNotice item={sessionId ?? project.id} />
-          {sessionId && conversation.approvals.length ? (
+          {sessionId && conversation.sync === "current" && conversation.approvals.length ? (
             <ApprovalCard conversationId={sessionId} approvals={conversation.approvals} />
           ) : null}
-          {sessionId && conversation.question ? (
+          {sessionId && conversation.sync === "current" && conversation.question ? (
             <QuestionCard conversationId={sessionId} prompt={conversation.question} />
           ) : null}
-          {sessionId && conversation.usageLimit ? (
+          {sessionId && conversation.sync === "current" && conversation.usageLimit ? (
             <UsageLimitCard key={`usage:${sessionId}`} conversationId={sessionId} state={conversation.usageLimit} />
           ) : null}
           <Composer
             key={sessionId ?? project.id}
+            draftId={sessionId ?? undefined}
             active={focused && (sessionId != null || pages.view === "chat")}
             notice={sessionNotice}
             context={project.name}
@@ -474,7 +475,7 @@ export function ProjectScreen({
             projectId={project.id}
             worktreePath={worktreePath}
             busy={conversation.busy}
-            failed={!!conversation.error}
+            loading={conversation.sync === "checking" && !conversation.error}
           />
         ) : (
           <ProjectPages
@@ -495,7 +496,7 @@ export function ProjectScreen({
               <Timed id="project sessions page">
                 <SessionsPage
                   projectId={project.id}
-                  active={pages.view === "sessions"}
+                  active={focused && pages.view === "sessions"}
                   worktree={
                     workspace.mode === "existing" ? workspace.worktree : undefined
                   }
@@ -508,7 +509,7 @@ export function ProjectScreen({
       </SessionContent>
       {/* After the content: iOS blurs under the header the scroll view it
           finds first, down each view's first child. */}
-      <ConnectionNotice error={conversation.error} />
+      <ConnectionNotice error={conversation.error} sync={conversation.sync} retry={conversation.retry} />
     </SessionScreen>
   );
 }
@@ -557,14 +558,14 @@ function SessionTranscript({
   projectId,
   worktreePath,
   busy,
-  failed,
+  loading,
 }: {
   sessionId: string;
   projectId: string;
   /** The working copy the session's files are read from. */
   worktreePath?: string;
   busy: boolean;
-  failed: boolean;
+  loading: boolean;
 }) {
   const { turns, hasOlder, loadOlder } = useConversationTurns(sessionId);
   // The latest error, for the composer; the native transcript reports its own.
@@ -594,7 +595,7 @@ function SessionTranscript({
         hasOlder={hasOlder}
         loadOlder={loadOlder}
       />}
-      {!hasNativeTranscript && turns.length === 0 && !failed ? (
+      {!hasNativeTranscript && turns.length === 0 && loading ? (
         <TranscriptLoading key={`loading:${sessionId}`} />
       ) : null}
     </FileOpener>

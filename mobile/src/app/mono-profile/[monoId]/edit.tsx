@@ -13,6 +13,7 @@ import { useOffline } from "@/features/connection/ConnectionNotice";
 import { useMonoFiles } from "@/features/connection/ConnectionProvider";
 import { useWorkspace, type MonoChange } from "@/features/workspace/WorkspaceProvider";
 import { Icon } from "@/ui/Icon";
+import { SectionHeading } from "@/ui/SectionHeading";
 import { SWATCHES } from "@/features/workspace/monoLook";
 import { setMonoAccent, useMonoAccent, type MonoAccent } from "@/features/workspace/monoAccent";
 import { useT } from "@/i18n/i18n";
@@ -83,7 +84,7 @@ export default function EditMonoScreen() {
         <PixelMascot name={mascot} color={color} size={88} centered />
       </View>
 
-      <Text style={styles.heading}>{t("app.monoProfileEdit.nameHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.monoProfileEdit.nameHeading")}</SectionHeading>
       <View style={styles.card}>
         <TextInput
           value={name}
@@ -98,7 +99,7 @@ export default function EditMonoScreen() {
         />
       </View>
 
-      <Text style={styles.heading}>{t("app.monoProfileEdit.modelHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.monoProfileEdit.modelHeading")}</SectionHeading>
       <View style={[styles.card, offline && styles.off]} pointerEvents={offline ? "none" : "auto"}>
         <SettingsRow
           icon={harness ? <ProviderLogo harness={harness} size={18} /> : "sparkle"}
@@ -107,7 +108,7 @@ export default function EditMonoScreen() {
         />
       </View>
 
-      <Text style={styles.heading}>{t("app.monoProfileEdit.sessionsHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.monoProfileEdit.sessionsHeading")}</SectionHeading>
       <View style={[styles.card, offline && styles.off]} pointerEvents={offline ? "none" : "auto"}>
         <SettingsRow
           icon={subsessions.harness ? <ProviderLogo harness={subsessions.harness} size={18} /> : "sparkle"}
@@ -122,7 +123,7 @@ export default function EditMonoScreen() {
 
       {files ? (
         <>
-          <Text style={styles.heading}>{t("app.monoProfileEdit.mindHeading")}</Text>
+          <SectionHeading style={styles.heading}>{t("app.monoProfileEdit.mindHeading")}</SectionHeading>
           <View style={[styles.card, offline && styles.off]} pointerEvents={offline ? "none" : "auto"}>
             <SettingsRow
               icon="sparkle"
@@ -143,7 +144,7 @@ export default function EditMonoScreen() {
         </>
       ) : null}
 
-      <Text style={styles.heading}>{t("app.monoProfileEdit.mascotHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.monoProfileEdit.mascotHeading")}</SectionHeading>
       <View
         style={[styles.card, styles.grid, offline && styles.off]}
         pointerEvents={offline ? "none" : "auto"}
@@ -167,7 +168,7 @@ export default function EditMonoScreen() {
         ))}
       </View>
 
-      <Text style={styles.heading}>{t("app.monoProfileEdit.colorHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.monoProfileEdit.colorHeading")}</SectionHeading>
       <View style={[styles.card, styles.swatches, offline && styles.off]} pointerEvents={offline ? "none" : "auto"}>
         {SWATCHES.map((swatch) => (
           <Pressable
@@ -209,7 +210,7 @@ function ChatColor({ monoId }: { monoId: string }) {
   const t = useT();
   return (
     <>
-      <Text style={styles.heading}>{t("app.monoProfileEdit.chatColorHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.monoProfileEdit.chatColorHeading")}</SectionHeading>
       <View style={[styles.card, styles.swatches]}>
         {CHAT_ACCENTS.map((accent) => {
           const fill = accent === "theme" ? paletteFor(scheme).accent : ACCENTS[accent][scheme];
