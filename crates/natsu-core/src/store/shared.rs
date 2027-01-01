@@ -605,6 +605,7 @@ impl Store {
             // The tables the desktop app restores on every open, so Swarm and
             // the team sidebar work on a file only GPUI has opened since.
             super::teams::ensure_shared_schema(&conn, &columns)?;
+            super::terminal_control::init(&conn)?;
         }
         let (extras, extras_db) = settings::open(path, read_only)?;
         let store = Self {

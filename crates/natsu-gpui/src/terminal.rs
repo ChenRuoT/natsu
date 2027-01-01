@@ -193,7 +193,7 @@ pub(crate) struct Terminal {
     size: GridSize,
     geometry: Rc<Cell<Option<Geometry>>>,
     master_fd: i32,
-    shell_pid: u32,
+    pub(crate) shell_pid: u32,
     selecting: bool,
     selection_pointer: Option<gpui::Point<gpui::Pixels>>,
     selection_scroll: Option<Task<()>>,
@@ -277,7 +277,11 @@ fn spawn(
         ..Config::default()
     };
     let term = Arc::new(FairMutex::new(Term::new(config, &size, listener.clone())));
-    let workdir = working_dir(cwd);
+    let workdir = if extra_env.is_empty() {
+        working_dir(cwd)
+    } else {
+        std::path::PathBuf::from(cwd)
+    };
     let search_path = natsu_core::scm::terminal_search_path();
     // An installer's last lines say why it failed: read them all.
     let drain = matches!(launch, Launch::Program(..));
@@ -334,9 +338,13 @@ fn spawn(
             {
                 // The ConPTY's shell: the root the foreground and exit checks
                 // walk down from.
-                shell_pid = pty.child_watcher().pid().map_or(0, |pid| pid.get());
+                // Distinguish a successful spawn without a usable PID (1,
+                // fail closed) from tty::new failing before a child existed (0).
+                shell_pid = pty.child_watcher().pid().map_or(1, |pid| pid.get());
                 // A killed or crashed app takes its terminals down with it.
-                natsu_core::process::enroll(shell_pid);
+                if shell_pid > 1 {
+                    natsu_core::process::enroll(shell_pid);
+                }
             }
             match EventLoop::new(term.clone(), listener, pty, drain, false) {
                 Ok(event_loop) => {
@@ -550,7 +558,7 @@ impl Terminal {
             session_link,
             cwd,
             foreground: None,
-            exited: false,
+            exited: !cfg!(test) && shell_pid == 0,
             exit_code: None,
             size,
             geometry: Rc::default(),
@@ -2775,6 +2783,105 @@ mod tests {
         let colors = Colors::default();
         assert_eq!(hex(color_rgb(257, &colors)), OSC_BACKGROUND);
         assert_eq!(hex(color_rgb(258, &colors)), ACCENT);
+    }
+
+    #[test]
+    fn terminal_control_real_pty_abnormal_exit_and_reopen() {
+        use natsu_core::{
+            accounts::Profile,
+            provider::{Kind, resolve_terminal_handoff_with},
+            store::{Store, terminal_control::binding},
+        };
+        let root = std::env::temp_dir().join(format!(
+            "natsu pty {} {}",
+            std::process::id(),
+            natsu_core::time::now_ms()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let profile = Profile::new("isolated", &root);
+        let db_path = root.join("test.db");
+        let db = Store::open(&db_path).unwrap();
+        let mut session = db.create("codex", root.to_str().unwrap()).unwrap();
+        session.provider_id = Some("mock-thread".into());
+        db.provider_id(session.id, "mock-thread").unwrap();
+        let path = profile
+            .home(Kind::Codex)
+            .unwrap()
+            .join("sessions/rollout-mock-thread.jsonl");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let header =
+            serde_json::json!({"type":"session_meta","payload":{"id":"mock-thread","cwd":root}});
+        std::fs::write(&path, format!("{header}\n")).unwrap();
+        let launch =
+            resolve_terminal_handoff_with(&session, &profile, |_| std::env::current_exe().ok())
+                .unwrap();
+        let link = binding(&session, &profile, &session.cwd).unwrap();
+        db.claim_terminal(&session, &link.checkpoint().unwrap())
+            .unwrap();
+        let mut env = launch.env;
+        env.insert("TEST_MESSAGE".into(),serde_json::json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"mock reply"}]}}).to_string());
+        // Simulated CLI writes only inside the isolated account and exits
+        // nonzero after persisting its response.
+        let (program, args) = if cfg!(windows) {
+            (
+                "powershell.exe",
+                vec![
+                    "-NoProfile",
+                    "-Command",
+                    r#"if ($env:CODEX_API_KEY -or $env:NATSU_CONTROL_TOKEN) {exit 9}; Add-Content -LiteralPath (Join-Path $env:CODEX_HOME 'sessions/rollout-mock-thread.jsonl') -Value $env:TEST_MESSAGE -Encoding Ascii; exit 7"#,
+                ],
+            )
+        } else {
+            (
+                "/bin/sh",
+                vec![
+                    "-c",
+                    r#"[ -z "$CODEX_API_KEY$NATSU_CONTROL_TOKEN" ] || exit 9; printf '%s\n' "$TEST_MESSAGE" >> "$CODEX_HOME/sessions/rollout-mock-thread.jsonl"; exit 7"#,
+                ],
+            )
+        };
+        let spawned = spawn(
+            &session.cwd,
+            Launch::Program(program.into(), args.into_iter().map(String::from).collect()),
+            env,
+            GridSize {
+                columns: 80,
+                lines: 24,
+            },
+            4,
+        );
+        let sender = spawned.sender.expect("PTY");
+        db.record_terminal_start(session.id, Some(spawned.shell_pid))
+            .unwrap();
+        drop(db);
+        let db = Store::open(&db_path).unwrap();
+        assert!(db.terminal_owned(&session).unwrap());
+        let mut status = None;
+        for _ in 0..1500 {
+            while let Ok(event) = spawned.events.try_recv() {
+                match event {
+                    TermEvent::PtyWrite(text) => {
+                        let _ = sender.send(Msg::Input(Cow::Owned(text.into_bytes())));
+                    }
+                    TermEvent::ChildExit(code) => status = code.code(),
+                    _ => {}
+                }
+            }
+            if status.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(status, Some(7));
+        let link = binding(&session, &profile, &session.cwd).unwrap();
+        assert_eq!(
+            db.return_to_natsu(&session, &link).unwrap().unwrap(),
+            "assistant · mock reply"
+        );
+        assert!(!db.terminal_owned(&session).unwrap());
+        assert!(db.terminal_returned(&session).unwrap());
+        drop(db);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

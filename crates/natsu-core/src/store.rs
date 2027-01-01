@@ -26,6 +26,7 @@ mod fork;
 mod shared;
 mod side_threads;
 mod teams;
+pub mod terminal_control;
 pub(crate) use teams::HARNESS_PROVIDER_SESSION_INDEX;
 pub use teams::{validate_id as validate_team_id, MAX_SWARM_STATE};
 mod thread_files;
@@ -171,6 +172,7 @@ impl Store {
           CREATE TABLE IF NOT EXISTS native_reminders(session_id INTEGER PRIMARY KEY REFERENCES native_sessions(id),
             due_at INTEGER NOT NULL, fired_at INTEGER);").map_err(|e| e.to_string())?;
         teams::ensure_tables(&conn)?;
+        terminal_control::init(&conn)?;
         let columns = conn
             .prepare("PRAGMA table_info(native_sessions)")
             .map_err(|e| e.to_string())?

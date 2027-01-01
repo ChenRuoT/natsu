@@ -89,8 +89,7 @@ pub fn check_terminal_handoff_eligibility(
     let Some(provider_id) = session
         .provider_id
         .as_deref()
-        .map(str::trim)
-        .filter(|id| !id.is_empty())
+        .filter(|id| !id.trim().is_empty())
     else {
         return Err(TerminalHandoffUnavailable::MissingProviderSession);
     };
@@ -144,8 +143,37 @@ fn account_env(
     let home = profile
         .home(kind)
         .map_err(TerminalHandoffUnavailable::AccountError)?;
-    let home_str = home.to_string_lossy().into_owned();
+    let home_str = home
+        .to_str()
+        .ok_or_else(|| TerminalHandoffUnavailable::AccountError("Invalid account path".into()))?
+        .to_owned();
+    // Alacritty merges with the process environment. Mask inherited bridge
+    // tokens and nested harness markers in this PTY only.
+    for (key, _) in std::env::vars_os() {
+        let key = key.to_string_lossy().to_ascii_uppercase();
+        if key.starts_with("NATSU_")
+            || key.starts_with("MONOCODE_")
+            || matches!(
+                key.as_str(),
+                "CLAUDECODE" | "CODEX_THREAD_ID" | "CLAUDE_CODE_SESSION_ID"
+            )
+        {
+            env.insert(key, String::new());
+        }
+    }
     let custom_profile = profile.id != DEFAULT_ACCOUNT;
+    if custom_profile {
+        for key in [
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "OPENAI_API_KEY",
+            "CODEX_API_KEY",
+            "CODEX_ACCESS_TOKEN",
+        ] {
+            env.insert(key.into(), String::new());
+        }
+    }
     match kind {
         Kind::Claude => {
             env.insert("CLAUDE_CONFIG_DIR".into(), home_str.clone());

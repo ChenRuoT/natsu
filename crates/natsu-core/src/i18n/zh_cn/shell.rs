@@ -2,6 +2,14 @@
 
 pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("New", "新建"),
+    ("Terminal text preview · Not imported · Dismiss","终端文本预览 · 未导入 · 关闭"),
+    ("Fork to Terminal","分叉到终端"),
+    ("New Codex session. Both sessions share the same files.","创建独立的 Codex 会话。两个会话共享同一组文件。"),
+    ("Return to Natsu", "回到 Natsu"),
+    ("Exit the CLI first. Terminal messages stay in CLI history only.", "请先退出 CLI。终端消息只保留在 CLI 历史中。"),
+    ("Exit the CLI and choose Return to Natsu before sending.", "请先退出 CLI 并选择“回到 Natsu”，再发送消息。"),
+    ("Wait for the session to become idle and try again.", "请等待会话空闲后重试。"),
+    ("Natsu has control. Terminal messages remain in CLI history only. Check queued messages before sending.", "已回到 Natsu。终端消息只保留在 CLI 历史中，请在发送前检查队列。"),
     ("Continue in Terminal", "在终端中继续"),
     ("Resume this session in the integrated terminal", "在集成终端中恢复此会话"),
     ("CLI resume is unavailable for remote sessions", "远程会话无法使用 CLI 恢复"),

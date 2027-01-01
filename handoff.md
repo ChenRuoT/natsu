@@ -1,5 +1,9 @@
 # Project Handoff: Natsu (Multi-Agent CLI Workbench)
 
+For #591, use **Continue in Terminal** on an idle local Claude Code or Codex chat. Exit the CLI, then choose **Return to Natsu** from the original chat tab or composer menu. Closing a pane or restarting does not release control. The database retains the lease until the recorded PID has exited and the account, native ID and working directory match. An interrupted launch with no recorded PID requires manual investigation. No command is replayed on restart. Use a directly executable CLI (on Windows an .exe). The CLI uses its own permission settings.
+
+The temporary preview shows appended user and assistant text only. It does not import turns, tool activity, attachments or usage into chat history. Changed prefixes, incomplete records and deltas over 1 MiB cannot be previewed. Check the native log for full history. **Fork to Terminal** uses the latest verified Codex reply and shares files. Claude forks must first obtain an independent native ID through a successful send in Natsu. Exercise the terminal_control and continue_in_terminal tests with isolated accounts.
+
 Android [settings persistence](docs/android-mesh-sync.md#local-state-and-limits) scopes new-session defaults to a pairing. Exercise both a restored pairing and a different computer when changing the migration or retry path.
 
 **GPUI is the only desktop app.** The Tauri app was removed in December 2026, ahead of M5 sign-off; its last version is at the tag `tauri-final`. M5 acceptance is still open and there is no fallback app. See the [desktop policy](AGENTS.md#desktop-policy-gpui-only). Older sections below still describe work done while both apps existed.

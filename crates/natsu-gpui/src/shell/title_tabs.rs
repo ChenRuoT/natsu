@@ -281,6 +281,21 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if action == "fork-to-terminal" {
+            if let Some(id) = tab.session() {
+                self.fork_latest(id, true, cx);
+            }
+            return;
+        }
+        if action == "return-to-natsu" {
+            if let Some(id) = tab.session()
+                && let Some(view) = self.ensure_session(id, cx)
+            {
+                self.open(id, window, cx);
+                view.update(cx, |v, cx| v.return_from_terminal(cx));
+            }
+            return;
+        }
         if action == "continue-in-terminal" {
             if let Some(id) = tab.session() {
                 self.continue_session_in_terminal(id, window, cx);

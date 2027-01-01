@@ -351,11 +351,7 @@ impl Shell {
             _ => {}
         }
     }
-    /// One-way handoff from a GPUI chat session into the integrated terminal.
-    /// Reuses an existing live linked terminal if one already exists, stops an
-    /// active chat turn cleanly before launching, and opens in the user's
-    /// configured terminal placement (dock, right panel, or title tab) without
-    /// persisting auto-resume commands across app restarts.
+    /// Claim the session before spawning. Only explicit return releases it.
     pub(super) fn continue_session_in_terminal(
         &mut self,
         id: i64,
@@ -396,13 +392,54 @@ impl Shell {
         if self.focus_existing_linked_terminal(id, &launch.provider_id, &summary.cwd, window, cx) {
             return;
         }
-        // Stop any active chat turn cleanly before spawning the CLI process so
-        // two processes cannot write to the same transcript file.
-        if busy {
-            view.update(cx, |conversation, cx| {
-                conversation.stop_if_busy(natsu_core::agent::StopReason::Composer, cx);
-            });
-        }
+        let reservation = (|| -> Result<_, String> {
+            let guard = crate::runtime::ForkLock::acquire(&self.store, id)?;
+            if busy || view.read(cx).terminal_busy() || self.forking.contains(&id) {
+                return Err(tr("Wait for the session to become idle and try again.").into());
+            }
+            if view.read(cx).terminal_owned() {
+                return Err(tr("Exit the CLI and choose Return to Natsu before sending.").into());
+            }
+            let path = std::path::Path::new(&cwd);
+            #[cfg(not(test))]
+            if !path.is_absolute()
+                || !path.is_dir()
+                || !launch.program.is_absolute()
+                || !launch.program.is_file()
+                || launch.program.to_str().is_none()
+                || (cfg!(windows)
+                    && !launch
+                        .program
+                        .extension()
+                        .is_some_and(|e| e.eq_ignore_ascii_case("exe")))
+            {
+                return Err(
+                    "A local working directory and a native CLI executable are required".into(),
+                );
+            }
+            natsu_core::provider::forget_session(
+                launch.kind,
+                &launch.provider_id,
+                &account.id,
+                path,
+            );
+            if natsu_core::process::session_child_present(id) {
+                return Err(tr("Wait for the session to become idle and try again.").into());
+            }
+            let binding = natsu_core::store::terminal_control::binding(&summary, &account, &cwd)?
+                .checkpoint()?;
+
+            super::locked(&self.store)?.claim_terminal(&summary, &binding)?;
+            Ok(guard)
+        })();
+        let _guard = match reservation {
+            Ok(guard) => guard,
+            Err(error) => {
+                self.error = Some(error);
+                cx.notify();
+                return;
+            }
+        };
         let session_title = summary.title.trim();
         let label = format!(
             "{} · {}",

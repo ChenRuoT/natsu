@@ -83,6 +83,7 @@ Mobile model and access defaults use the paired computer fingerprint and its dev
 - **IPC & Protocols**: Local control/bridge servers bind loopback TCP `127.0.0.1:0` with bearer tokens (no named pipes / Unix sockets). Custom schemes: `natsu://pair?i=...` (Mobile QUIC), `natsu-file:`. Keyring service: `com.chenruot.natsu.mobile`.
 
 ### 4.2 Process, ConPTY & CLI Harness Spawning
+- **Terminal control** (#591). A local Claude Code or Codex chat can lend its native session to one integrated terminal. Keep the durable lease in `store/terminal_control.rs` until explicit return with verified process exit and binding. Never replay terminal text as prompts. [Handoff notes](handoff.md) describe recovery and preview limits.
 - **GPUI Terminal** (`crates/natsu-gpui/src/terminal.rs`): uses `alacritty_terminal::tty::new`.
 - **Vendor commands** (`crates/natsu-gpui/src/command_run.rs`): the one dialog that shows a command, runs it after confirmation as its own program in a visible terminal, and checks the result. Installing an agent uses it (`agent_install.rs`, commands in `crates/natsu-core/src/provider/install.rs`), and so does Tailscale on Linux (`settings/pages/mobile.rs`, detection in `crates/natsu-core/src/mobile/tailscale.rs`). Never run such a command without the confirmation.
 - **CLI Harnesses** (`crates/natsu-core/src/provider.rs`, `host/process.ts`):

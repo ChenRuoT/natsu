@@ -149,6 +149,9 @@ impl Conversation {
         cx.notify();
     }
     fn hard_edit_blocker(&self, cx: &gpui::App) -> Option<String> {
+        if self.terminal_owned() {
+            return Some(tr("Return to Natsu").into());
+        }
         if !self.history_ready() {
             return Some(tr("Conversation is still loading").into());
         }

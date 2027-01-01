@@ -811,6 +811,8 @@ pub(crate) struct Shell {
     /// A chat asked to resume its provider CLI in the integrated terminal.
     pending_continue_in_terminal: Option<i64>,
     #[cfg(test)]
+    test_terminal_pid: Option<u32>,
+    #[cfg(test)]
     test_terminal_handoff_resolver: Option<fn(Kind) -> Option<std::path::PathBuf>>,
     pending_composer_focus: Option<i64>,
     review_focused: bool,
@@ -1279,6 +1281,8 @@ impl Shell {
             pending_worktree_settings: false,
             pending_continue_in_terminal: None,
             #[cfg(test)]
+            test_terminal_pid: None,
+            #[cfg(test)]
             test_terminal_handoff_resolver: None,
             pending_composer_focus: None,
             review_focused: false,
@@ -1604,7 +1608,7 @@ impl Shell {
         self.observations.push(cx.subscribe(
             &view,
             |this, _, request: &crate::response_actions::ForkRequest, cx| {
-                this.fork_session(request.clone(), cx)
+                this.fork_session(request.clone(), false, cx)
             },
         ));
         self.observations.push(cx.subscribe(
@@ -1854,6 +1858,9 @@ impl Shell {
         .detach();
     }
     fn fork_session_from_sidebar(&mut self, id: i64, _window: &mut Window, cx: &mut Context<Self>) {
+        self.fork_latest(id, false, cx);
+    }
+    fn fork_latest(&mut self, id: i64, to_terminal: bool, cx: &mut Context<Self>) {
         if let Some(view) = self.sessions.get(&id).cloned() {
             let blocker = view.read(cx).fork_blocker(cx);
             if let Some(reason) = blocker {
@@ -1891,12 +1898,14 @@ impl Shell {
                 environment,
                 disable_claude_hooks,
             },
+            to_terminal,
             cx,
         );
     }
     fn fork_session(
         &mut self,
         request: crate::response_actions::ForkRequest,
+        to_terminal: bool,
         cx: &mut Context<Self>,
     ) {
         use natsu_core::{
@@ -1914,6 +1923,9 @@ impl Shell {
             let _reservation = crate::runtime::ForkLock::acquire(&store, parent_id)?;
             let context = locked(&store)?
                 .prepare_fork_context_from_tail(request.parent_id, request.tail_excluded)?;
+            if locked(&store)?.terminal_owned(&context.parent)? {
+                return Err("Session is controlled by the terminal".into());
+            }
             let kind = Kind::parse(&context.parent.provider).ok_or("Unknown provider")?;
             let execution_cwd = context
                 .settings
@@ -1922,7 +1934,7 @@ impl Shell {
                 .filter(|_| !context.settings.worktree_removed)
                 .unwrap_or(&context.parent.cwd)
                 .to_owned();
-            if !provider::supports_native_fork(kind) {
+            if (to_terminal && kind != Kind::Codex) || !provider::supports_native_fork(kind) {
                 return Err("Native session fork unavailable for this provider".to_string());
             }
             let binary = provider::resolve(kind).ok_or("Provider CLI not found")?;
@@ -2004,6 +2016,9 @@ impl Shell {
                         this.invalidate_chrome(cx);
                         if this.navigation_revision == navigation_revision {
                             this.activate_session(id, window, cx);
+                            if to_terminal && forked.origin.mode==ForkMode::Native {
+                                this.continue_session_in_terminal(id,window,cx);
+                            }
                         }
                     }
                     Err(error) => {
@@ -3698,7 +3713,19 @@ impl Shell {
         options: crate::terminal::TerminalLaunchOptions,
         cx: &mut Context<Self>,
     ) -> Entity<Terminal> {
+        let linked = options.session_link.as_ref().map(|link| link.session_id);
         let terminal = cx.new(|cx| Terminal::with_shell(cwd, shell, options, cx));
+        if let Some(id) = linked {
+            let pid = terminal.read(cx).shell_pid;
+            #[cfg(test)]
+            let pid = self.test_terminal_pid.unwrap_or(pid);
+            let pid = (pid != 0).then_some(pid);
+            if let Err(error) = locked(&self.store).and_then(|s| s.record_terminal_start(id, pid)) {
+                self.error = Some(error);
+            } else if pid.is_none() {
+                self.error = Some("Could not start the CLI".into());
+            }
+        }
         self.observations
             .push(cx.subscribe(&terminal, |_, _, _: &TerminalEvent, cx| cx.notify()));
         terminal
@@ -6405,6 +6432,27 @@ impl Shell {
                         }
                     };
                     items.extend([MenuItem::Separator, action.into()]);
+                    if matches!(handoff, Ok((Kind::Codex, _))) {
+                        items.push(
+                            MenuAction::new("fork-to-terminal", tr("Fork to Terminal"))
+                                .description(tr(
+                                    "New Codex session. Both sessions share the same files.",
+                                ))
+                                .disabled(
+                                    self.sessions
+                                        .get(&id)
+                                        .is_none_or(|v| v.read(cx).fork_blocker(cx).is_some()),
+                                )
+                                .into(),
+                        );
+                    }
+                    if self
+                        .sessions
+                        .get(&id)
+                        .is_some_and(|v| v.read(cx).terminal_owned())
+                    {
+                        items.push(MenuAction::new("return-to-natsu",tr("Return to Natsu")).description(tr("Exit the CLI first. Terminal messages stay in CLI history only.")).into());
+                    }
                 }
                 items.extend([
                     MenuItem::Separator,
@@ -14496,10 +14544,27 @@ mod tests {
         cx: &mut TestAppContext,
     ) {
         let (window, a, _) = same_project_window(cx);
-        let worktree = "/work/app-worktrees/auth-fix".to_owned();
-        let account_root = std::path::PathBuf::from("/data/natsu-test");
+        let account_root = std::env::temp_dir().join(format!(
+            "natsu-claude-{}-{}",
+            std::process::id(),
+            natsu_core::time::now_ms()
+        ));
+        let worktree = account_root.join("work tree").to_str().unwrap().to_owned();
+        let log =
+            account_root.join("provider-accounts/claude/work/projects/fake/sess_auth_42.jsonl");
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&worktree).unwrap();
+        let header = serde_json::json!({"sessionId":"sess_auth_42","cwd":worktree});
+        std::fs::write(&log, format!("{header}\n")).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "fake-terminal-child"])
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
         window
             .update(cx, |shell, w, cx| {
+                shell.test_terminal_pid = Some(pid);
                 shell.test_terminal_handoff_resolver = Some(|kind| match kind {
                     Kind::Claude => Some(std::path::PathBuf::from("/fake/bin/claude")),
                     Kind::Codex => Some(std::path::PathBuf::from("/fake/bin/codex")),
@@ -14556,33 +14621,60 @@ mod tests {
                 shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
                 assert_eq!(shell.terminals[&project].len(), 1);
 
-                // Once the linked terminal exits, triggering again spawns a fresh one.
+                // Exit alone does not authorize switching or relaunching.
                 let first = shell.terminals[&project][0].clone();
                 first.update(cx, |t, cx| t.exit_for_test(0, cx));
                 shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
-                assert_eq!(shell.terminals[&project].len(), 2);
-                assert!(
-                    shell.terminals[&project][1]
-                        .read(cx)
-                        .linked_to(a, "sess_auth_42")
-                );
+                assert_eq!(shell.terminals[&project].len(), 1);
+                assert!(shell.sessions[&a].read(cx).terminal_owned());
+                shell.sessions[&a].update(cx,|v,cx|{
+                    v.input.update(cx,|i,cx|i.set_text("saved draft".into(),cx));
+                    v.mobile_submit("queued from phone".into(),Vec::new(),cx);
+                    assert!(!v.busy);
+                });
+                let reply=serde_json::json!({"type":"assistant","sessionId":"sess_auth_42","message":{"role":"assistant","content":"terminal reply"}});
+                std::fs::write(&log,format!("{header}\n{reply}\n")).unwrap();
+                shell.run_menu(MenuTarget::Tab(a),"return-to-natsu",None,w,cx);
+                let v=shell.sessions[&a].read(cx);
+                assert!(!v.terminal_owned());
+                assert_eq!(v.input.read(cx).content,"saved draft");
+                assert_eq!(v.summary.provider_id.as_deref(),Some("sess_auth_42"));
+                assert_eq!(v.terminal_preview.as_deref(),Some("assistant · terminal reply"));
             })
             .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |s, _, cx| assert!(!s.sessions[&a].read(cx).busy))
+            .unwrap();
+        std::fs::remove_dir_all(account_root).unwrap();
     }
 
     #[gpui::test]
-    fn continue_in_terminal_respects_title_tab_placement_and_stops_busy_turn(
+    fn continue_in_terminal_respects_title_tab_placement_and_rejects_busy_turn(
         cx: &mut TestAppContext,
     ) {
         let (window, a, _) = same_project_window(cx);
+        let root = std::env::temp_dir().join(format!(
+            "natsu-codex-{}-{}",
+            std::process::id(),
+            natsu_core::time::now_ms()
+        ));
+        let log = root.join("provider-accounts/codex/work/sessions/rollout-thr_refactor_9.jsonl");
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        let header =
+            serde_json::json!({"type":"session_meta","payload":{"id":"thr_refactor_9","cwd":root}});
+        std::fs::write(&log, format!("{header}\n")).unwrap();
         window
             .update(cx, |shell, _, cx| {
+                shell.test_terminal_pid = Some(std::process::id());
                 shell.test_terminal_handoff_resolver = Some(|kind| match kind {
                     Kind::Codex => Some(std::path::PathBuf::from("/fake/bin/codex")),
                     _ => None,
                 });
                 shell.workspace.preferences.terminal_placement = "title".into();
                 shell.sessions[&a].update(cx, |s, cx| {
+                    s.settings.account = natsu_core::accounts::Profile::new("work", &root);
+                    s.settings.worktree_cwd = Some(root.to_str().unwrap().into());
                     s.summary.title = "Refactor parser".into();
                     s.summary.provider = "codex".into();
                     s.summary.provider_id = Some("thr_refactor_9".into());
@@ -14598,8 +14690,10 @@ mod tests {
 
         window
             .update(cx, |shell, w, cx| {
-                // Active turn was stopped cleanly before launching the CLI.
-                assert!(!shell.sessions[&a].read(cx).busy);
+                assert!(shell.sessions[&a].read(cx).busy);
+                assert!(shell.terminal_pane_views.is_empty());
+                shell.sessions[&a].update(cx, |v, _| v.busy = false);
+                shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
                 assert_eq!(shell.terminal_pane_views.len(), 1);
                 let (&pane_id, term) = shell.terminal_pane_views.iter().next().unwrap();
                 assert_eq!(shell.workspace.active, Some(pane_id));
@@ -14621,7 +14715,10 @@ mod tests {
                 shell.run_menu(MenuTarget::Tab(a), "continue-in-terminal", None, w, cx);
                 assert_eq!(shell.terminal_pane_views.len(), 1);
                 assert_eq!(shell.workspace.active, Some(pane_id));
+                shell.run_menu(MenuTarget::Tab(a), "return-to-natsu", None, w, cx);
+                assert!(shell.sessions[&a].read(cx).terminal_owned());
             })
             .unwrap();
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
