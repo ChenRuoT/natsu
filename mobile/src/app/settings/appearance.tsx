@@ -33,7 +33,7 @@ import { LOCALE_NAMES, useT, type LanguagePreference } from "@/i18n/i18n";
 import { SettingsPage, SettingsRow, SettingsToggle } from "@/features/settings/SettingsUI";
 import { useCollapsedToolCalls } from "@/features/settings/toolCalls";
 import { projectForRoute } from "@/features/workspace/routing";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceProjects } from "@/features/workspace/WorkspaceProvider";
 import { Icon } from "@/ui/Icon";
 import { SectionHeading } from "@/ui/SectionHeading";
 import {
@@ -60,7 +60,7 @@ export default function AppearanceScreen() {
   const styles = useStyles();
   const t = useT();
   const { projectId } = useLocalSearchParams<{ projectId?: string }>();
-  const project = projectForRoute(useWorkspace().projects, projectId);
+  const project = projectForRoute(useWorkspaceProjects().projects, projectId);
   return (
     <SettingsPage>
       <PreferenceStatus />

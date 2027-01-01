@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions, useConnectionState } from "@/features/connection/ConnectionProvider";
 import { PixelMascot } from "@/features/mascots/PixelMascot";
 import { PIXEL_MASCOT_NAMES } from "@/features/mascots/pixelMascots";
 import { SWATCHES, SWATCH_NAMES } from "@/features/workspace/monoLook";
@@ -37,13 +37,14 @@ const pick = <T,>(items: readonly T[]) => items[Math.floor(Math.random() * items
 // picked here, a name given, then Create makes it on the desktop with that
 // look and opens its chat. Opened from + on the Mono list and in the drawer.
 export default function NewMonoScreen() {
-  const connection = useConnection();
-  const owner = connection.pairing?.desktop.fingerprint ?? "";
+  const { pairing } = useConnectionState();
+  const owner = pairing?.desktop.fingerprint ?? "";
   return <MonoForm key={owner} owner={owner} />;
 }
 
 function MonoForm({ owner }: { owner: string }) {
-  const connection = useConnection();
+  const { pairing, selection } = useConnectionState();
+  const { isCurrent, command, select, confirmMono } = useConnectionActions();
   const job = pendingMonoCreation(owner);
   const insets = useSafeAreaInsets();
   const styles = useStyles();
@@ -88,7 +89,10 @@ function MonoForm({ owner }: { owner: string }) {
     setError("");
     let id: string | undefined;
     try {
-      id = await finishMonoCreation(connection, { name: name.trim(), mascot, color });
+      id = await finishMonoCreation(
+        { pairing, selection, isCurrent, command, select, confirmMono },
+        { name: name.trim(), mascot, color },
+      );
       if (id) setCompleted(id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));

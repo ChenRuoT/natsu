@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import type { DisplayedQuestionPrompt, Question, QuestionReply } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions } from "@/features/workspace/WorkspaceProvider";
 import { t as tNow, useT, type TFunction } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
@@ -51,7 +51,7 @@ function QuestionForm({ conversationId, prompt }: {
   const styles = useStyles();
   const colors = useColors();
   const { height } = useWindowDimensions();
-  const { answerQuestion, keepQuestionOpen } = useWorkspace();
+  const { answerQuestion, keepQuestionOpen } = useWorkspaceActions();
   const t = useT();
   const kept = useRef<{ conversationId: string; requestId: number } | null>(null);
   const [step, setStep] = useState(0);

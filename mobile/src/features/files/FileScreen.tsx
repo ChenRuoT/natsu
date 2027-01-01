@@ -4,7 +4,7 @@ import { ScrollView, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 import { splitPath } from "@/features/changes/diffTheme";
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionActions } from "@/features/connection/ConnectionProvider";
 import { Markdown } from "@/features/sessions/Markdown";
 import type { FileContents } from "@/features/workspace/types";
 import { useT } from "@/i18n/i18n";
@@ -58,7 +58,7 @@ export function FileScreen({
   const t = useT();
   const styles = useStyles();
   const colors = useColors();
-  const { command } = useConnection();
+  const { command } = useConnectionActions();
   const [file, setFile] = useState<FileContents | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {

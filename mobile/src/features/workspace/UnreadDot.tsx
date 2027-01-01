@@ -1,16 +1,17 @@
 import { Platform, View } from "react-native";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import { themedStyles } from "@/ui/theme";
 
 import { useUnreadMonos } from "./monoSeen";
 import { projectUnread } from "./drawerRows";
-import { useWorkspace } from "./WorkspaceProvider";
+import { useWorkspaceMonos, useWorkspaceProjects } from "./WorkspaceProvider";
 
 /** The drawer's dot is independent of requests waiting for a decision. */
 export function useAnyUnread() {
-  const { monos, projects } = useWorkspace();
-  const desktop = useConnection().pairing?.desktop.fingerprint;
+  const { monos } = useWorkspaceMonos();
+  const { projects } = useWorkspaceProjects();
+  const desktop = useConnectionState().pairing?.desktop.fingerprint;
   return useUnreadMonos(desktop, monos).size > 0 ||
     (Platform.OS === "android" && projects.some(project => !!projectUnread(project)));
 }

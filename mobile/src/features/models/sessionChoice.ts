@@ -1,13 +1,13 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 
-import { useConnection } from "@/features/connection/ConnectionProvider";
+import { useConnectionState } from "@/features/connection/ConnectionProvider";
 import {
   useDefaultModel,
   useDefaultRuntimeMode,
 } from "@/features/settings/defaultModel";
 import type { Harness, Project } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions, useWorkspaceSessions } from "@/features/workspace/WorkspaceProvider";
 import { t as tNow } from "@/i18n/i18n";
 
 import { DEFAULT_ACCESS } from "./access";
@@ -61,8 +61,9 @@ export function useSessionChoice(
   project: Project | undefined,
   sessionId: string | undefined,
 ) {
-  const { sessions, configureSession } = useWorkspace();
-  const desktop = useConnection().pairing?.desktop.fingerprint;
+  const { sessions } = useWorkspaceSessions();
+  const { configureSession } = useWorkspaceActions();
+  const desktop = useConnectionState().pairing?.desktop.fingerprint;
   const defaultModel = useDefaultModel();
   const defaultAccess = useDefaultRuntimeMode();
   const session = sessionId
@@ -142,7 +143,7 @@ export function useForgetChoiceOnLeave(
   projectId: string,
   sessionId: string | undefined,
 ) {
-  const desktop = useConnection().pairing?.desktop.fingerprint;
+  const desktop = useConnectionState().pairing?.desktop.fingerprint;
   const scope = choiceScope(desktop, projectId, sessionId);
   useEffect(
     () => () => {

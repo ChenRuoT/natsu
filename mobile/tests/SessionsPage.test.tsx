@@ -21,6 +21,8 @@ vi.mock("react-native-reanimated", () => ({
 }));
 vi.mock("@/features/workspace/WorkspaceProvider", () => ({
   useWorkspace: () => ({ sessions: [] }),
+  useWorkspaceSessions: () => ({ sessions: [] }),
+  useWorkspaceActions: () => ({}),
 }));
 vi.mock("@/features/sessions/useSessionPages", () => ({
   useSessionPages: () => ({}),

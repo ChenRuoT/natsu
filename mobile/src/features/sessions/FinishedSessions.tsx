@@ -14,7 +14,7 @@ import Animated, {
 
 import { relativeTime } from "@/features/workspace/relativeTime";
 import type { SessionSummary } from "@/features/workspace/types";
-import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
+import { useWorkspaceActions, useWorkspaceSessions } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import {
@@ -67,7 +67,8 @@ export function FinishedSessions({
 }) {
   const styles = useStyles();
   const colors = useColors();
-  const { rememberSession, edited } = useWorkspace();
+  const { rememberSession } = useWorkspaceActions();
+  const { edited } = useWorkspaceSessions();
   const t = useT();
   const [open, setOpen] = useState(false);
   // As deleted or renamed here, ahead of the desktop.
