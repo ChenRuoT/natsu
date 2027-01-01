@@ -1,5 +1,5 @@
 import { router, Stack } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
@@ -10,7 +10,7 @@ import type { FileContents } from "@/features/workspace/types";
 import { useT } from "@/i18n/i18n";
 import { themedStyles, useColors } from "@/ui/theme";
 
-import { CodeView, type CodeRow } from "./CodeView";
+import { CodeView, type CodeRow, type HighlightRuns } from "./CodeView";
 import { FileMissing } from "./FileMissing";
 import {
   CodeHeaderTitle,
@@ -26,7 +26,14 @@ const isMarkdown = (path: string) => /\.(md|mdx|markdown)$/i.test(path);
 /** How often to collect a large file's colours while the desktop works on them. */
 const HIGHLIGHT_POLL_MS = 250;
 
-type Highlight = { palette: string[]; lines: [string, number][][] };
+type Highlight = { palette: string[]; lines: HighlightRuns[] };
+
+type HighlightProgress = {
+  key: string;
+  palette: string[];
+  lines: readonly HighlightRuns[];
+  version: number;
+};
 
 // Remembered between files for as long as the app runs.
 let previewPreference = true;
@@ -74,14 +81,18 @@ export function FileScreen({
 
   // A large file's colours, collected from the top down as the desktop
   // finishes them, so it reads plain at once and colours in while open.
-  const [progress, setProgress] = useState<Highlight | null>(null);
+  const highlightLinesRef = useRef<HighlightRuns[]>([]);
+  const [progress, setProgress] = useState<HighlightProgress | null>(null);
   const job = file?.highlightJob;
+  const jobKey = job ? `${projectId}\n${job}` : undefined;
   useEffect(() => {
-    if (!job) return;
+    if (!job || !jobKey) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     let palette: string[] = [];
-    let lines: [string, number][][] = [];
+    let version = 0;
+    const lines: HighlightRuns[] = [];
+    highlightLinesRef.current = lines;
     const collect = async () => {
       try {
         const value = await command<Highlight & { done: boolean }>(
@@ -93,10 +104,16 @@ export function FileScreen({
           },
         );
         if (disposed) return;
-        if (value.lines.length > 0 || value.palette.length !== palette.length) {
-          palette = value.palette;
-          lines = lines.concat(value.lines);
-          setProgress({ palette, lines });
+        const paletteChanged =
+          value.palette.length !== palette.length ||
+          value.palette.some((color, index) => color !== palette[index]);
+        if (value.lines.length > 0 || paletteChanged) {
+          if (paletteChanged) palette = value.palette;
+          for (let index = 0; index < value.lines.length; index += 1) {
+            lines.push(value.lines[index]);
+          }
+          version += 1;
+          setProgress({ key: jobKey, palette, lines, version });
         }
         if (value.done) return;
       } catch {
@@ -109,9 +126,19 @@ export function FileScreen({
     return () => {
       disposed = true;
       clearTimeout(timer);
+      lines.length = 0;
+      highlightLinesRef.current = [];
+      setProgress(null);
     };
-  }, [command, projectId, job]);
-  const highlight = file?.highlighted ?? (job ? progress : null);
+  }, [command, projectId, job, jobKey]);
+  const activeProgress =
+    jobKey && progress?.key === jobKey ? progress : null;
+  const highlightLines = file?.highlighted?.lines ?? activeProgress?.lines;
+  const highlightPalette =
+    file?.highlighted?.palette ?? activeProgress?.palette;
+  const highlightVersion = file?.highlighted
+    ? undefined
+    : activeProgress?.version;
 
   // A file named in a transcript is opened as written and found by the desktop.
   const found = file?.path ?? path;
@@ -121,9 +148,17 @@ export function FileScreen({
     return file.text.split("\n").map((text, index) => ({
       number: index + 1,
       text,
-      runs: highlight?.lines[index],
     }));
-  }, [file, highlight]);
+  }, [file]);
+  const footer = useMemo(
+    () =>
+      file?.truncated ? (
+        <Text style={styles.note}>
+          The rest of this file is too long to show here.
+        </Text>
+      ) : null,
+    [file?.truncated, styles.note],
+  );
   const [wrap, toggleWrap] = useWrapPreference();
   const [preview, setPreview] = useState(previewPreference);
   const markdown = isMarkdown(found);
@@ -184,19 +219,15 @@ export function FileScreen({
       ) : rows ? (
         <CodeView
           rows={rows}
-          palette={highlight?.palette}
+          palette={highlightPalette}
+          highlightLines={highlightLines}
+          highlightVersion={highlightVersion}
           wrap={wrap}
           resetKey={path}
-          footer={
-            file?.truncated ? (
-              <Text style={styles.note}>
-                The rest of this file is too long to show here.
-              </Text>
-            ) : null
-          }
+          footer={footer}
         />
       ) : error ? (
-        <FileMissing message={error} />
+        <FileMissing message={error} path={path} />
       ) : (
         <View style={styles.loading}>
           <ActivityIndicator color={colors.muted} />

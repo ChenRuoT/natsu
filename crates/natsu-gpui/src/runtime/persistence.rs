@@ -116,12 +116,30 @@ pub(super) fn save_turn_receipt(
     turn: usize,
     info: natsu_core::agent::TurnInfo,
 ) -> Result<(), String> {
+    save_turn_with_reply(store, session, turn, info, None)
+}
+
+pub(super) fn save_turn_with_reply(
+    store: &Database,
+    session: i64,
+    turn: usize,
+    info: natsu_core::agent::TurnInfo,
+    reply: Option<&(usize, String)>,
+) -> Result<(), String> {
     let store = locked(store)?;
     // The picker/composer may have changed during the run. Update only its
     // immutable turn receipts, using the latest settings revision.
     let mut settings = store.agent_settings(session)?.unwrap_or_default();
     settings.turns.insert(turn, info);
-    store.save_agent_settings(session, &settings)
+    if let Some((key, id)) = reply {
+        // A delivered steer may put the final answer under a later prompt.
+        settings.turns.entry(*key).or_default().reply_id = Some(id.clone());
+    }
+    store.save_agent_settings(session, &settings)?;
+    if let Some((_, id)) = reply {
+        store.record_unread_reply(session, id)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -213,6 +231,46 @@ mod tests {
         let mut pending = PendingSave::new(false, now);
         pending.changed(0);
         assert!(pending.due(false, now));
+    }
+
+    #[test]
+    fn reply_receipts_ignore_history_empty_placeholders_and_tools_and_survive_reload() {
+        let (store, id, mut transcript) = conversation();
+        assert_eq!(super::super::settled_reply_turn(&transcript.rows, 0), None);
+        transcript.append("Settled reply");
+        assert_eq!(
+            super::super::settled_reply_turn(&transcript.rows, 0),
+            Some(1)
+        );
+        locked(&store)
+            .unwrap()
+            .write_rows(id, 0, &transcript.rows)
+            .unwrap();
+        save_turn_with_reply(
+            &store,
+            id,
+            1,
+            Default::default(),
+            Some(&(1, "reply".into())),
+        )
+        .unwrap();
+        let before = transcript.rows.len();
+        transcript.begin("user");
+        transcript.append("Again");
+        transcript.begin("tool");
+        transcript.append("Read");
+        assert_eq!(
+            super::super::settled_reply_turn(&transcript.rows, before),
+            None
+        );
+        let db = locked(&store).unwrap();
+        assert_eq!(db.unread_replies().unwrap()[&id], "reply");
+        assert_eq!(
+            db.load_history_with_turns(id).unwrap().1[&1]
+                .reply_id
+                .as_deref(),
+            Some("reply")
+        );
     }
 
     #[test]

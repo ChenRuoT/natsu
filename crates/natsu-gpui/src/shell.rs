@@ -44,6 +44,7 @@ mod quick_open;
 mod rails;
 mod remote_projects;
 mod remote_sessions;
+mod reply_reads;
 mod search;
 mod session_filters;
 mod session_folders;
@@ -178,6 +179,8 @@ enum WorkspaceRegion {
     ProjectRail,
     Sidebar,
     Main,
+    EditorToolbar,
+    TitleBar,
     RightPanel,
     TerminalDock,
 }
@@ -597,6 +600,9 @@ pub(crate) struct Shell {
     orchestration_workers: HashMap<i64, i64>,
     /// Sessions an /operator thread started, by the session that started them.
     started_by: HashMap<i64, i64>,
+    /// Fork lineage metadata for forked child sessions.
+    forking: std::collections::HashSet<i64>,
+    fork_origins: HashMap<i64, natsu_core::agent::ForkOrigin>,
     /// The sidebar rails under orchestrators and /operator threads.
     rails: rails::Rails,
     usage_footer: Entity<UsageFooter>,
@@ -668,6 +674,7 @@ pub(crate) struct Shell {
     quick: crate::quick_composer::Controller,
     /// Chats whose turn ended out of view, and how.
     unseen_finished: HashMap<i64, Outcome>,
+    unread_replies: HashMap<i64, String>,
     archiving: HashSet<i64>,
     archive: archive::State,
     archive_shortcut_held: bool,
@@ -716,6 +723,7 @@ pub(crate) struct Shell {
     order: Vec<i64>,
     pub(crate) workspace: Workspace,
     focus: FocusHandle,
+    titlebar_focus: FocusHandle,
     project_rail_focus: FocusHandle,
     sidebar_focus: FocusHandle,
     main_focus: FocusHandle,
@@ -1044,6 +1052,9 @@ impl Shell {
         let details_deferred = sidebar_metadata.details_deferred;
         let worktree_focus = workspace.worktree_focus.clone();
         let session_worktrees = sidebar_metadata.worktrees;
+        let unread_replies = locked(&store)
+            .and_then(|s| s.unread_replies())
+            .unwrap_or_default();
         let notification_state = notifications::State::new(&workspace, store.clone(), cx);
         let classic_session_search = classic_sidebar::session_search(cx);
         let classic_search_subscription =
@@ -1089,6 +1100,10 @@ impl Shell {
             orchestration_summaries: sidebar_metadata.orchestrations,
             orchestration_workers: sidebar_metadata.orchestration_workers,
             started_by: sidebar_metadata.started_by,
+            forking: Default::default(),
+            fork_origins: locked(&store)
+                .and_then(|s| s.fork_origins())
+                .unwrap_or_default(),
             rails: Default::default(),
             usage_footer,
             keep_awake,
@@ -1144,7 +1159,11 @@ impl Shell {
             notification_state,
             github_star: Default::default(),
             quick: Default::default(),
-            unseen_finished: HashMap::new(),
+            unseen_finished: unread_replies
+                .keys()
+                .map(|&id| (id, Outcome::Done))
+                .collect(),
+            unread_replies,
             archiving: HashSet::new(),
             archive: archive::State::default(),
             archive_shortcut_held: false,
@@ -1189,6 +1208,7 @@ impl Shell {
             order: Vec::new(),
             workspace,
             focus: cx.focus_handle(),
+            titlebar_focus: cx.focus_handle(),
             project_rail_focus: cx.focus_handle(),
             sidebar_focus: cx.focus_handle(),
             main_focus: cx.focus_handle(),
@@ -1576,6 +1596,12 @@ impl Shell {
             }));
         self.observations.push(cx.subscribe(
             &view,
+            |this, _, request: &crate::response_actions::ForkRequest, cx| {
+                this.fork_session(request.clone(), cx)
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
             |this, _, _: &crate::conversation::OpenWorktreeSettings, cx| {
                 this.pending_worktree_settings = true;
                 cx.notify();
@@ -1603,7 +1629,11 @@ impl Shell {
         self.observe_orchestration(&view, id, cx);
         self.observe_swarm(&view, id, cx);
         self.observe_session_folders(&view, id, cx);
+        self.observe_reply_reads(id, &view, cx);
         self.sessions.insert(id, view);
+        if self.unread_replies.contains_key(&id) {
+            self.refresh_session_mark(id, cx);
+        }
         if !self.order.contains(&id) {
             self.order.push(id);
         }
@@ -1649,7 +1679,13 @@ impl Shell {
         {
             self.unseen_finished.insert(id, outcome);
         }
-        if focused || session.summary.archived {
+        if !busy
+            && !session.busy
+            && !session.summary.archived
+            && self.unread_replies.contains_key(&id)
+        {
+            self.unseen_finished.entry(id).or_insert(Outcome::Done);
+        } else if focused || session.summary.archived {
             self.unseen_finished.remove(&id);
         }
         let state = if busy {
@@ -1798,6 +1834,168 @@ impl Shell {
                 Err(error) => {
                     this.error = Some(error);
                     cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    fn fork_session_from_sidebar(&mut self, id: i64, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.sessions.get(&id).cloned() {
+            let blocker = view.read(cx).fork_blocker(cx);
+            if let Some(reason) = blocker {
+                self.error = Some(reason);
+                cx.notify();
+                return;
+            }
+        } else if let Some(summary) = self.session_summaries.get(&id) {
+            if summary.cwd.starts_with("remote://") {
+                self.error = Some(tr("Forking remote sessions is not supported yet.").into());
+                cx.notify();
+                return;
+            }
+            if !summary.has_messages {
+                self.error = Some(tr("Send a message before forking this conversation.").into());
+                cx.notify();
+                return;
+            }
+        } else {
+            return;
+        }
+        let disable_claude_hooks = cx
+            .try_global::<crate::settings::Preferences>()
+            .is_some_and(|preferences| !preferences.claude_hooks);
+        let environment = self
+            .sessions
+            .get(&id)
+            .map(|view| view.read(cx).app_environment().clone())
+            .unwrap_or_default();
+        self.fork_session(
+            crate::response_actions::ForkRequest {
+                parent_id: id,
+                tail_excluded: 0,
+                initial_prompt: None,
+                environment,
+                disable_claude_hooks,
+            },
+            cx,
+        );
+    }
+    fn fork_session(
+        &mut self,
+        request: crate::response_actions::ForkRequest,
+        cx: &mut Context<Self>,
+    ) {
+        use natsu_core::{
+            agent::ForkMode,
+            provider::{self, ForkTarget},
+            store::ForkSessionSpec,
+        };
+        let parent_id = request.parent_id;
+        if !self.forking.insert(parent_id) {
+            return;
+        }
+        let navigation_revision = self.navigation_revision;
+        let store = self.store.clone();
+        let work = cx.background_executor().spawn(async move {
+            let _reservation = crate::runtime::ForkLock::acquire(&store, parent_id)?;
+            let context = locked(&store)?
+                .prepare_fork_context_from_tail(request.parent_id, request.tail_excluded)?;
+            let kind = Kind::parse(&context.parent.provider).ok_or("Unknown provider")?;
+            let execution_cwd = context
+                .settings
+                .worktree_cwd
+                .as_deref()
+                .filter(|_| !context.settings.worktree_removed)
+                .unwrap_or(&context.parent.cwd)
+                .to_owned();
+            if !provider::supports_native_fork(kind) {
+                return Err("Native session fork unavailable for this provider".to_string());
+            }
+            let binary = provider::resolve(kind).ok_or("Provider CLI not found")?;
+            let mut settings = context.settings.clone();
+            if settings.account.root.is_none()
+                && settings.account.id != natsu_core::accounts::DEFAULT
+            {
+                settings.account.root =
+                    locked(&store)?.data_dir().map(std::path::Path::to_path_buf);
+            }
+            settings.environment.extend(request.environment.clone());
+            settings.disable_claude_hooks = request.disable_claude_hooks;
+            let provider_request = provider::Request {
+                kind,
+                binary,
+                cwd: std::path::PathBuf::from(&execution_cwd),
+                prompt: String::new(),
+                provider_id: context.parent.provider_id.clone(),
+                model: context.settings.model.clone(),
+                settings,
+            };
+            let target = ForkTarget {
+                selected: context.selected.as_deref(),
+                prompts: &context.prompts,
+                index: context.user_position.index,
+            };
+            let id = provider::fork_session(provider_request, target)?;
+            let mode = if provider::pending_fork(&id) {
+                ForkMode::Pending
+            } else {
+                ForkMode::Native
+            };
+            let mut db = locked(&store)?;
+            let now = db.prepare_fork_context_from_tail(parent_id, request.tail_excluded)?;
+            if now.parent.provider != context.parent.provider
+                || now.parent.cwd != context.parent.cwd
+                || now.settings.account.id != context.settings.account.id
+                || now.settings.worktree_cwd != context.settings.worktree_cwd
+                || now.parent.provider_id != context.parent.provider_id
+                || now.settings.revision != context.settings.revision
+                || now.rows_through != context.rows_through
+                || now.prompts != context.prompts
+                || now.selected != context.selected
+            {
+                return Err("Parent changed during fork".into());
+            }
+            let forked = db.fork_session(&ForkSessionSpec {
+                parent_id: request.parent_id,
+                row_end: Some(context.row_end),
+                title: None,
+                provider_id: Some(id),
+                mode,
+            })?;
+            Ok::<_, String>((forked, request.initial_prompt))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.forking.remove(&parent_id);
+                match result {
+                    Ok((forked, initial_prompt)) => {
+                        let id = forked.summary.id;
+                        let notice = match forked.origin.mode {
+                            ForkMode::Native => tr(
+                                "Native fork created. Both chats share the working directory.",
+                            ),
+                            ForkMode::Pending => tr(
+                                "Claude will create the fork on first send. Both chats share the working directory.",
+                            ),
+                        }.to_owned();
+                        this.started_by.insert(id, parent_id);
+                        this.fork_origins.insert(id, forked.origin.clone());
+                        this.add(forked.summary, cx);
+                        this.sessions[&id].update(cx, |view, cx| {
+                            view.install_fork(forked.settings, forked.rows, notice, initial_prompt, cx)
+                        });
+                        this.order.retain(|s| *s != id);
+                        this.order.insert(0, id);
+                        this.invalidate_chrome(cx);
+                        if this.navigation_revision == navigation_revision {
+                            this.activate_session(id, window, cx);
+                        }
+                    }
+                    Err(error) => {
+                        this.error = Some(error);
+                        cx.notify();
+                    }
                 }
             });
         })
@@ -4837,6 +5035,15 @@ impl Shell {
             self.focus_active(window, cx);
         }
     }
+    fn active_file_editor(&self, cx: &App) -> Option<Entity<crate::file_editor::FileEditor>> {
+        let id = self.workspace.active?;
+        self.reviews.get(&id)?.read(cx).active_editor()
+    }
+    fn active_is_terminal_pane(&self) -> bool {
+        self.workspace
+            .active
+            .is_some_and(|id| self.workspace.terminal_panes.contains_key(&id))
+    }
     fn visible_regions(&self, cx: &App) -> Vec<WorkspaceRegion> {
         let mut regions = Vec::with_capacity(5);
         if self.workspace.classic_layout {
@@ -4869,6 +5076,20 @@ impl Shell {
         {
             regions.push(WorkspaceRegion::TerminalDock);
         }
+        // When only Main is visible, add a secondary focus target for surfaces
+        // that capture Tab (FileEditor / Terminal pane) so F6 / Shift+F6 can
+        // reliably escape them without looping back into the input.
+        if regions.len() == 1 {
+            if let Some(editor) = self.active_file_editor(cx) {
+                if editor.read(cx).has_focusable_header_controls() {
+                    regions.push(WorkspaceRegion::EditorToolbar);
+                } else {
+                    regions.push(WorkspaceRegion::TitleBar);
+                }
+            } else if self.active_is_terminal_pane() {
+                regions.push(WorkspaceRegion::TitleBar);
+            }
+        }
         regions
     }
     fn current_region(&self, window: &Window, cx: &App) -> Option<WorkspaceRegion> {
@@ -4899,6 +5120,15 @@ impl Shell {
         if !self.terminal_in_panel(cx) && self.dock_focused(window, cx).is_some() {
             return Some(WorkspaceRegion::TerminalDock);
         }
+        if self
+            .active_file_editor(cx)
+            .is_some_and(|editor| editor.read(cx).header_controls_focused(window, cx))
+        {
+            return Some(WorkspaceRegion::EditorToolbar);
+        }
+        if self.titlebar_focus.contains_focused(window, cx) {
+            return Some(WorkspaceRegion::TitleBar);
+        }
         if self.main_focus.contains_focused(window, cx) {
             return Some(WorkspaceRegion::Main);
         }
@@ -4914,6 +5144,14 @@ impl Shell {
             WorkspaceRegion::ProjectRail => window.focus(&self.project_rail_focus, cx),
             WorkspaceRegion::Sidebar => window.focus(&self.sidebar_focus, cx),
             WorkspaceRegion::Main => self.focus_main_content(window, cx),
+            WorkspaceRegion::EditorToolbar => {
+                if !self.active_file_editor(cx).is_some_and(|editor| {
+                    editor.update(cx, |editor, cx| editor.focus_header_controls(window, cx))
+                }) {
+                    window.focus(&self.titlebar_focus, cx);
+                }
+            }
+            WorkspaceRegion::TitleBar => window.focus(&self.titlebar_focus, cx),
             WorkspaceRegion::RightPanel => {
                 if self.mono_active(cx) {
                     if let Some(monos) = &self.monos {
@@ -4940,6 +5178,16 @@ impl Shell {
         }
     }
     fn cycle_region(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        // Workspace bindings also match ancestors of a focused Terminal.
+        // Let GPUI finish key dispatch to Terminal::key_down for PTY input.
+        if window
+            .context_stack()
+            .iter()
+            .any(|c| c.contains("Terminal"))
+        {
+            cx.propagate();
+            return;
+        }
         let regions = self.visible_regions(cx);
         if regions.is_empty() {
             return;
@@ -5604,6 +5852,7 @@ impl Shell {
             let search = !self.workspace.classic_layout && !self.settings_nav_visible;
             let header = settings.update(cx, |v, cx| v.header(!classic, search, cx));
             return div()
+                .track_focus(&self.titlebar_focus)
                 .h(px(TITLE_BAR_HEIGHT))
                 .flex_shrink_0()
                 .flex()
@@ -5624,6 +5873,7 @@ impl Shell {
         let tabs_width = px(self.tabs_width(window, cx));
         let classic = self.workspace.boxy_layout();
         div()
+            .track_focus(&self.titlebar_focus)
             .h(px(TITLE_BAR_HEIGHT))
             .flex_shrink_0()
             .flex()
@@ -9413,6 +9663,68 @@ fn with_lightbox<T: 'static>(
     )
 }
 
+impl Shell {
+    pub(crate) fn current_window_title(&self, cx: &App) -> String {
+        use crate::window_title::Mode;
+        let mode = Mode::current(cx);
+        if let Some(onboarding) = &self.onboarding {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Setup")]);
+            }
+            let step = onboarding.view.read(cx).step.label();
+            return crate::window_title::format_title(&[step, tr("Setup")]);
+        }
+        if let Some(settings) = &self.settings {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Settings")]);
+            }
+            let section = settings.read(cx).section.label();
+            return crate::window_title::format_title(&[section, tr("Settings")]);
+        }
+        if self.app_search.is_some() {
+            return crate::window_title::format_title(&[tr("Search")]);
+        }
+        if let Some(view) = self.active_app_view {
+            return crate::window_title::format_title(&[view.label()]);
+        }
+        if self.mono_active(cx) {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Monos")]);
+            }
+            let mono_name = self.monos.as_ref().and_then(|monos| {
+                let monos = monos.read(cx);
+                let id = monos.active.as_deref()?;
+                monos.roster.get(id).map(|m| m.name.clone())
+            });
+            return crate::window_title::format_title(&[
+                mono_name.as_deref().unwrap_or(""),
+                tr("Monos"),
+            ]);
+        }
+        let active_session = self
+            .workspace
+            .active
+            .map(|pane| self.workspace.session_for_pane(pane));
+        if let Some(id) = active_session {
+            if let Some(chat) = self.sessions.get(&id) {
+                let chat = chat.read(cx);
+                return mode.session(&chat.summary.cwd, || chat.display_title());
+            }
+            if let Some(summary) = self.session_summaries.get(&id) {
+                return mode.session(&summary.cwd, || {
+                    natsu_core::session_title::display_title(&summary.title, &summary.provider)
+                        .to_string()
+                });
+            }
+            return mode.session("", String::new);
+        }
+        if mode != Mode::Type && !self.workspace.project.is_empty() {
+            return mode.session(&self.workspace.project, String::new);
+        }
+        crate::window_title::format_title(&[])
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.prune_preview_tab(cx);
@@ -9519,6 +9831,8 @@ impl Render for Shell {
             window.set_background_appearance(crate::theme::window_backdrop(glass));
         }
         self.sync_settings(cx);
+        let window_title = self.current_window_title(cx);
+        crate::window_title::sync_window_title(window, &window_title);
         if let Some(setup) = self.onboarding_root(window, cx) {
             return setup;
         }
@@ -10882,7 +11196,10 @@ mod tests {
         visual.simulate_click(reset.center(), gpui::Modifiers::none());
         visual.run_until_parked();
         assert_eq!(theme(visual), None);
-        visual.simulate_keystrokes("escape");
+        // The workspace resolves Escape to DismissMenu before raw key handlers.
+        visual.simulate_keystrokes("tab");
+        visual.run_until_parked();
+        visual.dispatch_action(DismissMenu);
         visual.run_until_parked();
         window
             .update(visual, |shell, _, _| {

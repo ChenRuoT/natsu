@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
 import { LiquidView } from "@/ui/LiquidView";
+import { useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { themedStyles, useColors, withAlpha } from "@/ui/theme";
 
 import { sessionErrorContent } from "./sessionError";
@@ -25,6 +26,10 @@ export function SessionErrorSheet({
   const { bottom } = useSafeAreaInsets();
   const t = useT();
   const content = sessionErrorContent(message, t);
+  const announcement = isPresented
+    ? [content.title, content.message].filter(Boolean).join(". ")
+    : null;
+  useAnnounceStatus(announcement);
   return (
     <BottomSheet
       isPresented={isPresented}

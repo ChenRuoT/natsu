@@ -117,10 +117,23 @@ impl Conversation {
         match id {
             "draft" => {
                 self.follow_ups.draft_selected = !self.follow_ups.draft_selected;
-                self.settings.plan = false;
-                self.settings.operator = false;
-                self.settings.orchestrator = false;
-                self.swarm_selected = false;
+                // Draft wraps the selected mode. Keep the inline command so
+                // restoring or toggling Draft off preserves the original mode.
+                let selected = self.follow_ups.draft_selected;
+                self.input.update(cx, |input, cx| {
+                    let raw = input.content.to_string();
+                    let body = natsu_core::composer::consume_command(&raw, "draft").unwrap_or(&raw);
+                    input.set_text(
+                        if selected {
+                            format!("/draft {body}")
+                        } else {
+                            body.to_owned()
+                        },
+                        cx,
+                    );
+                });
+                cx.notify();
+                return;
             }
             "plan" => {
                 self.settings.plan = !self.settings.plan;

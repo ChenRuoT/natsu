@@ -72,6 +72,7 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("Workspace title bar", "工作区标题栏"),
     ("Main workspace", "主工作区"),
     ("Status bar", "状态栏"),
+    ("Setup", "初始化设置"),
     ("Zoom In", "放大"),
     ("Zoom Out", "缩小"),
     ("Reset Zoom", "重置缩放"),
@@ -626,4 +627,12 @@ pub(super) const ENTRIES: &[(&str, &str)] = &[
     ("{n} done", "{n} 个已完成"),
     ("{n} more", "另有 {n} 个"),
     ("No sessions match these filters", "没有符合筛选条件的会话"),
+    (
+        "Forking remote sessions is not supported yet.",
+        "暂不支持分叉远程会话。",
+    ),
+    ("Native fork created. Both chats share the working directory.", "已原生分叉。两个会话共用工作目录。"),
+    ("Claude will create the fork on first send. Both chats share the working directory.", "首次发送时 Claude 才会创建分叉。两个会话共用工作目录。"),
+    ("Fork · Native", "分叉 · 原生"),
+    ("Fork · Pending", "分叉 · 待首次发送"),
 ];

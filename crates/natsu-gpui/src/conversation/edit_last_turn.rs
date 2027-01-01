@@ -80,6 +80,7 @@ impl Conversation {
             let state = &mut self.follow_ups.state;
             state.messages.clear();
             state.draft = None;
+            state.older_drafts.clear();
             state.paused = false;
             state.revision += 1;
             self.follow_ups.persisted = state.revision;
@@ -108,7 +109,13 @@ impl Conversation {
             let added = std::mem::take(&mut state.messages);
             state.messages = replaced.queue.messages;
             state.messages.extend(added);
-            state.draft = replaced.queue.draft.or(state.draft.take());
+            let added = std::mem::take(&mut state.older_drafts);
+            let latest = state.draft.take();
+            state.older_drafts = replaced.queue.older_drafts;
+            state.draft = replaced.queue.draft;
+            for draft in added.into_iter().chain(latest) {
+                state.push_draft(draft);
+            }
             state.paused = replaced.queue.paused;
             let draft = state.draft.clone();
             self.transcript
@@ -457,6 +464,9 @@ impl Conversation {
                     Ok((edit,binding,files_kept)) => {
                         this.editing_last_turn.prepared = None;
                         this.summary.provider_id = Some(binding);
+                        if this.settings.turns.iter().any(|(&row,turn)| row >= edit.start && turn.reply_id.is_some()) {
+                            cx.emit(super::ReplyChanged(None));
+                        }
                         this.settings.turns.retain(|&row,_| row < edit.start);
                         let pager = this.history_pager();
                         let older = this.transcript.update(cx,|view,cx| {
@@ -518,8 +528,8 @@ impl Conversation {
         if self.follow_ups.state.draft.is_none() {
             self.follow_ups.state.draft = Some(message);
         } else {
-            self.follow_ups.state.paused = true;
-            self.follow_ups.state.messages.push(message);
+            // A recovered edit is never eligible for automatic delivery.
+            self.follow_ups.state.older_drafts.push(message);
         }
         self.save_follow_ups(cx);
         self.status =
@@ -591,8 +601,8 @@ mod tests {
                 chat.follow_ups.state.draft.as_ref().unwrap().text,
                 "Existing draft"
             );
-            assert_eq!(chat.follow_ups.state.messages[0].text, "Edited prompt");
-            assert!(chat.follow_ups.state.paused);
+            assert_eq!(chat.follow_ups.state.older_drafts[0].text, "Edited prompt");
+            assert!(chat.follow_ups.state.messages.is_empty());
         });
     }
     #[gpui::test]
@@ -724,6 +734,7 @@ mod tests {
                     messages: vec![message("queued")],
                     paused: true,
                     draft: Some(message("draft")),
+                    older_drafts: vec![],
                 },
                 queue_edit: None,
             };
