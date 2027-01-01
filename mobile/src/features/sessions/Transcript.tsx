@@ -38,6 +38,7 @@ import {
   type CollapseMotion,
 } from "@/ui/Collapsible";
 import { useT } from "@/i18n/i18n";
+import { LoadingIndicator } from "@/ui/StatusAnnouncement";
 import { useColors } from "@/ui/theme";
 import { usePushStarted } from "@/ui/usePushedIn";
 
@@ -535,7 +536,11 @@ export function Transcript({
           maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
           ListHeaderComponent={
             loadingOlder && Platform.OS !== "android" ? (
-              <ActivityIndicator style={styles.older} color={colors.muted} />
+              <LoadingIndicator
+                style={styles.older}
+                color={colors.muted}
+                label={t("common.loadingEarlierMessages")}
+              />
             ) : null
           }
           onScroll={(event) => {
@@ -643,6 +648,7 @@ function HeldRow({
  */
 export function TranscriptLoading() {
   const colors = useColors();
+  const t = useT();
   const { top, bottom } = useSessionLayout();
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -656,7 +662,10 @@ export function TranscriptLoading() {
       entering={FadeIn.duration(200)}
       style={[styles.loading, { paddingTop: top, paddingBottom: bottom }]}
     >
-      <ActivityIndicator color={colors.muted} />
+      <LoadingIndicator
+        color={colors.muted}
+        label={t("common.loadingConversation")}
+      />
     </Animated.View>
   );
 }

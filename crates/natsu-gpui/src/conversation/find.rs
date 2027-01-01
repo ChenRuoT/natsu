@@ -359,13 +359,22 @@ impl Conversation {
                 }))
                 .child(icon("search", 14.).text_color(content(0.6)))
                 .child(div().flex_1().min_w_0().px_1().child(find.input.clone()))
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(content(0.7))
-                        .truncate()
-                        .child(status),
-                )
+                .child({
+                    let is_error = !find.query.is_empty() && find.failed;
+                    live_region(
+                        if is_error {
+                            "chat-find-status-error"
+                        } else {
+                            "chat-find-status"
+                        },
+                        is_error,
+                    )
+                    .aria_label(status.clone())
+                    .text_size(px(12.))
+                    .text_color(content(0.7))
+                    .truncate()
+                    .child(status)
+                })
                 .child(
                     icon_button_enabled(
                         "chat-find-prev",

@@ -21,6 +21,7 @@ import { monoCreated } from "@/features/workspace/newMono";
 import { HeaderBlur, HeaderButton } from "@/features/files/codeScreen";
 import { useT } from "@/i18n/i18n";
 import { GradualBlur } from "@/ui/GradualBlur";
+import { StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, useColors, useScheme } from "@/ui/theme";
 
 const COLUMNS = 5;
@@ -112,9 +113,9 @@ function MonoForm({ owner }: { owner: string }) {
         </View>
 
         {!creating && !completed && problem ? (
-          <Text accessibilityLiveRegion="polite" style={styles.error}>
+          <StatusMessage style={styles.error}>
             {[problem, error].filter(Boolean).join("\n")}
-          </Text>
+          </StatusMessage>
         ) : null}
         <TextInput
           value={name}
