@@ -799,6 +799,131 @@ fn select_rewind_message(
     target.pick(&ids).map(str::to_owned)
 }
 
+fn fork_body(v2: bool, before: Option<&str>) -> Value {
+    match before {
+        None => json!({}),
+        Some(id) if v2 => json!({"before":id}),
+        Some(id) => json!({"messageID":id}),
+    }
+}
+fn fork_messages(client: &Client, id: &str) -> Result<Vec<Value>, String> {
+    let base = client.path(&format!("/session/{}/message", client::encode(id)));
+    let mut path = if client.v2 {
+        format!("{base}?order=asc")
+    } else {
+        base.clone()
+    };
+    let mut result = vec![];
+    let mut seen = std::collections::HashSet::new();
+    loop {
+        let page = client.envelope("GET", &path, None, Duration::from_secs(30))?;
+        result.extend(
+            page.get("data")
+                .unwrap_or(&page)
+                .as_array()
+                .ok_or("Invalid message page")?
+                .iter()
+                .cloned(),
+        );
+        let Some(next) = page["cursor"]["next"].as_str() else {
+            return Ok(result);
+        };
+        if !seen.insert(next.to_owned()) {
+            return Err("Repeated message cursor".into());
+        }
+        path = format!("{base}?cursor={}", client::encode(next));
+    }
+}
+fn fork_users(rows: &[Value]) -> Result<Vec<(&str, String)>, String> {
+    rows.iter()
+        .filter_map(|row| {
+            let info = row.get("info").unwrap_or(row);
+            if info["role"] != "user" && info["type"] != "user" {
+                return None;
+            }
+            let text = info["text"].as_str().map(String::from).unwrap_or_else(|| {
+                row["parts"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|p| p["type"] == "text" && p["synthetic"] != true)
+                    .filter_map(|p| p["text"].as_str())
+                    .collect()
+            });
+            Some(
+                info["id"]
+                    .as_str()
+                    .map(|id| (id, text))
+                    .ok_or_else(|| "Missing user message ID".to_string()),
+            )
+        })
+        .collect()
+}
+pub(super) fn fork(
+    request: &Request,
+    target: super::fork::ForkTarget<'_>,
+) -> Result<String, String> {
+    let cancel = AtomicBool::new(false);
+    let session = request
+        .provider_id
+        .as_deref()
+        .filter(|id| !id.trim().is_empty())
+        .ok_or("The conversation has no saved provider session to fork")?;
+    let v2 = generation(request, &cancel)?;
+    // Do not take the parent's parked serve child out of the idle pool.
+    let mut connection = request.clone();
+    connection.provider_id = None;
+    let (client, _server) = connect(&connection, &cancel, v2)?;
+    let messages = fork_messages(&client, session)?;
+    let users = fork_users(&messages)?;
+    if users.len() != target.prompts.len()
+        || !users
+            .iter()
+            .zip(target.prompts)
+            .all(|((_, s), p)| super::fork::same_prompt(s, p))
+    {
+        return Err("OpenCode history differs from the displayed prompts".into());
+    }
+    let message_id = users.get(target.index + 1).map(|(id, _)| *id);
+    let forked = client.request(
+        "POST",
+        &client.path(&format!("/session/{}/fork", client::encode(session))),
+        Some(fork_body(v2, message_id)),
+    )?;
+    let forked_id = forked["id"]
+        .as_str()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .ok_or("OpenCode fork returned no session id")?;
+    if forked_id == session {
+        return Err("OpenCode returned the parent session id instead of a new fork".into());
+    }
+    let child = fork_messages(&client, forked_id)?;
+    let child_users = fork_users(&child)?;
+    if !child_users
+        .iter()
+        .map(|(_, s)| s)
+        .eq(users[..=target.index].iter().map(|(_, s)| s))
+    {
+        return Err("OpenCode did not confirm fork boundary".into());
+    }
+    let last = child
+        .iter()
+        .rfind(|r| {
+            let info = r.get("info").unwrap_or(r);
+            matches!(
+                info["role"].as_str().or_else(|| info["type"].as_str()),
+                Some("assistant" | "user")
+            )
+        })
+        .ok_or("Missing fork reply")?;
+    let info = last.get("info").unwrap_or(last);
+    if info["role"] != "assistant" && info["type"] != "assistant" {
+        return Err("OpenCode did not retain the selected reply".into());
+    }
+    Ok(forked_id.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -934,5 +1059,12 @@ mod tests {
             select_rewind_message(&messages, rewind::RewindTarget::default()).unwrap(),
             "m3"
         );
+    }
+
+    #[test]
+    fn fork_payload_versions() {
+        assert_eq!(fork_body(true, Some("next")), json!({"before":"next"}));
+        assert_eq!(fork_body(false, Some("next")), json!({"messageID":"next"}));
+        assert_eq!(fork_body(true, None), json!({}));
     }
 }

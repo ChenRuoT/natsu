@@ -107,6 +107,7 @@ pub(super) struct LinkDialog {
     input: Entity<input::Input>,
     error: Option<SharedString>,
     editing: bool,
+    focus: FocusHandle,
     _events: Vec<Subscription>,
 }
 
@@ -454,6 +455,9 @@ impl Shell {
                         MenuAction::new("copy-natsu-session-id", tr("Natsu session ID")),
                     ])
                     .into(),
+                MenuAction::new("fork", tr("Fork session"))
+                    .disabled(summary.cwd.starts_with("remote://") || !summary.has_messages)
+                    .into(),
                 MenuAction::new(
                     "link-work-item",
                     if summary.work_item.is_some() {
@@ -568,6 +572,7 @@ impl Shell {
                 self.store_write("pin the session", cx, move |s| s.set_pinned(&ids, pinned));
                 self.invalidate_chrome(cx);
             }
+            "fork" => self.fork_session_from_sidebar(id, window, cx),
             "rename" => self.start_rename(RenameTarget::Session(id), window, cx),
             "link-work-item" => self.open_link_dialog(id, window, cx),
             "reminder:cancel" => {
@@ -866,6 +871,7 @@ impl Shell {
         self.order.retain(|s| *s != id);
         self.busy_sessions.remove(&id);
         self.unseen_finished.remove(&id);
+        self.unread_replies.remove(&id);
         self.selected_sessions.remove(&id);
         self.reminders.retain(|r| r.session_id != id);
         self.workspace.project_focus.retain(|_, s| *s != id);
@@ -1732,6 +1738,7 @@ impl Shell {
             input,
             error: None,
             editing: initial.is_some(),
+            focus: cx.focus_handle(),
             _events: events,
         });
         cx.notify();
@@ -1823,15 +1830,16 @@ impl Shell {
                             let _ = weak.update(cx, |this, cx| this.close_link_dialog(window, cx));
                         })
                         .child(
-                            div()
-                                .id("link-work-item-dialog")
-                                .debug_selector(|| "link-work-item-dialog".into())
-                                .role(Role::Dialog)
-                                .aria_label(if dialog.editing {
+                            crate::modal::dialog_shell(
+                                "link-work-item-dialog",
+                                if dialog.editing {
                                     tr("Edit GitHub link")
                                 } else {
                                     tr("Link GitHub issue or PR")
-                                })
+                                },
+                                &dialog.focus,
+                            )
+                                .debug_selector(|| "link-work-item-dialog".into())
                                 .flex()
                                 .flex_col()
                                 .child(

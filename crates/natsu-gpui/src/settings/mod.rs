@@ -247,7 +247,7 @@ pub(crate) struct SettingsView {
     select_filter: Entity<Input>,
     select_query: String,
     select_scroll: ScrollHandle,
-    select_anchors: RefCell<HashMap<&'static str, AnchorSlot>>,
+    select_anchors: RefCell<HashMap<&'static str, (AnchorSlot, FocusHandle)>>,
     search: Entity<Input>,
     search_query: String,
     search_active: usize,
@@ -565,9 +565,8 @@ impl SettingsView {
             cx.notify();
             return true;
         }
-        if self.select_open.take().is_some() {
-            window.focus(&self.focus, cx);
-            cx.notify();
+        if self.select_open.is_some() {
+            self.close_select(window, cx);
             return true;
         }
         if !self.search_query.is_empty() {

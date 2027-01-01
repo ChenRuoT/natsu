@@ -1,12 +1,13 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import { Fragment } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { Markdown } from "@/features/sessions/Markdown";
 import { SettingsPage } from "@/features/settings/SettingsUI";
 import { useMonoProfile } from "@/features/workspace/monoProfile";
 import { useT, type TFunction } from "@/i18n/i18n";
 import { SectionHeading } from "@/ui/SectionHeading";
+import { LoadingIndicator, StatusMessage } from "@/ui/StatusAnnouncement";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 // A habit, pushed inside a Mono's profile as the desktop opens it beside the
@@ -24,9 +25,13 @@ export default function HabitScreen() {
       <Stack.Screen options={{ title: habit?.name ?? t("app.monoProfileHabit.fallbackTitle") }} />
       {!profile ? (
         error ? (
-          <Text style={styles.note}>{error}</Text>
+          <StatusMessage style={styles.note}>{error}</StatusMessage>
         ) : (
-          <ActivityIndicator color={colors.muted} style={styles.loading} />
+          <LoadingIndicator
+            color={colors.muted}
+            style={styles.loading}
+            label={t("common.loadingProfile")}
+          />
         )
       ) : !habit ? (
         <Text style={styles.note}>{t("app.monoProfileHabit.gone")}</Text>

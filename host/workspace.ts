@@ -804,6 +804,205 @@ export async function hostGitRemoteDefaultBranch(root: string): Promise<{
   };
 }
 
+/** Resolves `origin` remote presence and default branch using 2 git subprocesses. */
+export async function hostGitRemoteDefaultBranchFast(root: string): Promise<{
+  remote: string | null;
+  defaultBranch: string | null;
+}> {
+  const [remoteText, refsText] = await Promise.all([
+    git(root, ["remote", "get-url", "origin"]).catch(() => ""),
+    git(root, [
+      "for-each-ref",
+      "--format=%(refname)%09%(symref:short)",
+      "refs/remotes/origin/HEAD",
+      "refs/remotes/origin/main",
+      "refs/remotes/origin/master",
+    ]).catch(() => ""),
+  ]);
+  let defaultText = "";
+  const originRefs: string[] = [];
+  for (const line of refsText.split(/\r?\n/)) {
+    if (!line) continue;
+    const [refname, symref = ""] = line.split("\t");
+    if (refname === "refs/remotes/origin/HEAD") {
+      if (symref.trim()) defaultText = symref.trim();
+    } else if (refname) {
+      originRefs.push(refname);
+    }
+  }
+  const defaultBranch = resolveDefaultBranch(
+    defaultText,
+    remoteText,
+    originRefs.join("\n"),
+  );
+  return {
+    remote: remoteText.trim() ? "origin" : null,
+    defaultBranch: defaultBranch || null,
+  };
+}
+
+export type GitSyncStatus = {
+  branch: string | null;
+  files: number;
+  remote: string | null;
+  upstream: string | null;
+  defaultBranch: string | null;
+  ahead: number;
+  behind: number;
+  aheadOfDefault: number;
+};
+
+type ParsedPorcelainV2Status = {
+  branch: string | null;
+  branchOid: string | null;
+  upstream: string | null;
+  hasUpstreamAb: boolean;
+  ahead: number;
+  behind: number;
+  files: number;
+};
+
+function parsePorcelainV2Status(statusText: string): ParsedPorcelainV2Status {
+  const parts = statusText.split("\0");
+  let branch: string | null = null;
+  let branchOid: string | null = null;
+  let upstream: string | null = null;
+  let hasUpstreamAb = false;
+  let ahead = 0;
+  let behind = 0;
+  let files = 0;
+
+  for (let index = 0; index < parts.length; index++) {
+    const item = parts[index];
+    if (!item) continue;
+    if (item.startsWith("# ")) {
+      if (item.startsWith("# branch.oid ")) {
+        branchOid = item.slice("# branch.oid ".length).trim() || null;
+      } else if (item.startsWith("# branch.head ")) {
+        const head = item.slice("# branch.head ".length).trim();
+        branch = head && head !== "(detached)" ? head : null;
+      } else if (item.startsWith("# branch.upstream ")) {
+        upstream = item.slice("# branch.upstream ".length).trim() || null;
+      } else if (item.startsWith("# branch.ab ")) {
+        const match = /^# branch\.ab \+(\d+) -(\d+)$/.exec(item);
+        if (match) {
+          ahead = Number(match[1]) || 0;
+          behind = Number(match[2]) || 0;
+          hasUpstreamAb = true;
+        }
+      }
+      continue;
+    }
+    if (item.startsWith("2 ")) {
+      files++;
+      // Rename/copy entries in -z mode are followed by an extra NUL-terminated original path.
+      index++;
+      continue;
+    }
+    if (
+      item.startsWith("1 ") ||
+      item.startsWith("u ") ||
+      item.startsWith("? ")
+    ) {
+      files++;
+    }
+  }
+
+  return {
+    branch,
+    branchOid,
+    upstream: hasUpstreamAb ? upstream : null,
+    hasUpstreamAb,
+    ahead,
+    behind,
+    files,
+  };
+}
+
+/**
+ * Lightweight branch, file-count, and sync metadata query for `project.git`.
+ * Spawns at most 4 git subprocesses and performs 0 untracked file disk reads.
+ */
+export async function hostGitSyncStatus(root: string): Promise<GitSyncStatus> {
+  let statusText: string;
+  try {
+    statusText = await git(root, [
+      "status",
+      "--porcelain=v2",
+      "--branch",
+      "-z",
+      "--untracked-files=all",
+    ]);
+  } catch (error) {
+    const message = String(error);
+    if (
+      message.includes("not a git repository") ||
+      message.includes("must be run in a work tree")
+    ) {
+      return {
+        branch: null,
+        files: 0,
+        remote: null,
+        upstream: null,
+        defaultBranch: null,
+        ahead: 0,
+        behind: 0,
+        aheadOfDefault: 0,
+      };
+    }
+    throw error;
+  }
+
+  const parsed = parsePorcelainV2Status(statusText);
+  const { remote, defaultBranch } = await hostGitRemoteDefaultBranchFast(root);
+
+  let ahead = parsed.ahead;
+  let behind = parsed.behind;
+  let aheadOfDefault = 0;
+
+  if (defaultBranch && parsed.branchOid !== "(initial)") {
+    if (
+      parsed.upstream &&
+      parsed.hasUpstreamAb &&
+      parsed.upstream === `origin/${defaultBranch}`
+    ) {
+      aheadOfDefault = ahead;
+    } else if (!parsed.upstream) {
+      const fallbackText = await git(root, [
+        "rev-list",
+        "--left-right",
+        "--count",
+        `origin/${defaultBranch}...HEAD`,
+      ]).catch(() => "");
+      const [fallbackBehind, fallbackAhead] = fallbackText
+        .trim()
+        .split(/\s+/)
+        .map(Number);
+      behind = fallbackBehind || 0;
+      ahead = fallbackAhead || 0;
+      aheadOfDefault = ahead;
+    } else {
+      const aheadText = await git(root, [
+        "rev-list",
+        "--count",
+        `origin/${defaultBranch}..HEAD`,
+      ]).catch(() => "0");
+      aheadOfDefault = Number(aheadText.trim()) || 0;
+    }
+  }
+
+  return {
+    branch: parsed.branch,
+    files: parsed.files,
+    remote,
+    upstream: parsed.upstream,
+    defaultBranch,
+    ahead,
+    behind,
+    aheadOfDefault,
+  };
+}
+
 export async function hostGitDiffStats(root: string): Promise<{
   files: number;
   additions: number;
@@ -837,13 +1036,20 @@ export async function hostGitDiffStats(root: string): Promise<{
 }
 
 export async function hostGitWorkingTreeFiles(root: string): Promise<{
+  repository: boolean;
   branch: string | null;
   files: GitChangedFile[];
   additions: number;
   deletions: number;
 }> {
   if (!(await isInsideWorkTree(root))) {
-    return { branch: null, files: [], additions: 0, deletions: 0 };
+    return {
+      repository: false,
+      branch: null,
+      files: [],
+      additions: 0,
+      deletions: 0,
+    };
   }
   const [branch, statusText, numstat] = await Promise.all([
     hostGitBranch(root),
@@ -867,7 +1073,7 @@ export async function hostGitWorkingTreeFiles(root: string): Promise<{
     untrackedEntries,
     untrackedCounts,
   );
-  return { branch, files, additions, deletions };
+  return { repository: true, branch, files, additions, deletions };
 }
 
 async function hostGitUpstream(root: string): Promise<string | null> {

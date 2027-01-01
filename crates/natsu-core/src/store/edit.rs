@@ -305,6 +305,11 @@ impl Store {
             )
             .map_err(|e| e.to_string())?;
         if let Some(mut settings) = self.agent_settings(id)? {
+            for (_, turn) in settings.turns.iter().filter(|(row, _)| **row >= edit.start) {
+                if let Some(reply) = &turn.reply_id {
+                    self.mark_reply_read(id, reply)?;
+                }
+            }
             settings.turns.retain(|&row, _| row < edit.start);
             self.save_agent_settings(id, &settings)?;
         }

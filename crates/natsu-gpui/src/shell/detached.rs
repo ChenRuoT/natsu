@@ -631,7 +631,9 @@ impl Shell {
         }
         let changed = self.workspace.chat_windows[ix].active != id;
         self.workspace.chat_windows[ix].active = id;
-        self.unseen_finished.remove(&id);
+        if !self.unread_replies.contains_key(&id) {
+            self.unseen_finished.remove(&id);
+        }
         self.close_preview(cx);
         self.sync_window(ix, true, cx);
         if changed {
