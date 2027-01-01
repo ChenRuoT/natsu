@@ -10938,7 +10938,10 @@ mod tests {
         visual.simulate_click(reset.center(), gpui::Modifiers::none());
         visual.run_until_parked();
         assert_eq!(theme(visual), None);
-        visual.simulate_keystrokes("escape");
+        // The workspace resolves Escape to DismissMenu before raw key handlers.
+        visual.simulate_keystrokes("tab");
+        visual.run_until_parked();
+        visual.dispatch_action(DismissMenu);
         visual.run_until_parked();
         window
             .update(visual, |shell, _, _| {

@@ -1069,6 +1069,10 @@ impl Render for BackgroundDialog {
             .relative().min_h_0().max_h(px(window.viewport_size().height.as_f32()-34.))
             .flex().flex_col().text_color(content(1.))
             .child(self.bounds.layout_probe())
+            .on_action(cx.listener(|this, _: &crate::shell::DismissMenu, window, cx| {
+                cx.stop_propagation();
+                if this.effect_open { this.close_effect(window, cx); } else { cx.emit(Event::Close); }
+            }))
             .on_key_down(cx.listener(|this,event:&gpui::KeyDownEvent,window,cx| {
                 if event.keystroke.key=="escape" {
                     if this.effect_open {this.close_effect(window,cx);} else {cx.emit(Event::Close);}

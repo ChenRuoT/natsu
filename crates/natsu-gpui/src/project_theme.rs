@@ -411,6 +411,10 @@ impl Render for ThemeDialog {
             .flex_col()
             .text_color(content(1.))
             .child(self.bounds.layout_probe())
+            .on_action(cx.listener(|_, _: &crate::shell::DismissMenu, _, cx| {
+                cx.stop_propagation();
+                cx.emit(Event::Close);
+            }))
             .on_key_down(cx.listener(|_, event: &gpui::KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     cx.emit(Event::Close);
