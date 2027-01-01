@@ -30,6 +30,7 @@ function makeHostSession(overrides: {
   revision?: number;
   status?: HostSession["status"];
   archived?: boolean;
+  unreadReplyId?: string | null;
   title?: string;
   harness?: RemoteProvider;
   model?: string;
@@ -39,6 +40,7 @@ function makeHostSession(overrides: {
     projectId: overrides.projectId,
     revision: overrides.revision ?? 1,
     status: overrides.status ?? "idle",
+    unreadReplyId: overrides.unreadReplyId ?? null,
     updatedAt: overrides.updatedAt,
     createdAt: overrides.updatedAt,
     archived: overrides.archived ?? false,
@@ -85,7 +87,13 @@ describe("HostStore summary index columns and query pushdown", () => {
       .all()
       .map((row) => String(row.name));
     expect(columns).toEqual(
-      expect.arrayContaining(["updated_at", "archived", "draft", "status"]),
+      expect.arrayContaining([
+        "updated_at",
+        "archived",
+        "draft",
+        "status",
+        "unread",
+      ]),
     );
 
     const indexes = store.db
@@ -96,6 +104,7 @@ describe("HostStore summary index columns and query pushdown", () => {
       expect.arrayContaining([
         "idx_sessions_project_recent",
         "idx_sessions_running",
+        "idx_sessions_unread",
       ]),
     );
   });
@@ -134,6 +143,7 @@ describe("HostStore summary index columns and query pushdown", () => {
       cwd: dir,
       updatedAt: 1_000,
       status: "idle",
+      unreadReplyId: "reply-1",
     });
     const running = makeHostSession({
       id: "running",
@@ -234,7 +244,9 @@ describe("HostStore summary index columns and query pushdown", () => {
 
     const rows = new Map(
       store.db
-        .prepare("SELECT id, updated_at, archived, draft, status FROM sessions")
+        .prepare(
+          "SELECT id, updated_at, archived, draft, status, unread FROM sessions",
+        )
         .all()
         .map((r) => [String(r.id), r]),
     );
@@ -243,12 +255,14 @@ describe("HostStore summary index columns and query pushdown", () => {
       archived: 0,
       draft: 0,
       status: "idle",
+      unread: 1,
     });
     expect(rows.get("running")).toMatchObject({
       updated_at: 2_000,
       archived: 0,
       draft: 0,
       status: "running",
+      unread: 0,
     });
     expect(rows.get("archived")).toMatchObject({
       updated_at: 3_000,
@@ -348,6 +362,22 @@ describe("HostStore summary index columns and query pushdown", () => {
     ).toBe(true);
     expect(runningPlan.some((d) => /\bSCAN sessions\b/.test(d))).toBe(false);
     expect(runningPlan.some((d) => d.includes("TEMP B-TREE"))).toBe(false);
+
+    const unreadPlan = store.db
+      .prepare(
+        `EXPLAIN QUERY PLAN
+         SELECT id, summary, snapshot_revision,
+           (SELECT max(revision) FROM events WHERE session_id=sessions.id) AS head,
+           EXISTS (SELECT 1 FROM session_deltas WHERE session_id=sessions.id) AS pending
+         FROM sessions
+         WHERE unread=1 AND archived=0 AND draft=0`,
+      )
+      .all()
+      .map((row) => String(row.detail));
+
+    expect(
+      unreadPlan.some((d) => d.includes("USING INDEX idx_sessions_unread")),
+    ).toBe(true);
 
     const pageSincePlan = store.db
       .prepare(
@@ -633,6 +663,113 @@ describe("HostStore summary index columns and query pushdown", () => {
     expect(deltaTail.hasMore).toBe(false);
   });
 
+  it("counts unread sessions per project with partial index, delta overlays, and archive/draft exclusions", () => {
+    const dir = tempDir();
+    const store = new HostStore(join(dir, "host.db"));
+    cleanups.push(() => store.close());
+
+    const p1 = store.addProject(join(dir, "p1"), "P1");
+    const p2 = store.addProject(join(dir, "p2"), "P2");
+
+    // Old unread session outside the top-20 recent page.
+    store.save(
+      makeHostSession({
+        id: "p1-old-unread",
+        projectId: p1.id,
+        cwd: p1.cwd,
+        updatedAt: 100,
+        unreadReplyId: "reply-old",
+      }),
+      { type: "init" },
+    );
+    for (let i = 0; i < 25; i++) {
+      store.save(
+        makeHostSession({
+          id: `p1-recent-${i}`,
+          projectId: p1.id,
+          cwd: p1.cwd,
+          updatedAt: 1_000 + i,
+          unreadReplyId: i === 0 ? "reply-archived" : null,
+          archived: i === 0,
+        }),
+        { type: "init" },
+      );
+    }
+    // Draft-only session with unreadReplyId is excluded.
+    store.save(
+      makeHostSession({
+        id: "p1-draft-unread",
+        projectId: p1.id,
+        cwd: p1.cwd,
+        updatedAt: 5_000,
+        unreadReplyId: "reply-draft",
+        blocks: [{ id: "d1", role: "user", text: "draft", draft: true }],
+      }),
+      { type: "init" },
+    );
+    // p2 starts with 1 unread and 1 read session.
+    store.save(
+      makeHostSession({
+        id: "p2-unread",
+        projectId: p2.id,
+        cwd: p2.cwd,
+        updatedAt: 2_000,
+        unreadReplyId: "reply-p2",
+      }),
+      { type: "init" },
+    );
+    store.save(
+      makeHostSession({
+        id: "p2-read",
+        projectId: p2.id,
+        cwd: p2.cwd,
+        updatedAt: 2_100,
+        unreadReplyId: null,
+      }),
+      { type: "init" },
+    );
+
+    expect(store.unreadCountsByProject()).toEqual(
+      new Map([
+        [p1.id, 1],
+        [p2.id, 1],
+      ]),
+    );
+
+    // Uncompacted incremental delta marks p2-unread as read and p2-read as unread.
+    const p2Unread = store.session("p2-unread");
+    store.save(
+      { ...p2Unread, revision: p2Unread.revision + 1, unreadReplyId: null },
+      { type: "read" },
+      { incremental: true },
+    );
+    const p2Read = store.session("p2-read");
+    store.save(
+      {
+        ...p2Read,
+        revision: p2Read.revision + 1,
+        unreadReplyId: "reply-new",
+      },
+      { type: "reply" },
+      { incremental: true },
+    );
+    expect(store.unreadCountsByProject()).toEqual(
+      new Map([
+        [p1.id, 1],
+        [p2.id, 1],
+      ]),
+    );
+
+    // Uncompacted incremental delta archives p1-old-unread -> count drops to 0.
+    const p1Old = store.session("p1-old-unread");
+    store.save(
+      { ...p1Old, revision: p1Old.revision + 1, archived: true },
+      { type: "archive" },
+      { incremental: true },
+    );
+    expect(store.unreadCountsByProject()).toEqual(new Map([[p2.id, 1]]));
+  });
+
   it("keeps 3,000-session bounded workspace query over 10x faster than full allSummaries scan", () => {
     const dir = tempDir();
     const store = new HostStore(join(dir, "bench.db"));
@@ -643,7 +780,7 @@ describe("HostStore summary index columns and query pushdown", () => {
     );
 
     const insertSession = store.db.prepare(
-      "INSERT INTO sessions (id, project_id, snapshot, summary, snapshot_revision, updated_at, archived, draft, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO sessions (id, project_id, snapshot, summary, snapshot_revision, updated_at, archived, draft, status, unread) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     const insertEvent = store.db.prepare(
       "INSERT INTO events (session_id, revision, payload) VALUES (?, ?, ?)",
@@ -677,6 +814,7 @@ describe("HostStore summary index columns and query pushdown", () => {
           sum.archived ? 1 : 0,
           0,
           sum.status,
+          sum.unreadReplyId ? 1 : 0,
         );
         for (let rev = 1; rev <= 10; rev++) {
           insertEvent.run(id, rev, '{"type":"ev"}');

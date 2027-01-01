@@ -451,6 +451,12 @@ export class HostMobile {
         return this.sessionPage(params);
       case "conversation.read":
         return this.read(String(params.conversationId ?? ""), params.tail);
+      case "conversation.markRead": {
+        const id = text(params.conversationId);
+        const replyId = text(params.replyId);
+        if (!id || !replyId) throw new Error("Missing reply identity");
+        return { changed: this.engine().engine.markReplyRead(id, replyId) };
+      }
       case "conversation.older":
         return this.older(params);
       case "models.list":
@@ -510,8 +516,10 @@ export class HostMobile {
 
   private workspace() {
     const machine = this.name();
+    const unread = this.store.unreadCountsByProject();
     const projects = this.store.projects().map((project) => ({
       id: project.id,
+      unreadSessions: unread.get(project.id) ?? 0,
       name: project.name,
       path: project.cwd,
       machine,
@@ -553,6 +561,7 @@ export class HostMobile {
           runtimeMode: summary.runtimeMode,
           updatedAt: summary.updatedAt,
           revision: summary.revision,
+          unreadReplyId: summary.unreadReplyId ?? null,
           busy: summary.status === "running",
           ...(summary.waiting ? { waiting: summary.waiting } : {}),
         };

@@ -114,6 +114,7 @@ export class HostStore {
   private readonly stmtSelectProjectIds: StatementSync;
   private readonly stmtSelectRecentSummariesByProject: StatementSync;
   private readonly stmtSelectRunningSummaries: StatementSync;
+  private readonly stmtSelectUnreadSummaries: StatementSync;
   private readonly stmtSelectSummaryPageByProject: StatementSync;
   private readonly stmtSelectSummaryPageByProjectSince: StatementSync;
   private readonly stmtSelectUnindexedSummariesByProject: StatementSync;
@@ -145,25 +146,31 @@ export class HostStore {
       this.db.exec("ALTER TABLE sessions ADD COLUMN draft INTEGER");
     if (!columns.some((column) => column.name === "status"))
       this.db.exec("ALTER TABLE sessions ADD COLUMN status TEXT");
+    if (!columns.some((column) => column.name === "unread"))
+      this.db.exec("ALTER TABLE sessions ADD COLUMN unread INTEGER");
     this.db.exec(`
       UPDATE sessions
       SET
         updated_at = json_extract(summary, '$.updatedAt'),
         archived = CASE WHEN COALESCE(json_extract(summary, '$.archived'), 0) THEN 1 ELSE 0 END,
         draft = CASE WHEN COALESCE(json_extract(summary, '$.draftOnly'), json_extract(summary, '$.draft'), 0) THEN 1 ELSE 0 END,
-        status = json_extract(summary, '$.status')
+        status = json_extract(summary, '$.status'),
+        unread = CASE WHEN COALESCE(json_extract(summary, '$.unreadReplyId'), '') != '' THEN 1 ELSE 0 END
       WHERE summary IS NOT NULL
         AND json_valid(summary)
-        AND (updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL);
+        AND (updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL OR unread IS NULL);
       CREATE INDEX IF NOT EXISTS idx_sessions_project_recent
         ON sessions(project_id, archived, draft, updated_at DESC);
       CREATE INDEX IF NOT EXISTS idx_sessions_project_id
         ON sessions(project_id);
       CREATE INDEX IF NOT EXISTS idx_sessions_running
         ON sessions(updated_at DESC) WHERE status = 'running';
+      CREATE INDEX IF NOT EXISTS idx_sessions_unread
+        ON sessions(project_id)
+        WHERE unread = 1 AND archived = 0 AND draft = 0;
       CREATE INDEX IF NOT EXISTS idx_sessions_unindexed
         ON sessions(project_id)
-        WHERE updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL;
+        WHERE updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL OR unread IS NULL;
     `);
     // Older hosts update snapshot and summary but leave snapshot_revision
     // untouched. Allow a clean downgrade, never a write over a pending log.
@@ -194,10 +201,10 @@ export class HostStore {
       "SELECT DISTINCT session_id FROM session_deltas",
     );
     this.stmtUpsertSession = this.db.prepare(
-      "INSERT INTO sessions (id, project_id, snapshot, summary, snapshot_revision, updated_at, archived, draft, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot, summary=excluded.summary, snapshot_revision=excluded.snapshot_revision, updated_at=excluded.updated_at, archived=excluded.archived, draft=excluded.draft, status=excluded.status",
+      "INSERT INTO sessions (id, project_id, snapshot, summary, snapshot_revision, updated_at, archived, draft, status, unread) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot, summary=excluded.summary, snapshot_revision=excluded.snapshot_revision, updated_at=excluded.updated_at, archived=excluded.archived, draft=excluded.draft, status=excluded.status, unread=excluded.unread",
     );
     this.stmtUpdateSummary = this.db.prepare(
-      "UPDATE sessions SET summary=?, updated_at=?, archived=?, draft=?, status=? WHERE id=?",
+      "UPDATE sessions SET summary=?, updated_at=?, archived=?, draft=?, status=?, unread=? WHERE id=?",
     );
     this.stmtInsertDelta = this.db.prepare(
       "INSERT INTO session_deltas (session_id, revision, payload) VALUES (?, ?, ?)",
@@ -232,6 +239,9 @@ export class HostStore {
     this.stmtSelectRunningSummaries = this.db.prepare(
       `${summaries} WHERE status='running' AND archived=0 AND draft=0 AND updated_at IS NOT NULL ORDER BY updated_at DESC`,
     );
+    this.stmtSelectUnreadSummaries = this.db.prepare(
+      `${summaries} WHERE unread=1 AND archived=0 AND draft=0`,
+    );
     this.stmtSelectSummaryPageByProject = this.db.prepare(
       `${summaries} WHERE project_id=? AND archived=0 AND draft=0 ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
     );
@@ -239,10 +249,10 @@ export class HostStore {
       `${summaries} WHERE project_id=? AND archived=0 AND draft=0 AND updated_at>=? ORDER BY updated_at DESC LIMIT ? OFFSET ?`,
     );
     this.stmtSelectUnindexedSummariesByProject = this.db.prepare(
-      `${summaries} WHERE project_id=? AND (updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL)`,
+      `${summaries} WHERE project_id=? AND (updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL OR unread IS NULL)`,
     );
     this.stmtSelectUnindexedSummaries = this.db.prepare(
-      `${summaries} WHERE updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL`,
+      `${summaries} WHERE updated_at IS NULL OR archived IS NULL OR draft IS NULL OR status IS NULL OR unread IS NULL`,
     );
     this.stmtSelectSessionIdsByProject = this.db.prepare(
       "SELECT id FROM sessions WHERE project_id=?",
@@ -465,6 +475,7 @@ export class HostStore {
       idx.archived,
       idx.draft,
       idx.status,
+      idx.unread,
       id,
     );
   }
@@ -571,6 +582,36 @@ export class HostStore {
       perProject.set(entry.projectId, count);
       return count <= cap || entry.status === "running";
     });
+  }
+
+  /** Counts non-archived, non-draft-only sessions with an unread settled reply
+   * per project using the partial `idx_sessions_unread` index, merged with any
+   * uncompacted delta summaries and legacy unindexed rows. */
+  unreadCountsByProject(): Map<string, number> {
+    const liveDeltas = this.liveDeltaSummaries();
+    const candidates = new Map<string, HostSessionSummary>();
+
+    for (const row of this.stmtSelectUnreadSummaries.all()) {
+      for (const entry of this.hydrateSummary(row))
+        candidates.set(entry.id, entry);
+    }
+
+    for (const row of this.stmtSelectUnindexedSummaries.all()) {
+      for (const entry of this.hydrateSummary(row))
+        candidates.set(entry.id, entry);
+    }
+
+    for (const [id, entry] of liveDeltas) {
+      candidates.set(id, entry);
+    }
+
+    const counts = new Map<string, number>();
+    for (const entry of candidates.values()) {
+      if (isListedWorkspaceSummary(entry) && entry.unreadReplyId) {
+        counts.set(entry.projectId, (counts.get(entry.projectId) ?? 0) + 1);
+      }
+    }
+    return counts;
   }
 
   /** Paginated per-project summary query with SQLite index pushdown for
@@ -812,6 +853,7 @@ export class HostStore {
           idx.archived,
           idx.draft,
           idx.status,
+          idx.unread,
         );
 
         this.pendingDeltas.delete(id);
@@ -894,6 +936,7 @@ export class HostStore {
         idx.archived,
         idx.draft,
         idx.status,
+        idx.unread,
       );
       this.pendingDeltas.delete(id);
       this.deltaSummaries.delete(id);
@@ -1074,12 +1117,14 @@ function summaryIndexValues(value: HostSessionSummary): {
   archived: number;
   draft: number;
   status: HostSessionSummary["status"];
+  unread: number;
 } {
   return {
     updatedAt: value.updatedAt,
     archived: value.archived ? 1 : 0,
     draft: (value.draftOnly ?? value.draft) ? 1 : 0,
     status: value.status,
+    unread: value.unreadReplyId ? 1 : 0,
   };
 }
 
@@ -1306,6 +1351,7 @@ function summaryWithMeta(
     projectId: value.projectId,
     revision: value.revision,
     runId: value.runId,
+    unreadReplyId: value.unreadReplyId ?? null,
     status: value.status,
     updatedAt: value.updatedAt,
     id: value.session.id,
@@ -1341,6 +1387,7 @@ export function summary(value: HostSession): HostSessionSummary {
     projectId: value.projectId,
     revision: value.revision,
     runId: value.runId,
+    unreadReplyId: value.unreadReplyId ?? null,
     status: value.status,
     updatedAt: value.updatedAt,
     id: value.session.id,

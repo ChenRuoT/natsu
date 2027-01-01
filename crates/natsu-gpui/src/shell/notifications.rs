@@ -1044,7 +1044,7 @@ impl Shell {
     }
 
     pub(super) fn open_whats_new(&mut self, version: String, cx: &mut Context<Self>) {
-        let view = cx.new(|_| WhatsNew::new(version.clone()));
+        let view = cx.new(|cx| WhatsNew::new(version.clone(), cx));
         let weak = view.downgrade();
         let store = self.store.clone();
         let work = cx.background_executor().spawn(async move {

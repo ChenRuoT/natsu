@@ -678,14 +678,6 @@ fn status(id: &'static str, text: impl Into<SharedString>, alert: bool) -> AnyEl
         .into_any_element()
 }
 
-fn toggled(on: bool) -> gpui::Toggled {
-    if on {
-        gpui::Toggled::True
-    } else {
-        gpui::Toggled::False
-    }
-}
-
 fn checkbox(checked: bool, disabled: bool) -> AnyElement {
     let accent = picked_accent();
     div()
@@ -987,32 +979,32 @@ impl Onboarding {
                         .items_center()
                         .justify_between()
                         .gap_2()
-                        .child(
-                            div()
-                                .id(SharedString::from(format!(
-                                    "first-launch-agent-{}",
-                                    kind.id()
-                                )))
-                                .debug_selector(move || format!("first-launch-agent-{}", kind.id()))
-                                .role(Role::CheckBox)
-                                .aria_label(kind.label())
-                                .aria_toggled(toggled(checked))
-                                .flex_1()
-                                .min_w_0()
-                                .py(px(4.))
-                                .flex()
-                                .items_center()
-                                .gap(px(10.))
-                                .cursor_pointer()
-                                .child(checkbox(checked, false))
-                                .child(provider_icon(kind.id(), 16.))
-                                .child(kind.label())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let visible = this.visible(kind);
-                                    this.agent_choices.insert(kind, !visible);
-                                    cx.notify();
-                                })),
-                        )
+                        .child({
+                            let entity = cx.weak_entity();
+                            crate::a11y::a11y_checkbox(
+                                SharedString::from(format!("first-launch-agent-{}", kind.id())),
+                                kind.label(),
+                                checked,
+                                move |_, _, cx| {
+                                    let _ = entity.update(cx, |this, cx| {
+                                        let visible = this.visible(kind);
+                                        this.agent_choices.insert(kind, !visible);
+                                        cx.notify();
+                                    });
+                                },
+                            )
+                            .debug_selector(move || format!("first-launch-agent-{}", kind.id()))
+                            .flex_1()
+                            .min_w_0()
+                            .py(px(4.))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .cursor_pointer()
+                            .child(checkbox(checked, false))
+                            .child(provider_icon(kind.id(), 16.))
+                            .child(kind.label())
+                        })
                         .when(signed_in, |d| {
                             d.child(
                                 div()
@@ -1161,53 +1153,56 @@ impl Onboarding {
                         )
                     })
                     .collect();
-                    div()
-                        .id(("first-launch-project", ix))
-                        .debug_selector(move || format!("first-launch-project-{ix}"))
-                        .role(Role::CheckBox)
-                        .aria_label(project_name(&project.path))
-                        .aria_toggled(toggled(checked))
-                        .w_full()
-                        .min_w_0()
-                        .py(px(4.))
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .when(!disabled, |d| d.cursor_pointer())
-                        .child(checkbox(checked, disabled))
-                        .child(icon("folder-open", 16.).text_color(content(0.7)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(project_name(&project.path))
-                                .child(
-                                    div()
-                                        .text_size(px(11.))
-                                        .text_color(content(0.6))
-                                        .truncate()
-                                        .child(project.path.clone()),
-                                )
-                                .when(!counts.is_empty(), |d| {
-                                    d.child(
-                                        div()
-                                            .flex()
-                                            .flex_wrap()
-                                            .gap(px(4.))
-                                            .text_size(px(10.))
-                                            .text_color(content(0.7))
-                                            .children(counts),
-                                    )
-                                }),
-                        )
-                        .when(!disabled, |d| {
-                            d.on_click(
-                                cx.listener(move |this, _, _, cx| this.toggle_project(&path, cx)),
+                    let entity = cx.weak_entity();
+                    crate::a11y::a11y_checkbox(
+                        ("first-launch-project", ix),
+                        project_name(&project.path),
+                        checked,
+                        move |_, _, cx| {
+                            if disabled {
+                                return;
+                            }
+                            let _ = entity.update(cx, |this, cx| this.toggle_project(&path, cx));
+                        },
+                    )
+                    .when(disabled, |d| d.disabled_control())
+                    .debug_selector(move || format!("first-launch-project-{ix}"))
+                    .w_full()
+                    .min_w_0()
+                    .py(px(4.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .when(!disabled, |d| d.cursor_pointer())
+                    .child(checkbox(checked, disabled))
+                    .child(icon("folder-open", 16.).text_color(content(0.7)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(project_name(&project.path))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(content(0.6))
+                                    .truncate()
+                                    .child(project.path.clone()),
                             )
-                        })
-                        .into_any_element()
+                            .when(!counts.is_empty(), |d| {
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .flex_wrap()
+                                        .gap(px(4.))
+                                        .text_size(px(10.))
+                                        .text_color(content(0.7))
+                                        .children(counts),
+                                )
+                            }),
+                    )
+                    .into_any_element()
                 })
                 .collect();
             body.push(list("first-launch-projects", rows));
@@ -1674,72 +1669,73 @@ impl Render for Onboarding {
                     .p(px(30.))
                     .px(px(64.))
                     .child(
-                        div()
-                            .id("first-launch-panel")
-                            .debug_selector(|| "first-launch-panel".into())
-                            .role(Role::Dialog)
-                            .aria_label(tr("Set up Natsu"))
-                            .occlude()
-                            .w_full()
-                            .max_w(px(780.))
-                            .h_full()
-                            .max_h(px(492.))
-                            .flex()
-                            .overflow_hidden()
-                            .rounded(px(12.))
-                            .border_1()
-                            .border_color(content(0.1))
-                            .bg(floating_fill())
-                            .shadow(vec![
-                                gpui::BoxShadow::new(
-                                    px(0.),
-                                    px(12.),
-                                    gpui::hsla(0.69, 0.36, 0.14, 0.11),
+                        crate::modal::dialog_shell(
+                            "first-launch-panel",
+                            tr("Set up Natsu"),
+                            &self.focus,
+                        )
+                        .debug_selector(|| "first-launch-panel".into())
+                        .occlude()
+                        .w_full()
+                        .max_w(px(780.))
+                        .h_full()
+                        .max_h(px(492.))
+                        .flex()
+                        .overflow_hidden()
+                        .rounded(px(12.))
+                        .border_1()
+                        .border_color(content(0.1))
+                        .bg(floating_fill())
+                        .shadow(vec![
+                            gpui::BoxShadow::new(
+                                px(0.),
+                                px(12.),
+                                gpui::hsla(0.69, 0.36, 0.14, 0.11),
+                            )
+                            .blur_radius(px(40.)),
+                        ])
+                        .child(self.nav(cx))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .id("first-launch-body")
+                                        .role(Role::Main)
+                                        .aria_label(step.title())
+                                        .flex_1()
+                                        .min_h_0()
+                                        .overflow_y_scroll()
+                                        .track_scroll(&self.scroll)
+                                        .px(px(22.))
+                                        .pt(px(20.))
+                                        .pb(px(22.))
+                                        .child(
+                                            div()
+                                                .id("first-launch-heading")
+                                                .role(Role::Heading)
+                                                .aria_level(1)
+                                                .text_size(px(21.))
+                                                .line_height(px(27.))
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(step.title()),
+                                        )
+                                        .child(
+                                            div()
+                                                .mt(px(5.))
+                                                .mb(px(17.))
+                                                .text_size(px(12.))
+                                                .line_height(px(19.))
+                                                .text_color(content(0.64))
+                                                .child(step.hint()),
+                                        )
+                                        .children(body),
                                 )
-                                .blur_radius(px(40.)),
-                            ])
-                            .child(self.nav(cx))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .id("first-launch-body")
-                                            .role(Role::Main)
-                                            .aria_label(step.title())
-                                            .flex_1()
-                                            .min_h_0()
-                                            .overflow_y_scroll()
-                                            .track_scroll(&self.scroll)
-                                            .px(px(22.))
-                                            .pt(px(20.))
-                                            .pb(px(22.))
-                                            .child(
-                                                div()
-                                                    .id("first-launch-heading")
-                                                    .role(Role::Heading)
-                                                    .aria_level(1)
-                                                    .text_size(px(21.))
-                                                    .line_height(px(27.))
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .child(step.title()),
-                                            )
-                                            .child(
-                                                div()
-                                                    .mt(px(5.))
-                                                    .mb(px(17.))
-                                                    .text_size(px(12.))
-                                                    .line_height(px(19.))
-                                                    .text_color(content(0.64))
-                                                    .child(step.hint()),
-                                            )
-                                            .children(body),
-                                    )
-                                    .child(self.footer(cx)),
-                            ),
+                                .child(self.footer(cx)),
+                        ),
                     ),
             )
     }
