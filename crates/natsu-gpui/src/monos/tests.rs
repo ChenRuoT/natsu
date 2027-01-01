@@ -887,6 +887,42 @@ fn overview_activity_returns_to_its_previous_tab_and_uses_the_shared_reveal(
 }
 
 #[gpui::test]
+fn floating_window_title_clears_private_name_on_mode_change(cx: &mut TestAppContext) {
+    let s = setup(cx);
+    cx.update(|cx| {
+        s.manager.update(cx, |m, cx| {
+            m.roster.get_mut(&s.id).unwrap().name = "Private Mono".into();
+            m.open_floating(s.id.clone(), cx);
+        });
+    });
+    cx.run_until_parked();
+    let panel = cx.update(|cx| s.manager.read(cx).floating[0]);
+    for (mode, expected) in [
+        ("project", "Monos"),
+        ("full", "Private Mono"),
+        ("type", "Monos"),
+    ] {
+        if mode != "project" {
+            cx.update(|cx| {
+                cx.set_global(crate::settings::Preferences {
+                    window_title: mode.into(),
+                    ..Default::default()
+                })
+            });
+        }
+        cx.run_until_parked();
+        panel
+            .update(cx, |_, window, _| {
+                assert_eq!(
+                    crate::window_title::synced_title(window),
+                    Some(crate::window_title::format_title(&[expected]))
+                );
+            })
+            .unwrap();
+    }
+}
+
+#[gpui::test]
 fn floating_chat_opens_after_releasing_the_manager_and_shares_the_runtime(cx: &mut TestAppContext) {
     let s = setup(cx);
     cx.update(|cx| {

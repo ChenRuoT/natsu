@@ -3,6 +3,7 @@
     windows_subsystem = "windows"
 )]
 
+mod a11y;
 mod accounts;
 mod activity;
 mod agent_install;
@@ -11,6 +12,8 @@ mod app_menu;
 mod arcade;
 mod assets;
 mod automations;
+#[cfg(feature = "bench-harness")]
+mod bench_harness;
 mod changes;
 mod command_run;
 mod composer_completion;
@@ -45,6 +48,7 @@ mod image_memory;
 mod inbox;
 mod ink_field;
 mod input;
+mod keyboard_focus;
 mod markdown;
 mod markdown_model;
 mod memory_log;
@@ -60,6 +64,7 @@ mod onboarding;
 mod pane_layout;
 mod pane_motion;
 mod particle_text;
+mod pdf_preview;
 mod phase_tile;
 mod pickers;
 mod popover;
@@ -108,6 +113,7 @@ mod visuals;
 #[cfg(test)]
 mod wheel_glide_tests;
 mod window_state;
+mod window_title;
 mod workspace;
 mod worktree_switcher;
 
@@ -440,6 +446,12 @@ fn workspace_window_options(
 }
 
 fn main() {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--render-pdf-page")) {
+        if let Some(index) = std::env::args().nth(2).and_then(|s| s.parse().ok()) {
+            let _ = pdf_preview::worker(index);
+        }
+        return;
+    }
     if let Some(code) = natsu_core::remote::ssh_askpass::maybe_run() {
         std::process::exit(code);
     }
@@ -453,6 +465,14 @@ fn main() {
             natsu_core::app_update::APP_NAME,
             notifications::updater::version()
         );
+        return;
+    }
+    #[cfg(feature = "bench-harness")]
+    if cli_args.first().is_some_and(|a| a == "bench") {
+        if let Err(error) = bench_harness::run(&cli_args[1..]) {
+            eprintln!("natsu-gpui bench failed: {error}");
+            std::process::exit(1);
+        }
         return;
     }
     if cli_args
@@ -712,13 +732,16 @@ fn main() {
     // creates nothing (no session, no project) until it finishes or is
     // skipped; a window closed mid-setup then shows it again next launch.
     let first_launch = natsu_core::onboarding::needed(&db);
-    let mut sessions = db.sessions().expect("read native sessions");
-    if sessions.is_empty() && !first_launch {
-        sessions.push(db.new_chat("codex", &cwd).expect("create initial session"));
+    let mut snapshot = db.startup_snapshot().expect("read native sessions");
+    if snapshot.sessions.is_empty() && !first_launch {
+        let initial = db.new_chat("codex", &cwd).expect("create initial session");
+        snapshot.worktrees.insert(initial.id, None);
+        snapshot.sessions.push(initial);
     }
     // Gather compact sidebar state before entering the platform event loop.
-    // The shell does not query thousands of saved agents on the UI thread.
-    let metadata = sessions
+    // The shell loads the saved model and branch labels after the window opens.
+    let metadata = snapshot
+        .sessions
         .iter()
         .map(|s| (s.id, s.cwd.clone()))
         .collect::<Vec<_>>();
@@ -727,7 +750,7 @@ fn main() {
     if !projects.contains(&workspace.project) {
         projects.push(workspace.project);
     }
-    let sidebar_metadata = db.session_sidebar_metadata(&projects);
+    let (sessions, sidebar_metadata) = snapshot.into_sidebar_metadata(&db, &projects);
     let db = Arc::new(Mutex::new(db));
     app_log::init();
     let platform = gpui_platform::current_platform(false);

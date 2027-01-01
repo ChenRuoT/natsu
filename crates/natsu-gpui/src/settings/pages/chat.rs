@@ -123,6 +123,37 @@ impl SettingsView {
                 )],
             ),
             self.row(
+                Some("composer-send-shortcut"),
+                false,
+                tr("Send message"),
+                Some(
+                    if cfg!(target_os = "macos") {
+                        tr("Choose whether Enter or ⌘↵ sends a message. In ⌘↵ mode, Enter inserts a new line and ⇧⌘↵ flips Queue/Steer.")
+                    } else {
+                        tr("Choose whether Enter or Ctrl+Enter sends a message. In Ctrl+Enter mode, Enter inserts a new line and Ctrl+Shift+Enter flips Queue/Steer.")
+                    }
+                    .into(),
+                ),
+                vec![self.segmented(
+                    "composer-send-shortcut",
+                    tr("Send message"),
+                    p.composer_send_shortcut(),
+                    &[
+                        ("enter", "Enter"),
+                        (
+                            "cmd_enter",
+                            if cfg!(target_os = "macos") {
+                                "⌘↵"
+                            } else {
+                                "Ctrl+Enter"
+                            },
+                        ),
+                    ],
+                    cx,
+                    |this, v, cx| this.update(cx, |p| p.composer_send_shortcut = v.into()),
+                )],
+            ),
+            self.row(
                 Some("model-controls"),
                 false,
                 tr("Model controls"),

@@ -370,6 +370,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         "highlight bubble send button tint",
     ),
     (
+        "window-title",
+        Section::Appearance,
+        "System window title",
+        "privacy switcher project session mono 窗口标题 隐私 项目 会话",
+    ),
+    (
         "language",
         Section::Appearance,
         "Language",
@@ -483,6 +489,12 @@ pub(crate) const INDEX: &[(&str, Section, &str, &str)] = &[
         Section::Chat,
         "Follow-up behavior",
         "queue steer interrupt send while running",
+    ),
+    (
+        "composer-send-shortcut",
+        Section::Chat,
+        "Send message",
+        "enter cmd ctrl shift newline send shortcut keybinding ime composer",
     ),
     (
         "model-controls",

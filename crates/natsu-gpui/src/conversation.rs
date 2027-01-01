@@ -37,7 +37,7 @@ use crate::{
         Align, Anchor, AnchorSlot, Flyout, HoverPopover, Menu, MenuAction, MenuEvent, MenuItem,
         MenuStyle, Side, menu_popover, popover,
     },
-    response_actions::{Request as ResponseRequest, Transfer},
+    response_actions::{ForkRequest, Request as ResponseRequest, Transfer},
     runtime::{Database, StopReasonSlot, TurnInput, locked, run_turn_with_stop_reason},
     session_mark::Outcome,
     theme::*,
@@ -134,6 +134,7 @@ struct OpenMenu {
 }
 use response_menu::ResponseMenu;
 pub(crate) struct SessionChanged;
+pub(crate) struct ReplyChanged(pub Option<String>);
 pub(crate) struct LinkedDraft(pub i64);
 pub(crate) struct CheckoutChanged;
 pub(crate) struct ChooseFolder(pub(crate) AnchorSlot);
@@ -262,6 +263,8 @@ pub(crate) struct Conversation {
     _context_focus: Option<[Subscription; 2]>,
     /// The submit button's morph between square and labelled pill.
     send_morph: std::cell::RefCell<crate::send_morph::Morph>,
+    send_hovered: bool,
+    send_anchor: AnchorSlot,
     /// ⌘ (Ctrl elsewhere) as last seen, which flips Queue and Steer.
     send_alternate: bool,
     /// When the Send button was last clicked, to ignore an accidental double-click on Stop.
@@ -665,8 +668,10 @@ impl Conversation {
             }
             cx.notify();
         });
+        let owner = cx.weak_entity();
         let transcript = cx.new(|_| {
             let mut view = TranscriptView::new();
+            view.owner = Some(owner);
             view.identity(&summary.provider, Kind::from_id(&summary.provider).label());
             view.file_link_base = Some(summary.cwd.clone());
             view
@@ -798,6 +803,8 @@ impl Conversation {
             context_focus: cx.focus_handle().tab_stop(true),
             _context_focus: None,
             send_morph: Default::default(),
+            send_hovered: false,
+            send_anchor: AnchorSlot::default(),
             send_alternate: false,
             last_send_click: None,
             menu: None,
@@ -1079,6 +1086,9 @@ impl Conversation {
         if self.controls.is_some() {
             self.turn_notice = None;
         }
+        if self.follow_ups.saving_draft {
+            return;
+        }
         if self.is_remote() && self.remote_send_guard(cx) {
             return;
         }
@@ -1090,6 +1100,10 @@ impl Conversation {
             return;
         }
         if self.handle_local_command(cx) {
+            return;
+        }
+        if self.draft_active(cx) && self.settings.mono.is_some() {
+            self.save_message_draft(cx);
             return;
         }
         if !self.draft_active(cx) && self.hold_for_handoff_summary(cx) {
@@ -1200,7 +1214,14 @@ impl Conversation {
         self.planning_orchestration = self.settings.orchestrator;
         self.orchestration_plan = None;
         self.orchestration_error = None;
+        let prepared = self.draft_prompt(&prompt, cx);
+        self.follow_ups.restored = None;
+        let original = self.settings.prepared_prompt.clone();
+        if !self.is_remote() && original.is_none() && prepared != prompt {
+            self.settings.prepared_prompt = Some(prepared);
+        }
         self.launch_prompt(prompt, cx);
+        self.settings.prepared_prompt = original;
         if self.busy && mode.is_some() {
             self.clear_submitted_mode(cx);
         }
@@ -1753,6 +1774,7 @@ impl Conversation {
                         }
                         if finished {
                             if this.is_remote() {
+                                this.finish_first_draft(this.status.starts_with("Ready"), cx);
                                 this.settings.remote_action = None;
                                 this.remote_state.refreshing = false;
                             }
@@ -1807,6 +1829,11 @@ impl Conversation {
                             this.questions.clear();
                             this.controls = None;
                             this.transcript.update(cx, |v, cx| v.streaming(false, cx));
+                            if let Some((turn, id)) = update.reply {
+                                this.transcript
+                                    .update(cx, |v, _| v.record_reply(turn, id.clone()));
+                                cx.emit(ReplyChanged(Some(id)));
+                            }
                             let model_id = turn_model_id.clone();
                             // The runtime saved the receipt's stop; settings save the
                             // view's copy next, so it must agree.
@@ -1905,11 +1932,13 @@ impl Conversation {
 
 impl EventEmitter<LinkedDraft> for Conversation {}
 impl EventEmitter<SessionChanged> for Conversation {}
+impl EventEmitter<ReplyChanged> for Conversation {}
 impl EventEmitter<CheckoutChanged> for Conversation {}
 impl EventEmitter<ChooseFolder> for Conversation {}
 impl EventEmitter<OpenSessionChanges> for Conversation {}
 impl EventEmitter<OpenWorktreeSettings> for Conversation {}
 impl EventEmitter<Transfer> for Conversation {}
+impl EventEmitter<ForkRequest> for Conversation {}
 impl EventEmitter<composer_features::StartOrchestration> for Conversation {}
 impl EventEmitter<composer_features::StopOrchestration> for Conversation {}
 impl EventEmitter<composer_features::SwarmEvent> for Conversation {}
@@ -1963,6 +1992,35 @@ impl Conversation {
             cx.notify();
         }
     }
+    pub(crate) fn app_environment(&self) -> &std::collections::HashMap<String, String> {
+        &self.app_environment
+    }
+    pub(crate) fn install_fork(
+        &mut self,
+        settings: Settings,
+        rows: Vec<natsu_core::transcript::Row>,
+        notice: String,
+        prompt: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.model = settings.model.clone();
+        self.settings = settings;
+        self.attach_account(cx);
+        self.loaded = true;
+        self.transcript.update(cx, |view, cx| {
+            view.turns = self.settings.turns.clone();
+            view.patch(0, rows, cx);
+        });
+        self.status = notice.clone();
+        self.show_notice(notice, cx);
+        self.refresh_catalog(cx);
+        self.refresh_git(cx);
+        // A /fork argument is a draft, never authorization to send a turn.
+        if let Some(prompt) = prompt {
+            self.input.update(cx, |i, cx| i.set_text(prompt, cx));
+        }
+        cx.notify();
+    }
     fn close_response_menu(&mut self, cx: &mut Context<Self>) {
         self.response_menu = None;
         self.response_request = None;
@@ -1984,6 +2042,7 @@ impl Conversation {
             }
             ResponseRequest::QuoteSelection { text } => self.mono_quote(text, window, cx),
             ResponseRequest::EditLastTurn { turn } => self.begin_edit_last_turn(*turn, window, cx),
+            ResponseRequest::EditDraft { id } => self.edit_draft(id.clone(), window, cx),
             ResponseRequest::Draft { send } => self.draft_action(*send, cx),
             ResponseRequest::SaveNote {
                 turn,
@@ -2043,6 +2102,9 @@ impl Conversation {
                 });
                 self.open_response_menu(turn, kind, token, anchor, window, cx);
                 cx.notify();
+            }
+            ResponseRequest::Fork { turn } => {
+                self.request_fork(Some(*turn), None, cx);
             }
         }
     }
@@ -3099,7 +3161,7 @@ impl Conversation {
                             .map(|account| {
                                 MenuAction::new(
                                     format!("usage-account:{}", account.id),
-                                    account.label,
+                                    crate::accounts::account_label(&account),
                                 )
                                 .checked(account.id == self.settings.account.id)
                                 .into()
@@ -3196,7 +3258,7 @@ impl Conversation {
                         MenuAction::new("draft", tr("Draft"))
                             .icon("circle-dashed-hi")
                             .description(tr("Save this message without starting the agent"))
-                            .disabled(self.busy || self.follow_ups.state.draft.is_some()),
+                            .disabled(self.follow_ups.saving_draft),
                     ]
                     .into_iter()
                     .map(|action| {
@@ -3544,6 +3606,7 @@ impl Conversation {
             .child(self.changes_shelf(window, cx))
             .child(self.background_shelf(window, cx))
             .child(self.message_queue(window, cx))
+            .child(self.draft_list(cx))
             .children(if self.is_remote() { None } else { self.auth_notice(cx) })
             .when(self.settings.worktree_removed,|d|d.child(div().mb_2().p_3().rounded_lg().border_1().border_color(content(0.1)).flex().items_center().gap_3().text_size(px(12.)).child(div().flex_1().child(tr("Worktree deleted. Select a branch or worktree to continue this conversation."))).child(tool_pill("reattach-worktree",tr("Select worktree")).child(tr("Select worktree")).on_click(cx.listener(|this,_,window,cx|this.open_git(GitMode::Worktree,window,cx))))))
             .when_some(
@@ -4035,10 +4098,33 @@ impl Conversation {
             )
     }
 
+    pub(crate) fn apply_preferences(
+        &mut self,
+        prefs: &crate::settings::Preferences,
+        cx: &mut Context<Self>,
+    ) {
+        self.input.update(cx, |input, _| {
+            input.set_secondary_submit(prefs.composer_uses_secondary_submit());
+        });
+        self.transcript
+            .update(cx, |view, cx| view.apply_preferences(prefs, cx));
+        cx.notify();
+    }
+
     // ComposerAction: a solid submit, dimmed while empty; Stop while busy.
     fn action(&self, has_value: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.responding() && !has_value;
         let draft = self.draft_active(cx);
+        let secondary_submit = self.input.read(cx).secondary_submit();
+        let send_shortcut = if secondary_submit {
+            if cfg!(target_os = "macos") {
+                "⌘↵"
+            } else {
+                "Ctrl+Enter"
+            }
+        } else {
+            "Enter"
+        };
         let modifiers = window.modifiers();
         let alternate = if cfg!(target_os = "macos") {
             modifiers.platform
@@ -4051,7 +4137,7 @@ impl Conversation {
         let enabled = !self.attaching
             && (!self.preparing_worktree || self.busy || self.stopping)
             && (busy || (has_value && self.loaded))
-            && (busy || !draft || (!self.busy && self.follow_ups.state.draft.is_none()));
+            && (busy || !draft || !self.follow_ups.saving_draft);
         // Something to send grows the button into a pill naming the action;
         // empty or stopping, it rests as a square.
         let face = crate::send_morph::Face {
@@ -4070,11 +4156,40 @@ impl Conversation {
             face,
             crate::send_morph::expanded_width(face.label, window),
             !cx.reduce_motion(),
+            std::time::Instant::now(),
         );
         if frame.moving {
             window.request_animation_frame();
         }
+        let hint_label = format!("{} ({send_shortcut})", face.label);
         crate::send_morph::button("send-or-stop", face, &frame, enabled)
+            .when(!busy, |d| d.aria_label(hint_label.clone()))
+            .child(self.send_anchor.probe())
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if this.send_hovered != *hovered {
+                    this.send_hovered = *hovered;
+                    cx.notify();
+                }
+            }))
+            .when(self.send_hovered && !busy, |d| {
+                d.child(
+                    popover(
+                        "send-shortcut-tooltip",
+                        Anchor::Slot(self.send_anchor.clone()),
+                    )
+                    .side(Side::Top)
+                    .align(Align::End)
+                    .padding(6.)
+                    .child(
+                        div()
+                            .whitespace_nowrap()
+                            .text_size(px(11.))
+                            .line_height(px(14.))
+                            .text_color(content(0.9))
+                            .child(hint_label),
+                    ),
+                )
+            })
             // Holding ⌘ (Ctrl elsewhere) flips Queue and Steer; redraw so the
             // label rolls to it while the key is down.
             // Only ⌘'s own changes matter, and only while it changes the action.
@@ -4188,6 +4303,7 @@ impl Conversation {
                             div()
                                 .id("empty-session-title")
                                 .role(Role::Heading)
+                                .aria_level(1)
                                 .flex_shrink_0()
                                 .mb_4()
                                 .px(px(10.))

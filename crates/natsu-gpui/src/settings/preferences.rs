@@ -40,6 +40,8 @@ pub(crate) struct Preferences {
     // Appearance
     /// `system`, `en` or `zh-CN`; `system` follows the desktop app, then the OS.
     pub language: String,
+    #[serde(deserialize_with = "crate::window_title::deserialize_mode")]
+    pub window_title: String,
     pub theme: String,
     pub wayland_window_decorations: bool,
     pub workspace_theme: String,
@@ -81,6 +83,8 @@ pub(crate) struct Preferences {
     /// text and tool groups inline.
     pub fold_finished_work: bool,
     pub follow_up: String,
+    /// Which shortcut sends a chat message: "enter" or "cmd_enter".
+    pub composer_send_shortcut: String,
     pub model_controls: String,
     pub autocorrect: bool,
     pub format_on_save: bool,
@@ -167,6 +171,7 @@ impl Default for Preferences {
             terminal_placement: String::new(),
             terminal_shell: String::new(),
             language: "system".into(),
+            window_title: "project".into(),
             theme: "dark".into(),
             wayland_window_decorations: true,
             workspace_theme: "default".into(),
@@ -194,6 +199,7 @@ impl Default for Preferences {
             collapse_tool_groups: false,
             fold_finished_work: true,
             follow_up: "steer".into(),
+            composer_send_shortcut: "enter".into(),
             model_controls: "menu".into(),
             autocorrect: false,
             format_on_save: true,
@@ -332,6 +338,19 @@ impl Preferences {
             .find(|value| *value == self.ui_font)
             .unwrap_or("system")
     }
+
+    /// Which shortcut sends a chat message: `"enter"` or `"cmd_enter"`.
+    pub(crate) fn composer_send_shortcut(&self) -> &str {
+        match self.composer_send_shortcut.as_str() {
+            "cmd_enter" => "cmd_enter",
+            _ => "enter",
+        }
+    }
+
+    /// Whether chat composers use `Cmd/Ctrl+Enter` to send and `Enter` for newlines.
+    pub(crate) fn composer_uses_secondary_submit(&self) -> bool {
+        self.composer_send_shortcut() == "cmd_enter"
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -436,6 +455,27 @@ mod appearance_default_tests {
         assert_eq!(prefs.ui_font(), "system");
         let old: Preferences = serde_json::from_str("{}").unwrap();
         assert_eq!(old.ui_font(), "system");
+    }
+
+    #[test]
+    fn composer_send_shortcut_defaults_round_trips_and_normalizes() {
+        let mut prefs = Preferences::default();
+        assert_eq!(prefs.composer_send_shortcut(), "enter");
+        assert!(!prefs.composer_uses_secondary_submit());
+
+        prefs.composer_send_shortcut = "cmd_enter".into();
+        let saved = serde_json::to_string(&prefs).unwrap();
+        let restored: Preferences = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.composer_send_shortcut(), "cmd_enter");
+        assert!(restored.composer_uses_secondary_submit());
+
+        prefs.composer_send_shortcut = "unknown".into();
+        assert_eq!(prefs.composer_send_shortcut(), "enter");
+        assert!(!prefs.composer_uses_secondary_submit());
+
+        let old: Preferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.composer_send_shortcut(), "enter");
+        assert!(!old.composer_uses_secondary_submit());
     }
 }
 

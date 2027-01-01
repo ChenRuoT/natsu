@@ -19,15 +19,35 @@ import type { RemoteProvider } from "./shared/features/connections/model/protoco
 import { configureChildBackend } from "./shared/integrations/harness/core/child";
 import type { SendTurnInput } from "./shared/integrations/harness/core/types";
 import { HostStore } from "./store";
-import { MAX_DIFF_VERSION_FILES } from "./workspace";
+import { HOST_CONCURRENCY, MAX_DIFF_VERSION_FILES } from "./workspace";
 
 const modelProbe = vi.hoisted(() => vi.fn());
+const claudeModelProbe = vi.hoisted(() => vi.fn());
 const workspaceSpies = vi.hoisted(() => ({
   hostFileDiff: vi.fn(),
   hostGitIndex: vi.fn(),
 }));
+const branchSpies = vi.hoisted(() => ({
+  probeGitBranch: vi.fn(),
+  actualProbeGitBranch: undefined as
+    | ((cwd: string) => Promise<{ branch: string; missing: boolean }>)
+    | undefined,
+}));
 vi.mock("./shared/integrations/harness/providers/codex/codexCatalog", () => ({
   discoverCodexModels: modelProbe,
+}));
+vi.mock("./branch-cache", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./branch-cache")>();
+  branchSpies.actualProbeGitBranch = actual.probeGitBranch;
+  branchSpies.probeGitBranch.mockImplementation(actual.probeGitBranch);
+  return {
+    ...actual,
+    probeGitBranch: (...args: Parameters<typeof actual.probeGitBranch>) =>
+      branchSpies.probeGitBranch(...args),
+  };
+});
+vi.mock("./shared/integrations/harness/providers/claude/claudeCatalog", () => ({
+  discoverClaudeModels: claudeModelProbe,
 }));
 vi.mock("./workspace", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./workspace")>();
@@ -42,11 +62,17 @@ vi.mock("./workspace", async (importOriginal) => {
   };
 });
 // Catalog tests point the host at a stand-in provider CLI.
-const binaries: { codex?: string } = {};
+const binaries: { codex?: string; claude?: string } = {};
 configureChildBackend(new HostChildBackend(binaries));
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
+  branchSpies.probeGitBranch.mockReset();
+  if (branchSpies.actualProbeGitBranch) {
+    branchSpies.probeGitBranch.mockImplementation(
+      branchSpies.actualProbeGitBranch,
+    );
+  }
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
@@ -219,6 +245,47 @@ describe("remote host API", () => {
     await vi.waitFor(() => expect(s.send).toHaveBeenCalledTimes(1));
     expect(s.turn().attachments?.[0].path).toContain(id);
     s.finish();
+  });
+  it("accepts an exact remote read only for the owning project and shares it with other devices", async () => {
+    const s = await setup();
+    const projectId = s.project.id;
+    const { sessionId } = await s.engine.command({
+      type: "create",
+      commandId: "create",
+      projectId,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    await s.engine.command({
+      type: "send",
+      commandId: "prompt",
+      sessionId,
+      text: "hello",
+    });
+    await vi.waitFor(() => expect(s.send).toHaveBeenCalledOnce());
+    s.turn().onEvent({ type: "message.delta", text: "done" });
+    s.finish();
+    await vi.waitFor(() =>
+      expect(s.store.session(sessionId).status).toBe("idle"),
+    );
+    const replyId = s.store.session(sessionId).unreadReplyId;
+    expect(replyId).toBeTruthy();
+    const receipt = { sessionId, replyId, projectId };
+    expect(
+      (await s.call("sessions.markRead", { ...receipt, projectId: "other" }))
+        .value.error,
+    ).toBeTruthy();
+    expect(
+      (await s.call("sessions.markRead", receipt, s.second.token)).value.result,
+    ).toEqual({ changed: true });
+    expect(
+      (await s.call("sessions.list", { projectId })).value.result[0]
+        .unreadReplyId,
+    ).toBeNull();
+    expect((await s.call("sessions.markRead", receipt)).value.result).toEqual({
+      changed: false,
+    });
   });
   it("applies card actions to the owning project and lists their saved state", async () => {
     const s = await setup();
@@ -394,15 +461,103 @@ describe("remote host API", () => {
   });
   it("retries model discovery after a provider becomes available", async () => {
     const s = await setup();
+    modelProbe.mockClear();
     modelProbe.mockRejectedValueOnce(new Error("Login required"));
     modelProbe.mockResolvedValueOnce([{ id: "codex:test", name: "Test" }]);
-    const first = await s.call("models.list", { projectId: s.project.id });
-    expect(first.value.result.errors.codex).toBe("Login required");
-    const second = await s.call("models.list", { projectId: s.project.id });
-    expect(second.value.result.models.codex).toEqual([
-      { id: "codex:test", name: "Test" },
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const first = await s.call("models.list", { projectId: s.project.id });
+      expect(first.value.result.errors.codex).toBe("Login required");
+      vi.setSystemTime(Date.now() + 20_000);
+      const second = await s.call("models.list", { projectId: s.project.id });
+      expect(second.value.result.models.codex).toEqual([
+        { id: "codex:test", name: "Test" },
+      ]);
+      expect(modelProbe).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("isolates healthy provider caches from failing providers and short-caches errors", async () => {
+    const s = await setup(["codex", "claude"]);
+    modelProbe.mockClear();
+    claudeModelProbe.mockClear();
+    modelProbe.mockResolvedValue([{ id: "codex:ok", name: "Codex OK" }]);
+    claudeModelProbe
+      .mockRejectedValueOnce(new Error("Claude login required"))
+      .mockRejectedValueOnce(new Error("Claude still signed out"))
+      .mockResolvedValueOnce([{ id: "claude:ok", name: "Claude OK" }]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const first = await s.call("models.list", { projectId: s.project.id });
+      expect(first.value.result).toEqual({
+        models: { codex: [{ id: "codex:ok", name: "Codex OK" }] },
+        errors: { claude: "Claude login required" },
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(1);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(1);
+
+      // Within the negative cache window, neither healthy nor failing provider re-probes.
+      vi.setSystemTime(Date.now() + 10_000);
+      const second = await s.call("models.list", { projectId: s.project.id });
+      expect(second.value.result).toEqual({
+        models: { codex: [{ id: "codex:ok", name: "Codex OK" }] },
+        errors: { claude: "Claude login required" },
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(1);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(1);
+
+      // After the negative cache TTL expires, only the failing provider re-probes.
+      vi.setSystemTime(Date.now() + 10_000);
+      const third = await s.call("models.list", { projectId: s.project.id });
+      expect(third.value.result).toEqual({
+        models: { codex: [{ id: "codex:ok", name: "Codex OK" }] },
+        errors: { claude: "Claude still signed out" },
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(1);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(2);
+
+      // Once the user logs in and the short TTL expires, the provider recovers while healthy stays cached.
+      vi.setSystemTime(Date.now() + 20_000);
+      const fourth = await s.call("models.list", { projectId: s.project.id });
+      expect(fourth.value.result).toEqual({
+        models: {
+          codex: [{ id: "codex:ok", name: "Codex OK" }],
+          claude: [{ id: "claude:ok", name: "Claude OK" }],
+        },
+        errors: {},
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(1);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("deduplicates concurrent in-flight probes per provider", async () => {
+    const s = await setup(["codex", "claude"]);
+    modelProbe.mockClear();
+    claudeModelProbe.mockClear();
+    let resolveCodex!: (value: Array<{ id: string; name: string }>) => void;
+    modelProbe.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCodex = resolve;
+        }),
+    );
+    claudeModelProbe.mockResolvedValueOnce([
+      { id: "claude:ok", name: "Claude OK" },
     ]);
-    expect(modelProbe).toHaveBeenCalledTimes(2);
+    const first = s.call("models.list", { projectId: s.project.id });
+    const second = s.call("models.list", { projectId: s.project.id });
+    await vi.waitFor(() => expect(modelProbe).toHaveBeenCalledTimes(1));
+    resolveCodex([{ id: "codex:shared", name: "Shared" }]);
+    const [r1, r2] = await Promise.all([first, second]);
+    expect(r1.value.result).toEqual(r2.value.result);
+    expect(r1.value.result.models.codex).toEqual([
+      { id: "codex:shared", name: "Shared" },
+    ]);
+    expect(modelProbe).toHaveBeenCalledTimes(1);
+    expect(claudeModelProbe).toHaveBeenCalledTimes(1);
   });
   it("advertises newer providers only to desktops that request them", async () => {
     const s = await setup(["codex", "cursor"]);
@@ -431,11 +586,76 @@ describe("remote host API", () => {
     const list = async () =>
       (await s.call("models.list", { projectId: s.project.id })).value.result
         .models.codex;
-    expect(await list()).toEqual([{ id: "codex:old", name: "Old" }]);
-    expect(await list()).toEqual([{ id: "codex:old", name: "Old" }]);
-    binaries.codex = join(s.directory, "codex-2");
-    expect(await list()).toEqual([{ id: "codex:new", name: "New" }]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      expect(await list()).toEqual([{ id: "codex:old", name: "Old" }]);
+      expect(await list()).toEqual([{ id: "codex:old", name: "Old" }]);
+      binaries.codex = join(s.directory, "codex-2");
+      vi.setSystemTime(Date.now() + 5_000);
+      expect(await list()).toEqual([{ id: "codex:new", name: "New" }]);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(modelProbe).toHaveBeenCalledTimes(2);
+  });
+  it("invalidates only the provider whose binary realpath or mtime changed", async () => {
+    const s = await setup(["codex", "claude"]);
+    cleanups.push(async () => {
+      delete binaries.codex;
+      delete binaries.claude;
+    });
+    const codex1 = join(s.directory, "codex-1");
+    const codex2 = join(s.directory, "codex-2");
+    const claude1 = join(s.directory, "claude-1");
+    writeFileSync(codex1, "");
+    writeFileSync(codex2, "");
+    writeFileSync(claude1, "");
+    binaries.codex = codex1;
+    binaries.claude = claude1;
+    modelProbe.mockClear();
+    claudeModelProbe.mockClear();
+    modelProbe
+      .mockResolvedValueOnce([{ id: "codex:v1", name: "Codex v1" }])
+      .mockResolvedValueOnce([{ id: "codex:v2", name: "Codex v2" }])
+      .mockResolvedValueOnce([{ id: "codex:v3", name: "Codex v3" }]);
+    claudeModelProbe.mockResolvedValueOnce([
+      { id: "claude:v1", name: "Claude v1" },
+    ]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const first = await s.call("models.list", { projectId: s.project.id });
+      expect(first.value.result.models).toEqual({
+        codex: [{ id: "codex:v1", name: "Codex v1" }],
+        claude: [{ id: "claude:v1", name: "Claude v1" }],
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(1);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(1);
+
+      // Update only codex binary mtime -> only codex re-probes after binary check TTL.
+      const futureTime = new Date(Date.now() + 60_000);
+      utimesSync(codex1, futureTime, futureTime);
+      vi.setSystemTime(Date.now() + 5_000);
+      const second = await s.call("models.list", { projectId: s.project.id });
+      expect(second.value.result.models).toEqual({
+        codex: [{ id: "codex:v2", name: "Codex v2" }],
+        claude: [{ id: "claude:v1", name: "Claude v1" }],
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(2);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(1);
+
+      // Update only codex binary realpath -> only codex re-probes after binary check TTL.
+      binaries.codex = codex2;
+      vi.setSystemTime(Date.now() + 5_000);
+      const third = await s.call("models.list", { projectId: s.project.id });
+      expect(third.value.result.models).toEqual({
+        codex: [{ id: "codex:v3", name: "Codex v3" }],
+        claude: [{ id: "claude:v1", name: "Claude v1" }],
+      });
+      expect(modelProbe).toHaveBeenCalledTimes(3);
+      expect(claudeModelProbe).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("re-probes models once the catalog is five minutes old", async () => {
     const s = await setup();
@@ -1218,5 +1438,261 @@ describe("remote host API", () => {
     expect(workspaceSpies.hostFileDiff).not.toHaveBeenCalled();
     expect(workspaceSpies.hostGitIndex).not.toHaveBeenCalled();
     expect(afterMs).toBeLessThan(beforeMs);
+  });
+
+  it("caches active session branches within TTL and refreshes after git.switch", async () => {
+    const s = await setup();
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: s.project.cwd });
+    git("init", "-q");
+    git("checkout", "-q", "-b", "main");
+    writeFileSync(join(s.project.cwd, ".gitignore"), "host.db*\n");
+    writeFileSync(join(s.project.cwd, "file.txt"), "initial\n");
+    git("add", ".gitignore", "file.txt");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-q",
+      "-m",
+      "initial",
+    );
+
+    const created = await s.call("commands.dispatch", {
+      type: "create",
+      commandId: "ttl-session",
+      projectId: s.project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    expect(created.status).toBe(200);
+
+    branchSpies.probeGitBranch.mockClear();
+    const first = await s.call("sessions.list", { projectId: s.project.id });
+    const second = await s.call("sessions.list", { projectId: s.project.id });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.value.result[0].branch).toBe("main");
+    expect(second.value.result[0].branch).toBe("main");
+    expect(branchSpies.probeGitBranch).toHaveBeenCalledTimes(1);
+
+    // Switching branches via RPC invalidates the cached entry immediately.
+    const createdBranch = await s.call("git.createBranch", {
+      projectId: s.project.id,
+      branch: "feature/cached",
+    });
+    expect(createdBranch.status).toBe(200);
+    const afterSwitch = await s.call("sessions.list", {
+      projectId: s.project.id,
+    });
+    expect(afterSwitch.value.result[0].branch).toBe("feature/cached");
+    expect(branchSpies.probeGitBranch).toHaveBeenCalledTimes(2);
+  });
+
+  it("deduplicates concurrent in-flight branch lookups for the same cwd", async () => {
+    const s = await setup();
+    const created = await s.call("commands.dispatch", {
+      type: "create",
+      commandId: "inflight-session",
+      projectId: s.project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    expect(created.status).toBe(200);
+
+    let releaseProbe!: () => void;
+    const probeGate = new Promise<void>((resolve) => {
+      releaseProbe = resolve;
+    });
+    let startedProbe!: () => void;
+    const probeStarted = new Promise<void>((resolve) => {
+      startedProbe = resolve;
+    });
+
+    branchSpies.probeGitBranch.mockClear();
+    branchSpies.probeGitBranch.mockImplementation(async () => {
+      startedProbe();
+      await probeGate;
+      return { branch: "shared-branch", missing: false };
+    });
+
+    const req1 = s.call("sessions.list", { projectId: s.project.id });
+    await probeStarted;
+    const req2 = s.call("sessions.list", { projectId: s.project.id });
+    const req3 = s.call("sessions.list", { projectId: s.project.id });
+    releaseProbe();
+
+    const [res1, res2, res3] = await Promise.all([req1, req2, req3]);
+    expect(res1.value.result[0].branch).toBe("shared-branch");
+    expect(res2.value.result[0].branch).toBe("shared-branch");
+    expect(res3.value.result[0].branch).toBe("shared-branch");
+    expect(branchSpies.probeGitBranch).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips git branch probes for cwds unique to archived sessions", async () => {
+    const s = await setup();
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: s.project.cwd });
+    git("init", "-q");
+    git("checkout", "-q", "-b", "main");
+    writeFileSync(join(s.project.cwd, ".gitignore"), "host.db*\n");
+    writeFileSync(join(s.project.cwd, "file.txt"), "initial\n");
+    git("add", ".gitignore", "file.txt");
+    git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-q",
+      "-m",
+      "initial",
+    );
+
+    const wt = await s.call("git.worktreeCreate", {
+      projectId: s.project.id,
+      branch: "archived-only",
+      base: "HEAD",
+      existing: false,
+    });
+    expect(wt.status).toBe(200);
+    const archivedTreePath = wt.value.result.path as string;
+    cleanups.push(async () =>
+      rmSync(join(s.project.cwd, "..", `${s.project.name}-worktrees`), {
+        recursive: true,
+        force: true,
+      }),
+    );
+
+    const active = await s.call("commands.dispatch", {
+      type: "create",
+      commandId: "active-session",
+      projectId: s.project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    const archived = await s.call("commands.dispatch", {
+      type: "create",
+      commandId: "archived-session",
+      projectId: s.project.id,
+      worktreeCwd: archivedTreePath,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    expect(active.status).toBe(200);
+    expect(archived.status).toBe(200);
+
+    const updated = await s.call("sessions.update", {
+      projectId: s.project.id,
+      sessionId: archived.value.result.sessionId,
+      archived: true,
+    });
+    expect(updated.status).toBe(200);
+
+    branchSpies.probeGitBranch.mockClear();
+    const listed = await s.call("sessions.list", { projectId: s.project.id });
+    expect(listed.status).toBe(200);
+
+    const probedCwds = branchSpies.probeGitBranch.mock.calls.map(
+      (args) => args[0],
+    );
+    expect(probedCwds).toEqual([s.project.cwd]);
+    const activeSummary = listed.value.result.find(
+      (item: { id: string }) => item.id === active.value.result.sessionId,
+    );
+    const archivedSummary = listed.value.result.find(
+      (item: { id: string }) => item.id === archived.value.result.sessionId,
+    );
+    expect(activeSummary.branch).toBe("main");
+    expect(archivedSummary.branch).toBeUndefined();
+  });
+
+  it("bounds concurrent git branch probes to HOST_CONCURRENCY", async () => {
+    const s = await setup();
+    const totalPaths = HOST_CONCURRENCY + 4;
+    for (let i = 0; i < totalPaths; i++) {
+      const dir = join(s.directory, `wt-${i}`);
+      mkdirSync(dir);
+      const created = await s.call("commands.dispatch", {
+        type: "create",
+        commandId: `bounded-session-${i}`,
+        projectId: s.project.id,
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+      });
+      expect(created.status).toBe(200);
+      const saved = s.store.session(created.value.result.sessionId);
+      s.store.save(
+        {
+          ...saved,
+          revision: saved.revision + 1,
+          session: { ...saved.session, cwd: dir },
+        },
+        { type: "test" },
+      );
+    }
+
+    let inFlight = 0;
+    let peakInFlight = 0;
+    branchSpies.probeGitBranch.mockClear();
+    branchSpies.probeGitBranch.mockImplementation(async (cwd: string) => {
+      inFlight++;
+      peakInFlight = Math.max(peakInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      inFlight--;
+      return { branch: `branch-${cwd.split(/[\\/]/).at(-1)}`, missing: false };
+    });
+
+    const [first, second] = await Promise.all([
+      s.call("sessions.list", { projectId: s.project.id }),
+      s.call("sessions.list", { projectId: s.project.id }),
+    ]);
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.value.result).toHaveLength(totalPaths);
+    expect(peakInFlight).toBeLessThanOrEqual(HOST_CONCURRENCY);
+    expect(peakInFlight).toBe(HOST_CONCURRENCY);
+    expect(branchSpies.probeGitBranch).toHaveBeenCalledTimes(totalPaths);
+  });
+
+  it("negative-caches deleted worktree directories within TTL", async () => {
+    const s = await setup();
+    const deletedDir = join(s.directory, "deleted-worktree");
+    mkdirSync(deletedDir);
+    const created = await s.call("commands.dispatch", {
+      type: "create",
+      commandId: "deleted-wt-session",
+      projectId: s.project.id,
+      harness: "codex",
+      model: "codex:test",
+      runtimeMode: "supervised",
+    });
+    expect(created.status).toBe(200);
+    const saved = s.store.session(created.value.result.sessionId);
+    s.store.save(
+      {
+        ...saved,
+        revision: saved.revision + 1,
+        session: { ...saved.session, cwd: deletedDir },
+      },
+      { type: "test" },
+    );
+    rmSync(deletedDir, { recursive: true, force: true });
+
+    branchSpies.probeGitBranch.mockClear();
+    const first = await s.call("sessions.list", { projectId: s.project.id });
+    const second = await s.call("sessions.list", { projectId: s.project.id });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.value.result[0].branch).toBeUndefined();
+    expect(second.value.result[0].branch).toBeUndefined();
+    expect(branchSpies.probeGitBranch).toHaveBeenCalledTimes(1);
   });
 });

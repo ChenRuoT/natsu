@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -11,8 +11,10 @@ import Animated, {
 import { useSessionLayout } from "@/features/sessions/SessionScreen";
 import { useT } from "@/i18n/i18n";
 import { LiquidView } from "@/ui/LiquidView";
+import { StatusBanner, useAnnounceStatus } from "@/ui/StatusAnnouncement";
 import { withAlpha, themedStyles, useColors } from "@/ui/theme";
 
+import type { SyncState } from "@/features/workspace/watchRecovery";
 import { useConnection } from "./ConnectionProvider";
 
 /** The desktop can't be reached: a poll failed and none has since succeeded. */
@@ -27,14 +29,75 @@ export function useOffline() {
  * load, as a quiet line under the header. Losing the desktop shows in the
  * composer instead, and under the project's worktree line.
  */
-export function ConnectionNotice({ error }: { error?: string | null }) {
+export function ConnectionNotice({
+  error, sync, retry,
+}: {
+  error?: string | null;
+  sync?: SyncState;
+  retry?: () => void;
+}) {
   const styles = useStyles();
   const offline = useOffline();
-  const { top } = useSessionLayout();
-  return !offline && error ? (
-    <Text style={[styles.inline, { top }]} numberOfLines={2}>
-      {error}
-    </Text>
+  const { top, notice } = useSessionLayout();
+  const t = useT();
+  const stale = sync === "stale";
+  const message = error || (stale ? t("workspace.connectionNotice.stale") : null);
+  const checking = sync === "checking" && !error;
+  useAnnounceStatus(offline ? null : message, { hasLiveRegion: true });
+  // Keep the Android measurement view mounted. It reports zero height when
+  // the notice goes away, including when the composer takes over offline.
+  const visible = !offline && (!!message || checking);
+  if (!notice && !visible) return null;
+  const actionable = retry && (stale || !!error);
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[
+        styles.region,
+        { top: notice?.top ?? top },
+        notice && visible && styles.androidRegion,
+        notice && visible && { paddingTop: notice.fade },
+      ]}
+      onLayout={notice ? (event) => notice.setHeight(event.nativeEvent.layout.height) : undefined}
+    >
+      {offline ? null : checking ? (
+        <Checking compact={!!notice} />
+      ) : message ? (
+        <Pressable
+          style={[styles.inline, notice && styles.androidRetry]}
+          disabled={!actionable}
+          accessibilityRole={actionable ? "button" : "text"}
+          accessibilityLiveRegion={error ? "assertive" : "polite"}
+          onPress={retry}
+        >
+          <Text style={styles.inlineText} numberOfLines={2}>{message}</Text>
+          {actionable ? <Text style={styles.retry}>{t("workspace.connectionNotice.retry")}</Text> : null}
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+// Android may reveal a cached page before a delayed notice could mark it.
+function Checking({ compact }: { compact: boolean }) {
+  const [delayed, setDelayed] = useState(false);
+  const styles = useStyles();
+  const t = useT();
+  const checkingLabel = t("workspace.connectionNotice.checking");
+  useEffect(() => {
+    if (compact) return;
+    const timer = setTimeout(() => setDelayed(true), 300);
+    return () => clearTimeout(timer);
+  }, [compact]);
+  return compact || delayed ? (
+    <StatusBanner
+      message={checkingLabel}
+      politeness="polite"
+      pointerEvents="none"
+      style={[styles.inline, compact && styles.compact]}
+    >
+      <Text style={styles.inlineText}>{checkingLabel}</Text>
+    </StatusBanner>
   ) : null;
 }
 
@@ -52,11 +115,14 @@ export function ReconnectingStatus() {
   const offline = useOffline();
   const connection = useConnection();
   const t = useT();
+  const reconnectingLabel = t("workspace.connectionNotice.reconnectingLabel");
+  useAnnounceStatus(offline ? reconnectingLabel : null, { hasLiveRegion: true });
   if (!offline) return null;
   return (
     // Glass, as the header's buttons are, faintly red.
     <LiquidView
-      accessibilityLabel={t("workspace.connectionNotice.reconnectingLabel")}
+      accessibilityLabel={reconnectingLabel}
+      accessibilityLiveRegion="polite"
       // A failed try shows as staying offline.
       onPress={() => void connection.refresh().catch(() => {})}
       pressedScale={1.04}
@@ -127,12 +193,38 @@ const useStyles = themedStyles((colors) => ({
     borderRadius: DOT / 2,
     backgroundColor: colors.deletions,
   },
-  inline: {
+  region: {
     position: "absolute",
     zIndex: 5,
     left: 20,
     right: 20,
-    padding: 10,
+  },
+  // Scrolled text continues behind the header. Cover it all the way to
+  // the sides of the notice, including when larger type wraps to two lines.
+  androidRegion: {
+    left: 0,
+    right: 0,
+    paddingHorizontal: 20,
+    backgroundColor: colors.background,
+  },
+  inline: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    borderRadius: 12,
+    backgroundColor: colors.sheet,
+  },
+  compact: {
+    alignSelf: "center",
+    paddingVertical: 0,
+    minHeight: 20,
+  },
+  androidRetry: { minHeight: 48 },
+  retry: { color: colors.accent, fontWeight: "600", fontSize: 13 },
+  inlineText: {
+    flexShrink: 1,
     color: colors.muted,
     fontSize: 13,
   },

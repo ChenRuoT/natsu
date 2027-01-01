@@ -1,67 +1,118 @@
-import { useCallback, useEffect, useState } from "react";
-import { AppState } from "react-native";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { ChangedFile } from "@/features/workspace/types";
 import { t as tNow } from "@/i18n/i18n";
 import { useConnection } from "./ConnectionProvider";
-type Changes = { branch: string; files: ChangedFile[]; worktreePath?: string };
-/** The last changes read for each working copy, so a screen moved to shows
- *  them at once while it reads them again. */
-const lastRead = new Map<string, Changes>();
-const keyFor = (projectId: string, worktreePath?: string) =>
-  `${projectId}\n${worktreePath ?? ""}`;
+import { createSharedPollingStore } from "./projectPollingStore";
+export type Changes = {
+  repository?: boolean;
+  branch: string;
+  files: ChangedFile[];
+  worktreePath?: string;
+  revision?: string;
+};
+
+const keyFor = (pairingKey: string, projectId: string, worktreePath?: string) =>
+  `${pairingKey}\n${projectId}\n${worktreePath ?? ""}`;
+
+/** Fast change equality check: prefers the host's revision fingerprint, else
+ *  compares lightweight file metadata shallowly without serializing payloads. */
+export function sameChanges(before: Changes, next: Changes): boolean {
+  if (before.branch !== next.branch || before.worktreePath !== next.worktreePath ||
+      before.repository !== next.repository) {
+    return false;
+  }
+  if (before.revision && next.revision) {
+    return before.revision === next.revision;
+  }
+  if (before.files.length !== next.files.length) {
+    return false;
+  }
+  for (let i = 0; i < before.files.length; i++) {
+    const a = before.files[i];
+    const b = next.files[i];
+    if (
+      a.relative !== b.relative ||
+      a.status !== b.status ||
+      a.additions !== b.additions ||
+      a.deletions !== b.deletions ||
+      a.staged !== b.staged ||
+      a.unstaged !== b.unstaged ||
+      a.hasDiff !== b.hasDiff ||
+      a.lines?.length !== b.lines?.length ||
+      // Legacy hosts send inline diffs. Edits can keep the same line counts.
+      a.lines?.some((line, j) => {
+        const other = b.lines?.[j];
+        return !other || line.kind !== other.kind || line.text !== other.text ||
+          line.oldNumber !== other.oldNumber || line.newNumber !== other.newNumber;
+      })
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const changesStore = createSharedPollingStore<Changes>({
+  intervalMs: 10_000,
+  isEqual: sameChanges,
+});
+
+/** Clears cached changes and active polling state (for tests). */
+export function resetProjectChangesStore() {
+  changesStore.reset();
+}
+
 /** The project checkout's changes, or a worktree's when given its path. */
 export function useProjectChanges(projectId: string, enabled: boolean, worktreePath?: string) {
-  const { command } = useConnection();
-  const [result, setResult] = useState<Changes | null>(
-    () => lastRead.get(keyFor(projectId, worktreePath)) ?? null,
+  const { command, pairing, connected } = useConnection();
+  const scopeKey = keyFor(pairing?.desktop.fingerprint ?? "", projectId, worktreePath);
+
+  const subscribe = useCallback(
+    (listener: () => void) => changesStore.subscribe(scopeKey, listener),
+    [scopeKey],
   );
-  const [error, setError] = useState<string | null>(null);
-  // Bumped to read again at once, say after a commit.
-  const [nonce, setNonce] = useState(0);
-  // Another working copy's changes aren't these; clear them rather than show them meanwhile.
-  const [shown, setShown] = useState(worktreePath);
-  if (shown !== worktreePath) {
-    setShown(worktreePath);
-    setResult(lastRead.get(keyFor(projectId, worktreePath)) ?? null);
-    setError(null);
-  }
+  const getSnapshot = useCallback(
+    () => changesStore.getSnapshot(scopeKey),
+    [scopeKey],
+  );
+  const snapshot = useSyncExternalStore(subscribe, getSnapshot);
+
+  const fetchChanges = useCallback(async () => {
+    const value = await command<Changes>("project.changes", {
+      projectId,
+      supportsFileDiff: true,
+      ...(worktreePath ? { worktreePath } : {}),
+    });
+    if (!value || !Array.isArray(value.files) || typeof value.branch !== "string" ||
+        (value.repository !== undefined && typeof value.repository !== "boolean")) {
+      throw new Error(tNow("workspace.workspaceMenuAndroid.failed"));
+    }
+    // A desktop that predates worktrees answers with the checkout's
+    // changes; say so rather than show them as the worktree's.
+    if (value.worktreePath !== worktreePath) {
+      throw new Error(tNow("workspace.useProjectChanges.updateDesktop"));
+    }
+    return value;
+  }, [command, projectId, worktreePath]);
+
   useEffect(() => {
-    if (!enabled) return;
-    let disposed = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      if (AppState.currentState === "active") {
-        try {
-          const value = await command<Changes>("project.changes", {
-            projectId,
-            ...(worktreePath ? { worktreePath } : {}),
-          });
-          // A desktop that predates worktrees answers with the checkout's
-          // changes; say so rather than show them as the worktree's.
-          if (value.worktreePath !== worktreePath)
-            throw new Error(tNow("workspace.useProjectChanges.updateDesktop"));
-          const key = keyFor(projectId, worktreePath);
-          // Unchanged, the screen showing them needn't render again.
-          const before = lastRead.get(key);
-          const same = !!before && JSON.stringify(before) === JSON.stringify(value);
-          if (!same) lastRead.set(key, value);
-          if (!disposed) {
-            setResult(same ? before : value);
-            setError(null);
-          }
-        } catch (reason) {
-          if (!disposed)
-            setError(reason instanceof Error ? reason.message : String(reason));
-        }
-      }
-      if (!disposed) timer = setTimeout(() => void poll(), 10000);
-    };
-    void poll();
-    return () => {
-      disposed = true;
-      clearTimeout(timer);
-    };
-  }, [projectId, enabled, worktreePath, command, nonce]);
-  const reload = useCallback(() => setNonce((n) => n + 1), []);
-  return { result, error, reload };
+    if (!enabled || connected === false) return;
+    return changesStore.activate(scopeKey, fetchChanges);
+  }, [scopeKey, enabled, connected, fetchChanges]);
+
+  const reload = useCallback(() => {
+    changesStore.reload(scopeKey, fetchChanges);
+  }, [scopeKey, fetchChanges]);
+
+  const { data: result, error, current } = snapshot;
+  const status: ChangeStatus = result
+    ? !current || error !== null || connected === false ? "stale"
+      : result.repository === false ? "plain"
+      : result.files.length ? "changed"
+      // A legacy peer may encode a plain folder as an empty branch and list.
+      : result.repository === true || result.branch ? "clean" : "unmeasured"
+    : error !== null || connected === false ? "failed" : enabled ? "loading" : "unmeasured";
+  return { result, error, status, reload };
 }
+
+export type ChangeStatus = "unmeasured" | "loading" | "plain" | "clean" | "changed" | "stale" | "failed";

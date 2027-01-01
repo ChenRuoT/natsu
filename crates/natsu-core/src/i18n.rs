@@ -331,6 +331,66 @@ mod tests {
         }
     }
 
+    fn english_sentences(text: &str) -> usize {
+        let mut count = 0;
+        let bytes = text.as_bytes();
+        for (i, &b) in bytes.iter().enumerate() {
+            if matches!(b, b'.' | b'!' | b'?') {
+                let next = bytes.get(i + 1).copied();
+                let at_boundary = next.is_none_or(|c| {
+                    c.is_ascii_whitespace() || c == b')' || c == b'"' || c == b'\''
+                });
+                // Ignore ellipses (`..` / `...`) and abbreviations like `e.g.` or `i.e.`.
+                let prev = i.checked_sub(1).and_then(|p| bytes.get(p).copied());
+                let prev2 = i.checked_sub(2).and_then(|p| bytes.get(p).copied());
+                let is_abbrev = b == b'.'
+                    && prev2 == Some(b'.')
+                    && prev.is_some_and(|c| c.is_ascii_alphabetic());
+                if at_boundary && prev != Some(b'.') && !is_abbrev {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    fn chinese_sentences(text: &str) -> usize {
+        let mut count = 0;
+        let chars: Vec<char> = text.chars().collect();
+        for (i, &c) in chars.iter().enumerate() {
+            if matches!(c, '。' | '！' | '？' | '；') {
+                count += 1;
+            } else if matches!(c, '.' | '!' | '?') {
+                let next = chars.get(i + 1).copied();
+                let prev = i.checked_sub(1).and_then(|p| chars.get(p).copied());
+                if next.is_none_or(|n| n.is_whitespace()) && prev != Some('.') {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    #[test]
+    fn multi_sentence_translations_are_not_truncated() {
+        for (english, chinese) in zh_cn::TABLES.iter().flat_map(|t| t.iter()) {
+            let en = english_sentences(english);
+            if en >= 3 {
+                let zh = chinese_sentences(chinese);
+                assert!(
+                    zh * 2 >= en,
+                    "Chinese translation looks truncated ({zh} sentences vs {en} in English):\n  en: {english}\n  zh: {chinese}"
+                );
+                let en_chars = english.chars().count();
+                let zh_chars = chinese.chars().count();
+                assert!(
+                    zh_chars * 100 >= en_chars * 15,
+                    "Chinese translation is suspiciously short ({zh_chars} chars vs {en_chars} in English):\n  en: {english}\n  zh: {chinese}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn contextual_entries_differ_from_the_plain_word() {
         assert!(has_chinese_ctx("diff side", "New"));

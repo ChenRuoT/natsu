@@ -15,8 +15,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 pub use review::{
-    commit_file_diff, commit_files, diff_files, editor_staged_only, file_diff, file_diff_versions,
-    review_index, stage_contents, FileDiff, FileDiffVersion, MAX_TEXT_FILE_BYTES,
+    commit_file_diff, commit_file_diffs_batch, commit_files, diff_files, editor_staged_only,
+    file_diff, file_diff_versions, file_diffs_batch, review_index, stage_contents, FileDiff,
+    FileDiffRequest, FileDiffVersion, MAX_TEXT_FILE_BYTES,
 };
 pub(crate) use shell::{expand_home, path_to_js};
 
@@ -224,7 +225,7 @@ pub fn discard_all(cwd: &Path) -> Result<(), String> {
         return remote_workspace::command("git_discard_all", json!({"cwd":cwd}));
     }
     let root = expand_home(cwd);
-    let files: Vec<String> = diff_index_with(&root, true)
+    let files: Vec<String> = diff_index_with(&root, false)
         .files
         .into_iter()
         .filter(|file| file.unstaged)
@@ -567,104 +568,304 @@ struct FileAcc {
     unstaged: bool,
 }
 
-fn diff_index_with(root: &Path, include_sync: bool) -> DiffIndex {
+#[derive(Default)]
+struct StatusBranch {
+    head: Option<String>,
+    branch: Option<String>,
+    upstream: Option<String>,
+    ab: Option<(i64, i64)>,
+}
+
+struct PorcelainStatus {
+    branch: StatusBranch,
+    files: HashMap<String, FileAcc>,
+    statuses: HashMap<String, &'static str>,
+    has_tracked_changes: bool,
+}
+
+/// The change from HEAD to the working tree that an `XY` pair stands for.
+fn porcelain_xy_status(x: u8, y: u8) -> &'static str {
+    match (x, y) {
+        (_, b'D') | (b'D', b'.') => "deleted",
+        // `.A` is an intent-to-add entry (`git add -N`).
+        (b'A', _) | (b'.', b'A') => "added",
+        _ => "modified",
+    }
+}
+
+fn parse_porcelain_v2(root: &Path, text: &str, prefix: &str) -> PorcelainStatus {
+    let mut branch = StatusBranch::default();
     let mut files: HashMap<String, FileAcc> = HashMap::new();
     let mut statuses: HashMap<String, &'static str> = HashMap::new();
+    let mut has_tracked_changes = false;
 
-    if let Some(text) = git_run(
+    let mut records = text.split('\0');
+    while let Some(record) = records.next() {
+        if record.is_empty() {
+            continue;
+        }
+        if let Some(rest) = record.strip_prefix("# ") {
+            if let Some(oid) = rest.strip_prefix("branch.oid ") {
+                if oid != "(initial)" && !oid.is_empty() {
+                    branch.head = Some(oid.to_string());
+                }
+            } else if let Some(head) = rest.strip_prefix("branch.head ") {
+                if head != "(detached)" && !head.is_empty() {
+                    branch.branch = Some(head.to_string());
+                }
+            } else if let Some(upstream) = rest.strip_prefix("branch.upstream ") {
+                if !upstream.is_empty() {
+                    branch.upstream = Some(upstream.to_string());
+                }
+            } else if let Some(ab) = rest.strip_prefix("branch.ab ") {
+                let mut parts = ab.split_whitespace();
+                let ahead = parts
+                    .next()
+                    .and_then(|s| s.strip_prefix('+').unwrap_or(s).parse::<i64>().ok())
+                    .unwrap_or(0);
+                let behind = parts
+                    .next()
+                    .and_then(|s| s.strip_prefix('-').unwrap_or(s).parse::<i64>().ok())
+                    .unwrap_or(0);
+                branch.ab = Some((ahead, behind));
+            }
+            continue;
+        }
+
+        if let Some(raw_path) = record.strip_prefix("? ") {
+            let Some(rel) = raw_path.strip_prefix(prefix) else {
+                continue;
+            };
+            if rel.is_empty() {
+                continue;
+            }
+            let relative = path_to_js(Path::new(rel));
+            let entry = files.entry(relative).or_default();
+            entry.untracked = true;
+            if entry.additions == 0 {
+                entry.additions = text_line_count(&root.join(rel));
+            }
+            continue;
+        }
+
+        if record.starts_with("1 ") {
+            let mut parts = record.splitn(9, ' ');
+            let _tag = parts.next();
+            let Some(xy) = parts.next() else { continue };
+            let submodule = parts.next().unwrap_or_default();
+            let Some(raw_path) = parts.nth(5) else {
+                continue;
+            };
+            let Some(rel) = raw_path.strip_prefix(prefix) else {
+                continue;
+            };
+            if rel.is_empty() {
+                continue;
+            }
+            let xy_bytes = xy.as_bytes();
+            if xy_bytes.len() < 2 {
+                continue;
+            }
+            let (x, mut y) = (xy_bytes[0], xy_bytes[1]);
+            // Unlike `git diff`, status also reports a submodule that only has
+            // untracked files. Nothing in this repository can stage or discard
+            // those, so they are not a change here.
+            if submodule == "S..U" && y == b'M' {
+                y = b'.';
+                if x == b'.' {
+                    continue;
+                }
+            }
+            let relative = path_to_js(Path::new(rel));
+            let entry = files.entry(relative.clone()).or_default();
+            if x != b'.' {
+                entry.staged = true;
+            }
+            if y != b'.' {
+                entry.unstaged = true;
+            }
+            statuses.insert(relative, porcelain_xy_status(x, y));
+            has_tracked_changes = true;
+            continue;
+        }
+
+        if record.starts_with("2 ") {
+            // `--no-renames` suppresses `2` entries, but consume the paired
+            // `<origPath>` NUL record defensively if one ever appears.
+            let _orig_path = records.next();
+            let mut parts = record.splitn(10, ' ');
+            let _tag = parts.next();
+            let Some(xy) = parts.next() else { continue };
+            let Some(raw_path) = parts.nth(7) else {
+                continue;
+            };
+            let Some(rel) = raw_path.strip_prefix(prefix) else {
+                continue;
+            };
+            if rel.is_empty() {
+                continue;
+            }
+            let xy_bytes = xy.as_bytes();
+            if xy_bytes.len() < 2 {
+                continue;
+            }
+            let (x, y) = (xy_bytes[0], xy_bytes[1]);
+            let relative = path_to_js(Path::new(rel));
+            let entry = files.entry(relative.clone()).or_default();
+            if x != b'.' {
+                entry.staged = true;
+            }
+            if y != b'.' {
+                entry.unstaged = true;
+            }
+            statuses.insert(relative, porcelain_xy_status(x, y));
+            has_tracked_changes = true;
+            continue;
+        }
+
+        if record.starts_with("u ") {
+            let mut parts = record.splitn(11, ' ');
+            let _tag = parts.next();
+            let Some(xy) = parts.next() else { continue };
+            let Some(raw_path) = parts.nth(8) else {
+                continue;
+            };
+            let Some(rel) = raw_path.strip_prefix(prefix) else {
+                continue;
+            };
+            if rel.is_empty() {
+                continue;
+            }
+            let xy_bytes = xy.as_bytes();
+            if xy_bytes.len() < 2 {
+                continue;
+            }
+            let (x, y) = (xy_bytes[0], xy_bytes[1]);
+            let relative = path_to_js(Path::new(rel));
+            let entry = files.entry(relative).or_default();
+            if x != b'.' {
+                entry.staged = true;
+            }
+            if y != b'.' {
+                entry.unstaged = true;
+            }
+            has_tracked_changes = true;
+        }
+    }
+
+    PorcelainStatus {
+        branch,
+        files,
+        statuses,
+        has_tracked_changes,
+    }
+}
+
+fn diff_index_with(root: &Path, include_sync: bool) -> DiffIndex {
+    checked_index(root, include_sync).unwrap_or_default()
+}
+
+/// A phone must distinguish a clean checkout from an ordinary folder and a
+/// failed read. Preserve the desktop's existing best-effort index elsewhere.
+pub fn checkout_changes(cwd: &Path) -> Result<Option<DiffIndex>, String> {
+    if remote_workspace::is_remote(cwd) {
+        // git_diff_files includes the commit on detached HEAD and the branch
+        // for an unborn one. A plain folder has neither.
+        let index = diff_files(cwd)?;
+        return Ok(
+            (index.head.is_some() || index.branch.is_some() || !index.files.is_empty())
+                .then_some(index),
+        );
+    }
+    match checked_index(&expand_home(cwd), false) {
+        Ok(index) => Ok(Some(index)),
+        Err(error)
+            if error.contains("not a git repository (or any")
+                || error.contains("this operation must be run in a work tree") =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+fn checked_index(root: &Path, include_sync: bool) -> Result<DiffIndex, String> {
+    let status_text = git_read(
         root,
         &[
-            "diff",
+            "status",
+            "--porcelain=v2",
+            "--branch",
             "-z",
-            "--relative",
-            "--no-ext-diff",
-            "--numstat",
-            "HEAD",
+            "--untracked-files=all",
+            "--no-renames",
             "--",
             ".",
         ],
-    ) {
-        add_numstat_map(&text, &mut files);
-        if let Some(names) = git_run(
-            root,
-            &[
-                "diff",
-                "-z",
-                "--relative",
-                "--no-ext-diff",
-                "--name-status",
-                "--no-renames",
-                "HEAD",
-                "--",
-                ".",
-            ],
-        ) {
-            add_name_status(&names, &mut statuses);
-        }
+    )?;
+    let prefix = if root.join(".git").exists() {
+        String::new()
     } else {
-        if let Some(text) = git_run(
-            root,
-            &[
-                "diff",
-                "-z",
-                "--relative",
-                "--no-ext-diff",
-                "--numstat",
-                "--",
-                ".",
-            ],
-        ) {
-            add_numstat_map(&text, &mut files);
-        }
-        if let Some(text) = git_run(
-            root,
-            &[
-                "diff",
-                "-z",
-                "--relative",
-                "--no-ext-diff",
-                "--cached",
-                "--numstat",
-                "--",
-                ".",
-            ],
-        ) {
-            add_numstat_map(&text, &mut files);
-        }
-        if let Some(names) = git_run(
-            root,
-            &[
-                "diff",
-                "-z",
-                "--relative",
-                "--no-ext-diff",
-                "--name-status",
-                "--no-renames",
-                "--",
-                ".",
-            ],
-        ) {
-            add_name_status(&names, &mut statuses);
-        }
-        if let Some(names) = git_run(
-            root,
-            &[
-                "diff",
-                "-z",
-                "--relative",
-                "--no-ext-diff",
-                "--cached",
-                "--name-status",
-                "--no-renames",
-                "--",
-                ".",
-            ],
-        ) {
-            add_name_status(&names, &mut statuses);
+        git_run(root, &["rev-parse", "--show-prefix"])
+            .map(|text| text.trim_end_matches(['\r', '\n']).to_string())
+            .unwrap_or_default()
+    };
+    let PorcelainStatus {
+        branch: status_branch,
+        mut files,
+        statuses,
+        has_tracked_changes,
+    } = parse_porcelain_v2(root, &status_text, &prefix);
+
+    if has_tracked_changes {
+        if status_branch.head.is_some() {
+            if let Some(text) = git_run(
+                root,
+                &[
+                    "diff",
+                    "-z",
+                    "--relative",
+                    "--no-ext-diff",
+                    "--numstat",
+                    "HEAD",
+                    "--",
+                    ".",
+                ],
+            ) {
+                add_numstat_map(&text, &mut files);
+            }
+        } else {
+            if let Some(text) = git_run(
+                root,
+                &[
+                    "diff",
+                    "-z",
+                    "--relative",
+                    "--no-ext-diff",
+                    "--numstat",
+                    "--",
+                    ".",
+                ],
+            ) {
+                add_numstat_map(&text, &mut files);
+            }
+            if let Some(text) = git_run(
+                root,
+                &[
+                    "diff",
+                    "-z",
+                    "--relative",
+                    "--no-ext-diff",
+                    "--cached",
+                    "--numstat",
+                    "--",
+                    ".",
+                ],
+            ) {
+                add_numstat_map(&text, &mut files);
+            }
         }
     }
-    add_untracked_map(root, &mut files);
-    mark_cached_and_unstaged(root, &mut files);
 
     let mut out = Vec::with_capacity(files.len());
     let mut additions = 0i64;
@@ -694,13 +895,19 @@ fn diff_index_with(root: &Path, include_sync: bool) -> DiffIndex {
     }
     out.sort_by(|a, b| a.relative.cmp(&b.relative));
     let sync = if include_sync {
-        sync_for(root)
+        sync_for(root, &status_branch)
     } else {
         Sync::default()
     };
-    DiffIndex {
-        branch: git_branch(root),
-        head: git_stdout(root, &["rev-parse", "HEAD"]),
+    let branch = status_branch.branch.or_else(|| {
+        status_branch
+            .head
+            .as_deref()
+            .and_then(|_| git_stdout(root, &["rev-parse", "--short", "HEAD"]))
+    });
+    Ok(DiffIndex {
+        branch,
+        head: status_branch.head,
         files: out,
         additions,
         deletions,
@@ -711,7 +918,7 @@ fn diff_index_with(root: &Path, include_sync: bool) -> DiffIndex {
         behind: sync.behind,
         ahead_of_default: sync.ahead_of_default,
         head_pushed: sync.head_pushed,
-    }
+    })
 }
 
 fn add_numstat_map(text: &str, files: &mut HashMap<String, FileAcc>) {
@@ -772,7 +979,7 @@ fn add_name_status(text: &str, statuses: &mut HashMap<String, &'static str>) {
 }
 
 fn literal_diff_path(path: &str) -> String {
-    let path = path.trim();
+    // `-z` output is verbatim: spaces around a name belong to it.
     if path.is_empty() {
         String::new()
     } else {
@@ -836,48 +1043,6 @@ fn text_line_count(path: &Path) -> i64 {
         lines -= 1;
     }
     lines
-}
-
-fn mark_cached_and_unstaged(root: &Path, files: &mut HashMap<String, FileAcc>) {
-    if let Some(names) = git_run(
-        root,
-        &[
-            "diff",
-            "-z",
-            "--relative",
-            "--cached",
-            "--name-only",
-            "--no-renames",
-            "--",
-            ".",
-        ],
-    ) {
-        for line in names.split('\0') {
-            let relative = literal_diff_path(line);
-            if !relative.is_empty() {
-                files.entry(relative).or_default().staged = true;
-            }
-        }
-    }
-    if let Some(names) = git_run(
-        root,
-        &[
-            "diff",
-            "-z",
-            "--relative",
-            "--name-only",
-            "--no-renames",
-            "--",
-            ".",
-        ],
-    ) {
-        for line in names.split('\0') {
-            let relative = literal_diff_path(line);
-            if !relative.is_empty() {
-                files.entry(relative).or_default().unstaged = true;
-            }
-        }
-    }
 }
 
 /// Tips for the Graph filter: current HEAD, its upstream, and the repo
@@ -1263,7 +1428,23 @@ fn git_cmd_for_args(args: &[&str]) -> Command {
     git_cmd_for_args_with_path(args, shell::gui_search_path)
 }
 
+#[cfg(test)]
+thread_local! {
+    static GIT_CALL_LOG: std::cell::RefCell<Option<Vec<Vec<String>>>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn record_git_call(args: &[&str]) {
+    GIT_CALL_LOG.with(|log| {
+        if let Some(calls) = log.borrow_mut().as_mut() {
+            calls.push(args.iter().map(|arg| (*arg).to_string()).collect());
+        }
+    });
+}
+
 fn git_checked(root: &Path, args: &[&str]) -> Result<(), String> {
+    #[cfg(test)]
+    record_git_call(args);
     let mut cmd = git_cmd_for_args(args);
     let output = cmd
         .arg("--no-pager")
@@ -1291,6 +1472,8 @@ fn git_checked(root: &Path, args: &[&str]) -> Result<(), String> {
 
 /// A read's output, or git's own message in English when it fails.
 fn git_read(root: &Path, args: &[&str]) -> Result<String, String> {
+    #[cfg(test)]
+    record_git_call(args);
     let output = git_cmd_for_args(args)
         .arg("--no-pager")
         .arg("-C")
@@ -1316,6 +1499,8 @@ fn git_run(root: &Path, args: &[&str]) -> Option<String> {
 }
 
 fn git_output(root: &Path, args: &[&str]) -> Option<Vec<u8>> {
+    #[cfg(test)]
+    record_git_call(args);
     let output = git_cmd_for_args(args)
         .arg("--no-pager")
         .arg("-C")
@@ -1358,37 +1543,67 @@ struct Sync {
     head_pushed: bool,
 }
 
-fn sync_for(root: &Path) -> Sync {
+fn sync_for(root: &Path, status: &StatusBranch) -> Sync {
     let remote = git_remote_name(root);
-    let upstream = git_stdout(root, &["rev-parse", "--abbrev-ref", "@{upstream}"]);
+    let upstream = if status.ab.is_some() || status.head.is_none() {
+        status.upstream.clone()
+    } else {
+        None
+    };
     let default_branch = git_default_branch(root, remote.as_deref());
     let default_ref = match (&remote, &default_branch) {
         (Some(remote), Some(branch)) => Some(format!("{remote}/{branch}")),
         _ => None,
     };
-    let (ahead, behind) = if upstream.is_some() {
-        git_ahead_behind(root, "@{upstream}")
-    } else if let Some(base) = default_ref.as_deref() {
-        git_ahead_behind(root, base)
-    } else {
-        (0, 0)
+    if status.head.is_none() {
+        return Sync {
+            remote,
+            upstream,
+            default_branch,
+            ahead: 0,
+            behind: 0,
+            ahead_of_default: 0,
+            head_pushed: false,
+        };
+    }
+    let ((ahead, behind), ahead_of_default) =
+        if let (Some(up), Some(ab)) = (upstream.as_deref(), status.ab) {
+            let ahead_of_default = match default_ref.as_deref() {
+                Some(base) if base == up => ab.0,
+                Some(base) => git_ahead_behind(root, base).0,
+                None => ab.0,
+            };
+            (ab, ahead_of_default)
+        } else if let Some(base) = default_ref.as_deref() {
+            let ab = git_ahead_behind(root, base);
+            (ab, ab.0)
+        } else {
+            ((0, 0), 0)
+        };
+    // The upstream can be a local branch, which says nothing about a remote.
+    let tracks_remote = match (&remote, &upstream) {
+        (Some(remote), Some(upstream)) => upstream
+            .strip_prefix(remote.as_str())
+            .is_some_and(|rest| rest.starts_with('/')),
+        _ => false,
     };
-    let ahead_of_default = if let Some(base) = default_ref.as_deref() {
-        git_ahead_behind(root, base).0
+    let head_pushed = if remote.is_none() {
+        false
+    } else if ahead == 0 && tracks_remote {
+        true
     } else {
-        ahead
+        git_stdout(
+            root,
+            &[
+                "for-each-ref",
+                "--count=1",
+                "--contains",
+                "HEAD",
+                "refs/remotes",
+            ],
+        )
+        .is_some()
     };
-    let head_pushed = git_stdout(
-        root,
-        &[
-            "for-each-ref",
-            "--count=1",
-            "--contains",
-            "HEAD",
-            "refs/remotes",
-        ],
-    )
-    .is_some();
     Sync {
         remote,
         upstream,
@@ -1414,6 +1629,7 @@ fn git_remote_name(root: &Path) -> Option<String> {
 }
 
 fn git_default_branch(root: &Path, remote: Option<&str>) -> Option<String> {
+    let mut candidates: Vec<(String, &'static str)> = Vec::with_capacity(4);
     if let Some(remote) = remote {
         if let Some(head) = git_stdout(
             root,
@@ -1429,17 +1645,20 @@ fn git_default_branch(root: &Path, remote: Option<&str>) -> Option<String> {
             return Some(head);
         }
         for name in ["main", "master"] {
-            if git_ref_exists(root, &format!("refs/remotes/{remote}/{name}")) {
-                return Some(name.to_string());
-            }
+            candidates.push((format!("refs/remotes/{remote}/{name}"), name));
         }
     }
     for name in ["main", "master"] {
-        if git_ref_exists(root, &format!("refs/heads/{name}")) {
-            return Some(name.to_string());
-        }
+        candidates.push((format!("refs/heads/{name}"), name));
     }
-    None
+    let mut args = vec!["for-each-ref", "--format=%(refname)"];
+    args.extend(candidates.iter().map(|(spec, _)| spec.as_str()));
+    let found = git_stdout(root, &args)?;
+    let present: std::collections::HashSet<&str> = found.lines().map(str::trim).collect();
+    candidates
+        .into_iter()
+        .find(|(spec, _)| present.contains(spec.as_str()))
+        .map(|(_, name)| name.to_string())
 }
 
 fn git_ref_exists(root: &Path, spec: &str) -> bool {
@@ -1483,7 +1702,15 @@ pub fn git_dirs(root: &Path) -> Vec<std::path::PathBuf> {
 }
 
 fn git_stdout(root: &Path, args: &[&str]) -> Option<String> {
-    let output = git_cmd().arg("-C").arg(root).args(args).output().ok()?;
+    #[cfg(test)]
+    record_git_call(args);
+    let output = git_cmd()
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }

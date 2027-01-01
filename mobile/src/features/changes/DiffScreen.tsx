@@ -1,8 +1,9 @@
 import { router, Stack } from "expo-router";
-import { useMemo } from "react";
-import { ScrollView, Text } from "react-native";
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
+import { useConnection } from "@/features/connection/ConnectionProvider";
 import { CodeView, type CodeRow } from "@/features/files/CodeView";
 import {
   CodeHeaderTitle,
@@ -10,7 +11,7 @@ import {
   HeaderButton,
   useWrapPreference,
 } from "@/features/files/codeScreen";
-import type { ChangedFile } from "@/features/workspace/types";
+import type { ChangedFile, FileDiffResponse } from "@/features/workspace/types";
 import { useT } from "@/i18n/i18n";
 import { themedStyles, useColors } from "@/ui/theme";
 
@@ -21,31 +22,86 @@ import { formatCount, splitPath, STATUS_LETTER, useDiffTheme } from "./diffTheme
  * desktop's syntax colours when it could highlight the file: a native modal
  * whose transparent header the diff scrolls under. As in the file screen, the
  * line numbers and signs stay put while the code pans sideways, or long lines
- * wrap. It shows the diff as it was when opened.
+ * wrap. Fetches the single-file diff on demand unless lines were already
+ * supplied by an older host.
  */
-export function DiffScreen({ file }: { file: ChangedFile | undefined }) {
+export function DiffScreen({
+  file,
+  projectId,
+  path,
+  worktreePath,
+  staged,
+}: {
+  file?: ChangedFile;
+  projectId?: string;
+  path?: string;
+  worktreePath?: string;
+  staged?: boolean;
+}) {
   const colors = useColors();
   const t = useT();
   const styles = useStyles();
-  const { name, dir } = splitPath(file?.relative ?? "");
+  const { command } = useConnection();
+  const preloaded = (file?.lines?.length ?? 0) > 0;
+  const targetPath = path ?? file?.relative;
+  const canFetch = !preloaded && !!projectId && !!targetPath;
+  const requestKey = canFetch
+    ? `${projectId}\n${worktreePath ?? ""}\n${targetPath}\n${staged ?? ""}`
+    : null;
+  const [fetched, setFetched] = useState<{
+    key: string;
+    value?: FileDiffResponse;
+    error?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!requestKey || !projectId || !targetPath) return;
+    let disposed = false;
+    command<FileDiffResponse>("project.fileDiff", {
+      projectId,
+      path: targetPath,
+      ...(worktreePath ? { worktreePath } : {}),
+      ...(staged !== undefined ? { staged } : {}),
+    })
+      .then((value) => {
+        if (!disposed) setFetched({ key: requestKey, value });
+      })
+      .catch((reason: unknown) => {
+        if (!disposed)
+          setFetched({
+            key: requestKey,
+            error: reason instanceof Error ? reason.message : String(reason),
+          });
+      });
+    return () => {
+      disposed = true;
+    };
+  }, [requestKey, command, projectId, targetPath, worktreePath, staged]);
+
+  const loaded = fetched?.key === requestKey ? (fetched.value ?? null) : null;
+  const error = fetched?.key === requestKey ? (fetched.error ?? null) : null;
+  const effectivePath = loaded?.relative ?? targetPath ?? "";
+  const effectiveStatus = file?.status ?? loaded?.status;
+  const { name, dir } = splitPath(effectivePath);
   const diff = useDiffTheme();
   const [wrap, toggleWrap] = useWrapPreference();
-  const rows = useMemo<CodeRow[]>(
-    () =>
-      (file?.lines ?? []).map((line) =>
-        line.kind === "hunk"
-          ? { number: null, text: line.text, hunk: true }
-          : {
-              number: line.kind === "del" ? line.oldNumber : line.newNumber,
-              text: line.text,
-              runs: line.runs,
-              sign: line.kind === "add" ? "+" : line.kind === "del" ? "−" : " ",
-              tone: line.kind === "context" ? null : diff[line.kind],
-              dim: line.kind === "context",
-            },
-      ),
-    [file, diff],
-  );
+  const palette = preloaded ? file?.palette : (loaded?.palette ?? file?.palette);
+  const rows = useMemo<CodeRow[] | null>(() => {
+    const lines = preloaded ? (file?.lines ?? []) : (loaded?.lines ?? null);
+    if (!lines) return null;
+    return lines.map((line) =>
+      line.kind === "hunk"
+        ? { number: null, text: line.text, hunk: true }
+        : {
+            number: line.kind === "del" ? line.oldNumber : line.newNumber,
+            text: line.text,
+            runs: line.runs,
+            sign: line.kind === "add" ? "+" : line.kind === "del" ? "−" : " ",
+            tone: line.kind === "context" ? null : diff[line.kind],
+            dim: line.kind === "context",
+          },
+    );
+  }, [preloaded, file?.lines, loaded?.lines, diff]);
 
   return (
     // A modal is its own native view hierarchy, so its gestures need their own root.
@@ -54,9 +110,9 @@ export function DiffScreen({ file }: { file: ChangedFile | undefined }) {
         options={{
           headerTitle: () => (
             <CodeHeaderTitle name={name}>
-              {file ? (
-                <Text style={{ color: diff.status[file.status] }}>
-                  {STATUS_LETTER[file.status]}{" "}
+              {effectiveStatus ? (
+                <Text style={{ color: diff.status[effectiveStatus] }}>
+                  {STATUS_LETTER[effectiveStatus]}{" "}
                 </Text>
               ) : null}
               {dir || "/"}
@@ -82,8 +138,24 @@ export function DiffScreen({ file }: { file: ChangedFile | undefined }) {
           ),
         }}
       />
-      {file ? (
-        <CodeView rows={rows} palette={file.palette} wrap={wrap} resetKey={file.relative} />
+      {loaded?.binary ? (
+        <ScrollView style={styles.root} contentInsetAdjustmentBehavior="automatic">
+          <Text style={styles.note}>{t("changes.diffScreen.binary")}</Text>
+        </ScrollView>
+      ) : loaded?.tooLarge ? (
+        <ScrollView style={styles.root} contentInsetAdjustmentBehavior="automatic">
+          <Text style={styles.note}>{t("changes.diffScreen.tooLarge")}</Text>
+        </ScrollView>
+      ) : rows ? (
+        <CodeView rows={rows} palette={palette} wrap={wrap} resetKey={effectivePath} />
+      ) : error ? (
+        <ScrollView style={styles.root} contentInsetAdjustmentBehavior="automatic">
+          <Text style={styles.note}>{error}</Text>
+        </ScrollView>
+      ) : canFetch ? (
+        <View style={styles.loading}>
+          <ActivityIndicator color={colors.muted} />
+        </View>
       ) : (
         // Opened again after the app restarted, say, with the diff gone.
         <ScrollView style={styles.root} contentInsetAdjustmentBehavior="automatic">
@@ -98,6 +170,11 @@ export function DiffScreen({ file }: { file: ChangedFile | undefined }) {
 const useStyles = themedStyles((colors) => ({
   root: {
     flex: 1,
+  },
+  loading: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   note: {
     paddingHorizontal: 20,

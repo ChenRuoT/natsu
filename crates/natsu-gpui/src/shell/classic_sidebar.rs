@@ -285,6 +285,8 @@ impl Shell {
         div()
             .id("natsu-sidebar")
             .debug_selector(|| "sidebar-content".into())
+            .role(Role::Navigation)
+            .aria_label(tr("Sessions"))
             .track_focus(&self.sidebar_focus)
             .when(sessions, |d| {
                 d.key_context("SessionSidebar")

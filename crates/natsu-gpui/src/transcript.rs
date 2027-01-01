@@ -710,9 +710,13 @@ impl PhaseLayout {
 }
 
 pub(crate) struct TranscriptView {
+    /// The chat this is the transcript of. An image annotated here goes to its
+    /// composer, whichever chat is active.
+    pub(crate) owner: Option<gpui::WeakEntity<crate::conversation::Conversation>>,
     swarm_attached: bool,
     selection: selection::Selection,
     selection_focus: Option<gpui::FocusHandle>,
+    window_activation: Option<gpui::Subscription>,
     links: links::State,
     work_item_cards: user_links::Cards,
     source: Vec<Row>,
@@ -728,6 +732,10 @@ pub(crate) struct TranscriptView {
     tool_parse_count: usize,
     /// Incremented on content edits, independent of scrolling and highlighting.
     pub(crate) text_revision: u64,
+    /// Monotonic generation incremented when loaded row indices shift or reset.
+    history_epoch: u64,
+    /// Bounded log of `(text_revision, affected_start)` for incremental search.
+    search_patch_log: VecDeque<(u64, usize)>,
     source_bytes: usize,
     attachment_images: HashMap<String, gpui::Entity<attachments::Photo>>,
     visuals: HashMap<usize, visuals::CachedVisual>,
@@ -866,6 +874,7 @@ pub(crate) struct TranscriptView {
     step_queue: HashMap<usize, Instant>,
     seen_steps: HashSet<usize>,
     pub(crate) turns: HashMap<usize, natsu_core::agent::TurnInfo>,
+    pending_read: Option<String>,
     provider: String,
     model: String,
     active_provider_turn_id: Option<String>,
@@ -975,6 +984,51 @@ impl TranscriptView {
     /// and response actions are.
     pub(crate) fn history_rows(&self) -> &[Row] {
         &self.source
+    }
+    /// Monotonic generation of the loaded history layout. Increments whenever
+    /// loaded row indices shift or reset (prepend, replace, suspend, restore, pager change).
+    pub(crate) fn history_epoch(&self) -> u64 {
+        self.history_epoch
+    }
+    pub(super) fn bump_history_epoch(&mut self) {
+        self.history_epoch = self.history_epoch.wrapping_add(1);
+        self.search_patch_log.clear();
+    }
+    /// Earliest loaded row index modified since `(since_epoch, since_revision)`,
+    /// aligned to a message boundary (`first == true`). Returns `None` when the
+    /// history epoch changed or the patch log overflowed, signaling a full rescan.
+    pub(crate) fn search_dirty_from(&self, since_epoch: u64, since_revision: u64) -> Option<usize> {
+        if since_epoch != self.history_epoch {
+            return None;
+        }
+        if since_revision == self.text_revision {
+            return Some(self.source.len());
+        }
+        let delta = usize::try_from(self.text_revision.wrapping_sub(since_revision)).ok()?;
+        if delta == 0 || delta > self.search_patch_log.len() {
+            return None;
+        }
+        let start_ix = self.search_patch_log.len() - delta;
+        if self.search_patch_log.get(start_ix)?.0 != since_revision.wrapping_add(1) {
+            return None;
+        }
+        if self.search_patch_log.back()?.0 != self.text_revision {
+            return None;
+        }
+        let mut dirty_from = self.source.len();
+        for &(_, affected_start) in self.search_patch_log.range(start_ix..) {
+            dirty_from = dirty_from.min(affected_start);
+        }
+        if dirty_from > self.source.len() {
+            return None;
+        }
+        if dirty_from > 0 && self.source.get(dirty_from).is_some_and(|row| !row.first) {
+            dirty_from = self.source[..dirty_from]
+                .iter()
+                .rposition(|row| row.first)
+                .unwrap_or(0);
+        }
+        Some(dirty_from)
     }
     /// Whether `history_rows` holds every turn, not only the newest pages.
     pub(crate) fn history_complete(&self) -> bool {
@@ -1132,6 +1186,10 @@ impl TranscriptView {
             self.source[range.clone()].to_vec(),
             self.source[..range.end].to_vec(),
         )
+    }
+    pub(crate) fn fork_tail_excluded(&self, turn: usize) -> usize {
+        let range = self.response_range(turn);
+        self.source.len().saturating_sub(range.end)
     }
     pub(crate) fn note_result(
         &mut self,
@@ -1654,7 +1712,7 @@ impl TranscriptView {
             self.follow = Follow::default();
             return;
         }
-        if !self.list.is_following_tail() {
+        if !self.list.is_following_tail() || self.selection.dragging() {
             // Hand the painted position to native scrolling once, like React's pause.
             self.list.scroll_by(px(-self.follow.offset));
             self.follow = Follow::default();
@@ -2438,7 +2496,7 @@ impl TranscriptView {
         // Reserve the full icon strip before the sibling clock is laid out.
         // Intrinsic flex measurement otherwise reports only its widest button.
         let strip_width = if has_output { 44. } else { 14. }
-            + if self.side_question { 0. } else { 52. }
+            + if self.side_question { 0. } else { 78. }
             + if metrics.is_some() { 29. } else { 0. };
         let mut actions = div()
             .flex()
@@ -2545,6 +2603,31 @@ impl TranscriptView {
             actions = actions.child(icon("check", 14.).text_color(content(0.4)));
         }
         let side_question = self.side_question;
+        if !side_question {
+            let anchor = self
+                .action_anchors
+                .entry((turn, "fork"))
+                .or_default()
+                .clone();
+            let focus = self.action_focus_handle(turn, "fork", window, cx);
+            actions = actions.child(
+                response_actions::button(
+                    turn,
+                    "response-fork",
+                    tr("Fork from here"),
+                    "git-branch",
+                    false,
+                )
+                .track_focus(&focus)
+                .tab_index(0)
+                .focus_visible(|s| s.border_2().border_color(content(0.8)))
+                .child(anchor.probe())
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    this.action_hover(turn, "fork", *hovered, cx)
+                }))
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(ResponseRequest::Fork { turn }))),
+            );
+        }
         for (action, label, glyph, kind) in [
             (
                 "handoff",
@@ -2673,6 +2756,7 @@ impl TranscriptView {
                     .into(),
                     None,
                 ),
+                "fork" => (tr("Fork from here").into(), None),
                 "handoff" => (tr("Handoff").into(), None),
                 "opinion" => (tr("Second opinion").into(), None),
                 _ => {
@@ -2738,8 +2822,10 @@ impl TranscriptView {
     }
     pub(crate) fn new() -> Self {
         Self {
+            owner: None,
             selection: Default::default(),
             selection_focus: None,
+            window_activation: None,
             links: Default::default(),
             work_item_cards: Default::default(),
             source: Vec::new(),
@@ -2749,6 +2835,8 @@ impl TranscriptView {
             #[cfg(test)]
             tool_parse_count: 0,
             text_revision: 0,
+            history_epoch: 0,
+            search_patch_log: VecDeque::new(),
             source_bytes: 0,
             attachment_images: HashMap::new(),
             visuals: HashMap::new(),
@@ -2853,6 +2941,7 @@ impl TranscriptView {
             step_queue: HashMap::new(),
             seen_steps: HashSet::new(),
             turns: HashMap::new(),
+            pending_read: None,
             provider: "codex".into(),
             model: "Codex".into(),
             active_provider_turn_id: None,
@@ -3224,6 +3313,49 @@ impl TranscriptView {
     pub(crate) fn patch(&mut self, start: usize, rows: Vec<Row>, cx: &mut Context<Self>) {
         self.patch_view(self.base + start, rows, cx);
     }
+    pub(crate) fn record_reply(&mut self, turn: usize, id: String) {
+        self.turns.entry(self.base + turn).or_default().reply_id = Some(id);
+    }
+
+    pub(crate) fn await_visible_reply(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        if self.pending_read != id {
+            self.pending_read = id;
+            cx.notify();
+        }
+    }
+
+    /// The catalog is independent of layout. Only the active transcript can
+    /// report a rendered reply, after the list laid out its last prose row.
+    fn visible_reply(&self, window: &Window) -> Option<&str> {
+        let id = self.pending_read.as_deref()?;
+        if !self.visible
+            || self.streaming
+            || self.mono
+            || self.document
+            || !window.is_window_active()
+            || !self.list.is_following_tail()
+            || self.viewport.size.height <= px(0.)
+            || self.viewport.size.width <= px(0.)
+        {
+            return None;
+        }
+        let at = self.rows.iter().rposition(|row| {
+            self.messages.get(row.message).is_some_and(|message| {
+                message.role == "assistant"
+                    && matches!(row.body, Body::Markdown(_) | Body::Plain(_))
+                    && !self.reveals.get(&message.start).is_some_and(|r| r.behind())
+                    && self
+                        .turns
+                        .get(&message.turn)
+                        .and_then(|t| t.reply_id.as_deref())
+                        == Some(id)
+            })
+        })?;
+        let bounds = self.list.bounds_for_item(at)?;
+        (bounds.bottom() > self.viewport.top() && bounds.top() < self.viewport.bottom())
+            .then_some(id)
+    }
+
     fn patch_view(&mut self, start: usize, rows: Vec<Row>, cx: &mut Context<Self>) {
         self.file_contexts.retain(|&(_, at), _| at <= start);
         if rows.is_empty() {
@@ -3257,6 +3389,20 @@ impl TranscriptView {
             }
             self.source_bytes = self.source_bytes.saturating_add(bytes);
         }
+        let affected_start = if start > 0 && (boundaries_changed || !self.source[start].first) {
+            self.source[..start]
+                .iter()
+                .rposition(|row| row.first)
+                .unwrap_or(0)
+        } else {
+            start
+        };
+        const SEARCH_PATCH_LOG_LIMIT: usize = 256;
+        if self.search_patch_log.len() >= SEARCH_PATCH_LOG_LIMIT {
+            self.search_patch_log.pop_front();
+        }
+        self.search_patch_log
+            .push_back((self.text_revision, affected_start));
         self.sync_source_tools_for_patch(
             start,
             start + patch_len,
@@ -6395,6 +6541,8 @@ impl TranscriptView {
     }
 }
 impl gpui::EventEmitter<ResponseRequest> for TranscriptView {}
+pub(crate) struct ReplyDisplayed(pub String);
+impl gpui::EventEmitter<ReplyDisplayed> for TranscriptView {}
 impl Render for TranscriptView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.perf_scroll(window, cx);
@@ -6416,6 +6564,16 @@ impl Render for TranscriptView {
         if self.selection_focus.is_none() {
             self.selection_focus = Some(cx.focus_handle());
         }
+        if self.window_activation.is_none() {
+            self.window_activation =
+                Some(cx.observe_window_activation(window, |this, window, cx| {
+                    if (window.is_window_active() && this.pending_read.is_some())
+                        || (!window.is_window_active() && this.selection.stop_drag())
+                    {
+                        cx.notify();
+                    }
+                }));
+        }
         self.selection.begin_frame();
         self.phase_max_height = live_phase::max_height(window);
         self.frame_now = Instant::now();
@@ -6431,7 +6589,7 @@ impl Render for TranscriptView {
                 // The list holds its state borrow while delivering the event.
                 // Read the final scroll geometry in our trailing layout probe.
                 .set_scroll_handler(cx.listener(|this, _, _, cx| {
-                    this.selection.clear();
+                    this.selection.clear_if_not_dragging();
                     this.history_requested =
                         this.history_start > 0 || this.history_before.is_some();
                     cx.notify()
@@ -6449,6 +6607,7 @@ impl Render for TranscriptView {
         self.render_passes += 1;
         let view = cx.entity().downgrade();
         let after = cx.entity().downgrade();
+        let drag_view = cx.entity();
         div()
             .id("transcript")
             .key_context("TranscriptSelection")
@@ -6563,9 +6722,28 @@ impl Render for TranscriptView {
                         let _ = after.update(cx, |this, cx| {
                             this.update_jump(cx);
                             this.update_outline(cx);
+                            this.refresh_drag_selection();
                         });
                     },
-                    |bounds, _, window, _| paint_edge_fade(bounds, false, window),
+                    move |bounds, _, window, cx| {
+                        paint_edge_fade(bounds, false, window);
+                        selection::paint_drag_listener(&drag_view, window, cx);
+                        if let Some(id) =
+                            drag_view.read(cx).visible_reply(window).map(str::to_owned)
+                        {
+                            // A layout probe can run without being painted. Signal
+                            // only after this frame actually drew the answer.
+                            let view = drag_view.downgrade();
+                            cx.defer(move |cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    if this.pending_read.as_deref() == Some(&id) {
+                                        this.pending_read = None;
+                                        cx.emit(ReplyDisplayed(id));
+                                    }
+                                });
+                            });
+                        }
+                    },
                 )
                 .absolute()
                 .top_0()
@@ -6815,6 +6993,101 @@ mod scroll_tests {
         view.prompt_rise = None;
         view.motions.clear();
         view.rebuild(0, cx);
+    }
+
+    #[gpui::test]
+    fn reply_receipts_require_the_rendered_tail_and_the_matching_reply(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_reduce_motion(true));
+        let window = cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(720.), px(520.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| cx.new(|_| TranscriptView::new()),
+            )
+            .unwrap()
+        });
+        let paint = |cx: &mut TestAppContext| {
+            for _ in 0..3 {
+                window.update(cx, |_, _, cx| cx.notify()).unwrap();
+                cx.refresh().unwrap();
+                cx.run_until_parked();
+            }
+        };
+        window
+            .update(cx, |view, w, cx| {
+                w.activate_window();
+                view.visible(true, cx);
+                view.patch(
+                    0,
+                    vec![
+                        row("user", "Ask"),
+                        row("assistant", &"Long reply.\n\n".repeat(100)),
+                    ],
+                    cx,
+                );
+                view.record_reply(1, "first".into());
+                view.await_visible_reply(Some("second".into()), cx);
+                settle(view, cx);
+            })
+            .unwrap();
+        paint(cx);
+        window
+            .update(cx, |view, _, cx| {
+                assert_eq!(view.pending_read.as_deref(), Some("second"));
+                view.list.pause_following_tail();
+                view.list.scroll_to(gpui::ListOffset {
+                    item_ix: 0,
+                    offset_in_item: px(0.),
+                });
+                view.record_reply(1, "second".into());
+                cx.notify();
+            })
+            .unwrap();
+        paint(cx);
+        window
+            .update(cx, |view, _, cx| {
+                assert_eq!(view.pending_read.as_deref(), Some("second"));
+                view.visible(false, cx);
+                view.jump_to_bottom(cx);
+            })
+            .unwrap();
+        paint(cx);
+        window
+            .update(cx, |view, _, cx| {
+                assert_eq!(view.pending_read.as_deref(), Some("second"));
+                view.visible(true, cx);
+            })
+            .unwrap();
+        paint(cx);
+        window
+            .update(cx, |view, w, _| {
+                assert!(w.is_window_active());
+                assert_eq!(
+                    view.pending_read,
+                    None,
+                    "visible {:?}, tail {}, viewport {:?}, last rows {:?}",
+                    view.visible_reply(w),
+                    view.list.is_following_tail(),
+                    view.viewport,
+                    view.rows
+                        .iter()
+                        .enumerate()
+                        .rev()
+                        .take(4)
+                        .map(|(ix, row)| (
+                            ix,
+                            view.messages.get(row.message).map(|m| (&m.role, m.turn)),
+                            view.list.bounds_for_item(ix)
+                        ))
+                        .collect::<Vec<_>>()
+                );
+            })
+            .unwrap();
     }
 
     #[gpui::test]

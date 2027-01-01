@@ -16,6 +16,7 @@ use std::{
     rc::Rc,
 };
 
+pub(crate) mod a11y;
 mod charts;
 pub(crate) mod dither;
 mod scene;
@@ -403,11 +404,12 @@ impl VisualView {
                         )
                     })
                     .when(trend.len() > 1, |d| {
-                        d.child(
-                            div()
-                                .pt_2()
-                                .child(charts::trend(trend.clone(), tint, self.motion)),
-                        )
+                        d.child(div().pt_2().child(charts::trend(
+                            trend.clone(),
+                            tint,
+                            self.motion,
+                            format!("visual-trend-{key}").into(),
+                        )))
                     })
                     .into_any_element()
             }
@@ -479,58 +481,49 @@ impl VisualView {
                 value,
                 handler,
             } => {
-                let next = !*value;
                 let handler = handler.clone();
-                let keyboard = handler.clone();
-                div()
-                    .id(SharedString::from(format!("visual-toggle-{key}")))
-                    .debug_selector(move || format!("visual-toggle-{key}"))
-                    .role(Role::Switch)
-                    .aria_label(label.clone())
-                    .aria_toggled(if *value {
-                        gpui::Toggled::True
-                    } else {
-                        gpui::Toggled::False
-                    })
-                    .focusable()
-                    .tab_stop(true)
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .py_1()
-                    .cursor_pointer()
-                    .child(
-                        div()
-                            .w(px(30.))
-                            .h(px(18.))
-                            .rounded_full()
-                            .bg(if *value {
-                                accent_color()
-                            } else {
-                                content(0.18)
-                            })
-                            .relative()
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top(px(3.))
-                                    .left(px(if *value { 15. } else { 3. }))
-                                    .size(px(12.))
-                                    .rounded_full()
-                                    .bg(content(1.)),
-                            ),
-                    )
-                    .child(label.clone())
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.dispatch(&handler, json!(next), cx)),
-                    )
-                    .on_key_down(cx.listener(move |this, event, _, cx| {
-                        if activated(event) {
-                            this.dispatch(&keyboard, json!(next), cx);
-                            cx.stop_propagation();
-                        }
-                    }))
-                    .into_any_element()
+                let entity = cx.weak_entity();
+                crate::a11y::a11y_switch(
+                    SharedString::from(format!("visual-toggle-{key}")),
+                    label.clone(),
+                    *value,
+                    move |next_val, _, cx| {
+                        let _ = entity.update(cx, |this, cx| {
+                            this.dispatch(&handler, json!(next_val), cx);
+                        });
+                    },
+                )
+                .debug_selector(move || format!("visual-toggle-{key}"))
+                .focusable()
+                .tab_stop(true)
+                .flex()
+                .items_center()
+                .gap_2()
+                .py_1()
+                .cursor_pointer()
+                .child(
+                    div()
+                        .w(px(30.))
+                        .h(px(18.))
+                        .rounded_full()
+                        .bg(if *value {
+                            accent_color()
+                        } else {
+                            content(0.18)
+                        })
+                        .relative()
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(3.))
+                                .left(px(if *value { 15. } else { 3. }))
+                                .size(px(12.))
+                                .rounded_full()
+                                .bg(content(1.)),
+                        ),
+                )
+                .child(label.clone())
+                .into_any_element()
             }
             Node::Slider {
                 label,
@@ -552,7 +545,9 @@ impl VisualView {
                 let step = *step;
                 let current = *value;
                 let handler = handler.clone();
+                let a11y_handler = handler.clone();
                 let keyboard = handler.clone();
+                let entity = cx.weak_entity();
                 div()
                     .flex()
                     .flex_col()
@@ -568,75 +563,84 @@ impl VisualView {
                             .child(format_number(*value)),
                     )
                     .child(
-                        div()
-                            .id(SharedString::from(format!("visual-slider-{key}")))
-                            .debug_selector({
-                                let key = key.clone();
-                                move || format!("visual-slider-{key}")
-                            })
-                            .role(Role::Slider)
-                            .aria_label(label.clone())
-                            .focusable()
-                            .tab_stop(true)
-                            .w_full()
-                            .h(px(20.))
-                            .flex()
-                            .items_center()
-                            .relative()
-                            .cursor_pointer()
-                            .child(
-                                canvas(move |rect, _, _| bounds.set(Some(rect)), |_, _, _, _| {})
-                                    .absolute()
-                                    .size_full(),
-                            )
-                            .child(div().w_full().h(px(4.)).rounded_full().bg(content(0.12)))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left_0()
-                                    .top(px(8.))
-                                    .h(px(4.))
-                                    .w(relative(fraction))
-                                    .rounded_full()
-                                    .bg(accent_color()),
-                            )
-                            .child(
-                                div()
-                                    .absolute()
-                                    .top(px(4.))
-                                    .left(relative(fraction))
-                                    .ml(px(-6.))
-                                    .size(px(12.))
-                                    .rounded_full()
-                                    .bg(accent_color()),
-                            )
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
-                                    this.slider_drag = Some(SliderDrag {
-                                        key: key.clone(),
-                                        handler: handler.clone(),
-                                        min,
-                                        max,
-                                        step,
-                                    });
-                                    this.slide(event.position.x, cx);
-                                    cx.stop_propagation();
-                                }),
-                            )
-                            .on_key_down(cx.listener(
-                                move |this, event: &gpui::KeyDownEvent, _, cx| {
-                                    let next = match event.keystroke.key.as_str() {
-                                        "left" | "down" => current - step,
-                                        "right" | "up" => current + step,
-                                        "home" => min,
-                                        "end" => max,
-                                        _ => return,
-                                    };
-                                    this.dispatch(&keyboard, json!(next.clamp(min, max)), cx);
-                                    cx.stop_propagation();
-                                },
-                            )),
+                        crate::a11y::a11y_slider(
+                            SharedString::from(format!("visual-slider-{key}")),
+                            label.clone(),
+                            crate::a11y::SliderSpec {
+                                value: current,
+                                min,
+                                max,
+                                step,
+                            },
+                            move |next, _, cx| {
+                                let _ = entity.update(cx, |this, cx| {
+                                    this.dispatch(&a11y_handler, json!(next), cx);
+                                });
+                            },
+                        )
+                        .debug_selector({
+                            let key = key.clone();
+                            move || format!("visual-slider-{key}")
+                        })
+                        .w_full()
+                        .h(px(20.))
+                        .flex()
+                        .items_center()
+                        .relative()
+                        .cursor_pointer()
+                        .child(
+                            canvas(move |rect, _, _| bounds.set(Some(rect)), |_, _, _, _| {})
+                                .absolute()
+                                .size_full(),
+                        )
+                        .child(div().w_full().h(px(4.)).rounded_full().bg(content(0.12)))
+                        .child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top(px(8.))
+                                .h(px(4.))
+                                .w(relative(fraction))
+                                .rounded_full()
+                                .bg(accent_color()),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(4.))
+                                .left(relative(fraction))
+                                .ml(px(-6.))
+                                .size(px(12.))
+                                .rounded_full()
+                                .bg(accent_color()),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
+                                this.slider_drag = Some(SliderDrag {
+                                    key: key.clone(),
+                                    handler: handler.clone(),
+                                    min,
+                                    max,
+                                    step,
+                                });
+                                this.slide(event.position.x, cx);
+                                cx.stop_propagation();
+                            }),
+                        )
+                        .on_key_down(cx.listener(
+                            move |this, event: &gpui::KeyDownEvent, _, cx| {
+                                let next = match event.keystroke.key.as_str() {
+                                    "left" | "down" => current - step,
+                                    "right" | "up" => current + step,
+                                    "home" => min,
+                                    "end" => max,
+                                    _ => return,
+                                };
+                                this.dispatch(&keyboard, json!(next.clamp(min, max)), cx);
+                                cx.stop_propagation();
+                            },
+                        )),
                     )
                     .into_any_element()
             }
@@ -820,6 +824,7 @@ impl VisualView {
                 unit.clone(),
                 *token,
                 self.motion,
+                format!("visual-gauge-{key}").into(),
             ),
             Node::Donut {
                 slices,
@@ -863,7 +868,12 @@ impl VisualView {
                 width,
                 height,
                 shapes,
-            } => drawing(*width, *height, shapes.clone()),
+            } => drawing(
+                *width,
+                *height,
+                shapes.clone(),
+                format!("visual-drawing-{key}").into(),
+            ),
             Node::Scene {
                 width: _,
                 height,
@@ -1264,8 +1274,61 @@ fn paint_label(
         cx,
     );
 }
-fn drawing(width: f32, height: f32, shapes: Vec<Shape>) -> AnyElement {
-    div()
+/// Pure data-driven summary for a `Node::Canvas` vector drawing, extracting
+/// all `Shape::Label` texts and counting geometric primitives.
+pub(crate) fn drawing_summary(shapes: &[Shape]) -> String {
+    const MAX_LABELS: usize = 5;
+    if shapes.is_empty() {
+        return tr("Empty vector drawing").to_owned();
+    }
+    let mut labels: Vec<&str> = Vec::new();
+    let mut geometric = 0usize;
+    for shape in shapes {
+        match shape {
+            Shape::Label { text, .. } => {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    labels.push(trimmed);
+                }
+            }
+            Shape::Rect { .. }
+            | Shape::Circle { .. }
+            | Shape::Line { .. }
+            | Shape::Polyline { .. } => {
+                geometric += 1;
+            }
+        }
+    }
+    let mut parts = Vec::new();
+    if geometric > 0 {
+        parts.push(tr_fmt(
+            "Vector drawing with {count} shapes",
+            &[("count", &geometric)],
+        ));
+    } else {
+        parts.push(tr("Vector drawing").to_owned());
+    }
+    if !labels.is_empty() {
+        let mut shown: Vec<String> = labels
+            .iter()
+            .take(MAX_LABELS)
+            .map(|s| (*s).to_owned())
+            .collect();
+        if labels.len() > MAX_LABELS {
+            shown.push(tr_fmt(
+                "+{count} more",
+                &[("count", &(labels.len() - MAX_LABELS))],
+            ));
+        }
+        let joined = shown.join(", ");
+        parts.push(tr_fmt("Labels: {labels}", &[("labels", &joined)]));
+    }
+    parts.join(". ")
+}
+
+fn drawing(width: f32, height: f32, shapes: Vec<Shape>, id: SharedString) -> AnyElement {
+    let summary = drawing_summary(&shapes);
+    a11y::accessible_canvas(id, summary, None)
         .w_full()
         .aspect_ratio(width / height)
         .max_h(px(height))

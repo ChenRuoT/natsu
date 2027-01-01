@@ -5,7 +5,14 @@ edition = "2024"
 license.workspace = true
 publish = false
 
+[features]
+bench-harness = ["gpui/test-support"]
+
 [dependencies]
+ratex-parser = { version = "=0.1.16", default-features = false }
+ratex-layout = { version = "=0.1.16", default-features = false }
+ratex-types = "=0.1.16"
+ratex-svg = { version = "=0.1.16", default-features = false, features = ["embed-fonts"] }
 serde.workspace = true
 serde_json.workspace = true
 natsu-core = { path = "../natsu-core" }
@@ -19,6 +26,12 @@ unicode-segmentation = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 async-channel = "2"
 base64 = "0.22"
+# Local, read-only previews. Only stored/deflated OOXML parts are read.
+hayro = "0.10"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+roxmltree = "0.21"
+cfb = "0.17"
+encoding_rs = "0.8"
 # Attachment chips build their thumbnail sprites directly.
 image = { version = "0.25", default-features = false }
 # The terminal dock: PTY, VT parser and grid (as Zed's terminal uses).
@@ -113,6 +126,8 @@ rusqlite = { version = "0.40.2", features = ["bundled", "hooks"], default-featur
 # Keep the Apple renderer's alpha and font-matching fixes, and macOS windows
 # that restart a stalled display link instead of freezing.
 [patch.crates-io]
+# See vendor/keyring/NATSU.md for the optional Secret Service dependency fix.
+keyring = { path = "../../vendor/keyring" }
 gpui-pre = { path = "../../vendor/gpui-pre" }
 gpui-pre-apple = { path = "../../vendor/gpui-pre-apple" }
 gpui-pre-linux = { path = "../../vendor/gpui-pre-linux" }

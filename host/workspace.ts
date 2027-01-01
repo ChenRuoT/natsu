@@ -835,13 +835,20 @@ export async function hostGitDiffStats(root: string): Promise<{
 }
 
 export async function hostGitWorkingTreeFiles(root: string): Promise<{
+  repository: boolean;
   branch: string | null;
   files: GitChangedFile[];
   additions: number;
   deletions: number;
 }> {
   if (!(await isInsideWorkTree(root))) {
-    return { branch: null, files: [], additions: 0, deletions: 0 };
+    return {
+      repository: false,
+      branch: null,
+      files: [],
+      additions: 0,
+      deletions: 0,
+    };
   }
   const [branch, statusText, numstat] = await Promise.all([
     hostGitBranch(root),
@@ -865,7 +872,7 @@ export async function hostGitWorkingTreeFiles(root: string): Promise<{
     untrackedEntries,
     untrackedCounts,
   );
-  return { branch, files, additions, deletions };
+  return { repository: true, branch, files, additions, deletions };
 }
 
 async function hostGitUpstream(root: string): Promise<string | null> {
@@ -1195,7 +1202,7 @@ export async function hostFileDiffVersions(
 export async function hostFileDiff(
   root: string,
   input: unknown,
-  staged: boolean,
+  staged?: boolean,
   /** Its entry from an index just read, to spare reading it again per file. */
   known?: GitChangedFile,
 ): Promise<GitFileDiff> {
@@ -1206,9 +1213,10 @@ export async function hostFileDiff(
       ? known
       : await hostGitFileStatus(root, relativePath);
   if (!file) throw new Error("File has no uncommitted changes");
+  const useStaged = staged ?? !file.unstaged;
   const [original, current] = await Promise.all([
-    gitBlob(root, `${staged ? "HEAD" : ""}:${relativePath}`),
-    staged
+    gitBlob(root, `${useStaged ? "HEAD" : ""}:${relativePath}`),
+    useStaged
       ? gitBlob(root, `:${relativePath}`)
       : readHostFile(root, relativePath).then(
           (text) => ({ text, binary: false, tooLarge: false }),

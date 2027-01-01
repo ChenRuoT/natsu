@@ -44,6 +44,7 @@ mod quick_open;
 mod rails;
 mod remote_projects;
 mod remote_sessions;
+mod reply_reads;
 mod search;
 mod session_filters;
 mod session_folders;
@@ -118,6 +119,7 @@ actions!(
         OpenProject,
         CloseTab,
         CloseAllTabs,
+        ReopenClosedTab,
         ArchiveSession,
         VisitBack,
         VisitForward,
@@ -130,6 +132,9 @@ actions!(
         SearchFiles,
         FocusNext,
         FocusPrevious,
+        FocusNextRegion,
+        FocusPreviousRegion,
+        FocusMainContent,
         CloseOtherTabs,
         PreviousSession,
         NextSession,
@@ -168,6 +173,17 @@ actions!(
         About
     ]
 );
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorkspaceRegion {
+    ProjectRail,
+    Sidebar,
+    Main,
+    EditorToolbar,
+    TitleBar,
+    RightPanel,
+    TerminalDock,
+}
 
 #[derive(Clone, Copy)]
 enum ChromeKind {
@@ -584,6 +600,9 @@ pub(crate) struct Shell {
     orchestration_workers: HashMap<i64, i64>,
     /// Sessions an /operator thread started, by the session that started them.
     started_by: HashMap<i64, i64>,
+    /// Fork lineage metadata for forked child sessions.
+    forking: std::collections::HashSet<i64>,
+    fork_origins: HashMap<i64, natsu_core::agent::ForkOrigin>,
     /// The sidebar rails under orchestrators and /operator threads.
     rails: rails::Rails,
     usage_footer: Entity<UsageFooter>,
@@ -655,6 +674,7 @@ pub(crate) struct Shell {
     quick: crate::quick_composer::Controller,
     /// Chats whose turn ended out of view, and how.
     unseen_finished: HashMap<i64, Outcome>,
+    unread_replies: HashMap<i64, String>,
     archiving: HashSet<i64>,
     archive: archive::State,
     archive_shortcut_held: bool,
@@ -703,7 +723,10 @@ pub(crate) struct Shell {
     order: Vec<i64>,
     pub(crate) workspace: Workspace,
     focus: FocusHandle,
+    titlebar_focus: FocusHandle,
+    project_rail_focus: FocusHandle,
     sidebar_focus: FocusHandle,
+    main_focus: FocusHandle,
     query: String,
     sidebar_hover: Option<&'static str>,
     tab_hover: Option<i64>,
@@ -725,7 +748,7 @@ pub(crate) struct Shell {
     session_archive_focus: HashMap<i64, (FocusHandle, [Subscription; 2])>,
     rail_agent_focus: HashMap<(i64, usize), (FocusHandle, [Subscription; 2])>,
     group_header_focus: HashMap<String, (FocusHandle, [Subscription; 2])>,
-    project_rail_focus: HashMap<String, (FocusHandle, [Subscription; 2])>,
+    project_rail_item_focus: HashMap<String, (FocusHandle, [Subscription; 2])>,
     sidebar_last_scroll: Option<std::time::Instant>,
     window_observed: bool,
     shortcuts: Option<shortcuts::Shortcuts>,
@@ -746,6 +769,8 @@ pub(crate) struct Shell {
     project_anchor: AnchorSlot,
     sidebar_options_anchor: AnchorSlot,
     history: VisitHistory,
+    /// Bounded LIFO stack of recently closed title tabs for Cmd/Ctrl+Shift+T.
+    closed_tabs: Vec<title_tabs::ClosedTab>,
     /// User navigation invalidates pending requests that would otherwise
     /// focus a new session in a tab or project the user has already left.
     navigation_revision: u64,
@@ -1028,8 +1053,12 @@ impl Shell {
                 m.update(cx, |m, cx| m.stop_session(*id, cx));
             }
         });
+        let details_deferred = sidebar_metadata.details_deferred;
         let worktree_focus = workspace.worktree_focus.clone();
         let session_worktrees = sidebar_metadata.worktrees;
+        let unread_replies = locked(&store)
+            .and_then(|s| s.unread_replies())
+            .unwrap_or_default();
         let notification_state = notifications::State::new(&workspace, store.clone(), cx);
         let classic_session_search = classic_sidebar::session_search(cx);
         let classic_search_subscription =
@@ -1075,6 +1104,10 @@ impl Shell {
             orchestration_summaries: sidebar_metadata.orchestrations,
             orchestration_workers: sidebar_metadata.orchestration_workers,
             started_by: sidebar_metadata.started_by,
+            forking: Default::default(),
+            fork_origins: locked(&store)
+                .and_then(|s| s.fork_origins())
+                .unwrap_or_default(),
             rails: Default::default(),
             usage_footer,
             keep_awake,
@@ -1130,7 +1163,11 @@ impl Shell {
             notification_state,
             github_star: Default::default(),
             quick: Default::default(),
-            unseen_finished: HashMap::new(),
+            unseen_finished: unread_replies
+                .keys()
+                .map(|&id| (id, Outcome::Done))
+                .collect(),
+            unread_replies,
             archiving: HashSet::new(),
             archive: archive::State::default(),
             archive_shortcut_held: false,
@@ -1175,7 +1212,10 @@ impl Shell {
             order: Vec::new(),
             workspace,
             focus: cx.focus_handle(),
+            titlebar_focus: cx.focus_handle(),
+            project_rail_focus: cx.focus_handle(),
             sidebar_focus: cx.focus_handle(),
+            main_focus: cx.focus_handle(),
             query: String::new(),
             sidebar_hover: None,
             tab_hover: None,
@@ -1193,7 +1233,7 @@ impl Shell {
             session_archive_focus: HashMap::new(),
             rail_agent_focus: HashMap::new(),
             group_header_focus: HashMap::new(),
-            project_rail_focus: HashMap::new(),
+            project_rail_item_focus: HashMap::new(),
             sidebar_last_scroll: None,
             window_observed: false,
             shortcuts: None,
@@ -1210,6 +1250,7 @@ impl Shell {
             project_anchor: AnchorSlot::default(),
             sidebar_options_anchor: AnchorSlot::default(),
             history: VisitHistory::default(),
+            closed_tabs: Vec::new(),
             navigation_revision: 0,
             pending_project_blanks: HashSet::new(),
             new_tab_task: None,
@@ -1327,6 +1368,14 @@ impl Shell {
         ));
         this.observations.push(cx.subscribe(
             &monos,
+            |this, monos, request: &crate::monos::AnnotateImage, cx| {
+                if let Some(chat) = monos.read(cx).open_chat(&request.mono) {
+                    this.annotate_file(request.file.clone(), chat, cx);
+                }
+            },
+        ));
+        this.observations.push(cx.subscribe(
+            &monos,
             |_, _, request: &crate::monos::ShowDetails, cx| {
                 let id = request.0.clone();
                 cx.spawn(async move |this, cx| {
@@ -1396,6 +1445,9 @@ impl Shell {
         this.poll_reminders(cx);
         this.initialize_automations(cx);
         this.poll_usage_resumes(cx);
+        if details_deferred {
+            this.load_session_details(cx);
+        }
         if this.workspace.active.is_none() {
             cx.spawn(async move |this, cx| {
                 let _ = this.update_in(cx, |this, window, cx| {
@@ -1406,6 +1458,26 @@ impl Shell {
             .detach();
         }
         this
+    }
+    /// Load the saved model and branch labels of sessions without a live view.
+    fn load_session_details(&mut self, cx: &mut Context<Self>) {
+        let store = self.store.clone();
+        let work = cx
+            .background_executor()
+            .spawn(async move { locked(&store)?.mobile_session_metadata() });
+        cx.spawn(async move |this, cx| {
+            let Ok(details) = work.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                for (id, details) in details {
+                    this.session_details.entry(id).or_insert(details);
+                }
+                this.notify_sidebar(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
     fn update_chat_visibility(&mut self, cx: &mut Context<Self>) {
         if let Some(inbox) = &self.inbox {
@@ -1486,9 +1558,7 @@ impl Shell {
             view.draft_hint = self.draft_sessions.contains(&id);
             view.set_app_environment(self.session_environment(id));
             view.set_project_appearance(appearance, cx);
-            view.transcript.update(cx, |transcript, cx| {
-                transcript.apply_preferences(&self.workspace.preferences, cx)
-            });
+            view.apply_preferences(&self.workspace.preferences, cx);
         });
         self.observations.push(cx.subscribe(
             &view,
@@ -1535,6 +1605,12 @@ impl Shell {
             }));
         self.observations.push(cx.subscribe(
             &view,
+            |this, _, request: &crate::response_actions::ForkRequest, cx| {
+                this.fork_session(request.clone(), cx)
+            },
+        ));
+        self.observations.push(cx.subscribe(
+            &view,
             |this, _, _: &crate::conversation::OpenWorktreeSettings, cx| {
                 this.pending_worktree_settings = true;
                 cx.notify();
@@ -1562,7 +1638,11 @@ impl Shell {
         self.observe_orchestration(&view, id, cx);
         self.observe_swarm(&view, id, cx);
         self.observe_session_folders(&view, id, cx);
+        self.observe_reply_reads(id, &view, cx);
         self.sessions.insert(id, view);
+        if self.unread_replies.contains_key(&id) {
+            self.refresh_session_mark(id, cx);
+        }
         if !self.order.contains(&id) {
             self.order.push(id);
         }
@@ -1608,7 +1688,13 @@ impl Shell {
         {
             self.unseen_finished.insert(id, outcome);
         }
-        if focused || session.summary.archived {
+        if !busy
+            && !session.busy
+            && !session.summary.archived
+            && self.unread_replies.contains_key(&id)
+        {
+            self.unseen_finished.entry(id).or_insert(Outcome::Done);
+        } else if focused || session.summary.archived {
             self.unseen_finished.remove(&id);
         }
         let state = if busy {
@@ -1757,6 +1843,168 @@ impl Shell {
                 Err(error) => {
                     this.error = Some(error);
                     cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+    fn fork_session_from_sidebar(&mut self, id: i64, _window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(view) = self.sessions.get(&id).cloned() {
+            let blocker = view.read(cx).fork_blocker(cx);
+            if let Some(reason) = blocker {
+                self.error = Some(reason);
+                cx.notify();
+                return;
+            }
+        } else if let Some(summary) = self.session_summaries.get(&id) {
+            if summary.cwd.starts_with("remote://") {
+                self.error = Some(tr("Forking remote sessions is not supported yet.").into());
+                cx.notify();
+                return;
+            }
+            if !summary.has_messages {
+                self.error = Some(tr("Send a message before forking this conversation.").into());
+                cx.notify();
+                return;
+            }
+        } else {
+            return;
+        }
+        let disable_claude_hooks = cx
+            .try_global::<crate::settings::Preferences>()
+            .is_some_and(|preferences| !preferences.claude_hooks);
+        let environment = self
+            .sessions
+            .get(&id)
+            .map(|view| view.read(cx).app_environment().clone())
+            .unwrap_or_default();
+        self.fork_session(
+            crate::response_actions::ForkRequest {
+                parent_id: id,
+                tail_excluded: 0,
+                initial_prompt: None,
+                environment,
+                disable_claude_hooks,
+            },
+            cx,
+        );
+    }
+    fn fork_session(
+        &mut self,
+        request: crate::response_actions::ForkRequest,
+        cx: &mut Context<Self>,
+    ) {
+        use natsu_core::{
+            agent::ForkMode,
+            provider::{self, ForkTarget},
+            store::ForkSessionSpec,
+        };
+        let parent_id = request.parent_id;
+        if !self.forking.insert(parent_id) {
+            return;
+        }
+        let navigation_revision = self.navigation_revision;
+        let store = self.store.clone();
+        let work = cx.background_executor().spawn(async move {
+            let _reservation = crate::runtime::ForkLock::acquire(&store, parent_id)?;
+            let context = locked(&store)?
+                .prepare_fork_context_from_tail(request.parent_id, request.tail_excluded)?;
+            let kind = Kind::parse(&context.parent.provider).ok_or("Unknown provider")?;
+            let execution_cwd = context
+                .settings
+                .worktree_cwd
+                .as_deref()
+                .filter(|_| !context.settings.worktree_removed)
+                .unwrap_or(&context.parent.cwd)
+                .to_owned();
+            if !provider::supports_native_fork(kind) {
+                return Err("Native session fork unavailable for this provider".to_string());
+            }
+            let binary = provider::resolve(kind).ok_or("Provider CLI not found")?;
+            let mut settings = context.settings.clone();
+            if settings.account.root.is_none()
+                && settings.account.id != natsu_core::accounts::DEFAULT
+            {
+                settings.account.root =
+                    locked(&store)?.data_dir().map(std::path::Path::to_path_buf);
+            }
+            settings.environment.extend(request.environment.clone());
+            settings.disable_claude_hooks = request.disable_claude_hooks;
+            let provider_request = provider::Request {
+                kind,
+                binary,
+                cwd: std::path::PathBuf::from(&execution_cwd),
+                prompt: String::new(),
+                provider_id: context.parent.provider_id.clone(),
+                model: context.settings.model.clone(),
+                settings,
+            };
+            let target = ForkTarget {
+                selected: context.selected.as_deref(),
+                prompts: &context.prompts,
+                index: context.user_position.index,
+            };
+            let id = provider::fork_session(provider_request, target)?;
+            let mode = if provider::pending_fork(&id) {
+                ForkMode::Pending
+            } else {
+                ForkMode::Native
+            };
+            let mut db = locked(&store)?;
+            let now = db.prepare_fork_context_from_tail(parent_id, request.tail_excluded)?;
+            if now.parent.provider != context.parent.provider
+                || now.parent.cwd != context.parent.cwd
+                || now.settings.account.id != context.settings.account.id
+                || now.settings.worktree_cwd != context.settings.worktree_cwd
+                || now.parent.provider_id != context.parent.provider_id
+                || now.settings.revision != context.settings.revision
+                || now.rows_through != context.rows_through
+                || now.prompts != context.prompts
+                || now.selected != context.selected
+            {
+                return Err("Parent changed during fork".into());
+            }
+            let forked = db.fork_session(&ForkSessionSpec {
+                parent_id: request.parent_id,
+                row_end: Some(context.row_end),
+                title: None,
+                provider_id: Some(id),
+                mode,
+            })?;
+            Ok::<_, String>((forked, request.initial_prompt))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.forking.remove(&parent_id);
+                match result {
+                    Ok((forked, initial_prompt)) => {
+                        let id = forked.summary.id;
+                        let notice = match forked.origin.mode {
+                            ForkMode::Native => tr(
+                                "Native fork created. Both chats share the working directory.",
+                            ),
+                            ForkMode::Pending => tr(
+                                "Claude will create the fork on first send. Both chats share the working directory.",
+                            ),
+                        }.to_owned();
+                        this.started_by.insert(id, parent_id);
+                        this.fork_origins.insert(id, forked.origin.clone());
+                        this.add(forked.summary, cx);
+                        this.sessions[&id].update(cx, |view, cx| {
+                            view.install_fork(forked.settings, forked.rows, notice, initial_prompt, cx)
+                        });
+                        this.order.retain(|s| *s != id);
+                        this.order.insert(0, id);
+                        this.invalidate_chrome(cx);
+                        if this.navigation_revision == navigation_revision {
+                            this.activate_session(id, window, cx);
+                        }
+                    }
+                    Err(error) => {
+                        this.error = Some(error);
+                        cx.notify();
+                    }
                 }
             });
         })
@@ -2187,6 +2435,12 @@ impl Shell {
                         let owner = this.workspace.session_for_pane(id);
                         this.add_to_chat(owner, text, cx);
                     }
+                    ReviewEvent::Annotate(file) => {
+                        let owner = this.workspace.session_for_pane(id);
+                        if let Some(chat) = this.ensure_session(owner, cx) {
+                            this.annotate_file(file.clone(), chat, cx);
+                        }
+                    }
                     ReviewEvent::Empty => this.close_review(id, cx),
                     ReviewEvent::DragPane(position) => {
                         this.tab_drag = None;
@@ -2474,6 +2728,58 @@ impl Shell {
             input.set_text(format!("{draft}{separator}{}\n\n", text.trim()), cx);
         });
         self.chat_hidden_off(id, cx);
+        self.pending_composer_focus = Some(id);
+        cx.notify();
+    }
+    fn annotate_file(
+        &mut self,
+        file: crate::image_lightbox::ImageFile,
+        chat: Entity<Conversation>,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::image_lightbox::{Open, Origin, Source};
+        let open = Open {
+            alt: file.name.clone(),
+            source: Source::Shown(file),
+            origin: Origin::File,
+            target: Some(chat),
+        };
+        cx.spawn(async move |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
+                open_lightbox(
+                    this,
+                    &open,
+                    |s| &mut s.image_lightbox,
+                    Self::show_annotated,
+                    window,
+                    cx,
+                );
+            });
+        })
+        .detach();
+    }
+    /// Brings up the chat an image file was annotated for: the file's tab may
+    /// cover it.
+    fn show_annotated(
+        &mut self,
+        chat: &Entity<Conversation>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(id) = self
+            .sessions
+            .iter()
+            .find_map(|(id, view)| (view == chat).then_some(*id))
+        else {
+            if let Some(monos) = &self.monos {
+                monos.update(cx, |monos, cx| monos.show_chat(chat, cx));
+            }
+            return;
+        };
+        self.chat_hidden_off(id, cx);
+        if self.workspace.active != Some(id) {
+            self.open(id, window, cx);
+        }
         self.pending_composer_focus = Some(id);
         cx.notify();
     }
@@ -4575,6 +4881,10 @@ impl Shell {
             return;
         }
         self.navigation_revision += 1;
+        // An explicit open consumes the closed entry. The automatic blank
+        // selected after Close All must keep its place in the restore order.
+        self.closed_tabs
+            .retain(|entry| entry.tab != TitleTab::Session(id) && entry.focus != Some(id));
         self.replace_blank_pane(id, cx);
         self.activate_session(id, window, cx);
     }
@@ -4732,6 +5042,179 @@ impl Shell {
             review.update(cx, |r, cx| r.focus_active(window, cx));
         } else {
             self.focus_active(window, cx);
+        }
+    }
+    fn active_file_editor(&self, cx: &App) -> Option<Entity<crate::file_editor::FileEditor>> {
+        let id = self.workspace.active?;
+        self.reviews.get(&id)?.read(cx).active_editor()
+    }
+    fn active_is_terminal_pane(&self) -> bool {
+        self.workspace
+            .active
+            .is_some_and(|id| self.workspace.terminal_panes.contains_key(&id))
+    }
+    fn visible_regions(&self, cx: &App) -> Vec<WorkspaceRegion> {
+        let mut regions = Vec::with_capacity(5);
+        if self.workspace.classic_layout {
+            regions.push(WorkspaceRegion::ProjectRail);
+        }
+        let sidebar_visible = if self.workspace.classic_layout {
+            self.session_sidebar_available(cx) && self.workspace.sidebar_visible
+        } else if self.settings.is_some() {
+            self.settings_nav_visible
+        } else {
+            self.workspace.sidebar_visible
+        };
+        if sidebar_visible {
+            regions.push(WorkspaceRegion::Sidebar);
+        }
+        regions.push(WorkspaceRegion::Main);
+        if self.workspace.right_panel_open
+            && self.right_panel_shown(cx)
+            && (self.mono_active(cx) || self.right_panel.is_some())
+        {
+            regions.push(WorkspaceRegion::RightPanel);
+        }
+        if !self.terminal_in_panel(cx)
+            && !self.terminal_footer_hidden(cx)
+            && self
+                .workspace
+                .docks
+                .get(&self.workspace.project)
+                .is_some_and(|dock| dock.open)
+        {
+            regions.push(WorkspaceRegion::TerminalDock);
+        }
+        // When only Main is visible, add a secondary focus target for surfaces
+        // that capture Tab (FileEditor / Terminal pane) so F6 / Shift+F6 can
+        // reliably escape them without looping back into the input.
+        if regions.len() == 1 {
+            if let Some(editor) = self.active_file_editor(cx) {
+                if editor.read(cx).has_focusable_header_controls() {
+                    regions.push(WorkspaceRegion::EditorToolbar);
+                } else {
+                    regions.push(WorkspaceRegion::TitleBar);
+                }
+            } else if self.active_is_terminal_pane() {
+                regions.push(WorkspaceRegion::TitleBar);
+            }
+        }
+        regions
+    }
+    fn current_region(&self, window: &Window, cx: &App) -> Option<WorkspaceRegion> {
+        if self.workspace.classic_layout && self.project_rail_focus.contains_focused(window, cx) {
+            return Some(WorkspaceRegion::ProjectRail);
+        }
+        if self.sidebar_focus.contains_focused(window, cx) {
+            return Some(WorkspaceRegion::Sidebar);
+        }
+        let right_panel_focused = if self.mono_active(cx) {
+            self.monos.as_ref().is_some_and(|m| {
+                m.read(cx)
+                    .details
+                    .focus_handle(cx)
+                    .contains_focused(window, cx)
+            })
+        } else {
+            self.right_panel.as_ref().is_some_and(|panel| {
+                panel.focus_handle(cx).contains_focused(window, cx)
+                    || (self.terminal_in_panel(cx)
+                        && panel.read(cx).tab() == crate::right_panel::RightTab::Terminal
+                        && self.dock_focused(window, cx).is_some())
+            })
+        };
+        if self.workspace.right_panel_open && self.right_panel_shown(cx) && right_panel_focused {
+            return Some(WorkspaceRegion::RightPanel);
+        }
+        if !self.terminal_in_panel(cx) && self.dock_focused(window, cx).is_some() {
+            return Some(WorkspaceRegion::TerminalDock);
+        }
+        if self
+            .active_file_editor(cx)
+            .is_some_and(|editor| editor.read(cx).header_controls_focused(window, cx))
+        {
+            return Some(WorkspaceRegion::EditorToolbar);
+        }
+        if self.titlebar_focus.contains_focused(window, cx) {
+            return Some(WorkspaceRegion::TitleBar);
+        }
+        if self.main_focus.contains_focused(window, cx) {
+            return Some(WorkspaceRegion::Main);
+        }
+        None
+    }
+    fn focus_region(
+        &mut self,
+        region: WorkspaceRegion,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match region {
+            WorkspaceRegion::ProjectRail => window.focus(&self.project_rail_focus, cx),
+            WorkspaceRegion::Sidebar => window.focus(&self.sidebar_focus, cx),
+            WorkspaceRegion::Main => self.focus_main_content(window, cx),
+            WorkspaceRegion::EditorToolbar => {
+                if !self.active_file_editor(cx).is_some_and(|editor| {
+                    editor.update(cx, |editor, cx| editor.focus_header_controls(window, cx))
+                }) {
+                    window.focus(&self.titlebar_focus, cx);
+                }
+            }
+            WorkspaceRegion::TitleBar => window.focus(&self.titlebar_focus, cx),
+            WorkspaceRegion::RightPanel => {
+                if self.mono_active(cx) {
+                    if let Some(monos) = &self.monos {
+                        let focus = monos.read(cx).details.focus_handle(cx);
+                        window.focus(&focus, cx);
+                    }
+                } else if let Some(panel) = self.right_panel.clone() {
+                    if self.terminal_in_panel(cx)
+                        && panel.read(cx).tab() == crate::right_panel::RightTab::Terminal
+                    {
+                        let project = self.workspace.project.clone();
+                        self.ensure_terminals(&project, cx);
+                        self.focus_terminal(window, cx);
+                    } else {
+                        panel.update(cx, |p, cx| p.focus_pane(window, cx));
+                    }
+                }
+            }
+            WorkspaceRegion::TerminalDock => {
+                let project = self.workspace.project.clone();
+                self.ensure_terminals(&project, cx);
+                self.focus_terminal(window, cx);
+            }
+        }
+    }
+    fn cycle_region(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
+        // Workspace bindings also match ancestors of a focused Terminal.
+        // Let GPUI finish key dispatch to Terminal::key_down for PTY input.
+        if window
+            .context_stack()
+            .iter()
+            .any(|c| c.contains("Terminal"))
+        {
+            cx.propagate();
+            return;
+        }
+        let regions = self.visible_regions(cx);
+        if regions.is_empty() {
+            return;
+        }
+        let current = self
+            .current_region(window, cx)
+            .and_then(|region| regions.iter().position(|r| *r == region));
+        let next = match current {
+            Some(index) => (index as isize + step).rem_euclid(regions.len() as isize) as usize,
+            None if step < 0 => regions.len() - 1,
+            None => 0,
+        };
+        self.focus_region(regions[next], window, cx);
+    }
+    fn focus_main_content(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus_workspace(window, cx);
+        if self.focus.is_focused(window) {
+            window.focus(&self.main_focus, cx);
         }
     }
     fn toggle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -5378,6 +5861,7 @@ impl Shell {
             let search = !self.workspace.classic_layout && !self.settings_nav_visible;
             let header = settings.update(cx, |v, cx| v.header(!classic, search, cx));
             return div()
+                .track_focus(&self.titlebar_focus)
                 .h(px(TITLE_BAR_HEIGHT))
                 .flex_shrink_0()
                 .flex()
@@ -5398,6 +5882,7 @@ impl Shell {
         let tabs_width = px(self.tabs_width(window, cx));
         let classic = self.workspace.boxy_layout();
         div()
+            .track_focus(&self.titlebar_focus)
             .h(px(TITLE_BAR_HEIGHT))
             .flex_shrink_0()
             .flex()
@@ -6780,7 +7265,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> FocusHandle {
-        if let Some((handle, _)) = self.project_rail_focus.get(&key) {
+        if let Some((handle, _)) = self.project_rail_item_focus.get(&key) {
             return handle.clone();
         }
         let handle = cx.focus_handle();
@@ -6790,7 +7275,7 @@ impl Shell {
         let on_blur = cx.on_blur(&handle, window, |this, _, cx| {
             this.projects_frame.update(cx, |_, cx| cx.notify());
         });
-        self.project_rail_focus
+        self.project_rail_item_focus
             .insert(key, (handle.clone(), [on_focus, on_blur]));
         handle
     }
@@ -7533,7 +8018,7 @@ impl Shell {
             let search = settings.update(cx, |v, cx| v.search_field(true, cx));
             let select = cx.weak_entity();
             let back = select.clone();
-            return crate::settings::nav(
+            let nav = crate::settings::nav(
                 section,
                 search,
                 move |section, _, cx| {
@@ -7543,6 +8028,16 @@ impl Shell {
                     let _ = back.update(cx, |this, cx| this.close_settings(window, cx));
                 },
             );
+            return if self.workspace.classic_layout {
+                nav
+            } else {
+                div()
+                    .id("settings-sidebar")
+                    .track_focus(&self.sidebar_focus)
+                    .size_full()
+                    .child(nav)
+                    .into_any_element()
+            };
         }
         if self.workspace.classic_layout {
             return self.classic_sidebar(cx);
@@ -7552,6 +8047,8 @@ impl Shell {
         div()
             .id("natsu-sidebar")
             .debug_selector(|| "sidebar-content".into())
+            .role(Role::Navigation)
+            .aria_label(tr("Sessions"))
             .track_focus(&self.sidebar_focus)
             .key_context("SessionSidebar")
             .on_action(
@@ -9347,7 +9844,45 @@ fn enter_from(leaf: &LayoutLeaf) -> (Edge, Rect) {
         )
     }
 }
-type OpenLightbox = (Entity<crate::image_lightbox::ImageLightbox>, Subscription);
+type OpenLightbox = (
+    Entity<crate::image_lightbox::ImageLightbox>,
+    [Subscription; 2],
+);
+
+/// `show` brings up the chat an image file was annotated for.
+fn open_lightbox<T: 'static>(
+    this: &mut T,
+    open: &crate::image_lightbox::Open,
+    slot: fn(&mut T) -> &mut Option<OpenLightbox>,
+    show: fn(&mut T, &Entity<Conversation>, &mut Window, &mut Context<T>),
+    window: &mut Window,
+    cx: &mut Context<T>,
+) {
+    use crate::image_lightbox::{Annotated, Closed, ImageLightbox, Origin};
+    let view = cx.new(|cx| ImageLightbox::new(open.clone(), window, cx));
+    let closed = cx.subscribe(&view, move |this, _, _: &Closed, cx| {
+        *slot(this) = None;
+        cx.notify();
+    });
+    let annotated = cx.subscribe_in(
+        &view,
+        window,
+        move |this, _, event: &Annotated, window, cx| {
+            let replaced = match &event.origin {
+                Origin::Composer(path) => Some(path.clone()),
+                Origin::Message | Origin::File => None,
+            };
+            event.target.update(cx, |chat, cx| {
+                chat.apply_annotated_image(event.path.clone(), replaced, event.notes.clone(), cx);
+            });
+            if event.origin == Origin::File {
+                show(this, &event.target, window, cx);
+            }
+        },
+    );
+    *slot(this) = Some((view, [closed, annotated]));
+    cx.notify();
+}
 
 // The overlay and its focus restoration belong to the window that opened it.
 fn with_lightbox<T: 'static>(
@@ -9355,18 +9890,80 @@ fn with_lightbox<T: 'static>(
     owner: &mut T,
     cx: &Context<T>,
     slot: fn(&mut T) -> &mut Option<OpenLightbox>,
+    show: fn(&mut T, &Entity<Conversation>, &mut Window, &mut Context<T>),
 ) -> gpui::Stateful<gpui::Div> {
-    use crate::image_lightbox::{Closed, ImageLightbox, Open, overlay};
-    root.on_action(cx.listener(move |this, open: &Open, window, cx| {
-        let view = cx.new(|cx| ImageLightbox::new(open.clone(), window, cx));
-        let closed = cx.subscribe(&view, move |this, _, _: &Closed, cx| {
-            *slot(this) = None;
-            cx.notify();
-        });
-        *slot(this) = Some((view, closed));
-        cx.notify();
-    }))
-    .children(slot(owner).as_ref().map(|(view, _)| overlay(view)))
+    root.on_action(cx.listener(
+        move |this, open: &crate::image_lightbox::Open, window, cx| {
+            open_lightbox(this, open, slot, show, window, cx)
+        },
+    ))
+    .children(
+        slot(owner)
+            .as_ref()
+            .map(|(view, _)| crate::image_lightbox::overlay(view)),
+    )
+}
+
+impl Shell {
+    pub(crate) fn current_window_title(&self, cx: &App) -> String {
+        use crate::window_title::Mode;
+        let mode = Mode::current(cx);
+        if let Some(onboarding) = &self.onboarding {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Setup")]);
+            }
+            let step = onboarding.view.read(cx).step.label();
+            return crate::window_title::format_title(&[step, tr("Setup")]);
+        }
+        if let Some(settings) = &self.settings {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Settings")]);
+            }
+            let section = settings.read(cx).section.label();
+            return crate::window_title::format_title(&[section, tr("Settings")]);
+        }
+        if self.app_search.is_some() {
+            return crate::window_title::format_title(&[tr("Search")]);
+        }
+        if let Some(view) = self.active_app_view {
+            return crate::window_title::format_title(&[view.label()]);
+        }
+        if self.mono_active(cx) {
+            if mode != Mode::Full {
+                return crate::window_title::format_title(&[tr("Monos")]);
+            }
+            let mono_name = self.monos.as_ref().and_then(|monos| {
+                let monos = monos.read(cx);
+                let id = monos.active.as_deref()?;
+                monos.roster.get(id).map(|m| m.name.clone())
+            });
+            return crate::window_title::format_title(&[
+                mono_name.as_deref().unwrap_or(""),
+                tr("Monos"),
+            ]);
+        }
+        let active_session = self
+            .workspace
+            .active
+            .map(|pane| self.workspace.session_for_pane(pane));
+        if let Some(id) = active_session {
+            if let Some(chat) = self.sessions.get(&id) {
+                let chat = chat.read(cx);
+                return mode.session(&chat.summary.cwd, || chat.display_title());
+            }
+            if let Some(summary) = self.session_summaries.get(&id) {
+                return mode.session(&summary.cwd, || {
+                    natsu_core::session_title::display_title(&summary.title, &summary.provider)
+                        .to_string()
+                });
+            }
+            return mode.session("", String::new);
+        }
+        if mode != Mode::Type && !self.workspace.project.is_empty() {
+            return mode.session(&self.workspace.project, String::new);
+        }
+        crate::window_title::format_title(&[])
+    }
 }
 
 impl Render for Shell {
@@ -9475,6 +10072,8 @@ impl Render for Shell {
             window.set_background_appearance(crate::theme::window_backdrop(glass));
         }
         self.sync_settings(cx);
+        let window_title = self.current_window_title(cx);
+        crate::window_title::sync_window_title(window, &window_title);
         if let Some(setup) = self.onboarding_root(window, cx) {
             return setup;
         }
@@ -9610,8 +10209,6 @@ impl Render for Shell {
         div()
             .id("natsu-workspace")
             .relative()
-            .role(Role::Application)
-            .aria_label("Natsu")
             .key_context("Workspace")
             .track_focus(&self.focus)
             .capture_key_down(|event, window, cx| {
@@ -9744,7 +10341,15 @@ impl Render for Shell {
                     .clone()
                     .and_then(|view| view.update(cx, |view, cx| view.mobile_overlay(window, cx))),
             )
-            .map(|root| with_lightbox(root, self, cx, |s| &mut s.image_lightbox))
+            .map(|root| {
+                with_lightbox(
+                    root,
+                    self,
+                    cx,
+                    |s| &mut s.image_lightbox,
+                    Self::show_annotated,
+                )
+            })
             .map(|root| {
                 #[cfg(target_os = "linux")]
                 let caption = self.client_decorations;
@@ -10835,7 +11440,10 @@ mod tests {
         visual.simulate_click(reset.center(), gpui::Modifiers::none());
         visual.run_until_parked();
         assert_eq!(theme(visual), None);
-        visual.simulate_keystrokes("escape");
+        // The workspace resolves Escape to DismissMenu before raw key handlers.
+        visual.simulate_keystrokes("tab");
+        visual.run_until_parked();
+        visual.dispatch_action(DismissMenu);
         visual.run_until_parked();
         window
             .update(visual, |shell, _, _| {
@@ -13890,7 +14498,6 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
     #[gpui::test]
     fn title_particle_frames_only_invalidate_the_sidebar(cx: &mut TestAppContext) {
         let (window, _, id) = window(cx);
@@ -13907,6 +14514,29 @@ mod tests {
             .unwrap();
         cx.run_until_parked();
         cx.refresh().unwrap();
+        // Let every animation from opening the window and the first title
+        // finish, so only the second title asks for frames below. Titles
+        // follow the test clock; anything else runs on real time.
+        cx.executor()
+            .advance_clock(std::time::Duration::from_secs(3));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let callbacks = cx
+                .update_window(window.into(), |_, window, cx| {
+                    let callbacks = window.simulate_next_frame(cx);
+                    window.draw(cx).clear(cx);
+                    callbacks
+                })
+                .unwrap();
+            cx.run_until_parked();
+            if callbacks == 0 {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the window still requests frames 20 s after opening"
+            );
+        }
         window
             .update(cx, |shell, _, cx| {
                 shell.sessions[&id].update(cx, |session, cx| {
@@ -13949,11 +14579,19 @@ mod tests {
             .unwrap();
             cx.run_until_parked();
         }
-        assert!(sidebar.read_with(cx, |view, _| view.renders) > before.0);
-        assert_eq!(tabs.read_with(cx, |view, _| view.renders), before.1);
+        assert!(
+            sidebar.read_with(cx, |view, _| view.renders) > before.0,
+            "title frames must redraw the sidebar"
+        );
+        assert_eq!(
+            tabs.read_with(cx, |view, _| view.renders),
+            before.1,
+            "title frames must reuse the tabs"
+        );
         assert_eq!(
             transcript.read_with(cx, |view, _| view.render_passes),
-            before.2
+            before.2,
+            "title frames must reuse the transcript"
         );
     }
 }

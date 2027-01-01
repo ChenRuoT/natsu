@@ -230,3 +230,71 @@ fn idle_editor_skips_unchanged_files_and_notices_external_edits(cx: &mut TestApp
         .unwrap();
     std::fs::remove_file(path).unwrap();
 }
+
+#[gpui::test]
+fn header_controls_are_keyboard_focusable_and_status_footer_reflects_tab_moves_focus(
+    cx: &mut TestAppContext,
+) {
+    let path = std::env::temp_dir().join(format!(
+        "natsu-editor-a11y-header-{}.md",
+        std::process::id()
+    ));
+    std::fs::write(&path, "# Title\n\nBody\n").unwrap();
+    cx.update(|cx| {
+        crate::input::bind(cx);
+        cx.set_global(crate::settings::Preferences::default());
+    });
+    let window = cx.update(|cx| {
+        cx.open_window(Default::default(), |_, cx| {
+            let git = cx
+                .new(|cx| ProjectGit::new(std::env::temp_dir().to_string_lossy().into_owned(), cx));
+            cx.new(|cx| FileEditor::new(path.to_string_lossy().into_owned(), git, cx))
+        })
+        .unwrap()
+    });
+    cx.run_until_parked();
+
+    window
+        .update(cx, |editor, w, cx| {
+            assert!(editor.has_focusable_header_controls());
+            assert!(editor.focus_header_controls(w, cx));
+            assert!(editor.header_controls_focused(w, cx));
+            assert!(!editor.input.focus_handle(cx).is_focused(w));
+
+            // Switch to source mode if markdown opened in preview.
+            if editor.preview {
+                editor.toggle_preview(w, cx);
+            }
+            assert!(editor.focus_header_controls(w, cx));
+            assert!(editor.word_wrap_focus.is_focused(w));
+
+            editor
+                .input
+                .update(cx, |input, cx| input.set_tab_moves_focus(true, cx));
+            assert!(editor.input.read(cx).tab_moves_focus());
+        })
+        .unwrap();
+    cx.run_until_parked();
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), cx);
+    for key in ["enter", "space"] {
+        let before = window
+            .update(&mut visual, |editor, _, cx| {
+                editor.input.read(cx).word_wrap()
+            })
+            .unwrap();
+        let keystroke = gpui::Keystroke::parse(key).unwrap();
+        visual.simulate_event(gpui::KeyDownEvent {
+            keystroke: keystroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        visual.simulate_event(gpui::KeyUpEvent { keystroke });
+        visual.run_until_parked();
+        window
+            .update(&mut visual, |editor, _, cx| {
+                assert_ne!(editor.input.read(cx).word_wrap(), before)
+            })
+            .unwrap();
+    }
+    std::fs::remove_file(path).unwrap();
+}

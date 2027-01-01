@@ -13,6 +13,7 @@ import { useMonoProfile, type MonoProfile } from "@/features/workspace/monoProfi
 import { useWorkspace } from "@/features/workspace/WorkspaceProvider";
 import { useT } from "@/i18n/i18n";
 import { Icon } from "@/ui/Icon";
+import { SectionHeading } from "@/ui/SectionHeading";
 import { radii, themedStyles, useColors } from "@/ui/theme";
 
 /** Documents shown on the profile before "See all". */
@@ -64,7 +65,7 @@ export default function MonoProfileScreen() {
         <ActivityIndicator color={colors.muted} style={styles.loading} />
       )}
 
-      <Text style={styles.heading}>{t("app.monoProfileIndex.projectsHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.monoProfileIndex.projectsHeading")}</SectionHeading>
       <View style={styles.card}>
         {assigned.map((project) => (
           <Fragment key={project.id}>
@@ -109,7 +110,7 @@ function Overview({ profile, name, monoId }: { profile: MonoProfile; name: strin
     router.push({ pathname: "/mono-profile/[monoId]/habit", params: { monoId, habitId } });
   return (
     <>
-      <Text style={styles.heading}>{t("app.monoProfileIndex.todayHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.monoProfileIndex.todayHeading")}</SectionHeading>
       <View style={styles.tiles}>
         <Tile value={String(today.merged)} label={t("app.monoProfileIndex.prsMerged")} />
         <Tile
@@ -125,7 +126,7 @@ function Overview({ profile, name, monoId }: { profile: MonoProfile; name: strin
         <Tile value={`${today.habitsRan}/${today.habitsTotal}`} label={t("app.monoProfileIndex.habitsRun")} />
       </View>
 
-      <Text style={styles.heading}>{t("app.monoProfileIndex.contributionsHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.monoProfileIndex.contributionsHeading")}</SectionHeading>
       <View style={[styles.card, styles.padded]}>
         <View style={styles.contributionsLine}>
           <Text style={styles.total}>{contributions.total.toLocaleString()}</Text>
@@ -139,7 +140,7 @@ function Overview({ profile, name, monoId }: { profile: MonoProfile; name: strin
         <ContributionGraph levels={contributions.levels} />
       </View>
 
-      <Text style={styles.heading}>{t("app.monoProfileIndex.upNextHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.monoProfileIndex.upNextHeading")}</SectionHeading>
       <View style={styles.card}>
         {profile.upNext.length ? (
           profile.upNext.map((habit, index) => (
@@ -168,7 +169,7 @@ function Overview({ profile, name, monoId }: { profile: MonoProfile; name: strin
 
       {profile.habits.length ? (
         <>
-          <Text style={styles.heading}>{t("app.monoProfileIndex.habitsHeading")}</Text>
+          <SectionHeading style={styles.heading}>{t("app.monoProfileIndex.habitsHeading")}</SectionHeading>
           <View style={styles.card}>
             {profile.habits.map((habit, index) => (
               <Fragment key={habit.id}>
@@ -185,7 +186,7 @@ function Overview({ profile, name, monoId }: { profile: MonoProfile; name: strin
         </>
       ) : null}
 
-      <Text style={styles.heading}>{t("app.monoProfileIndex.documentsHeading")}</Text>
+      <SectionHeading style={styles.heading}>{t("app.monoProfileIndex.documentsHeading")}</SectionHeading>
       <View style={styles.card}>
         {/* The newest few; "See all" under them opens the rest. */}
         <MonoDocumentRows monoId={monoId} documents={profile.documents} limit={DOCUMENTS_SHOWN} />

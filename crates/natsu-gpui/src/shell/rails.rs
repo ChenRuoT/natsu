@@ -439,6 +439,18 @@ impl Shell {
         } else {
             model
         };
+        let fork_badge = self.fork_origins.get(&id).map(|_| {
+            if session
+                .summary
+                .provider_id
+                .as_deref()
+                .is_some_and(natsu_core::provider::pending_fork)
+            {
+                tr("Fork · Pending")
+            } else {
+                tr("Fork · Native")
+            }
+        });
         let status = self.classic_session_status(id, &session, cx);
         let title = div()
             .debug_selector(move || format!("session-title-{id}"))
@@ -479,7 +491,21 @@ impl Shell {
                                         .line_height(px(16.5))
                                         .text_color(content(0.5))
                                         .child(model),
-                                ),
+                                )
+                                .when_some(fork_badge, |d, badge| {
+                                    d.child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .px(px(5.))
+                                            .py(px(1.))
+                                            .rounded(px(4.))
+                                            .bg(content(0.08))
+                                            .text_size(px(10.))
+                                            .line_height(px(14.))
+                                            .text_color(content(0.6))
+                                            .child(badge),
+                                    )
+                                }),
                         )
                         .child(status),
                 )

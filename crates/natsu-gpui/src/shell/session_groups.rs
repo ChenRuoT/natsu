@@ -107,6 +107,7 @@ pub(super) struct LinkDialog {
     input: Entity<input::Input>,
     error: Option<SharedString>,
     editing: bool,
+    focus: FocusHandle,
     _events: Vec<Subscription>,
 }
 
@@ -454,6 +455,9 @@ impl Shell {
                         MenuAction::new("copy-natsu-session-id", tr("Natsu session ID")),
                     ])
                     .into(),
+                MenuAction::new("fork", tr("Fork session"))
+                    .disabled(summary.cwd.starts_with("remote://") || !summary.has_messages)
+                    .into(),
                 MenuAction::new(
                     "link-work-item",
                     if summary.work_item.is_some() {
@@ -568,6 +572,7 @@ impl Shell {
                 self.store_write("pin the session", cx, move |s| s.set_pinned(&ids, pinned));
                 self.invalidate_chrome(cx);
             }
+            "fork" => self.fork_session_from_sidebar(id, window, cx),
             "rename" => self.start_rename(RenameTarget::Session(id), window, cx),
             "link-work-item" => self.open_link_dialog(id, window, cx),
             "reminder:cancel" => {
@@ -868,6 +873,7 @@ impl Shell {
         self.order.retain(|s| *s != id);
         self.busy_sessions.remove(&id);
         self.unseen_finished.remove(&id);
+        self.unread_replies.remove(&id);
         self.selected_sessions.remove(&id);
         self.reminders.retain(|r| r.session_id != id);
         self.workspace.project_focus.retain(|_, s| *s != id);
@@ -1768,6 +1774,7 @@ impl Shell {
             input,
             error: None,
             editing: initial.is_some(),
+            focus: cx.focus_handle(),
             _events: events,
         });
         cx.notify();
@@ -1859,15 +1866,16 @@ impl Shell {
                             let _ = weak.update(cx, |this, cx| this.close_link_dialog(window, cx));
                         })
                         .child(
-                            div()
-                                .id("link-work-item-dialog")
-                                .debug_selector(|| "link-work-item-dialog".into())
-                                .role(Role::Dialog)
-                                .aria_label(if dialog.editing {
+                            crate::modal::dialog_shell(
+                                "link-work-item-dialog",
+                                if dialog.editing {
                                     tr("Edit GitHub link")
                                 } else {
                                     tr("Link GitHub issue or PR")
-                                })
+                                },
+                                &dialog.focus,
+                            )
+                                .debug_selector(|| "link-work-item-dialog".into())
                                 .flex()
                                 .flex_col()
                                 .child(
@@ -2708,5 +2716,79 @@ mod tests {
         window.update(visual, |shell, _, _| {
             assert!(matches!(&shell.renaming.as_ref().unwrap().target, RenameTarget::Folder(id) if id == "work"));
         }).unwrap();
+    }
+
+    #[gpui::test]
+    fn edits_before_startup_details_arrive_keep_saved_folders_and_reminders(
+        cx: &mut TestAppContext,
+    ) {
+        let mut store =
+            natsu_core::store::Store::open_natsu(std::path::Path::new(":memory:")).unwrap();
+        let a = store.create("codex", "/project-a").unwrap();
+        let b = store.create("claude", "/project-b").unwrap();
+        let added = store.create("claude", "/project-b").unwrap();
+        let mut groups = Groups::default();
+        groups.create_folder(&[b.id], "saved".into());
+        store.save_groups("/project-b", &groups).unwrap();
+        store.set_reminders(&[b.id], 9_000_000_000_000).unwrap();
+
+        let projects = ["/project-a".to_string(), "/project-b".to_string()];
+        let expected = store.session_sidebar_metadata(&projects);
+        let (sessions, metadata) = store
+            .startup_snapshot()
+            .unwrap()
+            .into_sidebar_metadata(&store, &projects);
+        assert!(metadata.details_deferred && metadata.details.is_empty());
+        assert_eq!(metadata.groups, expected.groups);
+        assert_eq!(metadata.reminders, expected.reminders);
+
+        let saved = serde_json::json!({
+            "project": "/project-a",
+            "projects": projects,
+            "active": a.id,
+        })
+        .to_string();
+        let db = std::sync::Arc::new(std::sync::Mutex::new(store));
+        let window = cx.update(|cx| {
+            crate::input::bind(cx);
+            cx.set_global(crate::settings::Preferences::default());
+            cx.open_window(Default::default(), |_, cx| {
+                cx.new(|cx| {
+                    Shell::new_with_metadata(
+                        db,
+                        sessions,
+                        "/project-a".into(),
+                        Some(saved),
+                        metadata,
+                        cx,
+                    )
+                })
+            })
+            .unwrap()
+        });
+        // The first action after launch is in a project that is not in front.
+        window
+            .update(cx, |shell, _, cx| {
+                assert!(shell.session_details.is_empty());
+                shell.workspace.project = "/project-b".into();
+                shell.update_groups(cx, |groups| {
+                    groups.create_folder(&[added.id], "new".into());
+                });
+                shell.clear_notification_reminder(b.id, 9_000_000_000_000, cx);
+            })
+            .unwrap();
+        cx.run_until_parked();
+        window
+            .update(cx, |shell, _, _| {
+                assert_eq!(shell.session_details, expected.details);
+                assert!(shell.reminders.is_empty());
+                let store = locked(&shell.store).unwrap();
+                assert!(store.reminders().unwrap().is_empty());
+                let groups = store.groups("/project-b").unwrap();
+                assert_eq!(groups, shell.groups["/project-b"]);
+                assert!(groups.folder("saved").is_some());
+                assert!(groups.folder("new").is_some());
+            })
+            .unwrap();
     }
 }

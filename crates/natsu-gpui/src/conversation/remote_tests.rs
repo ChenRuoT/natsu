@@ -500,3 +500,69 @@ fn ambiguous_legacy_requests_block_send_retry_and_restore_without_consuming_draf
         })
     });
 }
+
+#[gpui::test]
+fn legacy_host_draft_guard_preserves_input_and_multi_host_allows_busy_save(
+    cx: &mut TestAppContext,
+) {
+    let view = conversation(cx);
+    cx.update(|cx| {
+        view.update(cx, |v, cx| {
+            let first = json!({"id":"one","draft":true,"text":"one"});
+            v.install_remote_draft(&json!({"session":{"blocks":[first]}}), cx);
+            assert!(v.remote_send_guard(cx));
+            assert_eq!(v.input.read(cx).content, "Keep this next message");
+            v.remote_state
+                .capabilities
+                .insert("sessions.multiDraft".into());
+            let second = json!({"id":"two","draft":true,"text":"two","intent":"plan"});
+            v.install_remote_draft(&json!({"session":{"blocks":[first,second]}}), cx);
+            assert_eq!(v.follow_ups.state.drafts().count(), 2);
+            assert_eq!(
+                v.follow_ups.state.draft.as_ref().unwrap().mode.as_deref(),
+                Some("plan")
+            );
+            v.busy = true;
+            assert!(v.remote_send_guard(cx));
+            v.input
+                .update(cx, |i, cx| i.set_text("/draft working".into(), cx));
+            assert!(!v.remote_send_guard(cx));
+        })
+    });
+}
+
+#[gpui::test]
+fn remote_draft_exchange_saves_before_removing_and_never_starts_a_turn(cx: &mut TestAppContext) {
+    let host = HostFixture::new(false, true);
+    let view = host.conversation(cx);
+    host.wait(&view, cx, true);
+    cx.update(|cx| {
+        view.update(cx, |v, cx| {
+            v.remote_state
+                .capabilities
+                .insert("sessions.multiDraft".into());
+            v.busy = true;
+            v.remote_exchange(Some("host-saved-draft".into()), cx);
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let v = view.read(cx);
+        assert_eq!(v.input.read(cx).content, "Saved host draft", "{}", v.status);
+        assert_eq!(v.follow_ups.state.drafts().count(), 1);
+        assert_eq!(
+            v.follow_ups.state.draft.as_ref().unwrap().text,
+            "Keep this next message"
+        );
+    });
+    let requests = host.requests.lock().unwrap();
+    let commands = requests
+        .iter()
+        .filter(|r| r["method"] == "commands.dispatch")
+        .map(|r| &r["params"])
+        .collect::<Vec<_>>();
+    assert_eq!(commands.len(), 2);
+    assert_eq!(commands[0]["type"], "draft");
+    assert_eq!(commands[1]["type"], "removeDraft");
+    assert_eq!(commands[1]["draftBlockId"], "host-saved-draft");
+}

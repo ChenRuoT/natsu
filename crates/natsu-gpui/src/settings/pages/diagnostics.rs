@@ -15,8 +15,8 @@ use crate::{
     theme::*,
 };
 use gpui::{
-    AnyElement, ClipboardItem, Context, Entity, FontWeight, Role, ScrollHandle, SharedString,
-    Subscription, Task, div, prelude::*, px, rgb,
+    AnyElement, ClipboardItem, Context, Entity, FontWeight, ListAlignment, ListState, Role,
+    SharedString, Subscription, Task, div, list, prelude::*, px, rgb,
 };
 use natsu_core::i18n::{tr, tr_fmt};
 use natsu_core::resources::{self, OwnedProcess};
@@ -65,6 +65,41 @@ impl LogLevelFilter {
     }
 }
 
+const LOG_LIST_VIEWPORT_HEIGHT: f32 = 280.;
+const LOG_LIST_OVERDRAW: f32 = 160.;
+
+struct PreparedLogEntry {
+    seq: u64,
+    level: log::Level,
+    timestamp: SharedString,
+    formatted: SharedString,
+    target_lower: String,
+    message_lower: String,
+}
+
+impl PreparedLogEntry {
+    fn from_entry(entry: LogEntry) -> Self {
+        let formatted: SharedString = format!("{}: {}", entry.target, entry.message).into();
+        let target_lower = entry.target.to_lowercase();
+        let message_lower = entry.message.to_lowercase();
+        Self {
+            seq: entry.seq,
+            level: entry.level,
+            timestamp: entry.timestamp.into(),
+            formatted,
+            target_lower,
+            message_lower,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LogFilterCacheKey {
+    revision: u64,
+    level: LogLevelFilter,
+    query: String,
+}
+
 pub(in crate::settings) struct DiagnosticsState {
     processes: Vec<OwnedProcess>,
     parked: Vec<OwnedProcess>,
@@ -78,12 +113,19 @@ pub(in crate::settings) struct DiagnosticsState {
     log_level: LogLevelFilter,
     log_filter: Option<Entity<Input>>,
     log_query: String,
-    log_entries: Vec<LogEntry>,
+    log_entries: Vec<PreparedLogEntry>,
     log_revision: u64,
+    filtered_log_cache_key: Option<LogFilterCacheKey>,
+    filtered_log_indices: Vec<usize>,
+    filtered_log_seqs: Vec<u64>,
     auto_scroll: bool,
-    log_scroll: ScrollHandle,
+    log_list: ListState,
     log_poll: Option<Task<()>>,
     _log_events: Vec<Subscription>,
+    #[cfg(test)]
+    filter_recompute_count: usize,
+    #[cfg(test)]
+    rendered_log_row_count: usize,
 
     copied: bool,
     preview: Option<String>,
@@ -107,15 +149,139 @@ impl Default for DiagnosticsState {
             log_query: String::new(),
             log_entries: Vec::new(),
             log_revision: 0,
+            filtered_log_cache_key: None,
+            filtered_log_indices: Vec::new(),
+            filtered_log_seqs: Vec::new(),
             auto_scroll: true,
-            log_scroll: ScrollHandle::new(),
+            log_list: ListState::new(0, ListAlignment::Top, px(LOG_LIST_OVERDRAW)),
             log_poll: None,
             _log_events: Vec::new(),
+            #[cfg(test)]
+            filter_recompute_count: 0,
+            #[cfg(test)]
+            rendered_log_row_count: 0,
             copied: false,
             preview: None,
             copied_reset: None,
             memory_snapshot: None,
         }
+    }
+}
+
+impl DiagnosticsState {
+    fn sync_prepared_entries(&mut self, incoming: Vec<LogEntry>) {
+        if incoming.is_empty() {
+            self.log_entries.clear();
+            return;
+        }
+        if !self.log_entries.is_empty()
+            && let Some(drop_front) = self
+                .log_entries
+                .iter()
+                .position(|entry| entry.seq == incoming[0].seq)
+        {
+            let overlap = self.log_entries.len() - drop_front;
+            if incoming.len() >= overlap
+                && self.log_entries[drop_front..]
+                    .iter()
+                    .zip(&incoming[..overlap])
+                    .all(|(existing, next)| existing.seq == next.seq)
+            {
+                if drop_front > 0 {
+                    self.log_entries.drain(..drop_front);
+                }
+                self.log_entries.extend(
+                    incoming
+                        .into_iter()
+                        .skip(overlap)
+                        .map(PreparedLogEntry::from_entry),
+                );
+                return;
+            }
+        }
+        self.log_entries = incoming
+            .into_iter()
+            .map(PreparedLogEntry::from_entry)
+            .collect();
+    }
+
+    fn ensure_filtered_logs(&mut self) -> bool {
+        if let Some(key) = &self.filtered_log_cache_key
+            && key.revision == self.log_revision
+            && key.level == self.log_level
+            && key.query == self.log_query
+        {
+            return false;
+        }
+
+        let filter_criteria_changed = self
+            .filtered_log_cache_key
+            .as_ref()
+            .is_none_or(|key| key.level != self.log_level || key.query != self.log_query);
+
+        #[cfg(test)]
+        {
+            self.filter_recompute_count += 1;
+        }
+
+        let needle = self.log_query.trim().to_lowercase();
+        let mut new_indices = Vec::new();
+        let mut new_seqs = Vec::new();
+        for (ix, entry) in self.log_entries.iter().enumerate() {
+            if self.log_level.matches(entry.level)
+                && (needle.is_empty()
+                    || entry.message_lower.contains(&needle)
+                    || entry.target_lower.contains(&needle))
+            {
+                new_indices.push(ix);
+                new_seqs.push(entry.seq);
+            }
+        }
+
+        let list_changed = if !filter_criteria_changed
+            && !self.filtered_log_seqs.is_empty()
+            && !new_seqs.is_empty()
+            && let Some(drop_front) = self
+                .filtered_log_seqs
+                .iter()
+                .position(|&seq| seq == new_seqs[0])
+        {
+            let overlap = self.filtered_log_seqs.len() - drop_front;
+            if new_seqs.len() >= overlap
+                && self.filtered_log_seqs[drop_front..] == new_seqs[..overlap]
+            {
+                if drop_front > 0 {
+                    self.log_list.splice(0..drop_front, 0);
+                }
+                let append_count = new_seqs.len() - overlap;
+                if append_count > 0 {
+                    self.log_list.splice(overlap..overlap, append_count);
+                }
+                drop_front > 0 || append_count > 0
+            } else {
+                self.log_list.reset(new_seqs.len());
+                true
+            }
+        } else if self.filtered_log_seqs != new_seqs || self.log_list.item_count() != new_seqs.len()
+        {
+            self.log_list.reset(new_seqs.len());
+            true
+        } else {
+            false
+        };
+
+        self.filtered_log_indices = new_indices;
+        self.filtered_log_seqs = new_seqs;
+        self.filtered_log_cache_key = Some(LogFilterCacheKey {
+            revision: self.log_revision,
+            level: self.log_level,
+            query: self.log_query.clone(),
+        });
+
+        if list_changed && self.auto_scroll && !self.filtered_log_indices.is_empty() {
+            self.log_list.scroll_to_end();
+        }
+        true
     }
 }
 
@@ -148,6 +314,7 @@ impl SettingsView {
         });
         let sub = cx.subscribe(&input, |this, input, _: &input::Changed, cx| {
             this.diagnostics.log_query = input.read(cx).content.to_string();
+            this.diagnostics.ensure_filtered_logs();
             cx.notify();
         });
         self.diagnostics.log_filter = Some(input);
@@ -161,9 +328,9 @@ impl SettingsView {
             let changed = rev != self.diagnostics.log_revision
                 || entries.len() != self.diagnostics.log_entries.len();
             self.diagnostics.log_revision = rev;
-            self.diagnostics.log_entries = entries;
-            if changed && self.diagnostics.auto_scroll {
-                self.diagnostics.log_scroll.scroll_to_bottom();
+            if changed {
+                self.diagnostics.sync_prepared_entries(entries);
+                self.diagnostics.ensure_filtered_logs();
             }
             return changed;
         }
@@ -950,7 +1117,10 @@ impl SettingsView {
         .on_click(cx.listener(|this, _, _, cx| {
             this.diagnostics.auto_scroll = !this.diagnostics.auto_scroll;
             if this.diagnostics.auto_scroll {
-                this.diagnostics.log_scroll.scroll_to_bottom();
+                this.diagnostics.ensure_filtered_logs();
+                if !this.diagnostics.filtered_log_indices.is_empty() {
+                    this.diagnostics.log_list.scroll_to_end();
+                }
             }
             cx.notify();
         }));
@@ -967,6 +1137,7 @@ impl SettingsView {
             cx,
             |this, v, cx| {
                 this.diagnostics.log_level = LogLevelFilter::from_id(v);
+                this.diagnostics.ensure_filtered_logs();
                 cx.notify();
             },
         );
@@ -997,11 +1168,7 @@ impl SettingsView {
             .child(scroll_btn)
             .into_any_element();
 
-        let filtered = filter_log_entries(
-            &self.diagnostics.log_entries,
-            self.diagnostics.log_level,
-            &self.diagnostics.log_query,
-        );
+        self.diagnostics.ensure_filtered_logs();
 
         let log_list = if self.diagnostics.log_entries.is_empty() {
             div()
@@ -1010,7 +1177,7 @@ impl SettingsView {
                 .border_color(content(0.07))
                 .child(note(tr("No warnings or errors recorded in this session.")))
                 .into_any_element()
-        } else if filtered.is_empty() {
+        } else if self.diagnostics.filtered_log_indices.is_empty() {
             div()
                 .border_t_1()
                 .border_color(content(0.07))
@@ -1022,15 +1189,19 @@ impl SettingsView {
                 .debug_selector(|| "diagnostics-log-list".into())
                 .border_t_1()
                 .border_color(content(0.07))
-                .max_h(px(280.))
-                .overflow_y_scroll()
-                .track_scroll(&self.diagnostics.log_scroll)
-                .px_3()
-                .py_2()
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .children(filtered.into_iter().map(render_log_entry))
+                .h(px(LOG_LIST_VIEWPORT_HEIGHT))
+                .w_full()
+                .min_w_0()
+                .overflow_hidden()
+                .child(
+                    list(
+                        self.diagnostics.log_list.clone(),
+                        cx.processor(|this, ix, _, _| this.render_diagnostics_log_row(ix)),
+                    )
+                    .size_full()
+                    .px_3()
+                    .py_2(),
+                )
                 .into_any_element()
         };
 
@@ -1067,6 +1238,25 @@ impl SettingsView {
             Some(open_dir_btn),
             vec![toolbar, log_list, path_footer],
         )
+    }
+
+    fn render_diagnostics_log_row(&mut self, ix: usize) -> AnyElement {
+        let Some(&entry_ix) = self.diagnostics.filtered_log_indices.get(ix) else {
+            return div().into_any_element();
+        };
+        let Some(entry) = self.diagnostics.log_entries.get(entry_ix) else {
+            return div().into_any_element();
+        };
+        #[cfg(test)]
+        {
+            self.diagnostics.rendered_log_row_count += 1;
+        }
+        div()
+            .w_full()
+            .min_w_0()
+            .when(ix > 0, |d| d.pt(px(4.)))
+            .child(render_log_entry(entry))
+            .into_any_element()
     }
 
     fn diagnostics_profiling_group(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -1263,7 +1453,7 @@ fn readonly_work_row(
         .into_any_element()
 }
 
-fn render_log_entry(entry: &LogEntry) -> AnyElement {
+fn render_log_entry(entry: &PreparedLogEntry) -> AnyElement {
     let (badge_color, level_label): (gpui::Hsla, &'static str) = match entry.level {
         log::Level::Error => (rgb(RED).into(), "ERROR"),
         log::Level::Warn => (rgb(AMBER).into(), "WARN"),
@@ -1273,6 +1463,8 @@ fn render_log_entry(entry: &LogEntry) -> AnyElement {
     };
     div()
         .id(("diagnostics-log-row", entry.seq))
+        .w_full()
+        .min_w_0()
         .flex()
         .items_start()
         .gap_2()
@@ -1302,11 +1494,12 @@ fn render_log_entry(entry: &LogEntry) -> AnyElement {
                 .min_w_0()
                 .flex_1()
                 .text_color(content(0.85))
-                .child(format!("{}: {}", entry.target, entry.message)),
+                .child(entry.formatted.clone()),
         )
         .into_any_element()
 }
 
+#[cfg(test)]
 pub(super) fn filter_log_entries<'a>(
     entries: &'a [LogEntry],
     level: LogLevelFilter,
@@ -1598,6 +1791,294 @@ mod tests {
                 assert!(view.diagnostics.log_poll.is_none());
             })
             .unwrap();
+        app_log::clear_for_test();
+    }
+
+    fn open_diagnostics_window(cx: &mut TestAppContext) -> gpui::WindowHandle<SettingsView> {
+        cx.update(|cx| {
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(1200.), px(800.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| {
+                    cx.new(|cx| {
+                        let mut view = SettingsView::new(
+                            Section::Diagnostics,
+                            Preferences::default(),
+                            SettingsContext::default(),
+                            cx,
+                        );
+                        view.discovery_task = None;
+                        view.discovery_loading = false;
+                        view
+                    })
+                },
+            )
+            .unwrap()
+        })
+    }
+
+    #[test]
+    fn diagnostics_log_filter_cache_hits_and_invalidates_on_key_change() {
+        let mut state = DiagnosticsState::default();
+        let initial = vec![
+            LogEntry {
+                seq: 1,
+                timestamp: "t1".into(),
+                level: log::Level::Info,
+                target: "gpui_linux::window".into(),
+                message: "GPU ready".into(),
+            },
+            LogEntry {
+                seq: 2,
+                timestamp: "t2".into(),
+                level: log::Level::Warn,
+                target: "natsu_gpui::mcp".into(),
+                message: "MCP slow startup".into(),
+            },
+            LogEntry {
+                seq: 3,
+                timestamp: "t3".into(),
+                level: log::Level::Error,
+                target: "natsu_gpui::mcp".into(),
+                message: "MCP crashed".into(),
+            },
+        ];
+
+        state.log_revision = 1;
+        state.sync_prepared_entries(initial.clone());
+        assert!(state.ensure_filtered_logs());
+        assert_eq!(state.filter_recompute_count, 1);
+        assert_eq!(state.filtered_log_indices, vec![0, 1, 2]);
+        assert_eq!(state.log_list.item_count(), 3);
+
+        // Cache hit when (log_revision, log_level, log_query) are unchanged.
+        assert!(!state.ensure_filtered_logs());
+        assert_eq!(state.filter_recompute_count, 1);
+
+        // Level change invalidates cache.
+        state.log_level = LogLevelFilter::WarnPlus;
+        assert!(state.ensure_filtered_logs());
+        assert_eq!(state.filter_recompute_count, 2);
+        assert_eq!(state.filtered_log_indices, vec![1, 2]);
+        assert_eq!(state.log_list.item_count(), 2);
+        assert!(!state.ensure_filtered_logs());
+        assert_eq!(state.filter_recompute_count, 2);
+
+        // Mixed-case query matches pre-lowercased fields.
+        state.log_query = "  CRASHED ".into();
+        assert!(state.ensure_filtered_logs());
+        assert_eq!(state.filter_recompute_count, 3);
+        assert_eq!(state.filtered_log_indices, vec![2]);
+        assert_eq!(state.log_list.item_count(), 1);
+
+        // Clearing query invalidates cache and restores matches.
+        state.log_query.clear();
+        assert!(state.ensure_filtered_logs());
+        assert_eq!(state.filter_recompute_count, 4);
+        assert_eq!(state.filtered_log_indices, vec![1, 2]);
+        assert_eq!(state.log_list.item_count(), 2);
+
+        // Ring-buffer eviction from front + new tail append reuses overlapping entries.
+        let mut next = initial[1..].to_vec();
+        next.push(LogEntry {
+            seq: 4,
+            timestamp: "t4".into(),
+            level: log::Level::Error,
+            target: "natsu_gpui::runtime".into(),
+            message: "Worker exited".into(),
+        });
+        state.log_revision = 2;
+        state.sync_prepared_entries(next);
+        assert!(state.ensure_filtered_logs());
+        assert_eq!(state.filter_recompute_count, 5);
+        assert_eq!(state.filtered_log_seqs, vec![2, 3, 4]);
+        assert_eq!(state.log_list.item_count(), 3);
+    }
+
+    #[gpui::test]
+    fn diagnostics_log_list_virtualizes_large_buffer_and_skips_refilter_on_unrelated_redraw(
+        cx: &mut TestAppContext,
+    ) {
+        app_log::clear_for_test();
+        for i in 0..app_log::MAX_MEMORY_ENTRIES {
+            let level = match i % 3 {
+                0 => log::Level::Info,
+                1 => log::Level::Warn,
+                _ => log::Level::Error,
+            };
+            app_log::record_for_test(
+                level,
+                "natsu_gpui::diagnostics_test",
+                &format!("Log message #{i} for virtualization verification"),
+            );
+        }
+
+        let window = open_diagnostics_window(cx);
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        let list_bounds = visual
+            .debug_bounds("diagnostics-log-list")
+            .expect("diagnostics-log-list should be rendered");
+        assert_eq!(list_bounds.size.height, px(LOG_LIST_VIEWPORT_HEIGHT));
+
+        let recomputes_after_initial = window
+            .update(visual, |view, _, cx| {
+                assert_eq!(
+                    view.diagnostics.log_entries.len(),
+                    app_log::MAX_MEMORY_ENTRIES
+                );
+                assert_eq!(
+                    view.diagnostics.filtered_log_indices.len(),
+                    app_log::MAX_MEMORY_ENTRIES
+                );
+                assert_eq!(
+                    view.diagnostics.log_list.item_count(),
+                    app_log::MAX_MEMORY_ENTRIES
+                );
+                assert!(
+                    view.diagnostics.log_list.logical_scroll_top().item_ix > 900,
+                    "auto-scroll should position list near the end"
+                );
+                let recomputes = view.diagnostics.filter_recompute_count;
+                // Simulate unrelated redraw (e.g., 3s process poll calling cx.notify()).
+                view.diagnostics.rendered_log_row_count = 0;
+                cx.notify();
+                recomputes
+            })
+            .unwrap();
+
+        visual.run_until_parked();
+
+        window
+            .update(visual, |view, _, _| {
+                assert_eq!(
+                    view.diagnostics.filter_recompute_count, recomputes_after_initial,
+                    "unrelated redraw must not recompute filtered log cache"
+                );
+                assert!(
+                    view.diagnostics.rendered_log_row_count > 0
+                        && view.diagnostics.rendered_log_row_count <= 40,
+                    "virtualized list should render only visible + overdraw rows, got {}",
+                    view.diagnostics.rendered_log_row_count
+                );
+            })
+            .unwrap();
+
+        app_log::clear_for_test();
+    }
+
+    #[gpui::test]
+    fn diagnostics_log_list_preserves_scroll_when_paused_and_resumes_to_bottom(
+        cx: &mut TestAppContext,
+    ) {
+        app_log::clear_for_test();
+        for i in 0..app_log::MAX_MEMORY_ENTRIES {
+            app_log::record_for_test(
+                log::Level::Warn,
+                "natsu_gpui::scroll_test",
+                &format!("Entry #{i}"),
+            );
+        }
+
+        let window = open_diagnostics_window(cx);
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        let pinned_seq = window
+            .update(visual, |view, _, cx| {
+                view.diagnostics.auto_scroll = false;
+                view.diagnostics.log_list.scroll_to(gpui::ListOffset {
+                    item_ix: 200,
+                    offset_in_item: px(0.),
+                });
+                let seq = view.diagnostics.filtered_log_seqs[200];
+                cx.notify();
+                seq
+            })
+            .unwrap();
+        visual.run_until_parked();
+
+        // Append 5 new logs, evicting 5 from the front of the 1,000-entry ring buffer.
+        for i in 0..5 {
+            app_log::record_for_test(
+                log::Level::Error,
+                "natsu_gpui::scroll_test",
+                &format!("New entry #{i}"),
+            );
+        }
+
+        window
+            .update(visual, |view, _, cx| {
+                assert!(view.sync_diagnostics_logs());
+                assert_eq!(
+                    view.diagnostics.log_list.item_count(),
+                    app_log::MAX_MEMORY_ENTRIES
+                );
+                let scroll_top = view.diagnostics.log_list.logical_scroll_top();
+                assert_eq!(
+                    scroll_top.item_ix, 195,
+                    "paused scroll position should shift cleanly with front eviction instead of jumping to bottom"
+                );
+                assert_eq!(view.diagnostics.filtered_log_seqs[scroll_top.item_ix], pinned_seq);
+
+                // Resume auto-scroll and verify immediate jump to bottom.
+                view.diagnostics.auto_scroll = true;
+                view.diagnostics.log_list.scroll_to_end();
+                cx.notify();
+            })
+            .unwrap();
+        visual.run_until_parked();
+
+        window
+            .update(visual, |view, _, _| {
+                assert!(
+                    view.diagnostics.log_list.logical_scroll_top().item_ix > 900,
+                    "resuming auto-scroll should immediately scroll to the bottom"
+                );
+            })
+            .unwrap();
+
+        app_log::clear_for_test();
+    }
+
+    #[gpui::test]
+    fn diagnostics_log_list_wraps_long_messages_across_multiple_lines(cx: &mut TestAppContext) {
+        app_log::clear_for_test();
+        app_log::record_for_test(log::Level::Info, "natsu_gpui::wrap", "short line");
+        let long_msg = "long diagnostic stack trace segment ".repeat(20);
+        app_log::record_for_test(log::Level::Error, "natsu_gpui::wrap", &long_msg);
+
+        let window = open_diagnostics_window(cx);
+        let visual = &mut VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+
+        window
+            .update(visual, |view, _, _| {
+                let short_bounds = view
+                    .diagnostics
+                    .log_list
+                    .bounds_for_item(0)
+                    .expect("short log row should be laid out");
+                let long_bounds = view
+                    .diagnostics
+                    .log_list
+                    .bounds_for_item(1)
+                    .expect("long log row should be laid out");
+                assert!(
+                    long_bounds.size.height > short_bounds.size.height,
+                    "long log message should wrap across multiple lines ({:?} vs {:?})",
+                    long_bounds.size.height,
+                    short_bounds.size.height
+                );
+            })
+            .unwrap();
+
         app_log::clear_for_test();
     }
 }
