@@ -671,12 +671,17 @@ fn rich_inline(
                         let file = style.file.clone();
                         let menu_file = file.clone();
                         let tip = path.clone();
-                        d.when(local_link(&path), |d| {
-                            d.child(crate::activity::file_icon(
-                                crate::file_editor::display_link_target(&path),
-                                14.,
-                            ))
-                        })
+                        // A bare chip can become clickable after layout. Adding an
+                        // icon then changes wrapping, hit boxes and scroll anchors.
+                        d.when(
+                            local_link(&path) && !(is_bare_file_chip(&text) && is_file_chip(&text)),
+                            |d| {
+                                d.child(crate::activity::file_icon(
+                                    crate::file_editor::display_link_target(&path),
+                                    14.,
+                                ))
+                            },
+                        )
                         .tooltip(move |_, cx| cx.new(|_| LinkTip(tip.clone())).into())
                         .cursor(gpui::CursorStyle::PointingHand)
                         .hover(|s| s.bg(content(0.13)))

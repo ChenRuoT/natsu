@@ -17,6 +17,7 @@ struct PathCacheEntry {
 pub(crate) struct PathExistenceCache {
     entries: HashMap<String, PathCacheEntry>,
     tick: u64,
+    saturated: Option<Instant>,
     in_flight: HashSet<String>,
     queued_keys: HashSet<String>,
     queued_paths: Vec<(String, String)>,
@@ -35,6 +36,7 @@ impl PathExistenceCache {
         Self {
             entries: HashMap::new(),
             tick: 0,
+            saturated: None,
             in_flight: HashSet::new(),
             queued_keys: HashSet::new(),
             queued_paths: Vec::new(),
@@ -44,28 +46,26 @@ impl PathExistenceCache {
     }
 
     pub(crate) fn clear(&mut self) {
-        self.entries.clear();
-        self.in_flight.clear();
-        self.queued_keys.clear();
-        self.queued_paths.clear();
+        *self = Self::with_limits(self.capacity, self.ttl);
     }
 
+    // Estimate allocated slots and string buffers. Background task payloads
+    // have separate lifetimes and are not owned by this cache.
     pub(crate) fn retained_bytes(&self) -> usize {
-        self.entries
-            .keys()
-            .map(|k| std::mem::size_of::<(String, PathCacheEntry)>() + k.capacity())
-            .sum::<usize>()
+        self.entries.capacity() * size_of::<(String, PathCacheEntry)>()
+            + self.entries.keys().map(String::capacity).sum::<usize>()
+            + (self.in_flight.capacity() + self.queued_keys.capacity()) * size_of::<String>()
             + self
                 .in_flight
                 .iter()
-                .map(|k| std::mem::size_of::<String>() + k.capacity())
+                .chain(&self.queued_keys)
+                .map(String::capacity)
                 .sum::<usize>()
+            + self.queued_paths.capacity() * size_of::<(String, String)>()
             + self
                 .queued_paths
                 .iter()
-                .map(|(k, raw)| {
-                    std::mem::size_of::<(String, String)>() + k.capacity() + raw.capacity()
-                })
+                .map(|(k, raw)| k.capacity() + raw.capacity())
                 .sum::<usize>()
     }
 
@@ -83,21 +83,45 @@ impl PathExistenceCache {
             }
             self.entries.remove(&key);
         }
-        if !self.in_flight.contains(&key) && self.queued_keys.insert(key.clone()) {
+        if !self.in_flight.contains(&key) && !self.queued_keys.contains(&key) {
+            if self.entries.len() + self.in_flight.len() + self.queued_keys.len() >= self.capacity {
+                if self.saturated.is_some_and(|t| {
+                    now.saturating_duration_since(t) < self.ttl.min(Duration::from_secs(1))
+                }) {
+                    return PathExistence::Missing;
+                }
+                self.prune_for_insert(now);
+                if self.entries.len() + self.in_flight.len() + self.queued_keys.len()
+                    >= self.capacity
+                {
+                    self.saturated = Some(now);
+                    // Excess chips stay plain. Don't churn on every redraw of a huge report.
+                    return PathExistence::Missing;
+                }
+            }
+            self.queued_keys.insert(key.clone());
             self.queued_paths.push((key, path.to_owned()));
         }
         PathExistence::Pending
     }
 
     pub(crate) fn has_queued(&self) -> bool {
-        !self.queued_paths.is_empty()
+        self.in_flight.is_empty() && !self.queued_paths.is_empty()
     }
 
     pub(crate) fn take_pending_batch(&mut self) -> Vec<(String, String)> {
-        self.queued_keys.clear();
-        let batch = std::mem::take(&mut self.queued_paths);
+        if !self.has_queued() {
+            return Vec::new();
+        }
+        let count = self.queued_paths.len().min(256);
+        let batch: Vec<_> = self.queued_paths.drain(..count).collect();
         for (key, _) in &batch {
+            self.queued_keys.remove(key);
             self.in_flight.insert(key.clone());
+        }
+        if self.queued_paths.is_empty() && self.queued_paths.capacity() > 256 {
+            self.queued_keys = HashSet::new();
+            self.queued_paths = Vec::new();
         }
         batch
     }
@@ -113,14 +137,13 @@ impl PathExistenceCache {
             return (existed, missing);
         }
         for (key, exists) in results {
-            self.in_flight.remove(&key);
+            if !self.in_flight.remove(&key) {
+                continue;
+            }
             if exists {
                 existed.insert(key.clone());
             } else {
                 missing.insert(key.clone());
-            }
-            if !self.entries.contains_key(&key) && self.entries.len() >= self.capacity {
-                self.prune_for_insert(now);
             }
             self.tick = self.tick.wrapping_add(1);
             self.entries.insert(
@@ -136,19 +159,24 @@ impl PathExistenceCache {
     }
 
     fn prune_for_insert(&mut self, now: Instant) {
-        let ttl = self.ttl;
-        self.entries
-            .retain(|_, entry| now.saturating_duration_since(entry.checked_at) <= ttl);
-        while self.entries.len() >= self.capacity {
-            let Some(oldest_key) = self
-                .entries
-                .iter()
-                .min_by_key(|(_, entry)| entry.last_used)
-                .map(|(k, _)| k.clone())
-            else {
-                break;
-            };
-            self.entries.remove(&oldest_key);
+        // Amortize eviction across a burst instead of scanning 4096
+        // entries per path. Protect just-completed results from redraw loops.
+        let mut candidates: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|(_, e)| {
+                now.saturating_duration_since(e.checked_at) >= self.ttl.min(Duration::from_secs(1))
+            })
+            .map(|(k, e)| (e.last_used, k))
+            .collect();
+        candidates.sort_unstable_by_key(|(tick, _)| *tick);
+        let victims: Vec<_> = candidates
+            .into_iter()
+            .take((self.capacity / 8).max(1))
+            .map(|(_, k)| k.clone())
+            .collect();
+        for key in victims {
+            self.entries.remove(&key);
         }
     }
 
@@ -237,15 +265,14 @@ struct Entry {
     context: Arc<crate::file_editor::FileContext>,
     source: Arc<MarkdownRow>,
     prepared: Arc<PreparedRow>,
-    frame: u64,
     access_seq: u64,
     bytes: usize,
+    checked_at: Option<Instant>,
     pending_paths: Vec<String>,
 }
 #[derive(Default)]
 pub(crate) struct RenderCache {
     entries: HashMap<(usize, usize), Entry>,
-    frame: u64,
     access_seq: u64,
     retained_bytes: usize,
     bases: Vec<String>,
@@ -257,7 +284,15 @@ fn runs_bytes(runs: &[InlineRun]) -> usize {
     std::mem::size_of_val(runs)
         + runs
             .iter()
-            .map(|run| run.text.capacity() + run.style.link.as_ref().map_or(0, String::capacity))
+            .map(|run| {
+                run.text.capacity()
+                    + run
+                        .style
+                        .file
+                        .as_ref()
+                        .map_or(0, |file| file.payload_bytes())
+                    + run.style.link.as_ref().map_or(0, String::capacity)
+            })
             .sum::<usize>()
 }
 fn row_bytes(row: &MarkdownRow) -> usize {
@@ -265,16 +300,35 @@ fn row_bytes(row: &MarkdownRow) -> usize {
         + row.marker.as_ref().map_or(0, String::capacity)
         + match &row.part {
             Part::Text { runs, .. } => runs_bytes(runs),
-            Part::Table { cells, align, .. } => {
-                cells
-                    .iter()
-                    .flatten()
-                    .map(|runs| runs_bytes(runs))
-                    .sum::<usize>()
+            Part::Table {
+                cells,
+                align,
+                columns,
+                ..
+            } => {
+                std::mem::size_of_val(columns.as_ref())
+                    + cells.capacity() * size_of::<Vec<Vec<InlineRun>>>()
+                    + cells
+                        .iter()
+                        .map(|r| r.capacity() * size_of::<Vec<InlineRun>>())
+                        .sum::<usize>()
+                    + cells
+                        .iter()
+                        .flatten()
+                        .map(|runs| runs_bytes(runs))
+                        .sum::<usize>()
                     + std::mem::size_of_val(align.as_slice())
             }
             Part::Math(text) => text.capacity(),
-            _ => 0,
+            Part::Visual { id, caption } => id.capacity() + caption.capacity(),
+            Part::Mermaid { fence } | Part::Code { fence, .. } => {
+                fence.code.len()
+                    + fence.lines.capacity() * size_of::<Range<usize>>()
+                    + fence.language.capacity()
+                    + fence.label.capacity()
+                    + fence.path.as_ref().map_or(0, String::capacity)
+            }
+            Part::Rule => 0,
         }
 }
 impl RenderCache {
@@ -292,7 +346,6 @@ impl RenderCache {
             self.bases.extend_from_slice(bases);
             self.search.clone_from(search);
         }
-        self.frame = self.frame.wrapping_add(1);
         bases_changed
     }
 
@@ -315,7 +368,15 @@ impl RenderCache {
                 return false;
             }
             if !missing.is_empty() {
-                entry.pending_paths.retain(|p| !missing.contains(p));
+                entry.pending_paths.retain(|p| {
+                    if missing.contains(p) {
+                        entry.bytes -= p.capacity();
+                        retained_bytes -= p.capacity();
+                        false
+                    } else {
+                        true
+                    }
+                });
             }
             true
         });
@@ -346,15 +407,18 @@ impl RenderCache {
         now: Instant,
     ) -> Arc<PreparedRow> {
         if let Some(entry) = self.entries.get_mut(&key)
+            && entry
+                .checked_at
+                .is_none_or(|at| now.saturating_duration_since(at) <= path_cache.ttl)
             && entry.context == context
             && (Arc::ptr_eq(&entry.source, source) || entry.source == *source)
         {
             self.access_seq = self.access_seq.wrapping_add(1);
-            entry.frame = self.frame;
             entry.access_seq = self.access_seq;
             return entry.prepared.clone();
         }
-        let mut pending_paths = Vec::new();
+        let mut pending_paths = HashSet::new();
+        let mut checked_at: Option<Instant> = None;
         let row = if !context.root.is_empty()
             || !context.dirs.is_empty()
             || !context.candidates.is_empty()
@@ -363,11 +427,11 @@ impl RenderCache {
             let mut row = (**source).clone();
             let _ = bind_file_links_with(&mut row, &context, |path| {
                 let state = path_cache.lookup_or_queue(path, now);
+                let norm = natsu_core::files::path_key(path);
+                let at = path_cache.entries.get(&norm).map_or(now, |e| e.checked_at);
+                checked_at = Some(checked_at.map_or(at, |old| old.min(at)));
                 if state == PathExistence::Pending {
-                    let norm = natsu_core::files::path_key(path);
-                    if !pending_paths.contains(&norm) {
-                        pending_paths.push(norm);
-                    }
+                    pending_paths.insert(norm);
                 }
                 state
             });
@@ -395,7 +459,12 @@ impl RenderCache {
             row,
             inline,
         });
-        let bytes = std::mem::size_of::<Entry>()
+        let pending_paths: Vec<_> = pending_paths.into_iter().collect();
+        let bytes = size_of::<Entry>()
+            + size_of::<PreparedRow>()
+            + row_bytes(source)
+            + pending_paths.capacity() * size_of::<String>()
+            + pending_paths.iter().map(String::capacity).sum::<usize>()
             + prepared.selection.len()
             + prepared.inline.as_ref().map_or(0, |inline| {
                 inline.text.len()
@@ -449,7 +518,7 @@ impl RenderCache {
                 context,
                 source: source.clone(),
                 prepared: prepared.clone(),
-                frame: self.frame,
+                checked_at,
                 access_seq: self.access_seq,
                 bytes,
                 pending_paths,
@@ -582,12 +651,21 @@ mod tests {
         );
         assert_eq!(cache.take_pending_batch().len(), 1);
 
-        // Capacity cap evicts oldest entries.
-        let results: Vec<_> = (0..10)
-            .map(|i| (format!("/tmp/cap/file_{i}.rs"), i % 2 == 0))
-            .collect();
-        cache.apply_results(results, now);
-        assert!(cache.len() <= 4);
+        let later = now + Duration::from_secs(7);
+        for i in 0..10 {
+            cache.lookup_or_queue(&format!("/tmp/{i}.rs"), later);
+        }
+        assert_eq!(cache.queued_paths.len(), 3);
+        assert!(cache.take_pending_batch().is_empty());
+        cache.apply_results(vec![(key, false)], later);
+        let batch = cache.take_pending_batch();
+        cache.apply_results(batch.into_iter().map(|(k, _)| (k, true)).collect(), later);
+        assert_eq!(cache.len(), 4);
+        cache.lookup_or_queue("/tmp/extra.rs", later + Duration::from_secs(2));
+        assert_eq!(cache.len(), 3);
+        assert!(cache.has_queued());
+        cache.clear();
+        assert_eq!(cache.retained_bytes(), 0);
     }
 
     #[test]
@@ -678,12 +756,27 @@ mod tests {
             &cache.get_in((2, 0), &missing_chip, context.clone(), &mut path_cache, now)
         ));
         // Existing chip row is re-bound and now clickable.
-        let p_existing_after = cache.get_in((1, 0), &existing_chip, context, &mut path_cache, now);
+        let p_existing_after = cache.get_in(
+            (1, 0),
+            &existing_chip,
+            context.clone(),
+            &mut path_cache,
+            now,
+        );
         assert!(!Arc::ptr_eq(&p_existing, &p_existing_after));
         let Part::Text { runs, .. } = &p_existing_after.row.part else {
             panic!()
         };
         assert!(runs[0].style.link.is_some());
+        let later = now + PATH_CACHE_TTL + Duration::from_millis(1);
+        for (ix, chip) in [(1, &existing_chip), (2, &missing_chip)] {
+            let pending = cache.get_in((ix, 0), chip, context.clone(), &mut path_cache, later);
+            let Part::Text { runs, .. } = &pending.row.part else {
+                panic!()
+            };
+            assert!(runs[0].style.link.is_none());
+        }
+        assert_eq!(path_cache.take_pending_batch().len(), 2);
 
         let _ = std::fs::remove_dir_all(&root);
     }

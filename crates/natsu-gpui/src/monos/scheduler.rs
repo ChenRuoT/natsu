@@ -853,7 +853,7 @@ impl Monos {
                                 .path_cache
                                 .borrow_mut()
                                 .apply_results(results, std::time::Instant::now());
-                            if !existed.is_empty() {
+                            if !existed.is_empty() || this.path_cache.borrow().has_queued() {
                                 cx.notify();
                             }
                         });

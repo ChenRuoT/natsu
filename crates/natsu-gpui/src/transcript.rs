@@ -799,6 +799,8 @@ pub(crate) struct TranscriptView {
     markdown_cache: markdown::RenderCache,
     path_cache: markdown::PathExistenceCache,
     path_probe_epoch: u64,
+    #[cfg(test)]
+    hold_probes: bool,
     messages: Vec<Message>,
     rows: Vec<UiRow>,
     streaming: bool,
@@ -2780,6 +2782,8 @@ impl TranscriptView {
             markdown_cache: Default::default(),
             path_cache: Default::default(),
             path_probe_epoch: 0,
+            #[cfg(test)]
+            hold_probes: false,
             messages: Vec::new(),
             rows: Vec::new(),
             streaming: false,
@@ -6387,6 +6391,10 @@ impl TranscriptView {
     }
 
     fn flush_path_probes(&mut self, cx: &mut Context<Self>) {
+        #[cfg(test)]
+        if self.hold_probes {
+            return;
+        }
         if !self.path_cache.has_queued() {
             return;
         }
@@ -6404,17 +6412,27 @@ impl TranscriptView {
         cx.spawn(async move |this, cx| {
             let results = task.await;
             let _ = this.update(cx, |this, cx| {
-                if this.path_probe_epoch != epoch {
-                    return;
-                }
-                let (existed, missing) = this.path_cache.apply_results(results, Instant::now());
-                let invalidated = this.markdown_cache.resolve_probed_paths(&existed, &missing);
-                if !existed.is_empty() || invalidated > 0 {
-                    cx.notify();
-                }
+                this.finish_path_probes(epoch, results, cx);
             });
         })
         .detach();
+    }
+
+    fn finish_path_probes(
+        &mut self,
+        epoch: u64,
+        results: Vec<(String, bool)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.path_probe_epoch != epoch {
+            return;
+        }
+        let (existed, missing) = self.path_cache.apply_results(results, Instant::now());
+        self.markdown_cache.resolve_probed_paths(&existed, &missing);
+        if !existed.is_empty() {
+            cx.notify();
+        }
+        self.flush_path_probes(cx);
     }
 
     fn update_jump(&mut self, cx: &mut Context<Self>) {
@@ -8793,6 +8811,78 @@ mod scroll_tests {
     }
 
     #[gpui::test]
+    #[ignore = "manual process memory sample, run alone with --ignored --nocapture"]
+    fn transcript_cache_pressure(cx: &mut TestAppContext) {
+        for round in 1..=3 {
+            eprintln!("round={round}");
+            let views: Vec<_> = (0..12).map(|_| cx.new(|_| TranscriptView::new())).collect();
+            eprintln!("empty {}", crate::memory_log::snapshot_line());
+            let mut totals = (0, 0);
+            for (ix, view) in views.iter().enumerate() {
+                view.update(cx, |v, _| {
+                    let context = Arc::new(crate::file_editor::FileContext::new("/project"));
+                    let now = Instant::now();
+                    for i in 0..128 {
+                        let source = Arc::new(
+                            markdown::rows(&crate::markdown_model::Block::Paragraph {
+                                runs: vec![crate::markdown_model::InlineRun {
+                                    text: format!("{ix}-{i} {}", "many words ".repeat(150)),
+                                    style: Default::default(),
+                                }],
+                            })
+                            .remove(0),
+                        );
+                        v.markdown_cache.get_in(
+                            (i, 0),
+                            &source,
+                            context.clone(),
+                            &mut v.path_cache,
+                            now,
+                        );
+                    }
+                    for i in 0..4096 {
+                        v.path_cache.lookup_or_queue(
+                            &format!("/project/session-{ix}/src/module-{i}/file.rs"),
+                            now,
+                        );
+                    }
+                    while v.path_cache.has_queued() {
+                        let batch = v.path_cache.take_pending_batch();
+                        v.path_cache.apply_results(
+                            batch.into_iter().map(|(key, _)| (key, false)).collect(),
+                            now,
+                        );
+                    }
+                    assert_eq!(v.path_cache.len(), 4096);
+                    totals.0 += v.markdown_cache.retained_bytes();
+                    totals.1 += v.path_cache.retained_bytes();
+                });
+                if matches!(ix, 0 | 5 | 11) {
+                    eprintln!(
+                        "views={} bytes={totals:?} {}",
+                        ix + 1,
+                        crate::memory_log::snapshot_line()
+                    );
+                }
+            }
+            for view in &views {
+                view.update(cx, |v, cx| {
+                    v.visible(false, cx);
+                    assert!(v.suspend_history(cx));
+                    assert_eq!(
+                        v.markdown_cache.retained_bytes() + v.path_cache.retained_bytes(),
+                        0
+                    );
+                });
+            }
+            eprintln!("suspended {}", crate::memory_log::snapshot_line());
+            drop(views);
+            cx.run_until_parked();
+            eprintln!("dropped {}", crate::memory_log::snapshot_line());
+        }
+    }
+
+    #[gpui::test]
     fn transcript_async_path_probe_promotes_existing_bare_chip_and_resets_on_base_change(
         cx: &mut TestAppContext,
     ) {
@@ -8831,12 +8921,13 @@ mod scroll_tests {
                 |_, cx| {
                     let view = cx.new(|cx| {
                         let mut view = TranscriptView::new();
+                        view.hold_probes = true;
                         view.file_link_base = Some(base_a);
                         view.file_link_bases = bases_for_view;
                         view.patch(
                             0,
                             vec![
-                                row("user", "Check files"),
+                                row("user", &"Check files and verify the results. ".repeat(180)),
                                 row("assistant", "Inspect `Cargo.toml` and `missing.rs`."),
                             ],
                             cx,
@@ -8854,7 +8945,33 @@ mod scroll_tests {
         visual.run_until_parked();
 
         let view = view_slot.borrow().clone().unwrap();
+        let before = visual.debug_bounds("rich-code-1").expect("pending chip");
+        let top = view.update(visual, |view, cx| {
+            assert!(view.path_cache.has_queued());
+            assert!(view.select_substring_for_test("Cargo.toml and missing.rs", cx));
+            assert!(view.list.max_offset_for_scrollbar().y > px(1.));
+            view.list.logical_scroll_top()
+        });
+        visual.run_until_parked();
         view.update(visual, |view, cx| {
+            view.hold_probes = false;
+            view.flush_path_probes(cx);
+        });
+        visual.run_until_parked();
+        assert_eq!(visual.debug_bounds("rich-code-1").unwrap(), before);
+        window
+            .update(visual, |view, window, cx| {
+                let after = view.list.logical_scroll_top();
+                assert_eq!(after.item_ix, top.item_ix);
+                assert_eq!(after.offset_in_item, top.offset_in_item);
+                view.copy_selection(&crate::input::Copy, window, cx);
+                assert_eq!(
+                    cx.read_from_clipboard().unwrap().text().as_deref(),
+                    Some("Cargo.toml and missing.rs")
+                );
+            })
+            .unwrap();
+        let old_epoch = view.update(visual, |view, cx| {
             // After background probes complete and redraw runs, Cargo.toml is cached and bound
             // with multi-root confirm=true, while missing.rs stays unlinked.
             let md_row = view
@@ -8898,10 +9015,24 @@ mod scroll_tests {
             view.file_link_bases = vec![dir_a.to_string_lossy().into_owned()];
             cx.notify();
             assert_eq!(view.path_probe_epoch, epoch_before);
+            epoch_before
         });
         visual.run_until_parked();
-        view.update(visual, |view, _| {
-            assert!(view.path_probe_epoch > 0);
+        view.update(visual, |view, cx| {
+            assert_ne!(view.path_probe_epoch, old_epoch);
+            let epoch = view.path_probe_epoch;
+            view.replace_history(vec![row("assistant", "Replacement")], cx);
+            let now = Instant::now();
+            let raw = "C:/project/Cargo.toml";
+            view.path_cache.lookup_or_queue(raw, now);
+            let batch = view.path_cache.take_pending_batch();
+            view.finish_path_probes(epoch, vec![(batch[0].0.clone(), true)], cx);
+            assert_eq!(view.path_cache.len(), 0);
+            view.finish_path_probes(view.path_probe_epoch, vec![(batch[0].0.clone(), false)], cx);
+            assert_eq!(
+                view.path_cache.lookup_or_queue(raw, now),
+                markdown::PathExistence::Missing
+            );
         });
 
         let _ = std::fs::remove_dir_all(&root);
